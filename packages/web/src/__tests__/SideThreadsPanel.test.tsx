@@ -221,11 +221,13 @@ describe('SideThreadsPanel', () => {
     );
 
     fireEvent.click(screen.getByTestId('stp-stop'));
-    expect(ws.send).toHaveBeenCalledWith({
-      type: 'chat.stop_request',
-      chatId: 'c1',
-      branchId: 'c1-b1',
-    });
+    await waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith({
+        type: 'chat.stop_request',
+        chatId: 'c1',
+        branchId: 'c1-b1',
+      }),
+    );
 
     fireEvent.click(screen.getByTestId('stp-send-back'));
     expect(ws.send).toHaveBeenCalledWith({

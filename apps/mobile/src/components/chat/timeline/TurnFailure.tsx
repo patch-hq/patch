@@ -1,15 +1,9 @@
 import React from 'react';
 import { loggedOf } from '@patch/wire/rows';
 import { Pressable, Text, View } from 'react-native';
-import {
-  providerLabelForModel,
-  turnFailureView,
-  type TurnFailure as Failure,
-  type WireEvent,
-} from '@patch/wire';
-import { getWs } from '../../../api/ws';
+import { providerLabelForModel, turnFailureView, type TurnFailure as Failure } from '@patch/wire';
 import { retrySource, retryTurn } from '../../../lib/turnForks';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { type ChatEventEntry, useChatStore, changeNow } from '@patch/client';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -70,9 +64,7 @@ export function TurnFailure({
                 <Pressable
                   accessibilityRole="button"
                   testID="turn-failure-continue"
-                  onPress={() =>
-                    getWs().send({ type: 'chat.continue_request', chatId } satisfies WireEvent)
-                  }
+                  onPress={() => changeNow('chat.continue', { chatId })}
                 >
                   <Text style={link}>Continue</Text>
                 </Pressable>

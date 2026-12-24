@@ -85,13 +85,15 @@ describe('turn failure', () => {
     expect(hasText(r.root, 'Overloaded')).toBe(true);
   });
 
-  it('offers Continue on the newest failure and sends chat.continue_request', () => {
+  it('offers Continue on the newest failure and sends chat.continue_request', async () => {
     seed('failed', { code: 'turn_stopped' });
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'stopped mid-reply')).toBe(true);
     expect(queryHost(r.root, byTestId('turn-failure-details'))).toBeFalsy();
     findHost(r.root, byTestId('turn-failure-continue')).props.onPress();
-    expect(sendMock).toHaveBeenCalledWith({ type: 'chat.continue_request', chatId: 'c1' });
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith({ type: 'chat.continue_request', chatId: 'c1' }),
+    );
   });
 
   it('offers no actions while the chat is running', () => {

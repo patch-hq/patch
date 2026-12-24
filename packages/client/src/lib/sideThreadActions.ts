@@ -2,6 +2,9 @@
 // transcript cut that belongs to the thread itself. Each surface owns its own store, passed in.
 
 import type { SideThreadsCore } from '../stores/sideThreadsStore.js';
+import { errorCopy } from '@patch/wire';
+import { submitChange } from '../changes/submit.js';
+import { platform } from '../platform.js';
 import { sendAction } from './sendAction.js';
 
 function makeLocalId(prefix: string): string {
@@ -45,7 +48,9 @@ export function sendToBranch(chatId: string, branchId: string, message: string):
 }
 
 export function stopBranch(chatId: string, branchId: string): void {
-  sendAction('stop', { type: 'chat.stop_request', chatId, branchId });
+  submitChange('chat.stop', { chatId, branchId }).catch((e: unknown) =>
+    platform().toast.error(errorCopy.failed('stop'), { detail: e as Error }),
+  );
 }
 
 export function sendBackToChat(chatId: string, branchId: string): void {

@@ -4,16 +4,21 @@
 
 import type { ChatRow } from '../chat/row.js';
 import { newRow } from '../chat/rows.js';
-import { taskOpFrame, type ChatEffortRequestEvent, type WireEvent } from '@patch/wire';
+import {
+  taskOpFrame,
+  type ChatAccountRequestEvent,
+  type ChatEffortRequestEvent,
+  type ChatModelRequestEvent,
+  type ChatSettingsEvent,
+} from '@patch/wire';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
-import { untilConnected } from '../rest/hold.js';
-import { deliveryPlatform } from '../platform.js';
+import { changeFrames } from './frames.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
 
 interface Kind<B> {
   lane(body: B): string;
-  send(body: B, signal: AbortSignal): Promise<unknown>;
+  send(body: B, signal: AbortSignal, id: string): Promise<unknown>;
   /** The chat's row as it reads with this change applied; `at` is when the person made it. */
   apply?(row: ChatRow, body: B, at: number): ChatRow;
   /** A change of this kind replaces the one still waiting in its lane. */
@@ -24,11 +29,8 @@ interface Kind<B> {
 
 const kind = <B>(k: Kind<B>): Kind<B> => k;
 
-/** A frame the server takes over the socket: it goes once the socket is connected. */
-const frame = async (event: WireEvent, signal: AbortSignal): Promise<void> => {
-  await untilConnected(signal);
-  deliveryPlatform().send(event);
-};
+/** A frame the server takes over the socket, as a change under the change's own id: done when the server says it has it. */
+const frame = changeFrames.send;
 
 export const changeKinds = {
   'chat.spawn': kind<Spawn>({
@@ -39,11 +41,44 @@ export const changeKinds = {
   'chat.effort': kind<{ chatId: string; effort: ChatEffortRequestEvent['effort'] }>({
     lane: (b) => b.chatId,
     replaces: true,
-    send: (b, signal) => frame({ type: 'chat.effort_request', ...b }, signal),
+    send: (b, signal, id) => frame(id, { type: 'chat.effort_request', ...b }, signal),
+  }),
+  /** Stop is in a lane of its own, so a message stuck ahead of it never holds it back. */
+  'chat.stop': kind<{ chatId: string; branchId?: string }>({
+    lane: (b) => `${b.chatId}\0stop`,
+    replaces: true,
+    send: ({ chatId, branchId }, signal, id) =>
+      frame(
+        id,
+        { type: 'chat.stop_request', chatId, ...(branchId !== undefined ? { branchId } : {}) },
+        signal,
+      ),
+  }),
+  /** What a person picked for the chat's next turn: the latest pick is the one that counts. */
+  'chat.model': kind<Omit<ChatModelRequestEvent, 'type'>>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.model_request', ...b }, signal),
+  }),
+  'chat.settings': kind<Omit<ChatSettingsEvent, 'type'>>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.settings', ...b }, signal),
+  }),
+  'chat.account': kind<Omit<ChatAccountRequestEvent, 'type'>>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.account_request', ...b }, signal),
+  }),
+  /** Continue re-runs a cut-off turn; in a lane of its own, since it is not another message. */
+  'chat.continue': kind<{ chatId: string }>({
+    lane: (b) => `${b.chatId}\0continue`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.continue_request', ...b }, signal),
   }),
   'chat.assign': kind<{ chatId: string; taskId: string }>({
     lane: (b) => b.chatId,
-    send: (b, signal) => frame(taskOpFrame({ kind: 'chat.assign', ...b }), signal),
+    send: (b, signal, id) => frame(id, taskOpFrame({ kind: 'chat.assign', ...b }), signal),
   }),
   'chat.pin': kind<{ chatId: string; pinned: boolean }>({
     lane: (b) => b.chatId,

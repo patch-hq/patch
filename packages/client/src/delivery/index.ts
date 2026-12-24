@@ -4,6 +4,7 @@
 import type { Connection } from '../connection/connection.js';
 import { hostReturned } from '../events/presence.js';
 import { useChatStore } from '../chat/store.js';
+import { changeFrames } from '../changes/frames.js';
 import { callCommands } from './callCommands.js';
 import { outbox } from './outbox.js';
 import { permissionResponses } from './permissionResponses.js';
@@ -31,13 +32,17 @@ function onHost(hostId: string): (chatId: string) => boolean {
 }
 
 export function registerDelivery(conn: Connection): void {
+  conn.own('change.result', (event) => changeFrames.result(event));
   conn.onLink({
     // The server's surface-to-host buffer is gone across a restart, so everything still held is sent again.
-    authenticated: () => {
+    authenticated: (ok) => {
+      changeFrames.takesChanges(ok.changes === true);
       outbox.reconnected();
       permissionResponses.redeliver();
       callCommands.redeliver();
     },
+    // A change waiting on an answer will not get one from a socket that has closed; it goes again with the next.
+    closed: () => changeFrames.dropped(),
     // The turns outlive the socket in the outbox; only the delivery timers are dropped.
     stopped: () => {
       permissionResponses.reset();

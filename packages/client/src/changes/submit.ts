@@ -1,3 +1,5 @@
+import { errorCopy } from '@patch/wire';
+import { platform } from '../platform.js';
 import { outbox } from '../delivery/outbox.js';
 import { changeKinds, type ChangeBody, type ChangeName } from './kinds.js';
 
@@ -20,4 +22,11 @@ export function submitChange<N extends ChangeName>(name: N, body: ChangeBody<N>)
     ...(localId !== undefined ? { localId } : {}),
     ...(kind.replaces ? { replaces: true } : {}),
   });
+}
+
+/** Make a change nobody waits on: if the device cannot even store it, say so. */
+export function changeNow<N extends ChangeName>(name: N, body: ChangeBody<N>): void {
+  submitChange(name, body).catch((e: unknown) =>
+    platform().toast.error(errorCopy.failed('send'), { detail: e as Error }),
+  );
 }

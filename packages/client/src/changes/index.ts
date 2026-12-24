@@ -1,4 +1,5 @@
 export * from './fold.js';
+export * from './frames.js';
 export * from './hooks.js';
 export * from './kinds.js';
 export * from './submit.js';

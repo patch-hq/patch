@@ -9,7 +9,13 @@ import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import { type ChatRow, type Connection, useChatStore, useReadEverything } from '@patch/client';
+import {
+  type ChatRow,
+  type Connection,
+  submitChange,
+  useChatStore,
+  useReadEverything,
+} from '@patch/client';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
 import { ChatBar } from '../components/ChatBar.js';
@@ -164,11 +170,9 @@ function ChatPane({
     ) {
       return;
     }
-    try {
-      ws.send({ type: 'chat.stop_request', chatId });
-    } catch (err) {
-      pushError(errorCopy.failed('stop'), { detail: err as Error });
-    }
+    submitChange('chat.stop', { chatId }).catch((err: unknown) =>
+      pushError(errorCopy.failed('stop'), { detail: err as Error }),
+    );
   }
 
   const rowsState = rowsStateOf(timeline);

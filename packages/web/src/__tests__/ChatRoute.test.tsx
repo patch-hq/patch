@@ -1434,7 +1434,7 @@ describe('ChatRoute regression', () => {
   // own `EnterPlanMode`, not a user choice), the permission card grows a 4th,
   // right-aligned escape hatch: approve this one AND drop the chat back to
   // bypass for what comes after, in one click.
-  it('shows an "Approve & resume bypass" escape hatch only while the chat reads plan mode', () => {
+  it('shows an "Approve & resume bypass" escape hatch only while the chat reads plan mode', async () => {
     const send = vi.fn();
     useChatStore.getState().hydrate([
       {
@@ -1485,6 +1485,7 @@ describe('ChatRoute regression', () => {
 
     fireEvent.click(screen.getByTestId('permission-approve-resume-bypass'));
     expect(card.getAttribute('data-resolved')).toBe('approve');
+    await waitFor(() => expect(send.mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(send.mock.calls.map(([f]) => f).filter((f) => !f.type.startsWith('meeting.'))).toEqual([
       {
         type: 'chat.permission_response',
@@ -1909,7 +1910,7 @@ describe('ChatRoute regression', () => {
     expect(useChatStore.getState().timelines['c-send-nows']?.length ?? 0).toBe(0);
   });
 
-  it('Stop button sends chat.stop_request while the chat is running', () => {
+  it('Stop button sends chat.stop_request while the chat is running', async () => {
     const send = vi.fn();
     seedChat('c-stop', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -1918,11 +1919,13 @@ describe('ChatRoute regression', () => {
         ['c-stop']: { ...s.chats['c-stop']!, chatStatus: { state: 'running', since: 0 } },
       },
     }));
-    renderChat('c-stop', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-stop', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('stop-btn'));
-    expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop' });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop' }),
+    );
   });
 
   it('Stop asks first when sub-agents are running, and only sends once confirmed', async () => {
@@ -1938,11 +1941,11 @@ describe('ChatRoute regression', () => {
         },
       },
     }));
-    renderChat('c-stop-agents', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-stop-agents', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('stop-btn'));
-    expect(send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'chat.stop_request' }));
     expect(useUiStore.getState().confirmDialog?.message).toBe(
       'Stopping also kills 2 running sub-agents.',
     );
@@ -1987,9 +1990,9 @@ describe('ChatRoute regression', () => {
     expect(useUiStore.getState().errors.some((e) => /not connected/i.test(e.message))).toBe(true);
   });
 
-  it('Stop whose ws.send throws surfaces "stop failed: …"', () => {
-    const send = vi.fn(() => {
-      throw new Error('closed');
+  it('Stop whose ws.send throws is left in the outbox as not sent', async () => {
+    const send = vi.fn((frame: { type: string }) => {
+      if (frame.type === 'chat.stop_request') throw new Error('closed');
     });
     seedChat('c-stop-throws', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -2001,15 +2004,15 @@ describe('ChatRoute regression', () => {
         },
       },
     }));
-    renderChat('c-stop-throws', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-stop-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('stop-btn'));
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /stop failed closed/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.stop'),
+      ).toMatchObject({ failure: { stage: 'send' } }),
+    );
   });
 
   it('removes a queued (type-ahead) turn via its × affordance and fires chat.unqueue_request', () => {

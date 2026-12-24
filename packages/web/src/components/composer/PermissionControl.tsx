@@ -1,16 +1,15 @@
 import type { JSX } from 'react';
 import { permissionModesFor, type PermissionMode } from '@patch/wire';
-import { getActiveWs } from '../../api/ws.js';
 import {
   ApprovalIcon,
   PERMISSION_MODES,
   approvalDescription,
   approvalWord,
 } from '../../lib/approvalModes.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, changeNow } from '@patch/client';
 import { PopupSelect } from '../PopupSelect.js';
 
-/** The approval mode the chat's next turn will use, as the host resolved it. Disabled offline: `getActiveWs()` is null then. */
+/** The approval mode the chat's next turn will use, as the host resolved it. Disabled offline. */
 export function PermissionControl({
   chatId,
   iconSize,
@@ -34,7 +33,7 @@ export function PermissionControl({
       value={mode ?? ''}
       disabled={offline}
       onChange={(v) => {
-        getActiveWs()?.send({ type: 'chat.settings', chatId, permissionMode: v as PermissionMode });
+        changeNow('chat.settings', { chatId, permissionMode: v as PermissionMode });
       }}
       options={[
         ...(mode === undefined
