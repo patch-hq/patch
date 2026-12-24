@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { submitChange, useChatStore, usePresenceStore } from '@patch/client';
 import type { MeetingState } from '@patch/wire';
 import { setActiveWs } from '../api/ws.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
@@ -9,6 +9,7 @@ import {
   __resetMeetingAudioForTests,
   discardHeldMeetingAudio,
   flushMeetingAudio,
+  heldClipRanges,
   heldMeetingSeconds,
   keepMeetingClip,
   MAX_CLIPS_IN_FLIGHT,
@@ -242,5 +243,29 @@ describe('meeting audio held on this device', () => {
       usePresenceStore.setState({ hosts: hosts(true) });
       await vi.waitFor(() => expect(sentFrames).toHaveBeenCalledTimes(1));
     });
+  });
+
+  it('says which clips are held as ranges, per run and lane', async () => {
+    for (const seq of [0, 1, 2, 5]) await meetingClipStore.put(clip(seq));
+    await meetingClipStore.put(clip(0, { source: 'system' }));
+    await meetingClipStore.put(clip(0, { chatId: 'c2' }));
+    expect(await heldClipRanges('c1')).toEqual({
+      'cap/mic': [
+        [0, 2],
+        [5, 5],
+      ],
+      'cap/system': [[0, 0]],
+    });
+  });
+
+  it('keeps the audio when the null is only that a Start is still waiting to be sent', async () => {
+    startMeetingAudio();
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    await submitChange('meeting.control', { chatId: 'c1', action: 'start' });
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    await meetingClipStore.put(clip(0));
+    useMeetingStore.setState({ byChat: { c1: null } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await meetingClipStore.facts()).toHaveLength(1);
   });
 });

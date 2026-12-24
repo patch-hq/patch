@@ -20,6 +20,8 @@ export const CHANGE_LABELS: Readonly<Record<string, string>> = {
   'chat.fork': 'Edit',
   'task.op': 'Task change',
   'draft.sync': 'Draft',
+  'meeting.control': 'Meeting',
+  'meeting.audioRetry': 'Retry audio',
   'job.create': 'New job',
   'job.patch': 'Job change',
   'job.delete': 'Delete job',
