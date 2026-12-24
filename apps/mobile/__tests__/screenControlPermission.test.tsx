@@ -131,7 +131,7 @@ describe('Screen control card (phone)', () => {
     await actAsync(() => {
       findHost(r.root, byTestId('screen-control-cancel')).props['onPress']();
     });
-    expect(ws.safeSend).toHaveBeenCalledWith({
+    expect(ws.send).toHaveBeenCalledWith({
       type: 'patch.screen_control.drive',
       chatId: CHAT,
       action: 'stop',
@@ -142,6 +142,12 @@ describe('Screen control card (phone)', () => {
     await flush();
     expect(textOf(r.root)).toContain('Ready');
     expect(queryHost(r.root, byTestId('screen-control-open-again'))).toBeNull();
+
+    // A person has control: the agent is not carrying on.
+    setSession({ driver: 'user', since: 1 });
+    await flush();
+    expect(textOf(r.root)).toContain('Approved');
+    expect(textOf(r.root)).not.toContain('carrying on');
   });
 
   it('asks the host for its status once, not on a poll', async () => {

@@ -5,7 +5,8 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
-import type { RunningItem } from '@patch/wire';
+import { errorCopy, type RunningItem } from '@patch/wire';
+import { useUiStore } from '../src/stores/uiStore';
 import {
   renderRN,
   queryHost,
@@ -436,7 +437,7 @@ describe('screen control', () => {
     const row = findHost(r.root, byTestId('status-screen'));
     expect(hasText(row, 'Clicking')).toBe(true);
     press(r, 'status-screen-take-over');
-    expect(ws.safeSend).toHaveBeenCalledWith(drive('take-over'));
+    expect(ws.send).toHaveBeenCalledWith(drive('take-over'));
   });
 
   it("Stop ends this chat's session, never the host-wide stop", () => {
@@ -444,8 +445,22 @@ describe('screen control', () => {
     session(agent);
     openSheet(r);
     press(r, 'status-screen-stop');
-    expect(ws.safeSend).toHaveBeenCalledWith(drive('stop'));
+    expect(ws.send).toHaveBeenCalledWith(drive('stop'));
     expect(apiMocks.stopComputerUse).not.toHaveBeenCalled();
+  });
+
+  it('a Stop pressed with no link says it was not sent', () => {
+    useUiStore.setState({ errors: [] });
+    ws.send.mockImplementationOnce(() => {
+      throw new Error('not connected');
+    });
+    const r = renderRN(<Harness />);
+    session(agent);
+    openSheet(r);
+    press(r, 'status-screen-stop');
+    expect(useUiStore.getState().errors).toMatchObject([
+      { message: errorCopy.title('notConnected').text },
+    ]);
   });
 
   it('after a take over says You have control and offers Hand back', () => {
@@ -457,7 +472,7 @@ describe('screen control', () => {
     expect(hasText(row, 'agent paused')).toBe(true);
     expect(queryHost(r.root, byTestId('status-screen-take-over'))).toBeNull();
     press(r, 'status-screen-hand-back');
-    expect(ws.safeSend).toHaveBeenCalledWith(drive('hand-back'));
+    expect(ws.send).toHaveBeenCalledWith(drive('hand-back'));
   });
 
   it('says Waiting for you while a permission is awaited', () => {

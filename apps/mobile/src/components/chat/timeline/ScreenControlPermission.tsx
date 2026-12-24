@@ -1,13 +1,12 @@
 import React from 'react';
 import { errorCopy, screenPermissionSteps, type ScreenBlocked } from '@patch/wire';
 import { api } from '../../../api/rest';
-import { getWs } from '../../../api/ws';
+import { driveScreen } from '../../../lib/screenDrive';
 import {
   type ChatEventEntry,
   useHostName,
   useChatStore,
   useScreenSession,
-  sendScreenDrive,
   usePreferencesStore,
   requirePreferences,
 } from '@patch/client';
@@ -70,7 +69,7 @@ export function ScreenControlPermission({
       )?.seq === entry.seq,
   );
   const live = approved && latest ? session : undefined;
-  const callRunning = !!live;
+  const callRunning = live?.driver === 'agent';
   const waitingFor = live?.waitingFor;
   const blocked = waitingFor ?? (resolved ? undefined : hostBlocked);
   const waiting = waitingFor !== undefined;
@@ -126,7 +125,7 @@ export function ScreenControlPermission({
           <Row
             testID="screen-control-cancel"
             title="Cancel"
-            onPress={() => sendScreenDrive((e) => getWs().safeSend(e), chatId, 'stop')}
+            onPress={() => driveScreen(chatId, 'stop')}
           />
         </>
       ) : null}
