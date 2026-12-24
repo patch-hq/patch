@@ -285,7 +285,7 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
     }
   });
 
-  it('puts every chat command for a chat on another host to the server, and answers as it does', async () => {
+  it('puts a chat command for a chat on another host to the server, and answers as it does', async () => {
     const { daemon, jobs } = setup();
     const asked: Array<{ path: string; body: unknown }> = [];
     const serverApi = async (c: { path: string; body?: unknown }) => {
@@ -308,7 +308,8 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
       expect((await post('resume-now')).json()).toEqual({ ok: true });
       expect((await post('continue-turn')).statusCode).toBe(200);
       expect((await post('model', { model: 'opus' })).statusCode).toBe(200);
-      expect((await post('snooze', { snoozedUntil: null })).statusCode).toBe(200);
+      // Snoozing a chat elsewhere is behind an account setting, so it is not passed on from here.
+      expect((await post('snooze', { snoozedUntil: null })).statusCode).toBe(404);
       const refused = await post('disable', { disabled: true });
       expect(refused.statusCode).toBe(403);
       expect(refused.json()).toEqual({ error: 'not a special thread' });
@@ -316,7 +317,6 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
         { path: '/api/chats/far-chat/resume-now', body: undefined },
         { path: '/api/chats/far-chat/continue-turn', body: undefined },
         { path: '/api/chats/far-chat/model', body: { model: 'opus' } },
-        { path: '/api/chats/far-chat/snooze', body: { snoozedUntil: null } },
         { path: '/api/chats/far-chat/disable', body: { disabled: true } },
       ]);
     } finally {
