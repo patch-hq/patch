@@ -15,7 +15,7 @@ export function useScreenLoad<T>(
   latest.current = load;
   const owner = useMemo(
     () => createLoad<T>((signal) => latest.current(signal)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new key is a new load
+    // a new key is a new load
     [key],
   );
   useEffect(() => {
