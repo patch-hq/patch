@@ -10,10 +10,14 @@ import { recordings } from './recordings.js';
 import { resumeRecordings } from './resumeRecordings.js';
 import { holdRecording } from './recordingLock.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { outbox } from '@patch/client';
+import { resetOutbox } from './outbox.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 
 const transcribe = vi.hoisted(() => vi.fn());
 vi.mock('../api/rest.js', () => ({ api: { voiceTranscribe: transcribe } }));
+// The outbox was loaded with the real api before this file's mock, so its hook check is spied on there.
+const checkHooks = vi.fn();
 
 const target = { kind: 'composer' as const, id: 'c1', label: 'Chat' };
 const second = new Int16Array(16000).fill(7);
@@ -194,6 +198,62 @@ describe('a recording on the device when the page opens', () => {
       await resumeRecordings();
       expect(transcribe).toHaveBeenCalledTimes(1);
       remove.mockRestore();
+    });
+  });
+
+  describe('a Send pressed before the page went', () => {
+    beforeEach(async () => {
+      checkHooks.mockReset();
+      const real = await vi.importActual<typeof import('../api/rest.js')>('../api/rest.js');
+      vi.spyOn(real.api, 'checkHooks').mockImplementation(checkHooks as never);
+      resetOutbox();
+    });
+
+    it('sends what landed as a held turn the hooks check, and clears the draft', async () => {
+      await record('s1', 'a1', { sendAfter: true });
+      transcribe.mockResolvedValue({ transcript: 'send me' });
+      checkHooks.mockResolvedValue({ decision: 'allow', results: [] });
+      await resumeRecordings();
+      await vi.waitFor(() => expect(checkHooks).toHaveBeenCalledWith('c1', 'send me', []));
+      expect(useComposerDraftStore.getState().get('c1')).toBe('');
+      expect(outbox.turns().map((t) => t.text)).toEqual(['send me']);
+      expect(await recordings.store.list('a1')).toEqual([]);
+    });
+
+    it('a hook that blocks it leaves it held in the transcript, said once', async () => {
+      await record('s2', 'a1', { sendAfter: true });
+      transcribe.mockResolvedValue({ transcript: 'blocked words' });
+      checkHooks.mockResolvedValue({
+        decision: 'block',
+        results: [{ decision: 'block', analysis: 'no' }],
+      });
+      await resumeRecordings();
+      await vi.waitFor(() => expect(outbox.turns()[0]?.failure?.stage).toBe('blocked'));
+    });
+
+    it('words with nowhere to go but a new draft are not sent', async () => {
+      await record('s3', 'a1', {
+        sendAfter: true,
+        target: { kind: 'composer', id: 'new', draftId: 'gone', label: 'New chat' },
+      });
+      transcribe.mockResolvedValue({ transcript: 'lost words' });
+      await resumeRecordings();
+      expect(outbox.turns()).toEqual([]);
+      expect(checkHooks).not.toHaveBeenCalled();
+    });
+
+    it('a new-chat draft that is still there is not sent either, and says so', async () => {
+      const draftId = useNewChatDraftStore.getState().create();
+      await record('s4', 'a1', {
+        sendAfter: true,
+        target: { kind: 'composer', id: 'new', draftId, label: 'New chat' },
+      });
+      transcribe.mockResolvedValue({ transcript: 'kept words' });
+      await resumeRecordings();
+      expect(outbox.turns()).toEqual([]);
+      expect(useUiStore.getState().errors.some((e) => /new-chat draft/.test(e.detail ?? ''))).toBe(
+        true,
+      );
     });
   });
 });

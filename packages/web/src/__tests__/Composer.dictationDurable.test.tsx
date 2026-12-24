@@ -342,6 +342,16 @@ describe('web dictation is kept on the device', () => {
     }
   });
 
+  it('a Send pressed is kept with the recording, so a set-aside or a kill still sends it', async () => {
+    vi.spyOn(api, 'voiceTranscribe').mockImplementation((() => new Promise(() => {})) as never);
+    const d = dictate(async () => Promise.reject(new Error('no link')));
+    await listening(d);
+    d.speak(2);
+    await waitFor(async () => expect(await kept()).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('send-btn'));
+    await waitFor(async () => expect((await kept())[0]?.sendAfter).toBe(true));
+  });
+
   describe('with no connection', () => {
     beforeEach(() => {
       usePresenceStore.getState().setConnection('offline');
