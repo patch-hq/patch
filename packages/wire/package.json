@@ -92,6 +92,11 @@
       "import": "./dist/dictation-segmenter.js",
       "default": "./dist/dictation-segmenter.js"
     },
+    "./recording-pieces": {
+      "types": "./dist/recording-pieces.d.ts",
+      "import": "./dist/recording-pieces.js",
+      "default": "./dist/recording-pieces.js"
+    },
     "./clip-speech": {
       "types": "./dist/clip-speech.d.ts",
       "import": "./dist/clip-speech.js",
