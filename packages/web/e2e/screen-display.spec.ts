@@ -436,6 +436,23 @@ test('a token in the address is kept only after the person confirms, and leaves 
   await expect.poll(() => hellos.length).toBe(1);
 });
 
+test('the app reopening its own display is not asked, though the display has renewed its token', async ({
+  page,
+}) => {
+  await page.routeWebSocket('**/device/control', () => undefined);
+  await page.goto(`${PAGE}#token=${encodeURIComponent(TOKEN)}`);
+  await page.getByRole('button', { name: 'Set up' }).click();
+  await expect.poll(() => stored(page)).toBe(TOKEN);
+  const renewed = `${TOKEN}-renewed`;
+  await page.evaluate((t) => localStorage.setItem('patch.screen.token.v1', t), renewed);
+
+  await page.goto('about:blank');
+  await page.goto(`${PAGE}#token=${encodeURIComponent(TOKEN)}`);
+  await expect(page.locator('.home, .i-a').first()).toBeVisible();
+  await expect(page.locator('.setup')).toHaveCount(0);
+  expect(await stored(page)).toBe(renewed);
+});
+
 test('a link cannot take over a screen that is set up: declining keeps its token', async ({
   page,
 }) => {
@@ -444,7 +461,7 @@ test('a link cannot take over a screen that is set up: declining keeps its token
   await page.getByRole('button', { name: 'Set up' }).click();
   await expect.poll(() => stored(page)).toBe(TOKEN);
 
-  const other = `x.${TOKEN.split('.')[1]}.theirs`;
+  const other = `x.${b64({ surface_id: 'scr2', surface_kind: 'screen' })}.theirs`;
   await page.goto('about:blank');
   await page.goto(`${PAGE}#token=${encodeURIComponent(other)}`);
   await expect(page.locator('.setup.pair')).toContainText('Replace the screen set up here?');
