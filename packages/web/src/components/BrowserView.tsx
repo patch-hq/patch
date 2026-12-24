@@ -25,10 +25,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Hand,
   Layers,
   Lock,
-  Play,
   RotateCw,
   ClipboardPaste,
   TextSelect,
@@ -56,6 +54,7 @@ import {
   useBrowserWatch,
   type ViewerViewport,
 } from '../lib/browserView.js';
+import { HandBackChip, TakeOverChip } from './DriveChips.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
@@ -144,28 +143,17 @@ export function DriveAction({
   if (!tabId || !state) return null;
   if (state === 'user') {
     return (
-      <button
-        type="button"
-        className="chip selected"
-        data-testid="browser-hand-back"
-        onClick={() => sendDrive(chatId, tabId, 'agent')}
-      >
-        <Play size={13} aria-hidden /> Hand back
-      </button>
+      <HandBackChip testId="browser-hand-back" onClick={() => sendDrive(chatId, tabId, 'agent')} />
     );
   }
   return (
-    <button
-      type="button"
-      className="chip"
-      data-testid="browser-take-over"
+    <TakeOverChip
+      testId="browser-take-over"
       onClick={() => {
         sendDrive(chatId, tabId, 'user');
         onTakeOver?.();
       }}
-    >
-      <Hand size={14} aria-hidden /> Take over
-    </button>
+    />
   );
 }
 

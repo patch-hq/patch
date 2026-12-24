@@ -119,6 +119,7 @@ describe('voiceAppView', () => {
       'host.online',
       'host.offline',
       'call.ack',
+      'call.refused',
       'call.set',
       'feed.reset',
     ]) {

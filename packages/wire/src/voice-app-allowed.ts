@@ -93,6 +93,7 @@ export const VOICE_APP_ALLOWED: {
     'call.set',
     'call.record',
     'call.ack',
+    'call.refused',
     'call.surface_gone',
     // A developer-log request for this device.
     'device.log_request',

@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type {
   CallRecord,
+  CallTakeEvent,
   ChatVoiceHandoffEvent,
   VoiceRelayInstructions,
   WireEvent,
@@ -37,6 +38,8 @@ import {
   type RealCharge,
 } from './voiceCost.js';
 import type { VoiceLedger } from './voiceLedger.js';
+import type { CallRegistry } from '../calls/callRegistry.js';
+import { RemoteRelayError } from '../remote-relay.js';
 import { formatCallReply, spokenTime } from '@patch/wire';
 import { theSurface } from '@patch/wire/call-model';
 import { CALL_SWITCHED_LINE } from '@patch/wire/audio';
@@ -103,7 +106,12 @@ export interface ChatVoiceHost {
   permissions: Pick<ChatPermissions, 'pendingFor' | 'respond'>;
 }
 
-export type MoveCallOutcome = { open: false } | { open: true; outcome: SwitchOutcome };
+export type MoveCallOutcome =
+  | { open: false }
+  | {
+      open: true;
+      outcome: { ok: true; chatId: string; name: string } | { ok: false; message: string };
+    };
 
 export interface ChatVoice {
   makeTimeline(init: SessionInit): VoiceTimeline;
@@ -117,6 +125,12 @@ export interface ChatVoice {
    * `open` is false when no call is open on `fromChatId`.
    */
   moveCall(fromChatId: string, chat: string, message?: string): Promise<MoveCallOutcome>;
+  /** The server moves a call to a chat on this host: run it there. Rejects with why it cannot, having changed nothing. */
+  takeCall(req: CallTakeEvent): Promise<CallRecord>;
+  /** Another host runs the call now: let it go here, saying where it went. */
+  releaseCall(callId: string, toName: string): void;
+  /** A call taken from another host has its line up here: its voice says which chat it is on. */
+  callArrived(info: { sessionId: string; chatId: string }): void;
   /**
    * End the call open on a chat as the agent ending it (`patch_end_call`): an app call held by this
    * host's audio server, or a direct call, whose line is on its device and which ends by its record.
@@ -240,7 +254,7 @@ export function createChatVoice(deps: {
   isLocal?: (chatId: string) => boolean;
   /** Hang an open call up as the agent ending it: ended sound, bar cleared, no redial. */
   endCall?: (sessionId: string) => void;
-  /** Move an open call to another chat: the session, its announcement and its surface's bar. */
+  /** Aim an open call's session at another chat. */
   retargetCall?: (sessionId: string, chatId: string) => void;
   /** The direct call open on a chat, by its call id: it has no session on this host. */
   directCallOn?: (chatId: string) => string | undefined;
@@ -248,8 +262,21 @@ export function createChatVoice(deps: {
   endOpenCall?: (chatId: string, goodbye?: string) => Promise<boolean>;
   /** End a direct call's record; the device holding its line hangs up. */
   endDirectCall?: (callId: string) => void;
-  /** Put a direct call's record on another chat; the device holding its line follows. */
-  switchDirectCall?: (callId: string, chatId: string) => void;
+  /**
+   * Ask the server to move the call on `fromChatId` to another chat, on whichever host that is; no
+   * `callId` when no call is open there. Rejects with why it cannot move.
+   */
+  switchCall?: (req: {
+    fromChatId: string;
+    targetChatId: string;
+    message?: string;
+  }) => Promise<{ callId?: string }>;
+  /** The call an open session carries; undefined for a voice device's, which has no record. */
+  callOfSession?: (sessionId: string) => string | undefined;
+  /** Why a voice agent call could not open on this host now, or null. */
+  callRefusal?: () => string | null;
+  /** The call records this host keeps. */
+  records?: Pick<CallRegistry, 'get' | 'take' | 'release'>;
   ledger: VoiceLedger;
   logger: Logger;
   /** A call was costed: the host's totals changed. */
@@ -702,61 +729,63 @@ export function createChatVoice(deps: {
     },
 
     async switchChat(sessionId, fromChatId, chat, message): Promise<SwitchOutcome> {
-      if (!deps.retargetCall) throw new Error('this host cannot move a call to another chat');
-      const outcome = await switchTarget(fromChatId, chat);
-      if (!outcome.ok) return outcome;
-      deps.retargetCall(sessionId, outcome.chatId);
-      recordSwitch(fromChatId, outcome, message);
-      logger.info(
-        { sessionId, from: fromChatId, to: outcome.chatId },
-        'voice: the call moved to another chat',
-      );
-      return outcome;
+      const callId = deps.callOfSession?.(sessionId);
+      if (callId === undefined) return switchDevice(sessionId, fromChatId, chat, message);
+      voiceAsked.set(callId, '');
+      try {
+        const moved = await askToMove(fromChatId, chat, message);
+        if (!moved.open) return { ok: false, message: 'The call is over.' };
+        if (!moved.outcome.ok) return moved.outcome;
+        // Empty when the call left this host: the voice there starts from its own chat's context.
+        return { ...moved.outcome, context: voiceAsked.get(callId) ?? '' };
+      } finally {
+        voiceAsked.delete(callId);
+      }
     },
   };
 
-  /**
-   * Tell both chats the call moved (spec/07 § Switching a call's chat): a call line in each. The
-   * arriving chat's agent is woken only by a note, as the user's own words with where the call
-   * came from; without one it is just owed the line, which rides with its next turn.
-   */
-  function recordSwitch(
-    fromChatId: string,
-    to: { chatId: string; name: string },
-    message: string | undefined,
-  ): void {
-    const fromName = chatLabel(fromChatId);
-    note(fromChatId, `Call switched to ${to.name}`);
-    const arrived = `Call switched from ${fromName}`;
-    const said = message?.trim();
-    if (said === undefined || said === '') {
-      note(to.chatId, arrived, { owed: true });
-      return;
-    }
-    note(to.chatId, arrived);
-    daemon.intake
-      .sendInput({
-        chatId: to.chatId,
-        message: `[call] The user's call switched here from "${fromName}". The user says: ${said}`,
-        localId: randomUUID(),
-        fromUser: true,
-      })
-      .catch((err: Error) =>
-        logger.error(
-          { chatId: to.chatId, err: err.message },
-          'voice: the chat the call switched to could not be told',
-        ),
-      );
-  }
+  /** Calls whose own voice asked to move, with the arriving chat's context: its tool's answer carries it, so it is not pushed too. */
+  const voiceAsked = new Map<string, string>();
 
   /**
-   * Where a call switching chats goes (spec/07 § Switching a call's chat): the chat
-   * the name or id fits, on this host, with its start context read. A chat that
-   * fits no name or several, is the call's own, is on another computer or cannot
-   * be read is refused with the reason.
+   * Move the call on `fromChatId` to the chat a name or id fits (spec/07 § Switching a call's chat).
+   * The server finds both hosts and moves it; this host may be neither.
    */
-  async function switchTarget(fromChatId: string, chat: string): Promise<SwitchOutcome> {
-    if (!deps.isLocal) throw new Error('this host cannot move a call to another chat');
+  async function askToMove(
+    fromChatId: string,
+    chat: string,
+    message: string | undefined,
+  ): Promise<MoveCallOutcome> {
+    if (!deps.switchCall) throw new Error('this host cannot move a call to another chat');
+    try {
+      const target = await deps.lookup.resolve(chat, fromChatId);
+      const said = message?.trim();
+      const { callId } = await deps.switchCall({
+        fromChatId,
+        targetChatId: target.chatId,
+        ...(said !== undefined && said !== '' ? { message: said } : {}),
+      });
+      if (callId === undefined) return { open: false };
+      const name = target.name?.trim() || target.chatId;
+      return { open: true, outcome: { ok: true, chatId: target.chatId, name } };
+    } catch (err) {
+      if (err instanceof ChatLookupError || err instanceof RemoteRelayError) {
+        return { open: true, outcome: { ok: false, message: err.message } };
+      }
+      throw err;
+    }
+  }
+
+  /** A voice device's session has no call record, and its line runs to this host: it moves only between chats here. */
+  async function switchDevice(
+    sessionId: string,
+    fromChatId: string,
+    chat: string,
+    message: string | undefined,
+  ): Promise<SwitchOutcome> {
+    if (!deps.isLocal || !deps.retargetCall) {
+      throw new Error('this host cannot move a call to another chat');
+    }
     let target: ChatEntry;
     try {
       target = await deps.lookup.resolve(chat, fromChatId);
@@ -771,12 +800,88 @@ export function createChatVoice(deps: {
     if (!deps.isLocal(target.chatId)) {
       return {
         ok: false,
-        message: `"${name}" is on another computer, so the call cannot move there.`,
+        message: `"${name}" is on another computer, and a voice device's call can only move between chats on its own.`,
       };
     }
-    // The start context first: a chat that cannot be read is not moved to.
     const context = await startContext(target.chatId);
+    deps.retargetCall(sessionId, target.chatId);
+    note(fromChatId, `Call switched to ${name}`);
+    recordArrival(target.chatId, chatLabel(fromChatId), message);
     return { ok: true, chatId: target.chatId, name, context };
+  }
+
+  /**
+   * Tell the arriving chat the call moved to it. Its agent is woken only by a note, as the user's
+   * own words with where the call came from; without one it is just owed the line, which rides with
+   * its next turn.
+   */
+  function recordArrival(chatId: string, fromName: string, message: string | undefined): void {
+    const arrived = `Call switched from ${fromName}`;
+    const said = message?.trim();
+    if (said === undefined || said === '') {
+      note(chatId, arrived, { owed: true });
+      return;
+    }
+    note(chatId, arrived);
+    daemon.intake
+      .sendInput({
+        chatId,
+        message: `[call] The user's call switched here from "${fromName}". The user says: ${said}`,
+        localId: randomUUID(),
+        fromUser: true,
+      })
+      .catch((err: Error) =>
+        logger.error(
+          { chatId, err: err.message },
+          'voice: the chat the call switched to could not be told',
+        ),
+      );
+  }
+
+  /** Takes still being prepared; a release while one is means the server has given up on it. */
+  const takesUnderway = new Map<string, { givenUp: boolean }>();
+
+  /** The server moves a call to a chat here, from this host or another: run it, or throw why not. */
+  async function takeCall(req: CallTakeEvent): Promise<CallRecord> {
+    const { records } = deps;
+    if (!records || !deps.isLocal) throw new Error('this host cannot take a call');
+    const { chatId, record, holder } = req;
+    const { callId } = record;
+    if (!deps.isLocal(chatId)) throw new Error(`The chat "${req.toName}" is not here any more.`);
+    // Read first: a chat that cannot be read is not moved to.
+    const underway = { givenUp: false };
+    takesUnderway.set(callId, underway);
+    const context = await startContext(chatId).finally(() => {
+      if (takesUnderway.get(callId) === underway) takesUnderway.delete(callId);
+    });
+    if (underway.givenUp)
+      throw new Error('the server stopped waiting for this host to take the call');
+    const here = records.get(callId);
+    if (record.kind === 'agent' && here === undefined && record.state !== 'paused') {
+      const refusal = deps.callRefusal?.() ?? null;
+      if (refusal !== null) throw new Error(refusal);
+    }
+    const sessionId = here?.sessionId ?? null;
+    const taken = records.take(record, chatId, holder);
+    if (here === undefined) {
+      // It was said to have started in the chat it began on, and this part of it is a new one here.
+      callsAnnounced.add(callId);
+      const written = linesWritten.indexOf(callId);
+      if (written !== -1) linesWritten.splice(written, 1);
+    } else if (taken.sessionId !== null && taken.sessionId === sessionId) {
+      deps.retargetCall?.(sessionId, chatId);
+      if (voiceAsked.has(callId)) voiceAsked.set(callId, context);
+      else deps.sessionById?.(sessionId)?.pushMessage(switchedMessage(req.toName, context));
+    }
+    if (record.chatId !== chatId) {
+      if (here !== undefined) note(record.chatId, `Call switched to ${req.toName}`);
+      recordArrival(chatId, req.fromName, req.message);
+    }
+    logger.info(
+      { callId, from: record.chatId, to: chatId, fromThisHost: here !== undefined },
+      'voice: the call moved to a chat here',
+    );
+    return taken;
   }
 
   /**
@@ -924,29 +1029,32 @@ export function createChatVoice(deps: {
       return true;
     },
 
-    async moveCall(fromChatId, chat, message): Promise<MoveCallOutcome> {
-      const [sessionId] = deps.openCallIdsOn(fromChatId);
-      if (sessionId === undefined) {
-        // A direct call has no session here: its record is changed, and the device
-        // holding its line follows it to the chat (spec/07 § Switching a call's chat).
-        const callId = deps.directCallOn?.(fromChatId);
-        if (callId === undefined || !deps.switchDirectCall) return { open: false };
-        const outcome = await switchTarget(fromChatId, chat);
-        if (outcome.ok) {
-          deps.switchDirectCall(callId, outcome.chatId);
-          recordSwitch(fromChatId, outcome, message);
-          logger.info(
-            { callId, from: fromChatId, to: outcome.chatId },
-            'voice: the direct call moved to another chat',
-          );
-        }
-        return { open: true, outcome };
-      }
-      const outcome = await link.switchChat(sessionId, fromChatId, chat, message);
-      if (outcome.ok) {
-        deps.sessionById?.(sessionId)?.pushMessage(switchedMessage(outcome.name, outcome.context));
-      }
-      return { open: true, outcome };
+    moveCall: askToMove,
+
+    takeCall,
+
+    releaseCall(callId, toName) {
+      const underway = takesUnderway.get(callId);
+      if (underway !== undefined) underway.givenUp = true;
+      const record = deps.records?.get(callId);
+      if (record === undefined) return;
+      note(record.chatId, `Call switched to ${toName}`);
+      deps.records?.release(callId);
+      // What it used here is this chat's to show; an open session's own part comes as it closes.
+      if (record.sessionId === null) flushCall(callId);
+      callsAnnounced.delete(callId);
+      logger.info({ callId, from: record.chatId }, 'voice: the call moved to another host');
+    },
+
+    callArrived({ sessionId, chatId }) {
+      deps
+        .sessionById?.(sessionId)
+        ?.pushMessage(
+          switchedMessage(
+            chatLabel(chatId),
+            'You were given this chat as it stands when this session began.',
+          ),
+        );
     },
 
     async submitUserTurn({ chatId, message, source, onReplyText }) {

@@ -1,0 +1,191 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { CallRecord, WireEvent } from '@patch/wire';
+import { CallRelay } from '../src/ws/call-relay.js';
+import { CallSwitcher } from '../src/ws/call-switch.js';
+
+const live: CallRecord = {
+  callId: 'call-1',
+  kind: 'agent',
+  chatId: 'near',
+  state: 'live',
+  surfaceId: 'phone',
+  surfaceKind: 'mobile',
+  sessionId: 's1',
+  startedAt: 1,
+  rev: 4,
+};
+
+/** Two hosts, `h1` with the chat `near` and `h2` with `far`; `old` hosts cannot move calls. */
+function build(opts: { old?: string[]; offline?: string[] } = {}) {
+  const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never;
+  const toHost: Array<{ hostId: string; event: WireEvent }> = [];
+  const send = (hostId: string, event: WireEvent): boolean => {
+    toHost.push({ hostId, event });
+    return true;
+  };
+  const chats: Record<string, { hostId: string; name: string | null; folder: string }> = {
+    near: { hostId: 'h1', name: 'Near', folder: '/a' },
+    far: { hostId: 'h2', name: null, folder: '/work/garden' },
+  };
+  const calls = new CallRelay({
+    logger,
+    sendToAll: () => 0,
+    onMissed: () => undefined,
+    sendToHost: (hostId, _surfaceId, event) => send(hostId, event),
+    hostOfChat: async (chatId) => chats[chatId]?.hostId,
+  });
+  const switcher = new CallSwitcher({
+    logger,
+    calls,
+    chat: async (chatId) => chats[chatId],
+    isOnline: (hostId) => !(opts.offline ?? []).includes(hostId),
+    callMoves: (hostId) => !(opts.old ?? []).includes(hostId),
+    hostLabel: (hostId) => `Computer ${hostId}`,
+    refuseAway: (hostId) => ({
+      error: 'host_offline',
+      message: `Computer ${hostId} is offline`,
+      hostId,
+    }),
+    sendToHost: send,
+    sendToSurface: () => true,
+  });
+  calls.fromHost('h1', { type: 'call.record', record: live });
+  const sent = (type: string) => toHost.filter((s) => s.event.type === type);
+  return { calls, switcher, sent };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe('switching a call to another chat', () => {
+  it.each(['h1', 'h2'])('refuses when %s cannot move calls yet, and asks nobody', async (old) => {
+    const { switcher, sent, calls } = build({ old: [old] });
+    expect(await switcher.switchCall('call-1', 'far')).toMatchObject({
+      moved: false,
+      code: 'host_too_old',
+      message: expect.stringContaining(`Computer ${old} needs updating`),
+    });
+    expect(sent('call.take')).toEqual([]);
+    expect(calls.find({ callId: 'call-1' })).toMatchObject({ hostId: 'h1' });
+  });
+
+  it('takes, then releases, naming a chat with no name by its folder; the old host has no say after', async () => {
+    const { switcher, sent, calls } = build();
+    const moving = switcher.switchCall('call-1', 'far');
+    await settle();
+    const take = sent('call.take')[0]!;
+    expect(take).toMatchObject({ hostId: 'h2', event: { fromName: 'Near', toName: 'garden' } });
+    expect(sent('call.release')).toEqual([]);
+    expect(await switcher.switchCall('call-1', 'far')).toMatchObject({ code: 'busy' });
+    const { requestId } = take.event as { requestId: string };
+    const record: CallRecord = { ...live, chatId: 'far', state: 'connecting', rev: 5 };
+    // Another host's answer to the same id is not the target's.
+    const answer = { type: 'call.take.response' as const, requestId, ok: true, record };
+    await switcher.fromHost(answer, 'h1');
+    expect(sent('call.release')).toEqual([]);
+    await switcher.fromHost(answer, 'h2');
+    expect(await moving).toEqual({ moved: true, callId: 'call-1' });
+    expect(sent('call.release')).toMatchObject([{ hostId: 'h1' }]);
+    calls.fromHost('h1', { type: 'call.record', record: { ...live, state: 'ended', rev: 50 } });
+    expect(calls.records()).toEqual([record]);
+  });
+
+  /** Start the move, let the old host say `change`, then answer that the far host took the call. */
+  async function takenWhile(change: Partial<CallRecord>) {
+    const b = build();
+    const moving = b.switcher.switchCall('call-1', 'far');
+    await settle();
+    const take = b.sent('call.take')[0]!.event as Extract<WireEvent, { type: 'call.take' }>;
+    b.calls.fromHost('h1', { type: 'call.record', record: { ...live, rev: 6, ...change } });
+    const record: CallRecord = {
+      ...take.record,
+      chatId: 'far',
+      state: 'connecting',
+      rev: take.record.rev + 1,
+    };
+    const { requestId } = take;
+    await b.switcher.fromHost({ type: 'call.take.response', requestId, ok: true, record }, 'h2');
+    return { ...b, result: await moving };
+  }
+
+  it.each<[string, Partial<CallRecord>]>([
+    ['ended', { state: 'ended', endReason: 'ended_by_user' }],
+    ['paused', { state: 'paused', pauseReason: 'button', sessionId: null }],
+    ['taken by another device', { surfaceId: 'desk', surfaceKind: 'desktop' }],
+  ])('a call %s while it is being taken stays as the user left it', async (_what, change) => {
+    const { result, sent, calls } = await takenWhile(change);
+    expect(result).toMatchObject({ moved: false });
+    expect(sent('call.release')).toMatchObject([{ hostId: 'h2' }]);
+    expect(calls.records().some((r) => r.chatId === 'far')).toBe(false);
+  });
+
+  it('what the old host said meanwhile never outranks the record as taken', async () => {
+    const { result, calls } = await takenWhile({ state: 'lost' });
+    expect(result).toMatchObject({ moved: true });
+    expect(calls.records()[0]!.rev).toBeGreaterThan(6);
+  });
+
+  it('answers a chat with no call, a chat that does not exist, and the chat it is on', async () => {
+    const { switcher, sent } = build();
+    const ask = async (fromChatId: string, targetChatId: string) => {
+      await switcher.fromHost(
+        { type: 'patch.call_switch', requestId: 'r', sourceChatId: 'x', fromChatId, targetChatId },
+        'h2',
+      );
+      return sent('patch.call_switch.response').at(-1);
+    };
+    const none = await ask('far', 'near');
+    expect(none).toMatchObject({ hostId: 'h2', event: { ok: true } });
+    expect(none!.event).not.toHaveProperty('callId');
+    expect(await ask('near', 'nowhere')).toMatchObject({
+      event: { ok: false, error: { code: 'chat_not_found' } },
+    });
+    expect(await ask('near', 'near')).toMatchObject({
+      event: { ok: false, error: { code: 'already_there' } },
+    });
+  });
+});
+
+describe('acting on a call from a chat on another host', () => {
+  const say = {
+    type: 'patch.call_action' as const,
+    requestId: 'a1',
+    sourceChatId: 'far',
+    targetChatId: 'far',
+    action: { kind: 'say' as const, text: 'hello' },
+  };
+
+  it('a line to say goes to the voice agent call the user is on, and its answer back to the asker', async () => {
+    const { switcher, sent } = build();
+    await switcher.fromHost(say, 'h2');
+    expect(sent('patch.call_action')).toMatchObject([
+      { hostId: 'h1', event: { targetChatId: 'near', action: { text: 'hello' } } },
+    ]);
+    const answer = { type: 'patch.call_action.response' as const, requestId: 'a1', ok: true };
+    await switcher.fromHost({ ...answer, outcome: 'said' }, 'h1');
+    expect(sent('patch.call_action.response')).toMatchObject([
+      { hostId: 'h2', event: { outcome: 'said' } },
+    ]);
+  });
+
+  it('says at once that the host running the call is too old to act on it', async () => {
+    const { switcher, sent } = build({ old: ['h1'] });
+    await switcher.fromHost(say, 'h2');
+    expect(sent('patch.call_action')).toEqual([]);
+    expect(sent('patch.call_action.response')).toMatchObject([
+      { hostId: 'h2', event: { ok: false, error: { code: 'host_too_old' } } },
+    ]);
+  });
+
+  it('says when no call is open, and when the host running it is offline', async () => {
+    const { switcher, sent } = build({ offline: ['h1'] });
+    const end = { ...say, action: { kind: 'end' as const } };
+    await switcher.fromHost(end, 'h2');
+    expect(sent('patch.call_action.response').at(-1)).toMatchObject({
+      event: { ok: true, outcome: 'no_call' },
+    });
+    await switcher.fromHost({ ...end, targetChatId: 'near' }, 'h2');
+    expect(sent('patch.call_action.response').at(-1)).toMatchObject({
+      event: { ok: false, error: { code: 'host_offline' } },
+    });
+  });
+});

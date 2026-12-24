@@ -1,3 +1,5 @@
+import Foundation
+
 // Run with `npm run test:native` on a machine with swiftc.
 
 var failures = 0
@@ -23,5 +25,123 @@ walkTree(from: 0, key: { $0 }, children: { node in node == 0 ? [1, 2] : [] }, ma
     return node != 1
 }
 check(stopped == [0, 1], "visit returning false stops the walk")
+
+// MARK: - Session policy
+
+/// A session whose first show was the agent's, on a computer nobody has touched.
+func agentControl() -> Control {
+    var c = Control(lastPerson: nil)
+    c.show(.agent, now: 0)
+    return c
+}
+
+check(isPerson(sourcePid: 0, own: 100), "a hardware event is a person's")
+check(isPerson(sourcePid: 200, own: 100), "another process's event is a person's")
+check(!isPerson(sourcePid: 100, own: 100), "the helper's own event is not")
+
+do {
+    var c = agentControl()
+    check(c.personInput(at: 1), "a person's event takes the computer from the agent")
+    check(!c.personInput(at: 1.1), "a second event in the same take over reports nothing")
+    check(c.driver == .user, "the person has it after")
+}
+
+do {
+    var c = agentControl()
+    c.show(.agent, now: 1)
+    check(c.phase == .agent && c.lastPerson == nil, "showing the same driver changes nothing")
+    c.show(.user, now: 2)
+    check(c.phase == .person, "the host taking over disarms")
+    check(!c.personInput(at: 3), "input while the host has taken over reports nothing")
+}
+
+do {
+    var c = Control(lastPerson: nil)
+    c.show(.user, now: 0)
+    check(c.phase == .person, "a session can start with the person")
+}
+
+do {
+    var c = agentControl()
+    _ = c.personInput(at: 10)
+    c.show(.agent, now: 10.2)
+    check(c.isHandingBack && c.driver == .user, "hand back waits while input is recent")
+    check(c.deadline() == 11.0, "it next looks one second after the last input")
+    check(!c.personInput(at: 10.8), "input during the wait reports nothing")
+    check(c.deadline() == 11.8, "and pushes the deadline back")
+    check(!c.elapse(now: 11.5) && c.isHandingBack, "too early to decide")
+    check(!c.elapse(now: 11.8) && c.phase == .agent, "still for a second: the agent has it")
+}
+
+do {
+    var c = Control(lastPerson: 99.5)
+    c.show(.agent, now: 100)
+    check(c.isHandingBack && c.deadline() == 100.5, "a first show right after the person's click waits for stillness")
+    check(!c.elapse(now: 100.5) && c.phase == .agent, "and the agent has it once they have been still for a second")
+}
+
+do {
+    var c = Control(lastPerson: 90)
+    c.show(.agent, now: 100)
+    check(c.phase == .agent, "a first show on a computer untouched for a second answers at once")
+}
+
+do {
+    var c = Control(lastPerson: 99.9)
+    c.show(.user, now: 100)
+    check(c.phase == .person && !c.isHandingBack, "a first show for the person starts with them, with no wait")
+}
+
+do {
+    var c = agentControl()
+    _ = c.personInput(at: 10)
+    c.show(.agent, now: 12)
+    check(c.phase == .agent, "a person already still for a second hands back at once")
+}
+
+do {
+    var c = agentControl()
+    _ = c.personInput(at: 10)
+    c.show(.agent, now: 10.1)
+    for t in stride(from: 10.5, through: 14.5, by: 0.5) { _ = c.personInput(at: t) }
+    check(c.isHandingBack, "input keeps arriving: still waiting")
+    check(c.deadline() == 15.1, "the give-up time is five seconds after the request")
+    check(c.elapse(now: 15.1) && c.phase == .person, "five seconds on, the person keeps it and it is reported")
+    check(!c.elapse(now: 20), "nothing more to decide")
+}
+
+do {
+    var c = agentControl()
+    _ = c.personInput(at: 10)
+    c.show(.agent, now: 10.1)
+    c.show(.user, now: 10.2)
+    check(c.phase == .person && !c.isHandingBack, "taking over again ends the wait")
+}
+
+do {
+    var c = agentControl()
+    _ = c.personInput(at: 10)
+    c.show(.agent, now: 10.1)
+    c.show(.agent, now: 10.9)
+    check(c.deadline() == 11.0, "asking again does not restart the wait")
+}
+
+check(personLastSeen(person: nil, system: 100, ownPostFinished: nil) == 100, "with no posts of ours the system time is a person's")
+check(personLastSeen(person: nil, system: 100, ownPostFinished: 100.01) == nil, "input at the time of our last post is ours")
+check(personLastSeen(person: nil, system: 101, ownPostFinished: 100) == 101, "input after our last post is a person's")
+check(personLastSeen(person: 90, system: 100, ownPostFinished: 100) == 90, "the tap's own record stands when the system time is ours")
+check(personLastSeen(person: 90, system: 101, ownPostFinished: 100) == 101, "the later of the two wins")
+
+do {
+    let l = BannerLayout(display: CGRect(x: 0, y: 0, width: 1440, height: 900), size: CGSize(width: 560, height: 52), topInset: 40, bottomInset: 80)
+    check(l.frame(.top) == CGRect(x: 440, y: 40, width: 560, height: 52), "top banner is centred under the menu bar")
+    check(l.frame(.bottom) == CGRect(x: 440, y: 768, width: 560, height: 52), "bottom banner sits above the dock")
+    check(l.edge(avoiding: nil) == .top, "no action: the top")
+    check(l.edge(avoiding: CGPoint(x: 700, y: 60)) == .bottom, "acting beneath the banner moves it to the bottom")
+    check(l.edge(avoiding: CGPoint(x: 100, y: 60)) == .top, "acting elsewhere leaves it at the top")
+    check(l.edge(avoiding: CGPoint(x: 700, y: 400)) == .top, "acting mid-screen leaves it at the top")
+    check(BannerLayout.width(on: l.display) == 560, "the banner is the same width in both states")
+    check(BannerLayout.width(on: CGRect(x: 0, y: 0, width: 400, height: 300)) == 376, "and fits a narrow display")
+}
 
 exit(failures == 0 ? 0 : 1)

@@ -181,6 +181,7 @@ const TITLES = {
   padNotCreated: 'Couldn’t create pad',
   // Voice, calls and capture.
   callNotStarted: 'Couldn’t start call',
+  callNotSwitched: 'Couldn’t switch call',
   callFailed: 'Call failed',
   cameraOff: 'Camera off',
   videoFailed: 'Video failed',

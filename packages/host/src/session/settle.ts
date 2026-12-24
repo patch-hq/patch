@@ -1,5 +1,6 @@
 import type { SdkEnvelope } from '../sdkBackend.js';
 import type { ChatPart } from '../chat/context.js';
+import { releaseComputer } from '../chat/computer.js';
 import type { TurnRun } from '../chat/turnRun.js';
 
 export type SettleHost = ChatPart<
@@ -13,6 +14,7 @@ export type SettleHost = ChatPart<
   | 'delegates'
   | 'strays'
   | 'browser'
+  | 'screen'
   | 'envelopes'
   | 'forgetRun'
   | 'closeTurnInHistory'
@@ -76,7 +78,7 @@ export class TurnLoop {
 
 /** The chat has nothing more running: what waited on its turns (the browser, a parent awaiting a subagent, stray processes) is told. */
 export function chatAtRest(host: SettleHost, chatId: string): void {
-  if (!host.turnControl.sideTurnRunning(chatId)) host.browser.closeForChat(chatId);
+  if (!host.turnControl.sideTurnRunning(chatId)) releaseComputer(host, chatId);
   host.delegates.onTurnSettled(chatId);
   host.strays.note(chatId);
 }

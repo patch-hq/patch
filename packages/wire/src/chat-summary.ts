@@ -10,6 +10,7 @@ import type {
   GoalSetView,
   PendingWake,
   PermissionMode,
+  ScreenSessionView,
   SnoozeRecord,
   StatusKind,
   TodoItem,
@@ -194,6 +195,11 @@ export interface ChatSummary {
    * cold-start reason as `backgroundTasks`. `null` means nothing measured.
    */
   context: ChatContextUsage | null;
+  /**
+   * The screen session this chat has on its host's computer, as the host last reported it; `null` when
+   * it has none. Absent until the host reports. A surface hides it while the host is offline.
+   */
+  screen?: ScreenSessionView | null;
   /** A special thread's current provider session, as its host last reported (spec/06 § Bounded context). */
   session?: ChatStateEvent['session'];
   /** Latest host-reported branch graph, retained for server-copy takeover. */

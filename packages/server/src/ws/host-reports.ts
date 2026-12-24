@@ -127,6 +127,11 @@ export class HostReports {
     return this.hostInfo.get(hostId)?.components.map((c) => c.id);
   }
 
+  /** Whether the host can take a call from another host and let one go. */
+  callMoves(hostId: string): boolean {
+    return this.hostInfo.get(hostId)?.callMoves === true;
+  }
+
   /** Has the host described itself since the server started? */
   hostDescribed(hostId: string): boolean {
     return this.hostInfo.has(hostId);

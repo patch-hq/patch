@@ -3,6 +3,7 @@
 // stores it with its row and displays it, and never works one out itself.
 
 import type {
+  ScreenSessionView,
   ChatContextUsage,
   ChatStatus,
   EffortLevel,
@@ -221,6 +222,8 @@ export interface ChatRow {
    * rest are `patch_watch` tasks). Same unknown-is-not-zero rule.
    */
   runningAgents?: number | null;
+  /** The screen session this chat has on its host's computer. `null` is none; absent is not yet said, or a host too old to say. */
+  screen?: ScreenSessionView | null;
   /**
    * The chat's status as the server decided it (spec/05 § Chat status). The
    * only status a surface shows; absent until the server's first word on the

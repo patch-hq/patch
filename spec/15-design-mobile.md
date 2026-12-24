@@ -193,7 +193,7 @@ A turn a person ended draws its own divider in the transcript, after the entry i
 
 The usage-limit card is the same as web's (`12-error-and-offline.md` § Limits and sign-in): the first button filled, the rest outlined, all disabled while a choice waits for the host.
 
-Screen control (`14-design-web.md` § Main chat panel — Screen control; § `/settings` details — Computer use). The phone shows the same chat bar, permission card and Settings → Computer use rows as the web, in its own components.
+Screen control (`14-design-web.md` § Main chat panel — Screen control; § `/settings` details — Computer use). The phone shows the same session in its status row (Take over or Hand back, and Stop), permission card and Settings → Computer use rows as the web, in its own components.
 
 Sign-in card. When the agent hands the browser to the person, a card sits at the end of the live transcript (above the working indicator): the site's mark, the site, the reason on one line, then `Open browser` (primary, opens the browser over the whole screen) and `Done` (sends the hand-off's Done), full width side by side. It reads the same hand-off state as the live browser card and goes when the hand-off ends; the composer's send reads `Send and end sign-in` over it.
 

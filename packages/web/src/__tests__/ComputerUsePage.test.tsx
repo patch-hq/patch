@@ -46,7 +46,7 @@ describe('Settings → Computer use', () => {
       'Patch is using Mac right now',
     );
     expect(
-      screen.getByText('Clicking. Touching the mouse or keyboard pauses it.'),
+      screen.getByText('Clicking. Touching the mouse or keyboard takes over.'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('computer-use-stop'));
     await waitFor(() => expect(stops).toHaveLength(1));

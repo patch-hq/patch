@@ -82,10 +82,8 @@ export function planVoice(
   }
   const backend: VoiceBackend =
     feature.feature === 'call' ? voiceBackendFor(setup.callMode, agent, feature.surface) : 'local';
-  const gap = gapsFor(feature, setup, deps.voiceFacts()).find(
-    (g): g is typeof g & { code: Refusal['code'] } => g.code !== 'device_not_ready',
-  );
-  if (gap !== undefined) return { code: gap.code, message: refusalMessage(gap) };
+  const gap = hostGap(feature, setup, deps);
+  if (gap !== undefined) return gap;
   const limited = needsFor(feature, setup)
     .flatMap((need) =>
       need.kind === 'key' &&
@@ -100,4 +98,37 @@ export function planVoice(
     return { code: 'voice_provider_limit', message };
   }
   return { surface, voiceConfig, agent, tone, dictationEngine, backend };
+}
+
+type Setup = Parameters<typeof gapsFor>[1];
+
+/** The first thing this host lacks for the feature; what only the device lacks is the device's to say. */
+function hostGap(
+  feature: VoiceFeature,
+  setup: Setup,
+  deps: Pick<PlanDeps, 'voiceFacts'>,
+): Refusal | undefined {
+  const gap = gapsFor(feature, setup, deps.voiceFacts()).find(
+    (g): g is typeof g & { code: Refusal['code'] } => g.code !== 'device_not_ready',
+  );
+  return gap === undefined ? undefined : { code: gap.code, message: refusalMessage(gap) };
+}
+
+/** Why a voice agent call could not open on this host, or undefined: asked before a call moves here. */
+export function callGap(
+  deps: Pick<
+    PlanDeps,
+    'getVoiceConfig' | 'getVoiceAgent' | 'getCallMode' | 'getTtsBackend' | 'voiceFacts'
+  >,
+): Refusal | undefined {
+  return hostGap(
+    { feature: 'call', surface: 'call' },
+    {
+      config: deps.getVoiceConfig(),
+      agent: deps.getVoiceAgent(),
+      callMode: deps.getCallMode(),
+      ttsBackend: deps.getTtsBackend(),
+    },
+    deps,
+  );
 }

@@ -417,6 +417,7 @@ async function startHost(
     },
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
+      remote.serverMovesCalls(greeting_.callMoves === true);
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
@@ -451,7 +452,16 @@ async function startHost(
     callFromPreviousRun: (callId) => calls.fromPreviousRun(callId),
     directCallOn: (chatId) => calls.directCallOn(chatId),
     endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
-    switchDirectCall: (callId, chatId) => calls.chatSwitched(callId, chatId),
+    switchCall: (req) => remote.switchCallViaServer(req),
+    callRecords: {
+      get: (callId) => calls.get(callId),
+      take: (record, chatId, holder) => calls.take(record, chatId, holder),
+      release: (callId) => {
+        const released = calls.release(callId);
+        if (released !== undefined && lineUp(released)) selfUpdate.callsEnded();
+        return released;
+      },
+    },
     voiceLedger,
     providerKeys,
     notePlanCredits,

@@ -221,6 +221,11 @@ async function openCallSession(
           if (!current()) return;
           if (reason === 'transferred' || reason === 'ended_by_agent' || reason === 'paused')
             return;
+          // Another host runs the call now: its line opens there at once.
+          if (reason === 'moved') {
+            l.moved(attempt);
+            return;
+          }
           l.lost(attempt, 'connection_closed', 'Call dropped — the audio connection closed');
         },
       },

@@ -1,98 +1,124 @@
-// The chat's Screen control bar (spec/14 § Main chat panel — Screen control): shown only while a
-// patch_screen_* call is running, naming the host and the action, with Watch and Stop.
+// The chat's Screen control bar (spec/14 § Main chat panel — Screen control): it draws the host's
+// screen session and nothing else, and its buttons send the drive event.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ScreenSessionView } from '@patch/wire';
 import { ScreenControlBar, latestScreenImage } from '../components/ScreenControlBar.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { api } from '../api/rest.js';
 
+const sent = vi.hoisted(() => vi.fn());
+vi.mock('../lib/browserView.js', () => ({ sendBrowser: sent }));
 vi.mock('../api/rest.js', () => ({
   api: {
-    stopComputerUse: vi.fn(async () => ({ hostId: 'd1', active: false, tabs: 0 })),
-    computerUse: vi.fn(async () => ({ hosts: [] })),
+    stopComputerUse: vi.fn(),
     openScreenPermission: vi.fn(async () => ({ hostId: 'd1', name: null })),
   },
 }));
 
 const TOOL = (name: string) => `mcp__patch__${name}`;
-const call = (callId: string, tool: string, toolArgs: unknown = {}) => ({
-  kind: 'tool_call',
-  callId,
-  tool: TOOL(tool),
-  toolArgs,
-  startedAt: Date.now() - 3_000,
-});
+const call = (callId: string, tool: string) => ({ kind: 'tool_call', callId, tool: TOOL(tool) });
 const result = (callId: string, toolResult: unknown) => ({
   kind: 'tool_result',
   callId,
   toolResult,
 });
 const shot = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } };
+const BLOCKED = {
+  permission: 'accessibility',
+  label: 'Accessibility',
+  canOpenSettings: true,
+} as const;
 
-function seed(timeline: unknown[], state = 'running') {
+function seed(
+  session: ScreenSessionView | null | undefined,
+  timeline: unknown[] = [],
+  online = true,
+) {
   useChatStore.setState({
-    chats: { c1: { chatId: 'c1', hostId: 'd1', chatStatus: { state, since: 0 } } } as never,
+    chats: { c1: { chatId: 'c1', hostId: 'd1', screen: session } } as never,
     timelines: { c1: timeline } as never,
   });
   usePresenceStore.setState((s) => ({
-    hosts: { ...s.hosts, d1: { registeredName: 'Studio Mac' } as never },
+    hosts: { ...s.hosts, d1: { registeredName: 'Studio Mac', online } as never },
   }));
 }
 
-function renderBar() {
-  return render(
+const renderBar = () =>
+  render(
     <QueryClientProvider client={new QueryClient()}>
       <ScreenControlBar chatId="c1" />
     </QueryClientProvider>,
   );
-}
+
+const drive = (action: string) =>
+  expect(sent).toHaveBeenCalledWith({ type: 'patch.screen_control.drive', chatId: 'c1', action });
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe('ScreenControlBar', () => {
-  it('is absent when no screen call is running, and for a status check', () => {
-    seed([call('a', 'patch_screen_mouse', { action: 'click' }), result('a', [shot])]);
-    renderBar();
-    expect(screen.queryByTestId('screen-control-bar')).toBeNull();
-    cleanup();
-    seed([call('b', 'patch_screen_status')]);
-    renderBar();
-    expect(screen.queryByTestId('screen-control-bar')).toBeNull();
+  it('is absent with no session, an unreported one, or an offline host', () => {
+    for (const [session, online] of [
+      [null, true],
+      [undefined, true],
+      [{ driver: 'agent', since: Date.now() } as const, false],
+    ] as const) {
+      seed(session, [], online);
+      renderBar();
+      expect(screen.queryByTestId('screen-control-bar')).toBeNull();
+      cleanup();
+    }
   });
 
-  it('is absent once the turn is no longer running, even with the call left open', () => {
-    seed([call('a', 'patch_screen_type', { text: 'hi' })], 'idle');
-    renderBar();
-    expect(screen.queryByTestId('screen-control-bar')).toBeNull();
-    cleanup();
-    seed([call('a', 'patch_screen_type', { text: 'hi' })], 'waiting_for_user');
-    renderBar();
-    expect(screen.queryByTestId('screen-control-bar')).toBeNull();
-  });
-
-  it('names the action and the host, and Stop stops that host', async () => {
-    seed([call('a', 'patch_screen_keys', { keys: ['cmd+s'] })]);
+  it('shows the agent driving, between actions too, and Take over and Stop send their events', () => {
+    seed({ driver: 'agent', since: Date.now() - 3_000, action: 'Clicking' });
     renderBar();
     expect(screen.getByTestId('screen-control-status')).toHaveTextContent(
-      'Agent driving · Pressing cmd+s',
+      'Agent driving · Clicking',
     );
     expect(screen.getByTestId('screen-control-bar')).toHaveTextContent('Studio Mac');
+    fireEvent.click(screen.getByTestId('screen-control-take-over'));
+    drive('take-over');
     fireEvent.click(screen.getByTestId('screen-control-stop'));
-    await waitFor(() => expect(api.stopComputerUse).toHaveBeenCalledWith('d1'));
+    drive('stop');
+    expect(api.stopComputerUse).not.toHaveBeenCalled();
+  });
+
+  it('shows the person in control, with Hand back', () => {
+    seed({ driver: 'user', since: Date.now() });
+    renderBar();
+    expect(screen.getByTestId('screen-control-status')).toHaveTextContent(
+      'You have control · Agent paused',
+    );
+    expect(screen.queryByTestId('screen-control-take-over')).toBeNull();
+    fireEvent.click(screen.getByTestId('screen-control-hand-back'));
+    drive('hand-back');
+  });
+
+  it('says what the person has to do while a call waits on a permission, and can open it again', async () => {
+    seed({ driver: 'agent', since: Date.now(), waitingFor: BLOCKED });
+    renderBar();
+    expect(screen.getByTestId('screen-control-status').textContent).toContain(
+      'Waiting for you · Turn on Patch Host in Privacy & Security → Accessibility',
+    );
+    expect(screen.queryByTestId('screen-control-take-over')).toBeNull();
+    fireEvent.click(screen.getByTestId('screen-control-open-again'));
+    await waitFor(() => expect(api.openScreenPermission).toHaveBeenCalledWith('d1'));
+    fireEvent.click(screen.getByTestId('screen-control-stop'));
+    drive('stop');
   });
 
   it('Watch shows the latest screenshot, and is off until there is one', () => {
-    seed([call('a', 'patch_screen_type', { text: 'hi' })]);
+    seed({ driver: 'agent', since: Date.now() });
     renderBar();
     expect(screen.getByTestId('screen-control-watch')).toBeDisabled();
     cleanup();
-    seed([
+    seed({ driver: 'agent', since: Date.now() }, [
       call('a', 'patch_screen_screenshot'),
       result('a', [shot]),
-      call('b', 'patch_screen_mouse', { action: 'click', x: 1, y: 2 }),
     ]);
     renderBar();
     fireEvent.click(screen.getByTestId('screen-control-watch'));
@@ -105,38 +131,5 @@ describe('ScreenControlBar', () => {
   it('latestScreenImage ignores images from other tools', () => {
     const timeline = [call('x', 'patch_browser_screenshot'), result('x', [shot])] as never;
     expect(latestScreenImage(timeline, 'c1')).toBeNull();
-  });
-
-  it('says what the person has to do while a call waits on a system permission', async () => {
-    vi.mocked(api.computerUse).mockResolvedValue({
-      hosts: [
-        {
-          hostId: 'd1',
-          name: 'Studio Mac',
-          screen: {
-            platform: 'darwin',
-            mode: 'enabled',
-            reach: 'none',
-            active: true,
-            chatId: 'c1',
-            actionLabel: 'Waiting for System & App Protection Override',
-            blocked: {
-              permission: 'accessibility',
-              label: 'System & App Protection Override',
-              canOpenSettings: true,
-            },
-          },
-        },
-      ],
-    });
-    seed([call('a', 'patch_screen_open', { app: 'Google Chrome' })]);
-    renderBar();
-    await waitFor(() =>
-      expect(screen.getByTestId('screen-control-status').textContent).toContain(
-        'Waiting for you · Turn on Patch Host in Privacy & Security → System & App Protection Override',
-      ),
-    );
-    fireEvent.click(screen.getByTestId('screen-control-open-again'));
-    await waitFor(() => expect(api.openScreenPermission).toHaveBeenCalledWith('d1'));
   });
 });

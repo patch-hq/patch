@@ -1,3 +1,5 @@
+import { clipToBase64, runCallAction, type CallAction } from '../calls/callAction.js';
+import type { ClipOutcome } from '../audio/server.js';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { createDeviceLogPuller } from '../deviceLog.js';
@@ -56,11 +58,24 @@ export async function assembleControl(d: ControlDeps) {
   const { jobs, webhooks, artifactPublisher, padClient, accountsClient, serverEventsClient } =
     d.linked;
   const { spawnViaServer, peekFromServer, historyFromServer } = remote;
-  const { sendToViaServer, stopViaServer, snoozeViaServer } = remote;
+  const { sendToViaServer, stopViaServer, snoozeViaServer, callActionViaServer } = remote;
   const audioServer = d.audioServer;
   const meetings = d.meetings;
   const link = d.serverLink;
   daemon.decisions.setOfferSwitch(offerSwitch(serverApiClient.request));
+  const actOnCall = async (targetChatId: string, action: CallAction): Promise<string> => {
+    const here = await runCallAction(
+      { targetChatId, action },
+      { chatVoice: d.chatVoice, audioServer },
+    );
+    // A chat's call is run by the chat's host, so for a chat here that is the whole answer. A line to
+    // say goes to the call the user is on, whichever chat that is.
+    const answered =
+      here !== 'no_call' || (action.kind !== 'say' && daemon.chatState.has(targetChatId));
+    return !answered
+      ? await callActionViaServer({ sourceChatId: targetChatId, targetChatId, action })
+      : here;
+  };
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
     logger: true,
@@ -103,10 +118,16 @@ export async function assembleControl(d: ControlDeps) {
     stopViaServer,
     snoozeViaServer,
     // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
-    interruptOpenCall: (text: string) => audioServer()?.interruptOpenCall(text) ?? false,
-    endOpenCall: (chatId: string, goodbye?: string) => d.chatVoice.endCall(chatId, goodbye),
+    // The call may be run by any host: this one first, then whichever the server finds.
+    interruptOpenCall: async (chatId: string, text: string) =>
+      (await actOnCall(chatId, { kind: 'say', text })) === 'said',
+    endOpenCall: async (chatId: string, goodbye?: string) =>
+      (await actOnCall(chatId, {
+        kind: 'end',
+        ...(goodbye !== undefined ? { goodbye } : {}),
+      })) === 'ended',
     playCallClip: async (chatId: string, pcm24: Int16Array) =>
-      (await audioServer()?.playClip(chatId, pcm24)) ?? 'no_call',
+      (await actOnCall(chatId, { kind: 'play', pcm24: clipToBase64(pcm24) })) as ClipOutcome,
     switchOpenCall: (fromChatId: string, chat: string, message?: string) =>
       d.chatVoice.moveCall(fromChatId, chat, message),
     agentsCanCall: () => settings.agentsCanCall,

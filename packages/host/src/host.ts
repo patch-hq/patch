@@ -143,6 +143,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     hostVersion: input.hostVersion,
     ...(input.gitSha !== undefined ? { gitSha: input.gitSha } : {}),
     ...(input.builtAt !== undefined ? { builtAt: input.builtAt } : {}),
+    callMoves: true,
     updateAvailable: input.updateAvailable,
     ...(input.updatePending ? { updatePending: true } : {}),
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),

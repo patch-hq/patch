@@ -23,6 +23,7 @@ export type IntakeHost = ChatPart<
   | 'sessionTurns'
   | 'turnControl'
   | 'turnOrigins'
+  | 'screen'
   | 'userEdits'
   | 'voice'
   | 'wake'
@@ -86,6 +87,9 @@ export class Intake {
       );
       return;
     }
+    // Only a person's own message lifts a Stop on the chat's screen use.
+    if (req.fromUser === true && isPersonsMessage(req))
+      this.host.screen.session.personMessaged(req.chatId);
     // A retry of the turn that failed carries that turn on from its own record, never as a new message.
     if (req.retryOfSeq !== undefined && state.lastError != null) {
       if (await this.host.sessionTurns.carryOn(req.chatId)) return;

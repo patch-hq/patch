@@ -108,6 +108,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
       bus.emit('phase', next);
     },
     cost: (c) => costs.push(c),
+    moving: () => undefined,
     contact: (heard) => {
       contacts.push(heard);
       bus.emit('contact', heard);
