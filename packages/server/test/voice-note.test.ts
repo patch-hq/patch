@@ -67,6 +67,7 @@ function multipartBody(opts: {
   mimetype?: string;
   surfaceKind?: string;
   prefix?: string;
+  localId?: string;
 }): { payload: Buffer; headers: Record<string, string> } {
   const boundary = '----patchtestboundary1234567890';
   const CRLF = '\r\n';
@@ -97,6 +98,16 @@ function multipartBody(opts: {
         `--${boundary}${CRLF}` +
           `Content-Disposition: form-data; name="prefix"${CRLF}${CRLF}` +
           `${opts.prefix}${CRLF}`,
+        'utf8',
+      ),
+    );
+  }
+  if (opts.localId !== undefined) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}${CRLF}` +
+          `Content-Disposition: form-data; name="localId"${CRLF}${CRLF}` +
+          `${opts.localId}${CRLF}`,
         'utf8',
       ),
     );
@@ -182,6 +193,26 @@ describe('POST /api/voice/note', () => {
       expect(ev.message).toBe('buy oat milk');
       expect(ev.source).toEqual({ kind: 'voice-app', surfaceKind: 'mobile' });
       expect(ev.localId.length).toBeGreaterThan(0);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('uses the localId the surface minted, so a note sent again is the same turn to the host', async () => {
+    const { built, hostLink, jwt } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: 'note-123' });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: { ...authed(jwt), ...body.headers },
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      expect((inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>).localId).toBe(
+        'note-123',
+      );
     } finally {
       await built.app.close();
     }
