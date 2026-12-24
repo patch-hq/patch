@@ -242,6 +242,7 @@ Artifacts (`14-design-web.md` § Artifacts). A published artifact appears in the
 ### Decision cards
 
 The chat's open decision cards sit above the composer, as on web (`14-design-web.md` § Decision cards): one at a time with `2 of 5`, the arrows, then Dismiss as an ✕ icon at the end of the header (labelled Dismiss for a screen reader), otherwise the same parts in the same order (the note row, `Send note`, `Nothing to add`, the Pad preview, a Pad that cannot be read marked `Preview failed`, and the record with `What the agent received` folded and queued answers marked `Queued`), without the keys, 44 dp targets, pill-shaped buttons and note field, and images that open full screen. A ref opens an http(s) URL in the browser, a Pad on the Pad screen, and a `.md` or `.docx` path in the document editor; any other ref is shown as its label only. The card stays up until the host drops it from `chat.state`, so an answer that never lands leaves it showing. Answer turns draw as the same decision record.
+The same line of changes not sent (what, why, Send again, Discard) sits above the composer for a Stop, a removal, a model or another change the server refused or did not confirm within the hour, as on web (`14-design-web.md`); the chat's row in the list says so too.
 
 ### Composer
 
