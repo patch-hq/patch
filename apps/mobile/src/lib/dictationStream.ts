@@ -3,8 +3,8 @@
 // while the stream stayed whole. Whatever is not whole — a socket that dropped, a host that could
 // not vouch for all the audio, a final that never came — is not redialled and not replayed: the
 // microphone carries on into the recording, the live words stop, and the stop reads the recording
-// once through the transcribe route. A failed tidy-up on the host (`whisper_unavailable`) goes
-// through `onPreviewError`: the live words still stand.
+// once through the transcribe route. A host that refuses the session over its setup does the same,
+// and says its own reason (`liveWordsNotice` decides which is which).
 
 import {
   LIVE_FINISH_TIMEOUT_MS,
@@ -12,7 +12,7 @@ import {
   withTimeout,
   type DictationHandle,
 } from './dictationCapture';
-import { DICTATION_STREAM_LOST, failureText, type SurfaceFailure } from '@patch/wire';
+import { failureText, liveWordsNotice, type SurfaceFailure } from '@patch/wire';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { readRecording } from './dictationWhisper';
 import { openNoteSocket, socketLost, type NoteFailure } from './dictationSocket';
@@ -21,15 +21,15 @@ export function startStreamDictation(
   chatId: string,
   onPartial: (text: string) => void,
   onError: (failure: SurfaceFailure) => void,
-  onPreviewError: (message: string) => void,
-  onLiveLost: (reason: string) => void,
+  onLiveLost: (notice: string) => void,
+  onFrame?: (pcm: Int16Array) => void,
 ): DictationHandle {
   let finished = false;
   let failed = false;
   let lost: string | null = null;
   let final: { resolve(text: string): void; reject(e: Error): void } | null = null;
 
-  const capture = createCapture((message) => fail(message));
+  const capture = createCapture((message) => fail(message), onFrame);
 
   // The microphone, or the host refusing the session (no key), cannot be read around: it is said.
   function fail(failure: SurfaceFailure): void {
@@ -45,7 +45,7 @@ export function startStreamDictation(
     lost = f.failure ? failureText(f.failure) : f.message;
     socket.close();
     final?.reject(new Error(lost));
-    if (!finished) onLiveLost(lost);
+    if (!finished) onLiveLost(liveWordsNotice(f.failure));
   }
 
   const socket = openNoteSocket(chatId, 'authoritative', {
@@ -53,18 +53,13 @@ export function startStreamDictation(
       if (frame.type === 'audio.transcript_partial') onPartial(frame.text);
       else if (frame.type === 'audio.transcript_final') final?.resolve(frame.text);
     },
-    onFail: (f) => {
-      if (f.failure?.code === 'whisper_unavailable') onPreviewError(f.message);
-      else if (
-        socketLost(f) ||
-        (f.failure !== undefined && DICTATION_STREAM_LOST.has(f.failure.code))
-      )
-        lose(f);
-      else fail(f.failure ?? f.message);
-    },
+    // A host's answer or a lost socket only stops the live words; the recording carries on.
+    onFail: (f) => (f.failure !== undefined || socketLost(f) ? lose(f) : fail(f.message)),
   });
   void capture.open();
-  capture.attach((pcm) => socket.send(pcm));
+  capture.attach((pcm) => {
+    if (lost === null) socket.send(pcm);
+  });
 
   return {
     async finish(send) {

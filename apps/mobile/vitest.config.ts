@@ -35,6 +35,7 @@ export default defineConfig({
     environment: 'node',
     setupFiles: [
       '__tests__/testUtils/reactActEnvironment.ts',
+      '__tests__/testUtils/recordingsMemory.ts',
       '__tests__/testUtils/modelCatalogReset.ts',
       '__tests__/testUtils/popoverInPlace.ts',
       'src/clientPlatform.ts',

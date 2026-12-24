@@ -1,4 +1,5 @@
 export const cacheDirectory: string = 'file:///cache/';
+export const documentDirectory: string = 'file:///documents/';
 
 export enum EncodingType {
   UTF8 = 'utf8',
@@ -7,25 +8,38 @@ export enum EncodingType {
 
 const files = new Map<string, string>();
 const present = new Set<string>();
+let tear = false;
 
 export async function writeAsStringAsync(
   fileUri: string,
   contents: string,
-  _options?: { encoding?: EncodingType | 'utf8' | 'base64' },
+  options?: { encoding?: EncodingType | 'utf8' | 'base64'; append?: boolean },
 ): Promise<void> {
+  if (options?.append && options.encoding === EncodingType.Base64) {
+    const before = Buffer.from(files.get(fileUri) ?? '', 'base64');
+    files.set(fileUri, Buffer.concat([before, Buffer.from(contents, 'base64')]).toString('base64'));
+    return;
+  }
+  if (tear) {
+    tear = false;
+    files.set(fileUri, contents.slice(0, Math.floor(contents.length / 2)));
+    throw new Error('killed mid-write');
+  }
   files.set(fileUri, contents);
+}
+
+export async function makeDirectoryAsync(_uri: string, _options?: object): Promise<void> {}
+
+export async function readDirectoryAsync(dirUri: string): Promise<string[]> {
+  return [...files.keys()].filter((k) => k.startsWith(dirUri)).map((k) => k.slice(dirUri.length));
 }
 
 export async function readAsStringAsync(fileUri: string): Promise<string> {
   return files.get(fileUri) ?? '';
 }
 
-export async function deleteAsync(fileUri: string): Promise<void> {
+export async function deleteAsync(fileUri: string, _options?: object): Promise<void> {
   files.delete(fileUri);
-}
-
-export async function readDirectoryAsync(dir: string): Promise<string[]> {
-  return [...files.keys()].filter((k) => k.startsWith(dir)).map((k) => k.slice(dir.length));
 }
 
 export const __fileNames = (): string[] => [...files.keys()];
@@ -77,6 +91,19 @@ export async function getInfoAsync(fileUri: string): Promise<{ exists: boolean }
 export async function moveAsync(opts: { from: string; to: string }): Promise<void> {
   present.delete(opts.from);
   present.add(opts.to);
+  const text = files.get(opts.from);
+  if (text !== undefined) {
+    files.set(opts.to, text);
+    files.delete(opts.from);
+  }
+}
+
+/** A write that dies half way: what lands on disk is cut short. */
+export function __tearNextWrite(): void {
+  tear = true;
+}
+export function __setFile(uri: string, contents: string): void {
+  files.set(uri, contents);
 }
 
 // The current expo-file-system API (src/lib/fileBytes.ts).

@@ -666,7 +666,7 @@ The link is up, down or still starting, and host presence is tracked separately 
 - A host being offline is a first-class, explained state, not silent degradation (see `12-error-and-offline.md` § Host-offline UX). When the server reports a chat as host offline, updating or queued for an offline host (`05-surfaces.md` § Chat status):
   - The status line says it (`12-error-and-offline.md` § Offline), read from the chat's status and never from host presence. A chat list row follows `05-surfaces.md` § Chat status.
   - Navigation stays fully available — the user can read history and browse chats/settings everywhere.
-  - The composer stays usable and queues: a message into an existing chat, or an editor save, is accepted, shown with its one line (`12-error-and-offline.md` § Host-offline UX), and delivered on reconnect (`12-error-and-offline.md` § Host-offline UX). A new chat for an offline host is accepted and appears at once ("Starts when you're back online"). Only voice note and voice call, which carry ephemeral audio, render visibly disabled with a reason naming the host.
+  - The composer stays usable and queues: a message into an existing chat, or an editor save, is accepted, shown with its one line (`12-error-and-offline.md` § Host-offline UX), and delivered on reconnect (`12-error-and-offline.md` § Host-offline UX). A new chat for an offline host is accepted and appears at once ("Starts when you're back online"). Only voice note and voice call, which carry ephemeral audio, render visibly disabled with a reason naming the host. Dictation is not disabled: with no connection it records to the device and is read when the link is back (`07-voice-app.md` § Nothing said is lost).
 
 ## Cross-refs
 

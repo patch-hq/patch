@@ -195,19 +195,40 @@ describe('stream engine (Deepgram)', () => {
     expect(stopMicCaptureMock).not.toHaveBeenCalled();
   });
 
-  it('a failed tidy-up is only a warning: the dictation carries on', async () => {
-    const { onError, onPreviewError, ws } = await start();
+  it('a host that refuses the live session over its setup: its reason is said once, the socket closes, no more frames go, and the recording is read at the stop', async () => {
+    const { startDictation } = await import('../src/lib/dictation');
+    const onError = vi.fn();
+    const onLiveLost = vi.fn();
+    const handle = startDictation('c1', vi.fn(), onError, vi.fn(), {
+      engine: 'stream',
+      onLiveLost,
+    });
+    await flush();
+    const ws = FakeWebSocket.instances[0]!;
     ws.emitOpen();
-    ws.emitMessage(
-      encodeAudio({
-        type: 'audio.error',
-        code: 'whisper_unavailable',
-        message: 'Tidying up with Whisper failed',
-        sessionId: 'sess-1',
-      }),
+    speak(200);
+    const audioSent = (): number => ws.sent.filter((d) => typeof d !== 'string').length;
+    const sentBefore = audioSent();
+    const refusal = encodeAudio({
+      type: 'audio.error',
+      code: 'whisper_unavailable',
+      message: 'this host has no streaming speech model. Switch Dictation to another engine.',
+      sessionId: 'sess-1',
+    });
+    ws.emitMessage(refusal);
+    ws.emitMessage(refusal);
+    await flush();
+    expect(onLiveLost).toHaveBeenCalledTimes(1);
+    expect(onLiveLost.mock.calls[0]![0] as string).toContain(
+      'Live words off: this host has no streaming',
     );
-    expect(onPreviewError).toHaveBeenCalledWith('Tidying up with Whisper failed');
     expect(onError).not.toHaveBeenCalled();
+    expect(ws.close).toHaveBeenCalled();
+    speak(400);
+    expect(audioSent()).toBe(sentBefore);
+    // The microphone carries on; the stop reads what was recorded.
+    voiceTranscribeMock.mockResolvedValue({ ok: true, transcript: 'read at the stop' });
+    expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'read at the stop' });
   });
 
   it('nothing captured reports no-audio rather than an empty success', async () => {

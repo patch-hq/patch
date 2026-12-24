@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { joinThread, splitThread, type ThreadItem } from '../../lib/composerQuotes.js';
 import { readDraftText, writeDraftText } from '../../lib/composerDraftText.js';
 import { useComposerDraftStore } from '@patch/client';
@@ -85,9 +86,20 @@ export function useDraftText({
     wasEditingTurn.current = !!editingTurn;
   }, [!!editingTurn]);
 
+  /**
+   * Put `next` in the box and write it to the draft before returning, so words that are said to have landed are on
+   * disk. False when the draft does not hold them. A message being edited has no draft: its words are the editor's.
+   */
+  function commitValue(next: string): boolean {
+    flushSync(() => setValue(next));
+    if (editRef.current || turnEditRef.current) return true;
+    return readDraftText(key) === next;
+  }
+
   return {
     value,
     setValue,
+    commitValue,
     valueRef,
     thread,
     body,

@@ -1,0 +1,199 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  startRecordingLog,
+  usePresenceStore,
+  useComposerDraftStore,
+  useNewChatDraftStore,
+} from '@patch/client';
+import { recordings } from './recordings.js';
+import { resumeRecordings } from './resumeRecordings.js';
+import { holdRecording } from './recordingLock.js';
+import { useUiStore } from '../stores/uiStore.js';
+import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
+
+const transcribe = vi.hoisted(() => vi.fn());
+vi.mock('../api/rest.js', () => ({ api: { voiceTranscribe: transcribe } }));
+
+const target = { kind: 'composer' as const, id: 'c1', label: 'Chat' };
+const second = new Int16Array(16000).fill(7);
+
+async function record(id: string, accountId = 'a1', extra = {}) {
+  const log = startRecordingLog(
+    recordings.store,
+    { id, accountId, startedAt: Date.now(), target, sendAfter: false, landed: false, ...extra },
+    (e) => {
+      throw e;
+    },
+  );
+  log.write(second);
+  log.write(second);
+  await log.end();
+}
+
+describe('a recording on the device when the page opens', () => {
+  beforeEach(async () => {
+    usePresenceStore.setState({ accountId: 'a1' });
+    useComposerDraftStore.getState().setDraft('c1', '');
+    useDictationSessionStore.setState({ session: null });
+    transcribe.mockReset();
+    for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
+  });
+
+  it('is read, lands its words once in the chat it was dictated into, and is removed', async () => {
+    await record('r1');
+    transcribe.mockResolvedValue({ transcript: ' hello there ' });
+    await resumeRecordings();
+    expect(useComposerDraftStore.getState().get('c1')).toBe('hello there');
+    expect(await recordings.store.list('a1')).toEqual([]);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('is kept, and said so, when it cannot be read; Retry reads it again', async () => {
+    await record('r1');
+    transcribe.mockRejectedValueOnce(new Error('offline'));
+    await resumeRecordings();
+    const s = useDictationSessionStore.getState().session!;
+    expect(s.phase).toBe('error');
+    expect(s.error).toBe('Not read: offline');
+    expect(await recordings.store.list('a1')).toHaveLength(1);
+    transcribe.mockResolvedValue({ transcript: 'back again' });
+    s.controls.retry!();
+    await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('back again'));
+    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
+  });
+
+  it('only has its audio removed when its words had already landed', async () => {
+    await record('r1', 'a1', { landed: true });
+    await resumeRecordings();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(await recordings.store.list('a1')).toEqual([]);
+  });
+
+  it("leaves another account's recording alone", async () => {
+    await record('r1', 'a2');
+    await resumeRecordings();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(await recordings.store.list('a2')).toHaveLength(1);
+    await recordings.store.remove('r1');
+  });
+
+  it('is thrown away by Discard', async () => {
+    await record('r1');
+    transcribe.mockRejectedValue(new Error('offline'));
+    await resumeRecordings();
+    useDictationSessionStore.getState().session!.controls.cancel();
+    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
+    expect(useComposerDraftStore.getState().get('c1')).toBe('');
+  });
+
+  it('leaves a recording another page is still making or reading, and takes it up once that page is gone', async () => {
+    await record('r1');
+    const other = await holdRecording('r1');
+    expect(other).not.toBeNull();
+    await resumeRecordings();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(await recordings.store.list('a1')).toHaveLength(1);
+    // The other page dies: the browser lets go of its lock.
+    other!();
+    transcribe.mockResolvedValue({ transcript: 'now free' });
+    await resumeRecordings();
+    expect(useComposerDraftStore.getState().get('c1')).toBe('now free');
+    expect(await recordings.store.list('a1')).toEqual([]);
+  });
+
+  it('takes the next recording when the oldest is held elsewhere', async () => {
+    await record('r1');
+    await record('r2');
+    await holdRecording('r1');
+    transcribe.mockResolvedValue({ transcript: 'second' });
+    await resumeRecordings();
+    expect((await recordings.store.list('a1')).map((m) => m.id)).toEqual(['r1']);
+    expect(useComposerDraftStore.getState().get('c1')).toBe('second');
+  });
+
+  it('two pages opening at once do not both read one recording', async () => {
+    await record('r1');
+    transcribe.mockResolvedValue({ transcript: 'once' });
+    await Promise.all([resumeRecordings(), resumeRecordings()]);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(useComposerDraftStore.getState().get('c1')).toBe('once');
+  });
+
+  it('holds its lock while a failed read is kept, and lets go when it is discarded', async () => {
+    await record('r1');
+    transcribe.mockRejectedValue(new Error('offline'));
+    await resumeRecordings();
+    expect(await holdRecording('r1')).toBeNull();
+    useDictationSessionStore.getState().session!.controls.cancel();
+    await vi.waitFor(async () => expect(await holdRecording('r1')).not.toBeNull());
+  });
+
+  it('words whose new-chat draft is gone are kept in a new draft of their own, not only in a notice', async () => {
+    const lost = { kind: 'composer' as const, id: 'new', label: 'New chat', draftId: 'draft-gone' };
+    const log = startRecordingLog(
+      recordings.store,
+      { id: 'r1', accountId: 'a1', startedAt: 1, target: lost, sendAfter: false, landed: false },
+      (e) => {
+        throw e;
+      },
+    );
+    log.write(second);
+    await log.end();
+    transcribe.mockResolvedValue({ transcript: 'buy oat milk' });
+    await resumeRecordings();
+    const drafts = Object.values(useNewChatDraftStore.getState().drafts);
+    expect(drafts.map((d) => d.text)).toContain('buy oat milk');
+    expect(await recordings.store.list('a1')).toEqual([]);
+  });
+
+  it('a recording that holds no speech is said, not removed silently', async () => {
+    await record('r1');
+    transcribe.mockResolvedValue({ transcript: '  ' });
+    await resumeRecordings();
+    expect(useUiStore.getState().errors.some((e) => e.message === 'Nothing heard')).toBe(true);
+    expect(await recordings.store.list('a1')).toEqual([]);
+  });
+
+  describe('a failure in taking it up', () => {
+    it('a read of the store that throws is said once, lets the lock go, and is not taken up again', async () => {
+      await record('f1');
+      const read = vi.spyOn(recordings.store, 'read').mockRejectedValue(new Error('store gone'));
+      await resumeRecordings();
+      await resumeRecordings();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(useDictationSessionStore.getState().session).toBeNull();
+      expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+      const release = await holdRecording('f1');
+      expect(release).not.toBeNull();
+      release?.();
+      read.mockRestore();
+    });
+
+    it('words that landed but could not be marked are not landed again in this page, and the session ends', async () => {
+      await record('f2');
+      transcribe.mockResolvedValue({ transcript: 'once only' });
+      const patch = vi.spyOn(recordings.store, 'patch').mockRejectedValue(new Error('no write'));
+      await resumeRecordings();
+      expect(useComposerDraftStore.getState().get('c1')).toBe('once only');
+      expect(useDictationSessionStore.getState().session).toBeNull();
+      await resumeRecordings();
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      expect(useComposerDraftStore.getState().get('c1')).toBe('once only');
+      const release = await holdRecording('f2');
+      expect(release).not.toBeNull();
+      release?.();
+      patch.mockRestore();
+    });
+
+    it('a removal that fails is said and the recording is not read again by this page', async () => {
+      await record('f3');
+      transcribe.mockResolvedValue({ transcript: '' });
+      const remove = vi.spyOn(recordings.store, 'remove').mockRejectedValue(new Error('no delete'));
+      await resumeRecordings();
+      await resumeRecordings();
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      remove.mockRestore();
+    });
+  });
+});

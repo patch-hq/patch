@@ -46,10 +46,11 @@ export function startWhisperDictation(
   onPartial: (text: string) => void,
   onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
+  onFrame?: (pcm: Int16Array) => void,
 ): DictationHandle {
   let finished = false;
   let socket: NoteSocket | null = null;
-  const capture = createCapture(onError);
+  const capture = createCapture(onError, onFrame);
 
   // The host refusing the surface (its backend has no key) is the one socket
   // answer that is not a preview hiccup: the upload would be refused with the

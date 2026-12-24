@@ -166,7 +166,12 @@ describe('Composer — dictation mic (tap-toggle)', () => {
       expect.any(Function),
       expect.any(Function),
       expect.any(Function),
-      { engine: 'whisper', tidy: false, onLiveLost: expect.any(Function) },
+      {
+        engine: 'whisper',
+        tidy: false,
+        onLiveLost: expect.any(Function),
+        onFrame: expect.any(Function),
+      },
     );
   });
 
@@ -184,7 +189,12 @@ describe('Composer — dictation mic (tap-toggle)', () => {
       expect.any(Function),
       expect.any(Function),
       expect.any(Function),
-      { engine: 'whisper', tidy: false, onLiveLost: expect.any(Function) },
+      {
+        engine: 'whisper',
+        tidy: false,
+        onLiveLost: expect.any(Function),
+        onFrame: expect.any(Function),
+      },
     );
     update(r, <Composer chatId="c1" folder="work" dictationFactory={factory} />);
     // Still recording — chatId untouched in voiceStore and nothing sent yet.
@@ -946,7 +956,12 @@ describe('Composer — dictation uses the default lib/dictation.startDictation w
       expect.any(Function),
       expect.any(Function),
       expect.any(Function),
-      { engine: 'whisper', tidy: false, onLiveLost: expect.any(Function) },
+      {
+        engine: 'whisper',
+        tidy: false,
+        onLiveLost: expect.any(Function),
+        onFrame: expect.any(Function),
+      },
     );
     await actAsync(() => {
       findHost(r.root, byLabel('Dictate into message')).props['onPress']();
@@ -955,10 +970,10 @@ describe('Composer — dictation uses the default lib/dictation.startDictation w
   });
 });
 
-describe('Composer — dictation mic (disabled: daemon/link down)', () => {
-  it('tap/hold on an unavailable mic never start a dictation (the handler body guards; the Pressable stays live so a tap never reaches the text field)', () => {
+describe('Composer — dictation mic (daemon/link down)', () => {
+  it('a tap with the host away starts a dictation: no live words, the recording is kept', async () => {
     usePresenceStore.setState({
-      connection: 'connected',
+      connection: 'offline',
       hostOnline: false,
       hostsSeeded: true,
       accountId: null,
@@ -966,27 +981,19 @@ describe('Composer — dictation mic (disabled: daemon/link down)', () => {
     });
     const { factory } = makeDictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
-    const mic = findHost(
-      r.root,
-      (i) =>
-        i.type === 'Pressable' &&
-        String(i.props['accessibilityLabel']).startsWith('Dictate unavailable'),
-    );
-    expect(mic.props['accessibilityState']).toEqual({ disabled: true });
-
-    const rawMic = r.root
-      .findAllByType(RNPressable)
-      .find((p) => String(p.props['accessibilityLabel']).startsWith('Dictate unavailable'));
-    (rawMic!.props['onPress'] as () => void)();
-    (rawMic!.props['onLongPress'] as () => void)();
-    (rawMic!.props['onPressIn'] as () => void)();
-    expect(factory).not.toHaveBeenCalled();
+    expect(findHost(r.root, byLabel('Dictate into message')).props['accessibilityState']).toEqual({
+      disabled: false,
+    });
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    expect(factory).toHaveBeenCalled();
   });
 
-  it('a disabled mic does not warm the audio plane — no unprovoked permission dialog', () => {
+  it('a press with the host away still warms the audio plane', () => {
     const warmSpy = vi.spyOn(dictationModule, 'warmDictation').mockResolvedValue(undefined);
     usePresenceStore.setState({
-      connection: 'connected',
+      connection: 'offline',
       hostOnline: false,
       hostsSeeded: true,
       accountId: null,
@@ -996,9 +1003,9 @@ describe('Composer — dictation mic (disabled: daemon/link down)', () => {
     warmSpy.mockClear();
     const rawMic = r.root
       .findAllByType(RNPressable)
-      .find((p) => String(p.props['accessibilityLabel']).startsWith('Dictate unavailable'));
+      .find((p) => p.props['accessibilityLabel'] === 'Dictate into message');
     (rawMic!.props['onPressIn'] as () => void)();
-    expect(warmSpy).not.toHaveBeenCalled();
+    expect(warmSpy).toHaveBeenCalled();
     warmSpy.mockRestore();
   });
 
@@ -1012,14 +1019,14 @@ describe('Composer — dictation mic (disabled: daemon/link down)', () => {
 // global singleton, so a still-mounted Composer from an earlier render in the
 // SAME test would also re-render when the store changes underneath it —
 // asserting on a stale captured instance would then observe the LATER value.
-describe('Composer — mic icon color follows the disabled flag', () => {
+describe('Composer — mic icon colour', () => {
   it('enabled: the quiet colors.ink3 — it sits inside the field, not on the action row', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const icon = findHost(r.root, (i) => i.type === 'Icon' && i.props['name'] === 'Mic');
     expect(icon.props['color']).toBe(colors.ink3);
   });
 
-  it('disabled: colors.inkFaint', () => {
+  it('host away: still the quiet colour, the mic is not greyed', () => {
     usePresenceStore.setState({
       connection: 'connected',
       hostOnline: false,
@@ -1029,7 +1036,7 @@ describe('Composer — mic icon color follows the disabled flag', () => {
     });
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const icon = findHost(r.root, (i) => i.type === 'Icon' && i.props['name'] === 'Mic');
-    expect(icon.props['color']).toBe(colors.inkFaint);
+    expect(icon.props['color']).toBe(colors.ink3);
   });
 });
 

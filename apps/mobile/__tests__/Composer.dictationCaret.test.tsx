@@ -11,6 +11,12 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
 
+const transcribe = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/dictation', async (orig) => ({
+  ...(await orig<typeof dictationModule>()),
+  transcribeReading: transcribe,
+}));
+
 vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), uploadAttachment: vi.fn() },
 }));
@@ -21,7 +27,17 @@ import { landDictatedWords } from '../src/lib/dictationWords';
 
 function factoryFor(outcome: DictationOutcome): typeof dictationModule.startDictation {
   return vi.fn(
-    (): DictationHandle => ({ finish: vi.fn(async () => outcome) }),
+    (
+      _chat: string,
+      _onPartial: unknown,
+      _onError: unknown,
+      _onPreviewError: unknown,
+      options: { onFrame?: (pcm: Int16Array) => void },
+    ): DictationHandle => {
+      // What the microphone gave: a partial or failed ending is read from it.
+      options.onFrame?.(new Int16Array(16_000).fill(3));
+      return { finish: vi.fn(async () => outcome) };
+    },
   ) as unknown as typeof dictationModule.startDictation;
 }
 
@@ -80,7 +96,8 @@ describe('Composer — caret after dictation', () => {
     expect(input(r).props['selection']).toEqual({ start: 10, end: 10 });
   });
 
-  it('follows a partial result landed at the end', async () => {
+  it('follows the words read from the device after a partial ending', async () => {
+    transcribe.mockResolvedValue('half heard');
     const r = renderRN(
       <Composer
         chatId="c1"

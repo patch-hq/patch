@@ -226,8 +226,6 @@ export function Composer({
                   ? 'Answer, or say what to change'
                   : 'Message'
             }
-            hostDisabled={link.hostDisabled}
-            hostDisabledReason={link.hostReason}
             dictationOn={dictationOn}
           />
         </View>
