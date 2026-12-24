@@ -63,6 +63,7 @@ const chatOf = (chatId: string, name: string, state: string, over: object = {}):
 /** Play the account the screen's data layer talks to: its socket and the few REST reads it makes. */
 async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Account> {
   const account: Account = { chats: [], messages: {}, sent: [], push: () => undefined, ...acct };
+  await page.route('**/api/chats/*/artifacts', (r) => r.fulfill({ json: { artifacts: [] } }));
   await page.routeWebSocket(/\/ws$/, (ws) => {
     account.push = (f) => ws.send(JSON.stringify(f));
     ws.onMessage((m) => {
@@ -870,6 +871,38 @@ test.describe('dictation', () => {
       await expect(speak).toHaveCount(0);
     });
   }
+});
+
+test('an artifact published before the part of the chat that is loaded still has its button', async ({
+  page,
+}) => {
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+    messages: { c1: [{ role: 'assistant', content: 'Turn the potatoes.' }] },
+  });
+  const url = '/api/chats/c1/artifact/a1';
+  const made = { artifactId: 'a1', title: 'Christmas plan', path: 'plan.html', url, seq: 1 };
+  await page.route('**/api/chats/c1/artifacts', (r) =>
+    r.fulfill({
+      json: {
+        artifacts: [
+          { ...made, updatedAt: 2 },
+          { ...made, artifactId: 'a0', title: 'Old' },
+        ],
+      },
+    }),
+  );
+  await page.route(`**${url}/view`, (r) => r.fulfill({ json: { url: `${url}?link=x` } }));
+  await page.route(`**${url}?**`, (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<h1>The plan</h1>' }),
+  );
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Christmas plan' }).click();
+  await expect(
+    page.frameLocator('iframe[title="Christmas plan"]').getByText('The plan'),
+  ).toBeVisible();
 });
 
 test('Call Patch rings the Manager', async ({ page }) => {

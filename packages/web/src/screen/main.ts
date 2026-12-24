@@ -67,6 +67,7 @@ import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { OneWayCall } from './oneWay.js';
 import { pageDocument, savedState } from './pageState.js';
 import { startRecording } from '../lib/voiceRecorder.js';
+import { api } from '../api/rest.js';
 import { getActiveWs } from '../api/ws.js';
 import {
   formatDuration,
@@ -282,7 +283,10 @@ function go(nav: Nav): void {
   state.timer = null;
   if (wasChat !== next) {
     showChat(next);
-    if (next !== null) getActiveWs()?.requestHistory(next);
+    if (next !== null) {
+      getActiveWs()?.requestHistory(next);
+      listArtifacts(next);
+    }
   }
   render();
 }
@@ -735,8 +739,24 @@ function chatFoot(chatId: string): ChatFoot {
   };
 }
 
+/** Each opened chat's artifacts as the server lists them: the thread only knows those in the part it has loaded. */
+const listed = new Map<string, ChatArtifact[]>();
+
+function listArtifacts(chatId: string): void {
+  api.getChatArtifacts(chatId).then(
+    ({ artifacts }) => {
+      listed.set(chatId, artifacts.reverse());
+      render();
+    },
+    (e: unknown) => fail(errorCopy.failed('load'), e),
+  );
+}
+
+/** The one published last is at the end. */
 function artifactsOf(chatId: string): ChatArtifact[] {
-  return chatArtifacts(useChatStore.getState().timelines[chatId] ?? []);
+  const loaded = chatArtifacts(useChatStore.getState().timelines[chatId] ?? []);
+  const known = new Set(loaded.map((a) => a.artifactId));
+  return [...(listed.get(chatId) ?? []).filter((a) => !known.has(a.artifactId)), ...loaded];
 }
 
 function artifactProps(chatId: string): ArtifactProps {
