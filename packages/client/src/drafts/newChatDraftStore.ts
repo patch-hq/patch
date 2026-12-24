@@ -10,7 +10,6 @@ import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
 export const NEW_CHAT_DRAFTS_KEY = 'patch.newChatDrafts.v1';
-export const NEW_CHAT_PENDING_KEY = 'patch.newChatDraftPending';
 
 export interface NewChatDraftFailure {
   sentence: string;
@@ -36,14 +35,13 @@ export interface NewChatDraft {
 type Entry = NewChatDraftBody & { updatedAt: number };
 
 const sync = createDraftSync<NewChatDraft>({
-  pendingKey: NEW_CHAT_PENDING_KEY,
+  lane: (id) => `draft/new-chat/${id}`,
   event(id): WireEvent {
     const draft = keptText(id);
     return draft
       ? { type: 'new_chat_draft.set', draft: toBody(draft) }
       : { type: 'new_chat_draft.remove', id };
   },
-  removing: (id) => keptText(id) === undefined,
 });
 
 function freeFiles(id: string): void {
@@ -159,7 +157,6 @@ interface NewChatDraftStore {
   applyList(entries: Entry[]): void;
   applyUpdated(draft: NewChatDraftBody, updatedAt: number): void;
   applyRemoved(id: string, updatedAt: number): void;
-  resendPendingOnReconnect(): void;
   _reset(): void;
 }
 
@@ -303,8 +300,6 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       sync.settle(id);
       if (id in get().drafts) commit(without(id));
     },
-
-    resendPendingOnReconnect: sync.resend,
 
     _reset() {
       sync.reset();

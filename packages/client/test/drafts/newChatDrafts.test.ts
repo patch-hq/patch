@@ -4,13 +4,14 @@ import {
   DRAFT_SEND_DEBOUNCE_MS,
   isKeptDraft,
   NEW_CHAT_DRAFTS_KEY,
-  NEW_CHAT_PENDING_KEY,
   useNewChatDraftStore,
 } from '../../src/index.js';
+import { changeFrames, outbox, usePresenceStore } from '../../src/index.js';
 import { attachments, dictating, memory, platformBase, toasts, wire } from '../memory.js';
 
 const store = () => useNewChatDraftStore.getState();
-const wait = (ms = DRAFT_SEND_DEBOUNCE_MS) => vi.advanceTimersByTime(ms);
+const wait = (ms = DRAFT_SEND_DEBOUNCE_MS) => vi.advanceTimersByTimeAsync(ms);
+const sent = () => wire.sent.map((e) => (e as { event?: unknown }).event ?? e);
 const body = (id: string, text: string, extra: object = {}) => ({ id, folder: '', text, ...extra });
 const set = (id: string, text: string, extra: object = {}) => ({
   type: 'new_chat_draft.set',
@@ -27,11 +28,16 @@ beforeEach(() => {
   vi.useFakeTimers();
   memory.clear();
   store()._reset();
+  usePresenceStore.setState({ connection: 'connected', hostOnline: true });
+  changeFrames.takesChanges(false);
+});
+afterEach(() => {
+  for (const e of outbox.list()) outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
 });
 afterEach(() => vi.useRealTimers());
 
 describe('the drafts of chats not yet started', () => {
-  it('creates, edits and lists the newest first, and the edit moves it to the front', () => {
+  it('creates, edits and lists the newest first, and the edit moves it to the front', async () => {
     const a = store().create('/a');
     const b = store().create();
     expect(store().order).toEqual([b, a]);
@@ -49,11 +55,9 @@ describe('the drafts of chats not yet started', () => {
     store().commitChat(a, 'chat-1');
     store().markFailed(a, 'one', { sentence: 'refused', detail: 'why' });
     const saved = memory.get(NEW_CHAT_DRAFTS_KEY)!;
-    const pending = memory.get(NEW_CHAT_PENDING_KEY)!;
     vi.resetModules();
     const m = await import('../memory.js');
     m.memory.set(NEW_CHAT_DRAFTS_KEY, saved);
-    m.memory.set(NEW_CHAT_PENDING_KEY, pending);
     const client = await import('../../src/index.js');
     const fresh = client.useNewChatDraftStore.getState();
     expect(fresh.order).toEqual([a, b]);
@@ -62,8 +66,6 @@ describe('the drafts of chats not yet started', () => {
       failure: { sentence: 'refused', detail: 'why' },
     });
     expect(fresh.get(b)).toMatchObject({ model: 'm', hostId: 'h' });
-    fresh.resendPendingOnReconnect();
-    expect(m.wire.sent.map((e) => (e as { draft?: { id: string } }).draft?.id)).toEqual([a, b]);
   });
 
   it('reads damaged entries as nothing wrong with the rest, and says so when the cache cannot be read', async () => {
@@ -91,7 +93,7 @@ describe('the drafts of chats not yet started', () => {
     expect(broken.toasts.errors.map((e) => e.title)).toEqual([errorCopy.title('draftNotSaved')]);
   });
 
-  it('says so when it cannot be cached', () => {
+  it('says so when it cannot be cached', async () => {
     vi.spyOn(platformBase.storage, 'set').mockImplementation(() => {
       throw new Error('full');
     });
@@ -100,7 +102,7 @@ describe('the drafts of chats not yet started', () => {
     vi.restoreAllMocks();
   });
 
-  it('records the chat it became and forgets it again, and clears a failure', () => {
+  it('records the chat it became and forgets it again, and clears a failure', async () => {
     const id = start();
     store().commitChat(id, 'chat-1');
     expect(store().get(id)?.chatId).toBe('chat-1');
@@ -117,86 +119,91 @@ describe('the drafts of chats not yet started', () => {
 });
 
 describe('telling the server', () => {
-  it('sends a draft with text once after the pause, and never a blank one', () => {
+  it('sends a draft with text once after the pause, and never a blank one', async () => {
     const id = store().create();
     store().update(id, { folder: '/x' });
-    wait();
-    expect(wire.sent).toEqual([]);
+    await wait();
+    expect(sent()).toEqual([]);
     store().update(id, { text: 'h' });
     store().update(id, { text: 'hi', model: 'm', hostId: 'h' });
-    wait();
-    expect(wire.sent).toEqual([set(id, 'hi', { folder: '/x', model: 'm', hostId: 'h' })]);
+    await wait();
+    expect(sent()).toEqual([set(id, 'hi', { folder: '/x', model: 'm', hostId: 'h' })]);
   });
 
-  it('carries the chat a draft continues', () => {
+  it('carries the chat a draft continues', async () => {
     const id = start('go on');
-    wait();
+    await wait();
     store().applyUpdated(body(id, 'go on', { continuedFrom: 'c0' }), Date.now() + 1);
     store().update(id, { text: 'go on!' });
-    wait();
-    expect(wire.sent.at(-1)).toEqual(set(id, 'go on!', { continuedFrom: 'c0' }));
+    await wait();
+    expect(sent().at(-1)).toEqual(set(id, 'go on!', { continuedFrom: 'c0' }));
   });
 
-  it('removes a draft whose text was emptied, and one that is discarded, at once for a discard', () => {
+  it('removes a draft whose text was emptied, and one that is discarded, at once for a discard', async () => {
     const id = start();
-    wait();
+    await wait();
     store().update(id, { text: '  ' });
-    wait();
-    expect(wire.sent.at(-1)).toEqual(remove(id));
+    await wait();
+    expect(sent().at(-1)).toEqual(remove(id));
     const other = start('x');
     wire.sent = [];
     store().remove(other);
-    expect(wire.sent).toEqual([remove(other)]);
+    await wait(0);
+    expect(sent()).toEqual([remove(other)]);
     store().remove(other);
-    expect(wire.sent).toHaveLength(1);
+    await wait(0);
+    expect(sent()).toHaveLength(1);
   });
 
-  it('keeps what it could not send while offline, and sends it again when the link is back', () => {
-    wire.down = true;
+  it('keeps what it could not send while offline, as a change, and sends it when the link is back', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
     const id = start();
-    wait();
+    await wait();
     expect(toasts.errors).toEqual([]);
-    wire.down = false;
-    store().resendPendingOnReconnect();
-    expect(wire.sent).toEqual([set(id, 'hello', { folder: '/work' })]);
+    expect(sent()).toEqual([]);
+    expect(outbox.list()).toHaveLength(1);
+    usePresenceStore.setState({ connection: 'connected' });
+    outbox.reconnected();
+    await wait(0);
+    expect(sent()).toEqual([set(id, 'hello', { folder: '/work' })]);
   });
 
-  it('marks a refused first send as unsent text to keep, and sends it', () => {
+  it('marks a refused first send as unsent text to keep, and sends it', async () => {
     const id = store().create();
     store().markFailed(id, 'kept', { sentence: 'no' });
-    wait();
-    expect(wire.sent).toEqual([set(id, 'kept')]);
+    await wait();
+    expect(sent()).toEqual([set(id, 'kept')]);
     const blank = store().create();
     store().markFailed(blank, ' ', { sentence: 'no' });
-    wait();
-    expect(wire.sent).toHaveLength(1);
+    await wait();
+    expect(sent()).toHaveLength(1);
   });
 });
 
 describe('a draft that was sent', () => {
-  it('stays gone when the server never confirmed its removal, and the removal is sent again', () => {
+  it('stays gone while its removal is unconfirmed, and the removal is sent when the link is back', async () => {
     const id = start();
-    wait();
+    await wait();
+    usePresenceStore.setState({ connection: 'offline' });
     store().remove(id);
+    await wait(0);
     wire.sent = [];
     store().applyList([{ ...body(id, 'hello', { folder: '/work' }), updatedAt: 1 }]);
     expect(store().get(id)).toBeUndefined();
-    store().resendPendingOnReconnect();
-    expect(wire.sent).toEqual([remove(id)]);
-    store().applyRemoved(id, Date.now() + 1000);
-    wire.sent = [];
-    store().resendPendingOnReconnect();
-    expect(wire.sent).toEqual([]);
+    usePresenceStore.setState({ connection: 'connected' });
+    outbox.reconnected();
+    await wait(0);
+    expect(sent()).toEqual([remove(id)]);
   });
 });
 
 describe('what the server tells us', () => {
-  it('lists drafts, replaces them and drops them, keeping what only this device knows', () => {
+  it('lists drafts, replaces them and drops them, keeping what only this device knows', async () => {
     store().applyList([{ ...body('a', 'one'), updatedAt: 1 }]);
     store().commitChat('a', 'chat-1');
     store().markFailed('a', 'one', { sentence: 'no' });
     wire.sent = [];
-    wait();
+    await wait();
     store().applyUpdated(body('a', 'two'), 9);
     store().applyUpdated(body('b', 'new'), 9);
     expect(store().order).toEqual(['b', 'a']);
@@ -210,7 +217,7 @@ describe('what the server tells us', () => {
     expect(store().get('a')).toBeUndefined();
   });
 
-  it('drops a draft it no longer has, but keeps blank ones and writes still owed', () => {
+  it('drops a draft it no longer has, but keeps blank ones and writes still owed', async () => {
     store().applyList([{ ...body('gone', 't'), updatedAt: 1 }]);
     const blank = store().create();
     const owed = start('mine');
@@ -222,18 +229,18 @@ describe('what the server tells us', () => {
     expect(store().get(owed)?.text).toBe('mine');
   });
 
-  it('does not let its own stale echo replace newer typing', () => {
+  it('does not let its own stale echo replace newer typing', async () => {
     const id = start('first');
-    wait();
+    await wait();
     const echoAt = Date.now();
-    wait(10);
+    await wait(10);
     store().update(id, { text: 'first, then more' });
     store().applyUpdated(body(id, 'first'), echoAt);
     store().applyRemoved(id, echoAt);
     expect(store().get(id)?.text).toBe('first, then more');
   });
 
-  it('holds updates for a draft being typed in and applies them on blur if newer', () => {
+  it('holds updates for a draft being typed in and applies them on blur if newer', async () => {
     const id = start('mine');
     store().setFocused(id, true);
     expect(store().isFocused(id)).toBe(true);
@@ -251,7 +258,7 @@ describe('what the server tells us', () => {
 });
 
 describe('which drafts are kept', () => {
-  it('discarding a draft frees the files attached to it', () => {
+  it('discarding a draft frees the files attached to it', async () => {
     const id = start();
     const target = { kind: 'new-chat-draft' as const, draftId: id };
     attachments.useComposerAttachmentStore
@@ -262,7 +269,7 @@ describe('which drafts are kept', () => {
     expect(attachments.useComposerAttachmentStore.getState().byKey[id] ?? []).toEqual([]);
   });
 
-  it('drops blank drafts but spares the one being sat on, one with a file, and one being dictated into', () => {
+  it('drops blank drafts but spares the one being sat on, one with a file, and one being dictated into', async () => {
     const blank = store().create();
     const whitespace = store().create();
     store().update(whitespace, { text: '  ' });

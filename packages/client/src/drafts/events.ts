@@ -10,14 +10,6 @@ export function registerDraftEvents(conn: Connection): void {
   const newChat = () => useNewChatDraftStore.getState();
   const attachments = () => draftsPlatform().attachments.getState();
 
-  // Every draft the server never confirmed (typed offline, or a save that failed in flight) is sent again once the link is back.
-  conn.onLink({
-    authenticated: () => {
-      composer().resendPendingOnReconnect();
-      newChat().resendPendingOnReconnect();
-    },
-  });
-
   conn.own('composer_draft.list', (e) => composer().applyDraftList(e.drafts));
   conn.own('composer_draft.updated', (e) =>
     composer().applyDraftUpdated(e.chatId, e.text, e.updatedAt),

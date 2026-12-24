@@ -10,11 +10,9 @@ import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
 export const COMPOSER_DRAFT_PREFIX = 'patch.composerDraft:';
-export const COMPOSER_PENDING_KEY = 'patch.composerDraftPending';
 
 const sync = createDraftSync<string>({
-  pendingKey: COMPOSER_PENDING_KEY,
-  removing: (chatId): boolean => useComposerDraftStore.getState().drafts[chatId] === undefined,
+  lane: (chatId) => `draft/composer/${chatId}`,
   event: (chatId): WireEvent => {
     const text = useComposerDraftStore.getState().drafts[chatId];
     return text === undefined
@@ -60,7 +58,6 @@ interface ComposerDraftStore {
   applyDraftList(drafts: { chatId: string; text: string; updatedAt: number }[]): void;
   applyDraftUpdated(chatId: string, text: string, updatedAt: number): void;
   applyDraftCleared(chatId: string, updatedAt: number): void;
-  resendPendingOnReconnect(): void;
   _reset(): void;
 }
 
@@ -153,8 +150,6 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       sync.settle(chatId);
       if (chatId in get().drafts) put(chatId, undefined);
     },
-
-    resendPendingOnReconnect: sync.resend,
 
     _reset() {
       for (const chatId of Object.keys(get().drafts)) persist(chatId, undefined);

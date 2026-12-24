@@ -3,10 +3,9 @@ import {
   registerDraftEvents,
   useComposerDraftStore,
   useNewChatDraftStore,
-  DRAFT_SEND_DEBOUNCE_MS,
 } from '../../src/index.js';
 import { harness } from '../connection/support.js';
-import { attachments, memory, wire } from '../memory.js';
+import { attachments, memory } from '../memory.js';
 
 const ref = (id: string) => ({
   id,
@@ -79,19 +78,5 @@ describe('draft events', () => {
       updatedAt: 2,
     });
     expect(keys('b')).toEqual(['x', 'y']);
-  });
-
-  it('sends again, once the link is up, every draft the server never confirmed', () => {
-    wire.down = true;
-    useComposerDraftStore.getState().setDraft('c', 'typed offline');
-    const id = useNewChatDraftStore.getState().create();
-    useNewChatDraftStore.getState().update(id, { text: 'new chat offline' });
-    vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
-    wire.down = false;
-    connected();
-    expect(wire.sent.map((e) => e.type).sort()).toEqual([
-      'composer_draft.set',
-      'new_chat_draft.set',
-    ]);
   });
 });

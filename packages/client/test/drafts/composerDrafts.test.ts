@@ -3,7 +3,6 @@ import { errorCopy } from '@patch/wire';
 import {
   clearComposerDraft,
   COMPOSER_DRAFT_PREFIX,
-  COMPOSER_PENDING_KEY,
   DRAFT_SEND_DEBOUNCE_MS,
   getComposerDraft,
   hasDraftText,
@@ -11,22 +10,29 @@ import {
   useComposerDraftStore,
   chatRemoved,
 } from '../../src/index.js';
+import { changeFrames, outbox, usePresenceStore } from '../../src/index.js';
 import { memory, platformBase, toasts, wire } from '../memory.js';
 
 const store = () => useComposerDraftStore.getState();
 const set = (chatId: string, text: string) => ({ type: 'composer_draft.set', chatId, text });
 const clear = (chatId: string) => ({ type: 'composer_draft.clear', chatId });
-const wait = (ms = DRAFT_SEND_DEBOUNCE_MS) => vi.advanceTimersByTime(ms);
+const wait = (ms = DRAFT_SEND_DEBOUNCE_MS) => vi.advanceTimersByTimeAsync(ms);
+const sent = () => wire.sent.map((e) => (e as { event?: unknown }).event ?? e);
 
 beforeEach(() => {
   vi.useFakeTimers();
   memory.clear();
   store()._reset();
+  usePresenceStore.setState({ connection: 'connected', hostOnline: true });
+  changeFrames.takesChanges(false);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  for (const e of outbox.list()) outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
+  vi.useRealTimers();
+});
 
 describe('what is a draft', () => {
-  it('is text with something in it: empty and whitespace-only leave nothing to restore', () => {
+  it('is text with something in it: empty and whitespace-only leave nothing to restore', async () => {
     expect(hasDraftText('  \n')).toBe(false);
     setComposerDraft('a', 'text');
     setComposerDraft('a', '  ');
@@ -34,7 +40,7 @@ describe('what is a draft', () => {
     expect(memory.has(COMPOSER_DRAFT_PREFIX + 'a')).toBe(false);
   });
 
-  it('is kept per chat: one chat never reads another’s text', () => {
+  it('is kept per chat: one chat never reads another’s text', async () => {
     setComposerDraft('a', 'for a');
     setComposerDraft('b', 'for b');
     clearComposerDraft('a');
@@ -46,13 +52,13 @@ describe('what is a draft', () => {
     expect(memory.get(COMPOSER_DRAFT_PREFIX + 'b')).toBe('for b');
   });
 
-  it('is dropped with the chat that was removed', () => {
+  it('is dropped with the chat that was removed', async () => {
     setComposerDraft('a', 'text');
     chatRemoved.emit('a');
     expect(getComposerDraft('a')).toBe('');
   });
 
-  it('can be extended or replaced from outside, which the mounted composer is told of', () => {
+  it('can be extended or replaced from outside, which the mounted composer is told of', async () => {
     store().insertLine('a', 'one');
     store().insertLine('a', 'two');
     expect(getComposerDraft('a')).toBe('one\ntwo');
@@ -70,30 +76,16 @@ describe('what is kept on the device', () => {
     return { m, client: await import('../../src/index.js') };
   };
 
-  it('is read back at start: drafts with text, and what was still owed to the server', async () => {
-    const { m, client } = await start({
+  it('is read back at start: drafts with text', async () => {
+    const { client } = await start({
       [COMPOSER_DRAFT_PREFIX + 'a']: 'kept',
       [COMPOSER_DRAFT_PREFIX + 'b']: '  ',
-      [COMPOSER_PENDING_KEY]: JSON.stringify(['a', 7]),
     });
     expect(client.getComposerDraft('a')).toBe('kept');
     expect(client.getComposerDraft('b')).toBe('');
-    client.useComposerDraftStore.getState().applyDraftUpdated('b', 'x', 5);
-    client.useComposerDraftStore.getState().resendPendingOnReconnect();
-    expect(m.wire.sent).toEqual([set('a', 'kept')]);
-    client.useComposerDraftStore.getState().applyDraftUpdated('a', 'theirs', 5);
-    expect(client.getComposerDraft('a')).toBe('theirs');
   });
 
-  it('is told of when the list of what is owed cannot be read, and read as empty', async () => {
-    const { m, client } = await start({ [COMPOSER_PENDING_KEY]: '{' });
-    expect(m.toasts.errors).toHaveLength(1);
-    await start({ [COMPOSER_PENDING_KEY]: '{"a":1}' });
-    client.useComposerDraftStore.getState().resendPendingOnReconnect();
-    expect(m.wire.sent).toEqual([]);
-  });
-
-  it('says so when a draft cannot be saved, and keeps it in memory', () => {
+  it('says so when a draft cannot be saved, and keeps it in memory', async () => {
     vi.spyOn(platformBase.storage, 'set').mockImplementation(() => {
       throw new Error('full');
     });
@@ -105,61 +97,81 @@ describe('what is kept on the device', () => {
 });
 
 describe('telling the server', () => {
-  it('sends a burst of typing once, after the pause', () => {
+  it('sends a burst of typing once, after the pause', async () => {
     for (const text of ['h', 'he', 'hel']) setComposerDraft('c', text);
-    wait(DRAFT_SEND_DEBOUNCE_MS - 1);
-    expect(wire.sent).toEqual([]);
-    wait(1);
-    expect(wire.sent).toEqual([set('c', 'hel')]);
+    await wait(DRAFT_SEND_DEBOUNCE_MS - 1);
+    expect(sent()).toEqual([]);
+    await wait(1);
+    expect(sent()).toEqual([set('c', 'hel')]);
   });
 
-  it('sends nothing for text the server has since answered, or typed again unchanged', () => {
+  it('sends nothing for text the server has since answered, or typed again unchanged', async () => {
     setComposerDraft('c', 'hello');
     store().applyDraftUpdated('c', 'hello', Date.now() + 1);
     setComposerDraft('c', 'hello');
-    wait();
-    expect(wire.sent).toEqual([]);
+    await wait();
+    expect(sent()).toEqual([]);
   });
 
-  it('sends an emptied draft at once', () => {
+  it('sends an emptied draft at once', async () => {
     setComposerDraft('c', 'hello');
     wire.sent = [];
     clearComposerDraft('c');
-    expect(wire.sent).toEqual([clear('c')]);
+    await wait(0);
+    expect(sent()).toEqual([clear('c')]);
   });
 
-  it('keeps what it could not send while offline and sends it when the link is back', () => {
-    wire.down = true;
+  it('keeps what it could not send while offline, as a change, and sends it when the link is back', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
     setComposerDraft('c', 'typed offline');
-    wait();
+    await wait();
     expect(toasts.errors).toEqual([]);
     expect(getComposerDraft('c')).toBe('typed offline');
-    wire.down = false;
-    store().resendPendingOnReconnect();
-    expect(wire.sent).toEqual([set('c', 'typed offline')]);
-    store().resendPendingOnReconnect();
-    expect(wire.sent).toHaveLength(1);
+    expect(sent()).toEqual([]);
+    expect(outbox.list()).toHaveLength(1);
+    usePresenceStore.setState({ connection: 'connected' });
+    outbox.reconnected();
+    await wait(0);
+    expect(sent()).toEqual([set('c', 'typed offline')]);
   });
 
-  it('keeps what is owed across a reload', () => {
-    wire.down = true;
-    setComposerDraft('c', 'typed offline');
-    expect(JSON.parse(memory.get(COMPOSER_PENDING_KEY)!)).toEqual(['c']);
+  it('ends up sending the last of the edits made while the link is down', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    setComposerDraft('c', 'one');
+    await wait();
+    setComposerDraft('c', 'one two');
+    await wait();
+    usePresenceStore.setState({ connection: 'connected' });
+    outbox.reconnected();
+    await wait(0);
+    expect(sent().at(-1)).toEqual(set('c', 'one two'));
   });
 
-  it('says so when the server cannot be told', () => {
-    vi.spyOn(platformBase.delivery!, 'send').mockImplementation(() => {
-      throw new Error('boom');
-    });
+  it('sends it as a change under an id, owed until the server answers it', async () => {
+    changeFrames.takesChanges(true);
+    setComposerDraft('c', 'hi');
+    await wait();
+    const frame = wire.sent[0] as { type: string; id: string; event: unknown };
+    expect(frame).toMatchObject({ type: 'change', event: set('c', 'hi') });
+    // Typed while the first is unanswered: it is not applied over by an older server copy.
+    store().applyDraftUpdated('c', 'older', 1);
+    expect(getComposerDraft('c')).toBe('hi');
+    changeFrames.result({ type: 'change.result', id: frame.id, outcome: 'done' });
+    await wait(0);
+    expect(outbox.list()).toEqual([]);
+  });
+
+  it('says so when the device cannot store the change', async () => {
+    vi.spyOn(outbox, 'submit').mockRejectedValue(new Error('boom'));
     setComposerDraft('c', 'hello');
-    wait();
+    await wait();
     expect(toasts.errors.map((e) => e.title)).toEqual([errorCopy.title('draftNotSavedToServer')]);
     vi.restoreAllMocks();
   });
 });
 
 describe('what the server tells us', () => {
-  it('sets, clears and seeds drafts', () => {
+  it('sets, clears and seeds drafts', async () => {
     store().applyDraftUpdated('a', 'from elsewhere', 10);
     expect(getComposerDraft('a')).toBe('from elsewhere');
     store().applyDraftCleared('a', 11);
@@ -169,14 +181,14 @@ describe('what the server tells us', () => {
     expect(getComposerDraft('b')).toBe('seeded');
   });
 
-  it('drops a draft it no longer has, but never one still owed', () => {
+  it('drops a draft it no longer has, but never one still owed', async () => {
     store().applyDraftUpdated('gone', 'x', 1);
     setComposerDraft('owed', 'typed');
     store().applyDraftList([]);
     expect([getComposerDraft('gone'), getComposerDraft('owed')]).toEqual(['', 'typed']);
   });
 
-  it('does not let an older snapshot or echo replace an edit still owed', () => {
+  it('does not let an older snapshot or echo replace an edit still owed', async () => {
     setComposerDraft('c', 'mine');
     store().applyDraftList([{ chatId: 'c', text: 'server', updatedAt: 1 }]);
     store().applyDraftUpdated('c', 'older echo', 1);
@@ -188,47 +200,57 @@ describe('what the server tells us', () => {
 });
 
 describe('a draft that was sent', () => {
-  it('stays gone when the server never confirmed it was cleared, and the clear is sent again', () => {
+  it('stays gone while its clear is unconfirmed, and the clear is sent when the link is back', async () => {
+    await wait();
+    usePresenceStore.setState({ connection: 'offline' });
     setComposerDraft('a', 'text');
-    wait();
     clearComposerDraft('a');
-    wire.sent = [];
+    await wait(0);
     store().applyDraftList([{ chatId: 'a', text: 'text', updatedAt: 1 }]);
     expect(getComposerDraft('a')).toBe('');
-    store().resendPendingOnReconnect();
-    expect(wire.sent).toEqual([clear('a')]);
-    store().applyDraftCleared('a', Date.now() + 1000);
-    wire.sent = [];
-    store().resendPendingOnReconnect();
-    expect(wire.sent).toEqual([]);
+    usePresenceStore.setState({ connection: 'connected' });
+    outbox.reconnected();
+    await wait(0);
+    expect(sent()).toEqual([clear('a')]);
+  });
+
+  it('stops owing once the server says where the draft stands', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    clearComposerDraft('a');
+    setComposerDraft('a', 'x');
+    await wait();
+    expect(outbox.list().length).toBeGreaterThan(0);
+    store().applyDraftUpdated('a', 'theirs', Date.now() + 1000);
+    expect(outbox.list()).toEqual([]);
+    expect(getComposerDraft('a')).toBe('theirs');
   });
 });
 
 describe('a composer being typed in is never overwritten', () => {
   beforeEach(() => store().setFocused('c', true));
 
-  it('holds an update and applies it on blur when it is newer than the last edit', () => {
+  it('holds an update and applies it on blur when it is newer than the last edit', async () => {
     store().applyDraftUpdated('c', 'theirs', Date.now() + 10_000);
     expect(getComposerDraft('c')).toBe('');
     expect(store().setFocused('c', false)).toBe('theirs');
     expect(getComposerDraft('c')).toBe('theirs');
   });
 
-  it('keeps a keystroke made after the held update', () => {
+  it('keeps a keystroke made after the held update', async () => {
     store().applyDraftUpdated('c', 'ancient', 1);
     setComposerDraft('c', 'typed after');
     expect(store().setFocused('c', false)).toBeUndefined();
     expect(getComposerDraft('c')).toBe('typed after');
   });
 
-  it('holds a snapshot the same way', () => {
+  it('holds a snapshot the same way', async () => {
     setComposerDraft('c', 'mine');
     store().applyDraftList([{ chatId: 'c', text: 'snapshot', updatedAt: Date.now() + 10_000 }]);
     expect(getComposerDraft('c')).toBe('mine');
     expect(store().setFocused('c', false)).toBe('snapshot');
   });
 
-  it('applies a held clear on blur as an emptied composer', () => {
+  it('applies a held clear on blur as an emptied composer', async () => {
     setComposerDraft('c', 'mine');
     store().applyDraftCleared('c', Date.now() + 10_000);
     expect(getComposerDraft('c')).toBe('mine');
@@ -236,7 +258,7 @@ describe('a composer being typed in is never overwritten', () => {
     expect(getComposerDraft('c')).toBe('');
   });
 
-  it('applies a clear at once when nothing typed here is unconfirmed, and tells the composer', () => {
+  it('applies a clear at once when nothing typed here is unconfirmed, and tells the composer', async () => {
     store().setFocused('c', false);
     store().applyDraftUpdated('c', 'synced', 1000);
     store().setFocused('c', true);
@@ -247,40 +269,40 @@ describe('a composer being typed in is never overwritten', () => {
     expect(store().setFocused('c', false)).toBeUndefined();
   });
 
-  it('has nothing to apply on blur when nothing was held', () => {
+  it('has nothing to apply on blur when nothing was held', async () => {
     expect(store().setFocused('c', false)).toBeUndefined();
     expect(store().isFocused('c')).toBe(false);
   });
 
-  it('forgets a held update when the draft is sent', () => {
+  it('forgets a held update when the draft is sent', async () => {
     store().applyDraftUpdated('c', 'held', Date.now() + 10_000);
     clearComposerDraft('c');
     expect(store().setFocused('c', false)).toBeUndefined();
   });
 
-  it('is not undone by the echo of its own earlier send', () => {
+  it('is not undone by the echo of its own earlier send', async () => {
     setComposerDraft('c', 'a');
-    wait();
+    await wait();
     const echoAt = Date.now();
-    wait(10);
+    await wait(10);
     setComposerDraft('c', 'ab');
     store().applyDraftUpdated('c', 'a', echoAt);
     store().setFocused('c', false);
     expect(getComposerDraft('c')).toBe('ab');
-    wait(5000);
-    expect(wire.sent.at(-1)).toEqual(set('c', 'ab'));
+    await wait(5000);
+    expect(sent().at(-1)).toEqual(set('c', 'ab'));
   });
 
-  it('keeps the next message typed straight after a send when the echo of the clear arrives', () => {
+  it('keeps the next message typed straight after a send when the echo of the clear arrives', async () => {
     setComposerDraft('c', 'first');
     clearComposerDraft('c');
     const echoAt = Date.now();
-    wait(10);
+    await wait(10);
     setComposerDraft('c', 'next');
     store().applyDraftCleared('c', echoAt);
     store().setFocused('c', false);
     expect(getComposerDraft('c')).toBe('next');
-    wait(5000);
-    expect(wire.sent.at(-1)).toEqual(set('c', 'next'));
+    await wait(5000);
+    expect(sent().at(-1)).toEqual(set('c', 'next'));
   });
 });

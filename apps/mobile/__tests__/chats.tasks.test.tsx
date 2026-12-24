@@ -2,7 +2,8 @@
 // ChatsScreen: areas, tasks, their chats, the tick with its Undo window,
 // Unsorted, the add fields, and the load error.
 
-import { useListViewStore } from '@patch/client';
+import { useListViewStore, usePresenceStore } from '@patch/client';
+import { resetOutbox } from './testUtils/outbox';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -88,6 +89,8 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   __clearAllMmkv();
   useTasksStore.getState()._reset();
+  resetOutbox();
+  usePresenceStore.setState({ connection: 'connected' });
   wsSend.mockReset();
   seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: true } });
   useChatStore.getState()._reset();
@@ -234,28 +237,29 @@ describe('Tasks grouping — adding', () => {
     expect(hasText(findHost(r.root, byTestId('area-new')), '+ New area')).toBe(true);
   });
 
-  it('New task opens an inline field in its place; Done creates the task in that area', () => {
+  it('New task opens an inline field in its place; Done creates the task in that area', async () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('task-new-work')).props['onPress']();
     expect(queryHost(r.root, byTestId('task-new-work'))).toBeNull();
     const input = findHost(r.root, byTestId('task-add-input'));
     input.props['onChangeText']('Expenses');
     input.props['onSubmitEditing']();
+    await vi.waitFor(() => expect(ops()).toHaveLength(1));
     const [op] = ops() as { kind: string; areaId: string; name: string; id: string }[];
     expect(op).toMatchObject({ kind: 'task.create', areaId: 'work', name: 'Expenses' });
     expect(op!.id.length).toBeGreaterThan(0);
     expect(queryHost(r.root, byTestId('task-add-input'))).toBeNull();
   });
 
-  it('a blank field cancels: nothing is sent', () => {
+  it('a blank field cancels: nothing is sent', async () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('task-new-home')).props['onPress']();
     findHost(r.root, byTestId('task-add-input')).props['onSubmitEditing']();
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
     expect(queryHost(r.root, byTestId('task-add-input'))).toBeNull();
   });
 
-  it('losing focus after Done does not create it twice', () => {
+  it('losing focus after Done does not create it twice', async () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('task-new-home')).props['onPress']();
     const input = findHost(r.root, byTestId('task-add-input'));
@@ -263,19 +267,19 @@ describe('Tasks grouping — adding', () => {
     const blur = input.props['onBlur'] as () => void;
     input.props['onSubmitEditing']();
     blur();
-    expect(ops()).toHaveLength(1);
+    await vi.waitFor(() => expect(ops()).toHaveLength(1));
   });
 
-  it('+ New area takes a name and sends area.create', () => {
+  it('+ New area takes a name and sends area.create', async () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('area-new')).props['onPress']();
     const input = findHost(r.root, byTestId('area-add-input'));
     input.props['onChangeText']('Garden');
     input.props['onSubmitEditing']();
-    expect(ops()[0]).toMatchObject({ kind: 'area.create', name: 'Garden' });
+    await vi.waitFor(() => expect(ops()[0]).toMatchObject({ kind: 'area.create', name: 'Garden' }));
   });
 
-  it('the new-area field has a Save button and room beneath it to tap off', () => {
+  it('the new-area field has a Save button and room beneath it to tap off', async () => {
     const r = renderRN(<ChatsScreen />);
     const line = (): { paddingBottom: number } =>
       findHost(r.root, byTestId('area-new-line')).props['style'] as { paddingBottom: number };
@@ -285,7 +289,7 @@ describe('Tasks grouping — adding', () => {
     expect(line().paddingBottom).toBeGreaterThan(before);
     findHost(r.root, byTestId('area-add-input')).props['onChangeText']('Garden');
     findHost(r.root, byTestId('area-add-save')).props['onPress']();
-    expect(ops()[0]).toMatchObject({ kind: 'area.create', name: 'Garden' });
+    await vi.waitFor(() => expect(ops()[0]).toMatchObject({ kind: 'area.create', name: 'Garden' }));
   });
 
   it('area titles are header size, not caption size', () => {
@@ -297,26 +301,26 @@ describe('Tasks grouping — adding', () => {
     expect(size).toBeGreaterThanOrEqual(18);
   });
 
-  it('adding a second area starts from an empty field, and Save still works', () => {
+  it('adding a second area starts from an empty field, and Save still works', async () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('area-new')).props['onPress']();
     findHost(r.root, byTestId('area-add-input')).props['onChangeText']('Garden');
     findHost(r.root, byTestId('area-add-save')).props['onPress']();
-    expect(ops()).toHaveLength(1);
+    await vi.waitFor(() => expect(ops()).toHaveLength(1));
     findHost(r.root, byTestId('area-new')).props['onPress']();
     const input = findHost(r.root, byTestId('area-add-input'));
     expect(input.props['value']).toBe('');
     input.props['onChangeText']('Shed');
     findHost(r.root, byTestId('area-add-save')).props['onPress']();
-    expect(ops()).toHaveLength(2);
-    expect(ops()[1]).toMatchObject({ kind: 'area.create', name: 'Shed' });
+    await vi.waitFor(() => expect(ops()).toHaveLength(2));
+    await vi.waitFor(() => expect(ops()[1]).toMatchObject({ kind: 'area.create', name: 'Shed' }));
   });
 
-  it('a blank new area is dropped', () => {
+  it('a blank new area is dropped', async () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('area-new')).props['onPress']();
     findHost(r.root, byTestId('area-add-input')).props['onSubmitEditing']();
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
   });
 
   it('a task’s + opens the new-chat screen with the task', () => {
@@ -359,16 +363,16 @@ describe('Tasks grouping — ticking a task off', () => {
     expect(greyed).toHaveLength(2);
   });
 
-  it('Undo cancels it and puts the task back', () => {
+  it('Undo cancels it and puts the task back', async () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('task-tick-veg')).props['onPress']();
     findHost(r.root, byTestId('task-undo-veg')).props['onPress']();
     expect(queryHost(r.root, byTestId('task-undo-veg'))).toBeNull();
     actSync(() => vi.advanceTimersByTime(TASK_UNDO_MS * 2));
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
   });
 
-  it('survives leaving the tab: the completion still goes out and Undo is still there on return', () => {
+  it('survives leaving the tab: the completion still goes out and Undo is still there on return', async () => {
     let r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('task-tick-veg')).props['onPress']();
     actSync(() => r.unmount());
@@ -376,7 +380,7 @@ describe('Tasks grouping — ticking a task off', () => {
     r = renderRN(<ChatsScreen />);
     expect(queryHost(r.root, byTestId('task-undo-veg'))).not.toBeNull();
     actSync(() => vi.advanceTimersByTime(3100));
-    expect(ops()).toEqual([{ kind: 'task.complete', id: 'veg' }]);
+    await vi.waitFor(() => expect(ops()).toEqual([{ kind: 'task.complete', id: 'veg' }]));
   });
 });
 

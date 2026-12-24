@@ -15,6 +15,7 @@ import {
   type ChatEffortRequestEvent,
   type ChatModelRequestEvent,
   type ChatSettingsEvent,
+  type WireEvent,
 } from '@patch/wire';
 import { TryLater } from '@patch/outbox';
 import { platform } from '../platform.js';
@@ -44,6 +45,12 @@ export const answerLane = (chatId: string | undefined, requestId: string): strin
   `${chatId ?? 'chat'}/answer/${requestId}`;
 
 export const changeKinds = {
+  /** A draft's text, or its removal, as the server should now hold it; the last edit in the lane is the one that matters. */
+  'draft.sync': kind<{ lane: string; event: WireEvent }>({
+    lane: (b) => b.lane,
+    replaces: true,
+    send: (b, signal, id) => frame(id, b.event, signal),
+  }),
   /**
    * An answer to a permission or question card. The card resolves the moment it is tapped, so the answer is held
    * until the host echoes the request (sent for an expiry too). A repeat of it, here or on redelivery, is one
