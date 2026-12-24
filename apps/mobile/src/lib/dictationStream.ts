@@ -23,13 +23,14 @@ export function startStreamDictation(
   onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
   onLiveLost: (reason: string) => void,
+  onFrame?: (pcm: Int16Array) => void,
 ): DictationHandle {
   let finished = false;
   let failed = false;
   let lost: string | null = null;
   let final: { resolve(text: string): void; reject(e: Error): void } | null = null;
 
-  const capture = createCapture((message) => fail(message));
+  const capture = createCapture((message) => fail(message), onFrame);
 
   // The microphone, or the host refusing the session (no key), cannot be read around: it is said.
   function fail(failure: SurfaceFailure): void {

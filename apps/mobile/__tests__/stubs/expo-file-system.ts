@@ -1,4 +1,5 @@
 export const cacheDirectory: string = 'file:///cache/';
+export const documentDirectory: string = 'file:///documents/';
 
 export enum EncodingType {
   UTF8 = 'utf8',
@@ -11,16 +12,27 @@ const present = new Set<string>();
 export async function writeAsStringAsync(
   fileUri: string,
   contents: string,
-  _options?: { encoding?: EncodingType | 'utf8' | 'base64' },
+  options?: { encoding?: EncodingType | 'utf8' | 'base64'; append?: boolean },
 ): Promise<void> {
+  if (options?.append && options.encoding === EncodingType.Base64) {
+    const before = Buffer.from(files.get(fileUri) ?? '', 'base64');
+    files.set(fileUri, Buffer.concat([before, Buffer.from(contents, 'base64')]).toString('base64'));
+    return;
+  }
   files.set(fileUri, contents);
+}
+
+export async function makeDirectoryAsync(_uri: string, _options?: object): Promise<void> {}
+
+export async function readDirectoryAsync(dirUri: string): Promise<string[]> {
+  return [...files.keys()].filter((k) => k.startsWith(dirUri)).map((k) => k.slice(dirUri.length));
 }
 
 export async function readAsStringAsync(fileUri: string): Promise<string> {
   return files.get(fileUri) ?? '';
 }
 
-export async function deleteAsync(fileUri: string): Promise<void> {
+export async function deleteAsync(fileUri: string, _options?: object): Promise<void> {
   files.delete(fileUri);
 }
 

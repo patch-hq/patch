@@ -21,3 +21,28 @@ export function bytesToBase64(bytes: Uint8Array): string {
   }
   return out;
 }
+
+const LOOKUP = ((): Int16Array => {
+  const t = new Int16Array(256).fill(-1);
+  for (let i = 0; i < CHARS.length; i++) t[CHARS.charCodeAt(i)] = i;
+  return t;
+})();
+
+/** Standard base64 → bytes, into one fresh 2-byte-aligned buffer. */
+export function base64ToBytes(s: string): Uint8Array {
+  const pad = s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0;
+  const outLen = ((s.length * 3) >> 2) - pad;
+  const out = new Uint8Array(outLen);
+  let o = 0;
+  for (let i = 0; i < s.length; i += 4) {
+    const chunk =
+      (LOOKUP[s.charCodeAt(i)]! << 18) |
+      (LOOKUP[s.charCodeAt(i + 1)]! << 12) |
+      ((LOOKUP[s.charCodeAt(i + 2)]! & 63) << 6) |
+      (LOOKUP[s.charCodeAt(i + 3)]! & 63);
+    if (o < outLen) out[o++] = (chunk >> 16) & 0xff;
+    if (o < outLen) out[o++] = (chunk >> 8) & 0xff;
+    if (o < outLen) out[o++] = chunk & 0xff;
+  }
+  return out;
+}

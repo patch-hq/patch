@@ -16,6 +16,8 @@
 // cancelled dictation, or a second report from the same one, from landing.
 
 import { create } from 'zustand';
+import { randomUUID } from 'expo-crypto';
+import { startRecordingLog, type RecordingLog } from '@patch/client';
 import { errorCopy, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
 import { pushVoiceError } from './voiceErrors';
@@ -27,7 +29,9 @@ import {
   type DictationHandle,
   type DictationOutcome,
 } from './dictation';
-import type { Reading } from '@patch/wire/recording-pieces';
+import { readingOf, type Reading } from '@patch/wire/recording-pieces';
+import { MIN_UTTERANCE_MS, SAMPLE_RATE } from './dictationCapture';
+import { recordings } from './recordings';
 import { landDictatedWords, wordSinkFor, type WordPlace } from './dictationWords';
 
 export interface DictationTarget {
@@ -62,6 +66,8 @@ export interface DictationSession {
   /** A message editor's words have nowhere to go once it is gone, so it never echoes a send. */
   editor: boolean;
   handle: DictationHandle | null;
+  /** The copy of the recording kept on the phone; `log` is null once it is only being read again. */
+  recording: { id: string; log: RecordingLog<DictationTarget> | null } | null;
 }
 
 interface State {
@@ -111,7 +117,7 @@ function keep(s: DictationSession, reading: Reading, error: string): void {
 }
 
 /** The one way a dictation ends. Says why when there are no words; never a silent no-op. */
-function settle(id: number, ending: Ending): void {
+async function settle(id: number, ending: Ending): Promise<void> {
   const s = current(id);
   if (!s) return;
   let land: { words: string; where: WordPlace } | null = null;
@@ -166,13 +172,72 @@ function settle(id: number, ending: Ending): void {
   }
   dropRow(s);
   store.setState({ session: null });
+  const rec = s.recording;
+  if (rec) {
+    try {
+      await rec.log?.end();
+      if (land) await keepFact(rec, { landed: true });
+    } catch (e) {
+      toast(errorCopy.title('recordingFailed'), e as Error);
+    }
+  }
   try {
     if (land) landDictatedWords(s.target.key, s.target.draft, land.words, land.where);
   } catch (e) {
     toast(errorCopy.failed('dictation'), e as Error);
     return;
   }
+  if (rec) void confirm(rec.id);
   if (sends && s.sendAfter) submit(s.target);
+}
+
+/** Change a fact of the kept recording, in order with its writes while it is still being made. */
+async function keepFact(
+  rec: NonNullable<DictationSession['recording']>,
+  change: Parameters<RecordingLog<DictationTarget>['patch']>[0],
+): Promise<void> {
+  if (rec.log) rec.log.patch(change);
+  else await recordings.store.patch(rec.id, change);
+}
+
+/** The words are where they go, or there are none to keep: the audio is let go, and the next waiting recording is taken up. */
+async function confirm(recordingId: string): Promise<void> {
+  try {
+    await recordings.store.remove(recordingId);
+    await resumeRecordings();
+  } catch (e) {
+    toast(errorCopy.title('recordingFailed'), e as Error);
+  }
+}
+
+/** A launch (or a finished dictation) takes up the oldest recording still waiting on this phone: read it, land its words, send if Send was pressed. */
+export async function resumeRecordings(): Promise<void> {
+  if (store.getState().session) return;
+  const [meta] = await recordings.store.list(recordings.accountId());
+  if (!meta) return;
+  const pcm = meta.landed ? new Int16Array(0) : await recordings.store.read(meta.id);
+  if (meta.landed || pcm.length < (MIN_UTTERANCE_MS / 1000) * SAMPLE_RATE) {
+    await confirm(meta.id);
+    return;
+  }
+  store.setState({
+    session: {
+      id: nextId++,
+      target: meta.target,
+      phase: 'error',
+      partial: '',
+      notice: null,
+      error: null,
+      reading: readingOf(pcm),
+      startedAt: meta.startedAt,
+      sendAfter: meta.sendAfter,
+      row: meta.sendAfter && !meta.target.draft ? showTranscribing(meta.target.key) : null,
+      editor: false,
+      handle: null,
+      recording: { id: meta.id, log: null },
+    },
+  });
+  void retry();
 }
 
 /** Send what is in the box for `target`: the composer on screen sends its own draft. */
@@ -201,6 +266,19 @@ function start(o: StartOptions): void {
   }
   cancel();
   const id = nextId++;
+  const recordingId = randomUUID();
+  const log = startRecordingLog(
+    recordings.store,
+    {
+      id: recordingId,
+      accountId: recordings.accountId(),
+      startedAt: Date.now(),
+      target: o.target,
+      sendAfter: false,
+      landed: false,
+    },
+    (e) => toast(errorCopy.title('recordingFailed'), e),
+  );
   store.setState({
     session: {
       id,
@@ -215,16 +293,22 @@ function start(o: StartOptions): void {
       row: null,
       editor: o.editor,
       handle: null,
+      recording: { id: recordingId, log },
     },
   });
   const handle = (o.factory ?? startDictation)(
     o.chatId,
     (partial) => patch(id, { partial }),
-    (failure) => settle(id, { kind: 'engine-error', failure }),
+    (failure) => void settle(id, { kind: 'engine-error', failure }),
     // A preview or tidy-up failure is optional: logged, never shown, and the
     // recording carries on (spec/07 § Dictation into the composer).
     (message) => console.error(`[patch-voice] no live words: ${message}`),
-    { engine: o.engine, tidy: o.tidy, onLiveLost: (notice) => patch(id, { notice }) },
+    {
+      engine: o.engine,
+      tidy: o.tidy,
+      onLiveLost: (notice) => patch(id, { notice }),
+      onFrame: (pcm) => log.write(pcm),
+    },
   );
   patch(id, { handle });
 }
@@ -240,7 +324,7 @@ async function stop(): Promise<void> {
   } catch (e) {
     ending = { kind: 'threw', error: e as Error };
   }
-  settle(s.id, ending);
+  await settle(s.id, ending);
 }
 
 /** Throw the dictation away; whatever it still has in flight lands nowhere. */
@@ -250,6 +334,8 @@ function cancel(): void {
   dropRow(s);
   store.setState({ session: null });
   if (s.handle) void s.handle.finish(false);
+  const rec = s.recording;
+  if (rec) void Promise.resolve(rec.log?.end()).then(() => confirm(rec.id));
 }
 
 /** Read a kept recording again. */
@@ -272,7 +358,7 @@ async function retry(): Promise<void> {
   } else if (text.length === 0) {
     toast(errorCopy.title('nothingHeard'), 'Recording kept');
     keep(live, reading, 'no speech recognised');
-  } else settle(s.id, { kind: 'text', text });
+  } else await settle(s.id, { kind: 'text', text });
 }
 
 /** Send was pressed mid-dictation, or while its recording waits to be read again: send once the words have landed. */
@@ -281,6 +367,7 @@ function requestSend(): void {
   if (!s) return;
   const row = s.row ?? (s.editor || s.target.draft ? null : showTranscribing(s.target.key));
   patch(s.id, { sendAfter: true, row });
+  if (s.recording) void keepFact(s.recording, { sendAfter: true });
   if (s.phase === 'listening') void stop();
   else if (s.phase === 'error') void retry();
 }
@@ -289,7 +376,9 @@ function requestSend(): void {
 function retarget(draftId: string, chatId: string, label: string): void {
   const s = store.getState().session;
   if (s?.target.draft && s.target.key === draftId) {
-    patch(s.id, { target: { key: chatId, draft: false, label } });
+    const target = { key: chatId, draft: false, label };
+    patch(s.id, { target });
+    if (s.recording) void keepFact(s.recording, { target });
   }
 }
 

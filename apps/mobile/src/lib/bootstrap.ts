@@ -12,6 +12,7 @@ import { loadCredential } from './credential';
 import { getRoute } from '../config';
 import { getWs, resetWs } from '../api/ws';
 import { resumeOutbox } from './hookGate';
+import { resumeRecordings } from './dictationSession';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
@@ -65,6 +66,8 @@ export async function bootstrap(): Promise<void> {
     return;
   }
   await resumeOutbox();
+  // A dictation the last run did not finish (the app was killed or updated) is read and landed where it was spoken.
+  await resumeRecordings();
 
   // Push sets up the native notification path.
   // Their failure is surfaced LOUDLY as a UI banner (no silent fallback),

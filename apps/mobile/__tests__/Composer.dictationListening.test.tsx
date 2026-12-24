@@ -100,6 +100,7 @@ describe('Composer — the dictation engine follows the account setting', () => 
       engine: 'phone',
       tidy: true,
       onLiveLost: expect.any(Function),
+      onFrame: expect.any(Function),
     });
   });
 
@@ -112,6 +113,7 @@ describe('Composer — the dictation engine follows the account setting', () => 
       engine: 'stream',
       tidy: false,
       onLiveLost: expect.any(Function),
+      onFrame: expect.any(Function),
     });
     r.unmount();
     // The first dictation is still running, and a composer back on c1 would take
@@ -126,6 +128,7 @@ describe('Composer — the dictation engine follows the account setting', () => 
       engine: 'whisper',
       tidy: false,
       onLiveLost: expect.any(Function),
+      onFrame: expect.any(Function),
     });
   });
 
@@ -156,6 +159,7 @@ describe('Composer — the dictation engine follows the account setting', () => 
       engine: 'phone',
       tidy: false,
       onLiveLost: expect.any(Function),
+      onFrame: expect.any(Function),
     });
     usePreferencesStore.setState({ load: realLoad });
   });

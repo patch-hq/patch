@@ -168,7 +168,11 @@ export interface Capture {
 }
 
 /** `onFail` is told, with the sentence to show, when the mic could not start or died. */
-export function createCapture(onFail: (message: string) => void): Capture {
+/** `onFrame` hears every frame as it is captured: the recording's copy on the device is written from it. */
+export function createCapture(
+  onFail: (message: string) => void,
+  onFrame?: (pcm: Int16Array) => void,
+): Capture {
   const chunks: Int16Array[] = [];
   let sink: ((pcm: Int16Array) => void) | null = null;
   let cutFrom = 0;
@@ -188,6 +192,7 @@ export function createCapture(onFail: (message: string) => void): Capture {
         const start = startMicCapture(
           (pcm) => {
             chunks.push(pcm);
+            onFrame?.(pcm);
             sink?.(pcm);
           },
           (m) => onFail(`dictation mic failed: ${m}`),

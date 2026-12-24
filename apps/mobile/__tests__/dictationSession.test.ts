@@ -146,6 +146,7 @@ describe('dictation session — one settle', () => {
     const run = begin();
     run.partial('half a thought');
     run.error('the recogniser died');
+    await flush();
     expect(getComposerDraft('c1')).toBe('half a thought');
     expect(toasts()).toBe(1);
     expect(session()).toBeNull();
@@ -170,6 +171,7 @@ describe('dictation session — one settle', () => {
     run.error('died while finishing');
     run.settleWith({ kind: 'partial', text: 'same words', reason: 'died while finishing' });
     await stopping;
+    await flush();
     expect(getComposerDraft('c1')).toBe('same words');
     expect(toasts()).toBe(1);
   });
