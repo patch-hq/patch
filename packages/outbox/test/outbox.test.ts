@@ -147,6 +147,12 @@ describe('outbox', () => {
     expect(w.sent.map((e) => e.message)).toEqual(['bad', 'good']);
   });
 
+  /** An upload held until its signal ends it, as one waiting for an offline host is. */
+  const heldUpload: OutboxPorts['upload'] = (_e, _f, signal) =>
+    new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    );
+
   it('ends a held upload when its turn is discarded, and draws nothing for it after', async () => {
     let ended = false;
     const w = world({
