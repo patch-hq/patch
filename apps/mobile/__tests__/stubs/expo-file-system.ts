@@ -45,6 +45,14 @@ export async function deleteAsync(fileUri: string, _options?: object): Promise<v
     for (const name of [...files.keys()]) if (name.startsWith(fileUri)) files.delete(name);
 }
 
+let free = 10 * 1024 ** 3;
+export const __setFreeBytes = (n: number): void => {
+  free = n;
+};
+export async function getFreeDiskStorageAsync(): Promise<number> {
+  return free;
+}
+
 export const __fileNames = (): string[] => [...files.keys()];
 
 // The APK installer (src/lib/apkInstall.ts): a download that reports progress,

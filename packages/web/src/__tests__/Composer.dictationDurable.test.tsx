@@ -318,6 +318,30 @@ describe('web dictation is kept on the device', () => {
     await waitFor(() => expect(input().value).toBe('read at the stop'));
   });
 
+  it('a browser with no room refuses the start and says so, and keeps nothing', async () => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      storage: { estimate: async () => ({ quota: 100 * 1024 * 1024, usage: 90 * 1024 * 1024 }) },
+    });
+    try {
+      useUiStore.setState({ errors: [] });
+      const d = dictate(async () => 'unused');
+      fireEvent.mouseDown(d.mic);
+      fireEvent.mouseUp(d.mic);
+      await waitFor(() =>
+        expect(
+          useUiStore
+            .getState()
+            .errors.some((e) => /Not enough space to record/.test(e.detail ?? '')),
+        ).toBe(true),
+      );
+      expect(session()).toBeNull();
+      expect(await kept()).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe('with no connection', () => {
     beforeEach(() => {
       usePresenceStore.getState().setConnection('offline');

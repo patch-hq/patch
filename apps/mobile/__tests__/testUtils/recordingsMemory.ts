@@ -4,4 +4,5 @@ import { memoryRecordingStore } from '@patch/client/testing';
 
 vi.mock('../../src/lib/recordings', () => ({
   recordings: { store: memoryRecordingStore(), accountId: () => 'a1' },
+  roomToRecord: vi.fn(async () => true),
 }));

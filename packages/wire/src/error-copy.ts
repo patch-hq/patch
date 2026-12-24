@@ -192,6 +192,7 @@ const TITLES = {
   micFailed: 'Microphone failed',
   recordingFailed: 'Recording failed',
   nothingRecorded: 'Nothing recorded',
+  noRoomToRecord: 'Not enough space to record',
   nothingHeard: 'Nothing heard',
   tooShort: 'Too short',
   liveTranscriptOff: 'Live transcript off',
