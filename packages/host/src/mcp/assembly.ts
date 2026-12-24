@@ -21,6 +21,7 @@ import { registerExperimental } from './experimental.js';
 import { registerManager } from './manager.js';
 import { registerVoice } from './voice.js';
 import { wrapRegisterTool } from './register.js';
+import { JUDGE_TOOL_NAMES } from '../chat/judgeLimits.js';
 import { routeRequest, withRetry } from './transport.js';
 
 export interface PatchToolsServerOptions {
@@ -45,8 +46,9 @@ export interface PatchToolsServerOptions {
   /** Tools not offered to this chat (`--omit-tools=a,b`): Patch's versions of tools the provider keeps natively. */
   omitTools?: readonly string[];
   /**
-   * `judge`: only a goal's judge tools, for a judge chat. `catalogue`: every tool including the
-   * judge's, for the list of tool prompts. Absent: every tool a chat has.
+   * `judge`: only the tools a goal's judge is offered (`JUDGE_TOOL_NAMES`), for a judge chat.
+   * `catalogue`: every tool including the judge's, for the list of tool prompts. Absent: every
+   * tool a chat has.
    */
   toolset?: 'judge' | 'catalogue' | undefined;
 }
@@ -80,7 +82,10 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         'To show a design or UI for the user to react to, use a Pad (patch_pad_create) instead of describing it.',
     },
   );
-  const enableToolset = wrapRegisterTool(server, opts);
+  const enableToolset = wrapRegisterTool(server, {
+    ...opts,
+    offerOnly: opts.toolset === 'judge' ? JUDGE_TOOL_NAMES : undefined,
+  });
   const enableBrowserTools = (): void => enableToolset('browser');
   const call: ToolCtx['call'] = (entry, input) =>
     withRetry(() => routeRequest(opts.hostSocketPath, opts.chatToken, entry, input));
@@ -114,12 +119,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     registerManager,
     registerVoice,
   ];
-  const registers =
-    opts.toolset === 'judge'
-      ? [registerJudge]
-      : opts.toolset === 'catalogue'
-        ? [...ordinary, registerJudge]
-        : ordinary;
+  const registers = opts.toolset === undefined ? ordinary : [...ordinary, registerJudge];
   for (const register of registers) register(ctx);
   if (opts.browserTabsOpen) enableBrowserTools();
   return server;
