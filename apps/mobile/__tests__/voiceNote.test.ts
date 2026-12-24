@@ -428,4 +428,42 @@ describe('voice note — kept on the phone until the server has it', () => {
     await vi.waitFor(async () => expect(await kept()).toEqual([]));
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('cancelled while it is on its way lets the overlay go, and is sent again later under the same id', async () => {
+    let release!: (v: { ok: true; transcript: string }) => void;
+    voiceNoteSpy.mockReturnValueOnce(new Promise((res) => (release = res)));
+    startVoiceNote('c1', 'hold');
+    const ending = endVoiceNote(true);
+    await vi.waitFor(() => expect(voiceNoteSpy).toHaveBeenCalled());
+    useDictationSessionStore.setState({ session: null });
+    release({ ok: true, transcript: 'late' });
+    await ending;
+    expect(useVoiceStore.getState().voiceNoteState).toBe('idle');
+    expect(await kept()).toHaveLength(1);
+    await resumeRecordings();
+    await vi.waitFor(async () => expect(await kept()).toEqual([]));
+    expect(voiceNoteSpy.mock.calls[1]![3]).toBe(voiceNoteSpy.mock.calls[0]![3]);
+  });
+
+  it('waits behind a running dictation, is said to be kept, and is sent when that ends', async () => {
+    dictationSession.start({
+      target: { key: 'c2', draft: false, label: 'Other' },
+      chatId: 'c2',
+      engine: 'whisper',
+      tidy: false,
+      editor: false,
+      factory: (() => ({ finish: () => new Promise(() => undefined) })) as never,
+    });
+    startVoiceNote('c1', 'hold');
+    await endVoiceNote(true);
+    expect(voiceNoteSpy).not.toHaveBeenCalled();
+    expect(await kept()).toHaveLength(2);
+    expect(useVoiceStore.getState().voiceNoteState).toBe('idle');
+    expect(JSON.stringify(useUiStore.getState().errors.map((e) => toastText(e)))).toContain(
+      'Not sent',
+    );
+    dictationSession.cancel();
+    await vi.waitFor(async () => expect(await kept()).toEqual([]));
+    expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
+  });
 });
