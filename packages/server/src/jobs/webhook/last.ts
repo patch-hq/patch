@@ -1,7 +1,13 @@
 // The record of the latest request, shown in the editor so a sender can be set
 // up from what it really sent.
 
-import type { WebhookCheck, WebhookLastRequest } from '@patch/wire/jobs';
+import {
+  webhookPreset,
+  type WebhookAddress,
+  type WebhookCheck,
+  type WebhookLastRequest,
+} from '@patch/wire/jobs';
+import { filterContext } from '../filter.js';
 import { proofHeaders, type Verdict } from './check.js';
 import type { WebhookRequest } from './source.js';
 
@@ -16,6 +22,23 @@ export function visibleHeaders(
 ): Record<string, string> {
   const hidden = new Set(proofHeaders(check));
   return Object.fromEntries(Object.entries(headers).filter(([k]) => !hidden.has(k)));
+}
+
+/** What a job's filters, templates and scripts read for a request to `address`. */
+export function requestView(
+  address: Pick<WebhookAddress, 'check' | 'preset'>,
+  at: number,
+  body: unknown,
+  headers: Record<string, string>,
+): ReturnType<typeof filterContext> & Record<string, unknown> {
+  const visible = visibleHeaders(address.check, headers);
+  const preset = webhookPreset(address.preset);
+  const named = preset?.named && {
+    [preset.id]: Object.fromEntries(
+      Object.entries(preset.named).map(([field, header]) => [field, visible[header] ?? '']),
+    ),
+  };
+  return { ...filterContext(at, body, visible), ...named };
 }
 
 export function lastRequest(

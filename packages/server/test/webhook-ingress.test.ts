@@ -201,6 +201,37 @@ describe('webhook ingress', () => {
         await built.app.close();
       }
     });
+
+    it("name a GitHub delivery's event and id as github.event and github.delivery", async () => {
+      const { built, hook, spawns, post, addr } = await setup();
+      try {
+        const j = hook(
+          { preset: 'github', check: webhookPreset('github')!.check, secret: 'k' },
+          {
+            filter: "github.event = 'check_suite'",
+            action: { ...ACTION, prompt: '{{github.event}} {{github.delivery}}' },
+          },
+        );
+        const send = (event: string) => {
+          const body = '{"action":"completed"}';
+          return post(`/api/webhooks/${addr(j)}`, body, {
+            'content-type': 'application/json',
+            'x-github-event': event,
+            'x-github-delivery': 'd-123',
+            'x-hub-signature-256': `sha256=${createHmac('sha256', 'k').update(body).digest('hex')}`,
+          });
+        };
+        await send('workflow_run');
+        await send('check_suite');
+        expect(spawns()).toHaveLength(1);
+        const prompt = (spawns()[0]!.event as { prompt: string }).prompt;
+        expect(prompt).toMatch(
+          /^⟦webhook (\w+)⟧check_suite⟦\/webhook \1⟧ ⟦webhook \1⟧d-123⟦\/webhook \1⟧$/,
+        );
+      } finally {
+        await built.app.close();
+      }
+    });
   });
 
   describe('handshakes', () => {

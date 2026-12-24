@@ -82,6 +82,8 @@ export interface WebhookPreset {
   handshake?: WebhookHandshake;
   /** What one chat per item is keyed on, as a template over the request. */
   itemKey?: string;
+  /** Fields the sender puts in headers, read as `<preset id>.<field>` alongside `payload`. */
+  named?: Record<string, string>;
 }
 
 const bodyField = (name: string): WebhookSource => ({ in: 'body', name });
@@ -114,6 +116,7 @@ export const WEBHOOK_PRESETS: readonly WebhookPreset[] = [
       encoding: 'hex',
       prefix: 'sha256=',
     },
+    named: { event: 'x-github-event', delivery: 'x-github-delivery' },
   },
   {
     id: 'gitlab',
