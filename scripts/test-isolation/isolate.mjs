@@ -9,6 +9,7 @@
 // processes start. A test that needs a service manager puts its own stub first
 // on PATH, which wins over the refusing one here.
 
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
@@ -39,9 +40,9 @@ const INSTALL_POINTERS = [
   'PATCH_HOST_LOCAL_KEY_FILE',
   'PATCH_HOST_NAME',
   'PATCH_CHAT_ID',
-  'PATCH_TURN_TAG',
   'PATCH_WORK_SLICE',
 ];
+// PATCH_TURN_TAG stays: it is how the chat that started the run finds what the run left when its turn ends.
 
 const SERVICE_MANAGERS = ['systemctl', 'systemd-run', 'launchctl'];
 
@@ -104,11 +105,25 @@ export function isolate(env = process.env) {
     XDG_RUNTIME_DIR: runtime,
     PATH: `${bin}${delimiter}${env['PATH'] ?? ''}`,
   });
+  const ender = endWithRun(runDir);
 
   return () => {
+    ender.stdin.end();
     for (const name of Object.keys(env)) if (!(name in previous)) delete env[name];
     Object.assign(env, previous);
     rmSync(runDir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   };
+}
+
+/** What ends every process of the run once the run has gone, by its folder (end-with-run.mjs). */
+function endWithRun(runDir) {
+  const ender = spawn(
+    process.execPath,
+    [join(dirname(fileURLToPath(import.meta.url)), 'end-with-run.mjs'), RUN_DIR_ENV, runDir],
+    { detached: true, stdio: ['pipe', 'ignore', 'inherit'] },
+  );
+  ender.unref();
+  ender.stdin.unref();
+  return ender;
 }

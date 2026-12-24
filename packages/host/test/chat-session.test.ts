@@ -551,6 +551,21 @@ describe('ChatSession', () => {
     expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
   });
 
+  it('a process that fails before it begins what it was handed fails that turn, and does not start another', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.emit({
+      type: 'failed',
+      failure: { error: new Error('could not reach the turn runner') },
+    });
+    h.procs[0]!.emit({ type: 'exited', code: null, signal: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.calls.started).toEqual(['a']);
+    expect(h.calls.failed).toEqual(['could not reach the turn runner']);
+    expect(h.procs).toHaveLength(1);
+    expect(h.ledger.in('accepted', 'handed', 'started')).toEqual([]);
+  });
+
   it('adopts a surviving process as busy while the ledger holds started work, idle otherwise', async () => {
     const busy = harness();
     busy.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });

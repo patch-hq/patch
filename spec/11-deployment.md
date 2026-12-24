@@ -562,8 +562,9 @@ apps have.
 The Mac host and app are built unsigned, too. The `mac-sign` job alone holds the
 Developer ID certificate and the Apple notarisation key; it installs nothing and
 runs `scripts/mac-sign.mjs`, which signs the host, puts it in the app, signs and
-notarises the app and disk image and writes `latest-mac.yml`. Entitlements and
-identifiers come from the checkout, and the signed code must satisfy the
+notarises the disk image with the app in it (one submission, stapled to both)
+and writes `latest-mac.yml`. Entitlements and identifiers come from the
+checkout, and the signed code must satisfy the
 requirements in `release/mac-requirements.json`, which installed copies check
 before they accept an update or keep a macOS permission. `mac-verify`, which has
 no secrets, runs the result before anything is published. This keeps a build

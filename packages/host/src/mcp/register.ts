@@ -75,7 +75,7 @@ const GATES: ReadonlyArray<{ set: GatedToolset; prefix: string; entry: string }>
 
 /**
  * Wraps `server.registerTool` so every tool gets the user's description edit,
- * strict arguments and the omit list, whichever file registers it.
+ * strict arguments and the omit and offer lists, whichever file registers it.
  *
  * The browser toolset is ~25 tools most sessions never touch, so only
  * `patch_browser_open` is listed up front. Calling it switches the rest on
@@ -85,7 +85,9 @@ const GATES: ReadonlyArray<{ set: GatedToolset; prefix: string; entry: string }>
  */
 export function wrapRegisterTool(
   server: McpServer,
-  opts: Pick<PatchToolsServerOptions, 'toolPromptOverrides' | 'omitTools'>,
+  opts: Pick<PatchToolsServerOptions, 'toolPromptOverrides' | 'omitTools'> & {
+    offerOnly?: readonly string[] | undefined;
+  },
 ): (set: GatedToolset) => void {
   const gated: Record<GatedToolset, Array<{ enable: () => void }>> = { browser: [], screen: [] };
   const registerTool = server.registerTool.bind(server) as typeof server.registerTool;
@@ -108,7 +110,7 @@ export function wrapRegisterTool(
     const tool = (
       registerTool as (n: string, ...r: unknown[]) => { enable: () => void; disable: () => void }
     )(name, ...rest);
-    if (opts.omitTools?.includes(name)) {
+    if (opts.omitTools?.includes(name) || (opts.offerOnly && !opts.offerOnly.includes(name))) {
       (tool as unknown as { remove: () => void }).remove();
       return tool;
     }
