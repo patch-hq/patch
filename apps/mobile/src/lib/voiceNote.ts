@@ -277,8 +277,6 @@ function showDelivered(chatId: string, transcript: string): void {
   const st = useVoiceStore.getState();
   if (st.voiceNoteChatId !== chatId || st.voiceNoteState !== 'sending') return;
   if (!text) {
-    // Never a silent close: a note that heard nothing says so.
-    useUiStore.getState().pushError(errorCopy.title('nothingHeard'));
     st.endVoiceNote();
     return;
   }

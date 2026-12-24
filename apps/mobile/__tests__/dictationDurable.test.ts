@@ -9,6 +9,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type * as dictationModule from '../src/lib/dictation';
 import { recordings } from '../src/lib/recordings';
+import { api } from '../src/api/rest';
 
 const sent = vi.hoisted(() => vi.fn());
 const transcribe = vi.hoisted(() => vi.fn());
@@ -257,6 +258,28 @@ describe('a dictation kept on the phone as it is spoken', () => {
       expect(useUiStore.getState().errors.at(-1)?.message).toBe('Nothing heard');
       expect(await recordings.store.list('a1')).toHaveLength(0);
     });
+  });
+
+  it('a voice note taken up at launch with no words in it is said, though no overlay is open', async () => {
+    const note = vi
+      .spyOn(api, 'voiceNote')
+      .mockResolvedValue({ ok: true, transcript: '', text: '' });
+    await recordings.store.create({
+      id: 'n0',
+      accountId: 'a1',
+      startedAt: Date.now(),
+      target: { key: 'c1', draft: false, label: 'Voice note' },
+      sendAfter: false,
+      landed: false,
+      note: { localId: 'note-n0', chatId: 'c1', prefix: '', format: 'm4a', bytes: 4 },
+    });
+    await recordings.store.append('n0', new Int16Array(2));
+    await resumeRecordings();
+    await flush();
+    expect(note).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().errors.at(-1)?.message).toBe('Nothing heard');
+    expect(await recordings.store.list('a1')).toHaveLength(0);
+    note.mockRestore();
   });
 
   it('words are landed before the audio is let go: when they cannot land, the audio is kept and not marked', async () => {
