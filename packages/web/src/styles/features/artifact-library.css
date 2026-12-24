@@ -6,7 +6,7 @@
   flex: none;
 }
 .library-grid {
-  padding-top: 22px;
+  padding-top: var(--space-xl);
 }
 .library-tile {
   position: relative;
@@ -51,7 +51,7 @@
 .template-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 .template-name h1 {
@@ -68,8 +68,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 28px;
-  padding: 24px 28px;
+  gap: var(--space-xl);
+  /* The page header's gutter. */
+  padding: var(--space-xl) calc(var(--space-xl) + var(--space-xs));
 }
 .template-shot {
   flex: 3 1 420px;
@@ -88,14 +89,14 @@
   min-width: 0;
 }
 .template-body h2 {
-  margin: 0 0 6px;
-  font-size: 16px;
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .template-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
   width: 100%;
   min-height: 44px;
   padding: 0;
@@ -104,7 +105,7 @@
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -120,6 +121,6 @@
 }
 @media (max-width: 760px) {
   .template-body {
-    padding: 16px;
+    padding: var(--space-lg);
   }
 }

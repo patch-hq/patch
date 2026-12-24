@@ -45,10 +45,16 @@ const show = async (el: ReturnType<typeof createElement>): Promise<(typeof roots
   await wait(0);
   return r;
 };
-const wait = (ms: number): Promise<void> =>
-  act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-const link = (up: boolean): void =>
-  act(() => usePresenceStore.setState({ connection: up ? 'connected' : 'disconnected' } as never));
+const wait = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+const link = (up: boolean): void => {
+  act(() => {
+    usePresenceStore.setState({ connection: up ? 'connected' : 'disconnected' } as never);
+  });
+};
 
 beforeEach(() => {
   vi.useFakeTimers();

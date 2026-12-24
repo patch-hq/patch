@@ -44,7 +44,7 @@ const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payl
     headers: { authorization },
     ...(payload ? { payload } : {}),
   });
-  return { status: r.statusCode, body: r.json() as Record<string, never> };
+  return { status: r.statusCode, body: r.json() as Record<string, unknown> };
 };
 
 async function page(chatId: string, artifactId: string, title: string, at: number): Promise<void> {

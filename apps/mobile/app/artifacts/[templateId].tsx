@@ -12,7 +12,7 @@ import { NotLoaded } from '../../src/components/NotLoaded';
 import { agoLabel } from '../../src/lib/agoLabel';
 import { useGoBack } from '../../src/lib/goBack';
 import { chatAboutTemplate, confirmDeleteTemplate } from '../../src/lib/templates';
-import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
+import { radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 
 export default function TemplateScreen(): React.ReactElement {
   const colors = useTheme();
@@ -91,7 +91,7 @@ export default function TemplateScreen(): React.ReactElement {
               <View testID="template-made" style={{ marginTop: space.lg }}>
                 <Text
                   accessibilityRole="header"
-                  style={{ color: colors.ink, fontFamily: fonts.bodyBold, fontSize: 16 }}
+                  style={{ ...typography.groupHeader, color: colors.ink }}
                 >
                   Made from this
                 </Text>
@@ -118,7 +118,7 @@ export default function TemplateScreen(): React.ReactElement {
                   >
                     <Text
                       numberOfLines={1}
-                      style={{ flex: 1, color: colors.ink, fontFamily: fonts.body, fontSize: 16 }}
+                      style={{ ...typography.body, flex: 1, color: colors.ink }}
                     >
                       {a.title}
                     </Text>
@@ -146,7 +146,7 @@ export default function TemplateScreen(): React.ReactElement {
               }}
             >
               <MessageSquare size={18} color={colors.onAccent} />
-              <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyBold, fontSize: 16 }}>
+              <Text style={{ ...typography.groupHeader, color: colors.onAccent }}>
                 Open in chat
               </Text>
             </Pressable>

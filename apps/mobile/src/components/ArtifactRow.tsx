@@ -3,7 +3,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { MoreHorizontal } from 'lucide-react-native';
-import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { AnchoredMenu, type AnchoredMenuItem } from './AnchoredMenu';
 import { ServedImage } from './chat/timeline/FileCards';
 import { usePopover } from './ui/Popover';
@@ -64,10 +64,7 @@ export function ArtifactRow({
           }}
         />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text
-            numberOfLines={1}
-            style={{ color: colors.ink, fontFamily: fonts.bodyMedium, fontSize: 16 }}
-          >
+          <Text numberOfLines={1} style={{ ...typography.rowTitle, color: colors.ink }}>
             {name}
           </Text>
           <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: textMin }}>
