@@ -22,6 +22,7 @@ import {
   loadCredential,
   maybeAcceptDevCredential,
 } from './lib/credential.js';
+import { pairCredential, recordOwner, watchOtherTabs } from './lib/accountData.js';
 import { flushFilesOnLeave } from './files/flushOnLeave.js';
 import { markUnsavedFiles } from './files/unsavedMarks.js';
 import { initWindowChrome } from './lib/windowChrome.js';
@@ -36,8 +37,7 @@ const queryClient = createQueryClient();
 import { clearRejectedReason, endRejectedSession, rejectedReason } from './lib/rejectedSession.js';
 
 function Boot(): JSX.Element {
-  const initial = acceptHandedCredential() ?? maybeAcceptDevCredential() ?? loadCredential();
-  const [credential, setCredential] = useState<string | null>(initial);
+  const [credential, setCredential] = useState<string | null>(loadCredential);
   // Why the credential went away, so the sign-in screen can say so rather than
   // appearing for no reason mid-session. It survives the reload that ends the session.
   const [reason, setReason] = useState<string | null>(rejectedReason);
@@ -46,13 +46,15 @@ function Boot(): JSX.Element {
   // only asks whether one is present, so a stale one rendered the whole app and
   // then failed every request, blinking the error bar with no way back to
   // sign-in. Drop it the moment the server says no.
+  useEffect(() => watchOtherTabs(), []);
+
   useEffect(() => {
     const onRejected = (e: Event): void => {
       const why = (e as CustomEvent<string>).detail ?? 'unauthenticated';
       // The app leaves the screen at once; the account's copies go, and the page reloads clean.
       setCredential(null);
       setReason(why);
-      void endRejectedSession(why);
+      endRejectedSession(why);
     };
     window.addEventListener('patch:credential-rejected', onRejected);
     return () => window.removeEventListener('patch:credential-rejected', onRejected);
@@ -102,14 +104,23 @@ warmMicDevices().catch((e: unknown) =>
   console.error(`microphone devices could not be warmed: ${String(e)}`),
 );
 
-createRoot(root).render(
-  <StrictMode>
-    <AppErrorBoundary resetKey="root">
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter basename={APP_BASE}>
-          <Boot />
-        </BrowserRouter>
-      </QueryClientProvider>
-    </AppErrorBoundary>
-  </StrictMode>,
-);
+// Whose data this browser holds is settled before anything reads it: a credential handed over by the shell
+// for another account leaves the first, and a browser signed in before the owner was kept records it.
+async function start(handed: string | null): Promise<void> {
+  if (handed !== null) await pairCredential(handed);
+  else maybeAcceptDevCredential();
+  recordOwner();
+  createRoot(root as HTMLElement).render(
+    <StrictMode>
+      <AppErrorBoundary resetKey="root">
+        <QueryClientProvider client={queryClient}>
+          <BrowserRouter basename={APP_BASE}>
+            <Boot />
+          </BrowserRouter>
+        </QueryClientProvider>
+      </AppErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+void start(acceptHandedCredential());

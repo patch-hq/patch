@@ -19,7 +19,8 @@ import { ChevronRight, X } from 'lucide-react';
 import { signedOutTitle } from '@patch/wire';
 import { api, ApiError } from '../api/rest.js';
 import { deviceLabel } from '../lib/deviceLabel.js';
-import { isWellFormedCredential, saveCredential } from '../lib/credential.js';
+import { isWellFormedCredential } from '../lib/credential.js';
+import { pairCredential } from '../lib/accountData.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { CODE_LENGTH, CodeCells } from './CodeCells.js';
 
@@ -126,7 +127,7 @@ export function PairingScreen({
     setRedeeming(true);
     try {
       const r = await api.signInRedeem(id, secret, typed);
-      saveCredential(r.credential);
+      await pairCredential(r.credential);
       onPaired();
     } catch (e) {
       const reason = errorOf(e);
@@ -168,10 +169,10 @@ export function PairingScreen({
     checkingToken.current = v;
     api
       .credentialStatus(v)
-      .then((status) => {
+      .then(async (status) => {
         if (checkingToken.current !== v) return;
         if (status === 200) {
-          saveCredential(v);
+          await pairCredential(v);
           onPaired();
         } else if (status === 401) {
           setStep({ kind: 'token', title: 'Token not recognised' });

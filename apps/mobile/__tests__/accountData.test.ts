@@ -3,13 +3,13 @@
 // account, and then everything of the first is gone before the second can read or send.
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { outbox, usePresenceStore } from '@patch/client';
+import { outbox, signOutWarning, unsentWork, usePresenceStore } from '@patch/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/api/rest', () => ({ api: { revoke: vi.fn().mockResolvedValue(undefined) } }));
 
 import { loadCredential, store } from '../src/lib/credential';
-import { pairCredential, unsentWork, signOutWarning } from '../src/lib/accountData';
+import { pairCredential } from '../src/lib/accountData';
 import { deactivateThisDevice } from '../src/lib/signOut';
 import { mobileCredentialPlatform } from '../src/lib/restPlatform';
 import { resumeOutbox } from '../src/lib/hookGate';

@@ -5,8 +5,8 @@
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { routeLabel } from '../config';
+import { signOutWarning } from '@patch/client';
 import { deactivateThisDevice } from '../lib/signOut';
-import { signOutWarning } from '../lib/accountData';
 import { SettingsSection } from '../components/SettingsSection';
 import { UpdatesStatus } from '../components/settings/VersionSection';
 import { SettingsPage } from '../components/settings/SettingsPage';

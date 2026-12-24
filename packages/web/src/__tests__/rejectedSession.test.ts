@@ -10,7 +10,7 @@ beforeEach(() => {
 });
 
 describe('a refused credential ends the session cleanly', () => {
-  it('forgets the account, remembers why, and only then reloads', async () => {
+  it('forgets the credential alone, remembers why, and only then reloads', () => {
     saveCredential(jwt);
     window.localStorage.setItem('patch.feedPos', '41');
     const order: string[] = [];
@@ -19,14 +19,14 @@ describe('a refused credential ends the session cleanly', () => {
         `reload with credential ${loadCredential()} and feed ${window.localStorage.getItem('patch.feedPos')}`,
       );
     });
-    await endRejectedSession('unauthenticated', reload);
+    endRejectedSession('unauthenticated', reload);
     expect(reload).toHaveBeenCalledOnce();
-    expect(order).toEqual(['reload with credential null and feed null']);
+    expect(order).toEqual(['reload with credential null and feed 41']);
     expect(rejectedReason()).toBe('unauthenticated');
   });
 
-  it('keeps the reason through the reload until the person signs in again', async () => {
-    await endRejectedSession('revoked', () => undefined);
+  it('keeps the reason through the reload until the person signs in again', () => {
+    endRejectedSession('revoked', () => undefined);
     expect(rejectedReason()).toBe('revoked');
     clearRejectedReason();
     expect(rejectedReason()).toBeNull();
