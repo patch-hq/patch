@@ -38,7 +38,7 @@ export function testAccountState(
   o: { now?: () => number } = {},
 ): AccountState {
   const directory = new AccountDirectory();
-  const held = accounts.map((id) => ({ id, label: id, connected: true }));
+  const held = accounts.map((id) => ({ id, label: id, connected: true, server: true as const }));
   for (const provider of ['claude', 'codex', 'acp']) {
     directory.register(provider, { held: () => held, strategy: () => 'priority' });
   }

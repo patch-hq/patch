@@ -423,9 +423,9 @@ export class ChatSession {
 
   async refuse(error: Error): Promise<void> {
     const asked = this.deps.ledger.in('accepted');
-    for (const e of asked) this.deps.ledger.advance(e.uuid, 'cancelled');
     const again = await this.deps.observer.startFailed(asked, error);
-    if (again) this.deps.ledger.retry(asked);
+    // Until the owner has answered they are still owed, so a Stop or a withdrawal meanwhile is the person's and stands.
+    if (!again) for (const e of asked) this.deps.ledger.advance(e.uuid, 'cancelled');
     this.deps.observer.failureSettled();
     if (again) void this.deliverOwed();
   }
