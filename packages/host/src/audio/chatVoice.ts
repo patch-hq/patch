@@ -127,8 +127,8 @@ export interface ChatVoice {
   moveCall(fromChatId: string, chat: string, message?: string): Promise<MoveCallOutcome>;
   /** The server moves a call to a chat on this host: run it there. Rejects with why it cannot, having changed nothing. */
   takeCall(req: CallTakeEvent): Promise<CallRecord>;
-  /** Another host runs the call now: let it go here, saying where it went. */
-  releaseCall(callId: string, toName: string): void;
+  /** Another host runs the call now: let it go here, saying where it went, or that it never came. */
+  releaseCall(callId: string, toName: string, abandoned?: boolean): void;
   /** A call taken from another host has its line up here: its voice says which chat it is on. */
   callArrived(info: { sessionId: string; chatId: string }): void;
   /**
@@ -1033,12 +1033,13 @@ export function createChatVoice(deps: {
 
     takeCall,
 
-    releaseCall(callId, toName) {
+    releaseCall(callId, toName, abandoned = false) {
       const underway = takesUnderway.get(callId);
       if (underway !== undefined) underway.givenUp = true;
       const record = deps.records?.get(callId);
       if (record === undefined) return;
-      note(record.chatId, `Call switched to ${toName}`);
+      if (abandoned) note(record.chatId, 'Call did not switch here', { owed: true });
+      else note(record.chatId, `Call switched to ${toName}`);
       deps.records?.release(callId);
       // What it used here is this chat's to show; an open session's own part comes as it closes.
       if (record.sessionId === null) flushCall(callId);

@@ -73,6 +73,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     chat: async (chatId) => await chatState.open(chatId),
     isOnline: (hostId) => hostLink.isOnline(hostId),
     callMoves: (hostId) => reports.callMoves(hostId),
+    hostDescribed: (hostId) => reports.hostDescribed(hostId),
     hostLabel: (hostId) => registry.hostLabel(hostId),
     refuseAway,
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, 'server', event),

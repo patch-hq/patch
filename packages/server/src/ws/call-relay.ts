@@ -106,12 +106,13 @@ export class CallRelay {
     return false;
   }
 
-  /** Tell a host the call is no longer its own. */
-  release(hostId: string, callId: string): void {
+  /** Tell a host the call is no longer its own, or, `abandoned`, that it never came to be. */
+  release(hostId: string, callId: string, abandoned = !this.movedTo.has(callId)): void {
     this.d.sendToHost(hostId, 'server', {
       type: 'call.release',
       callId,
       toName: this.movedTo.get(callId) ?? 'another chat',
+      ...(abandoned ? { abandoned } : {}),
     });
   }
 

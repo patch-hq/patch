@@ -493,6 +493,7 @@
     "call.refused:chatId": {"kind":"string"},
     "call.refused:message": {"kind":"string"},
     "call.release:": {"kind":"event"},
+    "call.release:abandoned": {"kind":"boolean","optional":true},
     "call.release:callId": {"kind":"string"},
     "call.release:toName": {"kind":"string"},
     "call.set:": {"kind":"event"},

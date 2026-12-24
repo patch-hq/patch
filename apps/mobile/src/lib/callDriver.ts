@@ -7,7 +7,12 @@
 import { usePresenceStore } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { pushVoiceError, voiceSentence } from './voiceErrors';
-import { CallController, startAgentLine, type CallDriver } from '@patch/wire/call-controller';
+import {
+  CallController,
+  movedInPlace,
+  startAgentLine,
+  type CallDriver,
+} from '@patch/wire/call-controller';
 import type { CallLine } from '@patch/wire/call-line';
 import type { CallRecord } from '@patch/wire/call-model';
 import { closeAttempt, closeCall, openAttempt, sendOn } from './callLine';
@@ -95,7 +100,9 @@ const driver: CallDriver = {
 const controller = new CallController(driver, () => mySurfaceId() ?? '');
 
 useVoiceStore.subscribe((s, prev) => {
-  if (s.calls !== prev.calls) controller.update(s.calls);
+  if (s.calls === prev.calls) return;
+  controller.update(s.calls);
+  if (movedInPlace(prev.calls, s.calls, mySurfaceId() ?? null)) void playCallSound('connected');
 });
 
 // The host may have marked a direct call's line lost while this phone kept it.

@@ -4,7 +4,12 @@
 // session on the host, kept by a `CallLine` (attempts, backoff, the call log); a
 // direct call's is this device's own engines (`direct/directCall.ts`).
 
-import { CallController, startAgentLine, type CallDriver } from '@patch/wire/call-controller';
+import {
+  CallController,
+  movedInPlace,
+  startAgentLine,
+  type CallDriver,
+} from '@patch/wire/call-controller';
 import type { CallLine } from '@patch/wire/call-line';
 import type { CallRecord } from '@patch/wire/call-model';
 import { errorCopy, onCallOf } from '@patch/wire';
@@ -277,7 +282,9 @@ const driver: CallDriver = {
 const controller = new CallController(driver, () => mySurfaceId() ?? '');
 
 useVoiceStore.subscribe((s, prev) => {
-  if (s.calls !== prev.calls) controller.update(s.calls);
+  if (s.calls === prev.calls) return;
+  controller.update(s.calls);
+  if (movedInPlace(prev.calls, s.calls, mySurfaceId() ?? null)) playCallSound('connected');
 });
 
 // The host may have marked a direct call's line lost while this device kept it.

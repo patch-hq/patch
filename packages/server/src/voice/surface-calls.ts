@@ -133,7 +133,24 @@ export class SurfaceCalls {
 
   /** Call when the call records change. */
   recordsChanged(): void {
+    this.followMoves();
     for (const r of this.source()) this.changed(r.surfaceId ?? undefined);
+  }
+
+  /**
+   * A direct call that changed chat is held on the one it is on now. Its record says so only until it
+   * ends, and the device reports the end, with what the call used, after that.
+   */
+  private followMoves(): void {
+    for (const r of this.source()) {
+      for (const [key, held] of this.direct) {
+        if (held.callId !== r.callId || held.surfaceId !== r.surfaceId) continue;
+        if (held.chatId === r.chatId) continue;
+        this.direct.delete(key);
+        this.direct.set(SurfaceCalls.key(held.surfaceId, r.chatId), { ...held, chatId: r.chatId });
+        break;
+      }
+    }
   }
 
   private changed(surfaceId: string | undefined): void {
