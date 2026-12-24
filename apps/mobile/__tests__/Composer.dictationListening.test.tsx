@@ -29,6 +29,7 @@ import {
   useComposerDraftStore,
   usePreferencesStore,
 } from '@patch/client';
+import { LIVE_WORDS_STOPPED } from '@patch/wire';
 import { useUiStore } from '../src/stores/uiStore';
 import { seedDictation, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -323,5 +324,36 @@ describe('Composer — the waveform follows the mic while dictating', () => {
     expect(findHost(r.root, byTestId('dictation-level'))).toBeTruthy();
     expect(textOf(findHost(r.root, byTestId('dictation-elapsed')))).toBe('0:00');
     expect(findHost(r.root, byTestId('call-wave'))).toBeTruthy();
+  });
+});
+
+describe('Composer — the connection goes while dictating', () => {
+  const drop = () => usePresenceStore.setState({ connection: 'disconnected', hostOnline: false });
+
+  it('the mic still stops the recording, though it cannot start one', async () => {
+    const { factory, finish } = makeFactory();
+    const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
+    await actAsync(() => mic(r)['onPress']!());
+    await actAsync(drop);
+    await actAsync(() => mic(r)['onPress']!());
+    expect(finish).toHaveBeenCalledWith(true);
+    const idle = findHost(r.root, byTestId('composer-mic')).props as Record<string, () => void>;
+    await actAsync(() => idle['onPress']!());
+    expect(factory).toHaveBeenCalledTimes(1);
+  });
+
+  it('the notice that live words stopped is whole, and a screen reader can reach it', async () => {
+    const { factory } = makeFactory();
+    const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
+    await actAsync(() => mic(r)['onPress']!());
+    const options = (factory as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![4] as {
+      onLiveLost: (why: string) => void;
+    };
+    await actAsync(() => options.onLiveLost('bad link'));
+    const notice = findHost(r.root, byTestId('dictation-notice'));
+    expect(textOf(notice)).toBe(LIVE_WORDS_STOPPED);
+    expect(notice.props['numberOfLines']).toBeUndefined();
+    const level = findHost(r.root, byTestId('dictation-level'));
+    expect(findAllHost(level, byTestId('dictation-notice'))).toHaveLength(0);
   });
 });

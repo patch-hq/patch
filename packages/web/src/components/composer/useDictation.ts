@@ -458,12 +458,15 @@ export function useDictation({
   }
   useEffect(() => () => stopDictationMode(true), [chatId]);
 
+  /** The mic is open for dictation: it can be stopped with no connection, though not started. */
+  const capturing = micState === 'recording' || micState === 'starting' || dictModeOn;
+
   function onMicDown(at: number): void {
     if (dictModeRef.current) {
       stopDictationMode();
       return;
     }
-    if (voiceDisabled) return;
+    if (voiceDisabled && !capturing) return;
     if (dictationNeedsSetup) {
       openFeatureSetup('dictation', { hostId: hostId ?? undefined });
       return;
@@ -584,6 +587,7 @@ export function useDictation({
 
   return {
     micState,
+    capturing,
     notice: micState === 'recording' ? notice : null,
     livePartial,
     level: micLevel,

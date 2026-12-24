@@ -122,7 +122,15 @@ function MessageBubbleBody({
         marginBottom: space.sm,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+      <View
+        testID="message-row"
+        style={{
+          alignSelf: isUser ? 'flex-end' : 'stretch',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.xs,
+        }}
+      >
         {entry.voice && !isUser ? <CallMark /> : null}
         <MessageBody
           chatId={chatId}
