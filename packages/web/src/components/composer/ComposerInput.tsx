@@ -243,17 +243,15 @@ export function ComposerInput({
           aria-label="dictate into message"
           aria-pressed={noteActive || micState !== 'idle' || dictation.modeOn}
           title={
-            !offline && !hostOnline && !dictation.capturing
-              ? 'Voice unavailable while the host is offline (audio can’t be queued)'
-              : dictationNeedsSetup
-                ? 'Set up dictation'
-                : micState === 'starting' || dictation.noteStarting || dictation.modeStarting
-                  ? 'Starting the microphone…'
-                  : micState === 'transcribing'
-                    ? waiting
-                      ? 'Waiting for connection'
-                      : 'Transcribing…'
-                    : shortcutTitle('Dictate', chordGlyphs(dictateChord))
+            dictationNeedsSetup
+              ? 'Set up dictation'
+              : micState === 'starting' || dictation.noteStarting || dictation.modeStarting
+                ? 'Starting the microphone…'
+                : micState === 'transcribing'
+                  ? waiting
+                    ? 'Waiting for connection'
+                    : 'Transcribing…'
+                  : shortcutTitle('Dictate', chordGlyphs(dictateChord))
           }
           // Only the primary button dictates: a right-click opens the mic
           // menu (onContextMenu), and its own mousedown must not also start
@@ -280,7 +278,8 @@ export function ComposerInput({
           onMouseLeave={(e) => {
             if (dictation.holding()) dictation.onMicUp(e.timeStamp);
           }}
-          disabled={(voiceDisabled && !dictation.capturing) || micState === 'transcribing'}
+          // A read waiting for the link does not hold the mic: a new dictation sets it aside.
+          disabled={micState === 'transcribing' && !waiting}
         >
           <Mic size={ICON_SIZE} aria-hidden />
         </button>

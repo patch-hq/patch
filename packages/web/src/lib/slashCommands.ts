@@ -21,6 +21,7 @@ import {
   parseModelCommand,
   parseReminderCommand,
   resolveStartAt,
+  changeNow,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { parseEffortCommand } from './effortCommand.js';
@@ -58,7 +59,6 @@ function command<P>(
   };
 }
 
-const notConnected = (): void => useUiStore.getState().pushError(errorCopy.title('notConnected'));
 const toast = (title: ErrorTitle, detail: string): void =>
   useUiStore.getState().pushError(title, { detail });
 
@@ -199,7 +199,7 @@ const COMMANDS: SlashCommand[] = [
       const p = parseModelCommand(m);
       return p.isModel ? p : null;
     },
-    (p, { chatId, row, ws }) => {
+    (p, { chatId, row }) => {
       if (p.query === null) {
         toast(errorCopy.title('invalidCommand'), 'Usage: /model <name>');
         return;
@@ -225,8 +225,7 @@ const COMMANDS: SlashCommand[] = [
         );
         return;
       }
-      if (!ws) return notConnected();
-      ws.send({ type: 'chat.model_request', chatId, model: result.modelId });
+      changeNow('chat.model', { chatId, model: result.modelId });
     },
   ),
 
@@ -236,7 +235,7 @@ const COMMANDS: SlashCommand[] = [
       const p = parseEffortCommand(m);
       return p.isEffort ? p : null;
     },
-    (p, { chatId, row, ws }) => {
+    (p, { chatId, row }) => {
       if (p.unknown !== null) {
         toast(errorCopy.title('unknownLevel'), p.unknown);
         return;
@@ -246,8 +245,7 @@ const COMMANDS: SlashCommand[] = [
         return;
       }
       if (p.effort === row?.effort) return;
-      if (!ws) return notConnected();
-      ws.send({ type: 'chat.effort_request', chatId, effort: p.effort });
+      changeNow('chat.effort', { chatId, effort: p.effort });
     },
   ),
 ];

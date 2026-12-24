@@ -86,11 +86,11 @@ export const outbox = new Outbox({
   },
   sendChange: async (entry, signal) => {
     const kind = changeKinds[entry.name as ChangeName] as
-      | { send(body: unknown, signal: AbortSignal): Promise<unknown> }
+      | { send(body: unknown, signal: AbortSignal, id: string): Promise<unknown> }
       | undefined;
     if (!kind) throw new Error(`unknown change ${entry.name}`);
     try {
-      const answer = await kind.send(entry.body, signal);
+      const answer = await kind.send(entry.body, signal, entry.localId);
       changeLanded.emit({ name: entry.name, body: entry.body, answer, gone: false });
     } catch (e) {
       if (e instanceof ApiError && e.status === 404 && goneOnNotFound(entry)) {
@@ -98,7 +98,9 @@ export const outbox = new Outbox({
         changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
         return;
       }
-      throw asOutboxFailure(e, entry.name === 'chat.spawn' ? 'spawn' : 'host');
+      throw e instanceof TryLater
+        ? e
+        : asOutboxFailure(e, entry.name === 'chat.spawn' ? 'spawn' : 'host');
     }
   },
   release: (entry) => deliveryPlatform().outbox.release?.(entry),

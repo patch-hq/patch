@@ -13,6 +13,8 @@ export interface LoopLagOptions {
   /** How often the loop is sampled. */
   intervalMs?: number;
   onLag: (lagMs: number) => void;
+  /** Called on every tick, late or not: the sampler's own pulse, for whoever must know the loop is turning. */
+  onTick?: () => void;
   now?: () => number;
 }
 
@@ -25,6 +27,7 @@ export function watchLoopLag(opts: LoopLagOptions): () => void {
     const t = now();
     const lag = t - expected;
     expected = t + intervalMs;
+    opts.onTick?.();
     if (lag > opts.thresholdMs) opts.onLag(lag);
   }, intervalMs);
   (timer as { unref?: () => void }).unref?.();
@@ -63,6 +66,20 @@ export class LoopLagStats {
     this.last = { ms, at };
     this.recent.push({ at, ms });
     this.prune(at);
+  }
+
+  /**
+   * How much of the time since `start` the loop was held up, in ms. A stall is recorded when it ends,
+   * so one that began before `start` counts only for the part inside the window. Stalls under the
+   * logging threshold are not recorded and so not counted.
+   */
+  lostSince(start: number): number {
+    let lost = 0;
+    for (const s of this.recent) {
+      if (s.at <= start) continue;
+      lost += Math.min(s.ms, s.at - start);
+    }
+    return lost;
   }
 
   summary(): LoopLagSummary {

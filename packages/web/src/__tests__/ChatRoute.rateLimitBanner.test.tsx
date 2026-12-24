@@ -219,17 +219,19 @@ describe('ChatRoute — the limit bubble', () => {
       expect(screen.queryByTestId('rate-limit-account-a2')).toBeNull();
     });
 
-    it('a pinned chat offers to move it, in words that say it changes the chat, and does not re-send the turn', () => {
+    it('a pinned chat offers to move it, in words that say it changes the chat, and does not re-send the turn', async () => {
       const sent = setup({ resetsAt: Date.now() + 60_000 });
       renderChat();
       const btn = screen.getByTestId('rate-limit-account-a2');
       expect(btn).toHaveTextContent('Use Home');
       fireEvent.click(btn);
-      expect(sent).toContainEqual({
-        type: 'chat.account_request',
-        chatId: 'c1',
-        preferredAccountId: 'a2',
-      });
+      await waitFor(() =>
+        expect(sent).toContainEqual({
+          type: 'chat.account_request',
+          chatId: 'c1',
+          preferredAccountId: 'a2',
+        }),
+      );
       expect(sent.map((e) => e.type)).not.toContain('chat.resume_now_request');
     });
 

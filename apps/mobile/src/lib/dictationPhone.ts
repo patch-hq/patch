@@ -28,6 +28,7 @@ export function startPhoneDictation(
   onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
   tidy: boolean,
+  onFrame?: (pcm: Int16Array) => void,
 ): DictationHandle {
   let finished = false;
   let closed = false;
@@ -46,7 +47,7 @@ export function startPhoneDictation(
       resolve();
     };
   });
-  const capture = createCapture((message) => fail(message));
+  const capture = createCapture((message) => fail(message), onFrame);
 
   const text = (): string =>
     [...segments.map((s) => s.tidied ?? s.raw), current].filter((t) => t.length > 0).join(' ');

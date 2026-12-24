@@ -229,7 +229,7 @@ beforeEach(() => {
   usePresenceStore.setState({
     connection: 'offline',
     hostOnline: false,
-    accountId: null,
+    accountId: 'test-account',
     surfaceId: null,
     hosts: {},
   });
@@ -317,6 +317,7 @@ describe('integration: voice-note full loop (the bug)', () => {
       'c1',
       { name: 'voice-note.wav', source: expect.any(Blob) },
       '',
+      expect.any(String),
     );
 
     // THE ASSERTION: the transcribed user turn renders in the transcript.
@@ -502,7 +503,7 @@ describe('integration: stopping a turn with nothing queued marks it stopped and 
 
     // the user hits Stop.
     fireEvent.click(await screen.findByTestId('stop-btn'));
-    expect(fake.frames.some((e) => e.type === 'chat.stop_request')).toBe(true);
+    await waitFor(() => expect(fake.frames.some((e) => e.type === 'chat.stop_request')).toBe(true));
 
     // The host interrupts and reports it — nothing else. A BARE stop settles
     // idle before announcing the stop (spec/09 § A turn the user stopped).

@@ -11,7 +11,8 @@ import {
   replaceCallSet,
   type CallSet,
 } from '@patch/wire/call-model';
-import { callCommands } from '../delivery/callCommands.js';
+import type { CallRequest } from '@patch/wire/call-command';
+import { changeNow } from '../changes/submit.js';
 
 export interface CallRecordHooks<S extends CallStore> {
   /** The surface's view of the call it holds, drawn from the records. */
@@ -67,6 +68,19 @@ export function createCallRecordSlice<S extends CallStore>(
     },
   };
 }
+
+let seq = 0;
+
+/** What a surface asks of a call: a change under its own id, done once the server has handed it to the call's host. */
+export const callCommands = {
+  request(request: CallRequest): void {
+    changeNow('call.command', {
+      type: 'call.command',
+      requestId: `${request.op}-${Date.now().toString(36)}-${seq++}`,
+      ...request,
+    });
+  },
+};
 
 /** This surface's place among the calls: the one it holds, what rings for it, what it asks of the host. */
 export function createCallSurface(o: {

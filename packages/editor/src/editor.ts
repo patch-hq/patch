@@ -14,6 +14,8 @@ export interface EditorOptions {
   /** The text the change view compares against; null or absent shows a plain editor. */
   baseline?: string | null;
   readOnly?: boolean;
+  /** Let the on-screen keyboard correct words; CodeMirror turns it off otherwise. */
+  autocorrect?: boolean;
   /** Put the cursor on this 1-based line and scroll it into view. */
   line?: number;
   /** The user (or an Undo) changed the text. Not called for `setDoc`. Read it with `getText`. */
@@ -84,6 +86,7 @@ export function createEditor(parent: HTMLElement, o: EditorOptions): Editor {
     }),
   ];
   if (language.wrap) extensions.push(EditorView.lineWrapping);
+  if (o.autocorrect) extensions.push(EditorView.contentAttributes.of({ autocorrect: 'on' }));
   if (readOnly) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false));
 
   const view = new EditorView({

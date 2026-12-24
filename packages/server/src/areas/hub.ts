@@ -272,7 +272,9 @@ export function buildHubArea(
       }
       const surfaceKind = registry.getSurface(auth.surfaceId)?.surfaceKind;
       if (surfaceKind === undefined) return reply.code(403).send({ error: 'unknown surface' });
-      return hub.commandCall({ surfaceId: auth.surfaceId, surfaceKind }, parsed.data);
+      const ack = await hub.commandCall({ surfaceId: auth.surfaceId, surfaceKind }, parsed.data);
+      // Nothing was handed on: say so, so the caller keeps the command rather than reading it as taken.
+      return ack === 'later' ? reply.code(503).send({ error: 'host_offline' }) : ack;
     }),
   );
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.

@@ -194,6 +194,10 @@ export function waitingOn(host: HostFacts): {
   return null;
 }
 
+/** The turn running now, as a Stop names it. */
+const turnOf = (host: HostFacts): { turnId?: string } =>
+  host.turns[0] ? { turnId: host.turns[0].turnId } : {};
+
 function stateOf(
   facts: ChatStatusFacts,
   owed: boolean,
@@ -218,9 +222,13 @@ function stateOf(
   // question left open once the turn has ended is `question`.
   if (host.requests.length > 0) {
     const permission = host.turns.length > 0 || host.requests.some((r) => !r.question);
-    return { state: 'waiting_for_user', reason: permission ? 'permission' : 'question' };
+    return {
+      state: 'waiting_for_user',
+      reason: permission ? 'permission' : 'question',
+      ...turnOf(host),
+    };
   }
-  if (host.turns.length > 0) return { state: 'running' };
+  if (host.turns.length > 0) return { state: 'running', ...turnOf(host) };
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }

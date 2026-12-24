@@ -4,240 +4,31 @@ import { errorCopy, type WireEvent } from '@patch/wire';
 import {
   inFlightOf,
   useUploadProgress,
-  callCommands,
   deliveryStateOf,
   hostReturned,
   observeDelivery,
   outbox,
-  permissionResponses,
   registerDelivery,
   registerPresenceEvents,
-  Retransmitter,
   sendTurn,
   useChatStore,
   usePresenceStore,
-  DELIVERED_MESSAGE,
-  PERMISSION_STORAGE_KEY,
-  PERMISSION_WARN_AFTER_MS,
-  RETRANSMIT_MS,
 } from '../src/index.js';
 import { seedChats } from '../src/testing/seedChats.js';
-import { NOT_CONNECTED_MESSAGE } from '../src/connection/connection.js';
 import { harness } from './connection/support.js';
 import { memory, platformBase, toasts, wire } from './memory.js';
 
-const answer = (requestId: string, chatId?: string) =>
-  ({
-    type: 'chat.permission_response',
-    requestId,
-    approve: true,
-    ...(chatId ? { chatId } : {}),
-  }) as const;
 const sentTypes = () => wire.sent.map((e) => e.type);
-const tick = (ms = RETRANSMIT_MS) => vi.advanceTimersByTime(ms);
 
 beforeEach(() => {
   vi.useFakeTimers();
   usePresenceStore.setState(usePresenceStore.getInitialState(), true);
   usePresenceStore.setState({ connection: 'connected', hostOnline: true });
   memory.clear();
-  permissionResponses.reset();
-  callCommands.reset();
   for (const e of outbox.turns()) outbox.discard(e.chatId, e.localId);
 });
 afterEach(() => {
-  permissionResponses.reset();
-  callCommands.reset();
   vi.useRealTimers();
-});
-
-describe('Retransmitter', () => {
-  it('holds an item, sends it on each tick until acked, and stops its timer when empty', () => {
-    const send = vi.fn();
-    const held = new Retransmitter<string>({ send });
-    held.hold('a', 'A');
-    held.hold('a', 'A2');
-    expect(held.size()).toBe(1);
-    expect(held.get('a')).toBe('A2');
-    tick();
-    expect(send).toHaveBeenLastCalledWith('A2');
-    expect(held.ack('nope')).toBeUndefined();
-    expect(held.ack('a')).toBe('A2');
-    const calls = send.mock.calls.length;
-    tick(RETRANSMIT_MS * 3);
-    expect(send).toHaveBeenCalledTimes(calls);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('keeps an item whose send throws, and sends it when the link is back, in order, or only what is asked', () => {
-    let up = false;
-    const sent: string[] = [];
-    const held = new Retransmitter<string>({
-      send: (item) => {
-        if (!up) throw new Error(NOT_CONNECTED_MESSAGE);
-        sent.push(item);
-      },
-    });
-    held.hold('a', 'A');
-    held.hold('b', 'B');
-    up = true;
-    held.redeliver((item) => item === 'B');
-    held.redeliver();
-    expect(sent).toEqual(['B', 'A', 'B']);
-    expect([...held.items()].map(([id]) => id)).toEqual(['a', 'b']);
-    held.reset();
-    expect(held.size()).toBe(0);
-  });
-
-  it('lets a real failure out, keeps the item held, and still sends the others', () => {
-    const sent: string[] = [];
-    const held = new Retransmitter<string>({
-      send: (item) => {
-        if (item === 'bad') throw new Error('cannot encode');
-        sent.push(item);
-      },
-    });
-    expect(() => held.hold('a', 'bad')).toThrow('cannot encode');
-    held.hold('b', 'B');
-    expect(held.size()).toBe(2);
-    sent.length = 0;
-    expect(() => tick()).toThrow('cannot encode');
-    expect(sent).toEqual(['B']);
-    expect(vi.getTimerCount()).toBe(1);
-    held.reset();
-  });
-
-  it('waits out ticks while not ready, runs the tick hook for each held item, and can restore without sending', () => {
-    const send = vi.fn();
-    const seen: string[] = [];
-    let ready = false;
-    const held = new Retransmitter<string>({
-      send,
-      ready: () => ready,
-      tick: (id) => seen.push(id),
-      retryMs: 100,
-    });
-    held.restore('a', 'A');
-    expect(send).not.toHaveBeenCalled();
-    tick(100);
-    expect(send).not.toHaveBeenCalled();
-    ready = true;
-    tick(100);
-    expect(send).toHaveBeenCalledWith('A');
-    expect(seen).toEqual(['a', 'a']);
-    held.reset();
-  });
-});
-
-describe('call commands', () => {
-  it('are sent at once, held until the server answers, and sent again on each tick and when the link returns', () => {
-    callCommands.request({ op: 'end', callId: 'c1' });
-    callCommands.request({ op: 'start', chatId: 'a', kind: 'agent' });
-    expect(wire.sent).toMatchObject([{ type: 'call.command', op: 'end' }, { op: 'start' }]);
-    const [first, second] = wire.sent as Array<{ requestId: string }>;
-    expect(first!.requestId).not.toBe(second!.requestId);
-    tick();
-    expect(wire.sent).toHaveLength(4);
-    callCommands.redeliver();
-    expect(wire.sent).toHaveLength(6);
-    callCommands.acked(first!.requestId);
-    callCommands.acked('unknown');
-    expect(callCommands.size()).toBe(1);
-    callCommands.reset();
-    expect(callCommands.size()).toBe(0);
-  });
-
-  it('stay held while the connection is down', () => {
-    wire.down = true;
-    callCommands.request({ op: 'pause', callId: 'c1', pauseReason: 'button' });
-    expect(callCommands.size()).toBe(1);
-    wire.down = false;
-    callCommands.redeliver();
-    expect(sentTypes()).toEqual(['call.command']);
-  });
-});
-
-describe('permission answers', () => {
-  it('are sent at once, stored before the send, held until the host echoes them, and then dropped from storage', () => {
-    wire.down = true;
-    permissionResponses.send(answer('r1', 'c1'));
-    expect(Object.keys(JSON.parse(memory.get(PERMISSION_STORAGE_KEY)!))).toEqual(['r1']);
-    wire.down = false;
-    tick();
-    expect(wire.sent).toEqual([answer('r1', 'c1')]);
-    permissionResponses.ack('other');
-    expect(permissionResponses.size()).toBe(1);
-    permissionResponses.ack('r1');
-    expect(permissionResponses.size()).toBe(0);
-    expect(JSON.parse(memory.get(PERMISSION_STORAGE_KEY)!)).toEqual({});
-    expect(toasts.oks).toEqual([]);
-  });
-
-  it('are not sent while the link or every host is down, and catch up once back', () => {
-    usePresenceStore.setState({ connection: 'reconnecting' });
-    permissionResponses.send(answer('r1'));
-    wire.sent = [];
-    tick();
-    usePresenceStore.setState({ connection: 'connected', hostOnline: false });
-    tick();
-    expect(wire.sent).toEqual([]);
-    usePresenceStore.setState({ hostOnline: true });
-    tick();
-    expect(wire.sent).toHaveLength(1);
-  });
-
-  it('say so once when still unanswered past the threshold, offer a retry, and confirm when they land', () => {
-    wire.down = true;
-    permissionResponses.send(answer('r1'));
-    tick(PERMISSION_WARN_AFTER_MS - RETRANSMIT_MS);
-    expect(toasts.errors).toEqual([]);
-    tick(RETRANSMIT_MS * 3);
-    expect(toasts.errors).toHaveLength(1);
-    expect(toasts.errors[0]!.title).toEqual(errorCopy.title('notDelivered'));
-    wire.down = false;
-    toasts.errors[0]!.opts!.retry!();
-    expect(wire.sent).toEqual([answer('r1')]);
-    permissionResponses.ack('r1');
-    expect(toasts.oks).toEqual([DELIVERED_MESSAGE]);
-  });
-
-  it('survive a reload: restored answers wait for the link, warn at once, and an old or unreadable store gives nothing', () => {
-    permissionResponses.send(answer('r1', 'c1'));
-    const stored = memory.get(PERMISSION_STORAGE_KEY)!;
-    permissionResponses.reset();
-    expect(memory.get(PERMISSION_STORAGE_KEY)).toBe(stored);
-    wire.sent = [];
-    permissionResponses.restore();
-    expect(permissionResponses.size()).toBe(1);
-    expect(wire.sent).toEqual([]);
-    tick();
-    expect(wire.sent).toEqual([answer('r1', 'c1')]);
-    permissionResponses.reset();
-
-    const old = { r2: { event: answer('r2'), firstSentAt: Date.now() - 2 * 60 * 60 * 1000 } };
-    memory.set(PERMISSION_STORAGE_KEY, JSON.stringify(old));
-    permissionResponses.restore();
-    expect(permissionResponses.size()).toBe(0);
-
-    memory.set(PERMISSION_STORAGE_KEY, '{not json');
-    permissionResponses.restore();
-    expect(permissionResponses.size()).toBe(0);
-    memory.clear();
-    permissionResponses.restore();
-    expect(permissionResponses.size()).toBe(0);
-  });
-
-  it('keep going, loudly, when storage will not take them', () => {
-    const fail = vi.spyOn(platformBase.storage, 'set').mockImplementation(() => {
-      throw new Error('full');
-    });
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    permissionResponses.send(answer('r1'));
-    expect(log).toHaveBeenCalled();
-    expect(wire.sent).toHaveLength(1);
-    fail.mockRestore();
-    log.mockRestore();
-  });
 });
 
 describe('the outbox', () => {
@@ -471,8 +262,6 @@ describe('redelivery', () => {
     const h = setup();
     await outbox.enqueue({ chatId: 'c1', text: 'a', files: [], disabledTools: [] });
     await outbox.enqueue({ chatId: 'c2', text: 'b', files: [], disabledTools: [] });
-    permissionResponses.send(answer('r1', 'c1'));
-    callCommands.request({ op: 'end', callId: 'x' });
     await vi.advanceTimersByTimeAsync(0);
     wire.sent = [];
     const hosts = [1, 2].map((n) => ({
@@ -485,21 +274,15 @@ describe('redelivery', () => {
     const socket = h.greeted({ hosts });
     for (const hostId of ['h1', 'h2', 'h1']) socket.receive({ type: 'host.online', hostId });
     expect(wire.sent.filter((e) => e.type === 'chat.input')).toHaveLength(2);
-    expect(wire.sent.filter((e) => e.type === 'chat.permission_response')).toHaveLength(1);
-    expect(wire.sent.filter((e) => e.type === 'call.command')).toHaveLength(1);
   });
 
-  it('on a host returning, sends again only the permission answers of that host, and releases only its held turns', async () => {
+  it('on a host returning, releases only the held turns of that host', async () => {
     const h = setup();
     const socket = h.greeted({
       hosts: [{ hostId: 'h1', online: true, lastSeenAt: 1, host: null, accounts: [] }],
     });
     await outbox.enqueue({ chatId: 'c1', text: 'a', files: [], disabledTools: [] });
     await outbox.enqueue({ chatId: 'c2', text: 'b', files: [], disabledTools: [] });
-    permissionResponses.send(answer('r1', 'c1'));
-    permissionResponses.send(answer('r2', 'c2'));
-    permissionResponses.send(answer('r3'));
-    callCommands.request({ op: 'end', callId: 'x' });
     await vi.advanceTimersByTimeAsync(0);
     wire.sent = [];
     socket.receive({ type: 'host.offline', hostId: 'h1', reason: 'gone' });
@@ -507,10 +290,6 @@ describe('redelivery', () => {
     const sent = wire.sent as Array<{ type: string; chatId?: string; requestId?: string }>;
     // What is in flight waits for its answer; the host coming back does not send it again.
     expect(sent.filter((e) => e.type === 'chat.input')).toEqual([]);
-    expect(
-      sent.filter((e) => e.type === 'chat.permission_response').map((e) => e.requestId),
-    ).toEqual(['r1', 'r3']);
-    expect(sent.filter((e) => e.type === 'call.command')).toHaveLength(1);
     expect(hostReturned).toBeDefined();
 
     wire.sent = [];
@@ -533,15 +312,11 @@ describe('redelivery', () => {
     expect(outbox.stats(true).waiting).toBe(1);
   });
 
-  it('drops the delivery timers, not the turns, when the connection ends', async () => {
+  it('keeps the turns when the connection ends', async () => {
     const h = setup();
     h.greeted();
     await outbox.enqueue({ chatId: 'c1', text: 'a', files: [], disabledTools: [] });
-    permissionResponses.send(answer('r1'));
-    callCommands.request({ op: 'end', callId: 'x' });
     h.conn.close();
-    expect(permissionResponses.size()).toBe(0);
-    expect(callCommands.size()).toBe(0);
     expect(outbox.list()).toHaveLength(1);
   });
 });

@@ -8,7 +8,7 @@
 // there is no row that clears the mode: a chat always has one (spec/02
 // § Permission mode), so every pick sends a `chat.settings` carrying a mode.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render as rtlRender, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
@@ -199,19 +199,23 @@ describe('Composer — approval mode', () => {
     expect(select().title).toBe('Approval: Plan');
   });
 
-  it('choosing a mode sends chat.settings carrying it', () => {
+  it('choosing a mode sends chat.settings carrying it', async () => {
     seedChat('c1', 'auto');
     renderComposer('c1');
     pick('plan');
-    expect(sent).toEqual([{ type: 'chat.settings', chatId: 'c1', permissionMode: 'plan' }]);
+    await vi.waitFor(() =>
+      expect(sent).toEqual([{ type: 'chat.settings', chatId: 'c1', permissionMode: 'plan' }]),
+    );
   });
 
-  it('every option sends a mode — none of them sends a bare frame', () => {
+  it('every option sends a mode — none of them sends a bare frame', async () => {
     seedChat('c1', 'auto');
     renderComposer('c1');
     // Every row but the one already selected changes the mode.
-    for (const v of ['default', 'acceptEdits', 'bypassPermissions', 'plan']) pick(v);
-    expect(sent).toHaveLength(4);
+    for (const [n, v] of ['default', 'acceptEdits', 'bypassPermissions', 'plan'].entries()) {
+      pick(v);
+      await vi.waitFor(() => expect(sent).toHaveLength(n + 1));
+    }
     for (const frame of sent) expect('permissionMode' in (frame as object)).toBe(true);
     expect(sent.map((f) => (f as { permissionMode: string }).permissionMode)).toEqual([
       'default',

@@ -28,11 +28,6 @@ vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), uploadAttachment: vi.fn() },
 }));
 
-vi.mock('../src/lib/connection', () => ({
-  hostControlsDisabled: () => true,
-  hostControlDisabledReason: () => null,
-}));
-
 import { Composer } from '../src/components/Composer';
 
 beforeEach(() => {
@@ -54,15 +49,7 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
 });
 
-describe('Composer — disabled-reason fallback text (defensive, normally unreachable)', () => {
-  it('the mic label falls back to "disconnected"', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const mic = findAllHost(r.root, byType('Pressable')).find(
-      (p) => p.props['accessibilityLabel'] === 'Dictate unavailable — disconnected',
-    );
-    expect(mic).toBeTruthy();
-  });
-
+describe('Composer — Send label while offline', () => {
   it('the Send label never reads the fallback — send has no "unavailable" reason text, only "queued"', () => {
     // Unlike attach/mic, Send doesn't branch on `linkReason`/`disabledReason`
     // at all (Todoist 6hWrcpCQFqXGJpF6 — sending queues rather than being

@@ -221,11 +221,13 @@ describe('SideThreadsPanel', () => {
     );
 
     fireEvent.click(screen.getByTestId('stp-stop'));
-    expect(ws.send).toHaveBeenCalledWith({
-      type: 'chat.stop_request',
-      chatId: 'c1',
-      branchId: 'c1-b1',
-    });
+    await waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith({
+        type: 'chat.stop_request',
+        chatId: 'c1',
+        branchId: 'c1-b1',
+      }),
+    );
 
     fireEvent.click(screen.getByTestId('stp-send-back'));
     expect(ws.send).toHaveBeenCalledWith({
@@ -303,13 +305,15 @@ describe('SideThreadsPanel', () => {
 
     expect(await screen.findByTestId('stp-permission-card')).toBeTruthy();
     fireEvent.click(screen.getByTestId('stp-permission-approve'));
-    expect(ws.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: expect.any(String),
-        requestId: 'r1',
-        approve: true,
-      }),
+    await vi.waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: expect.any(String),
+          requestId: 'r1',
+          approve: true,
+        }),
+      ),
     );
     expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(0);
   });

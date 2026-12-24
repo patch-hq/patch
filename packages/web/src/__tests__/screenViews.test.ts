@@ -164,10 +164,11 @@ describe('artifactView', () => {
   afterEach(() => void vi.useRealTimers());
 
   it('shows a new answer, fades it once read, and marks Chat for whoever missed it', () => {
-    const { root, sync } = artifactView(base);
+    const back = vi.fn();
+    const { root, sync } = artifactView({ ...base, back });
     expect(up(root)).toBe(false);
     const next = [said[0]!, { key: '3', you: false, text: 'Turn them now.' }];
-    sync({ ...base, said: next });
+    sync({ ...base, back, said: next });
     expect(up(root)).toBe(true);
     vi.advanceTimersByTime(readingMs(next) - 1);
     expect(up(root)).toBe(true);
@@ -176,7 +177,10 @@ describe('artifactView', () => {
     expect(named(root, 'Chat').classList.contains('fresh')).toBe(true);
     named(root, 'Chat').click();
     expect(up(root)).toBe(true);
+    expect(back).not.toHaveBeenCalled();
     root.querySelector<HTMLElement>('.said .ag')!.click();
+    expect(back).toHaveBeenCalledOnce();
+    named(root, 'Chat').click();
     expect(up(root)).toBe(false);
     vi.advanceTimersByTime(60_000);
     expect(named(root, 'Chat').classList.contains('fresh')).toBe(false);

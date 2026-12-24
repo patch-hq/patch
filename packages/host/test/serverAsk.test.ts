@@ -61,13 +61,14 @@ describe('serverAsk', () => {
     const listErr = expect(list).rejects.toThrow(
       'listing chats: the server did not answer within 10s',
     );
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(10_001);
     await listErr;
     const act = ask.activity('c1', 0, 1);
     const actErr = expect(act).rejects.toThrow(
       'patch_activity: the server did not answer within 45s',
     );
-    await vi.advanceTimersByTimeAsync(45_000);
+    // One more ms: the verdict comes a loop turn after the timer, once the sockets have been read.
+    await vi.advanceTimersByTimeAsync(45_001);
     await actErr;
   });
 
@@ -75,7 +76,7 @@ describe('serverAsk', () => {
     const { ask, deliver } = harness();
     const stale = ask.searchChats('c1', 'a');
     const staleErr = expect(stale).rejects.toThrow('within 30s');
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_001);
     await staleErr;
     const fresh = ask.searchChats('c1', 'b');
     await deliver(searchReply('c1', 'fresh'));

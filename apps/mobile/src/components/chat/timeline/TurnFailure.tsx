@@ -1,15 +1,9 @@
 import React from 'react';
 import { loggedOf } from '@patch/wire/rows';
 import { Pressable, Text, View } from 'react-native';
-import {
-  providerLabelForModel,
-  turnFailureView,
-  type TurnFailure as Failure,
-  type WireEvent,
-} from '@patch/wire';
-import { getWs } from '../../../api/ws';
+import { providerLabelForModel, turnFailureView, type TurnFailure as Failure } from '@patch/wire';
 import { retrySource, retryTurn } from '../../../lib/turnForks';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { type ChatEventEntry, useChatStore, changeNow } from '@patch/client';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -51,6 +45,8 @@ export function TurnFailure({
   const colors = useTheme();
   const agent = useChatStore((s) => providerLabelForModel(s.chats[chatId]?.model ?? null));
   const turn = useLiveTurn(chatId, turnSeq, failure.seq);
+  // The failure this Continue is for: a newer one makes a Continue held for the link stale.
+  const failedTurnId = useChatStore((s) => s.chats[chatId]?.chatStatus?.lastEnd?.turnId);
   const live = turn !== undefined;
   const [open, setOpen] = React.useState(false);
   const { headline, note, details } = turnFailureView(failure, agent);
@@ -71,7 +67,10 @@ export function TurnFailure({
                   accessibilityRole="button"
                   testID="turn-failure-continue"
                   onPress={() =>
-                    getWs().send({ type: 'chat.continue_request', chatId } satisfies WireEvent)
+                    changeNow('chat.continue', {
+                      chatId,
+                      ...(failedTurnId !== undefined ? { turnId: failedTurnId } : {}),
+                    })
                   }
                 >
                   <Text style={link}>Continue</Text>

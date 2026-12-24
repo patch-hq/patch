@@ -283,7 +283,7 @@ describe('dictation on each phone engine', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('Deepgram: a host with no key for it refuses at the press — mic stopped, nothing uploaded', async () => {
+  it('Deepgram: a host with no key for it refuses the live session — its reason is said, the recording goes on', async () => {
     seedConfig({
       ...DEFAULT_VOICE_CONFIG,
       dictation: { phone: 'deepgram', computer: 'whisper', tidy: false },
@@ -294,7 +294,8 @@ describe('dictation on each phone engine', () => {
     const { startDictation, __resetDictationAudio } = await import('../src/lib/dictation');
     __resetDictationAudio();
     const onError = vi.fn();
-    const handle = startDictation('c1', vi.fn(), onError, vi.fn(), { engine: 'stream' });
+    const onLiveLost = vi.fn();
+    startDictation('c1', vi.fn(), onError, vi.fn(), { engine: 'stream', onLiveLost });
     await flush();
     const sock = FakeWebSocket.last();
     sock.emitOpen();
@@ -302,14 +303,9 @@ describe('dictation on each phone engine', () => {
     // The host refuses the session the moment it starts.
     sock.emitMessage(JSON.stringify({ type: 'audio.error', code: 'voice_key_missing', message }));
     await flush();
-    expect(onError).toHaveBeenCalledWith({
-      code: 'voice_key_missing',
-      message,
-      type: 'audio.error',
-    });
-    expect(onError).toHaveBeenCalledTimes(1);
-    expect(stopMicCaptureMock).toHaveBeenCalled();
-    expect(await handle.finish(true)).toEqual({ kind: 'discarded' });
-    expect(voiceTranscribeMock).not.toHaveBeenCalled();
+    expect(onLiveLost).toHaveBeenCalledTimes(1);
+    expect(onLiveLost.mock.calls[0]![0]).toContain('Live words off');
+    expect(onError).not.toHaveBeenCalled();
+    expect(stopMicCaptureMock).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Dimensions, Keyboard, type TextInputInstance, type ViewInstance } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { errorCopy, LIVE_WORDS_STOPPED } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 import { dictationEngineFor } from '../../lib/dictationEngine';
 import { appendWords, registerReveal, registerWordSink } from '../../lib/dictationWords';
 import { dictationSession, useDictationSessionStore } from '../../lib/dictationSession';
@@ -164,7 +164,7 @@ export function useDictation({
     /** A recording waits to be read again; Send sends it once it is. */
     wordsHeld: session?.phase === 'error',
     /** Why the live words stopped while the recording goes on. */
-    notice: micState === 'recording' && session?.notice ? LIVE_WORDS_STOPPED : null,
+    notice: micState === 'recording' && session?.notice ? session.notice : null,
     discardClip: dictationSession.cancel,
     rootRef,
     checkInWindow,

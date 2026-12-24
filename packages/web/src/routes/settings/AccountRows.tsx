@@ -3,10 +3,10 @@
 
 import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { signOutWarning } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { forgetAccountOnDevice } from '../../lib/forgetAccountOnDevice.js';
+import { signOutQuestion } from '../../lib/accountData.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Row } from './ui.js';
 import { serverOrigin } from '../../lib/serverOrigin.js';
@@ -22,7 +22,7 @@ export function AccountDeviceRow(): JSX.Element {
     // so it is confirmed first; cancelling is a complete no-op.
     const ok = await useUiStore.getState().confirm({
       title: 'Deactivate surface',
-      message: signOutWarning(
+      message: await signOutQuestion(
         'Deactivate this surface? It is removed from your account and has to be paired again to be used.',
       ),
       confirmLabel: 'Deactivate',

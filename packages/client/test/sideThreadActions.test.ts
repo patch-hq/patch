@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   startSideThread,
   sendToBranch,
@@ -6,6 +6,7 @@ import {
   sendBackToChat,
   ownThreadEvents,
 } from '../src/lib/sideThreadActions.js';
+import { usePresenceStore } from '../src/index.js';
 import { toasts, wire } from './memory.js';
 
 const calls: string[] = [];
@@ -15,6 +16,7 @@ const store = {
 };
 
 beforeEach(() => {
+  usePresenceStore.setState({ connection: 'connected' });
   wire.reset();
   toasts.reset();
   calls.length = 0;
@@ -36,14 +38,15 @@ describe('startSideThread', () => {
 });
 
 describe('branch frames', () => {
-  it('send, stop and send back', () => {
+  it('send, stop and send back', async () => {
     sendToBranch('c1', 'b1', 'hi');
     stopBranch('c1', 'b1');
     sendBackToChat('c1', 'b1');
+    await vi.waitFor(() => expect(wire.sent).toHaveLength(3));
     expect(wire.sent.map((e) => e.type)).toEqual([
       'chat.input',
-      'chat.stop_request',
       'chat.send_back_request',
+      'chat.stop_request',
     ]);
   });
 });

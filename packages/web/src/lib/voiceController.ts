@@ -16,9 +16,10 @@ import { remoteCallOnChat } from '../stores/voiceStore.js';
 import type { AudioSessionDeps } from './audioSession.js';
 import { startDictationPreview, type DictationPreview } from './dictationPreview.js';
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
-import { api } from '../api/rest.js';
 import { useVoiceStore, type VoiceNoteGesture } from '../stores/voiceStore.js';
-import { useChatStore, requirePreferences } from '@patch/client';
+import { bytesToSamples, useChatStore, requirePreferences } from '@patch/client';
+import { recordings } from './recordings.js';
+import { takeUpNow, watchNote } from './resumeRecordings.js';
 import { ensureVoiceReady } from './voiceReadiness.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { watchCallDevices } from './callAudio.js';
@@ -203,19 +204,35 @@ export async function sendVoiceNote(): Promise<void> {
   chat.addTranscribingMessage(chatId, localId);
   try {
     const clip = await rec.stop();
-    // `text` is the turn the server actually injected — the typed prefix plus
-    // the transcript. Echoing THAT (not the bare transcript) is what lets the
-    // persisted `[voice • web]` copy reconcile by content instead of duplicating.
-    const { text } = await api.voiceNote(
-      chatId,
-      { name: 'voice-note.wav', source: clip },
-      note.prefix,
-    );
-    // Fill (or, for an empty transcript, drop) the live bubble in place. Keeps
-    // the localId so the persisted `[voice • web]` copy reconciles by content on
-    // replay instead of duplicating; the upload returned 200 (turn delivered),
-    // so it never lingers as "Sending…".
-    useChatStore.getState().resolveTranscription(chatId, localId, text);
+    // The note is kept on the device before anything is sent, and goes through the road every waiting recording
+    // takes: gone only when the server has it, taken up again after a kill or a dropped link, shown waiting with
+    // Retry and Discard. `text` is the turn the server injected — the typed prefix plus the transcript; echoing
+    // THAT lets the persisted `[voice • web]` copy reconcile by content instead of duplicating.
+    const id = crypto.randomUUID();
+    const bytes = new Uint8Array(await clip.arrayBuffer());
+    await recordings.store.create({
+      id,
+      accountId: recordings.accountId(),
+      startedAt: Date.now(),
+      target: { kind: 'composer', id: chatId, label: 'Voice note' },
+      sendAfter: false,
+      landed: false,
+      note: {
+        localId: crypto.randomUUID(),
+        chatId,
+        prefix: note.prefix,
+        format: 'wav',
+        bytes: bytes.length,
+      },
+    });
+    await recordings.store.append(id, bytesToSamples(bytes));
+    watchNote(id, {
+      // Fill (or, for an empty transcript, drop) the live bubble in place; the upload returned 200, so it never lingers.
+      delivered: (text) => useChatStore.getState().resolveTranscription(chatId, localId, text),
+      // Nothing is lost: the note and its typed prefix wait on the device, so the live bubble goes.
+      failed: () => useChatStore.getState().cancelTranscription(chatId, localId),
+    });
+    await takeUpNow(id);
   } catch (err) {
     // NO orphaned live placeholder: remove the transcribing bubble and surface
     // the failure loudly (NO FALLBACK), never a silent stuck "Transcribing…".

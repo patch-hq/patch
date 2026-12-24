@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { WireEvent } from '@patch/wire';
 import type { LinkPort } from './linkPort.js';
+import { deadline } from './deadline.js';
 
 export interface PendingRequestsOptions extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   /** How long an answer may take. */
@@ -18,7 +19,7 @@ export interface RequestFailures {
 interface Waiter {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
-  timer: NodeJS.Timeout;
+  cancel: () => void;
 }
 
 /** The host half of a request/response pair over the server link: send a frame, wait for the answer that carries its id. */
@@ -35,12 +36,11 @@ export class PendingRequests {
     if (!this.o.isLinkOnline()) return Promise.reject(failures.offline());
     const requestId = this.idGen();
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const cancel = deadline(this.o.timeoutMs, () => {
         this.waiters.delete(requestId);
         reject(failures.timeout(this.o.timeoutMs));
-      }, this.o.timeoutMs);
-      timer.unref?.();
-      this.waiters.set(requestId, { resolve: (v) => resolve(v as T), reject, timer });
+      });
+      this.waiters.set(requestId, { resolve: (v) => resolve(v as T), reject, cancel });
       this.o.emit(frame(requestId));
     });
   }
@@ -49,7 +49,7 @@ export class PendingRequests {
   settle(requestId: string, outcome: () => unknown): boolean {
     const waiter = this.waiters.get(requestId);
     if (!waiter) return false;
-    clearTimeout(waiter.timer);
+    waiter.cancel();
     this.waiters.delete(requestId);
     try {
       waiter.resolve(outcome());

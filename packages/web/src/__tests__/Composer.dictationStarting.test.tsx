@@ -2,6 +2,7 @@
 // microphone has delivered its first audio, the composer and the dictation
 // session say "starting" (do not talk yet); only then do they say listening.
 
+import { pcm16ToWavBlob } from '../lib/pcmWav.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -60,7 +61,7 @@ describe('dictation start state', () => {
       firstFrame({
         onLevel: () => {},
         onPcm: () => {},
-        stop: vi.fn(async () => new Blob(['x'])),
+        stop: vi.fn(async () => pcm16ToWavBlob(new Int16Array(16000))),
         cancel: vi.fn(),
       } as unknown as VoiceRecording);
       await opening;

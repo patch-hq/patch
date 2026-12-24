@@ -14,10 +14,9 @@ import { type JSX } from 'react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { Brain } from 'lucide-react';
 import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
-import { useHostName, isRunning, useChatStore, usePendingConfirm } from '@patch/client';
+import { useHostName, isRunning, useChatStore, usePendingConfirm, changeNow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { MenuButton } from './MenuButton.js';
-import { getActiveWs } from '../api/ws.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -58,7 +57,7 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
     // has not moved off the original value yet.
     if (effort === current) return;
     pending.request(effort);
-    getActiveWs()?.send({ type: 'chat.effort_request', chatId: row.chatId, effort });
+    changeNow('chat.effort', { chatId: row.chatId, effort });
   }
 
   // Unset reads as the icon alone: "Default" told the user nothing (spec/14 §

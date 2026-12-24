@@ -259,7 +259,10 @@ describe('VoiceSettings', () => {
     spies.deactivate.mockResolvedValue(null);
     const r = renderRN(<VoiceSettings />);
     expect(queryHost(r.root, byTestId('voice-server'))).not.toBeNull();
-    findHost(r.root, byTestId('voice-sign-out')).props.onPress();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-sign-out')).props.onPress();
+      await flush();
+    });
     const buttons = alert.mock.calls[0]![2] as { text: string; onPress?: () => void }[];
     expect(buttons.map((b) => b.text)).toEqual(['Cancel', 'Sign out']);
     await actAsync(async () => buttons[1]!.onPress!());
@@ -271,7 +274,10 @@ describe('VoiceSettings', () => {
     const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     spies.deactivate.mockResolvedValue('server said no');
     const r = renderRN(<VoiceSettings />);
-    findHost(r.root, byTestId('voice-sign-out')).props.onPress();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('voice-sign-out')).props.onPress();
+      await flush();
+    });
     const buttons = alert.mock.calls[0]![2] as { onPress?: () => void }[];
     await actAsync(async () => buttons[1]!.onPress!());
     expect(lastFailure()).toEqual({ title: 'Revoke failed', message: 'server said no' });

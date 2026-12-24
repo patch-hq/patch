@@ -88,7 +88,7 @@ describe('ChatRoute — editing a queued message', () => {
     vi.useRealTimers();
   });
 
-  it('clicking the queued text opens the editor pre-filled; Save fires chat.edit_queued_request', () => {
+  it('clicking the queued text opens the editor pre-filled; Save fires chat.edit_queued_request', async () => {
     const { ws, send } = fakeWs();
     seed('c-qe', [queued('Q1', 'frist draft', 1), queued('Q2', 'second', 2)]);
     renderChat('c-qe', ws);
@@ -99,12 +99,14 @@ describe('ChatRoute — editing a queued message', () => {
     fireEvent.change(input, { target: { value: 'first draft' } });
     fireEvent.click(screen.getByTestId('msg-edit-save'));
 
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.edit_queued_request',
-      chatId: 'c-qe',
-      localId: 'Q1',
-      message: 'first draft',
-    });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.edit_queued_request',
+        chatId: 'c-qe',
+        localId: 'Q1',
+        message: 'first draft',
+      }),
+    );
     // Never a fork: the queued turn has no place in the transcript yet.
     expect(
       send.mock.calls.some(([e]) => (e as { type: string }).type === 'chat.fork_request'),
@@ -170,18 +172,20 @@ describe('ChatRoute — editing a queued message', () => {
     ).toBe(false);
   });
 
-  it('an edit emptied of text on a message with no attachments removes it (chat.unqueue_request)', () => {
+  it('an edit emptied of text on a message with no attachments removes it (chat.unqueue_request)', async () => {
     const { ws, send } = fakeWs();
     seed('c-qe-empty', [queued('Q1', 'drop me', 1)]);
     renderChat('c-qe-empty', ws);
     fireEvent.click(screen.getByTestId('msg-content'));
     fireEvent.change(screen.getByTestId('msg-edit-input'), { target: { value: '   ' } });
     fireEvent.click(screen.getByTestId('msg-edit-save'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.unqueue_request',
-      chatId: 'c-qe-empty',
-      localId: 'Q1',
-    });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.unqueue_request',
+        chatId: 'c-qe-empty',
+        localId: 'Q1',
+      }),
+    );
     // It leaves the list when the server dequeues it, not before.
     expect(
       screen.queryAllByTestId('msg').filter((m) => m.getAttribute('data-queued')),
@@ -267,16 +271,18 @@ describe('ChatRoute — the type-ahead queue', () => {
     ]);
   });
 
-  it('remove asks the host to unqueue and the message leaves when it cancels', () => {
+  it('remove asks the host to unqueue and the message leaves when it cancels', async () => {
     const { ws, send } = fakeWs();
     seed('c-q', [queued('Q1', 'keep', 1), queued('Q2', 'drop', 2)]);
     renderChat('c-q', ws);
     fireEvent.click(queuedMsgs()[1]!.querySelector('[data-testid="queued-remove"]')!);
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.unqueue_request',
-      chatId: 'c-q',
-      localId: 'Q2',
-    });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.unqueue_request',
+        chatId: 'c-q',
+        localId: 'Q2',
+      }),
+    );
     expect(queuedMsgs()).toHaveLength(2);
     act(() => {
       useChatStore

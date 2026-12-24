@@ -8,11 +8,11 @@ import {
   useChatStore,
   usePreferencesStore,
   usePreference,
+  changeNow,
 } from '@patch/client';
 import { PermissionDiff } from '../../files/PermissionDiff.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
-import { getActiveWs } from '../../api/ws.js';
 import { rendererFor } from './tools/toolRenderers.js';
 import {
   EMPTY_TIMELINE,
@@ -96,7 +96,7 @@ export function PermissionCard({
   const offerSessionAllow = storedForHost || permissionMode !== 'bypassPermissions';
   function approveAndResumeBypass(requestId: string): void {
     onPermission(requestId, true);
-    getActiveWs()?.send({ type: 'chat.settings', chatId, permissionMode: 'bypassPermissions' });
+    changeNow('chat.settings', { chatId, permissionMode: 'bypassPermissions' });
   }
   // The number keys fire only while the card is focused.
   const resolved = entry.permissionResolved;

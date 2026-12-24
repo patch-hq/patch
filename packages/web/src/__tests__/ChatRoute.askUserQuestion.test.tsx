@@ -16,6 +16,7 @@ import { type ChatEventEntry, useChatStore, usePresenceStore } from '@patch/clie
 import { useUiStore } from '../stores/uiStore.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
 import { setActiveWs } from '../api/ws.js';
+import { resetOutbox } from '../lib/outbox.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -116,6 +117,8 @@ function questionEntry(requestId: string, args: unknown): ChatEventEntry {
 }
 
 function renderChat(chatId: string, send: ReturnType<typeof vi.fn>) {
+  // An answer is a change: the outbox sends it on the active socket, which is the test's.
+  setActiveWs({ send, requestHistory() {} } as never);
   const ws = { send, requestHistory() {} } as unknown as Parameters<typeof ChatRoute>[0]['ws'];
   setActiveWs(ws as never);
   return render(
@@ -157,7 +160,10 @@ describe('AskUserQuestion card', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    resetOutbox();
+  });
 
   it('renders the question and its options instead of an Approve/Deny card', () => {
     seedChat('c-q', [questionEntry('req-q', libraryArgs)]);
@@ -182,7 +188,7 @@ describe('AskUserQuestion card', () => {
     expect(screen.getByTestId('question-other')).toBeDefined();
   });
 
-  it('sends the chosen option as approve_with_edits keyed by the question text', () => {
+  it('sends the chosen option as approve_with_edits keyed by the question text', async () => {
     const send = vi.fn();
     seedChat('c-q-send', [questionEntry('req-send', libraryArgs)]);
     renderChat('c-q-send', send);
@@ -190,22 +196,24 @@ describe('AskUserQuestion card', () => {
     fireEvent.click(optionButton('date-fns'));
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)).toEqual([
-      {
-        type: 'chat.permission_response',
-        chatId: 'c-q-send',
-        requestId: 'req-send',
-        approve: true,
-        decision: 'approve_with_edits',
-        editedNewString: JSON.stringify({ [LIB_Q]: 'date-fns' }),
-      },
-    ]);
+    await vi.waitFor(() =>
+      expect(sentFrames(send)).toEqual([
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-q-send',
+          requestId: 'req-send',
+          approve: true,
+          decision: 'approve_with_edits',
+          editedNewString: JSON.stringify({ [LIB_Q]: 'date-fns' }),
+        },
+      ]),
+    );
     // The card settles locally rather than sitting there still actionable.
     expect(screen.getByTestId('question-card').getAttribute('data-resolved')).toBe('approve');
     expect(screen.getByTestId('permission-outcome').textContent).toBe('Answered');
   });
 
-  it('cannot be submitted until the question actually has an answer', () => {
+  it('cannot be submitted until the question actually has an answer', async () => {
     const send = vi.fn();
     seedChat('c-q-empty', [questionEntry('req-empty', libraryArgs)]);
     renderChat('c-q-empty', send);
@@ -213,13 +221,13 @@ describe('AskUserQuestion card', () => {
     const submit = screen.getByTestId('question-submit') as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     fireEvent.click(submit);
-    expect(sentFrames(send)).toHaveLength(0);
+    await vi.waitFor(() => expect(sentFrames(send)).toHaveLength(0));
 
     fireEvent.click(optionButton('Luxon'));
     expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('single-select replaces the previous choice rather than accumulating', () => {
+  it('single-select replaces the previous choice rather than accumulating', async () => {
     const send = vi.fn();
     seedChat('c-q-single', [questionEntry('req-single', libraryArgs)]);
     renderChat('c-q-single', send);
@@ -229,10 +237,12 @@ describe('AskUserQuestion card', () => {
     expect(optionButton('date-fns').getAttribute('data-selected')).toBe('false');
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Luxon' }));
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Luxon' })),
+    );
   });
 
-  it('multiSelect keeps every choice and joins them into the one answer string', () => {
+  it('multiSelect keeps every choice and joins them into the one answer string', async () => {
     const send = vi.fn();
     seedChat('c-q-multi', [questionEntry('req-multi', multiArgs)]);
     renderChat('c-q-multi', send);
@@ -242,12 +252,14 @@ describe('AskUserQuestion card', () => {
     expect(optionButton('Search').getAttribute('data-selected')).toBe('true');
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [FEATURES_Q]: 'Search, Sync' }),
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(
+        JSON.stringify({ [FEATURES_Q]: 'Search, Sync' }),
+      ),
     );
   });
 
-  it('multiSelect can deselect an option it already picked', () => {
+  it('multiSelect can deselect an option it already picked', async () => {
     const send = vi.fn();
     seedChat('c-q-multi-off', [questionEntry('req-multi-off', multiArgs)]);
     renderChat('c-q-multi-off', send);
@@ -257,12 +269,14 @@ describe('AskUserQuestion card', () => {
     fireEvent.click(optionButton('Search'));
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [FEATURES_Q]: 'Export' }),
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(
+        JSON.stringify({ [FEATURES_Q]: 'Export' }),
+      ),
     );
   });
 
-  it('offers the free-text Other escape hatch; its comment is optional', () => {
+  it('offers the free-text Other escape hatch; its comment is optional', async () => {
     const send = vi.fn();
     seedChat('c-q-other', [questionEntry('req-other', libraryArgs)]);
     renderChat('c-q-other', send);
@@ -276,12 +290,14 @@ describe('AskUserQuestion card', () => {
     });
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [LIB_Q]: 'Temporal, once it ships' }),
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(
+        JSON.stringify({ [LIB_Q]: 'Temporal, once it ships' }),
+      ),
     );
   });
 
-  it('Other with no comment sends "Other", and deselects a picked option', () => {
+  it('Other with no comment sends "Other", and deselects a picked option', async () => {
     const send = vi.fn();
     seedChat('c-q-other-bare', [questionEntry('req-other-bare', libraryArgs)]);
     renderChat('c-q-other-bare', send);
@@ -292,7 +308,9 @@ describe('AskUserQuestion card', () => {
     expect(first.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Other' }));
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Other' })),
+    );
   });
 
   // App Updates: "patch other input box, does nothing on enter. should add
@@ -309,7 +327,7 @@ describe('AskUserQuestion card', () => {
     expect(screen.getByTestId('question-other-input').tagName).toBe('TEXTAREA');
   });
 
-  it('bare Enter in the Other box does not send — it is left to insert a newline', () => {
+  it('bare Enter in the Other box does not send — it is left to insert a newline', async () => {
     const send = vi.fn();
     seedChat('c-q-other-enter', [questionEntry('req-other-enter', libraryArgs)]);
     renderChat('c-q-other-enter', send);
@@ -321,12 +339,12 @@ describe('AskUserQuestion card', () => {
     expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(false);
 
     const sent = fireEvent.keyDown(box, { key: 'Enter' });
-    expect(sentFrames(send)).toHaveLength(0);
+    await vi.waitFor(() => expect(sentFrames(send)).toHaveLength(0));
     // Not prevented: the browser's own default is what puts the newline in.
     expect(sent).toBe(true);
   });
 
-  it('Shift+Enter in the Other box does not send either', () => {
+  it('Shift+Enter in the Other box does not send either', async () => {
     const send = vi.fn();
     seedChat('c-q-other-shift', [questionEntry('req-other-shift', libraryArgs)]);
     renderChat('c-q-other-shift', send);
@@ -336,11 +354,11 @@ describe('AskUserQuestion card', () => {
     fireEvent.change(box, { target: { value: 'Temporal' } });
 
     const sent = fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
-    expect(sentFrames(send)).toHaveLength(0);
+    await vi.waitFor(() => expect(sentFrames(send)).toHaveLength(0));
     expect(sent).toBe(true);
   });
 
-  it('Cmd+Enter in the Other box sends the answer', () => {
+  it('Cmd+Enter in the Other box sends the answer', async () => {
     const send = vi.fn();
     seedChat('c-q-other-cmd', [questionEntry('req-other-cmd', libraryArgs)]);
     renderChat('c-q-other-cmd', send);
@@ -354,14 +372,16 @@ describe('AskUserQuestion card', () => {
       metaKey: true,
     });
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [LIB_Q]: 'Temporal\nonce it ships' }),
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(
+        JSON.stringify({ [LIB_Q]: 'Temporal\nonce it ships' }),
+      ),
     );
     // Prevented, so the send does not ALSO leave a newline behind.
     expect(sent).toBe(false);
   });
 
-  it('Ctrl+Enter in the Other box sends the answer too', () => {
+  it('Ctrl+Enter in the Other box sends the answer too', async () => {
     const send = vi.fn();
     seedChat('c-q-other-ctrl', [questionEntry('req-other-ctrl', libraryArgs)]);
     renderChat('c-q-other-ctrl', send);
@@ -373,10 +393,12 @@ describe('AskUserQuestion card', () => {
       ctrlKey: true,
     });
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Day.js' }));
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Day.js' })),
+    );
   });
 
-  it('Cmd+Enter cannot send a card with no answer', () => {
+  it('Cmd+Enter cannot send a card with no answer', async () => {
     const send = vi.fn();
     seedChat('c-q-other-incomplete', [
       questionEntry('req-other-incomplete', {
@@ -389,17 +411,19 @@ describe('AskUserQuestion card', () => {
     fireEvent.click(screen.getAllByTestId('question-other')[1] as HTMLElement);
     const box = screen.getByTestId('question-other-input');
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
-    expect(sentFrames(send)).toHaveLength(0);
+    await vi.waitFor(() => expect(sentFrames(send)).toHaveLength(0));
     expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.change(box, { target: { value: 'Search' } });
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [FEATURES_Q]: 'Search' }),
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(
+        JSON.stringify({ [FEATURES_Q]: 'Search' }),
+      ),
     );
   });
 
-  it('leaves an IME composition alone — Cmd+Enter mid-candidate does not send', () => {
+  it('leaves an IME composition alone — Cmd+Enter mid-candidate does not send', async () => {
     const send = vi.fn();
     seedChat('c-q-other-ime', [questionEntry('req-other-ime', libraryArgs)]);
     renderChat('c-q-other-ime', send);
@@ -408,10 +432,10 @@ describe('AskUserQuestion card', () => {
     const box = screen.getByTestId('question-other-input');
     fireEvent.change(box, { target: { value: 'Temporal' } });
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true, isComposing: true });
-    expect(sentFrames(send)).toHaveLength(0);
+    await vi.waitFor(() => expect(sentFrames(send)).toHaveLength(0));
   });
 
-  it('Other on a single-select replaces the selected option; its comment is the answer', () => {
+  it('Other on a single-select replaces the selected option; its comment is the answer', async () => {
     const send = vi.fn();
     seedChat('c-q-other-clears', [questionEntry('req-other-clears', libraryArgs)]);
     renderChat('c-q-other-clears', send);
@@ -424,8 +448,10 @@ describe('AskUserQuestion card', () => {
     });
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [LIB_Q]: 'Also Day.js' }),
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(
+        JSON.stringify({ [LIB_Q]: 'Also Day.js' }),
+      ),
     );
   });
 
@@ -507,7 +533,7 @@ describe('AskUserQuestion card', () => {
     expect(document.activeElement).not.toBe(screen.getByTestId('question-card'));
   });
 
-  it('sends a partial answer: only the questions answered, when the agent asked more than one', () => {
+  it('sends a partial answer: only the questions answered, when the agent asked more than one', async () => {
     const send = vi.fn();
     seedChat('c-q-two', [
       questionEntry('req-two', { questions: [...libraryArgs.questions, ...multiArgs.questions] }),
@@ -519,24 +545,28 @@ describe('AskUserQuestion card', () => {
     fireEvent.click(optionButton('Luxon'));
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Luxon' }));
+    await vi.waitFor(() =>
+      expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Luxon' })),
+    );
   });
 
-  it('cancel returns a real denial, not an empty approval', () => {
+  it('cancel returns a real denial, not an empty approval', async () => {
     const send = vi.fn();
     seedChat('c-q-cancel', [questionEntry('req-cancel', libraryArgs)]);
     renderChat('c-q-cancel', send);
 
     fireEvent.click(screen.getByTestId('question-cancel'));
 
-    expect(sentFrames(send)).toEqual([
-      {
-        type: 'chat.permission_response',
-        chatId: 'c-q-cancel',
-        requestId: 'req-cancel',
-        approve: false,
-      },
-    ]);
+    await vi.waitFor(() =>
+      expect(sentFrames(send)).toEqual([
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-q-cancel',
+          requestId: 'req-cancel',
+          approve: false,
+        },
+      ]),
+    );
     expect(screen.getByTestId('question-card').getAttribute('data-resolved')).toBe('deny');
     expect(screen.getByTestId('permission-outcome').textContent).toBe('Cancelled');
   });
@@ -593,7 +623,7 @@ describe('AskUserQuestion card', () => {
     ).toBe(true);
   });
 
-  it('says so loudly when the question args cannot be read, instead of approving blind', () => {
+  it('says so loudly when the question args cannot be read, instead of approving blind', async () => {
     const send = vi.fn();
     seedChat('c-q-broken', [questionEntry('req-broken', { questions: [{ header: 'x' }] })]);
     renderChat('c-q-broken', send);
@@ -602,14 +632,16 @@ describe('AskUserQuestion card', () => {
     // No way to submit an answer that does not exist; cancel is the way out.
     expect(screen.queryByTestId('question-submit')).toBeNull();
     fireEvent.click(screen.getByTestId('question-cancel'));
-    expect(sentFrames(send)).toEqual([
-      {
-        type: 'chat.permission_response',
-        chatId: 'c-q-broken',
-        requestId: 'req-broken',
-        approve: false,
-      },
-    ]);
+    await vi.waitFor(() =>
+      expect(sentFrames(send)).toEqual([
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-q-broken',
+          requestId: 'req-broken',
+          approve: false,
+        },
+      ]),
+    );
   });
 
   it('a resolved card is inert — no option or cancel can re-answer it', () => {
@@ -734,7 +766,7 @@ describe('AskUserQuestion card', () => {
       expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(false);
     });
 
-    it('the restored selection is what actually gets sent', () => {
+    it('the restored selection is what actually gets sent', async () => {
       const send = vi.fn();
       seedChat('c-q-draft-send', [questionEntry('req-draft-send', libraryArgs)]);
       renderChat('c-q-draft-send', vi.fn());
@@ -743,10 +775,12 @@ describe('AskUserQuestion card', () => {
       remount('c-q-draft-send', 'req-draft-send', libraryArgs, send);
       fireEvent.click(screen.getByTestId('question-submit'));
 
-      expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Luxon' }));
+      await vi.waitFor(() =>
+        expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Luxon' })),
+      );
     });
 
-    it('a half-answered two-question card comes back half-answered, not blank', () => {
+    it('a half-answered two-question card comes back half-answered, not blank', async () => {
       const send = vi.fn();
       seedChat('c-q-draft-two', [questionEntry('req-draft-two', twoQuestionArgs)]);
       renderChat('c-q-draft-two', vi.fn());
@@ -759,8 +793,10 @@ describe('AskUserQuestion card', () => {
       fireEvent.click(optionButton('Leave blank'));
       fireEvent.click(screen.getByTestId('question-submit'));
 
-      expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-        JSON.stringify({ [CONSENT_Q]: "Don't know", [IMPACT_Q]: 'Leave blank' }),
+      await vi.waitFor(() =>
+        expect(sentFrames(send)[0]?.['editedNewString']).toBe(
+          JSON.stringify({ [CONSENT_Q]: "Don't know", [IMPACT_Q]: 'Leave blank' }),
+        ),
       );
     });
 
@@ -847,9 +883,12 @@ describe('AskUserQuestion and approve-all', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    resetOutbox();
+  });
 
-  it('approve-all sweeps past a question rather than answering it blankly', () => {
+  it('approve-all sweeps past a question rather than answering it blankly', async () => {
     const send = vi.fn();
     // Two real approvals either side of the question: the sweep is only
     // offered when more than one request is outstanding (spec/14 § Permission
@@ -877,10 +916,22 @@ describe('AskUserQuestion and approve-all', () => {
 
     // Only the two real approvals went out. The question is untouched and
     // still waiting for a real answer.
-    expect(sentFrames(send)).toEqual([
-      { type: 'chat.permission_response', chatId: 'c-q-all', requestId: 'req-bash', approve: true },
-      { type: 'chat.permission_response', chatId: 'c-q-all', requestId: 'req-edit', approve: true },
-    ]);
+    await vi.waitFor(() =>
+      expect(sentFrames(send)).toEqual([
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-q-all',
+          requestId: 'req-bash',
+          approve: true,
+        },
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-q-all',
+          requestId: 'req-edit',
+          approve: true,
+        },
+      ]),
+    );
     expect(screen.getByTestId('question-card').getAttribute('data-resolved')).toBeNull();
   });
 
@@ -905,7 +956,10 @@ describe('AskUserQuestion tool rows', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    resetOutbox();
+  });
 
   it('renders the card alone — the call and result would repeat it', () => {
     // User: "askuserquestion shows as tool used and also the actual panel".

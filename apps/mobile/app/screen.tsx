@@ -13,6 +13,7 @@ import { WebView } from 'react-native-webview';
 import { useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
+import { useFootColor } from '../src/lib/statusBarTone';
 import { ScreenCallHolder } from '../src/lib/screenCall';
 import {
   onVoiceServiceAction,
@@ -42,13 +43,20 @@ export default function ScreenRoute(): React.ReactElement {
           stop: stopVoiceAudioService,
           inject: (script) => webView.current?.injectJavaScript(script),
           onAction: onVoiceServiceAction,
+          foot: (color) => useFootColor.setState({ color }),
           fail: (message) =>
             useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: message }),
         },
         randomUUID(),
       ),
   );
-  React.useEffect(() => () => calls.close(), [calls]);
+  React.useEffect(
+    () => () => {
+      calls.close();
+      useFootColor.setState({ color: null });
+    },
+    [calls],
+  );
 
   // A display follows the sensor (its layouts are landscape-first); the rest of
   // the app is portrait (app.config.ts), so leaving puts that back.

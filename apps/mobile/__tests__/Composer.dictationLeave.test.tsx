@@ -20,12 +20,19 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
 
+const transcribe = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/dictation', async (orig) => ({
+  ...(await orig<typeof dictationModule>()),
+  transcribeReading: transcribe,
+}));
+
 vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), uploadAttachment: vi.fn() },
 }));
 
 import { Composer } from '../src/components/Composer';
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
+import { recordings } from '../src/lib/recordings';
 
 interface Fake {
   onPartial: (t: string) => void;
@@ -43,7 +50,10 @@ function fakeFactory(outcome: DictationOutcome): {
       _chat: string,
       onPartial: (t: string) => void,
       onError: (m: string) => void,
+      _onPreviewError?: unknown,
+      options?: { onFrame?: (pcm: Int16Array) => void },
     ): DictationHandle => {
+      options?.onFrame?.(new Int16Array(16_000).fill(3));
       const finish = vi.fn(async (_send: boolean) => outcome);
       fakes.push({ onPartial, onError, finish });
       return { finish };
@@ -60,7 +70,9 @@ const startDictating = (r: ReturnType<typeof renderRN>) =>
     findHost(r.root, byLabel('Dictate into message')).props['onPress']();
   });
 
-beforeEach(() => {
+beforeEach(async () => {
+  for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
+  transcribe.mockReset();
   seedDictation('whisper');
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
@@ -106,7 +118,8 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     expect(session()).toBeNull();
   });
 
-  it('words heard live are kept when the read fails after leaving', async () => {
+  it('the device is read when the engine fails after leaving, and the words land where the dictation was', async () => {
+    transcribe.mockResolvedValue('half a thought');
     const { factory, fakes } = fakeFactory({ kind: 'text', text: '' });
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await startDictating(r);

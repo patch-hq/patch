@@ -56,6 +56,7 @@ export function sendGreeting(
     hosts: deps.reports.roster(),
     ...(webBundleHash ? { webBundleHash } : {}),
     ...(deps.accountFeed ? { accountFeed: true as const } : {}),
+    changes: true as const,
     // So a surface that meets a frame it cannot read can tell which side is behind.
     protocol: WIRE_PROTOCOL_VERSION,
     ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),

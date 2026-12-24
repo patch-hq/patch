@@ -29,15 +29,10 @@ const PRESS_RETENTION = 80;
 export function MicButton({
   dictation,
   shown,
-  disabled: cannotStart,
-  disabledReason,
 }: {
   dictation: ReturnType<typeof useDictation>;
   /** Hidden while dictation is not enabled; the menu stays mounted so a press in flight can finish. */
   shown: boolean;
-  /** No host to dictate to. A recording already going can still be stopped. */
-  disabled: boolean;
-  disabledReason: string | null;
 }): React.ReactElement {
   const colors = useTheme();
   const waiting = useLinkDown();
@@ -45,7 +40,6 @@ export function MicButton({
   const menu = usePopover();
   const { micState, dictModeOn } = dictation;
   const listening = micState === 'recording' || dictModeOn;
-  const disabled = cannotStart && !listening;
   return (
     <>
       {shown ? (
@@ -54,16 +48,15 @@ export function MicButton({
           onPressIn={() => {
             // Lands ~350ms before onLongPress: a second chance to warm the audio
             // plane if the mount-time attempt ran before the permission existed.
-            if (!disabled) void warmDictation().catch(() => undefined);
+            void warmDictation().catch(() => undefined);
           }}
           onPress={() => {
-            if (disabled || micState === 'transcribing') return;
+            if (micState === 'transcribing') return;
             if (dictModeOn) dictation.stopDictationMode();
             else if (micState !== 'idle') void dictation.commitDictation();
             else dictation.beginDictation();
           }}
           onLongPress={() => {
-            if (disabled) return;
             if (dictModeOn) dictation.stopDictationMode();
             else if (micState === 'idle') menu.open();
           }}
@@ -83,15 +76,13 @@ export function MicButton({
             justifyContent: 'center',
           }}
           accessibilityRole="button"
-          accessibilityState={{ disabled: disabled || micState === 'transcribing' }}
+          accessibilityState={{ disabled: micState === 'transcribing' }}
           accessibilityLabel={
-            disabled
-              ? `Dictate unavailable — ${disabledReason ?? 'disconnected'}`
-              : micState === 'transcribing'
-                ? waiting
-                  ? 'Waiting for connection'
-                  : 'Transcribing…'
-                : 'Dictate into message'
+            micState === 'transcribing'
+              ? waiting
+                ? 'Waiting for connection'
+                : 'Transcribing…'
+              : 'Dictate into message'
           }
         >
           {({ pressed }) => (
@@ -110,7 +101,7 @@ export function MicButton({
                 size={ICON_SIZE}
                 strokeWidth={ICON_STROKE}
                 color={
-                  disabled || micState === 'transcribing'
+                  micState === 'transcribing'
                     ? colors.inkFaint
                     : listening
                       ? colors.red

@@ -5,7 +5,7 @@ import {
   type Connection,
   followChats,
   observeDelivery,
-  permissionResponses,
+  answerEchoed,
   registerChatStream,
   rowsMoved,
   useChatStore,
@@ -64,7 +64,7 @@ export function registerChatEvents(conn: Connection): void {
       return observeDelivery(event);
     },
     answered(event, decision) {
-      permissionResponses.ack(event.requestId);
+      answerEchoed(event.chatId, event.requestId);
       // An answer sent after the question had expired resolved optimistically and was then denied by the host: deliver it as an ordinary message.
       if (decision === 'deny') {
         const card = chats().timelines[event.chatId!]?.find(

@@ -1,5 +1,8 @@
+import { errorCopy, type ChatForkRequestEvent } from '@patch/wire';
+import { platform } from '../platform.js';
 import { outbox } from '../delivery/outbox.js';
-import { changeKinds, type ChangeBody, type ChangeName } from './kinds.js';
+import { changeFrames } from './frames.js';
+import { answerLane, changeKinds, type ChangeBody, type ChangeName } from './kinds.js';
 
 /**
  * Make a change. It is stored before this resolves, shows at once, survives the app being killed and is
@@ -20,4 +23,32 @@ export function submitChange<N extends ChangeName>(name: N, body: ChangeBody<N>)
     ...(localId !== undefined ? { localId } : {}),
     ...(kind.replaces ? { replaces: true } : {}),
   });
+}
+
+/** Make a change nobody waits on: if the device cannot even store it, say so. */
+export function changeNow<N extends ChangeName>(name: N, body: ChangeBody<N>): void {
+  submitChange(name, body).catch((e: unknown) =>
+    platform().toast.error(errorCopy.failed('send'), { detail: e as Error }),
+  );
+}
+
+/** The host echoed an answer: it is done, whichever surface sent it and whether or not this run was waiting on it. */
+export function answerEchoed(chatId: string | undefined, requestId: string): void {
+  if (!changeFrames.echoed(requestId)) outbox.ack(answerLane(chatId, requestId), requestId);
+}
+
+/**
+ * Fork the chat at an edited message. Each edit has an id of its own, so the same text edited in again is another
+ * fork; the same edit still waiting in the outbox is the one already there, which is what a double press is.
+ */
+export function forkEdit(edit: Omit<ChatForkRequestEvent, 'localId'>): void {
+  const key = JSON.stringify(edit);
+  const waiting = outbox.list().some((e) => {
+    if (e.kind !== 'change' || e.name !== 'chat.fork') return false;
+    const { localId: _id, ...body } = e.body as ChatForkRequestEvent;
+    return JSON.stringify(body) === key;
+  });
+  if (waiting) return;
+  const localId = `fork-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  changeNow('chat.fork', { ...edit, localId });
 }

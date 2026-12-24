@@ -1,6 +1,5 @@
 // Owns the calls: the hosts' call records, this phone's own line, what is said aloud to it, and what a chat asks of the phone.
 
-import { callCommands } from '@patch/client';
 import type { Connection } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { playCallSound } from '../lib/callSounds';
@@ -17,7 +16,7 @@ export function registerCallEvents(conn: Connection): void {
   };
   conn.own('call.set', onCall);
   conn.own('call.record', onCall);
-  conn.own('call.ack', (event) => callCommands.acked(event.requestId));
+  conn.ignore({ 'call.ack': 'a command is answered by its change.result' });
   // The call stays on the chat it was on; the switch this surface asked for could not be made.
   conn.own('call.refused', (event) =>
     useUiStore.getState().pushError(errorCopy.title('callNotSwitched'), { detail: event.message }),

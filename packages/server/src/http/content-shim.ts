@@ -58,6 +58,7 @@ export interface LiveSide {
  * state, which wakes nobody, and `patch.act(name, detail)` for an action. The page declares its
  * actions in `<script type="application/json" id="patch-actions">{"Step done": {"wake": true}}`;
  * one that does not wake is only a note that the state moved, so the state is all that is sent.
+ * On a screen it tells the display the colour at its foot, which the app carries on behind the system's navigation bar.
  * It holds one event stream while the page is in view (a browser allows few per server); each time that opens the page is given
  * whatever changed meanwhile. An action is held, in order, until the server has it.
  */
@@ -65,7 +66,9 @@ export function liveShim(side: LiveSide): string {
   const json = JSON.stringify(side).replace(/</g, '\\u003c');
   return `<script>(function(){
 var side=${json},q=location.search,on={data:[],saved:[],sent:[]},queue=[],posting=false,again=null,wait=1000,es=null,dial=null,seen=false;
-if(window.name==='patch-screen')document.documentElement.dataset.patch='screen';
+if(window.name==='patch-screen'){document.documentElement.dataset.patch='screen';
+var foot=function(){var n=document.elementFromPoint(innerWidth/2,innerHeight-2),c;for(;n;n=n.parentElement){if(n.getBoundingClientRect().width<innerWidth*.9)continue;c=getComputedStyle(n).backgroundColor;if(/^rgb\\(/.test(c)){parent.postMessage({type:'patch-foot',color:c},'*');return}}};
+addEventListener('load',foot);addEventListener('resize',foot);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){requestAnimationFrame(foot)})}
 function tell(k,v){on[k].forEach(function(f){try{f(v)}catch(e){setTimeout(function(){throw e})}})}
 function typing(){var a=document.activeElement;return !!a&&(a.isContentEditable||a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|range)$/.test(a.type)))}
 function reload(){if(typing())setTimeout(reload,1000);else location.reload()}

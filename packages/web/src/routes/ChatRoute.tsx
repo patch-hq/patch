@@ -9,9 +9,16 @@ import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import { type ChatRow, type Connection, useChatStore, useReadEverything } from '@patch/client';
+import {
+  type ChatRow,
+  type Connection,
+  submitChange,
+  useChatStore,
+  useReadEverything,
+} from '@patch/client';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { ChatBar } from '../components/ChatBar.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -164,11 +171,10 @@ function ChatPane({
     ) {
       return;
     }
-    try {
-      ws.send({ type: 'chat.stop_request', chatId });
-    } catch (err) {
-      pushError(errorCopy.failed('stop'), { detail: err as Error });
-    }
+    submitChange('chat.stop', {
+      chatId,
+      ...(row.chatStatus?.turnId !== undefined ? { turnId: row.chatStatus.turnId } : {}),
+    }).catch((err: unknown) => pushError(errorCopy.failed('stop'), { detail: err as Error }));
   }
 
   const rowsState = rowsStateOf(timeline);
@@ -312,6 +318,7 @@ function ChatPane({
               ) : null}
               <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
               <AgentRow agents={status.agents} />
+              <NotSentChanges lane={chatId} />
               <Composer
                 key={chatId}
                 chatId={chatId}

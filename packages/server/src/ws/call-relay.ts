@@ -269,11 +269,14 @@ export class CallRelay {
     return chatId === undefined ? undefined : await this.d.hostOfChat(chatId);
   }
 
-  /** A surface's command goes to the host its call or chat is on; the surface is told it was handed on. */
+  /**
+   * A surface's command goes to the host its call or chat is on; the surface is told it was handed on. `later`: that
+   * host is not linked, so nothing was handed on and nothing is acknowledged: the surface keeps the command for the host's return.
+   */
   async command(
     surface: { surfaceId: string; surfaceKind: string },
     event: CallCommandEvent,
-  ): Promise<CallAckEvent> {
+  ): Promise<CallAckEvent | 'later'> {
     if (event.op === 'move' && event.chatId !== undefined && event.callId !== undefined) {
       // To another chat: the server finds both hosts. The surface hears how it went from the call's
       // record, or from `call.refused`; the ack says only that the command arrived.
@@ -292,6 +295,7 @@ export class CallRelay {
         { hostId, op: event.op },
         'calls: the host link is down; the command was not delivered',
       );
+      return 'later';
     }
     return { type: 'call.ack', requestId: event.requestId };
   }
