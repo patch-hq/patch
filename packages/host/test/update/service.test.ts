@@ -1,7 +1,7 @@
 // The update service end to end against a real record on disk and a faked installer: what it
 // writes at each step, what it reports, and when it declines to act.
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { UPDATE_STUCK_AFTER_MS } from '@patch/wire';
@@ -53,7 +53,6 @@ function service(
     fetchImpl: build
       ? release(dir, build)
       : ((async () => new Response('{"version":"1.0.0","artifacts":[]}')) as never),
-    startWatchdog: () => undefined,
     runInstaller: async (o) => {
       ran(o);
       return installer;
@@ -65,7 +64,7 @@ function service(
 }
 
 describe('an unattended update', () => {
-  it('downloads, hands over to the installer and leaves the attempt on the record for probation', async () => {
+  it('downloads, hands over to the installer and leaves the attempt on the record for the new host to settle', async () => {
     const { svc, ran } = service();
     const res = await svc.update();
     expect(res).toMatchObject({ applied: true });
@@ -151,7 +150,7 @@ describe('an unattended update', () => {
 describe('when it does not act', () => {
   it('with auto-update off a check only records that one is available', async () => {
     const { svc, ran } = service({ autoUpdateHosts: () => false });
-    await (svc as unknown as { run(m: boolean): Promise<unknown> }).run(false);
+    await (svc as unknown as { run(m: string): Promise<unknown> }).run('scheduled');
     expect(ran).not.toHaveBeenCalled();
     expect(svc.report().updateAvailable).toBe(true);
   });
@@ -190,7 +189,7 @@ describe('when it does not act', () => {
 
 describe('an unattended update and the server', () => {
   const scheduledCheck = (svc: UpdateService) =>
-    (svc as unknown as { run(manual: boolean): Promise<unknown> }).run(false);
+    (svc as unknown as { run(mode: string): Promise<unknown> }).run('scheduled');
 
   it('does not install a build newer than the server runs', async () => {
     const { svc, ran } = service({ server: '1.0.0' });
@@ -212,6 +211,14 @@ describe('an unattended update and the server', () => {
     expect(ran).toHaveBeenCalledOnce();
   });
 
+  it('a host the server refuses as too old never greets, and updates anyway', async () => {
+    const { svc, ran } = service({ server: null });
+    await scheduledCheck(svc);
+    expect(ran).not.toHaveBeenCalled();
+    await svc.serverAhead();
+    expect(ran).toHaveBeenCalledOnce();
+  });
+
   it('a manual update goes straight through', async () => {
     const { svc, ran } = service({ server: '1.0.0' });
     await svc.update();
@@ -230,7 +237,7 @@ describe('an unattended update and the server', () => {
   });
 });
 
-describe('a release the watchdog rolled back', () => {
+describe('a release that was put back', () => {
   const rejected = (version: string) =>
     updateRecord(
       home,
@@ -240,12 +247,12 @@ describe('a release the watchdog rolled back', () => {
           { ...r, wanted: version },
           'a0',
           version,
-          { code: 'probation', message: 'died 3 times at start', result: 'rolled-back' },
+          { code: 'probation', message: 'never became ready', result: 'rolled-back' },
           0,
         ),
     );
   const scheduledCheck = (svc: UpdateService) =>
-    (svc as unknown as { run(manual: boolean): Promise<unknown> }).run(false);
+    (svc as unknown as { run(mode: string): Promise<unknown> }).run('scheduled');
 
   it('is not tried again by a scheduled check, and shows as stuck with the reason', async () => {
     await rejected('1.0.1');
@@ -254,7 +261,7 @@ describe('a release the watchdog rolled back', () => {
     expect(ran).not.toHaveBeenCalled();
     expect(svc.report().update).toMatchObject({
       stuck: true,
-      outcome: { result: 'rolled-back', message: 'died 3 times at start' },
+      outcome: { result: 'rolled-back', message: 'never became ready' },
     });
   });
 
@@ -271,5 +278,129 @@ describe('a release the watchdog rolled back', () => {
     await scheduledCheck(svc);
     expect(ran).toHaveBeenCalledOnce();
     expect(rec().attempt).toMatchObject({ to: '1.0.2' });
+  });
+});
+
+describe('a host the server keeps refusing', () => {
+  it('updates even with auto-update off: a host the server will not talk to is of no use staying put', async () => {
+    const { svc, ran } = service({ server: null, autoUpdateHosts: () => false });
+    await svc.serverAhead();
+    expect(ran).toHaveBeenCalledOnce();
+  });
+
+  it('does not try a put-back build again at each refusal, but tries a newer one', async () => {
+    await updateRecord(
+      home,
+      () => undefined,
+      (r) =>
+        afterFailure(
+          { ...r, wanted: '1.0.1' },
+          'a0',
+          '1.0.1',
+          { code: 'probation', message: 'never became ready', result: 'rolled-back' },
+          0,
+        ),
+    );
+    const same = service({ server: null });
+    await same.svc.serverAhead();
+    await same.svc.serverAhead();
+    expect(same.ran).not.toHaveBeenCalled();
+    const newer = service({ server: null, build: '1.0.2' });
+    await newer.svc.serverAhead();
+    expect(newer.ran).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a host that has finished starting', () => {
+  const attempted = () =>
+    updateRecord(
+      home,
+      () => undefined,
+      (r) => ({
+        ...r,
+        wanted: '1.0.1',
+        attempt: { id: 'a1', from: '1.0.0', to: '1.0.1', startedAt: 1, phase: 'restart' },
+      }),
+    );
+
+  it('settles the update that brought it here and drops the version it replaced', async () => {
+    mkdirSync(join(home, 'versions', '1.0.1'));
+    rmSync(join(home, 'current'));
+    symlinkSync(join(home, 'versions', '1.0.1'), join(home, 'current'));
+    await attempted();
+    const { svc } = service({ version: '1.0.1' });
+    await svc.ready();
+    expect(rec().attempt).toBeUndefined();
+    expect(rec().outcome).toMatchObject({ result: 'succeeded', version: '1.0.1' });
+    expect(svc.installing()).toBe(false);
+    expect(existsSync(join(home, 'versions', '1.0.0'))).toBe(false);
+  });
+
+  it('leaves an attempt for another version alone', async () => {
+    await attempted();
+    const { svc } = service();
+    await svc.ready();
+    expect(rec().attempt).toMatchObject({ id: 'a1' });
+  });
+
+  it('prunes on every ready, so a put-back build’s folder goes too', async () => {
+    mkdirSync(join(home, 'versions', '1.0.1'));
+    const { svc } = service();
+    await svc.ready();
+    expect(existsSync(join(home, 'versions', '1.0.1'))).toBe(false);
+    expect(existsSync(join(home, 'versions', '1.0.0'))).toBe(true);
+  });
+});
+
+describe('the server restarting into a build that was put back', () => {
+  const putBack = () =>
+    updateRecord(
+      home,
+      () => undefined,
+      (r) =>
+        afterFailure(
+          { ...r, wanted: '1.0.1' },
+          'a0',
+          '1.0.1',
+          { code: 'probation', message: 'never became ready', result: 'rolled-back' },
+          0,
+        ),
+    );
+  const staged = (version: string) => {
+    const dir = join(home, 'staged', version);
+    mkdirSync(join(dir, 'build'), { recursive: true });
+    writeFileSync(join(dir, '.staged-ready'), '');
+    writeFileSync(join(dir, 'build', 'install'), '');
+  };
+
+  it('does not install the staged build again', async () => {
+    await putBack();
+    staged('1.0.1');
+    const { svc, ran } = service({ server: '1.0.0' });
+    (svc as unknown as { rec: unknown }).rec = readRecord(home, () => undefined);
+    svc.swapToStaged('1.0.1');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('does not stage it again', async () => {
+    await putBack();
+    const fetched = vi.fn();
+    const { svc } = service({
+      fetchImpl: ((u: string) => (fetched(u), Promise.reject(new Error('no')))) as never,
+    });
+    (svc as unknown as { rec: unknown }).rec = readRecord(home, () => undefined);
+    svc.stage('1.0.1');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it('installs a newer staged build as normal', async () => {
+    await putBack();
+    staged('1.0.2');
+    const { svc, ran } = service({ server: '1.0.0', build: '1.0.2' });
+    (svc as unknown as { rec: unknown }).rec = readRecord(home, () => undefined);
+    svc.swapToStaged('1.0.2');
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
   });
 });

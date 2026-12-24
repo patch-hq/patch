@@ -75,7 +75,16 @@ jobs:
         github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
     steps:
-      - run: echo "releasing $RELEASE_SHA"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0 # the patch component of the version is the commit count
+      # GitHub lets this job's token put a tag on a commit only while the commit's
+      # workflow files are on a branch or tag. Tagged now, the commit can be
+      # published after main's workflows change; refused now, nothing is built.
+      - name: Tag the commit
+        if: github.event_name == 'workflow_run' || github.ref == 'refs/heads/main'
+        run: git push origin "$RELEASE_SHA:refs/tags/dev-$(node scripts/version.mjs)"
 
   server:
     needs: [gate]
@@ -940,7 +949,7 @@ jobs:
               break
             fi
             [ "$attempt" = 5 ] && exit 1
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes || true
             sleep $((attempt * 30))
           done
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

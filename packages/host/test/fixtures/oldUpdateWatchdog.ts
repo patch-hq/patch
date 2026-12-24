@@ -1,20 +1,34 @@
-// Update probation: a freshly installed host is only kept once it has proved itself
-// (spec/02 § Updating).
-//
-// Before an update's installer runs, the host that started it also starts a watchdog: a
-// SEPARATE process running the OLD, known-good build, since a host that crash-loops at start
-// (the 1.1.1593 Mac outage) can never roll itself back. It judges the new host by the facts
-// that host writes down (probation.ts) and by whether those processes are alive, never by
-// the server: a slow boot is not a failure, and neither is a server that is down.
+// The update watchdog that already-installed host builds start in front of an installer, as
+// those builds have it. A host of such a build spawns it (a separate process of its own build)
+// and then runs this build's installer, so a test runs the real behaviour against what the new
+// installer and host write. Delete this file, and its test, once the lowest host version the
+// server supports is a build that does not start a watchdog.
 
-import { spawn } from 'node:child_process';
-import { pruneVersions } from '../installer/post/prune.js';
-import { afterFailure } from './policy.js';
-import { readHealth } from './probation.js';
-import { readRecord, updateRecord, type ReportProblem } from './record.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pruneVersions } from '../../src/update/prune.js';
+import { afterFailure } from '../../src/update/policy.js';
+import { readRecord, updateRecord, type ReportProblem } from '../../src/update/record.js';
 
-/** CLI flag that makes host.mjs run the watchdog instead of the host. */
-export const WATCHDOG_FLAG = '--update-watchdog';
+interface Health {
+  attempt: string;
+  starts: number[];
+  ready?: { pid: number; at: number };
+}
+
+function readHealth(home: string, attempt: string, report: ReportProblem): Health {
+  const path = join(home, 'update-probation.health.json');
+  const none: Health = { attempt, starts: [] };
+  if (!existsSync(path)) return none;
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Health;
+    if (!Array.isArray(parsed.starts)) throw new Error('no starts list');
+    return parsed.attempt === attempt ? parsed : none;
+  } catch (err) {
+    report(`${path} is unreadable (${(err as Error).message}); reading it as empty`);
+    return none;
+  }
+}
 
 /** A ready process must have stayed alive this long to count as healthy. */
 export const PROBATION_READY_MS = 60_000;
@@ -117,17 +131,4 @@ export async function runWatchdog(deps: WatchdogDeps): Promise<ProbationVerdict>
   );
   deps.log(reason);
   return 'rolled-back';
-}
-
-/** Start the watchdog from the running (old, good) build, in its own session so the installer's service restart does not take it down with the host. */
-export function spawnWatchdog(opts: {
-  nodePath: string;
-  programPath: string;
-  logFd: number;
-}): void {
-  const child = spawn(opts.nodePath, [opts.programPath, WATCHDOG_FLAG], {
-    detached: true,
-    stdio: ['ignore', opts.logFd, opts.logFd],
-  });
-  child.unref();
 }

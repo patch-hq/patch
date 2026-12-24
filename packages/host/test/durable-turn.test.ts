@@ -35,7 +35,7 @@ import {
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
 import { RUNNER_PROTOCOL } from '../src/turnRunner.js';
-import { pruneOldVersions } from '../src/installer/post/prune.js';
+import { pruneOldVersions } from '../src/update/prune.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;

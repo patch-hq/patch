@@ -1,19 +1,20 @@
 // Making a staged build the one the host runs, in a strict order that keeps the old build
-// recoverable until the very last step:
+// recoverable until the new one says it is ready:
 //
 //   prepare   self-check the staged build, install its runtime, make the service definition
-//             right, flip `current`           (a failure here leaves `current` untouched)
-//   commit    restart the host and wait for it to stay up (the commit point)
+//             right, write the attempt, flip `current`   (a failure before the flip leaves `current` untouched)
+//   commit    restart the host and report
 //
-// The unit runs `~/.patch/current/host.mjs`, so a normal update does not change it and an
-// unchanged launchd job stays loaded. If the restart fails, or the new host will not stay up,
-// `current` is put back and the old host restarted: an installer that exits non-zero has
-// always left `current` where it found it.
+// The installer does not judge the new host: that is the new build's own start (update/countStart.ts),
+// which puts the old version back if it never becomes ready, and the new host's `ready`, which
+// settles the attempt. The one put-back here is when the service manager refuses the restart, so
+// that no new host ever ran.
 
+import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { afterFailure } from '../update/policy.js';
 import { currentVersion, flipCurrent, versionDir } from '../update/current.js';
+import { putBack } from '../update/putBack.js';
 import { updateRecord } from '../update/record.js';
 import { installRuntime, selfCheck, type BuildInfo } from './artifact.js';
 import { EXIT, InstallerError } from './exitCodes.js';
@@ -41,6 +42,8 @@ export interface Activation {
   ops: ServiceOps;
   /** The version `current` named before the flip. Undefined on a first install. */
   previous: string | undefined;
+  /** The attempt written for this install: absent on a first install and on a reinstall of the same version. */
+  attemptId: string | undefined;
 }
 
 /** The unit definition for a host with these settings. Nothing in it names a version. */
@@ -93,7 +96,8 @@ export function buildDefinition(
 }
 
 /**
- * Whether the job is up, once it has had a moment to fall over. A crash-looping host is
+ * Whether the job is up, once it has had a moment to fall over. Only a person at a terminal
+ * is told this, and only on an install with no earlier version to judge it or put it back. A crash-looping host is
  * "running" for the instant between exec and abort, so sampling once right after start
  * reports success for a service that is already dying. Poll until it is up and STAYS up, or
  * until the window closes.
@@ -155,66 +159,88 @@ export async function prepare(
     throw err;
   }
   const previous = currentVersion(patchHome);
+  const attemptId =
+    previous !== undefined && previous !== build.version
+      ? await beginAttempt(ctx, patchHome, previous, build.version)
+      : undefined;
   flipCurrent(patchHome, build.version);
   ctx.io.out(
     `  installed ${build.version} (${build.gitSha}, built ${build.builtAt}) → ${installDir}`,
   );
-  return { build, installDir, stableNode, def, ops, previous };
+  return { build, installDir, stableNode, def, ops, previous, attemptId };
+}
+
+/** The attempt the new build is judged by, written before anything points at it. The host that started this installer already wrote the rest of it. */
+async function beginAttempt(
+  ctx: InstallerContext,
+  patchHome: string,
+  from: string,
+  to: string,
+): Promise<string> {
+  const hostsId = ctx.env['PATCH_UPDATE_ATTEMPT'];
+  const rec = await updateRecord(patchHome, installerLog, (r) => {
+    const own = r.attempt?.id === hostsId ? r.attempt : undefined;
+    return {
+      ...r,
+      attempt: {
+        id: own?.id ?? randomUUID(),
+        startedAt: Date.now(),
+        ...own,
+        from,
+        to,
+        phase: 'restart',
+        starts: 0,
+      },
+    };
+  });
+  return (rec.attempt as { id: string }).id;
 }
 
 const RESTART_HELP = `launchctl kickstart -k gui/$(id -u)/${SERVICE_LABEL}  (macOS) or  systemctl --user restart ${SYSTEMD_UNIT}  (Linux)`;
 
-/** Put the previous version back and restart onto it. */
-async function revert(ctx: InstallerContext, act: Activation, patchHome: string): Promise<void> {
-  if (act.previous === undefined) return;
-  flipCurrent(patchHome, act.previous);
-  await act.ops.start(act.def);
-  ctx.io.err(`  put ${act.previous} back as the running version`);
+/** The service manager refused to restart the host, so no new host ran: put the old one back and start it. */
+async function refused(
+  ctx: InstallerContext,
+  act: Activation,
+  patchHome: string,
+  message: string,
+): Promise<never> {
+  const { attemptId, previous } = act;
+  if (attemptId !== undefined) {
+    try {
+      await updateRecord(patchHome, installerLog, (rec) =>
+        rec.attempt?.id === attemptId
+          ? putBack(patchHome, rec, { code: 'service', message }, Date.now())
+          : rec,
+      );
+      await act.ops.start(act.def);
+      ctx.io.err(`  put ${previous} back as the running version`);
+    } catch (err) {
+      ctx.io.err(`  ALSO could not put the previous version back: ${(err as Error).message}`);
+    }
+  }
+  discardBuild(patchHome, act.build.version);
+  throw new InstallerError(EXIT.service, message);
 }
 
 /**
- * Restart the host onto the new build and wait for it to stay up. If it cannot be restarted or
- * will not stay up, the previous version is put back before this fails, so a failure here still
- * leaves `current` as it was. Throws `InstallerError`.
+ * Restart the host onto the new build. `report` makes a person at a terminal wait to be told
+ * whether it stayed up; an update does not wait, since the new build judges itself.
  */
 export async function commit(
   ctx: InstallerContext,
   act: Activation,
   patchHome: string,
+  report: boolean,
 ): Promise<{ pid: number | undefined; logMark: number }> {
   const { ops, def } = act;
-  const attemptId = ctx.env['PATCH_UPDATE_ATTEMPT'];
-  if (attemptId) {
-    await updateRecord(patchHome, installerLog, (rec) =>
-      rec.attempt?.id === attemptId
-        ? { ...rec, attempt: { ...rec.attempt, phase: 'restart' } }
-        : rec,
-    );
-  }
   const logMark = hostLogSize(def.home);
-  const failed = async (message: string, exit: number): Promise<never> => {
-    await revert(ctx, act, patchHome).catch((err: unknown) =>
-      ctx.io.err(`  ALSO could not put the previous version back: ${(err as Error).message}`),
-    );
-    if (attemptId && act.previous !== undefined) {
-      await updateRecord(patchHome, installerLog, (rec) =>
-        afterFailure(
-          rec,
-          attemptId,
-          act.build.version,
-          { code: 'service', message, result: 'rolled-back' },
-          Date.now(),
-        ),
-      );
-    }
-    discardBuild(patchHome, act.build.version);
-    throw new InstallerError(exit, message);
-  };
   try {
     await ops.start(def);
   } catch (err) {
-    return failed((err as Error).message, EXIT.service);
+    return refused(ctx, act, patchHome, (err as Error).message);
   }
+  if (!report) return { pid: undefined, logMark };
   // Do NOT trust the start command's exit status. `systemctl restart` and `launchctl kickstart`
   // both return 0 for a unit that comes up and dies immediately.
   const state = await settledRunState(ops, def, undefined, ctx.runStatePollMs);
@@ -222,10 +248,10 @@ export async function commit(
     const tail = hostLogTail(def.home, 20, logMark);
     const said =
       tail.trim().length > 0 ? `\n  The host said:\n    ${tail.split('\n').join('\n    ')}` : '';
-    return failed(
+    throw new InstallerError(
+      EXIT.notRunning,
       `the service was started but is not running. ${state.detail}${said}\n` +
         `  Fix the cause, then restart it: ${RESTART_HELP}`,
-      EXIT.notRunning,
     );
   }
   ctx.io.out(`  service started (pid ${state.pid ?? 'unknown'})`);
