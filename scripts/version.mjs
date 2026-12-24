@@ -90,6 +90,21 @@ export function serverSha() {
   ]);
 }
 
+/**
+ * An Android versionCode that rises with the build: `<major>.<minor>.<commits>`
+ * as major·10,000,000 + minor·100,000 + commits. Android compares only this
+ * number, so a release that did not raise it would never be offered, and an older APK
+ * signed with the same key would install over a newer one if it did not fall.
+ */
+export function apkVersionCode(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!m) throw new Error(`not a release version: ${version}`);
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (major > 200 || minor > 99 || patch > 99_999)
+    throw new Error(`${version} does not fit a versionCode`);
+  return major * 10_000_000 + minor * 100_000 + patch;
+}
+
 /** Everything a layer needs to describe itself to the update panel. */
 export function buildInfo() {
   return { version: version(), gitSha: gitSha(), builtAt: builtAt(), serverSha: serverSha() };

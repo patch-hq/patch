@@ -15,6 +15,9 @@
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
+/** Open pop-ups, oldest first: only the newest takes an Escape from elsewhere. */
+const openPopups: symbol[] = [];
+
 /**
  * Call `onDismiss` when a pointer-down lands outside ALL of `regions` while
  * `open` is true.
@@ -29,6 +32,10 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
  *
  * A region ref that is currently `null` is skipped — an unmounted region cannot
  * contain the event, so it simply doesn't protect anything.
+ *
+ * Escape pressed outside every region (focus left the pop-up, e.g. to the
+ * composer, where Escape stops the turn) goes to the newest pop-up alone. Inside
+ * a region it bubbles as usual, so a field's own Escape handling comes first.
  */
 export function useDismissOnClickOff(
   open: boolean,
@@ -52,8 +59,24 @@ export function useDismissOnClickOff(
       if (current.some((r) => r.current?.contains(node) === true)) return;
       dismiss();
     }
+    const self = Symbol('popup');
+    openPopups.push(self);
+    function onEscapeElsewhere(e: KeyboardEvent): void {
+      if (e.key !== 'Escape' || openPopups[openPopups.length - 1] !== self) return;
+      const node = e.target;
+      // Dispatched on the window itself: nothing else can claim it, and the listener below hears it.
+      if (!(node instanceof Node)) return;
+      const { regions: current, onDismiss: dismiss } = latest.current;
+      if (current.some((r) => r.current?.contains(node) === true)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dismiss();
+    }
     document.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onEscapeElsewhere, true);
     return () => {
+      openPopups.splice(openPopups.indexOf(self), 1);
+      window.removeEventListener('keydown', onEscapeElsewhere, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [open]);

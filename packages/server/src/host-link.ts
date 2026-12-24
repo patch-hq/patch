@@ -390,7 +390,8 @@ export class InboundHostLink implements HostLink {
   ): Promise<{ why: string | null; done: Promise<boolean> | null }> {
     const misdirected = whyNotFromHost(event, hostId);
     if (misdirected !== null) {
-      this.opts.logger.error({ hostId, type: event.type, why: misdirected }, 'host frame refused');
+      // A peer's own fault, not Patch's: warn (an error line is auto-filed as a bug). Both callers
+      // already log the refusal with its reason, a bare frame at warn and an outbox one when set aside.
       return { why: misdirected, done: null };
     }
     const gated = this.eventGate ? await this.eventGate(event, hostId) : event;

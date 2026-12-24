@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CallController, type CallDriver } from '../src/call-controller.js';
+import { CallController, movedInPlace, type CallDriver } from '../src/call-controller.js';
 import {
   EMPTY_CALL_SET,
   applyCallRecord,
@@ -175,5 +175,30 @@ describe('the surface controller', () => {
     expect(s.driver.log).toEqual([]);
     s.record(record({ state: 'connecting', rev: 2 }));
     expect(s.driver.log).toEqual(['dial c1:connecting']);
+  });
+});
+
+describe('a voice agent call that changes chat with its line up', () => {
+  const live = record({ state: 'live', sessionId: 's1' });
+  const set = (r: CallRecord): CallSet => applyCallRecord(EMPTY_CALL_SET, r);
+  const moved = (over: Partial<CallRecord>, me: string | null = 'me') =>
+    movedInPlace(set(live), set({ ...live, chatId: 'other', rev: 2, ...over }), me);
+
+  it('is said by a sound of its own, as nothing redials', () => {
+    expect(moved({})).toBe(true);
+  });
+
+  it('is not when the line redials, when it has not moved, or when another surface holds it', () => {
+    expect(moved({ state: 'connecting', sessionId: null })).toBe(false);
+    expect(moved({ chatId: 'chat' })).toBe(false);
+    expect(moved({}, 'someone-else')).toBe(false);
+    expect(moved({}, null)).toBe(false);
+  });
+
+  it('is not for a direct call, whose line plays its own as it follows', () => {
+    const direct = { ...live, kind: 'direct' as const };
+    expect(movedInPlace(set(direct), set({ ...direct, chatId: 'other', rev: 2 }), 'me')).toBe(
+      false,
+    );
   });
 });

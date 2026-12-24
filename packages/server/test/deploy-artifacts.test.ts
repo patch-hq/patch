@@ -101,7 +101,7 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     // Nothing is published unless every surface built and this commit's test
     // run (test.yml) passed; the tests are not re-run here, they run alongside...
     expect(workflow).toMatch(
-      /needs: \[gate, server, proof, host, mac, linux-desktop, android, tv, mobile-update\]/,
+      /needs:\s+\[\s*gate,\s+server,\s+proof,\s+host,\s+mac,\s+mac-sign,\s+mac-verify,\s+linux-desktop,\s+android,\s+tv,\s+mobile-update,?\s*\]/,
     );
     // The commit is tagged before anything is built, and a failed upload keeps the tag.
     expect(workflow).toMatch(

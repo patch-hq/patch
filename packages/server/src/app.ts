@@ -111,6 +111,8 @@ export interface BuildOptions {
   idGenerator?: () => string;
   /** Override the POST /api/chats spawn-error wait window (default 5000ms). */
   spawnErrorWaitMs?: number;
+  /** Override the wait for a host to say what came of a chat's model change (tests). */
+  hostAnswerWaitMs?: number;
   /** Override POST /api/jobs/recurrence/translate's daemon-wait window (tests). */
   recurrenceTranslateTimeoutMs?: number;
   /** Wait for the host's voice-note transcript (tests). */

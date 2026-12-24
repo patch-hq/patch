@@ -6,11 +6,10 @@ import { usePresenceStore } from '@patch/client';
 export const hasInternet = (net: Network.NetworkState): boolean =>
   net.isConnected === true && net.isInternetReachable !== false;
 
-/** Keeps the presence store's `hasInternet` as the OS reports it; the first reading is a state, not a change in the network. */
+/** Keeps the presence store's `hasInternet` as the OS reports it, with the kind of network, so that a change of route redials. */
 export function watchInternet(): void {
-  const { setHasInternet } = usePresenceStore.getState();
-  void Network.getNetworkStateAsync().then((net) =>
-    usePresenceStore.setState({ hasInternet: hasInternet(net) }),
-  );
-  Network.addNetworkStateListener((net) => setHasInternet(hasInternet(net)));
+  const report = (net: Network.NetworkState): void =>
+    usePresenceStore.getState().setHasInternet(hasInternet(net), net.type);
+  void Network.getNetworkStateAsync().then(report);
+  Network.addNetworkStateListener(report);
 }

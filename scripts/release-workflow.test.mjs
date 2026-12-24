@@ -31,6 +31,16 @@ test('only the sign job holds the project keys; it and the tagging gate hold a w
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
 });
 
+test('only the mac-sign job holds the Apple certificate and key', () => {
+  for (const [name, text] of Object.entries(jobs)) {
+    assert.equal(/secrets\.(PATCH_MAC|APPLE)_/.test(text), name === 'mac-sign', name);
+  }
+  const job = jobs['mac-sign'];
+  assert.doesNotMatch(job, /pnpm|npm |corepack|setup-node/);
+  assert.deepEqual(job.match(/node scripts\/[\w-]+\.mjs/g), ['node scripts/mac-sign.mjs']);
+  for (const uses of job.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+});
+
 test('the gate job does nothing with its write token but tag the commit', () => {
   assert.deepEqual(jobs.gate.match(/uses: .*/g), ['uses: actions/checkout@v4']);
   assert.deepEqual(jobs.gate.match(/\brun: .*/g), [
@@ -67,24 +77,26 @@ test('the Mac job is skipped only by a rehearsal that asks for it', () => {
 
 test('signing needs every build and the update proof to have succeeded, but for the Mac job a rehearsal skipped', () => {
   const sign = condition('sign');
-  const needs = /needs: \[(.*)\]/.exec(jobs.sign)[1].split(', ');
+  const needs = /needs:\s+\[([^\]]*)\]/.exec(jobs.sign)[1].match(/[\w-]+/g);
   assert.deepEqual(needs, [
     'gate',
     'server',
     'proof',
     'host',
     'mac',
+    'mac-sign',
+    'mac-verify',
     'linux-desktop',
     'android',
     'tv',
     'mobile-update',
   ]);
-  for (const need of needs.filter((n) => n !== 'mac')) {
+  for (const need of needs.filter((n) => !n.startsWith('mac'))) {
     assert.ok(sign.includes(`needs.${need}.result == 'success'`), need);
   }
   assert.ok(
     sign.includes(
-      "(needs.mac.result == 'success' || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
+      "((needs.mac.result == 'success' && needs.mac-sign.result == 'success' && needs.mac-verify.result == 'success') || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
     ),
   );
   assert.equal(sign.match(/skipped/g).length, 1);
@@ -112,7 +124,15 @@ test('a rehearsal publishes nothing and signs under its own namespace', () => {
   assert.match(condition('relay'), /!inputs\.rehearsal/);
 });
 
-/** Runs the Mac job's addon loop over fake addons; `file` and Node are stand-ins. */
+test('a rehearsal never queues with releases', () => {
+  const group = /\nconcurrency:\n  group: >-\n((?:    .*\n)+)/.exec(workflow)[1];
+  assert.match(
+    group,
+    /^ +\$\{\{ inputs\.rehearsal && format\('rehearsal-\{0\}', github\.ref\) \|\|/,
+  );
+});
+
+/** Runs the Mac check job's addon loop over fake addons; `file` and Node are stand-ins. */
 const loadAddons = (addons) => {
   const dir = mkdtempSync(join(tmpdir(), 'patch-addons-'));
   const app = join(dir, 'Patch.app');
@@ -126,7 +146,7 @@ const loadAddons = (addons) => {
   tool('file', 'cat "$2"');
   // Like dlopen: anything but a Mach-O fails.
   tool('node', 'grep -q Mach-O "$3"');
-  const loop = /\n( +loaded=0\n[\s\S]*?test "\$loaded" -gt 0\n)/.exec(jobs.mac)[1];
+  const loop = /\n( +loaded=0\n[\s\S]*?test "\$loaded" -gt 0\n)/.exec(jobs['mac-verify'])[1];
   const run = spawnSync('bash', ['-euo', 'pipefail', '-c', loop], {
     env: { APP: app, NODE: join(dir, 'node'), PATH: `${dir}:${process.env.PATH}` },
     encoding: 'utf8',

@@ -112,7 +112,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
    * A voice-only app may use a direct call's routes only inside a call it began on
    * this chat (spec/07 § What its credential can do): `start`, from this surface,
    * and not yet ended or abandoned. Any other credential is not held to it.
-   * True when the request may go on; otherwise the refusal is already sent.
+   * True when the request may go on (`end` lets the call go); otherwise the refusal is already sent.
    */
   function inOwnCall(
     reply: FastifyReply,
@@ -121,9 +121,13 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     chatId: string,
     callId?: string,
   ): boolean {
-    if (!isVoiceApp(surfaceId) || deps.surfaceCalls.holdsDirect(surfaceId, chatId, callId)) {
-      return true;
-    }
+    if (!isVoiceApp(surfaceId)) return true;
+    const calls = deps.surfaceCalls;
+    const own =
+      route === 'end'
+        ? calls.endDirect(surfaceId, chatId, callId)
+        : calls.holdsDirect(surfaceId, chatId, callId);
+    if (own) return true;
     deps.logger.warn(
       { route, surfaceId, chatId, ...(callId === undefined ? {} : { callId }) },
       'voice-only app refused: no direct call of its own on this chat',
@@ -1002,7 +1006,6 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       const endedAt = Date.now();
       if (startedAt > endedAt) return reply.code(400).send({ error: 'startedAt is in the future' });
       if (!inOwnCall(reply, 'end', auth.surfaceId, chatId, callId)) return reply;
-      if (isVoiceApp(auth.surfaceId)) deps.surfaceCalls.endDirect(auth.surfaceId, chatId, callId);
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_end',
         chatId,
