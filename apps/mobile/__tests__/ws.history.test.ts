@@ -13,7 +13,7 @@ import {
   resetChatWindows,
   useChatStore,
 } from '@patch/client';
-import { __resetPendingForTests, heldSpan } from '../src/lib/transcriptCache';
+import { discardPendingTranscripts, heldSpan } from '../src/lib/transcriptCache';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
@@ -56,7 +56,7 @@ beforeEach(() => {
   __clearAllMmkv();
   saveCredential('a.b.c');
   store().remove('patch.feedPos');
-  __resetPendingForTests();
+  discardPendingTranscripts();
   resetChatWindows();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');

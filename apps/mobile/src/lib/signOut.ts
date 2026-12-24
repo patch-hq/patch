@@ -4,11 +4,11 @@
 // what happened is visible. Shared by the phone app's Settings → Account and
 // Patch Voice's Settings.
 
-import { clearDeviceCopies, usePresenceStore } from '@patch/client';
+import { usePresenceStore } from '@patch/client';
 import { api } from '../api/rest';
 import { teardown } from './bootstrap';
 import { clearCredential, decodeSurfaceClaims } from './credential';
-import { forgetOpenedPads } from './padOpened';
+import { leaveAccount } from './accountData';
 
 /** Revoke this device and forget the credential; resolves to the revoke's failure, or null. */
 export async function deactivateThisDevice(): Promise<string | null> {
@@ -25,8 +25,7 @@ export async function deactivateThisDevice(): Promise<string | null> {
     }
   }
   clearCredential();
-  clearDeviceCopies();
-  forgetOpenedPads();
   teardown();
+  await leaveAccount();
   return failure;
 }

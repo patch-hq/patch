@@ -4,7 +4,7 @@
 //
 // A copy that cannot be read is told of and read as every tool on: the user switches them off again.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import { errorCopy } from '@patch/wire';
 import { platform, whenConfigured } from '../platform.js';
 
@@ -49,7 +49,7 @@ interface ToolsState {
 
 const EMPTY: string[] = [];
 
-export const useToolsStore = create<ToolsState>((set, get) => ({
+export const useToolsStore = createAccountStore<ToolsState>((set, get) => ({
   disabledByChat: {},
   isDisabled(chatId, name) {
     return (get().disabledByChat[chatId] ?? EMPTY).includes(name);

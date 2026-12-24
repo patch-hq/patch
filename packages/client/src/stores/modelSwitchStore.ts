@@ -2,7 +2,7 @@
 // message is sent the chat has not switched yet, so the transcript carries a
 // "Switching to …" rule at its bottom. Held per chat on this surface only.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 
 export interface ModelSwitchMark {
   /** The model the chat was on when the first switch of this run was chosen. */
@@ -19,7 +19,7 @@ interface ModelSwitchState {
   clear(chatId: string): void;
 }
 
-export const useModelSwitchStore = create<ModelSwitchState>((set) => ({
+export const useModelSwitchStore = createAccountStore<ModelSwitchState>((set) => ({
   marks: {},
   choose(chatId, current, to, userCount) {
     set((s) => {

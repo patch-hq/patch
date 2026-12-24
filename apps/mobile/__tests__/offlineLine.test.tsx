@@ -2,7 +2,7 @@
 // screen uses for something it has never loaded.
 
 import React from 'react';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { submitChange, useChatStore, usePresenceStore, type ChatRow } from '@patch/client';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { OfflineLine } from '../src/components/OfflineLine';
@@ -16,6 +16,7 @@ import {
   hasText,
   textOf,
   actAsync,
+  actSync,
   flush,
 } from './testUtils/render';
 import { mockClientApi } from './testUtils/mockClientApi';
@@ -160,6 +161,33 @@ describe('NotLoaded', () => {
     expect(hasText(findHost(r.root, byTestId('not-loaded')), "Opens when you're back online")).toBe(
       true,
     );
+  });
+
+  it('says Still loading with a Retry once the wait is slow, and Retry asks again', () => {
+    const retry = vi.fn();
+    const r = renderRN(<NotLoaded view="slow" onRetry={retry} />);
+    const line = findHost(r.root, byTestId('not-loaded'));
+    expect(hasText(line, 'Still loading')).toBe(true);
+    actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('says what failed with a Retry, and keeps a Retry off a plain wait', () => {
+    const retry = vi.fn();
+    const failed = renderRN(<NotLoaded error="Couldn’t load list" onRetry={retry} />);
+    expect(queryHost(failed.root, byTestId('not-loaded-retry'))).not.toBeNull();
+    const waiting = renderRN(<NotLoaded view="loading" onRetry={retry} />);
+    expect(queryHost(waiting.root, byTestId('not-loaded-retry'))).toBeNull();
+  });
+
+  it('prefers the offline words to Still loading when the device has no internet', () => {
+    usePresenceStore.getState().setConnection('offline');
+    usePresenceStore.setState({ hasInternet: false });
+    const r = renderRN(<NotLoaded view="slow" onRetry={() => undefined} />);
+    expect(hasText(findHost(r.root, byTestId('not-loaded')), "Opens when you're back online")).toBe(
+      true,
+    );
+    expect(queryHost(r.root, byTestId('not-loaded-retry'))).toBeNull();
   });
 
   it("says the server's refusal in place of either", () => {

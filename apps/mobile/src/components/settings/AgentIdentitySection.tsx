@@ -3,7 +3,7 @@
 
 import type { WebBotAuthStatus } from '@patch/client';
 import React from 'react';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../../api/rest';
@@ -28,7 +28,7 @@ interface IdentityState {
 }
 
 /** One read of the signing status, shared by the status row and the Cloudflare values. */
-const useIdentityStatus = create<IdentityState>((set) => ({
+const useIdentityStatus = createAccountStore<IdentityState>((set) => ({
   status: null,
   error: null,
   load: () => {

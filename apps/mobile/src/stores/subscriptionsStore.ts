@@ -2,7 +2,7 @@
 // webhook or a group. The Subscribed rows under the chat header and the Allow card above the
 // composer read the same list, so answering the card moves the row without a second request.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import type { WebhookSubscriptionRow } from '@patch/wire/jobs';
 import { api } from '../api/rest';
 import { targetWords } from '../lib/webhooks';
@@ -52,7 +52,7 @@ interface SubscriptionsState {
   load(chatId: string): Promise<void>;
 }
 
-export const useSubscriptionsStore = create<SubscriptionsState>((set) => ({
+export const useSubscriptionsStore = createAccountStore<SubscriptionsState>((set) => ({
   byChat: {},
   error: null,
   load: async (chatId) => {

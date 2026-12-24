@@ -3,7 +3,7 @@
 // tiny and separate from chatStore: a share is a one-shot handoff, not chat
 // state, and nothing else needs to react to it.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import type { SharedPayload } from '../lib/shareIntent';
 
 interface ShareState {
@@ -13,7 +13,7 @@ interface ShareState {
   clear: () => void;
 }
 
-export const useShareStore = create<ShareState>((set) => ({
+export const useShareStore = createAccountStore<ShareState>((set) => ({
   pending: null,
   setPending: (payload) => set({ pending: payload }),
   clear: () => set({ pending: null }),

@@ -36,6 +36,12 @@ export async function deleteAsync(fileUri: string, _options?: object): Promise<v
   files.delete(fileUri);
 }
 
+export async function readDirectoryAsync(dir: string): Promise<string[]> {
+  return [...files.keys()].filter((k) => k.startsWith(dir)).map((k) => k.slice(dir.length));
+}
+
+export const __fileNames = (): string[] => [...files.keys()];
+
 // The APK installer (src/lib/apkInstall.ts): a download that reports progress,
 // and the content:// URI the installer reads it through.
 export interface DownloadProgressData {

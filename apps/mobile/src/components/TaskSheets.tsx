@@ -10,7 +10,7 @@
 import React from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { FolderInput, Pencil, Plus, Trash2, type LucideIcon } from 'lucide-react-native';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { newTaskId, sendTaskOp, useTasksStore } from '@patch/client';
 import { space, typography, useTheme } from '../lib/theme';
 import { PressableRow } from './ui/PressableRow';
@@ -32,7 +32,7 @@ interface SheetState {
   setPage(page: Page): void;
 }
 
-const useSheetStore = create<SheetState>((set) => ({
+const useSheetStore = createAccountStore<SheetState>((set) => ({
   target: null,
   page: 'actions',
   show(target) {

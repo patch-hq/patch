@@ -3,7 +3,7 @@
 // device so a reload while offline keeps what was typed. A draft is kept while it has text, attachments, or
 // a dictation still speaking into it.
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { errorCopy, type NewChatDraftBody, type WireEvent } from '@patch/wire';
 import { draftsPlatform, platform, whenConfigured } from '../platform.js';
 import { createDraftSync } from './sync.js';
@@ -163,7 +163,7 @@ interface NewChatDraftStore {
   _reset(): void;
 }
 
-export const useNewChatDraftStore = create<NewChatDraftStore>((set, get) => {
+export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, get) => {
   const commit = (
     drafts: Record<string, NewChatDraft>,
     added: string[] = [],

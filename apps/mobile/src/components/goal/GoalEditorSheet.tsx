@@ -2,7 +2,7 @@
 // goal row, the long-press sheet, `/goal`) opens it through `showGoalEditor`.
 
 import React from 'react';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { goalSetOpen } from '@patch/wire';
 import { useChatStore } from '@patch/client';
 import { writeGoal } from '../../lib/chatMeta';
@@ -23,7 +23,7 @@ interface EditorState {
   close(): void;
 }
 
-const useGoalEditorStore = create<EditorState>((set) => ({
+const useGoalEditorStore = createAccountStore<EditorState>((set) => ({
   target: null,
   open: (target) => set({ target }),
   close: () => set({ target: null }),

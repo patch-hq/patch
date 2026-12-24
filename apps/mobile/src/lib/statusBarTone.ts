@@ -4,12 +4,15 @@
 // and the bar read as one block instead of a beige band over a white header.
 
 import React from 'react';
-import { create } from 'zustand';
+import { createDeviceStore } from '@patch/client';
 import { useFocusEffect } from 'expo-router';
 
 type StatusBarTone = 'paper' | 'raised';
 
-export const useStatusBarTone = create<{ tone: StatusBarTone }>(() => ({ tone: 'paper' }));
+export const useStatusBarTone = createDeviceStore<{ tone: StatusBarTone }>(
+  'how this device draws its status bar',
+  () => ({ tone: 'paper' }),
+);
 
 /** Paint the status-bar strip white while this screen is focused. */
 export function useRaisedStatusBar(): void {
