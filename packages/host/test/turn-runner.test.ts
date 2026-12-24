@@ -305,6 +305,62 @@ describe('a turn whose credential the server has not handed over', () => {
     await vi.waitFor(() => expect(w.runs).toHaveLength(1));
   });
 
+  /** A host whose look at the server hangs until `open()`: the failure is being judged while the person acts. */
+  function judging() {
+    let open!: () => void;
+    const gate = new Promise<boolean>((resolve) => (open = () => resolve(true)));
+    return { reachable: () => gate, open };
+  }
+
+  it('Stop while the failed start is being judged still ends the turn: nothing runs', async () => {
+    const hang = judging();
+    const w = world({ reachable: hang.reachable });
+    const { daemon, events, chatId } = await chatOn(w);
+    w.credentials.push(SILENT);
+    void daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await settle(50);
+    const stopped = daemon.stopChat(chatId, 'user');
+    hang.open();
+    await stopped;
+    await settle(300);
+    expect(w.runs).toHaveLength(0);
+    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+    answered(daemon);
+    await settle(200);
+    expect(w.runs).toHaveLength(0);
+    expect(errors(events)).toEqual([]);
+  });
+
+  it('withdrawing the message while the failed start is being judged runs nothing', async () => {
+    const hang = judging();
+    const w = world({ reachable: hang.reachable });
+    const { daemon, chatId } = await chatOn(w);
+    w.credentials.push(SILENT);
+    void daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await settle(50);
+    await daemon.sessionTurns.unqueue(chatId, 'L1', undefined);
+    hang.open();
+    await settle(300);
+    answered(daemon);
+    await settle(200);
+    expect(w.runs).toHaveLength(0);
+    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+  });
+
+  it('a chat whose process is already live takes its next turn at once while the server is silent', async () => {
+    const w = world();
+    const { daemon, chatId } = await chatOn(w);
+    await daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
+    await vi.waitFor(() => expect(w.runs).toHaveLength(1));
+    const { reachability } = daemon.availability;
+    await reachability.noteFailure(reachability.server, new CredentialUnanswered());
+    expect(reachability.answer(reachability.server)).toMatchObject({ kind: 'wait' });
+
+    await daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
+    await vi.waitFor(() => expect(w.runs).toHaveLength(2));
+    expect(daemon.sessionTurns.waitOf(chatId)).toBeUndefined();
+  });
+
   it('a process that fails to start on the server not answering waits the same way', async () => {
     const w = world();
     const { daemon, events, chatId } = await chatOn(w);

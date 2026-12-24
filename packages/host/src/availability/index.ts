@@ -125,16 +125,19 @@ export function createAvailability(o: {
           ? { kind: 'go', accountId: undefined }
           : { kind: 'wait', reason: { kind: 'signedOut', backend: scope, text } };
       }
-      // The credential of an account the server holds is the server's to hand over.
-      const silent = o.reachability.answer(o.reachability.server);
-      if (silent) return silent;
       const choice = o.chooser.choose({
         scope,
         model: req.model,
         pin: req.pinnedAccountId,
         sessionAccount: req.preferredAccountId,
       });
-      if ('account' in choice) return { kind: 'go', accountId: choice.account.id };
+      if ('account' in choice) {
+        // Only a credential the server hands over waits on the server: a live process, a Bedrock profile and the rest do not.
+        const silent = choice.account.server
+          ? o.reachability.answer(o.reachability.server)
+          : undefined;
+        return silent ?? { kind: 'go', accountId: choice.account.id };
+      }
       if ('waitingOn' in choice) {
         const held = o.ledger.blocking(choice.waitingOn.accountId, req.model);
         return held?.pool === 'signin'

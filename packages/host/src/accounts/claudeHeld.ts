@@ -33,6 +33,7 @@ export function claudeHeldAccounts(
         : `${a.label} is signed out. Sign in again in Settings > Usage.`,
       ...(a.auto !== undefined ? { auto: a.auto } : {}),
       ...(organizationOf(a) !== undefined ? { pool: organizationOf(a)! } : {}),
+      ...(!isBedrock && a.held !== undefined ? { server: true as const } : {}),
       billsDollars:
         isBedrock || (a.held?.apiKey ?? isAnthropicApiKey(a.credential?.accessToken ?? '')),
       ...(windows?.week?.resetsAt !== undefined ? { weekResetsAt: windows.week.resetsAt } : {}),
