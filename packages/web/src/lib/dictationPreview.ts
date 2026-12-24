@@ -117,7 +117,7 @@ export function startDictationPreview(
       lastLost = message;
       frames.onLost(
         { message, ...(failure ? { failure } : {}) } satisfies Lost,
-        failure === undefined && resume,
+        failure === undefined && resume && session?.resumable !== false,
       );
     };
     void (async () => {

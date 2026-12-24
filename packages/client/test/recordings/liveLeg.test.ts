@@ -3,6 +3,7 @@ import {
   LEG_FINISH_TIMEOUT_MS,
   MAX_REPLAY_SAMPLES,
   MAX_RESUMES,
+  REPLAY_PIECE_SAMPLES,
   createLiveLeg,
   joinWords,
   samplesFrom,
@@ -219,7 +220,8 @@ describe('a live leg', () => {
     r.chunks.push(new Int16Array(MAX_REPLAY_SAMPLES + 1));
     r.setUp(true);
     expect(r.sockets).toHaveLength(1);
-    expect(r.stopped.at(-1)).toMatch(/too long/);
+    // Told once for the drop, not again when the replay turns out to be too long.
+    expect(r.stopped).toEqual(['down']);
     expect(r.hasLinkWatch()).toBe(false);
   });
 
@@ -262,5 +264,44 @@ describe('a live leg', () => {
     void r.leg.finish();
     r.setUp(true);
     expect(r.sockets).toHaveLength(1);
+  });
+
+  it('counts only sessions that settled nothing new: a long dictation on a bad link keeps its live words', () => {
+    const r = rig();
+    r.speak(1);
+    for (let i = 1; i <= MAX_RESUMES * 3; i++) {
+      r.sockets.at(-1)!.frames.onConfirmed(i, `w${i}`);
+      r.sockets.at(-1)!.frames.onLost('x', true);
+    }
+    expect(r.sockets).toHaveLength(MAX_RESUMES * 3 + 1);
+    expect(r.stopped).toEqual([]);
+  });
+
+  it('sends a replay in pieces of the size live audio uses, in order', () => {
+    const r = rig();
+    const long = Int16Array.from({ length: REPLAY_PIECE_SAMPLES * 3 + 5 }, (_, i) => i);
+    r.chunks.push(long);
+    r.sockets[0]!.frames.onLost('x', true);
+    const sent = r.sockets[1]!.sent;
+    expect(sent.map((p) => p.length)).toEqual([
+      REPLAY_PIECE_SAMPLES,
+      REPLAY_PIECE_SAMPLES,
+      REPLAY_PIECE_SAMPLES,
+      5,
+    ]);
+    expect(sent.flatMap((p) => [...p])).toEqual([...long]);
+  });
+
+  it('tells the person once for a drop, and again only after the words were back', () => {
+    const r = rig({ up: false });
+    r.speak(1);
+    r.sockets[0]!.frames.onLost('down', true);
+    r.sockets[0]!.frames.onLost('down again', true);
+    expect(r.stopped).toEqual(['down']);
+    r.setUp(true);
+    r.sockets[1]!.frames.onPartial('hi');
+    r.setUp(false);
+    r.sockets[1]!.frames.onLost('down 2', true);
+    expect(r.stopped).toEqual(['down', 'down 2']);
   });
 });

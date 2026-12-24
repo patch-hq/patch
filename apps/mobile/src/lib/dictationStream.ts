@@ -17,7 +17,7 @@ import {
 import { failureText, liveWordsNotice, type SurfaceFailure, type VoiceFailure } from '@patch/wire';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { readRecording } from './dictationWhisper';
-import { openNoteSocket, socketLost, type NoteFailure } from './dictationSocket';
+import { openNoteSocket, socketLost, type NoteFailure, type NoteSocket } from './dictationSocket';
 
 /** The app's link to the host: up now, and told when it comes back. */
 const appLink = {
@@ -50,8 +50,10 @@ export function startStreamDictation(
   }
 
   const leg = createLiveLeg({
-    open: (frames) =>
-      openNoteSocket(chatId, 'authoritative', {
+    open: (frames) => {
+      // A host that does not settle words is not asked to carry on: a drop only stops the live words.
+      const carryOn = (): boolean => !socket.opened || socket.resumable;
+      const socket: NoteSocket = openNoteSocket(chatId, 'authoritative', {
         onFrame: (frame) => {
           if (frame.type === 'audio.transcript_partial') frames.onPartial(frame.text);
           else if (frame.type === 'audio.transcript_final') frames.onFinal(frame.text);
@@ -61,9 +63,11 @@ export function startStreamDictation(
         // A lost socket is carried on from; a host's answer or a socket that cannot be read only stops the live words.
         onFail: (f: NoteFailure) => {
           if (f.failure === undefined && !socketLost(f)) fail(f.message);
-          else frames.onLost(f, f.failure === undefined);
+          else frames.onLost(f, f.failure === undefined && carryOn());
         },
-      }),
+      });
+      return socket;
+    },
     audioFrom: (from) => samplesFrom(capture.chunks, from),
     captured: () => capture.chunks.reduce((n, c) => n + c.length, 0),
     link: appLink,

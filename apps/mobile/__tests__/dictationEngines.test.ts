@@ -191,7 +191,14 @@ describe('stream engine — a dropped socket is carried on from the words the ho
       encodeAudio({ type: 'audio.dictation_confirmed', sessionId: 'sess', samples, text }),
     );
 
-  async function start(connection: 'connected' | 'offline') {
+  async function start(connection: 'connected' | 'offline', hostSettles = true) {
+    api.voiceToken.mockResolvedValue({
+      token: 't',
+      sessionId: 'sess',
+      audioUrl: '/a',
+      expiresAt: 0,
+      ...(hostSettles ? { resumable: true } : {}),
+    });
     usePresenceStore.setState({ connection });
     const { startDictation } = await import('../src/lib/dictation');
     const onPartial = vi.fn();
@@ -284,5 +291,17 @@ describe('stream engine — a dropped socket is carried on from the words the ho
     await flush();
     expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'one two' });
     expect(api.voiceTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('an older host, which the token does not promise settled words from, is not asked, and a drop only stops the live words', async () => {
+    api.voiceTranscribe.mockResolvedValue({ ok: true, transcript: 'one two three' });
+    const { handle, onLiveLost, first } = await start('connected', false);
+    expect(JSON.parse(first.sent[0] as string)).not.toHaveProperty('resumable');
+    speak(400);
+    first.emitClose(1006, 'gone');
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(onLiveLost).toHaveBeenCalledTimes(1);
+    expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'one two three' });
   });
 });
