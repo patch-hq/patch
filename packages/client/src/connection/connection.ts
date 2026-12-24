@@ -134,7 +134,7 @@ export class Connection {
       : null;
     this.liveness = new Liveness({
       beat: () => this.safeSend(HEARTBEAT),
-      queued: () => this.ws?.bufferedAmount ?? 0,
+      queued: () => this.ws!.bufferedAmount,
       waiting: () => options.ledger.waiting,
       dead: () => this.forceReconnect('no answer from the server'),
       alive: () => this.emit('proven'),
