@@ -6,7 +6,7 @@
 // regress: the platform refusal, the authority notice, the unit contents, the
 // named pairing failures, and the host identity.
 
-import { readdirSync, utimesSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { generateUserKeypair, verifyHostRegistration } from '@patch/auth';
 import {
@@ -46,7 +46,7 @@ import {
 import { readDaemonKey, writeDaemonKey } from '../src/registration.js';
 import { redeemPairingCode } from '../src/installer/pairing.js';
 import { hostIdentityPath, loadOrCreateHostIdentity, readHostIdentity } from '../src/identity.js';
-import { updateRecord } from '../src/update/record.js';
+import { readRecord, updateRecord } from '../src/update/record.js';
 
 const tmps: string[] = [];
 function mkTmp(prefix: string): string {
@@ -220,6 +220,17 @@ describe('the service unit', () => {
 
   it("launchd: a restart does not kill the host's detached children (patch_watch tasks)", () => {
     expect(launchdPlist(def)).toContain('<key>AbandonProcessGroup</key><true/>');
+  });
+
+  // Three starts that die, the put-back and the old build's start must all be allowed: systemd's
+  // default limit is 5 starts in 10 s, and Restart=always at RestartSec=5 makes at most 3 in
+  // any 10 s, so the unit is never given up on. launchd's KeepAlive throttles to one start per
+  // 10 s and never gives up. Setting either here would change the limit, so neither is set.
+  it('systemd: restarts every 5 s with no start limit of its own, so a put-back is never refused', () => {
+    const unit = systemdUnit(def);
+    expect(unit).toContain('RestartSec=5');
+    expect(unit).not.toContain('StartLimit');
+    expect(launchdPlist(def)).not.toContain('ThrottleInterval');
   });
 
   it('systemd: one child OOM-killed does not fail the unit, and the unit stays up', () => {
@@ -671,48 +682,133 @@ describe('what the install puts on the host', () => {
     expect(plist).toBe('<string>io.github.patch-hq.host</string>\n');
   });
 
-  describe('pruning old version folders', () => {
-    const install = async (home: string) =>
-      runInstaller(
-        makeCtx({
-          home,
-          serviceOps: recordingOps(),
-          argv: ['--non-interactive', '--server', 'https://s'],
-        }),
-      );
-    function withVersions(home: string): string {
+  describe('an update over an existing version', () => {
+    const update = async (home: string, ops: ServiceOps, env: Record<string, string> = {}) => {
+      const ctx = makeCtx({
+        home,
+        serviceOps: ops,
+        env,
+        argv: ['--non-interactive', '--server', 'https://s'],
+      });
+      return { res: await runInstaller(ctx), ctx };
+    };
+    function installed(home: string): string {
       const versions = join(home, '.patch', 'versions');
-      for (let i = 1; i <= 5; i++) {
-        const d = join(versions, `0.0.${i}`);
-        mkdirSync(d, { recursive: true });
-        utimesSync(d, i * 1000, i * 1000);
-      }
+      mkdirSync(join(versions, '0.0.5'), { recursive: true });
       symlinkSync(join(versions, '0.0.5'), join(home, '.patch', 'current'));
       return versions;
     }
+    const currentOf = (home: string) =>
+      readlinkSync(join(home, '.patch', 'current'))
+        .split('/')
+        .pop();
 
-    it('keeps only the new install when no update is on probation', async () => {
+    it('writes the attempt before it flips, restarts, and does not wait to see the host stay up', async () => {
       const home = mkTmp('patch-home-');
       registered(home);
-      const versions = withVersions(home);
-      await install(home);
-      expect(readdirSync(versions).sort()).toEqual(['9.9.9']);
+      installed(home);
+      const ops = recordingOps();
+      let sampled = 0;
+      ops.runState = async () => {
+        sampled += 1;
+        return { running: false, detail: 'would not matter' };
+      };
+      const { res } = await update(home, ops);
+      expect(res.code).toBe(0);
+      expect(ops.started).toBe(1);
+      expect(sampled).toBe(0);
+      expect(currentOf(home)).toBe('9.9.9');
+      expect(readRecord(join(home, '.patch'), () => undefined).attempt).toMatchObject({
+        from: '0.0.5',
+        to: '9.9.9',
+        phase: 'restart',
+        starts: 0,
+      });
     });
 
-    it('keeps the version a probation would roll back to, even when it is not the newest', async () => {
+    it('keeps the attempt the host that started it already wrote', async () => {
       const home = mkTmp('patch-home-');
       registered(home);
-      const versions = withVersions(home);
+      installed(home);
       await updateRecord(
         join(home, '.patch'),
         () => undefined,
         (r) => ({
           ...r,
-          attempt: { id: 'a1', from: '0.0.2', to: '9.9.9', startedAt: 0, phase: 'activate' },
+          attempt: {
+            id: 'a1',
+            from: '0.0.5',
+            to: '9.9.9',
+            startedAt: 7,
+            phase: 'activate',
+            installerPid: 3,
+          },
         }),
       );
-      await install(home);
-      expect(readdirSync(versions).sort()).toEqual(['0.0.2', '9.9.9']);
+      await update(home, recordingOps(), { PATCH_UPDATE_ATTEMPT: 'a1' });
+      expect(readRecord(join(home, '.patch'), () => undefined).attempt).toMatchObject({
+        id: 'a1',
+        startedAt: 7,
+        installerPid: 3,
+        phase: 'restart',
+        starts: 0,
+      });
+    });
+
+    it('leaves old versions for the new host to prune once it is ready', async () => {
+      const home = mkTmp('patch-home-');
+      registered(home);
+      const versions = installed(home);
+      await update(home, recordingOps());
+      expect(readdirSync(versions).sort()).toEqual(['0.0.5', '9.9.9']);
+    });
+
+    it('a service manager that refuses the restart: the old version is put back and started, and why is recorded', async () => {
+      const home = mkTmp('patch-home-');
+      registered(home);
+      const versions = installed(home);
+      const ops = recordingOps();
+      ops.start = async () => {
+        ops.started += 1;
+        if (ops.started === 1) throw new Error('systemctl: unit is masked');
+      };
+      const { res, ctx } = await update(home, ops);
+      expect(res.code).toBe(69);
+      expect(ops.started).toBe(2);
+      expect(currentOf(home)).toBe('0.0.5');
+      expect(readdirSync(versions)).toEqual(['0.0.5']);
+      expect(streams(ctx).err).toContain('put 0.0.5 back');
+      const rec = readRecord(join(home, '.patch'), () => undefined);
+      expect(rec.attempt).toBeUndefined();
+      expect(rec.outcome).toMatchObject({ result: 'rolled-back', code: 'service' });
+    });
+
+    it('the same version again is no attempt: nothing is put back to', async () => {
+      const home = mkTmp('patch-home-');
+      registered(home);
+      const versions = join(home, '.patch', 'versions');
+      mkdirSync(join(versions, '9.9.9'), { recursive: true });
+      symlinkSync(join(versions, '9.9.9'), join(home, '.patch', 'current'));
+      await update(home, recordingOps());
+      expect(readRecord(join(home, '.patch'), () => undefined).attempt).toBeUndefined();
+    });
+
+    it('refuses a build whose version could name a path, before anything is written', async () => {
+      const home = mkTmp('patch-home-');
+      registered(home);
+      const dir = makeArtifact();
+      writeFileSync(
+        join(dir, 'build-info.json'),
+        JSON.stringify({ ...BUILD, version: '../../escape' }),
+      );
+      const ctx = makeCtx({
+        home,
+        artifactDir: dir,
+        serviceOps: recordingOps(),
+        argv: ['--non-interactive', '--server', 'https://s'],
+      });
+      await expect(runInstaller(ctx)).rejects.toThrow('not a plain version');
+      expect(existsSync(join(home, '.patch', 'versions'))).toBe(false);
     });
   });
 

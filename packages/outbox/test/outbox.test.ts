@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentRef, ChatInputEvent } from '@patch/wire';
 import {
+  HOLD_MS,
+  NOT_SENT_IN_AN_HOUR,
   Outbox,
   chatInputEvent,
   ensureDraftChat,
@@ -38,6 +40,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
   const sent: ChatInputEvent[] = [];
   const uploads: string[] = [];
   const corrupted: string[] = [];
+  const unwanted: string[] = [];
   const state = { linkUp: true, upload: (f: OutboxFile) => Promise.resolve(ref(f.key)) };
   const make = (): Outbox =>
     new Outbox({
@@ -49,6 +52,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
       corrupt: (key) => void corrupted.push(key),
       promote: () => Promise.resolve({}),
       sendChange: () => Promise.resolve(),
+      unwanted: (_e, r) => void unwanted.push(r.id),
       upload: (_e, f) => {
         uploads.push(f.key);
         return state.upload(f);
@@ -59,7 +63,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
       },
       ...overrides,
     });
-  return { make, store, sent, uploads, corrupted, state };
+  return { make, store, sent, uploads, corrupted, unwanted, state };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -150,14 +154,71 @@ describe('outbox', () => {
     expect(w.sent).toHaveLength(1);
   });
 
-  it('times out a hung upload and fails the turn', async () => {
-    vi.useFakeTimers();
-    const w = world({ uploadTimeoutMs: 1000 });
-    w.state.upload = () => new Promise(() => {});
+  /** An upload held until its signal ends it, as one waiting for an offline host is. */
+  const heldUpload: OutboxPorts['upload'] = (_e, _f, signal) =>
+    new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    );
+
+  it('ends a held upload when its turn is discarded, and draws nothing for it after', async () => {
+    let ended = false;
+    const w = world({
+      upload: (e, f, signal) => {
+        signal.addEventListener('abort', () => (ended = true));
+        return heldUpload(e, f, signal);
+      },
+    });
     const box = w.make();
-    const id = await box.enqueue(turn('c1', 'x', [file('i1')]));
-    await vi.advanceTimersByTimeAsync(1001);
-    expect(box.get('c1', id)!.failure?.message).toMatch(/timed out/);
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    box.discard('c1', id);
+    const after: string[] = [];
+    box.subscribe((change) => after.push(change.type));
+    await settle();
+    expect(ended).toBe(true);
+    expect(after).toEqual([]);
+    expect(box.list()).toEqual([]);
+  });
+
+  it('a held upload ends with its turn’s hour, and Send again starts it over', async () => {
+    vi.useFakeTimers();
+    const w = world({ upload: heldUpload });
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    expect(box.get('c1', id)!.failure).toEqual({ stage: 'send', message: NOT_SENT_IN_AN_HOUR });
+    box.retry('c1', id);
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 1);
+    expect(box.get('c1', id)!.failure).toBeUndefined();
+    box.discard('c1', id);
+  });
+
+  it('a file that lands after its turn was discarded is taken off the chat', async () => {
+    const w = world();
+    let land!: () => void;
+    w.state.upload = (f) => new Promise((r) => (land = () => r(ref(f.key))));
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    box.discard('c1', id);
+    land();
+    await settle();
+    expect(w.unwanted).toEqual(['a']);
+    expect(box.list()).toEqual([]);
+  });
+
+  it('Send again after the hour, with an upload still under way, starts over rather than failing', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    let fail!: () => void;
+    w.state.upload = () => new Promise((_r, reject) => (fail = () => reject(new Error('gone'))));
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    box.retry('c1', id);
+    w.state.upload = (f) => Promise.resolve(ref(f.key));
+    fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.sent).toHaveLength(1);
+    expect(box.get('c1', id)!.failure).toBeUndefined();
   });
 
   it('uploads a turn’s files in parallel and keeps the refs that landed when one fails', async () => {
@@ -216,6 +277,33 @@ describe('outbox', () => {
     box.reconnected();
     expect(box.get('c1', id)!.failure?.stage).toBe('send');
     expect(w.sent).toHaveLength(2);
+  });
+
+  it('a turn in flight is not held, and a returning host does not send it again', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'hi'));
+    await settle();
+    expect(w.sent).toHaveLength(1);
+    expect(box.stats(true).waiting).toBe(0);
+    box.hostReturned(() => true);
+    expect(w.sent).toHaveLength(1);
+    expect(box.get('c1', id)!.attempts).toBe(1);
+  });
+
+  it('a turn the host could not take yet is held until that host returns, without using up an attempt', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'hi'));
+    await settle();
+    box.tryLater('c1');
+    expect(box.stats(true).waiting).toBe(1);
+    expect(box.get('c1', id)!.attempts).toBe(0);
+    box.hostReturned((lane) => lane === 'other');
+    expect(w.sent).toHaveLength(1);
+    box.hostReturned((lane) => lane === 'c1');
+    expect(w.sent).toHaveLength(2);
+    expect(box.stats(true).waiting).toBe(0);
   });
 
   it('a send failure holds the next turn, and sending again resends in order', async () => {

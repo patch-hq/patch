@@ -2,7 +2,7 @@
 // history forgets what no longer exists, records the new selection, and a workspace
 // nobody needs is dropped. Back and Forward step the cursor.
 import { forget, record, selectionOf } from './history.js';
-import { groupShowing } from './select.js';
+import { groupShowing, reachable, workspaceOfTab } from './select.js';
 import { sameRef } from './tab.js';
 import type { Layout, Workspace } from './types.js';
 import { activate, navigateTab, show } from './workspace.js';
@@ -23,9 +23,7 @@ function collect(layout: Layout): Layout {
 }
 
 export function commit(next: Layout, recordSelection: boolean): Layout {
-  const alive = (e: { workspaceId: string; tabId: string }): boolean =>
-    next.workspaces[e.workspaceId]?.tabs.some((t) => t.id === e.tabId) ?? false;
-  const forgotten = forget(next.history, alive);
+  const forgotten = forget(next.history, (e) => reachable(next, e));
   const history = recordSelection ? record(forgotten, selectionOf(next)) : forgotten;
   return collect({ ...next, history });
 }
@@ -38,20 +36,22 @@ export const target = (layout: Layout, delta: number) =>
 export function go(layout: Layout, delta: number): Layout {
   const entry = target(layout, delta);
   if (!entry) throw new Error(`There is no history entry ${delta} away`);
-  const workspace = layout.workspaces[entry.workspaceId];
-  if (!workspace?.tabs.some((t) => t.id === entry.tabId))
+  const gone = (): never => {
     throw new Error(`History entry points at a tab that is gone: ${entry.tabId}`);
-  const shown = groupShowing(layout, workspace.id);
-  const groupId =
-    shown?.id ?? (findGroup(layout.root, entry.groupId) ? entry.groupId : layout.focusedGroupId);
-  const restored = navigateTab(
-    activate(
-      shown ? { ...layout, focusedGroupId: groupId } : show(layout, groupId, workspace),
-      workspace.id,
-      entry.tabId,
-    ),
-    entry.tabId,
-    entry.ref,
-  );
+  };
+  const bring = (workspace: Workspace): Layout => {
+    const shown = groupShowing(layout, workspace.id);
+    if (shown) return { ...layout, focusedGroupId: shown.id };
+    const back = findGroup(layout.root, entry.groupId) ? entry.groupId : layout.focusedGroupId;
+    return show(layout, back, workspace);
+  };
+  const home = layout.workspaces[entry.workspaceId] ?? gone();
+  const holder = workspaceOfTab(layout, entry.tabId) ?? gone();
+  // A file tab may have moved on with its group: bringing the entry's workspace back carries it home,
+  // unless it is in some other group, which is then the place to go.
+  const returned = bring(home);
+  const inHome = returned.workspaces[home.id]!.tabs.some((t) => t.id === entry.tabId);
+  const [at, workspaceId] = inHome ? [returned, home.id] : [bring(holder), holder.id];
+  const restored = navigateTab(activate(at, workspaceId, entry.tabId), entry.tabId, entry.ref);
   return { ...restored, history: { ...layout.history, at: layout.history.at + delta } };
 }

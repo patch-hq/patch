@@ -3,6 +3,7 @@ import { Pressable } from 'react-native';
 import { Plus } from 'lucide-react-native';
 import { useTheme } from '../../lib/theme';
 import { AnchoredMenu } from '../AnchoredMenu';
+import { usePopover } from '../ui/Popover';
 import {
   FIELD_BUTTON_INSET,
   FIELD_BUTTON_SIZE,
@@ -17,24 +18,21 @@ import type { SlashMenu } from './useSlashMenu';
 export function AddButton({
   att,
   slash,
-  disabled,
-  disabledReason,
   resolving,
 }: {
   att: Attachments;
   slash: SlashMenu;
-  disabled: boolean;
-  disabledReason: string | null;
   resolving: boolean;
 }): React.ReactElement {
   const colors = useTheme();
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const menu = usePopover();
   return (
     <>
       <Pressable
+        ref={menu.ref}
         testID="composer-add"
-        onPress={() => setMenuOpen(true)}
-        disabled={disabled || resolving}
+        onPress={menu.open}
+        disabled={resolving}
         hitSlop={FIELD_CONTROL_HIT_SLOP}
         style={({ pressed }) => ({
           position: 'absolute',
@@ -48,18 +46,16 @@ export function AddButton({
           backgroundColor: pressed ? colors.divider : 'transparent',
         })}
         accessibilityRole="button"
-        accessibilityLabel={
-          disabled ? `Attach unavailable — ${disabledReason ?? 'disconnected'}` : 'Add to message'
-        }
+        accessibilityLabel="Add to message"
       >
         <Plus
           size={ICON_SIZE}
           strokeWidth={ICON_STROKE}
-          color={disabled ? colors.inkFaint : colors.ink3}
+          color={resolving ? colors.inkFaint : colors.ink3}
         />
       </Pressable>
       <AnchoredMenu
-        visible={menuOpen}
+        of={menu}
         items={[
           { id: 'skill', label: 'Skill', testID: 'add-menu-skill' },
           { id: 'camera', label: 'Take photo', testID: 'add-menu-camera' },
@@ -68,18 +64,12 @@ export function AddButton({
           { id: 'sketch', label: 'Sketch', testID: 'add-menu-sketch' },
         ]}
         onSelect={(id) => {
-          setMenuOpen(false);
-          // A menu left open across the host going away must not act on it.
-          if (disabled || resolving) return;
           if (id === 'skill') slash.start();
           else if (id === 'camera') void att.takePhoto();
           else if (id === 'image') void att.pickImage();
           else if (id === 'file') void att.pickDocument();
           else if (id === 'sketch') att.setSketching(true);
         }}
-        onDismiss={() => setMenuOpen(false)}
-        placement="bottom"
-        nonModal
       />
     </>
   );

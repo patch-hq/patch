@@ -544,11 +544,9 @@ export const ProviderError = z
 export type ProviderError = z.infer<typeof ProviderError>;
 
 /**
- * Chat error codes that are a connection notice rather than the outcome of a
- * turn. `daemon_unavailable` is invented by the server when the host link drops
- * (spec/04 § Activity) and is emitted out-of-band; a surface says "Host
- * connection lost" and drops it when the host is online again. Keep this list
- * to codes that resolve themselves: a real turn failure here would be erased.
+ * Chat error codes that mean "try later" rather than the outcome of a turn: the
+ * request is held and sent again, and the status line says why. A transcript
+ * never draws one. Keep this list to codes that resolve themselves.
  */
 export const TRANSIENT_CHAT_ERROR_CODES: readonly ChatErrorCode[] = ['daemon_unavailable'];
 
@@ -2994,16 +2992,14 @@ export const SharedSettings = z
     experimentalHooks: z.boolean().default(false),
     /** Whether the Inbox page is shown; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
-    /** Whether the Triage page is shown; Settings → Experimental features. */
-    experimentalTriage: z.boolean().default(false),
-    /** Whether the Waiting page is shown; Settings → Experimental features. */
-    experimentalWaiting: z.boolean().default(false),
     /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
     experimentalTasks: z.boolean().default(false),
     /** Whether Screens and TV are offered; Settings → Experimental features. */
     experimentalScreens: z.boolean().default(false),
     /** Whether Views (lasting screens an agent keeps current and the user marks) are offered; Settings → Experimental features. */
     experimentalViews: z.boolean().default(false),
+    /** Whether messages can be read aloud; Settings → Experimental features. */
+    experimentalReadAloud: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3296,10 +3292,12 @@ export const SharedSettings = z
      */
     syncPosition: z.boolean(),
     /**
-     * The folders and files pinned in the Files sidebar, by host id (spec/14 §
-     * Files). Absolute paths on that host, in the order the user keeps them.
+     * The favourite folders in Files, by host id (spec/14 § Files). Absolute
+     * paths on that host, in the order the user keeps them.
      */
     filePins: z.record(z.string().min(1), z.array(z.string().min(1))),
+    /** The favourite files, held as `filePins` holds folders. */
+    favouriteFiles: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
     questionExpiry: z.boolean(),
     questionExpirySeconds: z
       .number()
@@ -3487,9 +3485,11 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Hooks',
     description: 'The Hooks settings page: scripts that run when things happen in a chat.',
   },
-  { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
-  { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
-  { key: 'experimentalWaiting', label: 'Waiting', description: 'What agents are waiting on.' },
+  {
+    key: 'experimentalInbox',
+    label: 'Inbox',
+    description: 'Every chat and decision waiting on you, on one page.',
+  },
   {
     key: 'experimentalTasks',
     label: 'Tasks',
@@ -3506,7 +3506,19 @@ export const EXPERIMENTAL_FEATURES = [
     description:
       'Lasting screens an agent keeps current beside a chat, where you mark each item yes, no or with a note.',
   },
-] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
+  {
+    key: 'experimentalReadAloud',
+    label: 'Read aloud',
+    description: 'Hear a message, or every new reply, in a voice you choose.',
+    setup: 'voice',
+  },
+] as const satisfies readonly {
+  key: keyof SharedSettings;
+  label: string;
+  description: string;
+  /** What has to be chosen to turn it on: the choice opens, and saving it turns the feature on. */
+  setup?: 'voice';
+}[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
@@ -3521,11 +3533,10 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalDictation: false,
   experimentalHooks: false,
   experimentalInbox: false,
-  experimentalTriage: false,
-  experimentalWaiting: false,
   experimentalTasks: false,
   experimentalScreens: false,
   experimentalViews: false,
+  experimentalReadAloud: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -3595,6 +3606,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   autoUpdateHosts: true,
   syncPosition: true,
   filePins: {},
+  favouriteFiles: {},
   questionExpiry: true,
   questionExpirySeconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
   promptOverrides: {},

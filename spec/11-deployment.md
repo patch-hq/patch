@@ -96,13 +96,14 @@ It is pure JavaScript and runs on any OS/arch with Node 22.13 or newer.
 
 ```
 ~/.patch-server/
-  versions/<release>/   the current release and the two before it (rollback)
+  versions/<release>/   this release and the one it replaced (the old server runs from it until the restart)
   current               -> versions/<release>, swapped atomically
   data/                 the server's state (registry, jobs, attachments, …)
   keys/                 Linux only: the secrets keys, one systemd credential per account
   downloads/            the update channel: host artifacts, APK, desktop feed
   server.env            config + secrets, mode 600 — the unit's EnvironmentFile
   logs/server.log
+  logs/update.log       what an install the server started for itself said
 ```
 
 The server needs a place to keep its secrets key outside `data/`: on Linux that is `systemd-creds --user`, which needs **systemd 256 or newer**; on a Mac it is the login Keychain. On an older Linux the server starts but states that it cannot keep Patch's keys safe, and no account or key can be saved.
@@ -112,8 +113,23 @@ nothing in it is required (`01-server.md` § Starting with no settings).
 `--public-url` records where devices reach the server, which the pairing code
 and the host-install command carry. An install copies the release into
 `versions/`, swaps `current`, writes and restarts the `patch-server` systemd
-unit (a launchd agent on macOS, § Server on a Mac), and waits until `/api/healthz` reports the release's commit — failing
-loudly, with the log tail, if it does not. `--system` writes a system unit
+unit (a launchd agent on macOS, § Server on a Mac), and reports whether
+`/api/healthz` answers with the release's commit. Every doubt about a release is
+settled before the swap: the installer runs the copy's `patch-server check`
+first, as the user the server runs as, and a release that cannot run here
+(code or native modules that do not load, a config the server would refuse, a
+database whose schema this build can neither open nor upgrade, locked secrets
+whose key the key store cannot give) stops the install
+with one reason and nothing changed — `current`, the running server and the
+hosts stay as they were. The check only reads: it opens each database without
+touching its `-wal` or `-shm`, reads a version from the header whatever the
+database's size, and asks nothing of a move in progress (a server prepared as a
+move's target, or one that handed over, still installs). It cannot prove a
+migration succeeds on real data or that the app renders; CI proves both on a
+server updated from the previous release: the migrations on data that release
+wrote, and that the signed-in app opens (`scripts/open-check.mjs`). After the swap the install only
+goes forward: a server that takes long to answer (a migration of a large
+database) is reported, and `current` stays on the new release, and a server that dies at start cannot fetch its own fix: the recovery is by hand (`deploy.md` § A server that dies at start). `--system` writes a system unit
 running as `--user` instead of a user unit; `--no-service` stops after the
 layout, for machines without a service manager. The launcher points the server at `data/`,
 `downloads/` and the release's own `web/` itself; `server.env` cannot move them.
@@ -141,7 +157,7 @@ Caddy the box already has) as the TLS front: a Let's Encrypt certificate for
 own address so there is nothing to register. Ports 80 and 443 must be free and
 reachable. It then waits for the certificate, makes the account and prints the
 first pairing code, and leaves `patch-server` on the path for the next
-(`patch-server pair`). Running it again upgrades.
+(`patch-server pair`). Running it again upgrades. On such a system install root owns the home, `versions/`, `current`, `node/` and `server.env` (readable by the `patch` group), and the `patch` user owns only `data/`, `downloads/`, `logs/`, `keys/` and its cache and configuration folders, so nothing root runs on an upgrade is a file the service could have written. Root takes the home before it looks at anything in it, takes the older releases too, replaces `server.env` with its own copy, and stops unless its `PORT`, `HOST` and `PATCH_SOCKET` are exactly a port, an address and a socket in a `/run/patch…` folder. The unit opens `logs/server.log` after it has become the `patch` user. A Node the service user could have written is replaced without being run. An existing install is converted by its next upgrade as root, and a server already running carries on if that upgrade fails.
 
 Known limit: the desktop app's Another device (`05-surfaces.md` § Desktop first run) asks for the code `install.sh` prints, which it can only produce for a server with a public address or a relay.
 
@@ -158,7 +174,7 @@ Instead of a port, the server can listen on a Unix socket (`PATCH_SOCKET`, an
 absolute path; the port stays the default). Nothing that clears ports can find
 or kill a socket. It cannot be combined with a relay, which tunnels to a TCP
 port. The installer offers it with `--socket [PATH]` (default
-`/run/patch/server.sock`, HTTPS installs only): systemd creates the directory,
+`/run/patch/server.sock`, HTTPS installs only; on such an install the folder is `/run/patch` or `/run/patch-<something>`): systemd creates the directory,
 Caddy joins the server's group and proxies with `reverse_proxy unix//run/...`,
 and `patch-server pair` follows `PATCH_SOCKET`.
 
@@ -291,9 +307,9 @@ overrunning is recorded as a failed check, never as up to date. An attempt that
 could stall forever blocks every later request, because requests join the
 attempt in flight.
 
-A host keeps the version it runs and, while an update is on probation, the version
-it would roll back to (`02-host.md` § Update probation); older version folders are
-removed once the update is committed.
+A host keeps the version it runs and, until the new host is ready, the version it
+would put back (`02-host.md` § Judging a new host); older version folders are
+removed once the new host has said it is ready.
 
 ## Env
 
@@ -452,7 +468,13 @@ Updating one part on its own while the switch is off is a bug.
   one release: the server mirrors and installs it, then tells every host to
   update. The hold returns once the server and every online host are on it, or
   after two hours if that never happens.
-- `GET /api/version` reports `release: { available, autoUpdate, updating }`.
+- `GET /api/version` reports `release: { available, autoUpdate, updating, failed? }`.
+  `failed: { version, reason, at }` is a release the server tried to install and
+  refused before switching to it. The server does not try it
+  again on its own: the failure is held in memory until a newer release is
+  mirrored, the server restarts, or Update everything is pressed. Updates shows
+  Update failed with the reason in the Status row and offers Update everything
+  whatever the switch says.
 - The window has one prompt, never two: "A new version of Patch is ready." with
   one Restart button. In the desktop app the shell owns the question: it folds
   its build staged by Squirrel and a newer web bundle that has fully arrived
@@ -649,7 +671,11 @@ stable code.
   (`checkAutomatically: 'NEVER'`), and the app checks only once the override
   was in place when the launch began. A phone
   reached through the relay cannot use it — native code has no relay
-  connection — and moves on by installing APKs; Settings → Updates says so.
+  connection — and moves on by installing APKs; Settings → Updates says so. The
+  server cannot hand such a phone the file either, so `android-latest.json` also
+  names the release tag, and the phone downloads from that release over https:
+  in the repository its own build names, and only the file named as its own APK
+  (`patch-<version>.apk`, `patch-voice-<version>.apk`).
 - Checking. The app checks at launch, every 30 minutes and on every return to
   the foreground, and only downloads. NO automatic reload: expo-updates
   launches a downloaded bundle at the next cold start. The one reload is the user's: Settings →

@@ -40,12 +40,12 @@ export function sendToHost(host: HostPresence, event: WireEvent): boolean {
   const name = hostLabel(host);
   if (!ws || connection !== 'connected') {
     pushError(errorCopy.title('notConnected'), {
-      detail: `No link to the server (${connection}); nothing was sent to ${name}`,
+      detail: `No link to the server (${connection}); nothing was sent${name === null ? '' : ` to ${name}`}`,
     });
     return false;
   }
   if (!host.online) {
-    pushError(errorCopy.title('hostOffline'), { detail: name });
+    pushError(errorCopy.title('hostOffline'), { ...(name ? { detail: name } : {}) });
     return false;
   }
   try {
@@ -193,7 +193,8 @@ export function useHostUpdate(host: HostPresence): { updating: boolean; apply: (
   }, [host.online]);
   function apply(): void {
     if (!host.online) {
-      pushError(errorCopy.title('hostOffline'), { detail: hostLabel(host) });
+      const name = hostLabel(host);
+      pushError(errorCopy.title('hostOffline'), { ...(name ? { detail: name } : {}) });
       return;
     }
     setUpdating(true);

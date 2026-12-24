@@ -239,7 +239,7 @@ export class Outcomes {
   /** A fire that could not be made, or released, or read: said where the user looks, and logged. */
   failed(
     jobId: string,
-    trigger: RunTrigger,
+    trigger: RunTrigger | undefined,
     error: string,
     payload?: unknown,
     actionType?: Job['action']['type'],
@@ -249,21 +249,21 @@ export class Outcomes {
       ts: this.o.nowMs(),
       jobId,
       status: 'dispatch-error',
-      trigger,
+      ...(trigger !== undefined ? { trigger } : {}),
       ...(payload !== undefined ? { payloadDigest: digestPayload(payload) } : {}),
       error,
       ...(actionType !== undefined ? { action: { type: actionType } } : {}),
     });
   }
 
-  slotTimedOut(f: LiveFire, boundMs: number): void {
+  slotTimedOut(f: LiveFire, boundMs: number, stopWaits: boolean): void {
     const chatId = chatKey(f);
     this.o.logs.appendRun({
       ts: this.o.nowMs(),
       jobId: f.jobId,
       status: 'slot-timeout',
       trigger: f.trigger,
-      error: `chat ${chatId} held a concurrency slot for ${boundMs}ms without finishing — the chat was stopped and the slot released so the job's queue could move`,
+      error: `chat ${chatId} held a concurrency slot for ${boundMs}ms without finishing — ${stopWaits ? 'the chat will be stopped when its host is back, and ' : 'the chat was stopped and '}the slot released so the job's queue could move`,
       action: { type: actionTypeOf(f), chatId, ...where(f.delivery.hostId, f.delivery.folder) },
     });
     this.o.logger.error(

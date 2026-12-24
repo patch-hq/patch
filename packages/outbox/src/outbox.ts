@@ -25,7 +25,6 @@ import {
 } from './entry.js';
 
 export const SEND_ATTEMPTS = 3;
-export const UPLOAD_TIMEOUT_MS = 120_000;
 /** Changes in flight at once, so a link coming back after a long outage does not open a request per lane. */
 export const CHANGES_IN_FLIGHT = 6;
 
@@ -41,8 +40,11 @@ export interface OutboxPorts {
   /** A stored value could not be read on `resume()`. It stays in storage, untouched; tell the user. */
   corrupt(key: string, error: Error): void;
   /** Move the files of `entry.draftId` onto the chat; the refs of those already uploaded, by key. */
-  promote(entry: OutboxEntry): Promise<Record<string, AttachmentRef>>;
-  upload(entry: OutboxEntry, file: OutboxFile): Promise<AttachmentRef>;
+  promote(entry: OutboxEntry, signal: AbortSignal): Promise<Record<string, AttachmentRef>>;
+  /** Holds while the link or the host is away; `signal` ends the hold, for this and `promote`. */
+  upload(entry: OutboxEntry, file: OutboxFile, signal: AbortSignal): Promise<AttachmentRef>;
+  /** A file landed on the chat after its turn left the outbox: take it off the chat's draft, where the upload put it. */
+  unwanted(entry: OutboxEntry, ref: AttachmentRef): void;
   /** Throws while there is no link; the entry is sent again by `reconnected`. */
   send(event: ChatInputEvent, entry: OutboxEntry): void;
   /**
@@ -52,7 +54,6 @@ export interface OutboxPorts {
   sendChange(entry: ChangeEntry, signal: AbortSignal): Promise<void>;
   /** The entry has left the outbox: drop what the surface kept for it (blobs). */
   release?(entry: OutboxEntry): void | Promise<void>;
-  uploadTimeoutMs?: number;
   sendAttempts?: number;
   now?: () => number;
 }
@@ -81,7 +82,8 @@ export class Outbox {
   private readonly lanes = new Map<string, Map<string, QueueEntry>>();
   /** The one entry per lane that has been handed over and awaits its ack or answer. */
   private readonly inFlight = new Map<string, string>();
-  private readonly preparing = new Set<string>();
+  /** Turns whose files are on their way to the chat, each with what ends its hold: the turn leaving, or its hour. */
+  private readonly preparing = new Map<string, AbortController>();
   /** Changes the server could not take yet: held, with nothing sent, until `reconnected` says the link or their host changed. */
   private readonly parked = new Set<string>();
   private readonly listeners = new Set<(change: OutboxChange) => void>();
@@ -124,11 +126,15 @@ export class Outbox {
     return [...this.lanes.values()].flatMap((lane) => [...lane.values()]);
   }
 
-  /** What is waiting, what is not sent, and when the next hour ends. */
-  stats(): QueueStats {
+  /**
+   * What is held because it cannot go now (everything while the link is down, else what was parked), what is
+   * not sent, and when the next hour ends. An entry in flight for a moment is none of these.
+   */
+  stats(linkUp: boolean): QueueStats {
     return statsOf(
-      [...this.lanes.values()].flatMap((lane) => [...lane.values()]),
+      this.list(),
       this.now(),
+      (e) => !linkUp || this.parked.has(mapKey(laneOf(e), e.localId)),
     );
   }
 
@@ -236,16 +242,17 @@ export class Outbox {
     if (entry) this.settle(entry, true);
   }
 
-  /** The link is back: send each lane's head turn again, or only the lanes `only` accepts. The host dedups on localId. */
-  reconnected(only?: (lane: string) => boolean): void {
-    for (const key of [...this.parked]) {
-      const [lane] = key.split('\0') as [string];
-      if (only && !only(lane)) continue;
-      this.parked.delete(key);
-      this.pump(lane);
-    }
+  /** The host could not take the turn in flight now: it is held, hour still running, until its host returns or the link comes back. */
+  tryLater(lane: string): void {
+    const head = this.inFlight.get(lane);
+    const entry = head === undefined ? undefined : this.get(lane, head);
+    if (entry?.kind === 'turn') this.park(entry);
+  }
+
+  /** The server greeted us: everything held goes, and each lane's turn awaiting an answer is sent again, since the server's buffer is gone. The host dedups on localId. */
+  reconnected(): void {
+    this.hostReturned(() => true);
     for (const [lane, localId] of [...this.inFlight]) {
-      if (only && !only(lane)) continue;
       const entry = this.get(lane, localId);
       if (entry?.kind !== 'turn') continue;
       if (isExpired(entry, this.now())) {
@@ -255,6 +262,16 @@ export class Outbox {
       } else {
         this.transmit(entry);
       }
+    }
+  }
+
+  /** A host is back: only what is held for the lanes `only` accepts goes. What is in flight is not sent again. */
+  hostReturned(only: (lane: string) => boolean): void {
+    for (const key of [...this.parked]) {
+      const [lane] = key.split('\0') as [string];
+      if (!only(lane)) continue;
+      this.parked.delete(key);
+      this.pump(lane);
     }
   }
 
@@ -297,47 +314,66 @@ export class Outbox {
     this.settle(entry, false);
   }
 
+  /** A turn's files go onto its chat, so a turn into a new chat starts once the chat exists. */
   private start(entry: QueueEntry): void {
-    if (entry.kind === 'turn') void this.prepare(entry);
-    else this.pump(entry.lane);
+    if (entry.kind === 'change') this.pump(entry.lane);
+    else if (!this.spawning(entry.chatId)) void this.prepare(entry);
+  }
+
+  private spawning(lane: string): boolean {
+    for (const e of this.lanes.get(lane)?.values() ?? []) {
+      if (e.kind === 'change' && e.name === 'chat.spawn') return true;
+    }
+    return false;
   }
 
   /** Move draft files onto the chat and upload the rest, in parallel. */
   private async prepare(entry: OutboxEntry): Promise<void> {
     const key = mapKey(entry.chatId, entry.localId);
     if (this.preparing.has(key)) return;
-    this.preparing.add(key);
+    const hold = new AbortController();
+    this.preparing.set(key, hold);
+    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    let sentAgain = false;
+    const isGone = (): boolean => this.get(entry.chatId, entry.localId) !== entry;
     try {
       if (!entry.promoted) {
-        const refs = await this.ports.promote(entry);
+        const refs = await this.ports.promote(entry, hold.signal);
         for (const f of entry.files) f.ref ??= refs[f.key];
         entry.promoted = true;
         await this.persist(entry);
+        if (isGone()) return;
         this.emit({ type: 'upsert', entry });
       }
-      const timeoutMs = this.ports.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS;
       const results = await Promise.allSettled(
         entry.files
           .filter((f) => !f.ref)
           .map(async (f) => {
-            f.ref = await withTimeout(this.ports.upload(entry, f), timeoutMs, f.name);
+            f.ref = await this.ports.upload(entry, f, hold.signal);
             await this.persist(entry);
-            this.emit({ type: 'upsert', entry });
+            if (isGone()) this.ports.unwanted(entry, f.ref);
+            else this.emit({ type: 'upsert', entry });
           }),
       );
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) throw failed.reason;
     } catch (err) {
+      if (isGone()) return;
+      if (hold.signal.aborted && !isExpired(entry, this.now())) sentAgain = true;
+      else if (hold.signal.aborted) this.fail(entry, 'send', NOT_SENT_IN_AN_HOUR);
+      else
+        this.fail(
+          entry,
+          'upload',
+          (err as Error).message,
+          err instanceof Refused ? err.detail : undefined,
+        );
+      if (!sentAgain) return;
+    } finally {
+      clearTimeout(timer);
       this.preparing.delete(key);
-      this.fail(
-        entry,
-        'upload',
-        (err as Error).message,
-        err instanceof Refused ? err.detail : undefined,
-      );
-      return;
     }
-    this.preparing.delete(key);
+    if (sentAgain) return this.prepare(entry);
     this.pump(entry.chatId);
   }
 
@@ -414,11 +450,11 @@ export class Outbox {
     if (next) this.sendChange(next);
   }
 
-  /** Not refused, only not taken: it waits, with its hour still running, for the next `reconnected`. */
-  private park(entry: ChangeEntry): void {
+  /** Not refused, only not taken: it waits, with its hour still running, for `hostReturned` or the next `reconnected`. */
+  private park(entry: QueueEntry): void {
     entry.attempts = 0;
-    this.parked.add(mapKey(entry.lane, entry.localId));
-    if (this.inFlight.get(entry.lane) === entry.localId) this.inFlight.delete(entry.lane);
+    this.parked.add(mapKey(laneOf(entry), entry.localId));
+    if (this.inFlight.get(laneOf(entry)) === entry.localId) this.inFlight.delete(laneOf(entry));
     this.emit({ type: 'upsert', entry });
   }
 
@@ -447,8 +483,14 @@ export class Outbox {
   private settle(entry: QueueEntry, delivered: boolean): void {
     const lane = laneOf(entry);
     this.drop(entry);
+    this.preparing.get(mapKey(lane, entry.localId))?.abort();
     if (this.inFlight.get(lane) === entry.localId) this.inFlight.delete(lane);
     this.emit({ type: 'remove', lane, localId: entry.localId, delivered });
+    if (entry.kind === 'change' && entry.name === 'chat.spawn') {
+      for (const e of this.lanes.get(lane)?.values() ?? []) {
+        if (e.kind === 'turn' && !e.failure) void this.prepare(e);
+      }
+    }
     this.writes = this.writes
       .then(() => this.ports.storage.delete(storageKey(lane, entry.localId)))
       .then(() => (entry.kind === 'turn' ? this.ports.release?.(entry) : undefined));
@@ -480,12 +522,4 @@ export class Outbox {
 function isReady(entry: QueueEntry): boolean {
   if (entry.kind === 'change') return true;
   return filesOnChat(entry) && !entry.held;
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`upload of ${what} timed out`)), ms);
-  });
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }

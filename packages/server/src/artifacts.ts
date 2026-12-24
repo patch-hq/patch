@@ -85,6 +85,20 @@ function refusalCode(refused: 'unauthenticated' | 'expired' | 'revoked'): string
   return refused === 'unauthenticated' ? refused : `link_${refused}`;
 }
 
+const storageFileIn = (dir: string, chatId: string, artifactId: string): string =>
+  join(dir, chatId, `${artifactId}.storage.json`);
+
+/** What a page has saved, `{}` when nothing. A malformed store is a loud failure, not an empty
+ * page: serving `{}` would let the next write overwrite the user's saved state. */
+export function readArtifactStorage(
+  dir: string,
+  chatId: string,
+  artifactId: string,
+): Record<string, string> {
+  const f = storageFileIn(dir, chatId, artifactId);
+  return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Record<string, string>) : {};
+}
+
 function safeChatId(chatId: string): boolean {
   return chatId.length > 0 && !chatId.includes('/') && !chatId.includes('..');
 }
@@ -93,13 +107,9 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);
 
   const storageFile = (chatId: string, artifactId: string): string =>
-    join(deps.artifactsDir, chatId, `${artifactId}.storage.json`);
-  /** A malformed store is a loud failure, not an empty page: serving `{}` would
-   * let the next write overwrite the user's saved state. */
-  const readStorage = (chatId: string, artifactId: string): Record<string, string> => {
-    const f = storageFile(chatId, artifactId);
-    return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Record<string, string>) : {};
-  };
+    storageFileIn(deps.artifactsDir, chatId, artifactId);
+  const readStorage = (chatId: string, artifactId: string): Record<string, string> =>
+    readArtifactStorage(deps.artifactsDir, chatId, artifactId);
 
   const artifactExists = (chatId: string, artifactId: string): boolean =>
     existsSync(join(deps.artifactsDir, chatId, `${artifactId}.html`)) ||

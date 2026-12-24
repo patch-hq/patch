@@ -107,7 +107,7 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
   };
   writeMachineSettings(patchHome, settings);
   const act = await prepare(ctx, { patchHome, build, installDir, settings, ops });
-  await commit(ctx, act, patchHome);
+  await commit(ctx, act, patchHome, false);
   await runPostTasks(
     {
       io,

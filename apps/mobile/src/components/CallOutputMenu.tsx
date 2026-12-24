@@ -7,7 +7,7 @@ import { Cable, Headphones, Smartphone, Volume2, type LucideIcon } from 'lucide-
 import { selectCallOutput } from '../lib/voiceCall';
 import { useVoiceStore, type CallOutput } from '../stores/voiceStore';
 import { AnchoredMenu } from './AnchoredMenu';
-import type { Anchor } from '../lib/popoverPlace';
+import type { PopoverControl } from './ui/Popover';
 
 export const OUTPUT_ICON: Record<CallOutput['kind'], LucideIcon> = {
   earpiece: Smartphone,
@@ -28,21 +28,12 @@ export function useCurrentCallOutput(): CallOutput | null {
   return outputs?.outputs.find((o) => o.id === outputs.current) ?? null;
 }
 
-export function CallOutputMenu({
-  anchor,
-  onDismiss,
-}: {
-  /** The button the menu drops from; null while it is closed. */
-  anchor: Anchor | null;
-  onDismiss: () => void;
-}): React.ReactElement | null {
+export function CallOutputMenu({ of }: { of: PopoverControl }): React.ReactElement | null {
   const outputs = useVoiceStore((s) => s.callOutputs);
-  if (outputs === null || anchor === null) return null;
+  if (outputs === null) return null;
   return (
     <AnchoredMenu
-      visible
-      anchorTo={anchor}
-      onDismiss={onDismiss}
+      of={of}
       onSelect={selectCallOutput}
       items={outputs.outputs.map((o) => ({
         id: o.id,

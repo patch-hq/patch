@@ -48,7 +48,8 @@ import {
 import { create } from 'zustand';
 import { useUiStore } from '../stores/uiStore';
 import { openSideThreadDraft } from '../lib/sideThreadActions';
-import { speakOrToast, useReadAloud } from '../lib/readAloud';
+import { useExperimental } from '@patch/client';
+import { useReadAloud } from '../lib/readAloud';
 import { PressableRow } from './ui/PressableRow';
 import { MessageEditView, MessageSelectView, Toast } from './MessageTextViews';
 import { Sheet } from './ui/Sheet';
@@ -322,6 +323,7 @@ export function MessageActionsHost(): React.ReactElement {
   const close = useMessageActionStore((s) => s.close);
   const readKey = useMessageActionStore((s) => s.readKey);
   const queued = useMessageActionStore((s) => s.queued);
+  const readAloudOn = useExperimental('experimentalReadAloud');
   const reading = useReadAloud((s) => readKey !== undefined && s.speaking === readKey);
 
   React.useEffect(() => {
@@ -367,7 +369,7 @@ export function MessageActionsHost(): React.ReactElement {
       stay: true,
       run: () => useMessageActionStore.getState().select(),
     },
-    ...(readKey === undefined
+    ...(readKey === undefined || !readAloudOn
       ? []
       : [
           {
@@ -375,7 +377,9 @@ export function MessageActionsHost(): React.ReactElement {
             icon: reading ? Square : Volume2,
             label: reading ? 'Stop reading' : 'Read aloud',
             run: () =>
-              reading ? useReadAloud.getState().stop() : t !== null && speakOrToast(readKey, t),
+              reading
+                ? useReadAloud.getState().stop()
+                : t !== null && useReadAloud.getState().speak(readKey, t),
           },
         ]),
     ...(edit === undefined

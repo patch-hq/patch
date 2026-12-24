@@ -423,12 +423,15 @@ describe('what a device can make the tunnel hold', () => {
     const bound = 2 * 1024 * 1024;
     await startHost({ limits: { deviceBufferedBytes: bound } });
     const device = await RawDevice.connect();
-    // Each body is under the bound and under the body cap, and more than a
-    // socket takes in for a target that is not reading; together they are far over the bound.
+    // The kernel takes in megabytes per socket for a target that is not reading, and how many
+    // varies, so the bodies go on until what is waiting behind that is over the bound.
     const streams = [1, 3, 5, 7];
     for (const id of streams) device.request(id, 'POST', '/unread');
-    for (const id of streams) device.body(id, bound - 1);
-    const reason = await until(() => device.got.find((m) => m.type === Msg.Error));
+    const reason = await until(() => {
+      const error = device.got.find((m) => m.type === Msg.Error);
+      if (!error) for (const id of streams) device.body(id, 256 * 1024);
+      return error;
+    });
     expect(parseJson<{ message: string }>(reason.payload).message).toBe(
       `the server is not taking this device’s data as fast as it arrives: more than ${bound} bytes are waiting`,
     );

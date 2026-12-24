@@ -1,9 +1,8 @@
 // The signing secrets of an account's webhook addresses, locked in
 // `<account folder>/webhook-secrets.json` under the account's secrets key, so
 // they move and back up with the account and a copy of the folder holds none.
-// The address files carry them in plain only while an older release may still
-// have to read them: until a later start has read the locked copy back, and, on
-// a Linux service install, until the installer's open check has passed.
+// The address files still carry them in plain as well: this release keeps both,
+// so an earlier one can be put back by hand (deploy.md § Going back).
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,19 +32,13 @@ export class AddressSecrets {
   private readonly path: string;
   private readonly held = new Map<string, HeldSecrets>();
   private key: Buffer | undefined;
-  /** An earlier start made the file and this one read it, and nothing can put an older release back. */
-  private readonly proven: boolean;
-  /** Addresses whose plain copy this start found to differ: kept until a later start reads it back. */
-  private readonly unproven = new Set<string>();
 
   constructor(
     private readonly dir: string,
     private readonly keyStore: () => AccountKeyStore,
-    keepPlain: boolean,
   ) {
     this.path = join(dir, ADDRESS_SECRETS_FILE);
-    const existed = existsSync(this.path);
-    if (existed) {
+    if (existsSync(this.path)) {
       try {
         const text = decrypt(this.lockKey(), readFileSync(this.path, 'utf8'), this.path);
         for (const [id, value] of Object.entries(JSON.parse(text) as Record<string, unknown>)) {
@@ -55,36 +48,24 @@ export class AddressSecrets {
         this.problem = `The webhook secrets can't be read: ${(err as Error).message}`;
       }
     }
-    this.proven = existed && this.problem === undefined && !keepPlain;
   }
 
   /**
    * An address as its file holds it, joined with its secrets. A plain copy in
-   * the file wins and is locked again: only an older release writes one that
-   * differs. `rewrite` says the file still carries a copy that can now go.
+   * the file wins and is locked again.
    */
-  join(file: WebhookAddress): { address: WebhookAddress; rewrite: boolean } {
+  join(file: WebhookAddress): WebhookAddress {
     const plain = heldBy(file);
-    if (!plain) return { address: { ...file, ...this.held.get(file.id) }, rewrite: false };
-    if (this.problem !== undefined) return { address: file, rewrite: false };
-    if (!isDeepStrictEqual(this.held.get(file.id), plain)) {
-      this.unproven.add(file.id);
+    if (!plain) return { ...file, ...this.held.get(file.id) };
+    if (this.problem === undefined) {
       try {
         this.set(file.id, plain);
       } catch (err) {
         // The plain copy stays where it is, unchanged, and the store says why.
         this.problem = `The webhook secrets can't be locked: ${(err as Error).message}`;
       }
-      return { address: file, rewrite: false };
     }
-    return { address: file, rewrite: this.proven };
-  }
-
-  /** What an address's file says: without its secrets once their locked copy is proven. */
-  strip(address: WebhookAddress): WebhookAddress {
-    if (!this.proven || this.unproven.has(address.id)) return address;
-    const { secret: _secret, previousSecret: _previous, ...rest } = address;
-    return rest;
+    return file;
   }
 
   /** Lock `secrets` for an address, or drop what it had. */

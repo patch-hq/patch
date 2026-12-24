@@ -21,7 +21,11 @@ const TOKEN = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen' })}.s`;
 /** What the played account holds: the chats it lists and each chat's messages. */
 interface Account {
   chats: object[];
-  messages: Record<string, Array<{ role: 'user' | 'assistant'; content: string }>>;
+  /** A chat's messages, and the artifacts it published (a whole `chat.artifact` event). */
+  messages: Record<
+    string,
+    Array<{ role: 'user' | 'assistant'; content: string } | { type: 'chat.artifact' }>
+  >;
   /** What the screen sent over the account socket. */
   sent: Array<Record<string, unknown>>;
   /** Push a frame to the screen's account socket. */
@@ -1028,3 +1032,129 @@ test('a one-way call sends what is said after a pause and keeps listening', asyn
   await page.getByRole('button', { name: 'End' }).click();
   await expect(page.getByRole('button', { name: 'One-way call' })).toBeVisible();
 });
+
+test('a page that keeps things itself can, and gets them back', async ({ page }) => {
+  const s = await open(page);
+  const counts = `<button onclick="localStorage.setItem('n', +(localStorage.getItem('n') || 0) + 1); n.textContent = localStorage.n">Add</button>
+    <p id="n"></p><script>n.textContent = localStorage.getItem('n') ?? 'none'</script>`;
+  s.screen([pageOf('a', 'Counter', counts)], 'a');
+  const frame = page.frameLocator('iframe');
+  await expect(frame.locator('#n')).toHaveText('none');
+  await frame.getByRole('button', { name: 'Add' }).click();
+  await expect(frame.locator('#n')).toHaveText('1');
+  await expect
+    .poll(() => s.sent.filter((f) => f.type === 'screen_state').at(-1)?.['state'])
+    .toBe('{"saved: n":"1"}');
+  s.screen([pageOf('a', 'Counter', `${counts}<p>More</p>`)], 'a');
+  await expect(frame.getByText('More')).toBeVisible();
+  await expect(frame.locator('#n')).toHaveText('1');
+});
+
+for (const [way, size] of [
+  ['landscape', { width: 1333, height: 800 }],
+  ['portrait', { width: 800, height: 1333 }],
+] as const) {
+  test(`an artifact is a card in its chat that opens over the screen, with timers above it (${way})`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize(size);
+    const url = '/api/chats/c1/artifact/a1?sig=x';
+    let version = 1;
+    await page.route('**/api/chats/c1/artifact/a1?**', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><h1>Version ${version}</h1><label><input type="checkbox">Baste</label>`,
+      }),
+    );
+    const published = (seq: number, title: string): { type: 'chat.artifact' } =>
+      ({
+        type: 'chat.artifact',
+        chatId: 'c1',
+        seq,
+        artifactId: 'a1',
+        title,
+        url,
+        path: 'plan.html',
+        ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+        updatedAt: Date.now(),
+      }) as { type: 'chat.artifact' };
+    const s = await open(page, {
+      chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+      messages: {
+        c1: [
+          { role: 'user', content: 'Make me a plan' },
+          published(1, 'Christmas plan'),
+          { role: 'assistant', content: 'Done.' },
+        ],
+      },
+    });
+    s.screen([], null);
+    s.timers([timerOf('t1', 'Turkey')]);
+    await page.getByRole('button', { name: 'Chats' }).click();
+    await page.getByRole('button', { name: 'Open' }).click();
+    const card = page.locator('.made', { hasText: 'Christmas plan' });
+    await expect(card).toBeVisible();
+    await page.screenshot({ path: info.outputPath('card.png') });
+    await card.click();
+    const frame = page.frameLocator('iframe[title="Christmas plan"]');
+    await expect(frame.getByText('Version 1')).toBeVisible();
+    await expect(page.locator('.bar-slot').getByText('Turkey')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('artifact.png') });
+    const box = (await page.locator('iframe[title="Christmas plan"]').boundingBox())!;
+    expect((box.width * box.height) / (size.width * size.height)).toBeGreaterThan(0.75);
+
+    // Leaving it and coming back finds it as it was left; publishing it again draws the new one.
+    await frame.getByLabel('Baste').check();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page.locator('iframe[title="Christmas plan"]')).toBeHidden();
+    await card.click();
+    await expect(frame.getByLabel('Baste')).toBeChecked();
+    version = 2;
+    s.account.push(published(3, 'Christmas plan'));
+    await expect(frame.getByText('Version 2')).toBeVisible();
+  });
+}
+
+test('the chat list stays where it was scrolled when a chat changes', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 1333 });
+  const chats = Array.from({ length: 40 }, (_, i) => chatOf(`c${i}`, `Chat ${i}`, 'running'));
+  const s = await open(page, { chats });
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(page.locator('.row')).toHaveCount(40);
+  const list = page.locator('.lst2');
+  await list.evaluate((e) => (e.scrollTop = 700));
+  s.account.push({
+    type: 'chat.state',
+    chatId: 'c3',
+    chatStatus: { state: 'waiting_for_user', since: Date.now() },
+    lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
+    permissionMode: 'default',
+  });
+  await expect(page.locator('.big-row')).toHaveCount(1);
+  expect(await list.evaluate((e) => e.scrollTop)).toBeGreaterThan(600);
+});
+
+for (const [way, size] of [
+  ['landscape', { width: 1333, height: 800 }],
+  ['portrait', { width: 800, height: 1333 }],
+] as const) {
+  test(`a timer of many hours stays inside its ring (${way})`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    const s = await open(page);
+    s.screen([], null);
+    const ms = 12 * 3_600_000;
+    s.timers([timerOf('t1', 'Turkey', { endsAt: Date.now() + ms, totalMs: ms })]);
+    const left = page.locator('.rg .rn');
+    await expect(left).toHaveText(/^1[12]:\d\d:\d\d$/);
+    await page.screenshot({ path: info.outputPath('hours.png') });
+    const wide = await left.evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return r.getBoundingClientRect().width;
+    });
+    const ring = (await page.locator('.rg').boundingBox())!.width;
+    expect(wide).toBeLessThan(ring * 0.84);
+  });
+}

@@ -22,6 +22,7 @@ function world() {
     storage: { set: () => undefined, delete: () => undefined, entries: () => [] },
     corrupt: () => undefined,
     promote: () => Promise.resolve({}),
+    unwanted: () => undefined,
     upload: () => Promise.reject(new Refused('Host refused', 'upload_failed: nope')),
     send: () => undefined,
     sendChange: (entry) => {
@@ -46,16 +47,19 @@ describe('a change the server could not take yet', () => {
     const held = w.box.get('c1', id)!;
     expect(held.failure).toBeUndefined();
     expect(phaseOf(held, w.clock.now)).toBe('sending');
+    // Held because it cannot go now: counted while the link is up too.
+    expect(w.box.stats(true).waiting).toBe(1);
     // Nothing is sent on a timer.
     await new Promise((r) => setTimeout(r, 20));
     expect(w.sent).toHaveLength(1);
     // Another lane's host returning does not wake it.
-    w.box.reconnected((lane) => lane === 'other');
+    w.box.hostReturned((lane) => lane === 'other');
     expect(w.sent).toHaveLength(1);
-    w.box.reconnected((lane) => lane === 'c1');
+    w.box.hostReturned((lane) => lane === 'c1');
     await settle();
     expect(w.sent).toHaveLength(2);
     expect(w.box.list()).toEqual([]);
+    expect(w.box.stats(true).waiting).toBe(0);
   });
 
   it('is woken by a plain reconnect', async () => {
@@ -143,6 +147,7 @@ describe('a change the server refused', () => {
       storage: { set: () => undefined, delete: () => undefined, entries: () => [] },
       corrupt: () => undefined,
       promote: () => Promise.resolve({}),
+      unwanted: () => undefined,
       upload: () => Promise.reject(new Error('boom')),
       send: () => undefined,
       sendChange: () => Promise.resolve(),

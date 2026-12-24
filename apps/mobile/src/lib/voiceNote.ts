@@ -237,14 +237,9 @@ export async function endVoiceNote(send: boolean): Promise<void> {
     if (text) {
       const localId = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const chat = useChatStore.getState();
-      chat.addLocalMessage(chatId, text, localId, undefined, undefined, {
+      chat.addLocalMessage(chatId, text, localId, undefined, {
         dedupeAgainstPersisted: true,
       });
-      // The upload already returned 200 — the turn IS delivered (the host
-      // injected it). This is not an outbox typed input and no
-      // live user `chat.message` will arrive to reconcile it, so clear the
-      // optimistic "Sending…" mark now rather than leaving a perpetual spinner.
-      chat.clearDelivery(chatId, localId);
     }
     // Leave the overlay up showing what was heard, in full (spec/15 § Voice
     // states) — the overlay clears itself after a reading pause, or on its

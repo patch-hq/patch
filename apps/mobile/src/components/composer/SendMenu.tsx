@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock, ListPlus, Send, Zap } from 'lucide-react-native';
 import { AnchoredMenu, type AnchoredMenuEntry } from '../AnchoredMenu';
+import type { PopoverControl } from '../ui/Popover';
 import { ScheduleSheet } from './ScheduleSheet';
 import type { SendPipeline } from './useSendPipeline';
 
@@ -8,15 +9,13 @@ type Menu = NonNullable<SendPipeline['menu']>;
 
 /** Long-press on Send: the other ways to send, as on desktop's send menu. */
 export function SendMenu({
-  visible,
+  of,
   menu,
   send,
-  onDismiss,
 }: {
-  visible: boolean;
+  of: PopoverControl;
   menu: Menu;
   send: SendPipeline;
-  onDismiss(): void;
 }): React.ReactElement {
   const [scheduling, setScheduling] = React.useState(false);
   const items: AnchoredMenuEntry[] = [
@@ -51,18 +50,14 @@ export function SendMenu({
   return (
     <>
       <AnchoredMenu
-        visible={visible}
+        of={of}
         items={items}
         onSelect={(id) => {
-          onDismiss();
           if (id === 'after-turn') send.sendDraft({ afterTurn: true });
           else if (id === 'interrupt') send.sendDraft({ interrupt: true });
           else if (id === 'schedule') setScheduling(true);
           else if (id === 'todo') void send.addToTodo();
         }}
-        onDismiss={onDismiss}
-        placement="bottom"
-        nonModal
       />
       <ScheduleSheet
         visible={scheduling}

@@ -1,7 +1,7 @@
-// First boot after the move to `fires/`: the five directories the dispatcher
-// used to keep (held, queued, inflight, pending, exec-fires) become fires, and
-// each old directory is renamed `<name>.migrated` so a bad import can be undone.
-// Nothing is imported when none of them exists, which is every boot after the first.
+// The five directories the dispatcher used to keep (held, queued, inflight,
+// pending, exec-fires) become fires. Every boot imports whatever of them exists,
+// since an older build run after the move writes them again, and renames each to
+// `<name>.migrated-<ts>` so nothing is lost and the import is not repeated.
 
 import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { FireDir } from './fire-dir.js';
+import { nameOf } from './fire-store.js';
 import type { Delivery, Fire, LiveFire } from './fire.js';
 import type { RunTrigger } from './outcomes.js';
 import type { JobAction } from './types.js';
@@ -156,30 +157,67 @@ function slot(s: OldSlot, script: OldScriptFire | undefined): LiveFire {
   };
 }
 
+/** A file in an old directory that could not become a fire. It stays in the renamed directory. */
+export interface Unimportable {
+  dir: string;
+  name: string;
+  jobId: string | null;
+  trigger: RunTrigger | undefined;
+  error: string;
+}
+
 export interface LegacyImport {
   fires: Fire[];
+  unimportable: Unimportable[];
   /** Renames the old directories; call once the fires are on disk. */
   retire: () => void;
 }
 
-export function readLegacyFires(dataDir: string, logger: Logger): LegacyImport {
-  const present = DIRS.filter((d) => {
-    if (!existsSync(join(dataDir, d))) return false;
-    if (!existsSync(join(dataDir, `${d}.migrated`))) return true;
-    logger.error(
-      { dir: d },
-      'jobs: an old directory is back beside its migrated copy, ignoring it',
-    );
-    return false;
-  });
-  const read = <T>(name: string): T[] =>
-    present.includes(name as (typeof DIRS)[number])
-      ? new FireDir<T>(join(dataDir, name), logger, `old ${name} record`).list().map((r) => r.entry)
+const JOB_ID = /j_[0-9A-Za-z]{26}/;
+
+export function readLegacyFires(dataDir: string, logger: Logger, now: number): LegacyImport {
+  const present = DIRS.filter((d) => existsSync(join(dataDir, d)));
+  const unimportable: Unimportable[] = [];
+  const live = new FireDir<Fire>(join(dataDir, 'fires'), logger, 'fire');
+  const read = <T extends { jobId?: string; trigger?: RunTrigger }>(
+    dir: (typeof DIRS)[number],
+  ): Array<{ name: string; entry: T }> =>
+    present.includes(dir)
+      ? new FireDir<T>(join(dataDir, dir), logger, `old ${dir} record`, 'warn').list((name) =>
+          unimportable.push({
+            dir,
+            name,
+            jobId: JOB_ID.exec(name)?.[0] ?? null,
+            trigger: undefined,
+            error: 'the file could not be read',
+          }),
+        )
       : [];
   const fires = new Map<string, Fire>();
-  const scripts = new Map(read<OldScriptFire>('exec-fires').map((s) => [s.fireId, s]));
-  for (const s of scripts.values()) {
-    fires.set(s.fireId, {
+  const keep = (
+    dir: string,
+    name: string,
+    entry: { jobId?: string; trigger?: RunTrigger },
+    make: () => Fire,
+  ): void => {
+    try {
+      const f = make();
+      if (live.read(nameOf(f.id)) === null) fires.set(f.id, f);
+    } catch (err) {
+      unimportable.push({
+        dir,
+        name,
+        jobId: entry.jobId ?? JOB_ID.exec(name)?.[0] ?? null,
+        trigger: entry.trigger,
+        error: (err as Error).message,
+      });
+    }
+  };
+  const scripts = new Map(
+    read<OldScriptFire>('exec-fires').map(({ entry }) => [entry.fireId, entry]),
+  );
+  for (const { name, entry: s } of read<OldScriptFire>('exec-fires')) {
+    keep('exec-fires', name, s, () => ({
       id: s.fireId,
       jobId: s.jobId,
       trigger: s.trigger,
@@ -194,30 +232,34 @@ export function readLegacyFires(dataDir: string, logger: Logger): LegacyImport {
         timeoutMs: 0,
         command: '',
       },
-    });
+    }));
   }
-  for (const s of read<OldSlot>('inflight')) {
-    const f = slot(s, scripts.get(s.localId.slice(`job-${s.jobId}-`.length)));
-    fires.set(f.id, f);
+  for (const { name, entry: s } of read<OldSlot>('inflight')) {
+    keep('inflight', name, s, () =>
+      slot(s, scripts.get(s.localId.slice(`job-${s.jobId}-`.length))),
+    );
   }
-  for (const e of read<OldPending>('pending')) fires.set(e.fireId, pending(e, 'waiting_host'));
-  for (const e of read<OldPending>('queued')) fires.set(e.fireId, pending(e, 'queued'));
-  for (const h of read<OldHeld>('held')) {
-    fires.set(h.fireId, {
+  for (const { name, entry: e } of read<OldPending>('pending'))
+    keep('pending', name, e, () => pending(e, 'waiting_host'));
+  for (const { name, entry: e } of read<OldPending>('queued'))
+    keep('queued', name, e, () => pending(e, 'queued'));
+  for (const { name, entry: h } of read<OldHeld>('held')) {
+    keep('held', name, h, () => ({
       id: h.fireId,
       jobId: h.jobId,
       trigger: h.trigger,
       createdAt: h.heldAt,
       state: 'held',
       payload: h.payload,
-    });
+    }));
   }
   return {
     fires: [...fires.values()],
+    unimportable,
     retire: () => {
       for (const d of present) {
         try {
-          renameSync(join(dataDir, d), join(dataDir, `${d}.migrated`));
+          renameSync(join(dataDir, d), join(dataDir, `${d}.migrated-${now}`));
         } catch (err) {
           logger.error(
             { dir: d, err: (err as Error).message },
@@ -244,6 +286,7 @@ export function importWebhookOutbox(
     dir,
     logger,
     'old webhook delivery',
+    'warn',
   ).list();
   for (const { entry } of entries) {
     if (entry.hostId === null || !send(entry.hostId, entry.event)) {

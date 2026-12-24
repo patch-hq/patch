@@ -185,8 +185,7 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
     const entry = useChatStore
       .getState()
       .timelines['c-pu-ok']!.find((e) => e.localId === input.localId)!;
-    expect(entry.upload).toBeUndefined();
-    expect(entry.deliveryPending).toBe(true);
+    expect(entry.localAttachments).toBeUndefined();
     expect(within(userMsgs().at(-1)!).queryByTestId('upload-status')).toBeNull();
   });
 

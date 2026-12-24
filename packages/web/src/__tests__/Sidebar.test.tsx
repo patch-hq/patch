@@ -111,7 +111,6 @@ function seedCounts(overrides: Partial<Record<string, number>> = {}): void {
     archived: 0,
     snoozed: 0,
     deleted: 0,
-    automations: 0,
     ...overrides,
   });
 }
@@ -256,6 +255,7 @@ describe('Sidebar', () => {
           online: true,
           lastSeenAt: null,
           host: null,
+          registeredName: 'mac',
           accounts: {},
           folders: null,
         },
@@ -264,6 +264,7 @@ describe('Sidebar', () => {
           online: false,
           lastSeenAt: null,
           host: null,
+          registeredName: 'box',
           accounts: {},
           folders: null,
         },
@@ -272,7 +273,7 @@ describe('Sidebar', () => {
     renderInRouter();
     const dot = screen.getByTestId('conn-dot');
     expect(dot.getAttribute('title')).toBe(
-      'This browser: connected\nServer: reachable\nHost d-box: offline\nHost d-mac: online',
+      'This browser: connected\nServer: reachable\nHost box: offline\nHost mac: online',
     );
   });
 
@@ -282,6 +283,7 @@ describe('Sidebar', () => {
       online,
       lastSeenAt,
       host: null,
+      registeredName: hostId,
       accounts: {},
       folders: null,
     });
@@ -1488,7 +1490,7 @@ describe('Sidebar', () => {
       'title',
       'Archived · 3 (Ctrl+Shift+A)',
     );
-    for (const kind of ['hidden', 'deleted', 'automations']) {
+    for (const kind of ['hidden', 'deleted']) {
       expect(screen.queryByTestId(`${kind}-toggle`)).toBeNull();
     }
   });
@@ -1497,16 +1499,17 @@ describe('Sidebar', () => {
     seedCounts();
     renderInRouter();
     expect(screen.getByTestId('snoozed-toggle')).toBeInTheDocument();
-    for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {
+    for (const kind of ['hidden', 'archived', 'deleted']) {
       expect(screen.queryByTestId(`${kind}-toggle`)).toBeNull();
     }
   });
 
   it('before the counts load every icon is drawn, so a full section is never hidden', () => {
     renderInRouter();
-    for (const kind of ['hidden', 'archived', 'snoozed', 'deleted', 'automations']) {
+    for (const kind of ['hidden', 'archived', 'snoozed', 'deleted']) {
       expect(screen.getByTestId(`${kind}-toggle`)).toBeInTheDocument();
     }
+    expect(screen.queryByTestId('automations-toggle')).toBeNull();
   });
 
   // spec/14 §6: the count is what tells the user whether opening a section is
@@ -1514,9 +1517,9 @@ describe('Sidebar', () => {
   // in the icon's tooltip, since the icon row draws no text of its own. The
   // numbers below are deliberately unequal, and none of them is derivable from
   // the store — nothing is hydrated here — which is the point: a count
-  // measured from the loaded rows would read 0 on all five.
+  // measured from the loaded rows would read 0 on all four.
   it('every lifecycle row carries its count while COLLAPSED, from the server', () => {
-    seedCounts({ hidden: 5, archived: 12, snoozed: 3, deleted: 1, automations: 7 });
+    seedCounts({ hidden: 5, archived: 12, snoozed: 3, deleted: 1 });
     renderInRouter();
     expect(screen.getByTestId('hidden-toggle')).toHaveAttribute('title', 'Hidden · 5');
     expect(screen.getByTestId('archived-toggle')).toHaveAttribute(
@@ -1525,7 +1528,6 @@ describe('Sidebar', () => {
     );
     expect(screen.getByTestId('snoozed-toggle')).toHaveAttribute('title', 'Snoozed · 3');
     expect(screen.getByTestId('deleted-toggle')).toHaveAttribute('title', 'Deleted · 1');
-    expect(screen.getByTestId('automations-toggle')).toHaveAttribute('title', 'Automations · 7');
     // No section is open — the tooltips above are not a side effect of expansion.
     expect(screen.queryByTestId('archived-section')).toBeNull();
     // The count survives a round trip through expand/collapse rather than being
@@ -1555,7 +1557,6 @@ describe('Sidebar', () => {
     );
     expect(screen.getByTestId('snoozed-toggle')).toHaveAttribute('title', 'Snoozed');
     expect(screen.getByTestId('deleted-toggle')).toHaveAttribute('title', 'Deleted');
-    expect(screen.getByTestId('automations-toggle')).toHaveAttribute('title', 'Automations');
   });
 
   it('marks the active chat row + a read row with is-read (both class branches)', () => {

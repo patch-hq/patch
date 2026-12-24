@@ -102,6 +102,19 @@ function checkSecrets(key: Buffer, accountDir: string): void {
 /** The key is not stored anywhere, but the secrets it locked are. */
 export class KeyMissing extends Error {}
 
+/** Throws unless what the account folder has locked can be read now. Writes nothing and makes no key. */
+export function checkLockedFiles(store: AccountKeyStore, accountDir: string): void {
+  const locked = LOCKED_FILES.filter((name) => existsSync(join(accountDir, name)));
+  if (locked.length === 0) return;
+  const key = store.get();
+  if (!key) {
+    throw new KeyMissing(
+      `${join(accountDir, locked[0]!)} is locked, and this computer's key store does not hold its key`,
+    );
+  }
+  checkSecrets(key, accountDir);
+}
+
 /** The account's key, from its store. A fresh account gets a key made straight into the store. */
 export function obtainKey(store: AccountKeyStore, accountDir: string): Buffer {
   const stored = store.get();

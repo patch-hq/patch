@@ -1,5 +1,5 @@
 import React from 'react';
-import { type ChatRow, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
+import { type ChatRow, useChatStore, useHostName } from '@patch/client';
 import { ChatActionsMenu } from '../ChatActionsMenu';
 import { ChatCallButton } from './ChatCallButton';
 import { ChevronLeft, Folder, Search, Settings } from 'lucide-react-native';
@@ -29,14 +29,12 @@ export function ChatHeader({
   const colors = useTheme();
   const router = useRouter();
   const [titleModalOpen, setTitleModalOpen] = React.useState(false);
-  const hostLabel = usePresenceStore((s) =>
-    row?.hostId ? hostNameOf(s.hosts[row.hostId], row.hostId).trim() : '',
-  );
+  const hostLabel = useHostName(row?.hostId ?? '')?.trim() ?? null;
   // A subagent's crumb names the chat it reports to.
   const parent = useChatStore((s) => (row?.subagentOf ? s.chats[row.subagentOf] : undefined));
   const crumb = parent
     ? deriveChatTitle(parent)
-    : [row?.folder ? folderName(row.folder) : null, hostLabel !== '' ? hostLabel : null]
+    : [row?.folder ? folderName(row.folder) : null, hostLabel]
         .filter((p): p is string => p !== null)
         .join(' · ');
   return (

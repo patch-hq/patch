@@ -3,7 +3,7 @@ import { useProjects } from '../../../lib/projects.js';
 import { folderName, shortHomePath } from '@patch/wire';
 import { FolderPicker } from '../../../components/FolderPicker.js';
 import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
-import { hostNameOf, useChatList, usePresenceStore } from '@patch/client';
+import { useChatList, useHostNames } from '@patch/client';
 import { buildFolderGroups } from './pickers.js';
 
 interface Props {
@@ -29,12 +29,12 @@ export function HostFolderPicker({
   error,
 }: Props): JSX.Element {
   const chats = useChatList();
-  const hosts = usePresenceStore((s) => s.hosts);
+  const hostNames = useHostNames();
   const data = useProjects();
   const groups = buildFolderGroups({
     registry: data?.hosts ?? [],
     chats: chats.map((c) => ({ chatId: c.chatId, folder: c.folder, hostId: c.hostId })),
-    hostNames: Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
+    hostNames,
     includeHostId: hostId,
   });
   const projects = groups.find((g) => g.hostId === hostId)?.folders ?? [];

@@ -10,6 +10,7 @@
 //
 // NO FALLBACK: an unregistered or offline host is refused up front.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { ZodType } from 'zod';
@@ -47,6 +48,7 @@ const HOST_CONTROLS: HostControl[] = [
 ];
 
 export interface HostControlRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
@@ -70,11 +72,7 @@ export function registerHostControlRoutes(app: FastifyInstance, deps: HostContro
         const unknownHost = checkRegisteredHost(deps.registry, frame.hostId);
         if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
         if (!deps.hostLink.isOnline(frame.hostId)) {
-          return reply.code(503).send({
-            error: 'host_offline',
-            message: `${frame.hostId} is offline`,
-            hostId: frame.hostId,
-          });
+          return reply.code(503).send(deps.refuseAway(frame.hostId));
         }
         // The host's own refusal of an unknown component goes out-of-band to
         // surfaces, never back to this caller, so a bad id would be a silent 202.

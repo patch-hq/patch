@@ -17,6 +17,7 @@
 // every host refusal keeps its own status. A missing blob is a 404 and can
 // never read as an empty tool result.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -29,6 +30,7 @@ import type { Roster } from './roster.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
 export interface BlobRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   roster: Pick<Roster, 'get'>;
   hostLink: HostLink;
@@ -159,9 +161,7 @@ export function registerBlobRoutes(
       }
       const hostId = chat.hostId;
       if (!deps.hostLink.isOnline(hostId)) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        return reply.code(503).send(deps.refuseAway(hostId));
       }
 
       const result = await relay.request({ hostId, chatId, sha });

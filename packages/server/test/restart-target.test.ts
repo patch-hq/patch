@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readRestartTarget } from '../src/start.js';
+import { readRestartTarget } from '../src/self-update.js';
 
 describe('readRestartTarget', () => {
   const home = mkdtempSync(join(tmpdir(), 'patch-rt-'));

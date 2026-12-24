@@ -12,8 +12,7 @@ import { openFeatureSetup } from './featureSetup.js';
 function hostNameFor(chatId: string | undefined): string | undefined {
   const hostId = chatId === undefined ? undefined : useChatStore.getState().chats[chatId]?.hostId;
   if (hostId === undefined) return undefined;
-  const name = hostNameOf(usePresenceStore.getState().hosts[hostId], hostId).trim();
-  return name === '' ? undefined : name;
+  return hostNameOf(usePresenceStore.getState().hosts[hostId]) ?? undefined;
 }
 
 export function pushVoiceError(

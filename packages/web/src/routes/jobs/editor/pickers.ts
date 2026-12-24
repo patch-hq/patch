@@ -53,13 +53,11 @@ export function buildFolderGroups(input: {
     add(c.hostId, offerable ? c.folder : undefined);
   }
   if (input.includeHostId) add(input.includeHostId);
-  return Array.from(byHost.entries()).map(([hostId, folders]) => {
+  // A host the list has not named has nothing to be called here, so it is not offered.
+  return Array.from(byHost.entries()).flatMap(([hostId, folders]) => {
     const name = input.hostNames[hostId];
-    return {
-      hostId,
-      label: name && name !== hostId ? `${name} (${hostId})` : hostId,
-      folders,
-    };
+    if (!name) return [];
+    return [{ hostId, label: name !== hostId ? `${name} (${hostId})` : name, folders }];
   });
 }
 

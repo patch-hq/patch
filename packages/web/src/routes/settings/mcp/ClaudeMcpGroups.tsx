@@ -54,7 +54,10 @@ function HostGroup({ host }: { host: HostPresence }): JSX.Element {
   const label = hostLabel(host);
   const readings = mcpToolsAcrossHosts([{ label, mcpTools: host.host?.mcpTools }]);
   return (
-    <Group label={`Claude Code · ${label}`} testid={`mcp-claude-${host.hostId}`}>
+    <Group
+      label={label === null ? 'Claude Code' : `Claude Code · ${label}`}
+      testid={`mcp-claude-${host.hostId}`}
+    >
       {(host.host?.claudeMcp ?? []).map((e) => {
         const key = entryKey(e);
         const testid = `mcp-claude-${host.hostId}-${e.name}`;

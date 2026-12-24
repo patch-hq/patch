@@ -29,7 +29,8 @@ export async function reconcile(opts: {
       : r;
     const a = base.attempt;
     if (!a) return base;
-    if (a.to === version) return { ...base, attempt: { ...a, phase: 'probation' } };
+    // This build is the one the attempt brought in, and has not said it is ready: ready settles it.
+    if (a.to === version) return base;
     // Still the old build: the installer is either mid-flight or gone.
     if (a.from === version && a.installerPid !== undefined && isAlive(a.installerPid)) return base;
     // A kill after the flip and before the restart leaves `current` ahead of what is running.

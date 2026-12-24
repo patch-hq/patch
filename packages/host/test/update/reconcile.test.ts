@@ -82,11 +82,11 @@ describe('a host that starts with an attempt in the record', () => {
     expect(rec.outcome).toBeUndefined();
   });
 
-  it('the new host, started by the restart, puts the attempt on probation', async () => {
+  it('the new host, started by the restart, leaves the attempt for its own ready to settle', async () => {
     flipCurrent(home, '1.0.1');
     await seed(attempt('restart', deadPid));
     const rec = await reconcile({ patchHome: home, version: '1.0.1', report });
-    expect(rec.attempt).toMatchObject({ id: 'a1', phase: 'probation' });
+    expect(rec.attempt).toMatchObject({ id: 'a1', phase: 'restart' });
     expect(current()).toBe('1.0.1');
   });
 

@@ -7,6 +7,7 @@ import type { Edge, Layout, Ref, Tab, Workspace } from './types.js';
 import {
   activate,
   addTab,
+  fileTabs,
   findSubject,
   homeOf,
   navigateTab,
@@ -41,7 +42,19 @@ function showRef(layout: Layout, ref: Ref, seq?: number): Layout {
     : navigateTab(layout, active.id, ref, seq);
 }
 
+/** Show a file in the focused group: the tab already on it, else the group's file tab, else a new tab. */
+function openFile(layout: Layout, ref: Ref, seq?: number): Layout {
+  const workspace = focusedWorkspace(layout);
+  const active = activeTab(workspace);
+  const files = fileTabs(workspace).filter((t) => !t.dirty);
+  const reuse = files.find((t) => t.id === active.id) ?? files.at(-1);
+  return !reuse || workspace.tabs.some((t) => refKey(t.ref) === refKey(ref))
+    ? addTab(layout, layout.focusedGroupId, ref, seq)
+    : activate(navigateTab(layout, reuse.id, ref, seq), workspace.id, reuse.id);
+}
+
 function open(layout: Layout, ref: Ref, seq?: number): Layout {
+  if (ref.kind === 'file') return openFile(layout, ref, seq);
   const subject = findSubject(layout, ref) ? ref : homeOf(ref);
   return showRef(reveal(layout, subject), ref, seq);
 }

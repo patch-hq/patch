@@ -156,7 +156,7 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     // The section totals the collapsed sidebar rows badge (spec/04 § Section
     // counts) — also loaded at boot. Cold storage is empty in these fixtures.
     if (u === '/api/chats/counts') {
-      return json({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 });
+      return json({ hidden: 0, archived: 0, snoozed: 0, deleted: 0 });
     }
     if (u.endsWith('/artifacts')) return json({ artifacts: [] });
     if (u.startsWith('/api/models')) return json({ models: [] });

@@ -10,17 +10,23 @@
 // window, and a missed push would otherwise go unnoticed until the next restart.
 
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareVersions, type HostInfoEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from '../hostLifecycle.js';
-import { programDir } from '../installPaths.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild } from './fetch.js';
 import { checkForUpdate, type ReleaseSource, type UpdateCheck } from './manifest.js';
-import { afterFailure, afterHold, nextWakeAt, retryDue, withWanted } from './policy.js';
+import {
+  afterFailure,
+  afterHold,
+  afterSuccess,
+  nextWakeAt,
+  retryDue,
+  withWanted,
+} from './policy.js';
 import { projectStatus, updateFlags, type CheckRefusal } from './project.js';
 import {
   emptyRecord,
@@ -29,7 +35,7 @@ import {
   type UpdatePhase,
   type UpdateRecord,
 } from './record.js';
-import { spawnWatchdog } from './watchdog.js';
+import { pruneVersions } from './prune.js';
 import { reconcile, updateWorkRoot } from './reconcile.js';
 import { pruneStaged, stageUpdate, stagedBuild } from './stage.js';
 
@@ -58,8 +64,10 @@ export interface UpdateServiceDeps {
   /** Test hooks: the key a test signs its releases with, and stand-ins so a unit test starts no process. */
   releasePublicKey?: string;
   runInstaller?: typeof defaultRunInstaller;
-  startWatchdog?: (logFd: number) => void;
 }
+
+/** Who asked: the schedule, a refusal by the server, or a person (or a call ending) who wants it now. */
+type Mode = 'scheduled' | 'refused' | 'manual';
 
 export class UpdateService {
   private rec: UpdateRecord = emptyRecord();
@@ -104,7 +112,7 @@ export class UpdateService {
     };
   }
 
-  /** Settle what an earlier run left, keep the probation heartbeat while this build is on probation, and check. */
+  /** Settle what an earlier run left, and check. */
   start(): void {
     void this.init().catch((err: unknown) =>
       this.deps.logger.error({ err }, 'self-update: start failed'),
@@ -124,9 +132,16 @@ export class UpdateService {
     this.checkNow();
   }
 
+  /** This host has finished starting. If an update brought it here, that update is done. Every version nothing needs any more goes. */
+  async ready(): Promise<void> {
+    const { patchHome, version, logger } = this.deps;
+    await this.change((r) => afterSuccess(r, version, this.now()));
+    pruneVersions(patchHome, (m) => logger.error(m));
+  }
+
   /** Ask the server now and, on an unattended host, install what is found. */
   checkNow(): void {
-    void this.run(false).catch((err: unknown) =>
+    void this.run('scheduled').catch((err: unknown) =>
       this.deps.logger.warn({ err }, 'self-update: check failed'),
     );
   }
@@ -134,7 +149,7 @@ export class UpdateService {
   /** The last open call has ended: an update held for it goes now. */
   callsEnded(): void {
     if (this.rec.outcome?.result === 'held') {
-      void this.run(true).catch((err: unknown) =>
+      void this.run('manual').catch((err: unknown) =>
         this.deps.logger.error({ err }, 'self-update: install after a call failed'),
       );
     }
@@ -142,12 +157,22 @@ export class UpdateService {
 
   /** Update now, whatever the schedule says. Safe to call from any caller. */
   update(): Promise<ApplyResult> {
-    return this.run(true);
+    return this.run('manual');
   }
 
-  private run(manual: boolean): Promise<ApplyResult> {
+  /**
+   * The server will not talk to this host: it is ahead of it. A refused host never gets a
+   * greeting, so it cannot learn what the server runs; the refusal itself says the server runs
+   * a build this host cannot match. It updates at once, but a build already rejected waits for
+   * a newer one, so a refusal that repeats every few seconds is not a retry loop.
+   */
+  serverAhead(): Promise<ApplyResult> {
+    return this.run('refused');
+  }
+
+  private run(mode: Mode): Promise<ApplyResult> {
     if (this.flight) return this.flight;
-    const flight = this.once(manual).finally(() => {
+    const flight = this.once(mode).finally(() => {
       this.flight = null;
       this.arm();
       this.deps.announce();
@@ -191,7 +216,7 @@ export class UpdateService {
     };
   }
 
-  private async once(manual: boolean): Promise<ApplyResult> {
+  private async once(mode: Mode): Promise<ApplyResult> {
     const { version, target, logger } = this.deps;
     const check = await checkForUpdate({ ...this.source(), currentVersion: version, target });
     const now = this.now();
@@ -209,7 +234,7 @@ export class UpdateService {
       check.available || check.awaitingArtifact ? (check.version ?? undefined) : undefined;
     await this.change((r) => withWanted(r, wanted));
     if (wanted === undefined) return { applied: false, message: check.reason };
-    if (!manual && !this.serverHasIt(wanted)) {
+    if (mode === 'scheduled' && !this.serverHasIt(wanted)) {
       return {
         applied: false,
         deferred: true,
@@ -227,7 +252,10 @@ export class UpdateService {
         message: `${wanted} is still being built for this host — will update as soon as it is published`,
       };
     }
-    if (!manual && !(this.deps.autoUpdateHosts() && retryDue(this.rec, now))) {
+    const declined =
+      (mode === 'scheduled' && !this.deps.autoUpdateHosts()) ||
+      (mode !== 'manual' && !retryDue(this.rec, now));
+    if (declined) {
       return { applied: false, message: `${wanted} is available` };
     }
     if (this.deps.activeCalls() > 0) {
@@ -293,21 +321,6 @@ export class UpdateService {
     }
     await this.phase('activate');
     const logPath = join(patchHome, 'logs', 'self-update.log');
-    mkdirSync(join(patchHome, 'logs'), { recursive: true });
-    const logFd = openSync(logPath, 'a');
-    try {
-      (
-        this.deps.startWatchdog ??
-        ((fd) =>
-          spawnWatchdog({
-            nodePath: process.execPath,
-            programPath: join(programDir, 'host.mjs'),
-            logFd: fd,
-          }))
-      )(logFd);
-    } finally {
-      closeSync(logFd);
-    }
     logger.info(
       { from, to: version, installer: join(extracted, 'install') },
       'self-update: handing over to the installer',
@@ -329,7 +342,7 @@ export class UpdateService {
     }));
     if (exit.code === 0) {
       // The installer restarts the host onto the new build, which ends this process; reaching
-      // here means the restart did not take this host down. The record stays on probation.
+      // here means the restart did not take this host down. The new host settles the attempt.
       logger.info({ to: version }, 'self-update: installer finished');
       return { applied: true, message: `updated ${from} → ${version}` };
     }
@@ -345,6 +358,11 @@ export class UpdateService {
     return fail(failure.code, failure.message);
   }
 
+  /** Whether `version` already failed here and is not due another try: the same rule every unattended route follows. */
+  private rejected(version: string): boolean {
+    return !retryDue({ ...this.rec, wanted: version }, this.now());
+  }
+
   /** Download a build ahead of the server's restart, so the restart can swap to it at once. */
   stage(version: string): void {
     const { logger } = this.deps;
@@ -353,6 +371,10 @@ export class UpdateService {
       return;
     }
     if (version === this.deps.version || this.staging) return;
+    if (this.rejected(version)) {
+      logger.info({ version }, 'self-update: not staging (this build was put back)');
+      return;
+    }
     const { patchHome, target } = this.deps;
     this.staging = stageUpdate({
       ...this.source(),
@@ -374,6 +396,10 @@ export class UpdateService {
   swapToStaged(version: string | null): void {
     const { logger, patchHome } = this.deps;
     if (!version || version === this.deps.version || !this.deps.autoUpdateHosts()) return;
+    if (this.rejected(version)) {
+      logger.info({ version }, 'self-update: not installing the staged build (it was put back)');
+      return;
+    }
     if (!stagedBuild(patchHome, version)) {
       logger.warn(
         { version },

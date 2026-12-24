@@ -14,6 +14,7 @@ import {
   TOO_OLD_RETRY_MS,
   usePresenceStore,
   hostLinkState,
+  newRow,
   useChatStore,
   type Connection,
   usePreferencesStore,
@@ -57,6 +58,7 @@ beforeEach(() => {
   usePresenceStore.setState({ hostOnline: false, hostsSeeded: false });
   AppState.currentState = 'active';
   vi.spyOn(outbox, 'reconnected');
+  vi.spyOn(outbox, 'hostReturned');
   vi.spyOn(outbox, 'ack');
 });
 
@@ -66,6 +68,20 @@ afterEach(() => {
   restoreWebSocket();
   vi.restoreAllMocks();
 });
+
+/** The server's greeting: what makes a link connected. */
+function greeting(sock: FakeWebSocket): void {
+  sock.emitMessage(
+    JSON.stringify({
+      type: 'auth.ok',
+      protocol: WIRE_PROTOCOL_VERSION,
+      hosts: [],
+      accountId: 'greeted',
+      surfaceId: 's',
+      accountFeed: true,
+    }),
+  );
+}
 
 function connectAndOpen(): Connection {
   const ws = getWs();
@@ -104,6 +120,9 @@ describe('connect() / openOnce()', () => {
     expect(usePresenceStore.getState().connection).toBe('connecting');
     const sock = FakeWebSocket.last();
     sock.emitOpen();
+    // An open socket is not a link: connected is the server's greeting.
+    expect(usePresenceStore.getState().connection).toBe('connecting');
+    greeting(sock);
     expect(usePresenceStore.getState().connection).toBe('connected');
     const hello = JSON.parse(sock.sent[0] as string);
     expect(hello).toMatchObject({ type: 'hello', clientType: 'surface-mobile', auth: 'a.b.c' });
@@ -386,6 +405,7 @@ describe('send() / safeSend()', () => {
 describe('message dispatch', () => {
   function open(): FakeWebSocket {
     connectAndOpen();
+    greeting(FakeWebSocket.last());
     return FakeWebSocket.last();
   }
 
@@ -411,6 +431,7 @@ describe('message dispatch', () => {
   // OLDER than the host — off during a deploy, or simply behind on the OTA —
   // and `chat.state` drives the whole app.
   it('a chat.state carrying an unknown field still lands, with no banner', () => {
+    useChatStore.getState().adoptRow(newRow('c1', 'd1', '/p'));
     const sock = open();
     sock.emitMessage(
       JSON.stringify({
@@ -523,10 +544,10 @@ describe('message dispatch', () => {
 
   it('host.online sets host presence + redelivers pending', () => {
     const sock = open();
-    vi.mocked(outbox.reconnected).mockClear();
+    vi.mocked(outbox.hostReturned).mockClear();
     sock.emitMessage(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
     expect(hostLinkState(usePresenceStore.getState())).toBe('online');
-    expect(outbox.reconnected).toHaveBeenCalled();
+    expect(outbox.hostReturned).toHaveBeenCalled();
   });
 
   it('host.offline sets host presence', () => {
@@ -931,21 +952,24 @@ describe('reconnect with backoff', () => {
     expect(FakeWebSocket.instances.length).toBe(2); // reopened
   });
 
-  it('a going-away notice redials at once, retries flat, and shows Restarting until the link returns', () => {
+  it('a going-away notice redials at once, retries flat, and says Updating until the server greets', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose(4503, 'server restarting into 1.2.4');
     // No timer advance: the redial is immediate.
     expect(FakeWebSocket.instances.length).toBe(2);
-    expect(usePresenceStore.getState().restarting?.version).toBe('1.2.4');
+    expect(usePresenceStore.getState().updating).toBe(true);
     FakeWebSocket.last().emitClose(1006, '');
     vi.advanceTimersByTime(250);
     expect(FakeWebSocket.instances.length).toBe(3);
     FakeWebSocket.last().emitClose(1006, '');
     vi.advanceTimersByTime(250);
     expect(FakeWebSocket.instances.length).toBe(4);
-    expect(usePresenceStore.getState().restarting?.version).toBe('1.2.4');
+    expect(usePresenceStore.getState().updating).toBe(true);
+    // A restarting server accepts the socket and drops it again: that is still Updating.
     FakeWebSocket.last().emitOpen();
-    expect(usePresenceStore.getState().restarting).toBeNull();
+    expect(usePresenceStore.getState().updating).toBe(true);
+    greeting(FakeWebSocket.last());
+    expect(usePresenceStore.getState().updating).toBe(false);
   });
 
   it('a hello refused as too old is redialled slowly, not hammered, so a late update is picked up', () => {
@@ -1027,18 +1051,18 @@ describe('reconnect with backoff', () => {
   it('an unplanned drop is not a restart and keeps the normal backoff', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose(1006, '');
-    expect(usePresenceStore.getState().restarting).toBeNull();
+    expect(usePresenceStore.getState().updating).toBe(false);
     expect(FakeWebSocket.instances.length).toBe(1);
     vi.advanceTimersByTime(1000);
     expect(FakeWebSocket.instances.length).toBe(2);
   });
 
-  it('gives up on Restarting when the restart outlasts its window', () => {
+  it('gives up on Updating when the restart outlasts its window', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose(4503, 'server restarting');
     vi.advanceTimersByTime(RESTART_WINDOW_MS + 1000);
     FakeWebSocket.last().emitClose(1006, '');
-    expect(usePresenceStore.getState().restarting).toBeNull();
+    expect(usePresenceStore.getState().updating).toBe(false);
   });
 
   it('does not reconnect after an explicit close()', () => {
@@ -1051,6 +1075,7 @@ describe('reconnect with backoff', () => {
   // spec/12 § Connection diagnostics screen — connection forensics + Retry now.
   it('records connection forensics: an open clears the failure counters, a close counts and explains itself', () => {
     connectAndOpen();
+    greeting(FakeWebSocket.last());
     expect(usePresenceStore.getState().everConnected).toBe(true);
     expect(usePresenceStore.getState().failedAttempts).toBe(0);
     expect(usePresenceStore.getState().wsUrl).not.toBeNull();

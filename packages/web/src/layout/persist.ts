@@ -1,7 +1,7 @@
 // Load and save the layout (`patch.layout.v4`). Unreadable data throws
 // LayoutCorruptError: the caller reports it, nothing here starts fresh on its own.
 import { violation } from '../model/invariants.js';
-import { emptyLayout } from '../model/workspace.js';
+import { emptyLayout, newDraft } from '../model/workspace.js';
 import {
   isRef,
   type Group,
@@ -17,7 +17,11 @@ import { arr, corrupt, num, readTree, rec, str } from './read.js';
 
 export const LAYOUT_KEY = 'patch.layout.v4';
 
+/** Pages the Inbox replaced (spec/14 § Inbox): a saved tab or Back entry of one is the Inbox now. */
+const RETIRED_FOR_INBOX: readonly unknown[] = ['triage', 'waiting'];
+
 function readRef(v: unknown, path: string): Ref {
+  if (RETIRED_FOR_INBOX.includes((v as { kind?: unknown } | null)?.kind)) return { kind: 'inbox' };
   return isRef(v) ? v : corrupt(path, v, 'not a valid ref');
 }
 
@@ -65,10 +69,39 @@ function decodeHistory(v: unknown, path: string): History {
   };
 }
 
+/**
+ * One workspace per subject: where two of those pages were each open, the first
+ * is the Inbox and the others become new chats, in place and in Back.
+ */
+function oneInbox(layout: Layout): Layout {
+  const [, ...extra] = Object.values(layout.workspaces).filter((w) => w.subject.kind === 'inbox');
+  if (extra.length === 0) return layout;
+  const drafts = new Map(extra.map((w) => [w.id, newDraft()]));
+  const swap = (workspaceId: string, ref: Ref): Ref =>
+    ref.kind === 'inbox' ? (drafts.get(workspaceId) ?? ref) : ref;
+  return {
+    ...layout,
+    workspaces: Object.fromEntries(
+      Object.values(layout.workspaces).map((w) => [
+        w.id,
+        {
+          ...w,
+          subject: swap(w.id, w.subject),
+          tabs: w.tabs.map((t) => ({ ...t, ref: swap(w.id, t.ref) })),
+        },
+      ]),
+    ),
+    history: {
+      ...layout.history,
+      entries: layout.history.entries.map((e) => ({ ...e, ref: swap(e.workspaceId, e.ref) })),
+    },
+  };
+}
+
 export function decodeLayout(v: unknown): Layout {
   const l = rec(v, '$');
   if (l['v'] !== 4) corrupt('$.v', l['v'], 'expected version 4');
-  const layout: Layout = {
+  const layout = oneInbox({
     root: decodeNode(l['root'], '$.root'),
     focusedGroupId: str(l['focusedGroupId'], '$.focusedGroupId'),
     workspaces: Object.fromEntries(
@@ -78,7 +111,7 @@ export function decodeLayout(v: unknown): Layout {
       }),
     ),
     history: decodeHistory(l['history'], '$.history'),
-  };
+  });
   const broken = violation(layout);
   return broken === undefined ? layout : corrupt('$', layout, broken);
 }

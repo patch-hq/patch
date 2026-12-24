@@ -97,7 +97,8 @@ const json = (b: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(b))
 
 describe('RelayService', () => {
   it('makes its identity once, sealed, and uses it again', () => {
-    expect(existsSync(join(dir, 'relay.key'))).toBe(false);
+    // The plain copy an earlier release reads.
+    expect(existsSync(join(dir, 'relay.key'))).toBe(true);
     const again = new RelayService({ secrets: openServerSecrets(dir), url: 'ws://x' });
     expect(again.info().serverKey).toBe(service.info().serverKey);
   });

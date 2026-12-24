@@ -365,7 +365,7 @@ describe('CallStrip', () => {
       open(r);
       const card = findHost(r.root, byTestId('anchored-menu-card'));
       // Fixed test window rect for the button: x 16, y 300, 200 x 40.
-      expect(card.props.style.top).toBe(300 + 40 + 8);
+      expect(card.parent!.parent!.props['style'].top).toBe(300 + 40 + 8);
       for (const label of ['Phone', 'Speaker', 'Pixel Buds Pro 2'])
         expect(hasText(card, label)).toBe(true);
       const row = (id: string) => findHost(r.root, byTestId(`call-output-option-${id}`));

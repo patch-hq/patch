@@ -25,4 +25,17 @@ test.describe('composer undo', () => {
     await page.keyboard.press('ControlOrMeta+z');
     await expect(input).toHaveValue('');
   });
+
+  test('undoes the whole word while a turn runs, though the first letter turns Stop into Send', async ({
+    page,
+  }) => {
+    await page.goto(`${HARNESS}?chat=chat_stuck`);
+    const input = page.getByTestId('composer-input');
+    await expect(page.getByTestId('stop-btn')).toBeVisible();
+    await input.click();
+    await page.keyboard.type('first');
+    await expect(page.getByTestId('send-btn')).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(input).toHaveValue('');
+  });
 });

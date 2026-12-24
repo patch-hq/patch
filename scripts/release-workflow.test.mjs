@@ -21,14 +21,21 @@ const jobs = Object.fromEntries(
 const condition = (job) =>
   /\n    if: (>-\n(?:      .*\n)+|.*\n)/.exec(jobs[job])[1].replace(/\s+/g, ' ');
 
-test('only the sign job holds the project keys and a write token', () => {
+test('only the sign job holds the project keys; it and the tagging gate hold a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
     const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
     const writes = /contents: write/.test(text);
     assert.equal(holdsKeys, name === 'sign', `${name} and the project keys`);
-    assert.equal(writes, name === 'sign', `${name} and contents: write`);
+    assert.equal(writes, name === 'sign' || name === 'gate', `${name} and contents: write`);
   }
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
+});
+
+test('the gate job does nothing with its write token but tag the commit', () => {
+  assert.deepEqual(jobs.gate.match(/uses: .*/g), ['uses: actions/checkout@v4']);
+  assert.deepEqual(jobs.gate.match(/\brun: .*/g), [
+    'run: git push origin "$RELEASE_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
+  ]);
 });
 
 test('the sign job installs nothing and runs one script', () => {
@@ -58,12 +65,13 @@ test('the Mac job is skipped only by a rehearsal that asks for it', () => {
   );
 });
 
-test('signing needs every build to have succeeded, but for the Mac job a rehearsal skipped', () => {
+test('signing needs every build and the update proof to have succeeded, but for the Mac job a rehearsal skipped', () => {
   const sign = condition('sign');
   const needs = /needs: \[(.*)\]/.exec(jobs.sign)[1].split(', ');
   assert.deepEqual(needs, [
     'gate',
     'server',
+    'proof',
     'host',
     'mac',
     'linux-desktop',
@@ -80,6 +88,13 @@ test('signing needs every build to have succeeded, but for the Mac job a rehears
     ),
   );
   assert.equal(sign.match(/skipped/g).length, 1);
+});
+
+test('the update proof gates signing, and what is signed is what it ran', () => {
+  assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
+  assert.doesNotMatch(jobs.proof, /secrets/);
+  assert.match(jobs.sign, /needs\.proof\.outputs\.tarball_sha256/);
+  assert.match(jobs.relay, /\n    needs: \[gate, proof\]\n/);
 });
 
 test('a rehearsal publishes nothing and signs under its own namespace', () => {

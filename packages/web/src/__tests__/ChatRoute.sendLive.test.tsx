@@ -86,7 +86,7 @@ describe('a message sent into a live chat', () => {
   });
 
   it('renders ONCE when the host echoes it back as the persisted user turn', () => {
-    useChatStore.getState().addLocalMessage(CHAT, 'hey', 'lid-1', '/home/claude-dev/Unite');
+    useChatStore.getState().addLocalMessage(CHAT, 'hey', 'lid-1');
     receive({ type: 'chat.input_ack', chatId: CHAT, localId: 'lid-1' });
     receive({
       type: 'chat.message',
@@ -111,7 +111,7 @@ describe('a message sent into a live chat', () => {
     // The host persists what the transcript will yield, which is not always
     // byte-identical to the composer's text. localId is the identity; content
     // is not.
-    useChatStore.getState().addLocalMessage(CHAT, 'hey', 'lid-2', '/home/claude-dev/Unite');
+    useChatStore.getState().addLocalMessage(CHAT, 'hey', 'lid-2');
     receive({
       type: 'chat.message',
       chatId: CHAT,
@@ -134,7 +134,7 @@ describe('a message sent into a live chat', () => {
     // row. Not localId: the persisted echo (below) reconciles and clears the
     // optimistic entry's localId before the SDK query that can fail even
     // starts, so causeSeq is the only identity that survives to attach to.
-    useChatStore.getState().addLocalMessage(CHAT, 'hey', 'lid-3', '/home/claude-dev/Unite');
+    useChatStore.getState().addLocalMessage(CHAT, 'hey', 'lid-3');
     receive({
       type: 'chat.message',
       chatId: CHAT,

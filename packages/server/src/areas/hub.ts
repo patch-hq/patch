@@ -288,6 +288,7 @@ export function buildHubArea(
     tv: devices.tv,
     experimentalScreens: () => settings.current().experimentalScreens,
     agentsControlChats: () => settings.current().agentsControlChats,
+    refuseAway: core.refuseAway,
     hostLink,
     chatState,
     registry,

@@ -3,6 +3,7 @@
 // (spec/03 § Cross-chat tools). The server owns the facts a caller cannot
 // know: the owner, whether the chat is archived, and whether its host is away.
 
+import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
@@ -70,6 +71,7 @@ function harness(
     chatState,
     registry,
     gate: reachGate(chatState, () => opts.agentsControlChats ?? true),
+    refuseAway: makeRefuseAway(registry, { hostAwayKind: () => 'offline' }),
   });
   return {
     sent,
@@ -543,7 +545,9 @@ describe('patch.spawn', () => {
     expect((h.sent[0]!.event as { error: { message: string } }).error.message).toContain(
       'host-zzz',
     );
-    expect((h.sent[1]!.event as { error: { message: string } }).error.message).toContain('host-b');
+    expect((h.sent[1]!.event as { error: { message: string } }).error.message).toBe(
+      'Studio Mac is offline',
+    );
     h.dispose();
   });
 });

@@ -585,11 +585,10 @@ describe('chat REST routes', () => {
       expect(counts.snoozed).toBe(await lengthOf('snoozed=only'));
       expect(counts.hidden).toBe(await lengthOf('hidden=only'));
       expect(counts.deleted).toBe(await lengthOf('deleted=only'));
-      expect(counts.automations).toBe(await lengthOf('automations=only'));
 
       // Pin the absolute values too, so a bug that made BOTH sides equally
       // wrong (e.g. every filter collapsing to the same list) still fails.
-      expect(counts).toEqual({ archived: 2, snoozed: 3, hidden: 0, deleted: 1, automations: 0 });
+      expect(counts).toEqual({ archived: 2, snoozed: 3, hidden: 0, deleted: 1 });
     } finally {
       await built.app.close();
     }

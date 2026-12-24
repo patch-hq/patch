@@ -30,6 +30,7 @@ import {
 } from '../src/release-mirror.js';
 import { readChannel, writeChannel } from '../src/release-channel.js';
 import { createSelfUpdater } from '../src/self-update.js';
+import { UpdateControl } from '../src/update-control.js';
 import {
   builtRelease,
   releaseSigner,
@@ -418,6 +419,7 @@ describe('a release that must not be served', () => {
         downloadsDir: dir,
         running: '1.2.3',
         publicKey: signer.publicKey,
+        control: new UpdateControl({ dataDir: null }),
         log: () => undefined,
         logError: () => undefined,
         launch: async (installer) => void launches.push(installer),
@@ -616,6 +618,38 @@ describe('startReleaseMirror', () => {
     await new Promise((r) => setTimeout(r, 70));
     stop();
     expect(calls).toBeGreaterThan(0);
+  });
+});
+
+describe('stopping the mirror', () => {
+  it('a check under way when it stops does not go on to afterCheck, and none begins', async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      await gate;
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+    let afterChecks = 0;
+    const stop = startReleaseMirror(
+      {
+        repo: 'o/r',
+        downloadsDir: dir,
+        fetchImpl,
+        channel: () => 'stable',
+        afterCheck: async () => {
+          afterChecks += 1;
+        },
+      },
+      10,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    stop();
+    release?.();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(calls).toBe(1);
+    expect(afterChecks).toBe(0);
   });
 });
 

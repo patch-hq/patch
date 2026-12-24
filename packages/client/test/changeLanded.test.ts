@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  newRow,
   ApiError,
   api,
   changeLanded,
@@ -21,7 +22,7 @@ const credential: CredentialPlatform = {
 beforeEach(() => {
   configureClient({ ...platformBase, credential });
   useChatStore.getState()._reset();
-  useChatStore.getState().ensureChat('c1', '/f');
+  useChatStore.getState().adoptRow(newRow('c1', 'h1', '/f'));
 });
 afterEach(() => {
   vi.restoreAllMocks();

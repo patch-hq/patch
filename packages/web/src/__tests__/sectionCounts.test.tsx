@@ -11,7 +11,6 @@ type Counts = {
   archived: number;
   snoozed: number;
   deleted: number;
-  automations: number;
 };
 const chatSectionCounts = vi.fn<() => Promise<Counts>>();
 
@@ -27,7 +26,6 @@ const counts = (archived: number): Counts => ({
   archived,
   snoozed: 0,
   deleted: 0,
-  automations: 0,
 });
 
 function Probe(): null {

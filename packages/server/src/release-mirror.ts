@@ -493,10 +493,13 @@ export function startReleaseMirror(
   let running = false;
   // A rate-limited GitHub is not asked again before its quota resets.
   let pausedUntil = 0;
+  // Once stopped, no check begins and none that is under way goes on to `afterCheck`: a server that is
+  // shutting down must not start installing, so a check that does run proves it is not stopping.
+  let stopped = false;
   const problems = new ProblemReporter(opts.logError ?? log);
   const updateProblems = new ProblemReporter(opts.logError ?? log);
   const tick = async () => {
-    if (running || Date.now() < pausedUntil) return;
+    if (stopped || running || Date.now() < pausedUntil) return;
     running = true;
     try {
       await check();
@@ -534,6 +537,7 @@ export function startReleaseMirror(
     } catch (err: unknown) {
       log(`release prune FAILED: ${err instanceof Error ? err.message : String(err)}`);
     }
+    if (stopped) return;
     try {
       await opts.afterCheck?.();
       updateProblems.clear();
@@ -547,5 +551,8 @@ export function startReleaseMirror(
   opts.onCheckNow?.(() => void tick());
   const timer = setInterval(tick, everyMs);
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
 }

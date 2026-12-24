@@ -5,8 +5,7 @@ import { type ChatEventEntry } from '@patch/client';
 /** What a tool row holds: the log's entry, with what this phone adds. */
 export type LoggedPlacedEntry = PlacedEntry & Entry;
 
-export type PlacedEntry = HeldEntry &
-  Pick<ChatEventEntry, 'hookAdvise' | 'localAttachments' | 'held'>;
+export type PlacedEntry = HeldEntry & Pick<ChatEventEntry, 'hookAdvise' | 'localAttachments'>;
 
 /** spec/04 § Forking — whether an edit or a side thread at an entry would fork. */
 export type BranchPoint = { edit: boolean; side: boolean };

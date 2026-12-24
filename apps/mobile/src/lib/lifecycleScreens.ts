@@ -3,7 +3,7 @@
 // What a screen filters, sorts and does in bulk is `SECTION_VIEWS`.
 
 import type React from 'react';
-import { Archive, Clock, EyeOff, Zap } from 'lucide-react-native';
+import { Archive, Clock, EyeOff } from 'lucide-react-native';
 import type { ViewKind } from '@patch/wire';
 import { BinIcon } from '../components/BinIcon';
 import { EMPTY_STATES } from './emptyStates';
@@ -19,5 +19,4 @@ export const LIFECYCLE_SCREENS: Record<
   archived: { icon: Archive, empty: EMPTY_STATES.archived },
   snoozed: { icon: Clock, empty: EMPTY_STATES.snoozed },
   deleted: { icon: BinIcon, empty: EMPTY_STATES.deleted },
-  automations: { icon: Zap, empty: EMPTY_STATES.automations },
 };

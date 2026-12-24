@@ -15,6 +15,7 @@ import {
   userTurnLine,
   type Inbound,
 } from '@patch/wire/rows';
+import { hasOpenDecisions, openCardsText } from './decisions.js';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
 import type { FolderTrust } from '../folderTrust.js';
@@ -97,6 +98,8 @@ export interface PromptInput {
   message: string;
   voicePrefix?: string;
   attachments?: AttachmentRef[];
+  /** A person sent it: only a person can answer the user's cards. */
+  fromUser?: boolean;
 }
 
 export interface PromptHost {
@@ -183,6 +186,10 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
       state.reminderLastAt = now;
       out.push(buildPeriodicReminder(state.reminder));
     }
+  }
+  // spec/09 § `patch_decide` — the user may answer a card by typing instead.
+  if (input.fromUser === true && hasOpenDecisions(state)) {
+    out.push(noteFor('note.open-cards', { cards: openCardsText(state) }));
   }
   out.push(host.consumeSendBacks(input.chatId));
   out.push(host.consumeVoice(input.chatId));

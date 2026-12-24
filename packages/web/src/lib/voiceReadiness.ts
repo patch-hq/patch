@@ -11,21 +11,19 @@ import { openFeatureSetup } from './featureSetup.js';
 
 /**
  * The invitation: what is missing, and the one step that fixes it. A missing
- * key or on-device engine opens the setup window (spec/07 § First use); a gap
- * with nowhere to fix it here says what is missing.
+ * key or on-device engine for a call opens the setup window (spec/07 § First
+ * use); anything else says what is missing, with the Settings page that fixes it.
  */
 export function inviteSetup(gap: VoiceGap, feature?: VoiceFeature, hostId?: string): void {
   const fix = gap.fix;
+  const kokoro = gap.need.kind === 'engine' && gap.need.engine === 'kokoro';
   if (
+    !kokoro &&
     fix !== null &&
     (fix.page === 'services' || fix.page === 'hosts' || fix.page === 'dictation')
   ) {
-    if (feature?.feature === 'dictation') {
-      openFeatureSetup('dictation', { hostId });
-      return;
-    }
-    const kokoro = gap.need.kind === 'engine' && gap.need.engine === 'kokoro';
-    openFeatureSetup(kokoro ? 'readAloud' : 'calls', { hostId, gap });
+    if (feature?.feature === 'dictation') openFeatureSetup('dictation', { hostId });
+    else openFeatureSetup('calls', { hostId, gap });
     return;
   }
   useUiStore

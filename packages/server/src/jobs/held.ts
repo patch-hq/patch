@@ -54,17 +54,21 @@ export class HeldFires {
   /**
    * Dispatches every held fire whose job's window is now open (or gone), oldest
    * first. A fire whose job was deleted or disabled while it waited is dropped.
+   * A job is looked at once: the fires of one still closed are not read.
    */
   async release(): Promise<{ released: number }> {
     const { store, logger, outcomes } = this.o;
     let released = 0;
     for (const jobId of store.held.keys() as string[]) {
+      if (!this.o.jobs) throw new Error('run windows need the dispatcher to be given `jobs`');
+      const found = this.o.jobs.get(jobId);
+      const job = found && jobFires(found) ? found : null;
+      // Only a manual run is let through a closed window, and a manual run is never held.
+      if (job && heldByWindow(job, 'cron', this.o.nowMs())) continue;
       for (const [id] of store.held.take(jobId)) {
         const f = store.get(id);
         if (f?.state !== 'held') continue;
-        if (!this.o.jobs) throw new Error('run windows need the dispatcher to be given `jobs`');
-        const job = this.o.jobs.get(jobId);
-        if (!job || !jobFires(job)) {
+        if (!job) {
           logger.error(
             { jobId, fireId: id },
             'jobs: job deleted, disabled or archived while a fire was held, dropped it',
@@ -72,7 +76,6 @@ export class HeldFires {
           store.remove(f);
           continue;
         }
-        if (heldByWindow(job, f.trigger, this.o.nowMs())) continue;
         if (!store.remove(f)) continue;
         try {
           await this.o.dispatch(job, f.payload, f.trigger);

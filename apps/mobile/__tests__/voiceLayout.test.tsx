@@ -23,7 +23,7 @@ import {
 } from './stubs/expo-router';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { setRoute } from '../src/config';
@@ -169,6 +169,16 @@ describe('VoiceRootLayout', () => {
     const call = renderRN(<VoiceRootLayout />);
     await actAsync(flush);
     expect(queryHost(call.root, byTestId('call-strip'))).toBeNull();
+  });
+
+  it('starts on a fresh install, before it has ever had the account’s settings', async () => {
+    const { preferences } = usePreferencesStore.getState();
+    usePreferencesStore.getState().forget();
+    __setCurrentRoute('voice/first-run');
+    const r = renderRN(<VoiceRootLayout />);
+    await actAsync(flush);
+    expect(queryHost(r.root, byTestId('call-strip'))).toBeNull();
+    usePreferencesStore.setState({ preferences });
   });
 
   it('opens Settings for a tapped “ready to install” notification, once', async () => {

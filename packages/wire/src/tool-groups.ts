@@ -164,7 +164,7 @@ export interface McpServerReading {
 
 /** Each server's reading across the account's hosts, by server name. */
 export function mcpToolsAcrossHosts(
-  hosts: readonly { label: string; mcpTools?: Record<string, McpServerTools> | undefined }[],
+  hosts: readonly { label: string | null; mcpTools?: Record<string, McpServerTools> | undefined }[],
 ): Record<string, McpServerReading> {
   const out: Record<string, McpServerReading> = {};
   for (const h of hosts) {
@@ -172,8 +172,8 @@ export function mcpToolsAcrossHosts(
       const r = (out[name] ??= {});
       if ('tools' in read) r.tools ??= read.tools;
       else if ('needsAuth' in read) r.needsAuth = true;
-      else if (r.failure) r.failure.hosts.push(h.label);
-      else r.failure = { error: read.error, hosts: [h.label] };
+      else if (r.failure) r.failure.hosts.push(...(h.label === null ? [] : [h.label]));
+      else r.failure = { error: read.error, hosts: h.label === null ? [] : [h.label] };
     }
   }
   return out;
@@ -183,7 +183,7 @@ export function mcpToolsAcrossHosts(
 export function mcpServerProblem(reading: McpServerReading | undefined): string | null {
   const f = reading?.failure;
   if (!f) return null;
-  return reading.tools ? `${f.error} (on ${f.hosts.join(', ')})` : f.error;
+  return reading.tools && f.hosts.length > 0 ? `${f.error} (on ${f.hosts.join(', ')})` : f.error;
 }
 
 /** A remote server needs the person to sign in: a host was refused and Patch holds no credential for it. */

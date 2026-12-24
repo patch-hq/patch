@@ -4,8 +4,8 @@ import { hostControlDisabledReason, hostControlsDisabled } from '../../lib/conne
 /**
  * Two gates (spec/12 § Daemon-offline UX). Text and Send stay usable whenever
  * the socket is up: a message sent while the host is offline is queued and
- * delivered on reconnect. Attach and voice need the host itself, since a file
- * must be stored on the box and audio cannot be queued.
+ * delivered on reconnect, and so is a file. Voice needs the host itself, since
+ * audio cannot be queued.
  */
 export function useHostLink() {
   const conn = usePresenceStore((s) => s.connection);

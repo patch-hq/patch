@@ -25,21 +25,21 @@ test('a message sent offline is held and says so, with no toast', async ({ page 
       window as unknown as {
         __presenceStore: {
           getState: () => {
-            setConnection: (s: string) => void;
-            noteWsClose: (i: { code: number; reason: string; at: number }) => void;
+            setConnection: (s: string, flags?: { dialFailed?: boolean }) => void;
           };
         };
       }
     ).__presenceStore.getState();
-    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
-    p.setConnection('reconnecting');
+    p.setConnection('reconnecting', { dialFailed: true });
   });
   await expect(page.getByTestId('offline-line')).toContainText('Can’t reach Patch');
 
   await page.getByTestId('composer-input').fill('sent while offline');
   await page.getByTestId('composer-input').press('Enter');
-  await expect(page.getByTestId('delivery-pending')).toContainText("Sends when you're back online");
+  await expect(page.getByTestId('delivery-pending')).toHaveText('Sends when you’re back online');
   await expect(page.getByTestId('offline-line')).toContainText('1 waiting to send');
+  // The link is said once, in the status line: never in the box.
+  await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', 'Type a message');
   await expect(page.getByTestId('toast')).toHaveCount(0);
 });
 

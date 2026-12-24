@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QueueEntry } from '@patch/outbox';
 import { foldChats } from '../src/changes/fold.js';
-import { emptyRow } from '../src/chat/rows.js';
+import { newRow } from '../src/chat/rows.js';
 
 const change = (name: string, lane: string, body: unknown, at: number): QueueEntry => ({
   kind: 'change',
@@ -14,7 +14,7 @@ const change = (name: string, lane: string, body: unknown, at: number): QueueEnt
 });
 
 describe('foldChats', () => {
-  const rows = [emptyRow('a', '/f'), emptyRow('b', '/f')];
+  const rows = [newRow('a', 'h1', '/f'), newRow('b', 'h1', '/f')];
 
   it('returns the rows untouched when nothing waits', () => {
     expect(foldChats(rows, [])).toBe(rows);
@@ -38,12 +38,12 @@ describe('foldChats', () => {
       5,
     );
     expect(foldChats(rows, [spawn]).map((r) => r.chatId)).toEqual(['a', 'b', 'new1']);
-    const known = [...rows, emptyRow('new1', '/f')];
+    const known = [...rows, newRow('new1', 'h1', '/f')];
     expect(foldChats(known, [spawn]).map((r) => r.chatId)).toEqual(['a', 'b', 'new1']);
   });
 
   it('costs the rows plus the changes: a thousand chats with a thousand changes', () => {
-    const many = Array.from({ length: 1000 }, (_, i) => emptyRow(`c${i}`, '/f'));
+    const many = Array.from({ length: 1000 }, (_, i) => newRow(`c${i}`, 'h1', '/f'));
     const held = many.map((r, i) =>
       change('chat.pin', r.chatId, { chatId: r.chatId, pinned: true }, i),
     );

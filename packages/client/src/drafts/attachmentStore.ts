@@ -34,7 +34,12 @@ export interface AttachmentFiles<F> {
   describe(file: F): { name: string; mimeType: string; preview?: string };
   /** A preview `describe` made is no longer shown. */
   releasePreview(url: string): void;
-  upload(target: AttachmentTarget, file: F): Promise<{ ref: DraftAttachmentRef }>;
+  /** `signal` ends a wait for the link or the host: nothing wants the file any more. */
+  upload(
+    target: AttachmentTarget,
+    file: F,
+    signal: AbortSignal,
+  ): Promise<{ ref: DraftAttachmentRef }>;
   remove(target: AttachmentTarget, id: string): Promise<unknown>;
   /** Take the files off the draft of `chatId` without deleting them: a send now owns them. */
   detach(chatId: string, ids: string[]): Promise<unknown>;
@@ -99,9 +104,13 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
   /** Which kind of draft each key belongs to, so a snapshot of one kind never touches the other's. */
   const keyKinds = new Map<string, AttachmentTarget['kind']>();
   /** Uploads in flight, by `draftKey::key` as the upload started. Each resolves, never rejects, to the settled entry. */
-  const uploading = new Map<string, Promise<Entry>>();
+  const uploading = new Map<string, { done: Promise<Entry>; wait: AbortController }>();
   /** The settled entry of each upload that finished, kept until the draft lets go of the chip: a Send holding a stale `uploading` snapshot can still ask. */
   const settled = new Map<string, Entry>();
+
+  /** Nothing wants the file of `key` any more: an upload still waiting to go does not go. */
+  const endAttachmentUpload = (draftKey: string, key: string): void =>
+    uploading.get(`${draftKey}::${key}`)?.wait.abort();
 
   const release = (e: Entry): void => {
     if (e.previewUrl) files.releasePreview(e.previewUrl);
@@ -120,10 +129,11 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
     const start = (draftKey: string, target: AttachmentTarget, entry: Entry, file: F): void => {
       const key = entry.key;
       settled.delete(`${draftKey}::${key}`);
-      const promise = runUpload(draftKey, target, entry, file);
-      uploading.set(`${draftKey}::${key}`, promise);
-      void promise.then((done) => {
-        if (uploading.get(`${draftKey}::${key}`) !== promise) return;
+      const wait = new AbortController();
+      const upload = { done: runUpload(draftKey, target, entry, file, wait.signal), wait };
+      uploading.set(`${draftKey}::${key}`, upload);
+      void upload.done.then((done) => {
+        if (uploading.get(`${draftKey}::${key}`) !== upload) return;
         settled.set(`${draftKey}::${key}`, done);
         uploading.delete(`${draftKey}::${key}`);
       });
@@ -134,10 +144,11 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
       target: AttachmentTarget,
       entry: Entry,
       file: F,
+      signal: AbortSignal,
     ): Promise<Entry> {
       const key = entry.key;
       try {
-        const { ref } = await files.upload(target, file);
+        const { ref } = await files.upload(target, file, signal);
         const done: Entry = {
           ...entry,
           key: ref.id,
@@ -173,6 +184,10 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
           ...entry,
           status: 'failed',
         };
+        if (signal.aborted) {
+          sentWhileUploading.delete(`${draftKey}::${key}`);
+          return failed;
+        }
         edit(draftKey, (list) => list.map((a) => (a.key === key ? failed : a)));
         fail(err, 'upload');
         return failed;
@@ -217,6 +232,7 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
         const entry = get().byKey[draftKey]?.find((a) => a.key === key);
         edit(draftKey, (list) => list.filter((a) => a.key !== key));
         if (!entry) return;
+        endAttachmentUpload(draftKey, key);
         release(entry);
         if (entry.status === 'uploaded')
           files.remove(target, key).catch((err) => fail(err, 'remove'));
@@ -225,6 +241,7 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
       replaceFile(draftKey, target, key, file) {
         const held = get().byKey[draftKey]?.find((a) => a.key === key);
         if (!held) return fail(new Error('the attachment was removed meanwhile'), 'annotate');
+        endAttachmentUpload(draftKey, key);
         release(held);
         const { name, mimeType, preview } = files.describe(file);
         const { previewUrl: _old, ...rest } = held;
@@ -265,6 +282,7 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
         const removed = get().byKey[draftKey] ?? [];
         edit(draftKey, () => []);
         for (const a of removed) {
+          endAttachmentUpload(draftKey, a.key);
           release(a);
           if (a.status === 'uploaded')
             files.remove(target, a.key).catch((err) => fail(err, 'remove'));
@@ -323,7 +341,8 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
 
   /** Wait for `key`'s upload to settle, returning the settled entry; undefined if none was started. A Send pressed while the attach-time upload runs waits for it rather than uploading again. */
   const waitForAttachmentUpload = (draftKey: string, key: string): Promise<Entry | undefined> =>
-    uploading.get(`${draftKey}::${key}`) ?? Promise.resolve(settled.get(`${draftKey}::${key}`));
+    uploading.get(`${draftKey}::${key}`)?.done ??
+    Promise.resolve(settled.get(`${draftKey}::${key}`));
 
   /** As `waitForAttachmentUpload`, but a failure is consumed: a later attempt starts over. */
   const takeAttachmentUpload = async (
@@ -343,6 +362,7 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
     useComposerAttachmentStore: store,
     waitForAttachmentUpload,
     takeAttachmentUpload,
+    endAttachmentUpload,
     landedKey,
   };
 }

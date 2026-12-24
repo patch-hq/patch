@@ -19,9 +19,10 @@ import { goHome } from '../../src/lib/goBack';
 import { parseSeqParam } from '../../src/lib/chatJump';
 import { useChatFind } from '../../src/components/chat/useChatFind';
 import { useChatOpen } from '../../src/components/chat/useChatOpen';
-import { useChatLookup, useChatStore } from '@patch/client';
+import { useChatLookup, useChatStore, useReadEverything } from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
-import { useReadEverything } from '../../src/lib/readEverything';
+import { useReadAloud } from '../../src/lib/readAloud';
+import { useVoiceStore } from '../../src/stores/voiceStore';
 import { ChatHostContext } from '../../src/lib/fileLink';
 import { useTheme } from '../../src/lib/theme';
 import { useTranscriptRows } from '../../src/components/chat/useTranscriptRows';
@@ -74,7 +75,9 @@ function ChatDetailBody(): React.ReactElement {
 
   useChatOpen(chatId, row);
   const transcript = useTranscriptRows(chatId, row);
-  useReadEverything(chatId, transcript.timeline);
+  // A live call reads the replies itself; a second reader would talk over it.
+  const callLive = useVoiceStore((s) => s.activeSession !== null);
+  useReadEverything(useReadAloud, chatId, transcript.timeline, callLive);
   const scroll = useTranscriptScroll({
     chatId,
     timeline: transcript.timeline,

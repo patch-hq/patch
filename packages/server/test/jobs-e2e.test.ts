@@ -325,13 +325,11 @@ describe('jobs E2E [running server]', () => {
     expect(res.status).toBe(400);
   });
 
-  // --- Automations sidebar group (spec/14 § Sidebar) -------------------------
-  it('automations: a spawn-fired chat is tagged with its jobId and surfaces under ?automations=only, dually with ?hidden=only', async () => {
+  // --- Job chats in Hidden, found by the automation filter (spec/04 § Chat query)
+  it('automation filter: a spawn-fired hidden chat is tagged with its jobId and found by filtering Hidden by its job', async () => {
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'automation-tag',
       trigger: { type: 'cron', expression: '* * * * *' },
-      // `startHidden` so the chat really is hidden — this test is about a chat
-      // being in Automations AND Hidden at once.
       action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go', startHidden: true },
     });
     expect(created.status).toBe(201);
@@ -356,14 +354,6 @@ describe('jobs E2E [running server]', () => {
     // creates it off the host's own `chat.spawned` answer.
     await hostConfirms(h.hostLink);
 
-    const automations = await api(h, 'GET', '/api/chats?automations=only');
-    expect(automations.status).toBe(200);
-    const ids = automations.json.chats.map((c: any) => c.chatId);
-    expect(ids).toContain(spawnedChatId);
-    expect(ids).not.toContain('user-chat-1');
-    const row = automations.json.chats.find((c: any) => c.chatId === spawnedChatId);
-    expect(row.jobId).toBe(jobId);
-
     // The host reports the hidden state it actually applied via its next
     // chat.state (chat.spawned itself carries no status — spec/03 § Control).
     await h.hostLink.emit({
@@ -377,31 +367,20 @@ describe('jobs E2E [running server]', () => {
       folder: '/work',
     });
 
-    // Dual membership (spec/14 § Chat lifecycle): a `startHidden` spawn-fired chat
-    // is hidden AND still shows up in ?automations=only — Automations is an
-    // additional view, not a chat mover.
-    const hidden = await api(h, 'GET', '/api/chats?hidden=only');
-    expect(hidden.json.chats.map((c: any) => c.chatId)).toContain(spawnedChatId);
+    // jobId is carried forward across the chat.state round-trip, never
+    // re-derived from the wire event.
+    const byJob = await api(h, 'POST', '/api/chats/query', {
+      query: { section: 'hidden', filters: { automation: { jobIds: [jobId] } } },
+      limit: 50,
+    });
+    expect(byJob.status).toBe(200);
+    expect(byJob.json.chats.map((c: any) => c.chatId)).toEqual([spawnedChatId]);
+    expect(byJob.json.chats[0].jobId).toBe(jobId);
 
-    // Still tagged after the chat.state round-trip — jobId is carried
-    // forward, never re-derived from the wire event (spec/14 § Sidebar).
-    const automationsAfter = await api(h, 'GET', '/api/chats?automations=only');
-    const rowAfter = automationsAfter.json.chats.find((c: any) => c.chatId === spawnedChatId);
-    expect(rowAfter.jobId).toBe(jobId);
-
-    // Section counts (spec/04 § Section counts) over the SAME dual-membership
-    // fixture: the sidebar's collapsed Automations badge must match the rows
-    // this chat actually appears in. Worth pinning here rather than only in
-    // chat-routes.test.ts, because this is the one fixture with a genuinely
-    // job-linked chat — a `jobId` reaches a row through the dispatcher's
-    // chat-links map, which a hand-seeded registry never exercises. The same
-    // chat is counted under BOTH automations and hidden, which is the whole
-    // point of Automations being an additional view rather than a mover.
-    const counts = await api(h, 'GET', '/api/chats/counts');
-    expect(counts.status).toBe(200);
-    expect(counts.json.automations).toBe(automationsAfter.json.chats.length);
-    expect(counts.json.automations).toBe(1);
-    expect(counts.json.hidden).toBe(hidden.json.chats.length);
+    // Older clients' `?automations=only` still lists it, and not the user's chat.
+    const legacy = await api(h, 'GET', '/api/chats?automations=only');
+    expect(legacy.status).toBe(200);
+    expect(legacy.json.chats.map((c: any) => c.chatId)).toEqual([spawnedChatId]);
   });
 
   // --- Concurrency ----------------------------------------------------------
@@ -677,6 +656,30 @@ describe('jobs E2E [running server]', () => {
     await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.some((x) => x.status === 'filter-error')).toBe(true);
+  });
+
+  it('filter: an evaluation error is logged as a warning, not an error (errors are auto-filed as bugs)', async () => {
+    const lines: string[] = [];
+    const stream = { write: (l: string): void => void lines.push(l) };
+    const h2 = await startServer(mkdtempSync(join(tmpdir(), 'patch-ferr-')), {
+      logger: { level: 'info', stream },
+    });
+    try {
+      const created = await api(h2, 'POST', '/api/jobs', {
+        name: 'ferr2',
+        trigger: { type: 'webhook', check: { type: 'none' } },
+        filter: '$nonexistentFn(payload)',
+        action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'x' },
+      });
+      await postWebhook(h2, `/api/webhooks/${addr(h2, created.json.id)}`, '{"a":1}');
+      const hit = lines
+        .map((l) => JSON.parse(l) as { level: number; msg?: string })
+        .filter((l) => l.msg?.includes('filter error, fail-closed'));
+      expect(hit).toHaveLength(1);
+      expect(hit[0]!.level).toBe(40);
+    } finally {
+      await h2.close();
+    }
   });
 
   // --- Four action combinations --------------------------------------------

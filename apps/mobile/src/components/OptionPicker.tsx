@@ -1,17 +1,9 @@
-// Generic dropdown/picker: a pill naming the current choice, opening a list
-// of options as a dismissible sheet. Same shape as `ModelPicker` (spec/15 §
-// New chat flow → Model picker) — pill + list + a tick on the active option,
-// a Popover, like every other dismissible list in this app — generalised so the job editor's Skill,
-// Model and Folder fields (spec/15 § Job editor: "skill is a dropdown of the
-// target folder's skills", "Model … offering the chosen host's catalogue")
-// can all reuse ONE picker rather than three separate wrapping-chip rows.
-
+// A pill naming the current choice that opens the list of the others, for every single choice in the app.
 import React from 'react';
 import { Pressable, ScrollView, Text } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
-import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
-import { Popover, PopoverNote } from './ui/Popover';
+import { Popover, PopoverNote, SEARCH_LIST_WIDTH, usePopover } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 import { SearchField } from './ui/SearchField';
 
@@ -22,16 +14,7 @@ interface OptionPickerOption {
   group?: string;
 }
 
-export function OptionPicker({
-  testID,
-  selectedId,
-  selectedLabel,
-  options,
-  onSelect,
-  emptyText,
-  disabled = false,
-  searchPlaceholder,
-}: {
+interface Props {
   testID: string;
   /** The active option's id — drives the checkmark. Compared by id, not by
    * label: two options can legitimately share display text (e.g. a skill
@@ -48,18 +31,12 @@ export function OptionPicker({
   disabled?: boolean;
   /** A long list: a search field above it, filtering by label, with this placeholder. */
   searchPlaceholder?: string;
-}): React.ReactElement {
-  const colors = useTheme();
-  const { beside } = usePopoverPlace();
-  const pill = useAnchor();
-  const [query, setQuery] = React.useState('');
-  const close = (): void => {
-    pill.close();
-    setQuery('');
-  };
-  const q = query.trim().toLowerCase();
-  const shown = q === '' ? options : options.filter((o) => o.label.toLowerCase().includes(q));
+}
 
+export function OptionPicker(props: Props): React.ReactElement {
+  const { testID, disabled = false } = props;
+  const colors = useTheme();
+  const pill = usePopover();
   return (
     <>
       <Pressable
@@ -92,57 +69,76 @@ export function OptionPicker({
             fontSize: textMin,
           }}
         >
-          {selectedLabel}
+          {props.selectedLabel}
         </Text>
         <ChevronDown size={14} color={colors.ink3} />
       </Pressable>
 
-      {pill.anchor === null ? null : (
-        <Popover
-          testID={`${testID}-list`}
-          name="OptionPicker"
-          onClose={close}
-          place={beside(pill.anchor, 'left', searchPlaceholder === undefined ? 360 : 520)}
-          dismissLabel={`Dismiss ${testID} list`}
-        >
-          {searchPlaceholder !== undefined ? (
-            <SearchField
-              testID={`${testID}-search`}
-              placeholder={searchPlaceholder}
-              value={query}
-              onChangeText={setQuery}
-            />
-          ) : null}
-          {shown.length === 0 ? (
-            <PopoverNote testID={`${testID}-empty`}>
-              {options.length === 0 ? emptyText : 'Nothing matches'}
-            </PopoverNote>
-          ) : (
-            <ScrollView>
-              {shown.map((o, n) => {
-                const active = o.id === selectedId;
-                const heading = o.group !== undefined && o.group !== shown[n - 1]?.group;
-                return (
-                  <React.Fragment key={o.id}>
-                    {heading ? (
-                      <PopoverNote testID={`${testID}-group-${o.group}`}>{o.group}</PopoverNote>
-                    ) : null}
-                    <PressableRow
-                      popover
-                      testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
-                      label={o.label}
-                      current={active}
-                      onPress={() => {
-                        close();
-                        onSelect(o.id);
-                      }}
-                    />
-                  </React.Fragment>
-                );
-              })}
-            </ScrollView>
-          )}
-        </Popover>
+      <Popover
+        of={pill}
+        testID={`${testID}-list`}
+        name="OptionPicker"
+        dismissLabel={`Dismiss ${testID} list`}
+        minWidth={props.searchPlaceholder === undefined ? undefined : SEARCH_LIST_WIDTH}
+      >
+        <OptionList
+          {...props}
+          onPick={(id) => {
+            pill.close();
+            props.onSelect(id);
+          }}
+        />
+      </Popover>
+    </>
+  );
+}
+
+function OptionList({
+  testID,
+  selectedId,
+  options,
+  emptyText,
+  searchPlaceholder,
+  onPick,
+}: Props & { onPick: (id: string) => void }): React.ReactElement {
+  const [query, setQuery] = React.useState('');
+  const q = query.trim().toLowerCase();
+  const shown = q === '' ? options : options.filter((o) => o.label.toLowerCase().includes(q));
+  return (
+    <>
+      {searchPlaceholder !== undefined ? (
+        <SearchField
+          testID={`${testID}-search`}
+          placeholder={searchPlaceholder}
+          value={query}
+          onChangeText={setQuery}
+        />
+      ) : null}
+      {shown.length === 0 ? (
+        <PopoverNote testID={`${testID}-empty`}>
+          {options.length === 0 ? emptyText : 'Nothing matches'}
+        </PopoverNote>
+      ) : (
+        <ScrollView keyboardShouldPersistTaps="handled">
+          {shown.map((o, n) => {
+            const active = o.id === selectedId;
+            const heading = o.group !== undefined && o.group !== shown[n - 1]?.group;
+            return (
+              <React.Fragment key={o.id}>
+                {heading ? (
+                  <PopoverNote testID={`${testID}-group-${o.group}`}>{o.group}</PopoverNote>
+                ) : null}
+                <PressableRow
+                  popover
+                  testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
+                  label={o.label}
+                  current={active}
+                  onPress={() => onPick(o.id)}
+                />
+              </React.Fragment>
+            );
+          })}
+        </ScrollView>
       )}
     </>
   );

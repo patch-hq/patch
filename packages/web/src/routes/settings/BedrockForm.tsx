@@ -99,8 +99,12 @@ export function BedrockForm({
   const hostIds = capable.map((h) => h.hostId);
   if (hostId !== '' && !hostIds.includes(hostId)) hostIds.push(hostId);
   const hostNames = Object.fromEntries(
-    hostIds.map((id) => [id, allHosts[id] ? hostLabel(allHosts[id]) : id]),
+    hostIds.flatMap((id) => {
+      const name = allHosts[id] ? hostLabel(allHosts[id]) : null;
+      return name === null ? [] : [[id, name]];
+    }),
   );
+  const namedHostIds = hostIds.filter((id) => id in hostNames);
   const profiles = allHosts[hostId]?.host?.awsProfiles ?? [];
   const profileNames = profiles.map((p) => p.name);
   if (awsProfile !== '' && !profileNames.includes(awsProfile)) profileNames.push(awsProfile);
@@ -152,7 +156,7 @@ export function BedrockForm({
         {hostIds.length > 0 ? (
           <Pills
             label="Host"
-            options={hostIds}
+            options={namedHostIds}
             value={hostId}
             labels={hostNames}
             testid="bedrock-host"
@@ -183,7 +187,7 @@ export function BedrockForm({
           />
         ) : hostId !== '' ? (
           <span className="set-sub warn" data-testid="bedrock-no-profiles">
-            {hostNames[hostId]} has no AWS profiles
+            {hostNames[hostId] ? `${hostNames[hostId]} has no AWS profiles` : 'No AWS profiles'}
           </span>
         ) : null}
       </div>

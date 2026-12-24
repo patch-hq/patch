@@ -16,7 +16,7 @@ import type { JobAction, JobsInterface } from './types.js';
 
 export interface DispatchResult {
   /**
-   * `queued`: behind the job's limit (or its run window); it goes when a slot frees, and is never refused.
+   * `queued`: behind the job's limit (or its run window), or for a chat its host has yet to make; it goes when a slot frees or the chat exists, and is never refused.
    * `rejected`: the fire cannot be addressed at all, so nothing was kept and there is no event.
    * `gating`: the job's gate command is running, and decides whether the fire goes on.
    */

@@ -63,7 +63,7 @@ interface Props {
   sendRequest?: number;
   /** Chat id the live dictation preview binds to when `chatId` is only a draft key. `null`: no host yet. */
   dictationChatId?: string | null;
-  /** A send into `chatId` went out (echoed; delivery follows its uploads). */
+  /** A send into `chatId` went out: echoed, and past the hook check where there is one. */
   onSent?(chatId: string): void;
   /**
    * Edit mode (spec/15 § Editing a queued message): edits the text of a message
@@ -72,6 +72,8 @@ interface Props {
    * trimmed text, which may be empty (the caller decides whether that is a remove).
    */
   edit?: ComposerEdit;
+  /** The Inbox's reply box (spec/15 § Inbox and reports): only the input, with its + and mic, and Send. */
+  minimal?: boolean;
 }
 
 export function Composer({
@@ -86,6 +88,7 @@ export function Composer({
   onSent,
   autoFocus,
   edit,
+  minimal = false,
 }: Props): React.ReactElement {
   const colors = useTheme();
   const dictationOn = useExperimental('experimentalDictation');
@@ -151,7 +154,7 @@ export function Composer({
         paddingHorizontal: 10,
         paddingBottom: space.sm,
         gap: space.xs,
-        backgroundColor: colors.paper,
+        backgroundColor: minimal ? 'transparent' : colors.paper,
       }}
     >
       {send.hookBlock ? (
@@ -200,48 +203,61 @@ export function Composer({
           since={dictation.since}
         />
       ) : null}
-      <ComposerField
-        chatId={chatId}
-        inputRef={inputRef}
-        d={d}
-        slash={slash}
-        dictation={dictation}
-        att={att}
-        editing={editing}
-        autoFocus={autoFocus ?? isNewChatDraft}
-        resolving={send.resolving}
-        placeholder={
-          (row?.decisions?.length ?? 0) > 0 ? 'Answer, or say what to change' : 'Message'
-        }
-        hostDisabled={link.hostDisabled}
-        hostDisabledReason={link.hostReason}
-        dictationOn={dictationOn}
-      />
       <View
-        testID="composer-actions-row"
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: space.xs,
-          minWidth: 0,
-          marginTop: space.xs,
-        }}
+        style={minimal ? { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm } : null}
       >
-        {editing ? null : (
-          <Toolbar
-            settings={settings}
-            setup={setup}
-            chatHostId={row?.hostId ? row.hostId : null}
-            running={isRunning(row)}
-            linkDown={link.linkDown}
+        <View style={minimal ? { flex: 1 } : null}>
+          <ComposerField
+            chatId={chatId}
+            inputRef={inputRef}
+            d={d}
+            slash={slash}
+            dictation={dictation}
+            att={att}
+            editing={editing}
+            autoFocus={autoFocus ?? isNewChatDraft}
+            resolving={send.resolving}
+            placeholder={
+              minimal
+                ? 'Reply'
+                : (row?.decisions?.length ?? 0) > 0
+                  ? 'Answer, or say what to change'
+                  : 'Message'
+            }
+            hostDisabled={link.hostDisabled}
+            hostDisabledReason={link.hostReason}
+            dictationOn={dictationOn}
           />
-        )}
-        <View testID="composer-actions-spacer" style={{ flex: 1, minWidth: space.xs }} />
-        {sendTarget === undefined && !editing ? (
-          <ContextRing chatId={chatId} size={ACTION_HEIGHT} />
-        ) : null}
-        <SendButton send={send} edit={edit} />
+        </View>
+        {minimal ? <SendButton send={send} edit={edit} /> : null}
       </View>
+      {minimal ? null : (
+        <View
+          testID="composer-actions-row"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.xs,
+            minWidth: 0,
+            marginTop: space.xs,
+          }}
+        >
+          {editing ? null : (
+            <Toolbar
+              settings={settings}
+              setup={setup}
+              chatHostId={row?.hostId ? row.hostId : null}
+              running={isRunning(row)}
+              linkDown={link.linkDown}
+            />
+          )}
+          <View testID="composer-actions-spacer" style={{ flex: 1, minWidth: space.xs }} />
+          {sendTarget === undefined && !editing ? (
+            <ContextRing chatId={chatId} size={ACTION_HEIGHT} />
+          ) : null}
+          <SendButton send={send} edit={edit} />
+        </View>
+      )}
     </View>
   );
 }

@@ -2,7 +2,7 @@ import { serverRead } from '../../src/testing/index.js';
 import { deriveBadge } from '@patch/wire';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { loggedOf, rowsOf, rowsStateOf } from '@patch/wire/rows';
-import { useChatStore } from '../../src/index.js';
+import { newRow, useChatStore } from '../../src/index.js';
 
 const endsOf = (chatId: string) =>
   rowsOf(rowsStateOf(useChatStore.getState().timelines[chatId] ?? []))
@@ -216,11 +216,9 @@ describe('chatStore reducer', () => {
     expect(tl.filter((e) => e.role === 'user')).toHaveLength(2);
   });
 
-  it('ensureChat seeds an optimistic row (voice-starts-a-chat) and never clobbers an existing one', () => {
+  it("adoptRow holds a new chat's spawn row and a later chat.state never resets it", () => {
     const s = useChatStore.getState();
-    s.ensureChat('c_voice', '~/projects/portfolio');
-    expect(useChatStore.getState().chats['c_voice']?.folder).toBe('~/projects/portfolio');
-    // A second call (or a later chat.state) must not reset the row.
+    s.adoptRow(newRow('c_voice', 'd1', '~/projects/portfolio'));
     s.applyEvent({
       type: 'chat.state',
       permissionMode: 'bypassPermissions' as const,
@@ -229,24 +227,33 @@ describe('chatStore reducer', () => {
       lastUpdated: 5,
       lastActivityAt: 5,
     });
-    s.ensureChat('c_voice', '~/somewhere-else');
+    s.adoptRow(newRow('c_voice', 'd2', '~/somewhere-else'));
     const row = useChatStore.getState().chats['c_voice'];
-    expect(row?.folder).toBe('~/projects/portfolio'); // unchanged
-    expect(row?.chatStatus?.state).toBe('running'); // preserved
+    expect(row).toMatchObject({ hostId: 'd1', folder: '~/projects/portfolio' });
+    expect(row?.chatStatus?.state).toBe('running');
   });
 
-  it('addLocalMessage seeds an optimistic row for a brand-new chat (no "not found yet" flash)', () => {
+  it('makes a row from a chat.state that names its host, with no folder until the chat list gives one', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.state',
+      permissionMode: 'default' as const,
+      chatId: 'c_named',
+      hostId: 'd1',
+      chatStatus: { state: 'running', since: 0 },
+      lastUpdated: 5,
+      lastActivityAt: 5,
+    });
+    expect(useChatStore.getState().chats['c_named']).toMatchObject({ hostId: 'd1', folder: '' });
+  });
+
+  it("addLocalMessage makes no row of its own: a new chat's row is its spawn, and chat.spawned reconciles it", () => {
     const s = useChatStore.getState();
-    // The `+ New chat` flow navigates to /chats/<id> the instant createChat
-    // returns — BEFORE the host's chat.spawned lands. Without an optimistic
-    // row, ChatRoute would render "Chat <id> not found yet". The seeded row
-    // (with the chosen folder) makes the transcript render immediately.
-    s.addLocalMessage('c_new', 'first turn', 'lid-new', '~/projects/portfolio');
-    const row = useChatStore.getState().chats['c_new'];
-    expect(row).toBeDefined();
-    expect(row?.folder).toBe('~/projects/portfolio');
-    expect(row?.preview).toBe('first turn');
-    // chat.spawned then reconciles the row in place (no duplicate, folder kept).
+    s.addLocalMessage('c_new', 'first turn', 'lid-new');
+    expect(useChatStore.getState().chats['c_new']).toBeUndefined();
+    expect(useChatStore.getState().timelines['c_new']).toHaveLength(1);
+    s.adoptRow(newRow('c_new', 'd1', '~/projects/portfolio'));
+    s.addLocalMessage('c_new', 'second', 'lid-2');
+    expect(useChatStore.getState().chats['c_new']?.preview).toBe('second');
     s.applyEvent({
       type: 'chat.spawned',
       hostId: 'd1',
@@ -256,7 +263,6 @@ describe('chatStore reducer', () => {
     expect(Object.keys(useChatStore.getState().chats).filter((id) => id === 'c_new')).toHaveLength(
       1,
     );
-    expect(useChatStore.getState().chats['c_new']?.folder).toBe('~/projects/portfolio');
   });
 
   it('chat.message_delta accumulates progressively, then chat.message finalises in place (no duplicate)', () => {
@@ -838,7 +844,7 @@ describe('chatStore reducer', () => {
       error: { code: 'no_model_catalogue', message: 'no last-used model on d1' },
       seq: -1,
     });
-    expect(useChatStore.getState().chats['ghost-1']).toBeDefined();
+    expect(useChatStore.getState().chats['ghost-1']).toBeUndefined();
 
     // The POST's 400 names the id to retract.
     useChatStore.getState().retractChat('ghost-1');
@@ -1822,10 +1828,7 @@ describe('chatStore reducer', () => {
     ).not.toThrow();
   });
 
-  it('applyEvent ensures a row with an empty folder when a non-spawn event is the first thing seen for a chat', () => {
-    // chat.message (and tool_call/tool_result/permission_request/message_delta)
-    // call ensureRow(chatId) with NO folder arg — for a never-before-seen chat
-    // this exercises the `folder ?? ''` default.
+  it('a non-spawn event for a chat with no row makes none: a row needs a host, and only the list or chat.spawned name one', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'brand-new',
@@ -1833,14 +1836,14 @@ describe('chatStore reducer', () => {
       content: 'hello',
       seq: 0,
     });
-    expect(useChatStore.getState().chats['brand-new']?.folder).toBe('');
+    expect(useChatStore.getState().chats['brand-new']).toBeUndefined();
   });
 
   it('addLocalMessage carries attachments onto the optimistic entry when provided', () => {
     const attachments = [
       { id: 'a1', name: 'x.png', mimeType: 'image/png', kind: 'image' as const },
     ];
-    useChatStore.getState().addLocalMessage('c1', 'see this', 'lid-att', '~/p', attachments);
+    useChatStore.getState().addLocalMessage('c1', 'see this', 'lid-att', attachments);
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]?.attachments).toEqual(attachments);
   });
@@ -1851,24 +1854,6 @@ describe('chatStore reducer', () => {
     expect(() => s.applyEvent({ type: 'host.online', hostId: 'd1' })).not.toThrow();
     // The default case returns early — no state mutation at all.
     expect(useChatStore.getState().chats).toBe(before);
-  });
-
-  it('clearDelivery/failDelivery/retryDelivery are no-ops when the chat has no timeline', () => {
-    const s = useChatStore.getState();
-    expect(() => s.clearDelivery('never-seen', 'x')).not.toThrow();
-    expect(() => s.failDelivery('never-seen', 'x')).not.toThrow();
-    expect(() => s.retryDelivery('never-seen', 'x')).not.toThrow();
-  });
-
-  it('clearDelivery/failDelivery/retryDelivery are no-ops when the localId is not found', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.addLocalMessage('c1', 'hi', 'lid-1');
-    const before = useChatStore.getState().timelines['c1'];
-    s.clearDelivery('c1', 'does-not-exist');
-    s.failDelivery('c1', 'does-not-exist');
-    s.retryDelivery('c1', 'does-not-exist');
-    expect(useChatStore.getState().timelines['c1']).toBe(before);
   });
 });
 
@@ -2601,7 +2586,7 @@ describe('chatStore — live voice-note transcription', () => {
   });
 
   it('addTranscribingMessage seeds an optimistic user bubble in the transcribing state', () => {
-    useChatStore.getState().addTranscribingMessage('c1', 'VN1', '/x/folder');
+    useChatStore.getState().addTranscribingMessage('c1', 'VN1');
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const entry = tl.find((e) => e.localId === 'VN1');
     expect(entry).toBeDefined();
@@ -2609,13 +2594,11 @@ describe('chatStore — live voice-note transcription', () => {
     expect(entry?.role).toBe('user');
     expect(entry?.transcribing).toBe(true);
     expect(entry?.content ?? '').toBe('');
-    // It seeds a row for a brand-new chat so ChatRoute renders immediately.
-    expect(useChatStore.getState().chats['c1']).toBeDefined();
   });
 
   it('resolveTranscription fills the SAME bubble with the recognised text and clears transcribing', () => {
     const s = useChatStore.getState();
-    s.addTranscribingMessage('c1', 'VN1', '/x/folder');
+    s.addTranscribingMessage('c1', 'VN1');
     s.resolveTranscription('c1', 'VN1', 'check the oven');
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     // No duplicate — the same entry is updated in place.
@@ -2624,7 +2607,6 @@ describe('chatStore — live voice-note transcription', () => {
     const entry = users[0]!;
     expect(entry.content).toBe('check the oven');
     expect(entry.transcribing).toBeFalsy();
-    expect(entry.deliveryPending).toBeFalsy();
     // localId is retained so the persisted [voice • web] echo reconciles by
     // content on replay instead of appending a duplicate.
     expect(entry.localId).toBe('VN1');
@@ -2632,7 +2614,7 @@ describe('chatStore — live voice-note transcription', () => {
 
   it('a chat.message persisted echo arriving BEFORE resolveTranscription folds into the transcribing placeholder (no duplicate)', () => {
     const s = useChatStore.getState();
-    s.addTranscribingMessage('c1', 'VN1', '/x/folder');
+    s.addTranscribingMessage('c1', 'VN1');
     // The host's broadcast wins the race against the HTTP upload response
     // that would otherwise call resolveTranscription. Its localId is one the
     // server minted for the injected chat.input, never VN1, so it can't match
@@ -2660,7 +2642,7 @@ describe('chatStore — live voice-note transcription', () => {
 
   it('resolveTranscription with an empty/whitespace transcript removes the placeholder bubble', () => {
     const s = useChatStore.getState();
-    s.addTranscribingMessage('c1', 'VN1', '/x/folder');
+    s.addTranscribingMessage('c1', 'VN1');
     s.resolveTranscription('c1', 'VN1', '   ');
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.some((e) => e.localId === 'VN1')).toBe(false);
@@ -2668,7 +2650,7 @@ describe('chatStore — live voice-note transcription', () => {
 
   it('cancelTranscription removes the placeholder bubble (upload failed / aborted)', () => {
     const s = useChatStore.getState();
-    s.addTranscribingMessage('c1', 'VN1', '/x/folder');
+    s.addTranscribingMessage('c1', 'VN1');
     s.cancelTranscription('c1', 'VN1');
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.some((e) => e.localId === 'VN1')).toBe(false);
@@ -2676,7 +2658,7 @@ describe('chatStore — live voice-note transcription', () => {
 
   it('a persisted [voice • web] echo reconciles against the resolved bubble (no duplicate)', () => {
     const s = useChatStore.getState();
-    s.addTranscribingMessage('c1', 'VN1', '/x/folder');
+    s.addTranscribingMessage('c1', 'VN1');
     s.resolveTranscription('c1', 'VN1', 'check the oven');
     // The host persists the turn with a [voice • web] prefix; on replay it
     // arrives as a normal chat.message and must fold into the optimistic bubble.
@@ -2692,18 +2674,6 @@ describe('chatStore — live voice-note transcription', () => {
     expect(users.length).toBe(1);
     expect(users[0]!.localId).toBeUndefined(); // promoted to the persisted seq
     expect(users[0]!.seq).toBe(3);
-  });
-
-  it('addTranscribingMessage reuses an existing chat row and tolerates an omitted folder', () => {
-    const s = useChatStore.getState();
-    // Row already exists (spawned) → the optimistic seed reuses it, not emptyRow.
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/proj' });
-    s.addTranscribingMessage('c1', 'VN1'); // no folder arg
-    expect(useChatStore.getState().chats['c1']?.folder).toBe('~/proj');
-    // A brand-new chat with no folder arg still seeds a row (empty folder).
-    s.addTranscribingMessage('fresh', 'VN2');
-    expect(useChatStore.getState().chats['fresh']).toBeDefined();
-    expect(useChatStore.getState().chats['fresh']?.folder).toBe('');
   });
 
   // spec/02 § Context compression — the boundary rides in on an ordinary
@@ -2844,7 +2814,7 @@ describe('chatStore — live voice-note transcription', () => {
     const s = useChatStore.getState();
     expect(() => s.resolveTranscription('nope', 'x', 'hi')).not.toThrow();
     expect(() => s.cancelTranscription('nope', 'x')).not.toThrow();
-    s.addTranscribingMessage('c1', 'VN1', '/x');
+    s.addTranscribingMessage('c1', 'VN1');
     const before = useChatStore.getState().timelines['c1'];
     s.resolveTranscription('c1', 'other', 'hi');
     expect(useChatStore.getState().timelines['c1']).toBe(before); // unchanged reference
@@ -2962,13 +2932,13 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
     s.applyEvent({
       type: 'chat.error',
       chatId: 'c1',
-      error: { code: 'daemon_unavailable', message: 'host is offline' },
+      error: { code: 'claude_oauth_missing', message: 'no credential' },
       seq: 1,
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(2);
     expect(tl.find((e) => e.kind === 'message')?.turnFailure).toBeUndefined();
-    expect(tl.find((e) => e.kind === 'error')?.errorCode).toBe('daemon_unavailable');
+    expect(tl.find((e) => e.kind === 'error')?.errorCode).toBe('claude_oauth_missing');
   });
 
   it('sdk_error with no matching message and no fallback target falls through to a standalone row (no silent drop)', () => {
@@ -2989,14 +2959,9 @@ describe('chat.error reducer (spec/12 § Guaranteed input delivery)', () => {
   });
 });
 
-// spec/04 § Activity — the host↔server link dropping mid-turn is a passing
-// condition, not the outcome of a turn. The server raises `daemon_unavailable`
-// out-of-band so the spinner unsticks, and the host then keeps the promise on
-// that card ("Message will resend."): it re-sends the interrupted turn on
-// hydrate and the chat comes back to `running` on its own. The card was staying
-// put anyway, so a two-second blip left what looked like a permanent failure in
-// the transcript (the reported bug).
-describe('chatStore — a resolved daemon_unavailable notice clears itself', () => {
+// A try-later error (`daemon_unavailable`) is the link's state, which the status line says; the
+// transcript never draws it, and a log that holds one folds as without it.
+describe('chatStore — a try-later error is never drawn', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
   });
@@ -3033,10 +2998,9 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
     return (useChatStore.getState().timelines['c1'] ?? []).filter((e) => e.kind === 'error');
   }
 
-  it('holds the notice while the chat is still errored', () => {
+  it('draws nothing for it, and the chat shows the host as away', () => {
     blip();
-    expect(errorRows()).toHaveLength(1);
-    expect(errorRows()[0]?.errorCode).toBe('daemon_unavailable');
+    expect(errorRows()).toHaveLength(0);
     expect(useChatStore.getState().chats['c1']?.chatStatus?.state).toBe('host_offline');
   });
 
@@ -3074,14 +3038,6 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
     expect(errorRows()).toHaveLength(0);
   });
 
-  it('keeps the notice when the host never comes back (no resolution event, no timer)', async () => {
-    blip();
-    // Nothing else arrives. Time passing is NOT a resolution signal.
-    await new Promise((r) => setTimeout(r, 30));
-    expect(errorRows()).toHaveLength(1);
-    expect(useChatStore.getState().chats['c1']?.chatStatus?.state).toBe('host_offline');
-  });
-
   it('leaves a REAL turn failure in place when the chat goes running again', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
@@ -3104,32 +3060,6 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
     const rows = errorRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]?.errorCode).toBe('claude_oauth_missing');
-  });
-
-  it('clears only the blipped chat — a chat on another host is untouched', () => {
-    blip();
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd2', chatId: 'c2', folder: '~/q' });
-    s.applyEvent({
-      type: 'chat.error',
-      chatId: 'c2',
-      error: { code: 'daemon_unavailable', message: 'Connection to the host was lost.' },
-      seq: -1,
-    });
-    // Only c1's host comes back.
-    s.applyEvent({
-      type: 'chat.state',
-      chatId: 'c1',
-      hostId: 'd1',
-      permissionMode: 'auto',
-      chatStatus: { state: 'running', since: 0 },
-      lastUpdated: 2,
-      lastActivityAt: 2,
-    });
-    expect(errorRows()).toHaveLength(0);
-    expect(
-      (useChatStore.getState().timelines['c2'] ?? []).filter((e) => e.kind === 'error'),
-    ).toHaveLength(1);
   });
 
   it('clears inside a batched replay commit, in arrival order', () => {
@@ -3352,7 +3282,7 @@ describe('pending message is not swallowed by an older same-text echo', () => {
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const pending = tl.find((e) => e.localId === 'new');
     expect(pending).toBeDefined();
-    expect(pending?.deliveryPending).toBe(true);
+    expect(pending?.seq).toBeUndefined();
     expect(tl.filter((e) => e.role === 'user')).toHaveLength(3);
   });
 });

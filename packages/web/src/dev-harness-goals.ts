@@ -141,7 +141,7 @@ export const GOAL_ROWS: RowInput[] = [
     name: 'cadence-calls',
     chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'question' },
     goalSet: sequence(),
-    // Only on its own page, so the Waiting page's card list stays the fixed set the decision specs count.
+    // Only on its own page, so the Inbox's card list stays the fixed set the decision specs count.
     decisions:
       new URLSearchParams(globalThis.location?.search).get('chat') === 'chat_goal_sequence'
         ? [
