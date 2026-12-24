@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  meetingTimeAt,
   EVENT_SCHEMAS,
   formatMeetingClock,
   meetingElapsedMs,
@@ -143,5 +144,17 @@ describe('research cards', () => {
         source: { name: 'n', url: 'javascript:alert(1)' },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('meetingTimeAt', () => {
+  const stretches = [{ from: 1000, to: 2000 }, { from: 5000 }];
+  it('counts only the time the meeting was running', () => {
+    expect(meetingTimeAt(stretches, 500)).toBe(0);
+    expect(meetingTimeAt(stretches, 1500)).toBe(500);
+    expect(meetingTimeAt(stretches, 3000)).toBe(1000);
+    expect(meetingTimeAt(stretches, 5400)).toBe(1400);
+    expect(meetingTimeAt([{ from: 0, to: 10 }], 99)).toBe(10);
+    expect(meetingTimeAt([], 99)).toBe(0);
   });
 });

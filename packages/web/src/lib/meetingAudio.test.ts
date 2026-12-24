@@ -1,15 +1,17 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import type { MeetingState } from '@patch/wire';
 import { setActiveWs } from '../api/ws.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
+import { useUiStore } from '../stores/uiStore.js';
 import {
   __resetMeetingAudioForTests,
   discardHeldMeetingAudio,
   flushMeetingAudio,
   heldMeetingSeconds,
   keepMeetingClip,
+  MAX_CLIPS_IN_FLIGHT,
   startMeetingAudio,
   useHeldMeetingAudio,
 } from './meetingAudio.js';
@@ -55,9 +57,15 @@ describe('meeting audio held on this device', () => {
     useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
     await keepMeetingClip(clip(0));
     expect(sentFrames).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'meeting.audio', capture: 'cap', seq: 0, capturedAt: 1000 }),
+      expect.objectContaining({
+        type: 'meeting.audio',
+        capture: 'cap',
+        seq: 0,
+        capturedAt: 1000,
+        sentAt: expect.any(Number),
+      }),
     );
-    expect(await meetingClipStore.all()).toHaveLength(1);
+    expect(await meetingClipStore.facts()).toHaveLength(1);
     expect(useHeldMeetingAudio.getState().byChat.c1?.clips).toBe(1);
     await flushMeetingAudio();
     expect(sentFrames).toHaveBeenCalledTimes(1);
@@ -66,7 +74,7 @@ describe('meeting audio held on this device', () => {
       byChat: { c1: state({ received: { 'cap/mic': [[0, 0]] }, failed: 0 }) },
     });
     await flushMeetingAudio();
-    expect(await meetingClipStore.all()).toHaveLength(0);
+    expect(await meetingClipStore.facts()).toHaveLength(0);
     expect(useHeldMeetingAudio.getState().byChat.c1).toBeUndefined();
   });
 
@@ -76,7 +84,7 @@ describe('meeting audio held on this device', () => {
     startMeetingAudio();
     await keepMeetingClip(clip(0));
     expect(sentFrames).not.toHaveBeenCalled();
-    expect(await meetingClipStore.all()).toHaveLength(1);
+    expect(await meetingClipStore.facts()).toHaveLength(1);
     link();
     usePresenceStore.setState({ connection: 'connected', hostOnline: true });
     await flushMeetingAudio();
@@ -88,7 +96,7 @@ describe('meeting audio held on this device', () => {
     await keepMeetingClip(clip(0));
     const frame = sentFrames.mock.calls[0]![0];
     expect(frame).not.toHaveProperty('seq');
-    expect(await meetingClipStore.all()).toHaveLength(0);
+    expect(await meetingClipStore.facts()).toHaveLength(0);
   });
 
   it('asks once what the host keeps when the meeting is not known yet', async () => {
@@ -96,7 +104,7 @@ describe('meeting audio held on this device', () => {
     await flushMeetingAudio();
     expect(sentFrames).toHaveBeenCalledTimes(1);
     expect(sentFrames).toHaveBeenCalledWith({ type: 'meeting.get_request', chatId: 'c1' });
-    expect(await meetingClipStore.all()).toHaveLength(1);
+    expect(await meetingClipStore.facts()).toHaveLength(1);
   });
 
   it('discards one meeting only, and counts minutes for the sign-out question', async () => {
@@ -104,8 +112,9 @@ describe('meeting audio held on this device', () => {
     await meetingClipStore.put(clip(1, { chatId: 'c2' }));
     expect(await heldMeetingSeconds()).toBeCloseTo(2, 0);
     await discardHeldMeetingAudio('c1');
-    const left = await meetingClipStore.all();
+    const left = await meetingClipStore.facts();
     expect(left.map((c) => c.chatId)).toEqual(['c2']);
+    expect(await meetingClipStore.audio(left[0]!.key)).toBe(wav);
   });
 
   it('rejects when the browser will not keep a clip', async () => {
@@ -113,5 +122,93 @@ describe('meeting audio held on this device', () => {
     await expect(keepMeetingClip(clip(0))).rejects.toThrow('full');
     put.mockRestore();
     expect(sentFrames).not.toHaveBeenCalled();
+  });
+
+  it('sends only a few clips at a time and the next as receipts arrive', async () => {
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    for (let i = 0; i < 6; i++) await meetingClipStore.put(clip(i));
+    await flushMeetingAudio();
+    expect(sentFrames).toHaveBeenCalledTimes(MAX_CLIPS_IN_FLIGHT);
+    await flushMeetingAudio();
+    expect(sentFrames).toHaveBeenCalledTimes(MAX_CLIPS_IN_FLIGHT);
+    useMeetingStore.setState({
+      byChat: { c1: state({ received: { 'cap/mic': [[0, 1]] }, failed: 0 }) },
+    });
+    await flushMeetingAudio();
+    expect(sentFrames).toHaveBeenCalledTimes(MAX_CLIPS_IN_FLIGHT + 2);
+  });
+
+  it('reads the audio of the clips it sends and of no others', async () => {
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    for (let i = 0; i < 8; i++) await meetingClipStore.put(clip(i));
+    const audio = vi.spyOn(meetingClipStore, 'audio');
+    await flushMeetingAudio();
+    expect(audio).toHaveBeenCalledTimes(MAX_CLIPS_IN_FLIGHT);
+    audio.mockRestore();
+  });
+
+  it('does not send again because another host changed, but does when its own host comes back', async () => {
+    startMeetingAudio();
+    useChatStore.setState({ chats: { c1: { hostId: 'h1' } } } as never);
+    const hosts = (h1: boolean) =>
+      ({
+        h1: { hostId: 'h1', online: h1 },
+        h2: { hostId: 'h2', online: true },
+      }) as never;
+    usePresenceStore.setState({ hosts: hosts(true) });
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    await keepMeetingClip(clip(0));
+    expect(sentFrames).toHaveBeenCalledTimes(1);
+    usePresenceStore.setState({
+      hosts: { ...(hosts(true) as object), h2: { hostId: 'h2', online: false } } as never,
+    });
+    await flushMeetingAudio();
+    expect(sentFrames).toHaveBeenCalledTimes(1);
+    usePresenceStore.setState({ hosts: hosts(false) });
+    usePresenceStore.setState({ hosts: hosts(true) });
+    await flushMeetingAudio();
+    expect(sentFrames).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the audio of a meeting the host says is gone, and says so', async () => {
+    startMeetingAudio();
+    const push = vi.spyOn(useUiStore.getState(), 'pushError');
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    await keepMeetingClip(clip(0));
+    useMeetingStore.setState({ byChat: { c1: null } });
+    await vi.waitFor(async () => expect(await meetingClipStore.facts()).toHaveLength(0));
+    expect(push).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Meeting audio dropped' }),
+      expect.anything(),
+    );
+    expect(useHeldMeetingAudio.getState().byChat.c1).toBeUndefined();
+  });
+
+  it('keeps the audio when the null is only that the meeting has not started yet', async () => {
+    startMeetingAudio();
+    useMeetingStore.setState({ byChat: { c1: null }, capturingChatId: 'c1' });
+    await meetingClipStore.put(clip(0));
+    useMeetingStore.setState({ byChat: { c1: null, c2: null } });
+    await flushMeetingAudio();
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    useMeetingStore.setState({ byChat: { c1: null } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await meetingClipStore.facts()).toHaveLength(1);
+    useMeetingStore.setState({ capturingChatId: null });
+  });
+
+  it('two tabs sending the same clip lose nothing: the second finds it gone and sends nothing', async () => {
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    await meetingClipStore.put(clip(0));
+    const [other] = await meetingClipStore.facts();
+    // The other tab's receipt removes it between this tab reading the facts and reading the audio.
+    const audio = vi.spyOn(meetingClipStore, 'audio').mockImplementationOnce(async () => {
+      await meetingClipStore.remove(other!);
+      return undefined;
+    });
+    await flushMeetingAudio();
+    audio.mockRestore();
+    expect(sentFrames).not.toHaveBeenCalled();
+    expect(await meetingClipStore.facts()).toHaveLength(0);
   });
 });

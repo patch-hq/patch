@@ -357,6 +357,27 @@ export const MeetingAudioLedger = z
   .strict();
 export type MeetingAudioLedger = z.infer<typeof MeetingAudioLedger>;
 
+/** A stretch of the host's wall clock in which the meeting was running: from when it started or resumed to when it paused or ended (open while it runs). */
+export const MeetingStretch = z
+  .object({ from: z.number().int(), to: z.number().int().optional() })
+  .strict();
+export type MeetingStretch = z.infer<typeof MeetingStretch>;
+
+/**
+ * Meeting time (ms) at host wall-clock `wallMs`: the running time of the stretches before it, plus the part of its own.
+ * A moment in a pause is the moment the pause began; before the meeting is 0; after it, the whole.
+ */
+export function meetingTimeAt(stretches: readonly MeetingStretch[], wallMs: number): number {
+  let before = 0;
+  for (const s of stretches) {
+    if (wallMs < s.from) return before;
+    const to = s.to ?? Infinity;
+    if (wallMs <= to) return before + (wallMs - s.from);
+    before += to - s.from;
+  }
+  return before;
+}
+
 export const MeetingState = z
   .object({
     status: MeetingStatus,
@@ -403,6 +424,8 @@ export const MeetingState = z
     error: z.string().nullable(),
     /** Which clips the host holds. Present from a host that keeps clips (protocol 22). */
     audio: MeetingAudioLedger.optional(),
+    /** When the meeting was running, on the host's clock: what a clip's capture time is read against, so a late clip lands where it was said. Present from a host that keeps clips. */
+    stretches: z.array(MeetingStretch).optional(),
   })
   .strict();
 export type MeetingState = z.infer<typeof MeetingState>;

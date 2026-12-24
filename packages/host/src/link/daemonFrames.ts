@@ -53,9 +53,11 @@ function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): Frame
       }
     },
     'meeting.audio': (e) => {
-      const given = [e.capture, e.seq, e.capturedAt].filter((x) => x !== undefined).length;
-      if (given !== 0 && given !== 3)
-        throw new Error('meeting.audio needs all of capture, seq and capturedAt, or none');
+      const given = [e.capture, e.seq, e.capturedAt, e.sentAt].filter(
+        (x) => x !== undefined,
+      ).length;
+      if (given !== 0 && given !== 4)
+        throw new Error('meeting.audio needs all of capture, seq, capturedAt and sentAt, or none');
       return m.ingestAudio(
         e.chatId,
         e.source,
@@ -63,7 +65,7 @@ function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): Frame
         e.speakerName,
         e.device,
         e.capture !== undefined
-          ? { capture: e.capture, seq: e.seq!, capturedAt: e.capturedAt! }
+          ? { capture: e.capture, seq: e.seq!, capturedAt: e.capturedAt!, sentAt: e.sentAt! }
           : undefined,
       );
     },

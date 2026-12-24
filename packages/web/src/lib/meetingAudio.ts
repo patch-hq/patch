@@ -2,16 +2,16 @@
 // storage first, then sent; the host writes it to its own disk and lists its number on the meeting's state
 // (`audio.received`), and only then does the clip go from here. A clip is sent again when the link or the host comes
 // back, when the state shows the host lacks it, and when the page opens: no timer. A host that does not keep clips
-// (its state has no `audio`) is sent today's frames and nothing is kept for it.
+// (its state has no `audio`) is sent the clip with no number, and nothing is kept for it.
 
 import { create } from 'zustand';
 import { errorCopy, type MeetingState } from '@patch/wire';
-import { usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { getActiveWs } from '../api/ws.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { accountIdOf, loadCredential } from './credential.js';
-import { clipKey, clipSeconds, meetingClipStore, type HeldClip } from './meetingClipStore.js';
+import { meetingClipStore, type ClipFacts, type HeldClip } from './meetingClipStore.js';
 
 /** What this browser holds for each chat's meeting, for the panel. */
 interface Held {
@@ -19,9 +19,11 @@ interface Held {
 }
 export const useHeldMeetingAudio = create<Held>(() => ({ byChat: {} }));
 
-const mine = (c: HeldClip): boolean => c.accountId === (accountIdOf(loadCredential()) ?? '');
+const mine = (c: ClipFacts): boolean => c.accountId === (accountIdOf(loadCredential()) ?? '');
 
-/** Clips sent over this link and not yet receipted: not sent again until the link or the host changes. */
+/** Clips on the wire to the host and not yet receipted: no more than this many at once, so Stop and every other message still get through a slow link. */
+export const MAX_CLIPS_IN_FLIGHT = 3;
+/** Keys of the clips sent over this link and not yet receipted: not sent again until the link, or that chat's host, comes back. */
 const sent = new Set<string>();
 /** Chats whose state has been asked for, so a clip waiting to learn what its host keeps asks once. */
 const asked = new Set<string>();
@@ -29,20 +31,20 @@ let work: Promise<void> = Promise.resolve();
 
 export async function refreshHeld(): Promise<void> {
   const byChat: Held['byChat'] = {};
-  for (const c of (await meetingClipStore.all()).filter(mine)) {
+  for (const c of (await meetingClipStore.facts()).filter(mine)) {
     const h = (byChat[c.chatId] ??= { clips: 0, seconds: 0 });
     h.clips++;
-    h.seconds += clipSeconds(c);
+    h.seconds += c.seconds;
   }
   useHeldMeetingAudio.setState({ byChat }, true);
 }
 
-const held = (m: MeetingState, c: HeldClip): boolean =>
+const held = (m: MeetingState, c: ClipFacts): boolean =>
   m.audio?.received[`${c.capture}/${c.source}`]?.some(([a, b]) => c.seq >= a && c.seq <= b) ??
   false;
 
 async function flushNow(): Promise<void> {
-  const clips = (await meetingClipStore.all()).filter(mine);
+  const clips = (await meetingClipStore.facts()).filter(mine);
   const linked = usePresenceStore.getState().connection === 'connected';
   for (const c of clips) {
     const m = useMeetingStore.getState().byChat[c.chatId];
@@ -54,37 +56,45 @@ async function flushNow(): Promise<void> {
       }
       continue;
     }
+    // A host that has no meeting for the chat is dealt with where its answer arrives (`dropWhenGone`).
     if (m === null) continue;
     if (m.audio && held(m, c)) {
       await meetingClipStore.remove(c);
-      sent.delete(clipKey(c));
+      sent.delete(c.key);
       continue;
     }
     if (!linked) continue;
     const ws = getActiveWs();
     if (!ws) continue;
+    if (m.audio) {
+      if (sent.has(c.key) || sent.size >= MAX_CLIPS_IN_FLIGHT) continue;
+    }
+    // Only this clip's audio is read, to send it; another tab may have let it go already.
+    const audioBase64 = await meetingClipStore.audio(c.key);
+    if (audioBase64 === undefined) continue;
     const base = {
       type: 'meeting.audio' as const,
       chatId: c.chatId,
       source: c.source,
-      audioBase64: c.audioBase64,
+      audioBase64,
       ...(c.speakerName ? { speakerName: c.speakerName } : {}),
       device: c.device,
     };
-    if (!m.audio) {
-      // A host that keeps no clips is sent today's frame, and nothing is kept for it.
-      try {
+    try {
+      if (!m.audio) {
+        // A host that does not say it keeps clips is sent the clip with no number, and nothing is kept for it.
         ws.send(base);
         await meetingClipStore.remove(c);
-      } catch (e) {
-        console.warn(`meeting audio: not sent yet: ${(e as Error).message}`);
+      } else {
+        ws.send({
+          ...base,
+          capture: c.capture,
+          seq: c.seq,
+          capturedAt: c.capturedAt,
+          sentAt: Date.now(),
+        });
+        sent.add(c.key);
       }
-      continue;
-    }
-    if (sent.has(clipKey(c))) continue;
-    try {
-      ws.send({ ...base, capture: c.capture, seq: c.seq, capturedAt: c.capturedAt });
-      sent.add(clipKey(c));
     } catch (e) {
       console.warn(`meeting audio: not sent yet: ${(e as Error).message}`);
     }
@@ -109,39 +119,93 @@ export async function keepMeetingClip(clip: HeldClip): Promise<void> {
   await flushMeetingAudio();
 }
 
-/** Throw away the audio held for one meeting, as the person says. */
-export async function discardHeldMeetingAudio(chatId: string): Promise<void> {
-  for (const c of (await meetingClipStore.all()).filter((c) => c.chatId === chatId && mine(c))) {
+async function drop(chatId: string): Promise<ClipFacts[]> {
+  const gone = (await meetingClipStore.facts()).filter((c) => c.chatId === chatId && mine(c));
+  for (const c of gone) {
     await meetingClipStore.remove(c);
-    sent.delete(clipKey(c));
+    sent.delete(c.key);
   }
   await refreshHeld();
+  return gone;
+}
+
+/** Throw away the audio held for one meeting, as the person says. */
+export async function discardHeldMeetingAudio(chatId: string): Promise<void> {
+  await drop(chatId);
+}
+
+/**
+ * A host answered that the chat has no meeting. A host answers that only for a meeting that was deleted (here or on
+ * another device) or a chat it does not hold: it reads its own disk before it answers, so it is never "not loaded
+ * yet". The audio went with the meeting, and the person is told. A chat this page is capturing for is left alone: its
+ * start may not have reached the host yet.
+ */
+async function dropWhenGone(chatId: string): Promise<void> {
+  if (useMeetingStore.getState().capturingChatId === chatId) return;
+  const gone = await drop(chatId);
+  if (gone.length === 0) return;
+  const minutes = Math.max(1, Math.round(gone.reduce((n, c) => n + c.seconds, 0) / 60));
+  useUiStore.getState().pushError(errorCopy.title('meetingAudioDropped'), {
+    detail: `The meeting is gone, so its ${minutes} min of held audio was dropped.`,
+  });
 }
 
 /** Minutes of meeting audio on this device that the host does not have yet, for the sign-out question. */
 export async function heldMeetingSeconds(): Promise<number> {
-  return (await meetingClipStore.all()).filter(mine).reduce((n, c) => n + clipSeconds(c), 0);
+  return (await meetingClipStore.facts()).filter(mine).reduce((n, c) => n + c.seconds, 0);
+}
+
+const forget = (chatId?: string): void => {
+  for (const k of [...sent])
+    if (chatId === undefined || k.startsWith(`${chatId}\0`)) sent.delete(k);
+  if (chatId === undefined) asked.clear();
+  else asked.delete(chatId);
+};
+
+/** Whether the host a chat lives on is online, as `s` says. */
+function hostUp(chatId: string, s: ReturnType<typeof usePresenceStore.getState>): boolean {
+  const hostId = useChatStore.getState().chats[chatId]?.hostId;
+  return hostId ? (s.hosts[hostId]?.online ?? false) : s.hostOnline;
 }
 
 let started = false;
-/** Once, when the page opens: carry on from what is held, and send again whenever the link or a host comes back or the state changes. */
+const unsubscribe: (() => void)[] = [];
+/** Once, when the page opens: carry on from what is held, and send again whenever the link or a chat's own host comes back or the state changes. */
 export function startMeetingAudio(): void {
   if (started) return;
   started = true;
-  useMeetingStore.subscribe((s, prev) => {
-    if (s.byChat !== prev.byChat) void flushMeetingAudio();
-  });
-  usePresenceStore.subscribe((s, prev) => {
-    if (
-      s.connection === prev.connection &&
-      s.hostOnline === prev.hostOnline &&
-      s.hosts === prev.hosts
-    )
-      return;
-    sent.clear();
-    asked.clear();
-    void flushMeetingAudio();
-  });
+  unsubscribe.push(
+    useMeetingStore.subscribe((s, prev) => {
+      if (s.byChat === prev.byChat) return;
+      for (const [chatId, m] of Object.entries(s.byChat)) {
+        if (m === null && prev.byChat[chatId] !== null) void dropWhenGone(chatId);
+      }
+      void flushMeetingAudio();
+    }),
+  );
+  const up = new Map<string, boolean>();
+  unsubscribe.push(
+    usePresenceStore.subscribe((s, prev) => {
+      if (s.connection !== prev.connection) {
+        forget();
+        void flushMeetingAudio();
+        return;
+      }
+      // Only a chat's own host coming back (or going) makes its clips go again: another host's update does not.
+      let changed = false;
+      for (const chatId of Object.keys(useHeldMeetingAudio.getState().byChat)) {
+        const now = hostUp(chatId, s);
+        if (up.get(chatId) !== now) {
+          if (up.has(chatId)) {
+            forget(chatId);
+            changed = true;
+          }
+          up.set(chatId, now);
+        }
+      }
+      if (changed) void flushMeetingAudio();
+    }),
+  );
   void flushMeetingAudio();
 }
 
@@ -151,5 +215,6 @@ export function __resetMeetingAudioForTests(): void {
   asked.clear();
   work = Promise.resolve();
   started = false;
+  for (const off of unsubscribe.splice(0)) off();
   useHeldMeetingAudio.setState({ byChat: {} }, true);
 }

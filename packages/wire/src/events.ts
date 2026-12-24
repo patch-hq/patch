@@ -6207,11 +6207,14 @@ export const MeetingAudioEvent = z
     device: z.string().min(1).optional(),
     /**
      * A clip the surface keeps until the host holds it: which run of the microphone, its number in that run's lane
-     * (from 0, no gaps) and when it was captured. Sent again under the same three, it is the same clip. All three or none.
+     * (from 0, no gaps), when it was captured, and what the surface's clock said as it sent it (the host reads the
+     * difference from its own clock, so a surface whose clock is wrong still puts the clip in the right place).
+     * Sent again under the same capture, lane and number, it is the same clip. All four or none.
      */
     capture: z.string().min(1).optional(),
     seq: z.number().int().min(0).optional(),
     capturedAt: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type MeetingAudioEvent = z.infer<typeof MeetingAudioEvent>;
