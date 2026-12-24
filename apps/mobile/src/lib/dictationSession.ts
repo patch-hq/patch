@@ -341,6 +341,8 @@ async function sendNote(id: number): Promise<void> {
   }
   noteHooks.delete(rec.id);
   store.setState({ session: null });
+  // Said here, not by the overlay: a note taken up after a restart has no overlay.
+  if (transcript.trim() === '') toast(errorCopy.title('nothingHeard'));
   hooks?.delivered(transcript);
   await keepFact(rec, { landed: true });
   if (await removeAudio(rec.id)) await resumeRecordings();
