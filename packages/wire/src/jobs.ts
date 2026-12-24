@@ -1027,8 +1027,8 @@ export type JobLatestRun = z.infer<typeof JobLatestRun>;
 /**
  * A row of `GET /api/jobs`. The list carries each job's latest run so the page
  * draws a last-fired per row from the one request, rather than every row
- * fetching its own history. Absent on `GET /api/jobs/:id`, which the editors
- * parse as `JobWithCounts`.
+ * fetching its own history. The editors open a row of this list. Absent on
+ * `GET /api/jobs/:id`, which is a `JobWithCounts`.
  */
 export const JobListEntry = JobWithCounts.extend({
   latestRun: JobLatestRun.nullable().optional(),
