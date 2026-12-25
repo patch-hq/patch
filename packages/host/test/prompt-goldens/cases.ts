@@ -213,8 +213,6 @@ export function buildPromptGoldens(): Goldens {
   g['oneshot.system.research'] = RESEARCH_SYSTEM_PROMPT;
   g['oneshot.system.investigator'] = INVESTIGATOR_SYSTEM_PROMPT;
   g['oneshot.title'] = buildTitlePrompt({
-    chatId: 'chat-1',
-    folder: '/work/app',
     userMessage: 'can you help me respond to the workday form?',
   });
   const calls = [
