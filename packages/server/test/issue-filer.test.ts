@@ -237,6 +237,17 @@ describe('hostTurnFailureReport', () => {
       ),
     ).toBeNull();
   });
+  it('ignores a model the ChatGPT account has no access to', () => {
+    expect(
+      hostTurnFailureReport(
+        err(
+          'sdk_error',
+          '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-6-astra\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found","subreason":"model_not_in_accessible_catalog"}}',
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+  });
   it('ignores server-generated, non-sdk and limit errors', () => {
     expect(hostTurnFailureReport(err('sdk_error', 'boom'), null)).toBeNull();
     expect(hostTurnFailureReport(err('daemon_unavailable', 'lost'), 'host-1')).toBeNull();

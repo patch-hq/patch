@@ -144,6 +144,14 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   // (auto_mode_unchecked): the permission service was unavailable, and a retry or another
   // permission mode works. It is not a defect in Patch.
   if (/\[auto_mode_unchecked\]/.test(message)) return null;
+  // Codex refused a model the signed-in ChatGPT account's plan does not include
+  // (model_not_in_accessible_catalog): the account's entitlement, not a defect in Patch (#2786).
+  if (
+    /model_not_in_accessible_catalog|is not supported when using Codex with a ChatGPT account/.test(
+      message,
+    )
+  )
+    return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 
