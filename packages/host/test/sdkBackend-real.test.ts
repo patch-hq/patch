@@ -458,6 +458,37 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
     });
   });
 
+  it('has Claude Code enforce the answer schema, with one more turn to fill it in', async () => {
+    const calls: Array<{ options: Record<string, unknown> }> = [];
+    const { createRealSdkBackend } = await loadRealBackend((args) => {
+      calls.push(args as { options: Record<string, unknown> });
+      return (async function* () {
+        yield { type: 'result', session_id: 's', structured_output: { answer: 'Photo triage' } };
+      })();
+    });
+    const schema = { type: 'object' };
+    const said = await drain(
+      createRealSdkBackend().run({
+        prompt: 'Name this chat',
+        inferenceProfile: 'classifier',
+        answerSchema: schema,
+        cwd: '/tmp',
+        abortController: new AbortController(),
+        oauthAccessToken: 'tok',
+        permissionMode: 'bypassPermissions',
+      }),
+    );
+    expect(calls[0]!.options).toMatchObject({
+      tools: [],
+      maxTurns: 2,
+      outputFormat: { type: 'json_schema', schema },
+    });
+    expect(calls[0]!.options['systemPrompt']).not.toContain('Do not use tools');
+    expect(said).toContainEqual(
+      expect.objectContaining({ type: 'result', structured: { answer: 'Photo triage' } }),
+    );
+  });
+
   it("sends a turn's message under the id Patch records for it, and a new session under the chosen id", async () => {
     const calls: Array<{ prompt: unknown; options: Record<string, unknown> }> = [];
     const { createRealSdkBackend } = await loadRealBackend((args) => {
@@ -536,6 +567,65 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
       mcpServers: {},
     });
     expect(calls[0]!.options['maxTurns']).toBeGreaterThan(1);
+  });
+
+  it('omits model + mcpServers when unset and defaults permissionMode; includes them when set', async () => {
+    const calls: Array<{ prompt: unknown; options: Record<string, unknown> }> = [];
+    const { createRealSdkBackend } = await loadRealBackend((args) => {
+      calls.push(args as { prompt: unknown; options: Record<string, unknown> });
+      return (async function* () {
+        yield { type: 'result', session_id: 's' };
+      })();
+    });
+    const backend = createRealSdkBackend();
+    const ac = new AbortController();
+
+    await drain(
+      backend.run({ prompt: 'a', cwd: '/tmp', abortController: ac, oauthAccessToken: 'tok' }),
+    );
+    expect('model' in calls[0]!.options).toBe(false);
+    expect(calls[0]!.options['permissionMode']).toBe('auto');
+    expect(calls[0]!.options['mcpServers']).toBeUndefined();
+
+    await drain(
+      backend.run({
+        prompt: 'b',
+        cwd: '/tmp',
+        abortController: ac,
+        oauthAccessToken: 'tok',
+        model: 'claude-opus',
+        permissionMode: 'plan',
+        mcpServer: { command: 'node', args: ['server.js'], env: { FOO: 'bar' } },
+        extraMcpServers: [
+          {
+            name: 'playwright',
+            command: 'npx',
+            args: ['@playwright/mcp@latest', '--headless'],
+            env: {},
+          },
+          { name: 'my-tools', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
+        ],
+      }),
+    );
+    expect(calls[1]!.options['model']).toBe('claude-opus');
+    expect(calls[1]!.options['permissionMode']).toBe('plan');
+    const servers = calls[1]!.options['mcpServers'] as Record<string, unknown>;
+    // The host's enabled MCP servers (Settings → MCP) go by private file, off the command line.
+    const file = (calls[1]!.options['extraArgs'] as Record<string, string>)['mcp-config']!;
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      mcpServers: {
+        playwright: {
+          type: 'stdio',
+          command: 'npx',
+          args: ['@playwright/mcp@latest', '--headless'],
+          env: {},
+        },
+        'my-tools': { type: 'stdio', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
+      },
+    });
+    expect(servers).toEqual({
+      patch: { type: 'stdio', command: 'node', args: ['server.js'], env: { FOO: 'bar' } },
+    });
   });
 
   it('wires patch alone when the host has no enabled MCP servers, and nothing without mcpServer', async () => {

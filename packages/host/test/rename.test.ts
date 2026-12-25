@@ -27,7 +27,7 @@ function setup(
   opts: {
     generateTitle?: (input: {
       chatId: string;
-      firstUserMessage: string;
+      userMessage: string;
       folder: string;
     }) => Promise<string | null>;
   } = {},
@@ -114,6 +114,21 @@ describe('Host setName (spec/04 § Name — rename)', () => {
     await host2.resumeChat(chatId);
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv && 'name' in stateEv && stateEv.name).toBe('Persisted Name');
+  });
+
+  it('is not activity: the chat keeps its place in a list sorted by recency', async () => {
+    const { daemon, folder, metaStore } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    const old = 1_600_000_000_000;
+    Object.assign(daemon.chatState.get(chatId)!, { lastUpdated: old, lastActivityAt: old });
+    metaStore.update(chatId, (m) => ({ ...m, updatedAt: old }));
+    await daemon.lifecycle.setName(chatId, 'New Name');
+    expect(daemon.chatState.get(chatId)).toMatchObject({
+      name: 'New Name',
+      lastUpdated: old,
+      lastActivityAt: old,
+    });
+    expect(metaStore.read(chatId)).toMatchObject({ name: 'New Name', updatedAt: old });
   });
 
   it('throws ChatNotFoundError for an unknown chat', async () => {

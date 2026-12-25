@@ -53,8 +53,8 @@ type ReadDeps = Pick<
  */
 export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps: ReadDeps): void {
   // A goal's judge reads its working chat with these same tools, within one check's allowance.
-  const charged = <T extends object>(caller: string, answer: T): T => {
-    const spent = deps.daemon.goals.reads.charge(caller, answer);
+  const charged = <T extends object>(caller: string, answer: T, readChatId?: string): T => {
+    const spent = deps.daemon.goals.reads.charge(caller, answer, readChatId);
     if (spent !== null) throw refuse(429, 'read_allowance_used', spent);
     return answer;
   };
@@ -75,6 +75,7 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
           relayFailure,
         ),
       ),
+      params.id,
     );
   });
 
@@ -96,6 +97,7 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
           relayFailure,
         ),
       ),
+      id,
     );
   });
 

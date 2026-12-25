@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { draftGoalFor, sanitizeGoal } from '../src/goalDraft.js';
+import { draftGoalFor } from '../src/goalDraft.js';
 import { parseLeadingGoal } from '../src/goalCommand.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { createMetaStore } from '../src/meta.js';
@@ -120,27 +120,6 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
   it('throws ChatNotFoundError for an unknown chat', async () => {
     const { daemon } = setup();
     await expect(daemon.goals.setProse('nope', 'x')).rejects.toThrow(ChatNotFoundError);
-  });
-});
-
-describe('sanitizeGoal', () => {
-  it('takes the first non-empty line, drops quotes and a Goal: prefix', () => {
-    expect(sanitizeGoal('\n"Goal: Get the quote  and decide."\nextra')).toBe(
-      'Get the quote and decide.',
-    );
-  });
-  it('is null for an empty reply', () => {
-    expect(sanitizeGoal('  \n ')).toBeNull();
-  });
-  it('rejects a refusal instead of using it as the goal', () => {
-    expect(
-      sanitizeGoal('I cannot provide a goal because there is no conversation to work from.'),
-    ).toBeNull();
-    expect(sanitizeGoal("I'm sorry, but I can't write a goal.")).toBeNull();
-    expect(sanitizeGoal('Install the fix and tell the user it works')).not.toBeNull();
-  });
-  it('caps a runaway reply', () => {
-    expect(sanitizeGoal('x'.repeat(1000))!.length).toBeLessThanOrEqual(400);
   });
 });
 

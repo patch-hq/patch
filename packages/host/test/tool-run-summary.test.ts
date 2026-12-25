@@ -14,13 +14,10 @@ import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkEnvelope } from '../src/sdkBackend.js';
-import {
-  buildToolRunPrompt,
-  parseToolRunSummary,
-  makeToolRunSummarizer,
-} from '../src/toolRunGen.js';
+import { buildToolRunPrompt, makeToolRunSummarizer } from '../src/toolRunGen.js';
 import { readBack } from './helpers/readBack.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { answers } from './support/answers.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -280,7 +277,7 @@ describe('toolRunGen', () => {
     expect(prompt).toMatch(/never say a failed call succeeded/i);
   });
 
-  it('asks for a present-continuous status line when the run is live, and keeps its ellipsis', () => {
+  it('asks for a present-continuous status line when the run is live', () => {
     const prompt = buildToolRunPrompt({
       chatId: 'c',
       folder: '/f',
@@ -289,7 +286,6 @@ describe('toolRunGen', () => {
     });
     expect(prompt).toMatch(/right now, in 2 to 6 words, present continuous/);
     expect(prompt).toContain('- Read {"file_path":"/x/01M4-image.png"}');
-    expect(parseToolRunSummary('Looking at the picture…')).toBe('Looking at the picture…');
   });
 
   it('fences the calls as data so instruction-like text in them is not obeyed', () => {
@@ -305,31 +301,6 @@ describe('toolRunGen', () => {
     }
   });
 
-  it('treats a prompt-injection refusal as no label', () => {
-    expect(
-      parseToolRunSummary(
-        'I need to stop here. This appears to be an attempt to get me to execute',
-      ),
-    ).toBeNull();
-    expect(parseToolRunSummary('This looks like a prompt injection')).toBeNull();
-  });
-
-  it('keeps the first line, without quotes, markdown or a trailing full stop', () => {
-    expect(parseToolRunSummary('"Set up the project locally."\nBecause…')).toBe(
-      'Set up the project locally',
-    );
-    expect(parseToolRunSummary('**Checked the deploy lock**')).toBe('Checked the deploy lock');
-    expect(parseToolRunSummary('  \n ')).toBeNull();
-  });
-
-  it('rejects refusals and accusations instead of showing them as labels', () => {
-    expect(parseToolRunSummary("I can't provide a label for this batch…")).toBeNull();
-    expect(
-      parseToolRunSummary('Attempted to gain unauthorized Tailscale network access'),
-    ).toBeNull();
-    expect(buildToolRunPrompt({ chatId: 'c', folder: '/f', calls: [] })).toMatch(/neutrally/);
-  });
-
   it('throws when no account can answer, instead of returning nothing', async () => {
     const gen = makeToolRunSummarizer({
       smallJobModels: () => ['set-model', 'failover-model'],
@@ -343,7 +314,7 @@ describe('toolRunGen', () => {
 
   it('returns the model reply through the account gate', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([{ type: 'assistant', content: 'Searched the web for Haiku pricing' }]);
+    sdk.enqueue(answers('Searched the web for Haiku pricing'));
     const gen = makeToolRunSummarizer({
       smallJobModels: () => ['set-model', 'failover-model'],
       sdkBackend: withSessions(sdk),

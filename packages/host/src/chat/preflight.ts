@@ -144,7 +144,7 @@ export class Preflight {
       }
     }
 
-    host.titles.generate(chatId, unmarked(run.prompt, run.req.job?.mark));
+    host.titles.nameChat(chatId, { userMessage: unmarked(run.prompt, run.req.job?.mark) });
   }
 
   /** What the Manager's message is read after: its prompt, and on a fresh session every open chat. A roster that cannot be read fails the turn. */

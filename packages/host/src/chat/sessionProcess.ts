@@ -120,6 +120,7 @@ export async function startProcess(
     chatId,
     state.model,
     oauth.accessToken,
+    branch.branchId,
     first.restricted,
   );
   const opts: SdkRunOptions = await buildSdkOptions(host, subject, {
@@ -148,7 +149,11 @@ export async function startProcess(
       resumeSessionId: minted ?? resumeId,
       controlContract: survivor?.controlContract ?? CONTROL_CONTRACT,
     },
-    live: { ...(state.model !== undefined ? { model: state.model } : {}), permissionMode },
+    live: {
+      ...(state.model !== undefined ? { model: state.model } : {}),
+      // One taken over was last told its mode by the previous host, so its next message tells it again.
+      ...(survivor === undefined ? { permissionMode } : {}),
+    },
     ...(oauth.expiresAt !== undefined ? { credentialExpiresAt: oauth.expiresAt } : {}),
     newSessionId: minted,
     capture: captured,

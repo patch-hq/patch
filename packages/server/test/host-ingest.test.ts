@@ -29,12 +29,12 @@ describe('host ingest', () => {
     setMessageCount: async () => undefined,
   };
 
-  async function make() {
+  async function make(log = logger) {
     const { store: records } = await openStore();
     const ingest = new HostIngest({
       records,
       chatState,
-      logger,
+      logger: log,
       dataDir: dir,
     });
     return { records, ingest };
@@ -62,6 +62,21 @@ describe('host ingest', () => {
       expect(result.verdict).toBe('refused');
       expect(result.reason).toMatch(/contradicts/);
       expect((await records.page('c1', { limit: 10 })).entries).toHaveLength(1);
+    });
+
+    it('logs which entry was refused and what holds its place, and none of what either says', async () => {
+      const error = vi.fn();
+      const { ingest } = await make({ ...logger, error } as never);
+      await ingest.record(say(4, 'held words'));
+      await ingest.record({ ...say(4, 'sent words'), role: 'user' } as WireEvent);
+      expect(error.mock.calls[0]![0]).toEqual({
+        refusedEntry: {
+          chatId: 'c1',
+          seq: 4,
+          sent: 'chat.message (user)',
+          held: 'chat.message (assistant)',
+        },
+      });
     });
 
     it('takes a turn boundary into the record without showing it to anyone', async () => {

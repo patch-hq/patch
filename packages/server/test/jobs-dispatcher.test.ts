@@ -866,6 +866,7 @@ describe('JobDispatcher', () => {
         chatsReady: async (ids) => {
           await Promise.resolve();
           for (const id of ids) hosts.set(id, 'd1');
+          return new Map();
         },
         chatHost: (chatId) => hosts.get(chatId) ?? null,
       });
@@ -895,6 +896,7 @@ describe('JobDispatcher', () => {
       chatsReady: async (ids) => {
         await Promise.resolve();
         for (const chatId of ids) if (chatId === id) loaded.add(chatId);
+        return new Map();
       },
       chatExists: (chatId) => loaded.has(chatId),
     });

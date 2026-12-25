@@ -102,7 +102,16 @@ export function translateSdkMessage(
   if (type === 'result') {
     const sessionId = typeof m['session_id'] === 'string' ? m['session_id'] : undefined;
     const result = typeof m['result'] === 'string' ? m['result'] : undefined;
-    return [{ type: 'result', sessionId, content: result, raw: msg }];
+    const structured = m['structured_output'];
+    return [
+      {
+        type: 'result',
+        sessionId,
+        content: result,
+        ...(structured !== undefined ? { structured } : {}),
+        raw: msg,
+      },
+    ];
   }
   if (type === 'rate_limit_event') {
     const info = m['rate_limit_info'];

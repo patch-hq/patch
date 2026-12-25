@@ -62,7 +62,7 @@ export function IssueReportingGroups(): JSX.Element {
       <Group>
         <Row
           title="File errors automatically"
-          sub="Server errors and app crashes become GitHub issues. Only the error, build and platform are sent, never chats, ids or paths."
+          sub="Server errors and app crashes become GitHub issues. Only the error, build and platform are sent, never chats or paths. A chat history fault also sends the chat's id."
           testid="issue-reporting"
         >
           <Toggle

@@ -123,6 +123,8 @@ function received(r: Rig): string[] {
     });
 }
 
+const endedTurns = (r: Rig): number => r.events.filter((e) => e.type === 'chat.turn_ended').length;
+
 const processesStarted = (r: Rig): number =>
   readFileSync(join(r.folder, 'argv.jsonl'), 'utf8')
     .split('\n')
@@ -274,6 +276,29 @@ describe('a host restart while the agent is idle', () => {
     await sleep(300);
     return { chatId, next };
   }
+
+  it('runs the next message in the mode of the chat when the turn before the restart was held to auto', async () => {
+    const r = rig();
+    const { chatId, next } = await idleChat(r, async (chatId) => {
+      r.daemon.permissionMode.set(chatId, 'bypassPermissions');
+      await r.daemon.intake.sendInput({ chatId, message: 'first message', localId: 'M1' });
+      await until(() => endedTurns(r) === 1, 'the first turn to end');
+      await r.daemon.intake.sendInput({
+        chatId,
+        message: 'first webhook',
+        localId: 'M2',
+        restricted: true,
+      });
+      await until(() => endedTurns(r) === 2, 'the webhook turn to end');
+    });
+    expect(next.permissionMode.restrictedNow(chatId)).toBe(true);
+    release(r, 'after');
+    await next.intake.sendInput({ chatId, message: 'after restart', localId: 'M3' });
+    await until(() => endedTurns(r) === 3, 'the turn after the restart to end');
+    expect(next.permissionMode.restrictedNow(chatId)).toBe(false);
+    expect(r.events.filter((e) => e.type === 'chat.error')).toEqual([]);
+    expect(processesStarted(r)).toBe(1);
+  }, 60_000);
 
   it("closes a machine chat's process once it is taken over", async () => {
     const r = rig();

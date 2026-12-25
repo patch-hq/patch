@@ -2388,6 +2388,16 @@ describe('codec', () => {
   });
 
   // Group 19: approve-with-edits flow.
+  test('decode rejects chat.permission_response with unknown decision value', () => {
+    const bad = JSON.stringify({
+      type: 'chat.permission_response',
+      requestId: 'r',
+      approve: true,
+      decision: 'maybe',
+    });
+    expect(() => decode(bad)).toThrow(WireDecodeError);
+  });
+
   test('chat.permission_response round-trips with decision + editedNewString', () => {
     const event: WireEvent = {
       type: 'chat.permission_response',

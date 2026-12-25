@@ -50,7 +50,11 @@ function begin(input) {
     }
     if (turn.waiting || !existsSync(join(home, `release-${turn.at.word}`))) return;
     clearInterval(turn.timer);
-    const done = { type: 'agentMessage', id: `a${++itemN}`, text: `done ${turn.at.word}` };
+    const done = {
+      type: 'agentMessage',
+      id: `a${++itemN}`,
+      text: turn.answer ?? `done ${turn.at.word}`,
+    };
     item('item/started', { ...done, text: '' });
     item('item/completed', done);
     const next = turn.inputs.shift();
@@ -84,7 +88,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (m.method === 'turn/start') {
     note(m.method, m.params);
-    turn = { id: `t${++turnN}`, inputs: [] };
+    // With an output schema, Codex's last message is the answer as JSON.
+    const answer = m.params.outputSchema && JSON.stringify({ answer: 'Photo triage' });
+    turn = { id: `t${++turnN}`, inputs: [], answer };
     say({ id: m.id, result: { turn: { id: turn.id, items: [], status: 'inProgress' } } });
     event('turn/started', { turn: { id: turn.id, status: 'inProgress' } });
     return begin({ uuid: m.params.clientUserMessageId, word: wordOf(textOf(m.params)) });

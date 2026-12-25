@@ -184,8 +184,12 @@ describe('composer attachments', () => {
       expect(body.ref.mimeType).toBe('image/png');
       expect(body.ref.url).toBe(`/api/chats/c1/attachment/${body.ref.id}`);
 
-      // Serve it back — no auth (like the APK download), correct content-type.
-      const get = await built.app.inject({ method: 'GET', url: body.ref.url });
+      // Serve it back, with the correct content-type.
+      const get = await built.app.inject({
+        method: 'GET',
+        url: body.ref.url,
+        headers: { authorization: `Bearer ${credential}` },
+      });
       expect(get.statusCode).toBe(200);
       expect(get.headers['content-type']).toBe('image/png');
       expect(get.rawPayload.equals(PNG)).toBe(true);
@@ -279,7 +283,11 @@ describe('composer attachments', () => {
       const body = res.json() as { ref: { name: string; url: string } };
       expect(body.ref.name).toBe(name);
 
-      const get = await built.app.inject({ method: 'GET', url: body.ref.url });
+      const get = await built.app.inject({
+        method: 'GET',
+        url: body.ref.url,
+        headers: { authorization: `Bearer ${credential}` },
+      });
       expect(get.statusCode).toBe(200);
       expect(get.rawPayload.equals(PNG)).toBe(true);
       const cd = String(get.headers['content-disposition']);
@@ -291,9 +299,9 @@ describe('composer attachments', () => {
     }
   });
 
-  // The serve-back is unauthenticated and sits on the app's hostname, and the
-  // type is whatever the uploader's multipart part claimed. `serveContent`
-  // puts every scriptable type in an opaque origin.
+  // The serve-back sits on the app's hostname, and the type is whatever the
+  // uploader's multipart part claimed. `serveContent` puts every scriptable
+  // type in an opaque origin.
   describe('what the serve-back is willing to call a content type', () => {
     it('serves an uploaded HTML file sandboxed, as a download', async () => {
       const { built, credential } = await makeApp();
@@ -311,7 +319,11 @@ describe('composer attachments', () => {
         expect(res.statusCode).toBe(200);
         const url = (res.json() as { ref: { url: string } }).ref.url;
 
-        const get = await built.app.inject({ method: 'GET', url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.statusCode).toBe(200);
         expect(get.headers['content-security-policy']).toBe(CONTENT_CSP);
         expect(get.headers['content-disposition']).toContain('attachment');
@@ -338,7 +350,11 @@ describe('composer attachments', () => {
           payload: mp.payload,
         });
         const url = (res.json() as { ref: { url: string } }).ref.url;
-        const get = await built.app.inject({ method: 'GET', url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.headers['content-type']).toBe('image/svg+xml');
         expect(get.headers['content-disposition']).toContain('inline');
         expect(get.headers['content-security-policy']).toBe(CONTENT_CSP);
@@ -359,7 +375,11 @@ describe('composer attachments', () => {
           payload: mp.payload,
         });
         const url = (res.json() as { ref: { url: string } }).ref.url;
-        const get = await built.app.inject({ method: 'GET', url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.headers['content-type']).toBe('image/png');
         expect(get.headers['content-disposition']).toContain('inline');
         expect(get.headers['x-content-type-options']).toBe('nosniff');

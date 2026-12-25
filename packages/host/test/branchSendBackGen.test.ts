@@ -3,6 +3,7 @@ import pino from 'pino';
 import { makeBranchSendBackSummarizer } from '../src/branchSendBackGen.js';
 import type { RunOnAccountWithCredit } from '../src/accounts/oneShots.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { answers } from './support/answers.js';
 import { withSessions } from './support/sessions.js';
 
 const withToken: RunOnAccountWithCredit = (_label, run) => run('tok');
@@ -17,7 +18,7 @@ const input = {
 describe('makeBranchSendBackSummarizer', () => {
   it('runs on the set model', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([{ type: 'assistant', content: 'Build is green' }]);
+    sdk.enqueue(answers('Build is green'));
     const gen = makeBranchSendBackSummarizer({
       sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: withToken,
@@ -31,7 +32,7 @@ describe('makeBranchSendBackSummarizer', () => {
   it('fails over to the next small-job model when the set model errors', async () => {
     const sdk = createMockSdkBackend();
     sdk.enqueue([{ type: 'error', errorMessage: 'model not found' }]);
-    sdk.enqueue([{ type: 'assistant', content: 'Build is green' }]);
+    sdk.enqueue(answers('Build is green'));
     const gen = makeBranchSendBackSummarizer({
       sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: withToken,
@@ -40,5 +41,16 @@ describe('makeBranchSendBackSummarizer', () => {
     });
     expect(await gen(input)).toBe('Build is green');
     expect(sdk.lastOptions()?.model).toBe('failover-model');
+  });
+
+  it('throws when the model found no conclusion', async () => {
+    const sdk = createMockSdkBackend();
+    sdk.enqueue(answers(null));
+    const gen = makeBranchSendBackSummarizer({
+      sdkBackend: withSessions(sdk),
+      runOnAccountWithCredit: withToken,
+      smallJobModels: () => ['set-model'],
+    });
+    await expect(gen(input)).rejects.toThrow('no conclusion to report');
   });
 });

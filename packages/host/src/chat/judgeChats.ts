@@ -62,7 +62,7 @@ export class JudgeChats {
   /** The check: the agent's last message, as one machine message to the judge. */
   send(judgeChatId: string, statement: string, restricted?: true): Promise<void> {
     return this.host.intake.sendInput({
-      ...(restricted ? { restricted } : {}),
+      restricted: restricted === true,
       chatId: judgeChatId,
       message: prompts.render('goal.judge.statement', { statement }),
       localId: randomUUID(),

@@ -672,6 +672,15 @@ describe('a call nobody is speaking into', () => {
     }
   });
 
+  test('close deletes nothing: the agent and the conversation stay in ElevenLabs', async () => {
+    const { deps, rest, last } = makeDeps();
+    const session = openElevenLabsAgent(makeInit(), deps);
+    const ws = await open(session, last);
+    await session.close('hung up');
+    expect(ws.closed).toBe(true);
+    expect(rest.filter((r) => r.method === 'DELETE')).toEqual([]);
+  });
+
   test('a dropped transport (1006, 1011) carries the call on; a refusal ends it', async () => {
     for (const [code, ended] of [
       [1006, true],
