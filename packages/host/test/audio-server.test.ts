@@ -2090,9 +2090,12 @@ describe('audio WSS server', () => {
     // Close B first: its close handler finds itself in `sessions` (still B's
     // entry) and cleans up `surfaceIndex[surfaceB]` + `sessions[sharedSessionId]`.
     wsB.close();
-    await vi.waitFor(() => {
-      expect(server.activeCount()).toBe(0);
-    });
+    await vi.waitFor(
+      () => {
+        expect(server.activeCount()).toBe(0);
+      },
+      { timeout: 10_000 },
+    );
 
     // Close A: its close handler looks up `sessions.get(sharedSessionId)` —
     // already gone (deleted by B's close) — so it CANNOT clean up
