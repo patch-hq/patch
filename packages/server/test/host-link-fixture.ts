@@ -19,6 +19,7 @@ export function memoryIngest(over: Partial<HostIngestOptions> = {}): HostIngest 
       append: async (events) => ({ outcomes: events.map(() => 'new'), acks: [] }),
       noteRequest: () => undefined,
       messageCount: async () => 0,
+      since: async () => ({ entries: [], more: false }),
     },
     chatState: {
       open: async () => undefined,
