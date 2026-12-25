@@ -342,8 +342,9 @@ export default [
     },
   },
   {
+    // sign-release runs beside the release keys, so it imports nothing but Node's own modules (release.yml).
     files: ['scripts/*.mjs'],
-    ignores: ['scripts/*.test.mjs'],
+    ignores: ['scripts/*.test.mjs', 'scripts/sign-release.mjs'],
     plugins: { patch: patchRules },
     rules: { 'patch/entry-guard': 'error' },
   },
