@@ -35,16 +35,13 @@ export function buildPrompt(
 export function makeTitleGenerator(
   opts: ChatSmallJobOptions,
 ): (input: GenerateTitleInput) => Promise<string | null> {
-  return makeChatSmallJob(opts, 'title gen', (sdkBackend, accessToken, bedrock, model, input) =>
+  return makeChatSmallJob(opts, 'title gen', (route, input) =>
     shortAnswer({
       what: 'chat title',
       maxLength: MAX_TITLE_LEN,
-      sdkBackend,
+      ...route,
       prompt: buildPrompt(input),
       cwd: input.folder,
-      model,
-      accessToken,
-      bedrock,
       timeoutMs: TITLE_TIMEOUT_MS,
     }),
   );
