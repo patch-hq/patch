@@ -656,8 +656,9 @@ no notion of them.
 
 Claude Code can resolve a turn onto a different mode than the one it was
 given and does not refuse the combination itself, it silently substitutes one
-and carries on. The host compares the mode Claude Code actually resolved
-against the one requested at turn start and, for every substitution
+and carries on. One process serves many turns and reports its mode at the start
+of each. The host compares that with the mode it last asked the process for,
+which a turn started by outside content can move, and, for every substitution
 target except `plan`, refuses the turn: the turn ends failed
 and the error states facts only — the mode requested, the mode that ran, the
 model and the Claude Code version, with no guessed cause — because the remaining targets
