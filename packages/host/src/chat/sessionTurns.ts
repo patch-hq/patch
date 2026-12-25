@@ -895,24 +895,13 @@ export class SessionTurns {
     // The agent went idle with a turn still open: it ended without a result.
     const closed = await this.endOpenTurn(turns, undefined);
     if (turns.side) {
-      this.nameBranch(chatId, turns.branchId);
+      host.titles.nameBranch(chatId, turns.branchId);
     } else {
       if (turns.last?.naturalEnd === 'completed') settleChat(host, turns.last);
       else if (!closed) host.emitState(chatId);
       host.intake.announceStopped(chatId);
     }
     this.release(chatId, turns);
-  }
-
-  /** A side branch is named from its first message once it has run, unless it already has a name. */
-  private nameBranch(chatId: string, branchId: string): void {
-    const branch = this.host.branches.graph(chatId).branches.find((b) => b.branchId === branchId);
-    if (branch !== undefined && !branch.name)
-      this.host.branches.generateName(
-        chatId,
-        branchId,
-        this.host.branches.trackText(chatId, branchId).first,
-      );
   }
 
   private async failed(

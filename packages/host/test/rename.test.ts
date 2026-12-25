@@ -27,7 +27,7 @@ function setup(
   opts: {
     generateTitle?: (input: {
       chatId: string;
-      firstUserMessage: string;
+      userMessage: string;
       folder: string;
     }) => Promise<string | null>;
   } = {},

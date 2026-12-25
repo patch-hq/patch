@@ -479,6 +479,37 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
     });
   });
 
+  it('has Claude Code enforce the answer schema, with one more turn to fill it in', async () => {
+    const calls: Array<{ options: Record<string, unknown> }> = [];
+    const { createRealSdkBackend } = await loadRealBackend((args) => {
+      calls.push(args as { options: Record<string, unknown> });
+      return (async function* () {
+        yield { type: 'result', session_id: 's', structured_output: { answer: 'Photo triage' } };
+      })();
+    });
+    const schema = { type: 'object' };
+    const said = await drain(
+      createRealSdkBackend().run({
+        prompt: 'Name this chat',
+        inferenceProfile: 'classifier',
+        answerSchema: schema,
+        cwd: '/tmp',
+        abortController: new AbortController(),
+        oauthAccessToken: 'tok',
+        permissionMode: 'bypassPermissions',
+      }),
+    );
+    expect(calls[0]!.options).toMatchObject({
+      tools: [],
+      maxTurns: 2,
+      outputFormat: { type: 'json_schema', schema },
+    });
+    expect(calls[0]!.options['systemPrompt']).not.toContain('Do not use tools');
+    expect(said).toContainEqual(
+      expect.objectContaining({ type: 'result', structured: { answer: 'Photo triage' } }),
+    );
+  });
+
   it("sends a turn's message under the id Patch records for it, and a new session under the chosen id", async () => {
     const calls: Array<{ prompt: unknown; options: Record<string, unknown> }> = [];
     const { createRealSdkBackend } = await loadRealBackend((args) => {

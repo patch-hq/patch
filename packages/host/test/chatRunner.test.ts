@@ -1430,7 +1430,8 @@ describe('Host ChatRunner', () => {
     function setupTitle(
       generateTitle: (input: {
         chatId: string;
-        firstUserMessage: string;
+        userMessage: string;
+        reply?: string;
         folder: string;
         chatModel?: string;
       }) => Promise<string | null>,
@@ -1457,9 +1458,9 @@ describe('Host ChatRunner', () => {
     }
 
     it('sets, persists, and emits the AI title as soon as the first user message is accepted', async () => {
-      const calls: { firstUserMessage: string }[] = [];
+      const calls: { userMessage: string }[] = [];
       const { daemon, sdk, events, folder, metaStore } = setupTitle(async (input) => {
-        calls.push({ firstUserMessage: input.firstUserMessage });
+        calls.push({ userMessage: input.userMessage });
         return 'Garden Plant Identification';
       });
       sdk.enqueue([{ type: 'assistant', content: 'That looks like sage.', sessionId: 'sess-T' }]);
@@ -1477,7 +1478,7 @@ describe('Host ChatRunner', () => {
       // The generator saw only the first user message — no assistant reply
       // to wait on.
       expect(calls).toHaveLength(1);
-      expect(calls[0]?.firstUserMessage).toBe('what plant is this?');
+      expect(calls[0]?.userMessage).toBe('what plant is this?');
     });
 
     it('titles a Codex (ChatGPT) chat too, handing the generator its model', async () => {
@@ -1527,7 +1528,7 @@ describe('Host ChatRunner', () => {
         now: () => 1_700_000_000_000,
         generateChatId: () => 'chat-slow',
         generateTitle: async (input) => {
-          calls.push(input.firstUserMessage);
+          calls.push(input.userMessage);
           return 'Long Running Task';
         },
       });
@@ -3746,7 +3747,8 @@ describe('Host ChatRunner', () => {
     function setupTitle(
       generateTitle: (input: {
         chatId: string;
-        firstUserMessage: string;
+        userMessage: string;
+        reply?: string;
         folder: string;
       }) => Promise<string | null>,
     ) {
@@ -3767,8 +3769,6 @@ describe('Host ChatRunner', () => {
         now: () => 1_700_000_000_000,
         generateChatId: () => `chat-t2-${++id}`,
         generateTitle,
-        // Real default is 3s between retry attempts; keep these tests fast.
-        titleGenRetryDelayMs: 1,
       });
       return { daemon, sdk, events, folder, metaStore };
     }
@@ -3815,7 +3815,7 @@ describe('Host ChatRunner', () => {
     it('generates a title from a tool-only turn (no assistant text needed — title never waits on it)', async () => {
       const calls: string[] = [];
       const { daemon, sdk, folder } = setupTitle(async (input) => {
-        calls.push(input.firstUserMessage);
+        calls.push(input.userMessage);
         return 'Tool Turn Title';
       });
       const chatId = await daemon.spawner.spawn({ folder });
@@ -3830,10 +3830,10 @@ describe('Host ChatRunner', () => {
       expect(daemon.chatState.get(chatId)?.name).toBe('Tool Turn Title');
     });
 
-    it('firstUserMessage keeps typed text ahead of a REAL attachment block (true branch of the ternary)', async () => {
+    it('userMessage keeps typed text ahead of a REAL attachment block (true branch of the ternary)', async () => {
       const calls: string[] = [];
       const { daemon, sdk, folder } = setupTitle(async (input) => {
-        calls.push(input.firstUserMessage);
+        calls.push(input.userMessage);
         return 'Titled';
       });
       const chatId = await daemon.spawner.spawn({ folder });
@@ -3874,7 +3874,7 @@ describe('Host ChatRunner', () => {
       expect(daemon.chatState.get(chatId)?.name).toBe('Set Elsewhere');
     });
 
-    it('a generateTitle rejection is caught and leaves the name null once every retry is spent', async () => {
+    it('a generateTitle rejection is caught and leaves the name null', async () => {
       const { daemon, sdk, folder } = setupTitle(async () => {
         throw new Error('title service down');
       });
@@ -3885,51 +3885,39 @@ describe('Host ChatRunner', () => {
       expect(daemon.chatState.get(chatId)?.name).toBeNull();
     });
 
-    it('a title that fails its first attempts keeps retrying with backoff until it lands', async () => {
-      let calls = 0;
-      const { daemon, sdk, folder } = setupTitle(async () => {
-        calls += 1;
-        if (calls <= 3) throw new Error('aborted (host busy)');
-        return 'Late Title';
+    it('asks again when the turn ends, with the reply, while the first message named nothing', async () => {
+      const asked: { userMessage: string; reply?: string }[] = [];
+      const { daemon, sdk, folder } = setupTitle(async ({ userMessage, reply }) => {
+        asked.push({ userMessage, ...(reply ? { reply } : {}) });
+        return reply ? 'Fix the oven' : null;
       });
       const chatId = await daemon.spawner.spawn({ folder });
-      sdk.enqueue([{ type: 'assistant', content: 'done', sessionId: 's1' }]);
-      await daemon.intake.sendInput({ chatId, message: 'midnight deploy', localId: 'L1' });
-      await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.name).toBe('Late Title'), {
-        timeout: 5000,
-      });
-      expect(calls).toBe(4);
+      sdk.enqueue([{ type: 'assistant', content: 'The oven is fixed.', sessionId: 's1' }]);
+      await daemon.intake.sendInput({ chatId, message: 'Continue', localId: 'L1' });
+      await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.name).toBe('Fix the oven'));
+      expect(asked).toEqual([
+        { userMessage: 'Continue' },
+        { userMessage: 'Continue', reply: 'The oven is fixed.' },
+      ]);
     });
 
-    it('retries once after a transient failure and still names a job-spawned, single-message chat', async () => {
-      // The exact shape a `spawn`-action job chat is in: ONE user message,
-      // ever, so this single trigger is the only chance the chat ever gets.
-      let calls = 0;
-      const { daemon, sdk, folder } = setupTitle(async () => {
-        calls += 1;
-        if (calls === 1) throw new Error('title service down (transient)');
-        return 'Recovered Title';
+    it('a turn that ends while the first attempt is still out is asked about after it', async () => {
+      const replies: (string | undefined)[] = [];
+      let failFirst!: (err: Error) => void;
+      const { daemon, sdk, folder } = setupTitle(({ reply }) => {
+        replies.push(reply);
+        return replies.length === 1
+          ? new Promise((_, reject) => (failFirst = reject))
+          : Promise.resolve('Recovered Title');
       });
       const chatId = await daemon.spawner.spawn({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'daily report', sessionId: 's1' }]);
       await daemon.intake.sendInput({ chatId, message: 'run the report', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(calls).toBe(2);
-      expect(daemon.chatState.get(chatId)?.name).toBe('Recovered Title');
-    });
-
-    it('retries once after an empty first reply, not just a thrown error', async () => {
-      let calls = 0;
-      const { daemon, sdk, folder } = setupTitle(async () => {
-        calls += 1;
-        return calls === 1 ? null : 'Second Try Title';
-      });
-      const chatId = await daemon.spawner.spawn({ folder });
-      sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 's1' }]);
-      await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 30));
-      expect(calls).toBe(2);
-      expect(daemon.chatState.get(chatId)?.name).toBe('Second Try Title');
+      await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('idle'));
+      expect(replies).toEqual([undefined]);
+      failFirst(new Error('title service down (transient)'));
+      await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.name).toBe('Recovered Title'));
+      expect(replies).toEqual([undefined, 'daily report']);
     });
   });
 
@@ -3937,7 +3925,8 @@ describe('Host ChatRunner', () => {
     function setupInterval(
       generateTitle: (input: {
         chatId: string;
-        firstUserMessage: string;
+        userMessage: string;
+        reply?: string;
         folder: string;
       }) => Promise<string | null>,
     ) {
@@ -3991,8 +3980,8 @@ describe('Host ChatRunner', () => {
       resetMsgCounter();
       const calls: string[] = [];
       const { daemon, sdk, folder } = setupInterval(async (input) => {
-        calls.push(input.firstUserMessage);
-        return `Title for: ${input.firstUserMessage}`;
+        calls.push(input.userMessage);
+        return `Title for: ${input.userMessage}`;
       });
       const chatId = await daemon.spawner.spawn({ folder });
       // Send 5 messages — only the first should trigger title generation.

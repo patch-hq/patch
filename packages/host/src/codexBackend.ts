@@ -130,11 +130,18 @@ export class CodexBackend implements SdkBackend {
 
   /** One message answered on a session of its own. */
   async *run(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
-    yield* runOverSession(
+    let said = '';
+    for await (const env of runOverSession(
       await this.openChatSession(opts),
       { localId: randomUUID(), uuid: randomUUID(), mode: 'normal', content: opts.prompt },
       opts.abortController.signal,
-    );
+    )) {
+      if (env.type === 'assistant' && env.content) said = env.content;
+      // Codex gives a schema's answer as the text of its last message.
+      yield env.type === 'result' && opts.answerSchema
+        ? { ...env, structured: JSON.parse(said) }
+        : env;
+    }
   }
 
   /**
@@ -195,6 +202,7 @@ export class CodexBackend implements SdkBackend {
         cwd: opts.cwd,
         skillFolder: projectFolder(opts),
         model: endpoint ? endpoint.model : opts.model && codexModelName(opts.model),
+        outputSchema: opts.answerSchema,
         permissionMode: opts.permissionMode,
         onPermissionRequest: opts.onPermissionRequest,
         release: () => this.accounts.releaseClient(client),
