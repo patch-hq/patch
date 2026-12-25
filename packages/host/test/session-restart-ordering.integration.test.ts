@@ -291,9 +291,11 @@ describe('a host restart while the agent is idle', () => {
       });
       await until(() => endedTurns(r) === 2, 'the webhook turn to end');
     });
+    expect(next.permissionMode.restrictedNow(chatId)).toBe(true);
     release(r, 'after');
     await next.intake.sendInput({ chatId, message: 'after restart', localId: 'M3' });
     await until(() => endedTurns(r) === 3, 'the turn after the restart to end');
+    expect(next.permissionMode.restrictedNow(chatId)).toBe(false);
     expect(r.events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(processesStarted(r)).toBe(1);
   }, 60_000);

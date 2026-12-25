@@ -359,9 +359,7 @@ export class GoalRunner {
         localId: randomUUID(),
         origin: 'machine',
         goalTrigger: { kind, reason },
-        ...(this.host.chatState.get(chatId)?.goalSet?.restricted
-          ? { restricted: true as const }
-          : {}),
+        restricted: this.host.chatState.get(chatId)?.goalSet?.restricted === true,
       })
       .catch((err: unknown) =>
         this.host.events.backgroundFailure(

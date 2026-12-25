@@ -14,6 +14,7 @@ import {
   restriction,
 } from '../src/chat/restriction.js';
 import pino from 'pino';
+import { ChatPermissionMode, type PermissionModeHost } from '../src/permissionMode.js';
 import { planWake, WakeRecord } from '../src/wake.js';
 import { chatInputToSendOptions, sendOptionsToChatInput } from '../src/sendOptions.js';
 import { isRestrictedEntry, Ledger } from '../src/session/ledger.js';
@@ -155,5 +156,30 @@ describe('what a restricted chat sends or schedules', () => {
     if (!('rec' in again)) throw new Error('expected the loop to be replaced');
     expect(WakeRecord.parse(JSON.parse(JSON.stringify(again.rec))).restricted).toBe(true);
     expect(planWake('c1', loop, 2, again.rec)).toHaveProperty('unchanged.restricted', true);
+  });
+});
+
+describe('a chat with more than one branch', () => {
+  it('stays restricted while a branch that was restricted has a process', () => {
+    const live = new Set(['a']);
+    const mode = new ChatPermissionMode({
+      chatState: {
+        get: () => ({ permissionMode: 'bypassPermissions' }),
+        require: () => ({ permissionMode: 'bypassPermissions' }),
+      },
+      metaStore: { read: () => ({ activeBranchId: 'b' }) },
+      sessionTurns: {
+        liveBranches: () => [...live],
+        ledgerPathOf: (_chat: string, branch: string) => join(tmpdir(), `no-ledger-${branch}`),
+      },
+      opts: {},
+    } as unknown as PermissionModeHost);
+
+    mode.forTurn('c1', undefined, '', 'a', true);
+    expect(mode.forTurn('c1', undefined, '', 'b', false)).toBe('bypassPermissions');
+    expect(mode.running('c1', 'a')).toBe('auto');
+    expect(mode.restrictedNow('c1')).toBe(true);
+    live.clear();
+    expect(mode.restrictedNow('c1')).toBe(false);
   });
 });

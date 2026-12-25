@@ -386,7 +386,7 @@ export class ChatSession {
       while (this.launching !== undefined) await this.launching;
       if (this.current === undefined) break;
       if (!this.staleFor(this.current)) {
-        this.flush();
+        if (!this.inOwnRestrictedTurn()) this.flush();
         return;
       }
       // Started with something the next message needs different: it waits for a settle and a new process.
@@ -398,6 +398,20 @@ export class ChatSession {
       this.launching = undefined;
     });
     await this.launching;
+  }
+
+  /**
+   * The agent opened the running turn by itself after a restricted one, which it inherits: like any
+   * restricted turn it is not joined, and what is owed goes in when it is idle.
+   */
+  private inOwnRestrictedTurn(): boolean {
+    const { ledger } = this.deps;
+    return (
+      this.status === 'busy' &&
+      ledger.in('handed', 'started').length === 0 &&
+      ledger.in('accepted')[0]?.mode !== 'now' &&
+      ledger.latestTurnRestricted
+    );
   }
 
   /** The next message owed needs a process started differently from this one. */

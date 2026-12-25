@@ -33,6 +33,8 @@ export const StoredDecision = DecisionView.omit({ items: true }).extend({
   settledAt: z.number().int().optional(),
   /** The answer as the agent was told it, for `patch_decisions`. */
   answer: z.string().optional(),
+  /** A restricted chat or turn raised it, so its answer starts restricted work. */
+  restricted: z.literal(true).optional(),
 });
 export type StoredDecision = z.infer<typeof StoredDecision>;
 
@@ -68,10 +70,12 @@ export function openCardsText(s: Pick<ChatState, 'decisions'>): string {
 
 /** What surfaces get on `chat.state`: the open cards, without host bookkeeping. */
 export function decisionViews(s: Pick<ChatState, 'decisions'>): DecisionView[] {
-  return openDecisions(s).map(({ status: _s, settledAt: _t, answer: _a, items, ...view }) => ({
-    ...view,
-    ...(items ? { items: viewItems(items) } : {}),
-  }));
+  return openDecisions(s).map(
+    ({ status: _s, settledAt: _t, answer: _a, restricted: _r, items, ...view }) => ({
+      ...view,
+      ...(items ? { items: viewItems(items) } : {}),
+    }),
+  );
 }
 
 function answerable(card: StoredDecision): Parameters<typeof decisionAnswerProblem>[0] {
@@ -87,7 +91,7 @@ function viewItems(
     .map((i) => ({ id: i.id, text: i.text, done: i.state === 'ticked' }));
 }
 
-export type ChatDecisionsHost = ChatPart<'intake' | 'lifecycle' | 'hostFacts'>;
+export type ChatDecisionsHost = ChatPart<'intake' | 'lifecycle' | 'hostFacts' | 'permissionMode'>;
 
 /** A chat's decision cards (spec/09 § `patch_decide`): posted by the agent, settled by the user. */
 export class ChatDecisions {
@@ -128,6 +132,7 @@ export class ChatDecisions {
   ): string[] {
     const state = this.host.chatState.require(chatId);
     const createdAt = this.host.now();
+    const restricted = this.host.permissionMode.restrictedNow(chatId);
     const added: StoredDecision[] = cards.map(({ card, images, offer }) => {
       const { images: _paths, items, ...rest } = card;
       return {
@@ -139,6 +144,7 @@ export class ChatDecisions {
         id: randomUUID(),
         createdAt,
         ...(images.length > 0 ? { images } : {}),
+        ...(restricted ? { restricted: true as const } : {}),
         status: 'open',
       };
     });
@@ -176,6 +182,7 @@ export class ChatDecisions {
         message: turn,
         localId: randomUUID(),
         fromUser: true,
+        restricted: card.restricted === true,
       });
     } catch (err) {
       // The agent never heard it: the card goes back up rather than reading as answered.
@@ -209,6 +216,7 @@ export class ChatDecisions {
         message: turn,
         localId: randomUUID(),
         fromUser: true,
+        restricted: card.restricted === true,
       });
     } catch (err) {
       this.commit(chatId, state, before);
