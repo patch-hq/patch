@@ -232,7 +232,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       type: 'patch.artifact.publish_response',
       requestId,
       ok: true,
-      url: links.appUrl(chatId, artifactId),
+      url: artifactPath(chatId, artifactId),
     });
   });
 
