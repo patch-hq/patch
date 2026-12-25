@@ -10,12 +10,12 @@ export type JudgeReadsHost = ChatPart<'delegates' | 'watch' | 'wake'>;
 /** What a judge reads of its working chat, within one check's allowance, and the facts the host holds about it. */
 export class JudgeReads {
   /** What each running check has read so far; created when the check starts. */
-  private readonly spent = new Map<string, { bytes: number; calls: number }>();
+  private readonly spent = new Map<string, { bytes: number; calls: number; readChat: boolean }>();
 
   constructor(private readonly host: JudgeReadsHost) {}
 
   begin(judgeChatId: string): void {
-    this.spent.set(judgeChatId, { bytes: 0, calls: 0 });
+    this.spent.set(judgeChatId, { bytes: 0, calls: 0, readChat: false });
   }
 
   end(judgeChatId: string): void {
@@ -23,18 +23,28 @@ export class JudgeReads {
   }
 
   /**
-   * Counts `answer` to a chat-reading tool against the check when `callerChatId` is a judge.
-   * Returns what the judge is told instead once the check has used its allowance, else null.
+   * Counts `answer` to a chat-reading tool against the check when `callerChatId` is a judge;
+   * `readChatId` is the chat it is the record of. Returns what the judge is told instead when the
+   * answer does not fit the allowance, else null. An answer not given costs its call and no bytes,
+   * so a smaller read can still fit.
    */
-  charge(callerChatId: string, answer: object): string | null {
+  charge(callerChatId: string, answer: object, readChatId?: string): string | null {
     if (!this.host.delegates.isJudge(callerChatId)) return null;
     const used = this.spent.get(callerChatId);
     if (used === undefined) throw new Error('no check is reading');
     used.calls += 1;
-    used.bytes += JSON.stringify(answer).length;
-    return used.calls > JUDGE_LIMITS.readCalls || used.bytes > JUDGE_LIMITS.readBytes
-      ? prompts.text('goal.judge.budget')
-      : null;
+    const bytes = used.bytes + JSON.stringify(answer).length;
+    if (used.calls > JUDGE_LIMITS.readCalls || bytes > JUDGE_LIMITS.readBytes) {
+      return prompts.text('goal.judge.budget');
+    }
+    used.bytes = bytes;
+    used.readChat ||= readChatId === this.host.delegates.parentOf(callerChatId);
+    return null;
+  }
+
+  /** Whether the running check has been given any of its working chat's record. */
+  hasReadChat(judgeChatId: string): boolean {
+    return this.spent.get(judgeChatId)?.readChat === true;
   }
 
   /** What the chat has running or armed, and what waits on the user: facts the host holds, not the agent's word. */

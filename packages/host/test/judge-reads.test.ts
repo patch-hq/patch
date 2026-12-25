@@ -52,6 +52,17 @@ describe('a check’s allowance', () => {
     expect(daemon.goals.reads.charge(judgeChatId, answer)).toMatch(/Rule on what you have/);
   });
 
+  it('refuses an answer that does not fit, and still gives a smaller one', async () => {
+    const { daemon, chatId, judgeChatId } = await judged();
+    const { reads } = daemon.goals;
+    reads.begin(judgeChatId);
+    const huge = { events: ['x'.repeat(JUDGE_LIMITS.readBytes)] };
+    expect(reads.charge(judgeChatId, huge, chatId)).toMatch(/Rule on what you have/);
+    expect(reads.hasReadChat(judgeChatId)).toBe(false);
+    expect(reads.charge(judgeChatId, answer, chatId)).toBeNull();
+    expect(reads.hasReadChat(judgeChatId)).toBe(true);
+  });
+
   it('is counted per check: a new check starts fresh', async () => {
     const { daemon, judgeChatId } = await judged();
     daemon.goals.reads.begin(judgeChatId);
@@ -59,6 +70,7 @@ describe('a check’s allowance', () => {
       daemon.goals.reads.charge(judgeChatId, answer);
     daemon.goals.reads.begin(judgeChatId);
     expect(daemon.goals.reads.charge(judgeChatId, answer)).toBeNull();
+    expect(daemon.goals.reads.hasReadChat(judgeChatId)).toBe(false);
   });
 
   it('refuses a judge’s read with no check running', async () => {
@@ -80,7 +92,9 @@ describe('a check’s allowance', () => {
     daemon.goals.reads.begin(judgeChatId);
     const peek = () =>
       app.inject({ url: `/internal/peek/${chatId}`, headers: chatAuth(judgeChatId) });
+    expect(daemon.goals.reads.hasReadChat(judgeChatId)).toBe(false);
     for (let i = 0; i < JUDGE_LIMITS.readCalls; i++) expect((await peek()).statusCode).toBe(200);
+    expect(daemon.goals.reads.hasReadChat(judgeChatId)).toBe(true);
     const over = await peek();
     await app.close();
     expect(over.statusCode).toBe(429);
