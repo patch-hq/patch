@@ -8,9 +8,10 @@
 //
 // What leaves is an ALLOWLIST: kind, build version, platform, a scrubbed error
 // message, a scrubbed stack, and (manual only) the words the person typed and a
-// route name. Prompts, chat content, ids, paths, hosts and log fields are not
-// inputs here at all, so they cannot be sent by accident. Free text is then run
-// through `scrub` (issue-scrub.ts).
+// route name. A refused history entry adds its chat id, its number and the two
+// entries' types: without them the fault cannot be traced. Prompts, chat content,
+// paths, hosts, other ids and log fields are not inputs here at all, so they
+// cannot be sent by accident. Free text is then run through `scrub` (issue-scrub.ts).
 //
 // Reports go to a durable outbox first (synchronous write, so an uncaught
 // exception that kills the process still files on the next start), then a
@@ -30,6 +31,14 @@ import { normaliseMessage, scrubTo, topFrame } from './issue-scrub.js';
 
 export type ReportKind = 'server-error' | 'uncaught' | 'client-crash' | 'manual';
 
+/** A host entry the record refused because its seq was taken: where, and what the two entries are. */
+export interface RefusedEntry {
+  chatId: string;
+  seq: number;
+  sent: string;
+  held: string;
+}
+
 export interface IssueReport {
   kind: ReportKind;
   /** The error message (automatic) or the person's title (manual). */
@@ -45,6 +54,7 @@ export interface IssueReport {
   platform?: string | undefined;
   /** Manual only: the model in use, as the person confirmed in the preview. */
   model?: string | undefined;
+  refusedEntry?: RefusedEntry | undefined;
 }
 
 interface StoredReport extends IssueReport {
@@ -134,6 +144,14 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   // (auto_mode_unchecked): the permission service was unavailable, and a retry or another
   // permission mode works. It is not a defect in Patch.
   if (/\[auto_mode_unchecked\]/.test(message)) return null;
+  // Codex refused a model the signed-in ChatGPT account's plan does not include
+  // (model_not_in_accessible_catalog): the account's entitlement, not a defect in Patch (#2786).
+  if (
+    /model_not_in_accessible_catalog|is not supported when using Codex with a ChatGPT account/.test(
+      message,
+    )
+  )
+    return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 
@@ -224,7 +242,15 @@ export class IssueFiler {
     const message = scrubTo(report.message, LIMITS.message);
     const stack = report.stack ? scrubTo(report.stack, LIMITS.stack) : undefined;
     const fingerprint = createHash('sha256')
-      .update([report.kind, normaliseMessage(report.message), topFrame(report.stack)].join('|'))
+      .update(
+        [
+          report.kind,
+          normaliseMessage(report.message),
+          topFrame(report.stack),
+          // Each chat's numbering fault is its own issue.
+          ...(report.refusedEntry ? [report.refusedEntry.chatId] : []),
+        ].join('|'),
+      )
       .digest('hex')
       .slice(0, 16);
     const field = (v: string | undefined): string | undefined =>
@@ -243,6 +269,7 @@ export class IssueFiler {
       platform:
         field(report.platform) ?? (report.kind === 'manual' ? undefined : `${process.platform}`),
       model: field(report.model),
+      refusedEntry: report.refusedEntry,
       fingerprint,
       at: this.now(),
     };
@@ -427,6 +454,10 @@ function bodyFor(r: StoredReport): string {
     ['Surface', r.surface],
     ['Screen', r.route],
     ['Model', r.model],
+    ['Chat', r.refusedEntry?.chatId],
+    ['Entry', r.refusedEntry?.seq.toString()],
+    ['Host sent', r.refusedEntry?.sent],
+    ['Already held', r.refusedEntry?.held],
   ];
   const shown = rows.filter(([, v]) => v);
   if (shown.length > 0) {
@@ -439,7 +470,7 @@ function bodyFor(r: StoredReport): string {
     '',
     r.kind === 'manual'
       ? '_Filed from the Report a bug button. Sent after the person reviewed and confirmed exactly this content._'
-      : '_Filed automatically by Patch. Contains no prompts, chat content or identifying data._',
+      : '_Filed automatically by Patch. Contains no prompts or chat content._',
     `<!-- ${marker(r.fingerprint)} -->`,
   );
   return lines.join('\n');

@@ -117,6 +117,30 @@ describe('IssueFiler', () => {
     ]);
   });
 
+  it('files a refused entry once per chat, naming the chat, its number and both types', async () => {
+    const bodies: string[] = [];
+    const filer = make((async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/search/')) return json({ items: [] });
+      bodies.push((JSON.parse(init!.body as string) as { body: string }).body);
+      return json({ number: bodies.length, html_url: 'u' });
+    }) as unknown as typeof fetch);
+    filer.setEnabled(true);
+    const refused = (chatId: string, seq: number) =>
+      filer.reportAuto({
+        kind: 'server-error',
+        message: 'refused',
+        refusedEntry: { chatId, seq, sent: 'chat.context', held: 'chat.message (user)' },
+      });
+    refused('01MACQZJJVTGRDK0AHNH94BM4V', 1);
+    refused('01MACQZJJVTGRDK0AHNH94BM4V', 2);
+    refused('01MACQZDZ10GPW7MG9NZYV7PWH', 5);
+    await filer.flush();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toContain(
+      '| Chat | 01MACQZJJVTGRDK0AHNH94BM4V |\n| Entry | 1 |\n| Host sent | chat.context |\n| Already held | chat.message (user) |',
+    );
+  });
+
   it('does not file when GitHub search already has the fingerprint', async () => {
     const f = vi.fn((url: string) =>
       url.includes('/search/')
@@ -209,6 +233,17 @@ describe('hostTurnFailureReport', () => {
     expect(
       hostTurnFailureReport(
         err('sdk_error', 'still reading your shell’s PATH; try again in a moment'),
+        'host-1',
+      ),
+    ).toBeNull();
+  });
+  it('ignores a model the ChatGPT account has no access to', () => {
+    expect(
+      hostTurnFailureReport(
+        err(
+          'sdk_error',
+          '{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-6-astra\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found","subreason":"model_not_in_accessible_catalog"}}',
+        ),
         'host-1',
       ),
     ).toBeNull();

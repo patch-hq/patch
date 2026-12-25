@@ -32,13 +32,15 @@ import {
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
 import {
+  outbox,
   useChatStore,
   useModelSwitchStore,
   usePresenceStore,
   useComposerDraftStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { captureSends } from './testUtils/outbox';
+import { captureSends, resetOutbox } from './testUtils/outbox';
+import { laneOf } from '@patch/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { compactModelLabel } from '@patch/wire';
 import { lightColors } from '../src/lib/theme';
@@ -262,16 +264,18 @@ describe('Composer action row — order', () => {
     ]);
   });
 
-  it('effort: a pick sends chat.effort_request', () => {
+  it('effort: a pick sends chat.effort_request', async () => {
     seed();
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     actSync(() => findHost(r.root, byTestId('composer-effort')).props['onPress']());
     actSync(() => findHost(r.root, byTestId('effort-option-high')).props['onPress']());
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.effort_request',
-      chatId: 'c1',
-      effort: 'high',
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.effort_request',
+        chatId: 'c1',
+        effort: 'high',
+      }),
+    );
   });
 
   it('effort is not offered on a chat with no Claude model', () => {
@@ -451,11 +455,13 @@ describe('Composer model pill', () => {
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.model_request',
-      chatId: 'c1',
-      model: 'claude-sonnet-5',
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.model_request',
+        chatId: 'c1',
+        model: 'claude-sonnet-5',
+      }),
+    );
     expect(useModelSwitchStore.getState().marks['c1']?.to).toBe('claude-sonnet-5');
     // Pending until the host confirms: the pill reads the pick, dimmed.
     const pill = findHost(r.root, byTestId('composer-model-pill'));
@@ -572,14 +578,16 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     }
   });
 
-  it('tapping Stop sends chat.stop_request — the frame web’s stop button sends', () => {
+  it('tapping Stop sends chat.stop_request — the frame web’s stop button sends', async () => {
     seed({ chatStatus: { state: 'running', since: 0 } });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     findHost(r.root, byTestId('composer-stop')).props['onPress']();
-    expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' }),
+    );
   });
 
-  it('tapping Stop with sub-agents running asks first, and stops only once confirmed', () => {
+  it('tapping Stop with sub-agents running asks first, and stops only once confirmed', async () => {
     __clearLastAlert();
     seed({ chatStatus: { state: 'running', since: 0 }, runningAgents: 2 });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
@@ -590,7 +598,9 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     const alert = __getLastAlert()!;
     expect(alert.message).toBe('Stopping also kills 2 running sub-agents.');
     alert.buttons?.find((b) => b.text === 'Stop')?.onPress?.();
-    expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' }),
+    );
   });
 
   it('typing while running brings Send back, and it queues the message', async () => {
@@ -647,12 +657,17 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     expect(queryHost(r.root, byLabel('Send message'))).not.toBeNull();
   });
 
-  it('with the link down Stop is visibly unavailable rather than a dead tap', () => {
-    seed({ chatStatus: { state: 'running', since: 0 } });
+  it('with the link down Stop is held for the turn on screen', async () => {
+    seed({ chatStatus: { state: 'running', since: 0, turnId: 't1' } });
     usePresenceStore.setState({ connection: 'offline' });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const stop = findHost(r.root, byTestId('composer-stop'));
-    expect(stop.props['accessibilityLabel']).toBe('Stop needs a connection');
+    actSync(() => stop.props['onPress']());
+    await flushMicrotasks();
+    expect(outbox.list().filter((e) => laneOf(e) === 'c1/stop')).toMatchObject([
+      { name: 'chat.stop', body: { chatId: 'c1', turnId: 't1' } },
+    ]);
+    resetOutbox();
   });
 });
 
@@ -688,7 +703,9 @@ describe('Composer — Send stays active across the send→running gap', () => {
     expect(queryHost(r.root, byLabel('Send message'))).toBeNull();
     expect(findAllHost(r.root, byTestId('spinner'))).toHaveLength(0);
     actSync(() => stop.props['onPress']());
-    expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' }),
+    );
     // Stopping ends the pending gap: Send is back, dead grey (empty draft).
     expect(queryHost(r.root, byTestId('composer-stop'))).toBeNull();
     expect(sendButton(r).props['style'].backgroundColor).toBe(lightColors.divider);

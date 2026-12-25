@@ -16,6 +16,7 @@ import type { ChatState } from './chat-state.js';
 import { entryBranch } from './surface-entry.js';
 import type { RecordStore } from './record-store.js';
 import { QUESTION_TOOL, type Outcome } from './record-rows.js';
+import type { RefusedEntry } from './issue-filer.js';
 import { appendDurable, writeFileDurableAsync } from '@patch/wire/numbered-log';
 
 /**
@@ -36,11 +37,20 @@ export interface IngestResult {
 }
 
 export interface HostIngestOptions {
-  records: Pick<RecordStore, 'append' | 'noteRequest' | 'messageCount'>;
+  records: Pick<RecordStore, 'append' | 'noteRequest' | 'messageCount' | 'since'>;
   chatState: Pick<ChatState, 'open' | 'held' | 'setMessageCount'>;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** Where the outbox ledger lives. Absent keeps it in memory only (tests). */
   dataDir?: string;
+}
+
+const CONTRADICTS = 'a host entry contradicts the committed log';
+
+type SeqEvent = WireEvent & { chatId: string; seq: number };
+
+/** What an entry is, with nothing of what it says. */
+function entryKind(event: WireEvent): string {
+  return event.type === 'chat.message' ? `${event.type} (${event.role})` : event.type;
 }
 
 interface LedgerEntry {
@@ -191,7 +201,10 @@ export class HostIngest {
       try {
         const { outcomes } = await this.opts.records.append(batch.map((b) => b.event));
         await this.countMessages(batch, outcomes);
-        batch.forEach((b, i) => b.resolve(this.result(b.event, outcomes[i]!)));
+        for (const [i, b] of batch.entries()) {
+          if (outcomes[i] === 'conflict') await this.logRefused(b.event as SeqEvent);
+          b.resolve(this.result(b.event, outcomes[i]!));
+        }
       } catch (err) {
         for (const b of batch) b.reject(err);
       }
@@ -218,6 +231,18 @@ export class HostIngest {
     }
   }
 
+  private async logRefused(event: SeqEvent): Promise<void> {
+    const { chatId, seq } = event;
+    const [held] = (await this.opts.records.since(chatId, seq - 1, 1)).entries;
+    const refusedEntry: RefusedEntry = {
+      chatId,
+      seq,
+      sent: entryKind(event),
+      held: entryKind(held!),
+    };
+    this.opts.logger.error({ refusedEntry }, `host ingest: ${CONTRADICTS}; refused`);
+  }
+
   private held(event: WireEvent): ReturnType<ChatState['held']> {
     const chatId = (event as { chatId?: unknown }).chatId;
     return typeof chatId === 'string' ? this.opts.chatState.held(chatId) : undefined;
@@ -226,9 +251,7 @@ export class HostIngest {
   private result(event: WireEvent, outcome: Outcome): IngestResult {
     if (outcome === 'duplicate') return { verdict: 'duplicate', broadcast: false };
     if (outcome === 'conflict') {
-      const reason = `a host event (${event.type}) contradicts the committed log`;
-      this.opts.logger.error({ type: event.type }, `host ingest: ${reason}; refused`);
-      return { verdict: 'refused', broadcast: false, reason };
+      return { verdict: 'refused', broadcast: false, reason: CONTRADICTS };
     }
     // A turn boundary is a fact for the record and the chat's status, not something a surface draws.
     if (TURN_BOUNDARY_TYPES.has(event.type)) return { verdict: 'recorded', broadcast: false };

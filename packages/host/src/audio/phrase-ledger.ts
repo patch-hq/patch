@@ -28,6 +28,8 @@ export interface Phrase {
   tidied?: string;
   /** The live engine has called the utterance over. */
   closed: boolean;
+  /** Nothing more will change its words: read and answered, failed, or not read at all. */
+  settled?: boolean;
 }
 
 export interface PhraseLedgerDeps {
@@ -50,6 +52,8 @@ export class PhraseLedger {
   private keptSamples = 0;
   private readonly tidying = new Set<Promise<void>>();
   private tidyReported = false;
+  /** How many phrases the surface has been told are settled. */
+  private confirmedPhrases = 0;
 
   constructor(deps: PhraseLedgerDeps) {
     this.deps = deps;
@@ -94,9 +98,15 @@ export class PhraseLedger {
   closePhrase(phrase: Phrase): void {
     phrase.closed = true;
     const tidy = this.deps.tidyWith;
-    if (!tidy || phrase.pieces.length === 0) return;
-    const pcm = this.cut(phrase.start - TIDY_PAD_S, phrase.end + TIDY_PAD_S);
-    if (pcm === null) return;
+    const pcm =
+      tidy && phrase.pieces.length > 0
+        ? this.cut(phrase.start - TIDY_PAD_S, phrase.end + TIDY_PAD_S)
+        : null;
+    if (!tidy || pcm === null) {
+      phrase.settled = true;
+      this.confirm();
+      return;
+    }
     const job = tidy
       .transcribe(pcm, { priority: 'final' })
       .then((text) => {
@@ -120,8 +130,26 @@ export class PhraseLedger {
           sessionId: run.sessionId,
         });
       });
-    const tracked: Promise<void> = job.finally(() => this.tidying.delete(tracked));
+    const tracked: Promise<void> = job.finally(() => {
+      this.tidying.delete(tracked);
+      phrase.settled = true;
+      this.confirm();
+    });
     this.tidying.add(tracked);
+  }
+
+  /** Tell the surface which words are settled: the closed phrases, in order, up to the first that is still being read. */
+  private confirm(): void {
+    let n = 0;
+    while (n < this.phrases.length && this.phrases[n]!.closed && this.phrases[n]!.settled) n++;
+    if (n === this.confirmedPhrases) return;
+    this.confirmedPhrases = n;
+    const settled = this.phrases.slice(0, n);
+    const text = settled
+      .map((p) => p.tidied ?? p.pieces.join(' '))
+      .filter((t) => t.length > 0)
+      .join(' ');
+    this.deps.run.confirmed(Math.round(settled[n - 1]!.end * SAMPLE_RATE), text);
   }
 
   /**

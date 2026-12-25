@@ -183,7 +183,7 @@ describe('queued messages on the chat screen', () => {
     expect(queuedLabels(r)).toEqual(['Paused · out of credit']);
   });
 
-  it('asks the server to remove, and renumbers only when it dequeues', () => {
+  it('asks the server to remove, and renumbers only when it dequeues', async () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
@@ -193,24 +193,28 @@ describe('queued messages on the chat screen', () => {
     expect(queuedBodies(r)).toHaveLength(2);
     apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'cancelled' });
     expect(queuedLabels(r)).toEqual(['Queued']);
-    expect(sendMock).toHaveBeenCalledWith({
-      type: 'chat.unqueue_request',
-      chatId: 'c1',
-      localId: 'A',
-    });
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith({
+        type: 'chat.unqueue_request',
+        chatId: 'c1',
+        localId: 'A',
+      }),
+    );
   });
 
-  it('Send now sends chat.promote_request without touching the queue', () => {
+  it('Send now sends chat.promote_request without touching the queue', async () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
     longPressQueued(r, 1);
     actSync(() => sheetItem(r, 'promote')!.props.onPress());
-    expect(sendMock).toHaveBeenCalledWith({
-      type: 'chat.promote_request',
-      chatId: 'c1',
-      localId: 'B',
-    });
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith({
+        type: 'chat.promote_request',
+        chatId: 'c1',
+        localId: 'B',
+      }),
+    );
     expect(queuedBodies(r)).toHaveLength(2);
   });
 
@@ -256,19 +260,21 @@ const openEditor = (r: ReturnType<typeof renderRN>): void =>
   );
 
 describe('editing a queued message', () => {
-  it('tap opens the editor; Save sends chat.edit_queued_request', () => {
+  it('tap opens the editor; Save sends chat.edit_queued_request', async () => {
     queue('A', 'first queued');
     const r = renderRN(<ChatDetailScreen />);
     openEditor(r);
     expect(findHost(r.root, byTestId('queued-edit-input')).props.value).toBe('first queued');
     actSync(() => findHost(r.root, byTestId('queued-edit-input')).props.onChangeText('changed'));
     actSync(() => findHost(r.root, byTestId('queued-edit-save')).props.onPress());
-    expect(sendMock).toHaveBeenCalledWith({
-      type: 'chat.edit_queued_request',
-      chatId: 'c1',
-      localId: 'A',
-      message: 'changed',
-    });
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith({
+        type: 'chat.edit_queued_request',
+        chatId: 'c1',
+        localId: 'A',
+        message: 'changed',
+      }),
+    );
     expect(queryHost(r.root, byTestId('queued-edit-input'))).toBeNull();
   });
 
@@ -286,17 +292,19 @@ describe('editing a queued message', () => {
     );
   });
 
-  it('saving an empty edit removes the message', () => {
+  it('saving an empty edit removes the message', async () => {
     queue('A', 'first queued');
     const r = renderRN(<ChatDetailScreen />);
     openEditor(r);
     actSync(() => findHost(r.root, byTestId('queued-edit-input')).props.onChangeText(''));
     actSync(() => findHost(r.root, byTestId('queued-edit-save')).props.onPress());
-    expect(sendMock).toHaveBeenCalledWith({
-      type: 'chat.unqueue_request',
-      chatId: 'c1',
-      localId: 'A',
-    });
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith({
+        type: 'chat.unqueue_request',
+        chatId: 'c1',
+        localId: 'A',
+      }),
+    );
     // It leaves when the server dequeues it.
     expect(queuedBodies(r)).toHaveLength(1);
     apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'cancelled' });

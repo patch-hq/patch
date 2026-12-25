@@ -26,6 +26,7 @@ import {
   draftLinkedChat,
   linkedChatError,
   permissionModeLabel,
+  changeNow,
 } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore';
 
@@ -118,7 +119,7 @@ export function useChatSettings({
       (e) => e.kind === 'message' && e.role === 'user',
     ).length;
     useModelSwitchStore.getState().choose(chatId, chatModel, modelId, userCount);
-    getWs().send({ type: 'chat.model_request', chatId, model: modelId });
+    changeNow('chat.model', { chatId, model: modelId });
   };
 
   const chatEffort = setup ? setup.effort : (row?.effort ?? null);
@@ -165,7 +166,7 @@ export function useChatSettings({
     onModeSelect(id: string): void {
       if (id === permissionMode) return;
       if (setup) setup.onMode(id as PermissionMode);
-      else getWs().send({ type: 'chat.settings', chatId, permissionMode: id as PermissionMode });
+      else changeNow('chat.settings', { chatId, permissionMode: id as PermissionMode });
     },
     showEffort: chatModel !== null && modelSupportsEffort(chatModel),
     effortShown,
@@ -192,7 +193,7 @@ export function useChatSettings({
         return;
       }
       pendingEffort.request(effort);
-      getWs().send({ type: 'chat.effort_request', chatId, effort });
+      changeNow('chat.effort', { chatId, effort });
     },
     accountBackend: providerDescriptor(providerForModel(chatModel)).backendId,
     accounts,

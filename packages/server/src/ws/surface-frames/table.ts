@@ -4,11 +4,17 @@ import type { ConnectedSurface } from '../../areas/connections.js';
 
 type FrameType = WireEvent['type'];
 
+/**
+ * What a handler may say of a frame, which matters only when the frame came as a `change`: `stale` is that what it
+ * meant is no longer the case, `later` that its host could not be reached. Nothing: taken.
+ */
+export type Verdict = 'stale' | 'later';
+
 export type Handler<T extends FrameType = FrameType> = (
   event: Extract<WireEvent, { type: T }>,
   conn: ConnectedSurface,
   log: Logger,
-) => void | Promise<void>;
+) => Verdict | void | Promise<Verdict | void>;
 
 /** Frame type to handler. */
 export type FrameTable = { [T in FrameType]?: Handler<T> };

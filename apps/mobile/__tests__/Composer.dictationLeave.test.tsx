@@ -1,11 +1,13 @@
 // A dictation belongs to the app, not to the composer that started it (spec/07
 // § Dictation into the composer — When the input is off screen): leaving the
 // chat does not end it, its words land in the input they started in, and a
-// chat created from the new-chat screen takes them over.
+// chat created from the new-chat screen takes them over. Send pressed
+// mid-dictation is a send: the turn shows as transcribing at once and goes out
+// when its words land, whether or not the composer is still on screen.
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { actAsync, byLabel, findHost, renderRN } from './testUtils/render';
+import { actAsync, byLabel, byTestId, findAllHost, findHost, renderRN } from './testUtils/render';
 import {
   useChatStore,
   usePresenceStore,
@@ -20,12 +22,28 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
 
+const transcribe = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/dictation', async (orig) => ({
+  ...(await orig<typeof dictationModule>()),
+  transcribeReading: transcribe,
+}));
+
+const sent = vi.hoisted(() => vi.fn());
+const checked = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/outbox', () => ({
+  outbox: { discard: vi.fn() },
+  sendMessage: sent,
+}));
+vi.mock('../src/lib/hookGate', () => ({ checkHeld: checked }));
+
 vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), uploadAttachment: vi.fn() },
 }));
 
 import { Composer } from '../src/components/Composer';
+import { MessageFooter } from '../src/components/chat/timeline/MessageFooter';
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
+import { recordings } from '../src/lib/recordings';
 
 interface Fake {
   onPartial: (t: string) => void;
@@ -43,7 +61,10 @@ function fakeFactory(outcome: DictationOutcome): {
       _chat: string,
       onPartial: (t: string) => void,
       onError: (m: string) => void,
+      _onPreviewError?: unknown,
+      options?: { onFrame?: (pcm: Int16Array) => void },
     ): DictationHandle => {
+      options?.onFrame?.(new Int16Array(16_000).fill(3));
       const finish = vi.fn(async (_send: boolean) => outcome);
       fakes.push({ onPartial, onError, finish });
       return { finish };
@@ -51,6 +72,17 @@ function fakeFactory(outcome: DictationOutcome): {
   ) as unknown as typeof dictationModule.startDictation;
   return { factory, fakes };
 }
+
+function deferredFactory() {
+  let resolve!: (o: DictationOutcome) => void;
+  const outcome = new Promise<DictationOutcome>((r) => (resolve = r));
+  const factory = vi.fn(
+    (): DictationHandle => ({ finish: vi.fn(async () => outcome) }),
+  ) as unknown as typeof dictationModule.startDictation;
+  return { factory, resolve };
+}
+
+const rows = () => useChatStore.getState().timelines['c1'] ?? [];
 
 const session = () => useDictationSessionStore.getState().session;
 // The pill shows a session no composer on screen is showing.
@@ -60,7 +92,9 @@ const startDictating = (r: ReturnType<typeof renderRN>) =>
     findHost(r.root, byLabel('Dictate into message')).props['onPress']();
   });
 
-beforeEach(() => {
+beforeEach(async () => {
+  for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
+  transcribe.mockReset();
   seedDictation('whisper');
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
@@ -106,7 +140,8 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     expect(session()).toBeNull();
   });
 
-  it('words heard live are kept when the read fails after leaving', async () => {
+  it('the device is read when the engine fails after leaving, and the words land where the dictation was', async () => {
+    transcribe.mockResolvedValue('half a thought');
     const { factory, fakes } = fakeFactory({ kind: 'text', text: '' });
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await startDictating(r);
@@ -315,5 +350,73 @@ describe('Composer — dictation started on the new-chat screen', () => {
     await startDictating(r);
     dictationSession.retarget(draftId, 'chat-9', 'Brand new');
     expect(session()?.target.key).toBe('c1');
+  });
+});
+
+describe('Composer — Send pressed while dictating', () => {
+  beforeEach(() => {
+    sent.mockReset().mockResolvedValue('m1');
+    checked.mockReset().mockResolvedValue(undefined);
+  });
+
+  async function dictateAndSend(r: ReturnType<typeof renderRN>) {
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    await actAsync(() => {
+      findHost(r.root, (i) =>
+        String(i.props['accessibilityLabel'] ?? '').startsWith('Send message'),
+      ).props['onPress']();
+    });
+  }
+
+  it('shows the turn as transcribing, and sends it after the composer has gone', async () => {
+    const { factory, resolve } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await dictateAndSend(r);
+    expect(rows().filter((e) => e.transcribing)).toHaveLength(1);
+
+    await actAsync(() => r.unmount());
+    await actAsync(async () => resolve({ kind: 'text', text: 'hello there' }));
+
+    expect(rows().filter((e) => e.transcribing)).toHaveLength(0);
+    expect(sent).toHaveBeenCalledWith('c1', 'hello there', [], { held: true });
+    expect(getComposerDraft('c1')).toBe('');
+  });
+
+  it('hands the wait to the row: the composer no longer says it is transcribing', async () => {
+    const { factory } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await dictateAndSend(r);
+
+    expect(rows().filter((e) => e.transcribing)).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('dictation-line'))).toHaveLength(0);
+  });
+
+  it('can be discarded from the row while it is read', async () => {
+    const { factory, resolve } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await dictateAndSend(r);
+    const [entry] = rows();
+    const footer = renderRN(<MessageFooter chatId="c1" entry={entry!} delivery={null} />);
+    await actAsync(() => {
+      findHost(footer.root, byTestId('transcribing-discard')).props['onPress']();
+    });
+    await actAsync(async () => resolve({ kind: 'text', text: 'hello there' }));
+
+    expect(rows()).toHaveLength(0);
+    expect(sent).not.toHaveBeenCalled();
+    expect(getComposerDraft('c1')).toBe('');
+  });
+
+  it('takes the transcribing row away and sends nothing when no words come', async () => {
+    const { factory, resolve } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await dictateAndSend(r);
+    await actAsync(() => r.unmount());
+    await actAsync(async () => resolve({ kind: 'no-speech' }));
+
+    expect(rows().filter((e) => e.transcribing)).toHaveLength(0);
+    expect(sent).not.toHaveBeenCalled();
   });
 });

@@ -14,23 +14,31 @@ import type { ChangeEntry, QueueEntry } from '@patch/outbox';
 
 type JobRow = Record<string, unknown>;
 
-/** The jobs as the person left them: each waiting `job.patch` laid over its job, each waiting `job.create` added. */
+/** The jobs as the person left them: each waiting `job.patch` laid over its job, each waiting `job.create` added, each waiting `job.delete` gone. */
 export function withChanges(rows: readonly JobRow[], entries: readonly ChangeEntry[]): JobRow[] {
   if (entries.length === 0) return rows as JobRow[];
   const bodies = new Map<string, JobRow>();
+  const deleted = new Set<string>();
   for (const e of [...entries].sort((a, b) => a.at - b.at)) {
+    if (e.name === 'job.delete') {
+      deleted.add((e.body as { id: string }).id);
+      continue;
+    }
     const { id, body } = e.body as { id: string; body: JobRow };
     bodies.set(id, { ...bodies.get(id), ...body });
   }
   const placed = new Set<string>();
-  const out = rows.map((r) => {
-    const id = String(r['id']);
-    const body = bodies.get(id);
-    if (!body) return r;
-    placed.add(id);
-    return { ...r, ...body };
-  });
-  for (const [id, body] of bodies) if (!placed.has(id)) out.push({ id, ...body });
+  const out = rows
+    .filter((r) => !deleted.has(String(r['id'])))
+    .map((r) => {
+      const id = String(r['id']);
+      const body = bodies.get(id);
+      if (!body) return r;
+      placed.add(id);
+      return { ...r, ...body };
+    });
+  for (const [id, body] of bodies)
+    if (!placed.has(id) && !deleted.has(id)) out.push({ id, ...body });
   return out;
 }
 

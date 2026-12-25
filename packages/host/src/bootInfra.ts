@@ -1,3 +1,4 @@
+import { logStalls } from './stallWatch.js';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
@@ -19,7 +20,7 @@ import type { loadConfig } from './config.js';
 import { chatTokenSecret, localKeyPath, mintLocalKey } from './localKey.js';
 import { rotateLog, type RotateOptions } from './logRotate.js';
 import { readDaemonKey, registerHost, writeDaemonKey } from './registration.js';
-import { recordShutdown, recordStart } from './runDiag.js';
+import { recordFinished, recordShutdown, recordStart, type StartReason } from './runDiag.js';
 import type { MainTestHooks } from './testing.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 
@@ -57,8 +58,12 @@ const loggerOptions: pino.LoggerOptions = {
 
 export interface BootInfra {
   logger: Logger;
+  /** Why this host started and how the last one ended; undefined when the run record could not be read (which is logged). */
+  startReason: StartReason | undefined;
   /** Records why the host is stopping, then logs it. */
   noteShutdown: (via: string, caller: string, extra?: Record<string, unknown>) => void;
+  /** Marks the stop as finished: the last act of an orderly stop. */
+  noteFinished: () => void;
   /** Stops the timers and closes the healthz listener. */
   dispose: () => void;
 }
@@ -104,14 +109,23 @@ export async function startBootInfra(
       logger.error({ err }, 'patch-daemon: could not record the shutdown reason');
     }
   };
+  const noteFinished: BootInfra['noteFinished'] = () => {
+    try {
+      recordFinished(config.patchHome);
+    } catch (err) {
+      logger.error({ err }, 'patch-daemon: could not record that the stop finished');
+    }
+  };
   process.on('uncaughtException', (err) => {
     const e = err as NodeJS.ErrnoException;
     if (e?.code === 'EPIPE' && e.syscall === 'write') return;
     noteShutdown('uncaughtException', `crash: ${(err as Error)?.message ?? String(err)}`);
   });
   installCrashGuard(logger);
+  let startReason: StartReason | undefined;
   try {
     const { reason, storm } = recordStart(config.patchHome, VERSION);
+    startReason = reason;
     logger.info(
       {
         startKind: reason.kind,
@@ -184,8 +198,11 @@ export async function startBootInfra(
   // Measurement only: a stalled loop cannot answer a heartbeat, so a stall is
   // logged, with how long it was, and counted for the control socket's
   // /healthz. Past a second it is an error.
+  // When the loop stops for a second, a worker thread profiles it and logs what it was doing (stallWatch.ts).
+  const stalls = logStalls(logger);
   const stopLoopLag = watchLoopLag({
     thresholdMs: LOOP_LAG_LOG_MS,
+    onTick: stalls.beat,
     onLag: (lagMs) => {
       processLoopLag.record(lagMs);
       if (lagMs > LOOP_LAG_ALERT_MS)
@@ -196,10 +213,13 @@ export async function startBootInfra(
 
   return {
     logger,
+    startReason,
     noteShutdown,
+    noteFinished,
     dispose: () => {
       clearInterval(rotation);
       stopLoopLag();
+      stalls.stop();
       tcp.close();
     },
   };

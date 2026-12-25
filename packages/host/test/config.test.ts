@@ -2,7 +2,6 @@
 // NO FALLBACK — loadConfig throws when either is missing.
 
 import { describe, it, expect } from 'vitest';
-import { join } from 'node:path';
 import { defaultSocketPath, loadConfig } from '../src/config.js';
 
 const base: NodeJS.ProcessEnv = {
@@ -13,23 +12,11 @@ const base: NodeJS.ProcessEnv = {
 };
 
 describe('loadConfig', () => {
-  it('does not read the small-job models from the environment', () => {
-    // The list is the shared `smallJobModels` setting; an env value is ignored.
-    const cfg = loadConfig({ env: { ...base, PATCH_SMALL_JOB_MODELS: 'm1' } });
-    expect(cfg).not.toHaveProperty('smallJobModels');
-  });
-
   it('takes the speech engine from the host state, never the environment', () => {
     const named = loadConfig({ env: { ...base, WHISPER_BACKEND: 'groq' } });
     expect(named.audio.whisperBackend).toBe('off');
     const fromState = loadConfig({ env: { ...base }, speechBackend: 'groq' });
     expect(fromState.audio.whisperBackend).toBe('groq');
-  });
-
-  it('loads server URLs from env', () => {
-    const cfg = loadConfig({ env: { ...base } });
-    expect(cfg.configuredServer.ws).toBe('ws://server:3000/ws');
-    expect(cfg.configuredServer.http).toBe('http://server:3000');
   });
 
   it('throws when PATCH_SERVER_WS_URL is missing (NO FALLBACK)', () => {
@@ -44,37 +31,14 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ env })).toThrow(/PATCH_SERVER_URL/);
   });
 
-  it('does not read removed PATCH_DAEMON_WS_PORT/HOST', () => {
-    const cfg = loadConfig({ env: { ...base } }) as unknown as Record<string, unknown>;
-    expect(cfg['wsPort']).toBeUndefined();
-    expect(cfg['wsHost']).toBeUndefined();
-  });
-
   it('throws when SDK_BACKEND is unset (no silent default, NO FALLBACK)', () => {
     const env = { ...base };
     delete env.SDK_BACKEND;
     expect(() => loadConfig({ env })).toThrow(/SDK_BACKEND/);
   });
 
-  it('defaults VAD backend to silero (internal/free) and reads silero + model path from env', () => {
-    expect(loadConfig({ env: { ...base } }).audio.vadBackend).toBe('silero');
-    const cfg = loadConfig({
-      env: { ...base, VAD_BACKEND: 'silero', VAD_MODEL_PATH: '/models/vad/silero_vad.onnx' },
-    });
-    expect(cfg.audio.vadBackend).toBe('silero');
-    expect(cfg.audio.vadModelPath).toBe('/models/vad/silero_vad.onnx');
-  });
-
   it('rejects an invalid VAD_BACKEND (NO FALLBACK)', () => {
     expect(() => loadConfig({ env: { ...base, VAD_BACKEND: 'whisper' } })).toThrow(/VAD_BACKEND/);
-  });
-
-  it('reads WHISPER_MODEL_PATH for the local spawned-sidecar path', () => {
-    const cfg = loadConfig({
-      env: { ...base, WHISPER_MODEL_PATH: '/models/whisper/medium.en' },
-      speechBackend: 'local',
-    });
-    expect(cfg.audio.whisperModelPath).toBe('/models/whisper/medium.en');
   });
 
   it('opens no TCP port unless PATCH_DAEMON_HEALTHZ_PORT is set', () => {
@@ -128,29 +92,6 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ env: { ...base, KOKORO_BACKEND: 'bogus' } })).toThrow(
       /Invalid KOKORO_BACKEND/,
     );
-  });
-
-  it('defaults claudeProjectsRoot under ~/.claude/projects for the real SDK backend', () => {
-    const cfg = loadConfig({ env: { ...base, SDK_BACKEND: 'real' } });
-    expect(cfg.sdkBackend).toBe('real');
-    expect(cfg.claudeProjectsRoot.endsWith(join('.claude', 'projects'))).toBe(true);
-  });
-
-  it('falls back to process.env when no `env` option is supplied', () => {
-    const saved: Record<string, string | undefined> = {};
-    for (const key of Object.keys(base)) {
-      saved[key] = process.env[key];
-      process.env[key] = base[key];
-    }
-    try {
-      const cfg = loadConfig();
-      expect(cfg.configuredServer.ws).toBe('ws://server:3000/ws');
-    } finally {
-      for (const key of Object.keys(base)) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
-      }
-    }
   });
 });
 

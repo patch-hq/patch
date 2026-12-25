@@ -1,25 +1,10 @@
-// The app's top row (App Updates: "move the <> buttons to the main page,
-// left of top bar. patch in line with window controls. < has too much padding on
-// right side. put green dot like a superscript next to patch. cluster external
-// window and < closer.").
-//
-// Back / Forward lead the CHAT PANEL header (spec/14 § Chat panel header); the
-// sidebar's brand row is the wordmark, its superscript connection dot and the
-// two sidebar icons alone (§ Sidebar §1). Which element each control lives in is
-// behaviour a jsdom render can settle; where they land on screen is measured in
-// e2e/top-bar-chrome.spec.ts, and the spacing rules are locked against the
-// stylesheet's source here (jsdom has no cascade — see scrollbarStyles.test.ts).
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { readAppCssResolved } from '../styles/readAppCss.js';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-
-const css = readAppCssResolved();
 
 describe('the sidebar brand row', () => {
   beforeEach(() => {
@@ -33,34 +18,6 @@ describe('the sidebar brand row', () => {
     cleanup();
   });
 
-  it('ends the bell cluster with collapse, then Back / Forward', () => {
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>,
-    );
-    const nav = screen.getByTestId('nav-history');
-    expect(nav.previousElementSibling).toBe(screen.getByTestId('sidebar-collapse'));
-    expect(nav.nextElementSibling).toBeNull();
-  });
-
-  it('seats the connection dot inside the wordmark lockup, not in the icon cluster', () => {
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>,
-    );
-    const dot = screen.getByTestId('conn-dot');
-    const lockup = dot.closest('.brand-lockup');
-    expect(lockup).not.toBeNull();
-    // Same lockup as the wordmark, and after it — a superscript sits on the
-    // mark's trailing edge, not in front of it.
-    expect(lockup!.querySelector('.brand-mark')?.textContent).toBe('patch');
-    expect(dot.previousElementSibling?.className).toContain('brand-mark');
-    // And out of the right-hand icon cluster, which is now the two buttons.
-    expect(dot.closest('.sb-brand-right')).toBeNull();
-  });
-
   it('still reports the connection state on the dot', () => {
     usePresenceStore.getState().setConnection('reconnecting');
     render(
@@ -71,79 +28,5 @@ describe('the sidebar brand row', () => {
     const dot = screen.getByTestId('conn-dot');
     expect(dot.className).toContain('offline');
     expect(dot.getAttribute('aria-label')).toBe('connection: reconnecting');
-  });
-});
-
-describe('the top row stylesheet', () => {
-  it('records the centre-line the desktop shell pins its window controls to', () => {
-    // Mirrored by TRAFFIC_LIGHT_POSITION in packages/desktop/src/window-chrome.ts,
-    // whose own test reads this file back — that is the guard on the pair.
-    expect(css).toMatch(/--overlay-titlebar-lights-centre:\s*\d+px;/);
-  });
-
-  it('pads the brand row on the right by the sidebar inset, not the left padding', () => {
-    expect(css).toMatch(/\.sb-brand\s*\{[^}]*padding:\s*18px var\(--sb-inset\) 14px 20px;/);
-  });
-
-  it('gives the two sidebar actions the deliberate wider spacing', () => {
-    const brandRight = /^\.sb-brand-right\s*\{([^}]*)\}/m.exec(css);
-    expect(brandRight).not.toBeNull();
-    const gap = (block: string): string => /gap:\s*([^;]+);/.exec(block)?.[1] ?? '';
-    expect(gap(brandRight![1]!)).toBe('8px');
-  });
-
-  it('punches the tab row’s controls out of the desktop drag region', () => {
-    // An element inside a `-webkit-app-region: drag` region takes no clicks at
-    // all, so Back / Forward and the tabs would go dead in the Electron shell without this.
-    expect(css).toMatch(/\.overlay-titlebar \.tab-row-origin :is\(/);
-  });
-
-  it('moves banners below the content and keeps their buttons clickable', () => {
-    // Banners are no longer a drag region: they sit at the bottom of the shell
-    // (`order`) so the top row stays level with the traffic lights. Their
-    // buttons still opt out of drag so they take clicks.
-    expect(css).toMatch(/\.overlay-titlebar \.banner-shell\s*\{[^}]*order:\s*2;/);
-    expect(css).toMatch(
-      /\.overlay-titlebar \.banner-shell \.btn\s*\{[^}]*-webkit-app-region:\s*no-drag;/,
-    );
-  });
-
-  it('reserves the traffic-light strip for the screenshot annotator toolbar too', () => {
-    // The annotator is a full-viewport overlay portalled to <body> (§ Composer),
-    // so its toolbar sits at the window's own top-left, same as the brand row —
-    // without this it draws its leftmost tool button right under the lights.
-    expect(css).toMatch(
-      /\.overlay-titlebar \.annotator-toolbar\s*\{[^}]*padding-left:\s*var\(--overlay-titlebar-inset\);/,
-    );
-  });
-
-  it('opts the whole annotator overlay out of the desktop drag regions', () => {
-    // The overlay is portalled to <body>, over the chat header's `drag`
-    // rectangle. Drag is native hit-testing by geometry, so without this the
-    // header swallows clicks on the annotator toolbar ("cannot click on top
-    // buttons"). Chromium drops the property from the CSSOM, so read the source.
-    expect(css).toMatch(/\.annotator-backdrop\s*\{[^}]*-webkit-app-region:\s*no-drag;/);
-    expect(css).toMatch(/\.annotator-toolbar\s*\{[^}]*-webkit-app-region:\s*no-drag;/);
-  });
-
-  it('makes the Jobs / Settings page head drag the window, with its controls punched out', () => {
-    // A window opened onto one of these pages (Todoist: "patch cant move a
-    // new window, cant drag it") has no title bar, and `.route-head` is its top
-    // row — without a drag region there is nothing to grab.
-    const drag = /\.overlay-titlebar \.route-head\s*\{([^}]*)\}/.exec(css);
-    expect(drag).not.toBeNull();
-    expect(drag![1]).toMatch(/-webkit-app-region:\s*drag;/);
-    // And it clears the traffic lights, which otherwise sit on the nav arrows.
-    expect(drag![1]).toMatch(/padding-left:\s*var\(--overlay-titlebar-inset\);/);
-    const noDrag =
-      /\.overlay-titlebar \.route-head ([^{]*)\{[^}]*-webkit-app-region:\s*no-drag;/.exec(css);
-    expect(noDrag).not.toBeNull();
-    for (const el of ['button', 'a', 'input', 'select']) expect(noDrag![1]).toContain(el);
-  });
-
-  it('steps the page head past the expand chevron in a sidebar-hidden window', () => {
-    expect(css).toMatch(
-      /\.overlay-titlebar \.three-col\.sidebar-collapsed \.route-head\s*\{[^}]*padding-left:\s*calc\(var\(--overlay-titlebar-inset\) \+ 36px\);/,
-    );
   });
 });

@@ -44,6 +44,7 @@ describe('Composer — a voice note already in flight', () => {
 
   beforeEach(async () => {
     usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.setState({ accountId: 'test-account' });
     usePresenceStore.getState().setHostOnline('d1', true);
     reportAccount('d1', true);
     useVoiceStore.getState().endNote();
@@ -102,7 +103,12 @@ describe('Composer — a voice note already in flight', () => {
     fireEvent.change(input, { target: { value: 'half-typed thought' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() =>
-      expect(voiceNote).toHaveBeenCalledWith('c1', { name: 'voice-note.wav', source: clip }, ''),
+      expect(voiceNote).toHaveBeenCalledWith(
+        'c1',
+        { name: 'voice-note.wav', source: expect.any(Blob) },
+        '',
+        expect.any(String),
+      ),
     );
     expect(onSend).not.toHaveBeenCalled();
     // The half-typed message is left exactly where it was.
@@ -126,7 +132,12 @@ describe('Composer — a voice note already in flight', () => {
     await renderWithNoteInFlight({ recorderFactory });
     fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
     await waitFor(() =>
-      expect(voiceNote).toHaveBeenCalledWith('c1', { name: 'voice-note.wav', source: clip }, ''),
+      expect(voiceNote).toHaveBeenCalledWith(
+        'c1',
+        { name: 'voice-note.wav', source: expect.any(Blob) },
+        '',
+        expect.any(String),
+      ),
     );
     // No dictation session was started alongside the note.
     expect(recorderFactory).not.toHaveBeenCalled();

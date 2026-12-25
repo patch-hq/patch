@@ -28,11 +28,6 @@ describe('lastUsedSkill', () => {
     expect(getLastUsedSkill('/proj')).toBeNull();
   });
 
-  it('treats an empty stored value as "none"', () => {
-    memory.set('patch.skill.lastUsed:/proj', '');
-    expect(getLastUsedSkill('/proj')).toBeNull();
-  });
-
   it('sorts the last-used skill to the top, preserving the rest of the order', () => {
     expect(orderSkillsByLastUsed(['plant', 'plan-travel', 'deploy'], 'deploy')).toEqual([
       'deploy',

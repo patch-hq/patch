@@ -497,15 +497,22 @@ export class JobDispatcher {
    * The first of a group's key that may go now, once the roster has answered for its chat. Strictly FIFO: if
    * the oldest fire may not go the answer is none, and nothing behind it is reached past.
    */
-  private async front(group: Group, key: Key, may: () => boolean): Promise<LiveFire | undefined> {
+  private async front(
+    group: Group,
+    key: Key,
+    may: () => boolean,
+  ): Promise<{ f: LiveFire; nextSeq: number | undefined } | undefined> {
     for (;;) {
       const id = may() ? group.take(key, 1)[0]?.[0] : undefined;
       if (id === undefined) return undefined;
       const f = this.store.get(id) as LiveFire | undefined;
       if (f === undefined) continue;
-      await this.o.chatsReady?.(f.delivery.kind === 'chat' ? [f.delivery.chatId] : []);
-      if (may() && group.take(key, 1)[0]?.[0] === id)
-        return this.store.get(id) as LiveFire | undefined;
+      const chatId = f.delivery.kind === 'chat' ? f.delivery.chatId : undefined;
+      const seqs = await this.o.chatsReady?.(chatId === undefined ? [] : [chatId]);
+      if (may() && group.take(key, 1)[0]?.[0] === id) {
+        const now = this.store.get(id) as LiveFire | undefined;
+        return now && { f: now, nextSeq: chatId === undefined ? undefined : seqs?.get(chatId) };
+      }
     }
   }
 
@@ -531,11 +538,11 @@ export class JobDispatcher {
       );
     };
     for (
-      let f = await this.front(this.store.queued, scope, may);
-      f;
-      f = await this.front(this.store.queued, scope, may)
+      let next = await this.front(this.store.queued, scope, may);
+      next;
+      next = await this.front(this.store.queued, scope, may)
     ) {
-      this.launch(f);
+      this.launch(next.f, { nextSeq: next.nextSeq });
     }
   }
 
@@ -543,10 +550,11 @@ export class JobDispatcher {
   private async releaseWaiting(host: Key): Promise<void> {
     const may = (): boolean => this.hostOnline(host) && this.roomOn(host);
     for (
-      let f = await this.front(this.store.waiting, host, may);
-      f;
-      f = await this.front(this.store.waiting, host, may)
+      let next = await this.front(this.store.waiting, host, may);
+      next;
+      next = await this.front(this.store.waiting, host, may)
     ) {
+      const { f, nextSeq } = next;
       const { limit, queued, slots } = this.store.scope(scopeOf(f));
       // A host that has been down all morning has a backlog, and releasing it unchecked is the stampede the
       // limit exists to stop: an over-limit fire moves into the job's queue rather than going out.
@@ -559,7 +567,7 @@ export class JobDispatcher {
         );
       } else {
         const late = this.outage.isLate(f.createdAt) ? this.outage.dueText(f.createdAt) : undefined;
-        this.launch(f, { restamp: true, late });
+        this.launch(f, { restamp: true, late, nextSeq });
       }
     }
     this.outage.settle(host);
@@ -591,12 +599,14 @@ export class JobDispatcher {
       restamp?: boolean;
       late?: string | undefined;
       landed?: boolean;
+      nextSeq?: number | undefined;
     } = {},
   ): ReturnType<typeof wireFor> | null {
     const { hostLink, chatModel, chatStatus } = this.o;
     const d = f.delivery;
     const event = wireFor(withWebhookMark(f, this.o.jobs?.get(f.jobId) ?? undefined), {
       chatKnown: d.kind === 'chat' && (opts.landed === true || this.chatLive(d.chatId)),
+      nextSeq: opts.nextSeq,
       lateDue: opts.late,
       promptText: this.o.promptText ?? defaultPromptText,
     });
@@ -697,7 +707,7 @@ export class JobDispatcher {
       action.type === 'continue' && action.key !== undefined
         ? keySlug(action.key, payload, gated)
         : undefined;
-    await this.o.chatsReady?.(
+    const seqs = await this.o.chatsReady?.(
       action.type === 'message'
         ? [action.chatId]
         : action.type === 'continue' && slug !== null
@@ -734,7 +744,11 @@ export class JobDispatcher {
     }
     // The run is written when the host answers, not now.
     if (next === 'send') {
-      const event = this.launch(fire, { fresh: true, takeSlot: !intoOwnChat });
+      const event = this.launch(fire, {
+        fresh: true,
+        takeSlot: !intoOwnChat,
+        nextSeq: fire.delivery.kind === 'chat' ? seqs?.get(fire.delivery.chatId) : undefined,
+      });
       return event === null
         ? { status: 'queued', id: fireId }
         : { status: 'sent', id: fireId, event };

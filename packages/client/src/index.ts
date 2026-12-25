@@ -109,3 +109,5 @@ export * from './copy/index.js';
 export * from './lib/reachability.js';
 export * from './lib/trustFolder.js';
 export * from './account/accountData.js';
+export * from './recordings/log.js';
+export * from './recordings/liveLeg.js';

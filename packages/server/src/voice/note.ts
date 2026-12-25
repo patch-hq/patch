@@ -180,6 +180,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         format: 'm4a' | 'wav';
         surfaceKindRaw?: string;
         prefix?: string;
+        localId?: string;
         engine?: string;
       }
   > {
@@ -188,6 +189,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     let audio: Buffer | undefined;
     let surfaceKindRaw: string | undefined;
     let prefix: string | undefined;
+    let localId: string | undefined;
     let engine: string | undefined;
     let format: 'm4a' | 'wav' = 'm4a';
     try {
@@ -214,6 +216,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
           surfaceKindRaw = String(part.value);
         } else if (part.fieldname === 'prefix') {
           prefix = String(part.value);
+        } else if (part.fieldname === 'localId') {
+          localId = String(part.value);
         } else if (part.fieldname === 'engine') {
           engine = String(part.value);
         }
@@ -227,6 +231,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       format,
       surfaceKindRaw,
       prefix,
+      ...(localId !== undefined && localId !== '' ? { localId } : {}),
       ...(engine !== undefined ? { engine } : {}),
     };
   }
@@ -305,6 +310,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       // between, the same join dictation uses. An empty side of the join is simply
       // absent — never a bare space, never a dropped half.
       const text = [prefix.trim(), result.transcript.trim()].filter((p) => p.length > 0).join(' ');
+      // Nothing was said: there is no turn to give the agent, and the surface tells the person from the empty transcript.
+      if (text === '') return reply.code(200).send({ ok: true, transcript: '', text });
 
       // Inject it as the chat's next user turn. The server is one of
       // the two legitimate attachers of `source` (the voice-device
@@ -315,7 +322,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         type: 'chat.input',
         chatId,
         message: text,
-        localId: deps.idGenerator(),
+        // A surface that mints its own id gets the same turn when it sends the note again.
+        localId: parsed.localId ?? deps.idGenerator(),
         source: { kind: 'voice-app', surfaceKind },
       });
 

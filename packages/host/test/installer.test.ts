@@ -36,6 +36,8 @@ import { wsAddressOf } from '../src/serverAddress.js';
 import type { InstallerContext } from '../src/installer/types.js';
 import {
   launchdPlist,
+  launchdPlistPath,
+  SERVICE_LABEL,
   servicePath,
   systemdSecretsFile,
   systemdUnit,
@@ -212,6 +214,11 @@ describe('the service unit', () => {
     expect(unit).toContain('ExecStart=/home/u/.patch/versions/1/node');
     expect(unit).not.toContain('WorkingDirectory');
     expect(unit).toContain('Environment="HOME=/home/u"');
+  });
+
+  it('launchd: the plist and its path carry the service label', () => {
+    expect(launchdPlist(def)).toContain(`<key>Label</key><string>${SERVICE_LABEL}</string>`);
+    expect(launchdPlistPath('/home/u')).toBe(`/home/u/Library/LaunchAgents/${SERVICE_LABEL}.plist`);
   });
 
   it('systemd: a restart kills only the host, so patch_watch tasks (detached children) survive it', () => {

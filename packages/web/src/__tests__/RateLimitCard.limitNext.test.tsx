@@ -1,6 +1,6 @@
 // The limit card says what happens next (spec/12 § A usage or rate limit): a chat waiting for credit carries on by
 // itself, so there is no Continue to press, and the only buttons are ones that can do something.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -56,7 +56,7 @@ describe('the limit card', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('a pinned chat offers Automatic and the other account, and its buttons wait for the host after a choice', () => {
+  it('a pinned chat offers Automatic and the other account, and its buttons wait for the host after a choice', async () => {
     const sent: unknown[] = [];
     setActiveWs({ send: (e: unknown) => sent.push(e) } as never);
     usePreferencesStore.setState({
@@ -84,9 +84,11 @@ describe('the limit card', () => {
     expect(screen.getByTestId('rate-limit-headline').textContent).toBe('Weekly limit · a');
     expect(screen.queryByTestId('rate-limit-account-a')).toBeNull();
     fireEvent.click(screen.getByTestId('rate-limit-account-auto'));
-    expect(sent).toEqual([
-      { type: 'chat.account_request', chatId: 'c1', preferredAccountId: null },
-    ]);
+    await vi.waitFor(() =>
+      expect(sent).toEqual([
+        { type: 'chat.account_request', chatId: 'c1', preferredAccountId: null },
+      ]),
+    );
     expect(screen.getByTestId('rate-limit-account-b').hasAttribute('disabled')).toBe(true);
   });
 });

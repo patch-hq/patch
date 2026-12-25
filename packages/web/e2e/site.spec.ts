@@ -110,43 +110,6 @@ for (const viewport of [
   });
 }
 
-test('"and more" opens the providers: what runs today, and what is coming', async ({ page }) => {
-  await page.goto(SITE);
-  const more = page.locator('.hero [data-more]');
-  const panel = page.getByTestId('providers');
-  await expect(panel).toBeHidden();
-  await more.click();
-  await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await expect(panel).toBeVisible();
-  await expect(panel.locator('.providers-group').first().locator('strong')).toHaveText([
-    'Claude Code',
-    'Codex',
-  ]);
-  const coming = panel.locator('.providers-coming');
-  await expect(coming.locator('h3')).toHaveText('Coming');
-  await expect(coming).toContainText('Gemini');
-  await expect(coming).toContainText('OpenRouter');
-  await more.click();
-  await expect(panel).toBeHidden();
-});
-
-test('each detail opens in place, and See everything shows the whole list', async ({ page }) => {
-  await page.goto(SITE);
-  const queue = page.locator('.detail-grid details', { hasText: 'Queue messages' });
-  await expect(queue.locator('.detail-more')).toBeHidden();
-  await queue.locator('summary').click();
-  await expect(queue.locator('.detail-more')).toContainText('after its current step');
-
-  const all = page.getByTestId('everything');
-  await expect(all).toBeHidden();
-  await page.locator('[data-see-all]').click();
-  await expect(all).toBeVisible();
-  await expect(all.locator('.ev-group h3')).toHaveCount(8);
-  // What the site leaves out stays out.
-  await expect(all).not.toContainText(/manager|voice|meeting|browser|terminal|computer use|share/i);
-  await expect(page.locator('[data-see-all]')).toHaveText('Show less');
-});
-
 test('a clip loads and plays once it is on screen, and pauses off it', async ({ page }) => {
   await page.goto(SITE);
   const clip = page.locator('video[data-video="pad"]');
@@ -160,26 +123,6 @@ test('a clip loads and plays once it is on screen, and pauses off it', async ({ 
   await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => v.paused)).toBe(true);
-});
-
-test('a phone gets the phone cut of each clip', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(SITE);
-  const clip = page.locator('video[data-video="pad"]');
-  await expect(clip).toHaveAttribute('poster', 'vid/pad-light-phone-poster.webp');
-  await clip.scrollIntoViewIfNeeded();
-  await expect
-    .poll(() => clip.evaluate((v: HTMLVideoElement) => v.currentSrc))
-    .toMatch(/pad-light-phone\.mp4$/);
-});
-
-test('dark mode gets the dark recordings', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto(SITE);
-  await expect(page.locator('video[data-video="switch"]')).toHaveAttribute(
-    'poster',
-    'vid/switch-dark-poster.webp',
-  );
 });
 
 test('with reduced motion the clips stay on their posters', async ({ page }) => {

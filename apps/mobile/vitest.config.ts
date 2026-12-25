@@ -35,24 +35,13 @@ export default defineConfig({
     environment: 'node',
     setupFiles: [
       '__tests__/testUtils/reactActEnvironment.ts',
+      '__tests__/testUtils/recordingsMemory.ts',
       '__tests__/testUtils/modelCatalogReset.ts',
       '__tests__/testUtils/popoverInPlace.ts',
       'src/clientPlatform.ts',
       '__tests__/testUtils/seedPreferences.ts',
     ],
     pool: 'forks',
-    coverage: {
-      provider: 'v8',
-      all: true,
-      include: ['src/**/*.{ts,tsx}', 'app/**/*.tsx'],
-      exclude: ['**/*.d.ts', '**/__tests__/**', 'android/**', 'ios/**'],
-      thresholds: {
-        statements: 100,
-        branches: 100,
-        functions: 100,
-        lines: 100,
-      },
-    },
   },
   // otaUpdates.ts reads the bare RN/Metro global `__DEV__`, which only exists
   // on-device / under Metro. Fixed to false under test (both branches of

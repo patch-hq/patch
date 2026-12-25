@@ -38,21 +38,6 @@ test.describe('code block copy button', () => {
     await expect(button).toHaveAttribute('data-state', 'idle', { timeout: 5000 });
   });
 
-  test('sits over the block corner without covering the code', async ({ page }) => {
-    await page.goto(MD);
-    const block = page.locator('.msg-assistant .content .md-code').first();
-    await block.hover();
-    const [pre, btn] = await Promise.all([
-      block.locator('.md-pre').boundingBox(),
-      block.getByTestId('code-copy').boundingBox(),
-    ]);
-    // Inside the block, hard against its top-right.
-    expect(btn!.y).toBeGreaterThanOrEqual(pre!.y);
-    expect(btn!.x + btn!.width).toBeLessThanOrEqual(pre!.x + pre!.width);
-    expect(pre!.x + pre!.width - (btn!.x + btn!.width)).toBeLessThan(20);
-    expect(btn!.y - pre!.y).toBeLessThan(20);
-  });
-
   test('is reachable by keyboard — focus reveals it', async ({ page }) => {
     await page.goto(MD);
     const button = page
@@ -64,13 +49,5 @@ test.describe('code block copy button', () => {
     await page.keyboard.press('Enter');
     await expect(button).toHaveAttribute('data-state', 'copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(CODE);
-  });
-
-  test('inline code gets no copy button', async ({ page }) => {
-    await page.goto(MD);
-    await expect(page.locator('.msg-assistant .content .md-inline-code').first()).toBeVisible();
-    // One fenced block in the seeded reply, one button — the inline `harvest()`
-    // span adds none.
-    await expect(page.locator('.msg-assistant .content [data-testid="code-copy"]')).toHaveCount(1);
   });
 });

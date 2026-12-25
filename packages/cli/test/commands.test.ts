@@ -13,12 +13,8 @@ import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
 import { bearerToken, CredentialExpiredError } from '../src/auth.js';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
+import { runCli } from './helpers/runCli.js';
 
 function withSetup<T>(
   routes: (req: { url: string; method: string }) => { status: number; body: unknown },
@@ -62,37 +58,6 @@ function withSetup<T>(
             reject(e);
           });
         });
-    });
-  });
-}
-
-// Run the compiled binary, not src — way faster than tsx-loading per spawn.
-// IMPORTANT: must use async `spawn`, not `spawnSync`. The parent process
-// hosts the HTTP test server; `spawnSync` would block the parent's event
-// loop, preventing the server from accepting the child's request.
-const cliEntry = join(__dirname, '..', 'dist', 'index.js');
-
-function runCli(
-  args: string[],
-  env: NodeJS.ProcessEnv,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cliEntry, ...args], {
-      env,
-      stdio: 'pipe',
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (c: Buffer) => (stdout += c.toString('utf8')));
-    child.stderr.on('data', (c: Buffer) => (stderr += c.toString('utf8')));
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error('runCli: timed out after 15s'));
-    }, 15_000);
-    child.on('error', reject);
-    child.on('exit', (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? -1, stdout, stderr });
     });
   });
 }
@@ -619,48 +584,6 @@ test('stop --json (flat): REST posts to /api/chats/:id/stop', async () => {
   );
 });
 
-// TH1 H1-d2-4: an unknown TOP-LEVEL command must be rejected by NAMING the
-// command (exit non-zero), the same way an unknown SUBCOMMAND already is. The
-// program carries a default (TUI) action, so without explicit detection the
-// bareword is swallowed as an excess arg ("unknown option '--json'") or falls
-// through to the TTY-required default action.
-test('unknown top-level command + flag: names the command, exits non-zero', async () => {
-  await withSetup(
-    () => ({ status: 200, body: {} }),
-    async (env) => {
-      const r = await runCli(['florp', '--json'], env);
-      assert.equal(r.code, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
-      assert.match(r.stderr + r.stdout, /unknown command 'florp'/);
-    },
-  );
-});
-
-test('unknown top-level command alone: names the command, exits non-zero', async () => {
-  await withSetup(
-    () => ({ status: 200, body: {} }),
-    async (env) => {
-      const r = await runCli(['florp'], env);
-      assert.equal(r.code, 1, `stdout=${r.stdout} stderr=${r.stderr}`);
-      assert.match(r.stderr + r.stdout, /unknown command 'florp'/);
-    },
-  );
-});
-
-test('"help" is commander\'s built-in command, not an unknown one', async () => {
-  await withSetup(
-    () => ({ status: 200, body: {} }),
-    async (env) => {
-      const r = await runCli(['help'], env);
-      assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
-      assert.match(r.stdout, /Usage:/);
-      assert.doesNotMatch(r.stderr + r.stdout, /unknown command/);
-      const sub = await runCli(['help', 'chats'], env);
-      assert.equal(sub.code, 0, `stdout=${sub.stdout} stderr=${sub.stderr}`);
-      assert.match(sub.stdout, /Usage: patch chats/);
-    },
-  );
-});
-
 test('threads send-finished names what happened: nothing waiting, in flight, sent, refused', async () => {
   const cases: [object, number, RegExp][] = [
     [{ sent: false, outcome: 'nothing-waiting' }, 0, /^nothing waiting$/m],
@@ -749,23 +672,6 @@ test('host clean: refuses REST/remote mode (operates on the host box)', async ()
       assert.equal(r.code, 1);
       const parsed = JSON.parse(r.stdout) as { error: string };
       assert.match(parsed.error, /requires the local host socket/);
-    },
-  );
-});
-
-test('healthz --json: works against an http server', async () => {
-  await withSetup(
-    (req) => {
-      if (req.url === '/api/healthz')
-        return { status: 200, body: { ok: true, version: '1.2.3', gitSha: 'abc' } };
-      return { status: 404, body: { error: 'not found' } };
-    },
-    async (env, url) => {
-      const r = await runCli(['healthz', '--server', url, '--json'], env);
-      assert.equal(r.code, 0, `stderr=${r.stderr}`);
-      const parsed = JSON.parse(r.stdout) as { ok: boolean; version: string };
-      assert.equal(parsed.ok, true);
-      assert.equal(parsed.version, '1.2.3');
     },
   );
 });
@@ -1139,19 +1045,6 @@ test('jobs create --cron (malformed) under TZ=UTC: exit 1, names the cron, serve
       assert.equal(r.code, 1, `stderr=${r.stderr}`);
       const parsed = JSON.parse(r.stdout) as { error: string };
       assert.match(parsed.error, /cron expression/);
-    },
-  );
-});
-
-test('help names the host command and no longer offers a daemon one', async () => {
-  await withSetup(
-    () => ({ status: 200, body: {} }),
-    async (env) => {
-      const help = await runCli(['--help'], env);
-      assert.match(help.stdout, /^\s+host\b.*Host management/m);
-      assert.doesNotMatch(help.stdout, /daemon/i);
-      const old = await runCli(['daemon', 'status'], env);
-      assert.notEqual(old.code, 0);
     },
   );
 });

@@ -1182,6 +1182,40 @@ export const ChatInputAckEvent = z
 export type ChatInputAckEvent = z.infer<typeof ChatInputAckEvent>;
 
 /**
+ * A change a person made, sent as the surface's own record of it: `event` is the frame as it would be sent bare
+ * (stop, model, settings, an answer, a queue edit), and `id` is the id the surface chose for the change. The
+ * server runs `event` as it would the bare frame, then answers the asking connection with `change.result`
+ * naming `id`. Sent only to a server that said `changes` in `auth.ok`; an older one drops the socket on a type
+ * it does not know, so the surface sends the bare frame to it instead.
+ */
+export const ChangeEvent = z
+  .object({
+    type: z.literal('change'),
+    id: z.string().min(1),
+    event: z.object({ type: z.string().min(1) }).passthrough(),
+  })
+  .strict();
+export type ChangeEvent = z.infer<typeof ChangeEvent>;
+
+/**
+ * The server's answer to a `change`, to the connection that sent it only. `done`: the server took the change and
+ * passed it on as the bare frame would have been. `stale`: what it meant is no longer the case (the turn a Stop named
+ * has ended), so nothing was done and nothing is owed. `later`: the host it is for cannot be reached, so nothing was
+ * done; the surface keeps the change and sends it again when the host is back. `refused`: it was not taken, with
+ * `message` why.
+ * Sending the same change again is answered again, and does what the bare frame does when sent twice.
+ */
+export const ChangeResultEvent = z
+  .object({
+    type: z.literal('change.result'),
+    id: z.string().min(1),
+    outcome: z.enum(['done', 'stale', 'later', 'refused']),
+    message: z.string().optional(),
+  })
+  .strict();
+export type ChangeResultEvent = z.infer<typeof ChangeResultEvent>;
+
+/**
  * Live-only incremental text for an in-flight assistant turn (spec/02 — the
  * SDK is driven with `includePartialMessages`, so chat text arrives as a
  * stream of token/chunk deltas before the turn's final `chat.message`).
@@ -1706,6 +1740,8 @@ const chatStatusFields = {
   state: z.string().min(1),
   /** ms-epoch the chat entered this state. */
   since: z.number().int().nonnegative(),
+  /** The turn running now, while one is: what a Stop names, so a late one cannot end a later turn. */
+  turnId: z.string().min(1).optional(),
   /** Why: the limit's scope, the failure's code, `session_gone`. */
   reason: z.string().min(1).optional(),
   /**
@@ -5301,6 +5337,8 @@ export const ChatSpawnRequestEvent = z
      * Optional for back-compat with unit tests; production paths always set it.
      */
     chatId: z.string().min(1).optional(),
+    /** Server → host: where the server's record of this chat ends, so the host numbers on from there. */
+    nextSeq: z.number().int().nonnegative().optional(),
     /**
      * Idempotency key for the spawn request itself — host dedupes on
      * `(accountId, 'spawn', localId)` so a surface retrying the same
@@ -5404,6 +5442,8 @@ export const ChatContinueRequestEvent = z
   .object({
     type: z.literal('chat.continue_request'),
     chatId: z.string().min(1),
+    /** The turn whose failure the person saw (`chatStatus.lastEnd.turnId`); a newer failure makes this one stale. Never passed to the host. */
+    turnId: z.string().min(1).optional(),
   })
   .strict();
 export type ChatContinueRequestEvent = z.infer<typeof ChatContinueRequestEvent>;
@@ -5466,6 +5506,12 @@ export const ChatStopRequestEvent = z
      * chat's active branch — today's behaviour, unchanged.
      */
     branchId: z.string().min(1).optional(),
+    /**
+     * The turn the person was looking at when they pressed Stop (`chatStatus.turnId`). The server
+     * stops only if that turn is still the one running, and answers a change `stale` otherwise;
+     * it never passes this on to the host. Absent from an older surface: Stop ends what is running.
+     */
+    turnId: z.string().min(1).optional(),
   })
   .strict();
 export type ChatStopRequestEvent = z.infer<typeof ChatStopRequestEvent>;
@@ -11587,6 +11633,8 @@ export const AuthOkEvent = z
      * nothing says the server is too old to show history.
      */
     accountFeed: z.literal(true).optional(),
+    /** Sent to a surface by a server that takes a change as `change` and answers `change.result`. A surface told nothing sends bare frames. */
+    changes: z.literal(true).optional(),
     /** A move of this server that is under way or just finished (spec/11 § Moving the server); absent when none is. */
     serverMove: ServerMoveRecord.optional(),
   })
@@ -11652,6 +11700,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatSpawnedEvent,
   ChatMessageEvent,
   ChatInputAckEvent,
+  ChangeEvent,
+  ChangeResultEvent,
   ChatMessageDeltaEvent,
   ChatToolCallEvent,
   ChatToolResultEvent,
@@ -12027,6 +12077,8 @@ export const EVENT_SCHEMAS = {
   'chat.spawned': ChatSpawnedEvent,
   'chat.message': ChatMessageEvent,
   'chat.input_ack': ChatInputAckEvent,
+  change: ChangeEvent,
+  'change.result': ChangeResultEvent,
   'chat.message_delta': ChatMessageDeltaEvent,
   'chat.tool_call': ChatToolCallEvent,
   'chat.tool_result': ChatToolResultEvent,
@@ -12419,6 +12471,8 @@ export const EVENT_DIRECTIONS = {
   'chat.spawned': HOST_TO_SURFACES,
   'chat.message': HOST_OR_SERVER_TO_SURFACES,
   'chat.input_ack': HOST_OR_SERVER_TO_SURFACES,
+  change: SURFACE_TO_SERVER,
+  'change.result': SERVER_TO_SURFACES,
   'chat.message_delta': HOST_OR_SERVER_TO_SURFACES,
   'chat.tool_call': HOST_OR_SERVER_TO_SURFACES,
   'chat.tool_result': HOST_OR_SERVER_TO_SURFACES,

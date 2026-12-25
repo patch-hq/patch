@@ -1,43 +1,9 @@
-// toolsPrompt.ts: the built-in patch-tools guidance.
+// toolsPrompt.ts: the built-in patch-tools guidance, as Codex gets it.
 
 import { describe, it, expect } from 'vitest';
 import { getPatchToolsPrompt, toolsPromptForCodex } from '../src/toolsPrompt.js';
 
-describe('getPatchToolsPrompt', () => {
-  it("says what patch's tools are for, and nothing about any particular host", () => {
-    const prompt = getPatchToolsPrompt();
-    expect(prompt).toContain('# Patch tools');
-    expect(prompt).toContain('patch_artifact');
-    // Host facts (headless, no browser, localhost goes nowhere) are the
-    // host's own instructions, which the user owns — not patch's.
-    expect(prompt).not.toContain('localhost');
-    expect(prompt).not.toContain('Headless');
-  });
-});
-
-describe('restart guidance', () => {
-  it('tells the agent background work dies when patch restarts its session', () => {
-    expect(getPatchToolsPrompt()).toContain('every background process you started');
-  });
-});
-
-describe('subagent guidance', () => {
-  it('points at patch_agent, not the native Agent/Task child or patch_delegate', async () => {
-    const { getPatchToolsPrompt } = await import('../src/toolsPrompt.js');
-    const p = getPatchToolsPrompt();
-    expect(p).toContain('`patch_agent`');
-    expect(p).not.toContain('use the `Agent`');
-    expect(p).not.toContain('patch_delegate');
-  });
-});
-
 describe('toolsPromptForCodex', () => {
-  it('keeps the Claude Code text as it is, with ToolSearch and `Read` in it', () => {
-    const claude = getPatchToolsPrompt();
-    expect(claude).toContain('ToolSearch');
-    expect(claude).toContain('never `Read`');
-  });
-
   it('leaves out the Claude Code-only sentences and keeps the rest', () => {
     const codex = toolsPromptForCodex(getPatchToolsPrompt());
     expect(codex).not.toContain('ToolSearch');

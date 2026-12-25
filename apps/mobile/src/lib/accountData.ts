@@ -7,9 +7,13 @@ import {
   leaveAccount as leave,
   recordOwner as record,
   setOwner,
+  signOutWarning,
 } from '@patch/client';
 import { DEVICE_KEYS, claimsOf, loadCredential, saveCredential } from './credential';
 import { discardPendingTranscripts } from './transcriptCache';
+import { useUiStore } from '../stores/uiStore';
+import { errorCopy } from '@patch/wire';
+import { recordingStore } from './recordingStore';
 
 /**
  * The cache directory holds what the account fetched, picked, annotated and had read aloud, and the
@@ -25,10 +29,23 @@ async function sweepCacheFiles(): Promise<void> {
 }
 
 /** The account is left: everything of it on this phone is dropped. Resolves when the files are gone. */
-export function leaveAccount(): Promise<void> {
+export async function leaveAccount(): Promise<void> {
   leave(DEVICE_KEYS);
   discardPendingTranscripts();
-  return sweepCacheFiles();
+  // Recordings of the account go with it (a refused session never gets here, so it keeps them).
+  await Promise.all([sweepCacheFiles(), recordingStore.clear()]);
+}
+
+/** The sign-out question: what leaving would lose, recordings not yet words included. */
+export async function signOutQuestion(message: string): Promise<string> {
+  try {
+    const kept = (await recordingStore.all()).filter((m) => !m.landed).length;
+    return signOutWarning(message, kept);
+  } catch (e) {
+    // Said, and the question still asks: an unreadable store is no reason the person cannot sign out.
+    useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
+    return `${message} The recordings on this device could not be counted.`;
+  }
 }
 
 /** Pair with `jwt`. Unless it is the account whose data is here, that account is left first. */

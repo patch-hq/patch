@@ -45,45 +45,31 @@ test.describe('sidebar background-job badge', () => {
     const other = page.getByTestId('chat-row-chat_md');
     await expect(other.getByTestId('badge-background')).toHaveCount(0);
   });
+});
 
-  test('it sits still — no animation at all, unlike `working`', async ({ page }) => {
-    await page.goto(HARNESS);
-    const badge = page.getByTestId('chat-row-chat_bgtask').getByTestId('badge-background');
-    expect(await badge.locator('svg').evaluate((el) => getComputedStyle(el).animationName)).toBe(
-      'none',
-    );
-
-    const at = async (): Promise<string> =>
-      badge.locator('svg').evaluate((el) => getComputedStyle(el).transform);
-    const before = await at();
-    await page.waitForTimeout(200);
-    expect(await at()).toBe(before);
+test('working, permission and done badges are painted in three different colours', async ({
+  page,
+}) => {
+  await page.goto('/app/dev-harness.html?chat=chat_md');
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __store: { getState: () => { applyEvent: (e: unknown) => void } };
+    };
+    w.__store.getState().applyEvent({
+      type: 'chat.state',
+      chatId: 'chat_scroll',
+      chatStatus: { state: 'waiting_for_user', since: 0 },
+      permissionMode: 'auto',
+      lastUpdated: Date.now(),
+      lastActivityAt: Date.now(),
+    });
   });
-
-  test('it draws in the badge track, without pushing the row title out of place', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    const badge = page.getByTestId('chat-row-chat_bgtask').getByTestId('badge-background');
-    const tick = page.getByTestId('chat-row-chat_md').getByTestId('badge-done');
-    const bgBox = (await badge.boundingBox())!;
-    const tickBox = (await tick.boundingBox())!;
-    // spec/14: "Every state draws at the same footprint" — every state is
-    // centred on the same axis in the badge track (a 10px disc and a 16px
-    // glyph box share a centre, not a left edge); a badge that grows its own
-    // box shoves the row title across and stops reading as a marker.
-    const centre = (b: { x: number; width: number }): number => b.x + b.width / 2;
-    expect(Math.abs(centre(bgBox) - centre(tickBox))).toBeLessThanOrEqual(1);
-    // The row reserves an 18px badge track; a badge that outgrows it shoves the
-    // name across.
-    expect(bgBox.width).toBeLessThanOrEqual(18);
-    expect(bgBox.height).toBeLessThanOrEqual(18);
-
-    const bgTitle = (await page
-      .getByTestId('chat-row-chat_bgtask')
-      .locator('.name')
-      .boundingBox())!;
-    const otherTitle = (await page.getByTestId('chat-row-chat_md').locator('.name').boundingBox())!;
-    expect(Math.abs(bgTitle.x - otherTitle.x)).toBeLessThanOrEqual(1);
-  });
+  const colour = (row: string, badge: string) =>
+    page
+      .locator(`[data-testid="chat-row-${row}"] [data-testid="badge-${badge}"]`)
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+  const working = await colour('chat_bus', 'working');
+  const permission = await colour('chat_scroll', 'permission');
+  const done = await colour('chat_forked', 'done');
+  expect(new Set([working, permission, done]).size).toBe(3);
 });

@@ -15,7 +15,7 @@ import {
   byTestId,
 } from './testUtils/render';
 import { SideThreadsScreen } from '../src/components/SideThreadsScreen';
-import { useChatStore, DRAFT_TAB_ID } from '@patch/client';
+import { useChatStore, usePresenceStore, DRAFT_TAB_ID } from '@patch/client';
 import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
 import { openSideThreadDraft, openExistingSideThread } from '../src/lib/sideThreadActions';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -54,6 +54,7 @@ function seedBranches(chatId: string, extra: Array<Record<string, unknown>> = []
 beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  usePresenceStore.setState({ connection: 'connected' });
   useSideThreadsStore.setState({ activeTabByChatId: {}, pendingNewTab: {}, draftByChatId: {} });
   __resetRouterMock();
   apiMocks.getChatHistory.mockResolvedValue({ events: [] });
@@ -239,11 +240,13 @@ describe('SideThreadsScreen', () => {
     );
 
     actSync(() => findHost(r.root, byTestId('side-threads-stop')).props.onPress());
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.stop_request',
-      chatId: 'c1',
-      branchId: 'c1-b1',
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.stop_request',
+        chatId: 'c1',
+        branchId: 'c1-b1',
+      }),
+    );
 
     actSync(() => findHost(r.root, byTestId('side-threads-send-back')).props.onPress());
     expect(wsMock.send).toHaveBeenCalledWith({
@@ -297,13 +300,15 @@ describe('SideThreadsScreen', () => {
 
     expect(findAllHost(r.root, byTestId('side-threads-permission-card'))).toHaveLength(1);
     actSync(() => findHost(r.root, byTestId('side-threads-permission-approve')).props.onPress());
-    expect(wsMock.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: true,
-      }),
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: true,
+        }),
+      ),
     );
     expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(0);
   });

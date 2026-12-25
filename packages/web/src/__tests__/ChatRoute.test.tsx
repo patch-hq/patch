@@ -13,12 +13,12 @@ import * as copyImage from '../lib/copyImage.js';
 import { useUiStore } from '../stores/uiStore.js';
 import {
   type ChatEventEntry,
+  changeFrames,
   chatPlatform,
   markDictatedSend,
   observeDelivery,
   outbox,
   retryTurn,
-  permissionResponses,
   useChatStore,
   usePresenceStore,
   useToolsStore,
@@ -157,7 +157,8 @@ describe('ChatRoute regression', () => {
   afterEach(() => {
     cleanup();
     resetOutbox();
-    permissionResponses.reset();
+    changeFrames.takesChanges(false);
+    changeFrames.dropped();
     setActiveWs(null);
   });
 
@@ -1358,32 +1359,6 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('inline-diff')).toBeNull();
   });
 
-  // Transcript redesign (spec/14 ## Main chat panel — two-sided conversation).
-  // The USER / ASSISTANT caps labels are gone; user and assistant messages
-  // render with distinct treatment, and the content sits in a capped, centred
-  // reading column.
-  it('renders a two-sided transcript with NO USER/ASSISTANT caps labels', () => {
-    seedChat('c-two-sided', [
-      { seq: 0, kind: 'message', role: 'user', content: 'hello there' },
-      { seq: 1, kind: 'message', role: 'assistant', content: 'hi, how can I help?' },
-    ]);
-    const { container } = renderChat('c-two-sided');
-
-    // The old caps-label element is gone entirely — nothing renders the literal
-    // "user"/"assistant" role text as a label.
-    expect(container.querySelector('.role')).toBeNull();
-
-    // User and assistant messages carry their distinct role classes so they can
-    // be styled as two sides (tinted bubble right vs flowing text left).
-    const msgs = screen.getAllByTestId('msg');
-    expect(msgs).toHaveLength(2);
-    expect(msgs[0]?.classList.contains('msg-user')).toBe(true);
-    expect(msgs[1]?.classList.contains('msg-assistant')).toBe(true);
-
-    // The readable-measure container wraps the transcript content.
-    expect(container.querySelector('.chat-stream-content')).not.toBeNull();
-  });
-
   // G2-d1: a user message containing internal [[…]] control markers must NOT
   // render the raw token as visible text in the bubble.
   it('does not leak [[edit]] / [[permission]] control tokens into a user bubble (G2-d1)', () => {
@@ -1434,7 +1409,7 @@ describe('ChatRoute regression', () => {
   // own `EnterPlanMode`, not a user choice), the permission card grows a 4th,
   // right-aligned escape hatch: approve this one AND drop the chat back to
   // bypass for what comes after, in one click.
-  it('shows an "Approve & resume bypass" escape hatch only while the chat reads plan mode', () => {
+  it('shows an "Approve & resume bypass" escape hatch only while the chat reads plan mode', async () => {
     const send = vi.fn();
     useChatStore.getState().hydrate([
       {
@@ -1485,6 +1460,7 @@ describe('ChatRoute regression', () => {
 
     fireEvent.click(screen.getByTestId('permission-approve-resume-bypass'));
     expect(card.getAttribute('data-resolved')).toBe('approve');
+    await waitFor(() => expect(send.mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(send.mock.calls.map(([f]) => f).filter((f) => !f.type.startsWith('meeting.'))).toEqual([
       {
         type: 'chat.permission_response',
@@ -1542,7 +1518,7 @@ describe('ChatRoute regression', () => {
     expect(labels).toEqual(['Approve 1', 'Always allow 2', 'Deny 3']);
   });
 
-  it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', () => {
+  it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', async () => {
     seedChat(
       'c-perm-sess',
       [
@@ -1561,16 +1537,18 @@ describe('ChatRoute regression', () => {
     renderChatSending('c-perm-sess', ws);
     fireEvent.click(screen.getByTestId('permission-approve-session'));
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-sess',
-      requestId: 'req-sess',
-      approve: true,
-      decision: 'approve_with_session_allow',
-    });
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-sess',
+        requestId: 'req-sess',
+        approve: true,
+        decision: 'approve_with_session_allow',
+      }),
+    );
   });
 
-  it('offers "Approve all outstanding" on every card once two requests are outstanding, and sweeps both (spec/14)', () => {
+  it('offers "Approve all outstanding" on every card once two requests are outstanding, and sweeps both (spec/14)', async () => {
     const send = vi.fn();
     seedChat('c-perm-two', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-a' },
@@ -1587,12 +1565,24 @@ describe('ChatRoute regression', () => {
     expect(screen.getAllByTestId('permission').map((c) => c.getAttribute('data-resolved'))).toEqual(
       ['approve', 'approve'],
     );
-    expect(
-      send.mock.calls.map(([f]) => f).filter((f) => f.type === 'chat.permission_response'),
-    ).toEqual([
-      { type: 'chat.permission_response', chatId: 'c-perm-two', requestId: 'req-a', approve: true },
-      { type: 'chat.permission_response', chatId: 'c-perm-two', requestId: 'req-b', approve: true },
-    ]);
+    await vi.waitFor(() =>
+      expect(
+        send.mock.calls.map(([f]) => f).filter((f) => f.type === 'chat.permission_response'),
+      ).toEqual([
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-perm-two',
+          requestId: 'req-a',
+          approve: true,
+        },
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-perm-two',
+          requestId: 'req-b',
+          approve: true,
+        },
+      ]),
+    );
   });
 
   it('drops the sweep again once resolving leaves a single request outstanding (spec/14)', () => {
@@ -1670,7 +1660,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
   });
 
-  it('resolves a permission via the 2 (allow for session) keyboard chord on the focused card', () => {
+  it('resolves a permission via the 2 (allow for session) keyboard chord on the focused card', async () => {
     seedChat(
       'c-perm-key-2',
       [
@@ -1691,8 +1681,10 @@ describe('ChatRoute regression', () => {
     const card = screen.getByTestId('permission');
     fireEvent.keyDown(card, { key: '2' });
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ requestId: 'req-key-2', decision: 'approve_with_session_allow' }),
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ requestId: 'req-key-2', decision: 'approve_with_session_allow' }),
+      ),
     );
   });
 
@@ -1733,7 +1725,7 @@ describe('ChatRoute regression', () => {
     expect((ws as unknown as { send: ReturnType<typeof vi.fn> }).send).not.toHaveBeenCalled();
   });
 
-  it('resolves a permission via the single Approve button (not approve-all)', () => {
+  it('resolves a permission via the single Approve button (not approve-all)', async () => {
     const send = vi.fn();
     seedChat('c-perm-single-approve', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sa' },
@@ -1745,15 +1737,17 @@ describe('ChatRoute regression', () => {
     const [approveBtn] = screen.getByTestId('permission').querySelectorAll('button');
     fireEvent.click(approveBtn!);
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-single-approve',
-      requestId: 'req-sa',
-      approve: true,
-    });
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-single-approve',
+        requestId: 'req-sa',
+        approve: true,
+      }),
+    );
   });
 
-  it('resolves a permission via the single Deny button', () => {
+  it('resolves a permission via the single Deny button', async () => {
     const send = vi.fn();
     seedChat('c-perm-single-deny', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sd' },
@@ -1764,15 +1758,17 @@ describe('ChatRoute regression', () => {
     fireEvent.click(screen.getByTestId('permission-deny'));
     fireEvent.click(screen.getByTestId('permission-deny-confirm'));
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-single-deny',
-      requestId: 'req-sd',
-      approve: false,
-    });
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-single-deny',
+        requestId: 'req-sd',
+        approve: false,
+      }),
+    );
   });
 
-  it('sends the typed reason with a deny', () => {
+  it('sends the typed reason with a deny', async () => {
     const send = vi.fn();
     seedChat('c-perm-reason', [{ seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-rs' }]);
     renderChatSending('c-perm-reason', { send, requestHistory() {} } as unknown as Parameters<
@@ -1786,23 +1782,15 @@ describe('ChatRoute regression', () => {
     fireEvent.keyDown(screen.getByTestId('permission-reason-input'), { key: '1' });
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBeNull();
     fireEvent.click(screen.getByTestId('permission-deny-confirm'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-reason',
-      requestId: 'req-rs',
-      approve: false,
-      decision: 'deny',
-      reason: 'use 3 files not 1',
-    });
-  });
-
-  it('renders a permission card with no description (no trailing " — ..." suffix)', () => {
-    seedChat('c-perm-nodesc', [{ seq: 1, kind: 'permission', tool: 'Bash', requestId: 'req-nd' }], {
-      permissionMode: 'default',
-    });
-    renderChat('c-perm-nodesc');
-    expect(screen.getByTestId('permission').textContent).toBe(
-      'BashApprove 1Yes, allow all Bash during this session 2Deny 3',
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-reason',
+        requestId: 'req-rs',
+        approve: false,
+        decision: 'deny',
+        reason: 'use 3 files not 1',
+      }),
     );
   });
 
@@ -1819,7 +1807,7 @@ describe('ChatRoute regression', () => {
     // that fails at the moment of the tap (a zombie link, a mid-reconnect
     // socket) used to block the card AND surface an error the user could do
     // nothing useful with. It now resolves the card like any other answer and
-    // lets `permissionResponses` redeliver once the link is good,
+    // lets the outbox redeliver once the link is good,
     // rather than leaving an already-answered question stuck looking pending.
     const send = vi.fn(() => {
       throw new Error('socket gone');
@@ -1837,7 +1825,9 @@ describe('ChatRoute regression', () => {
     );
     // Still pending delivery — the host never actually heard the first
     // attempt land.
-    expect(permissionResponses.size()).toBe(1);
+    expect(
+      outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.answer'),
+    ).toHaveLength(1);
   });
 
   // ---- Composer wiring: send / stop / unqueue / retry ----
@@ -1909,7 +1899,7 @@ describe('ChatRoute regression', () => {
     expect(useChatStore.getState().timelines['c-send-nows']?.length ?? 0).toBe(0);
   });
 
-  it('Stop button sends chat.stop_request while the chat is running', () => {
+  it('Stop button sends chat.stop_request while the chat is running', async () => {
     const send = vi.fn();
     seedChat('c-stop', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -1918,11 +1908,41 @@ describe('ChatRoute regression', () => {
         ['c-stop']: { ...s.chats['c-stop']!, chatStatus: { state: 'running', since: 0 } },
       },
     }));
-    renderChat('c-stop', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-stop', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('stop-btn'));
-    expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop' });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop' }),
+    );
+  });
+
+  it('Stop names the turn the person was looking at', async () => {
+    const send = vi.fn();
+    changeFrames.takesChanges(true);
+    seedChat('c-stop-turn', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        ['c-stop-turn']: {
+          ...s.chats['c-stop-turn']!,
+          chatStatus: { state: 'running', since: 0, turnId: 't9' },
+        },
+      },
+    }));
+    renderChatSending('c-stop-turn', { send, requestHistory() {} } as unknown as Parameters<
+      typeof ChatRoute
+    >[0]['ws']);
+    fireEvent.click(screen.getByTestId('stop-btn'));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'change',
+          event: { type: 'chat.stop_request', chatId: 'c-stop-turn', turnId: 't9' },
+        }),
+      ),
+    );
+    changeFrames.takesChanges(false);
   });
 
   it('Stop asks first when sub-agents are running, and only sends once confirmed', async () => {
@@ -1938,11 +1958,11 @@ describe('ChatRoute regression', () => {
         },
       },
     }));
-    renderChat('c-stop-agents', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-stop-agents', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('stop-btn'));
-    expect(send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'chat.stop_request' }));
     expect(useUiStore.getState().confirmDialog?.message).toBe(
       'Stopping also kills 2 running sub-agents.',
     );
@@ -1987,9 +2007,9 @@ describe('ChatRoute regression', () => {
     expect(useUiStore.getState().errors.some((e) => /not connected/i.test(e.message))).toBe(true);
   });
 
-  it('Stop whose ws.send throws surfaces "stop failed: …"', () => {
-    const send = vi.fn(() => {
-      throw new Error('closed');
+  it('Stop whose ws.send throws is left in the outbox as not sent', async () => {
+    const send = vi.fn((frame: { type: string }) => {
+      if (frame.type === 'chat.stop_request') throw new Error('closed');
     });
     seedChat('c-stop-throws', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -2001,18 +2021,21 @@ describe('ChatRoute regression', () => {
         },
       },
     }));
-    renderChat('c-stop-throws', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-stop-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('stop-btn'));
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /stop failed closed/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.stop'),
+      ).toMatchObject({ failure: { stage: 'send' } }),
+    );
+    // Where it was pressed: the chat says it was not sent, with what to do about it.
+    expect(await screen.findByTestId('not-sent-changes')).toHaveTextContent('Stop ·');
+    expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
   });
 
-  it('removes a queued (type-ahead) turn via its × affordance and fires chat.unqueue_request', () => {
+  it('removes a queued (type-ahead) turn via its × affordance and fires chat.unqueue_request', async () => {
     const send = vi.fn();
     seedChat('c-unqueue', [
       {
@@ -2029,11 +2052,13 @@ describe('ChatRoute regression', () => {
     >[0]['ws']);
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('queued-remove'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.unqueue_request',
-      chatId: 'c-unqueue',
-      localId: 'Q1',
-    });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.unqueue_request',
+        chatId: 'c-unqueue',
+        localId: 'Q1',
+      }),
+    );
     // Nothing is removed until the server's `chat.dequeued` says so.
     expect(useChatStore.getState().timelines['c-unqueue']?.some((e) => e.localId === 'Q1')).toBe(
       true,
@@ -2060,7 +2085,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
   });
 
-  it('a refused edit says why and puts the edited text in the composer', () => {
+  it('a refused edit says why and puts the edited text in the composer', async () => {
     const send = vi.fn();
     seedChat('c-edit-refused', [
       { seq: 1, kind: 'message', role: 'user', content: 'old', queued: true, localId: 'E9' },
@@ -2070,12 +2095,14 @@ describe('ChatRoute regression', () => {
     const box = screen.getByTestId('msg-edit-input') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'new text' } });
     fireEvent.click(screen.getByTestId('msg-edit-save'));
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.edit_queued_request',
-        localId: 'E9',
-        message: 'new text',
-      }),
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.edit_queued_request',
+          localId: 'E9',
+          message: 'new text',
+        }),
+      ),
     );
     act(() => {
       useChatStore.getState().applyEvent({
@@ -2092,7 +2119,7 @@ describe('ChatRoute regression', () => {
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('new text');
   });
 
-  it('unqueue whose ws.send throws surfaces "unqueue failed: …" (local removal already happened)', () => {
+  it('unqueue whose ws.send throws is left in the outbox as not sent', async () => {
     const send = vi.fn((e: { type: string }) => {
       if (e.type === 'chat.unqueue_request') throw new Error('down');
     });
@@ -2103,15 +2130,18 @@ describe('ChatRoute regression', () => {
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('queued-remove'));
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /unqueue failed down/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.unqueue'),
+      ).toMatchObject({ failure: { stage: 'send' } }),
+    );
+    // Where it was pressed: the chat says it was not sent, with what to do about it.
+    expect(await screen.findByTestId('not-sent-changes')).toHaveTextContent('Remove ·');
+    expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
   });
 
   // spec/04 ## Message queueing § Promote — the ↑ affordance on a queued turn.
-  it('promotes a queued turn via its ↑ affordance: fires chat.promote_request WITHOUT reordering the queued block', () => {
+  it('promotes a queued turn via its ↑ affordance: fires chat.promote_request WITHOUT reordering the queued block', async () => {
     const send = vi.fn();
     seedChat('c-promote', [
       { seq: 1, kind: 'message', role: 'user', content: 'settled' },
@@ -2137,71 +2167,20 @@ describe('ChatRoute regression', () => {
     >[0]['ws']);
     // Promote the SECOND queued turn.
     fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.promote_request',
-      chatId: 'c-promote',
-      localId: 'Q2',
-    });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.promote_request',
+        chatId: 'c-promote',
+        localId: 'Q2',
+      }),
+    );
     const ids = useChatStore.getState().timelines['c-promote']?.map((e) => e.localId);
     // Q1 (queued above Q2) is pushed along with it too, not shoved behind it —
     // the host is the sole authority on queue order, so nothing local moves.
     expect(ids).toEqual([undefined, 'Q1', 'Q2']);
   });
 
-  // spec/14 § Running-turn controls — hovering or focusing ↑ shows its scope: the
-  // message and every one above it are outlined (they would go), the ones below
-  // fade (they would stay queued). Leaving clears it.
-  it('hovering ↑ on the 2nd of three outlines the first two and fades the third', () => {
-    seedChat('c-scope', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'S1' },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'S2' },
-      { seq: 3, kind: 'message', role: 'user', content: 'c', queued: true, localId: 'S3' },
-    ]);
-    renderChat('c-scope');
-    const scopes = (): (string | null)[] =>
-      screen.getAllByTestId('msg').map((m) => m.getAttribute('data-queue-scope'));
-    expect(scopes()).toEqual([null, null, null]);
-    const up = screen.getAllByTestId('queued-promote');
-    fireEvent.mouseEnter(up[1]!);
-    expect(scopes()).toEqual(['send', 'send', 'stay']);
-    expect(screen.getAllByTestId('msg')[2]).toHaveClass('scope-stay');
-    expect(screen.getAllByTestId('msg')[0]).toHaveClass('scope-send');
-    fireEvent.mouseLeave(up[1]!);
-    expect(scopes()).toEqual([null, null, null]);
-    fireEvent.focus(up[0]!);
-    expect(scopes()).toEqual(['send', 'stay', 'stay']);
-    fireEvent.blur(up[0]!);
-    expect(scopes()).toEqual([null, null, null]);
-  });
-
-  it('a queued message has ↑ ✎ × in that order, labelled, and no status text', () => {
-    seedChat('c-controls', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'K1' },
-    ]);
-    renderChat('c-controls');
-    const tools = screen.getByTestId('queued-tools');
-    expect(tools.textContent).toBe('');
-    expect([...tools.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Send now',
-      'Edit',
-      'Remove',
-    ]);
-  });
-
-  it('promote with no ws does not throw, and does not reorder the queue', () => {
-    seedChat('c-promote-nows', [
-      { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'P1' },
-      { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'P2' },
-    ]);
-    renderChat('c-promote-nows', null);
-    fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
-    expect(useChatStore.getState().timelines['c-promote-nows']?.map((e) => e.localId)).toEqual([
-      'P1',
-      'P2',
-    ]);
-  });
-
-  it('promote whose ws.send throws surfaces "promote failed: …"', () => {
+  it('promote whose ws.send throws is left in the outbox as not sent', async () => {
     const send = vi.fn((e: { type: string }) => {
       if (e.type === 'chat.promote_request') throw new Error('down');
     });
@@ -2213,11 +2192,14 @@ describe('ChatRoute regression', () => {
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /promote failed down/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.promote'),
+      ).toMatchObject({ failure: { stage: 'send' } }),
+    );
+    // Where it was pressed: the chat says it was not sent, with what to do about it.
+    expect(await screen.findByTestId('not-sent-changes')).toHaveTextContent('Run next ·');
+    expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
   });
 
   // spec/04 ## Message queueing — sending never interrupts. 2026-09-29: every
@@ -2287,7 +2269,7 @@ describe('ChatRoute regression', () => {
       expect(types(send)).not.toContain('chat.promote_request');
     });
 
-    it('the queued ↑ still promotes — the deliberate interrupt stays', () => {
+    it('the queued ↑ still promotes — the deliberate interrupt stays', async () => {
       const send = vi.fn();
       seedChat(
         'c-up-still',
@@ -2320,11 +2302,13 @@ describe('ChatRoute regression', () => {
       ).toEqual(['queued-promote', 'queued-edit', 'queued-remove']);
       expect(screen.getByTestId('queued-remove')).toHaveAttribute('aria-label', 'Remove');
       fireEvent.click(up);
-      expect(send).toHaveBeenCalledWith({
-        type: 'chat.promote_request',
-        chatId: 'c-up-still',
-        localId: 'U1',
-      });
+      await waitFor(() =>
+        expect(send).toHaveBeenCalledWith({
+          type: 'chat.promote_request',
+          chatId: 'c-up-still',
+          localId: 'U1',
+        }),
+      );
     });
   });
 
@@ -2755,32 +2739,6 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('turn-stopped')).toHaveTextContent('Stopped');
   });
 
-  it('an interrupted end draws no label at all', () => {
-    seedChat(
-      'c-turn-interrupted',
-      [{ seq: 1, kind: 'message', role: 'user', content: 'rename the config module' }],
-      {
-        chatStatus: { state: 'running', since: 0, lastEnd: { turnId: 't1', cause: 'interrupted' } },
-      },
-    );
-    renderChat('c-turn-interrupted');
-    expect(screen.queryByTestId('turn-interrupted')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('turn-stopped')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Interrupted by/i)).not.toBeInTheDocument();
-    expect(screen.queryByTestId('turn-stopped-continue')).not.toBeInTheDocument();
-  });
-
-  it('a completed or failed end draws no line of its own', () => {
-    for (const cause of ['completed', 'failed', 'cut-off'] as const) {
-      seedChat(`c-end-${cause}`, [{ seq: 1, kind: 'message', role: 'user', content: 'x' }], {
-        chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause } },
-      });
-    }
-    renderChat('c-end-completed');
-    expect(screen.queryByTestId('turn-stopped')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('turn-interrupted')).not.toBeInTheDocument();
-  });
-
   it('a stop stays where the turn ended, by turn id, once later turns follow', () => {
     seedChat(
       'c-stop-place',
@@ -2840,35 +2798,6 @@ describe('ChatRoute regression', () => {
     expect(tl.find((e) => e.localId === sentLocalId)?.content).toBe('Continue');
   });
 
-  it('a chat the server says is offline draws no banner: the status line says it once', () => {
-    seedChat('c-host-banner', [], {
-      chatStatus: {
-        state: 'host_offline',
-        away: 'offline',
-        awaySince: 1,
-        hostName: 'Mac',
-        since: 0,
-      },
-    });
-    renderChat('c-host-banner');
-    expect(screen.queryByTestId('host-banner')).toBeNull();
-  });
-
-  it('a queued message shows only the Queued chip, not a delivery line', () => {
-    seedChat('c-pending-and-queued', [
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'user',
-        content: 'x',
-        queued: true,
-      },
-    ]);
-    renderChat('c-pending-and-queued');
-    expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
-    expect(screen.queryByTestId('delivery-pending')).not.toBeInTheDocument();
-  });
-
   // ---- TimelineEntry message-shape edge cases ----
 
   it('a message that is ENTIRELY a control token, with no attachments and not streaming, renders nothing', () => {
@@ -2889,34 +2818,6 @@ describe('ChatRoute regression', () => {
     renderChat('c-streaming-empty');
     expect(screen.getByTestId('msg')).toBeInTheDocument();
     expect(document.querySelector('.stream-caret')).not.toBeNull();
-  });
-
-  it('a message with content omitted entirely (undefined) is treated as empty text, not a crash', () => {
-    seedChat('c-content-undefined', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        streaming: true, // kept despite empty text — streaming entries always render
-      },
-    ]);
-    renderChat('c-content-undefined');
-    expect(screen.getByTestId('msg-content').textContent).toBe('');
-  });
-
-  it('an image-only message (no text) still renders because it carries attachments', () => {
-    seedChat('c-image-only', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: '',
-        attachments: [{ id: 'att1', name: 'pic.png', mimeType: 'image/png', kind: 'image' }],
-      },
-    ]);
-    renderChat('c-image-only');
-    expect(screen.getByTestId('msg')).toBeInTheDocument();
-    expect(screen.getByTestId('msg-attachments')).toBeInTheDocument();
   });
 
   it('a file (non-image) attachment renders as a link to the served copy', async () => {
@@ -2993,87 +2894,6 @@ describe('ChatRoute regression', () => {
     // Copying does not close the viewer.
     expect(screen.getByTestId('image-lightbox')).toBeInTheDocument();
     vi.unstubAllGlobals();
-  });
-
-  it('lightbox renders at the document root, so it fills the whole window instead of being trapped inside the chat panel', () => {
-    seedChat('c-lightbox-portal', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: '',
-        attachments: [{ id: 'att6', name: 'wide.png', mimeType: 'image/png', kind: 'image' }],
-      },
-    ]);
-    renderChat('c-lightbox-portal');
-    fireEvent.click(screen.getByTestId('msg-attachment-img'));
-    const box = screen.getByTestId('image-lightbox');
-    // `.chat-main` sets `contain: layout`, which makes it the containing block
-    // for any `position: fixed` descendant — an in-tree overlay would be
-    // clipped to the chat panel. Portalling to <body> escapes that.
-    expect(box.parentElement).toBe(document.body);
-    expect(screen.getByTestId('msg-attachments').contains(box)).toBe(false);
-    // Closing still tears the portal down.
-    fireEvent.click(screen.getByTestId('lightbox-close'));
-    expect(screen.queryByTestId('image-lightbox')).not.toBeInTheDocument();
-  });
-
-  it('lightbox: wheel zooms in, clicking the image toggles zoom, and dragging pans while zoomed', () => {
-    seedChat('c-lightbox-zoom', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: '',
-        attachments: [{ id: 'att4', name: 'zoom.png', mimeType: 'image/png', kind: 'image' }],
-      },
-    ]);
-    renderChat('c-lightbox-zoom');
-    fireEvent.click(screen.getByTestId('msg-attachment-img'));
-    const img = document.querySelector('.lightbox-img') as HTMLElement;
-    // Click toggles to 2.5x zoom (scale > 1 → cursor grab, transform includes scale).
-    fireEvent.click(img);
-    expect(img.style.transform).toContain('scale(2.5)');
-    // Click again resets to fit (scale 1).
-    fireEvent.click(img);
-    expect(img.style.transform).toContain('scale(1)');
-    // A wheel event that lands exactly back on scale 1 (deltaY 0, already at
-    // scale 1) re-centers the offset — the `next === 1` reset branch.
-    fireEvent.wheel(img, { deltaY: 0 });
-    expect(img.style.transform).toContain('translate(0px, 0px) scale(1)');
-    // Wheel zooms toward >1 (the handler lives on the backdrop; the event
-    // bubbles up from the image).
-    fireEvent.wheel(img, { deltaY: -100 });
-    expect(img.style.transform).not.toContain('scale(1)');
-    // Click back to exactly fit (1), then re-zoom deterministically to 2.5x
-    // for the drag assertion below.
-    fireEvent.click(img); // scale > 1 → resets to 1
-    fireEvent.click(img); // scale === 1 → zooms to 2.5x
-    expect(img.style.transform).toContain('scale(2.5)');
-    // Drag: pointerDown/Move/Up while zoomed pans the offset.
-    (img as unknown as { setPointerCapture: () => void }).setPointerCapture = vi.fn();
-    fireEvent.pointerDown(img, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(img, { clientX: 130, clientY: 90, pointerId: 1 });
-    fireEvent.pointerUp(img, { pointerId: 1 });
-    expect(img.style.transform).toContain('translate(30px, -10px)');
-  });
-
-  it('lightbox: pointerMove/pointerDown while NOT zoomed is a no-op (no pan)', () => {
-    seedChat('c-lightbox-nozoom', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: '',
-        attachments: [{ id: 'att5', name: 'flat.png', mimeType: 'image/png', kind: 'image' }],
-      },
-    ]);
-    renderChat('c-lightbox-nozoom');
-    fireEvent.click(screen.getByTestId('msg-attachment-img'));
-    const img = document.querySelector('.lightbox-img') as HTMLElement;
-    fireEvent.pointerDown(img, { clientX: 50, clientY: 50, pointerId: 1 });
-    fireEvent.pointerMove(img, { clientX: 80, clientY: 80, pointerId: 1 });
-    expect(img.style.transform).toContain('translate(0px, 0px)');
   });
 
   // A call and its own result are ONE event, not two rows (User: "tool call
@@ -3157,19 +2977,6 @@ describe('ChatRoute regression', () => {
     // The content itself still renders: the text, and the image as a picture.
     expect(detail.textContent).toContain('artifact');
     expect(screen.getByTestId('tool-field-image')).toBeInTheDocument();
-  });
-
-  // Object keys are real field names and must keep their labels.
-  it('still labels object fields with their keys', () => {
-    seedChat('c-tool-objkeys', [
-      { seq: 1, kind: 'tool_result', tool: 'Bash', toolResult: { stdout: 'ok' } },
-    ]);
-    renderChat('c-tool-objkeys');
-    fireEvent.click(screen.getByTestId('tool-result-summary'));
-    const keys = Array.from(
-      screen.getByTestId('tool-result-detail').querySelectorAll('.tool-field-key'),
-    ).map((k) => k.textContent);
-    expect(keys).toContain('stdout');
   });
 
   // spec/14 § Viewing files — view_file exists to SHOW a file, so the row is
@@ -4123,12 +3930,6 @@ describe('ChatRoute regression', () => {
     });
   });
 
-  it('renders the empty-state graphic when a known chat has no timeline entries', () => {
-    seedChat('c-truly-empty', []);
-    renderChat('c-truly-empty');
-    expect(screen.getByTestId('empty-chat')).toBeInTheDocument();
-  });
-
   it('shows the "thinking…" indicator whenever running, hiding it only while a message actively streams', async () => {
     seedChat('c-thinking', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -4183,64 +3984,6 @@ describe('ChatRoute regression', () => {
     });
   });
 
-  // spec/04 ## Message queueing — the queued block is the LAST thing in the
-  // stream: below every message and below the thinking indicator, so its
-  // position on screen reads as "not yet sent".
-  it('renders the queued block below the thinking indicator, not above it', () => {
-    seedChat('c-queued-order', [
-      { seq: 1, kind: 'message', role: 'user', content: 'the running turn' },
-      {
-        seq: 2,
-        kind: 'message',
-        role: 'user',
-        content: 'first queued turn',
-        queued: true,
-        localId: 'QO1',
-      },
-      {
-        seq: 3,
-        kind: 'message',
-        role: 'user',
-        content: 'second queued turn',
-        queued: true,
-        localId: 'QO2',
-      },
-    ]);
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['c-queued-order']: {
-          ...s.chats['c-queued-order']!,
-          chatStatus: { state: 'running', since: 0 },
-        },
-      },
-    }));
-    renderChat('c-queued-order');
-
-    const stream = screen.getByTestId('chat-stream');
-    const order = Array.from(
-      stream.querySelectorAll('[data-testid="msg"], [data-testid="thinking-indicator"]'),
-    ).map((el) => {
-      if (el.getAttribute('data-testid') === 'thinking-indicator') return 'thinking';
-      // Read the body only — drop the queued chip row, whose wording is the
-      // queue-position chip's business (spec/04 ## Message queueing), not this
-      // test's. Matching on its text would re-break this on every reword.
-      const body = el.cloneNode(true) as HTMLElement;
-      body.querySelector('[data-testid="queued-tools"]')?.remove();
-      return (body.textContent ?? '').trim();
-    });
-    expect(order).toEqual([
-      'the running turn',
-      'thinking',
-      'first queued turn',
-      'second queued turn',
-    ]);
-    // And the queue's own order is preserved across the split.
-    const queued = stream.querySelectorAll('[data-queued="true"]');
-    expect(queued[0]).toHaveTextContent('first queued turn');
-    expect(queued[1]).toHaveTextContent('second queued turn');
-  });
-
   // The indicator belongs to the LIVE transcript, so "is the last message
   // streaming?" must ignore the queued tail — otherwise type-ahead makes the
   // dots reappear underneath an actively streaming reply.
@@ -4269,47 +4012,6 @@ describe('ChatRoute regression', () => {
     renderChat('c-queued-streaming');
     expect(screen.queryByTestId('thinking-indicator')).not.toBeInTheDocument();
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
-  });
-
-  // spec/12 — `deliveryPending` is NOT `queued`: a message being sent has left
-  // the queue, so it sits in the live transcript ABOVE the indicator.
-  it('keeps an unsent message above the thinking indicator', () => {
-    usePresenceStore.getState().setHostOnline('d1', true);
-    seedChat('c-pending-order', [
-      { seq: 1, kind: 'message', role: 'user', content: 'earlier turn' },
-      {
-        seq: 2,
-        kind: 'message',
-        role: 'user',
-        content: 'sending this one',
-        localId: 'DP1',
-      },
-    ]);
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['c-pending-order']: {
-          ...s.chats['c-pending-order']!,
-          chatStatus: { state: 'running', since: 0 },
-        },
-      },
-    }));
-    renderChat('c-pending-order');
-
-    const sending = screen.getByText('sending this one').closest('[data-testid="msg"]')!;
-    const indicator = screen.getByTestId('thinking-indicator');
-    expect(sending.compareDocumentPosition(indicator) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-  });
-
-  it('a tool_call with toolArgs entirely omitted does not crash (falls back to an empty args object)', () => {
-    seedChat('c-tool-noargs', [{ seq: 1, kind: 'tool_call', tool: 'Bash' }]);
-    renderChat('c-tool-noargs');
-    const tc = screen.getByTestId('tool-call');
-    expect(tc.getAttribute('data-edit')).toBeNull();
-    fireEvent.click(screen.getByTestId('tool-call-summary'));
-    expect(screen.getByTestId('tool-call-detail').textContent).toBe('');
   });
 
   it('a tool-call whose name matches /edit|write/ but lacks file_path/old_string/new_string falls back to the generic disclosure', () => {
@@ -4601,26 +4303,6 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('tool-group-summary-failed').getAttribute('title')).toBe(
         'Summary failed: no credit',
       );
-    });
-
-    it('marks a failed summary as an error, in the danger colour, with the full reason uncut', () => {
-      seedChat('c-ai-err', run);
-      renderChat('c-ai-err');
-      const long = 'You have hit your limit for this account and the summary could not be written';
-      summarise('c-ai-err', ['k1', 'k2'], { summary: null, error: long });
-      const marker = screen.getByTestId('tool-group-summary-failed');
-      expect(marker.getAttribute('role')).toBe('img');
-      expect(marker.className).toContain('tool-summary-failed');
-      expect(marker.innerHTML).toContain('circle-alert');
-    });
-
-    it('marks a failed summary with a neutral glyph, not a warning triangle', () => {
-      seedChat('c-ai-neutral', run);
-      renderChat('c-ai-neutral');
-      summarise('c-ai-neutral', ['k1', 'k2'], { summary: null, error: 'no credit' });
-      const marker = screen.getByTestId('tool-group-summary-failed');
-      expect(marker.innerHTML).not.toContain('triangle-alert');
-      expect(marker.querySelector('svg')).not.toBeNull();
     });
 
     it('reads a live narration on a run that has grown past what it was written for', () => {

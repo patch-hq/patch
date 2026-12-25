@@ -2,88 +2,90 @@ import { isReservedSpecialThread } from '@patch/wire';
 import { parseAttachmentBlock } from '../chatAttachments.js';
 import type { ChatPart } from './context.js';
 
-/** Total attempts made before a chat is left unnamed. */
-const ATTEMPTS = 5;
-/** Delay before the first retry; doubles each attempt, so a host that is briefly saturated (a deploy restart) gets time to recover. */
-const RETRY_DELAY_MS = 3_000;
+export type ChatTitlesHost = ChatPart<'autoJobs' | 'branches', 'generateTitle'>;
 
-export type ChatTitlesHost = ChatPart<'autoJobs', 'generateTitle' | 'titleGenRetryDelayMs'>;
+/** What a name is made from: the user's message, and the agent's reply once there is one. */
+interface Said {
+  userMessage: string;
+  reply?: string | undefined;
+}
+
+interface Named {
+  chatId: string;
+  /** Still there, and nobody has named it. */
+  unnamed(): boolean;
+  setName(name: string): void;
+}
 
 /**
- * spec/04 § Name — as soon as a chat's FIRST user message is accepted, summarise it into a short
- * title. Asynchronous, so it never delays the turn. Special threads keep their fixed names.
- *
- * A job-spawned chat gets exactly one user message ever, so that single trigger gets several real
- * attempts: a transient SDK error or empty first reply must not strand it as "New chat" with no later
- * message to retry. Once every attempt is spent the name stays as it is — never the first message
- * dumped in as a name.
+ * spec/04 § Name — names a chat or a side branch from its conversation, in the background. Asked when
+ * a message arrives and again when a turn ends, until there is a name; a name once set is never replaced.
  */
 export class ChatTitles {
-  /** Chats a generation has already been kicked off for: a title is set once, even if the first attempt is still in flight. */
-  private readonly started = new Set<string>();
+  /** What is being named now, each with what was said since its attempt began. */
+  private readonly running = new Map<string, Said | undefined>();
 
   constructor(private readonly host: ChatTitlesHost) {}
 
-  generate(chatId: string, userPrompt: string): void {
+  nameChat(chatId: string, said: Said): void {
+    if (isReservedSpecialThread(chatId)) return;
     const { host } = this;
-    const gen = host.opts.generateTitle;
-    if (!gen || !host.autoJobs.title || isReservedSpecialThread(chatId)) return;
-    const state = host.chatState.get(chatId);
-    if (!state || this.started.has(chatId) || state.name !== null) return;
-    // Marked BEFORE the async work so a second message arriving while this one is in flight can never
-    // start a duplicate.
-    this.started.add(chatId);
-
-    // The folded [Attachments] block would leak a raw path into the prompt; an attachment-only turn
-    // passes a short note.
-    const parsed = parseAttachmentBlock(userPrompt);
-    const firstUserMessage = parsed
-      ? parsed.text.trim() !== ''
-        ? parsed.text.trim()
-        : '(image attachment)'
-      : userPrompt;
-    const { folder, model: chatModel } = state;
-    void this.run(chatId, async () => {
-      const retryDelayMs = host.opts.titleGenRetryDelayMs ?? RETRY_DELAY_MS;
-      for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-        if (attempt > 0) await new Promise((r) => setTimeout(r, retryDelayMs * 2 ** (attempt - 1)));
-        try {
-          const title = await gen({
-            chatId,
-            firstUserMessage,
-            folder,
-            ...(chatModel !== undefined ? { chatModel } : {}),
-          });
-          if (title !== null && title.trim() !== '') return title;
-        } catch (err) {
-          if (attempt === ATTEMPTS - 1) throw err;
-        }
-      }
-      return null;
+    this.name(chatId, said, {
+      chatId,
+      unnamed: () => host.chatState.get(chatId)?.name === null,
+      setName: (name) => {
+        host.chatState.get(chatId)!.name = name;
+        host.metaStore.update(chatId, (m) => ({ ...m, name, updatedAt: host.now() }));
+        host.emitState(chatId);
+      },
     });
   }
 
-  private async run(chatId: string, produce: () => Promise<string | null>): Promise<void> {
-    const { host } = this;
-    try {
-      const title = await produce();
-      if (title === null) {
-        host.logger.warn({ chatId }, 'title generation produced no title; leaving name unchanged');
-        // Re-arm a failed FIRST title so the turn settling retries it.
-        this.started.delete(chatId);
-        return;
+  nameBranch(chatId: string, branchId: string): void {
+    const { branches } = this.host;
+    const unnamed = (): boolean => branches.isUnnamed(chatId, branchId);
+    if (!unnamed()) return;
+    const { first, last } = branches.trackText(chatId, branchId);
+    this.name(
+      `${chatId}/${branchId}`,
+      { userMessage: first, reply: last },
+      { chatId, unnamed, setName: (name) => branches.rename(chatId, branchId, name) },
+    );
+  }
+
+  private name(key: string, said: Said, named: Named): void {
+    if (!this.host.opts.generateTitle || !this.host.autoJobs.title || !named.unnamed()) return;
+    if (this.running.has(key)) this.running.set(key, said);
+    else void this.run(key, said, named);
+  }
+
+  private async run(key: string, said: Said, named: Named): Promise<void> {
+    const { logger } = this.host;
+    let next: Said | undefined = said;
+    while (next && named.unnamed()) {
+      this.running.set(key, undefined);
+      try {
+        const name = await this.ask(named.chatId, next);
+        if (name === null) logger.info({ key }, 'naming: nothing to name it by yet');
+        else if (named.unnamed()) named.setName(name);
+      } catch (err) {
+        logger.warn({ key, err }, 'naming failed; it stays unnamed');
       }
-      const cur = host.chatState.get(chatId);
-      // Only set when still unnamed (no user override meanwhile).
-      if (!cur || cur.name !== null) return;
-      const now = host.now();
-      cur.name = title;
-      host.metaStore.update(chatId, (m) => ({ ...m, name: title, updatedAt: now }));
-      host.emitState(chatId);
-      host.logger.info({ chatId, title }, 'chat title generated');
-    } catch (err) {
-      host.logger.warn({ chatId, err }, 'title generation failed; leaving name unchanged');
-      this.started.delete(chatId);
+      next = this.running.get(key);
     }
+    this.running.delete(key);
+  }
+
+  private async ask(chatId: string, { userMessage, reply }: Said): Promise<string | null> {
+    const { folder, model } = this.host.chatState.get(chatId)!;
+    // The folded [Attachments] block would put a raw path in the prompt.
+    const typed = parseAttachmentBlock(userMessage)?.text.trim() ?? userMessage;
+    return this.host.opts.generateTitle!({
+      chatId,
+      userMessage: typed || '(image attachment)',
+      ...(reply ? { reply } : {}),
+      folder,
+      ...(model !== undefined ? { chatModel: model } : {}),
+    });
   }
 }

@@ -109,7 +109,7 @@ pnpm test:integration
 pnpm --filter @patch/web test:integration
 ```
 
-It is also part of the normal `pnpm --filter @patch/web test` run (it is a `src/**/*.test.tsx` file), so it counts toward the web package's 100% coverage threshold.
+It is also part of the normal `pnpm --filter @patch/web test` run (it is a `src/**/*.test.tsx` file).
 
 ## The fix-and-rerun loop
 

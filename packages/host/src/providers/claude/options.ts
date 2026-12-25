@@ -86,14 +86,17 @@ export function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
     };
   }
   if (opts.inferenceProfile !== 'classifier') return {};
+  const schema = opts.answerSchema;
   return {
     tools: [],
     skills: [],
     settingSources: [],
-    systemPrompt: prompts.text('oneshot.system.classifier'),
+    systemPrompt: prompts.text(schema ? 'oneshot.system.answer' : 'oneshot.system.classifier'),
     thinking: { type: 'disabled' },
     effort: 'low',
-    maxTurns: 1,
+    // Claude Code asks once more for the field when the first reply left it out.
+    maxTurns: schema ? 2 : 1,
+    ...(schema ? { outputFormat: { type: 'json_schema', schema } } : {}),
     persistSession: false,
     includePartialMessages: false,
     mcpServers: {},
@@ -375,8 +378,8 @@ export async function claudeQueryOptions(
   const { env, mcpServers } = ctx.built;
   const answer = await answerToolOptions(opts.answerTool);
   const mcp = mcpServers === undefined ? undefined : splitMcpConfig(mcpServers);
-  const temp = mcp?.secret && !ctx.durable ? tempMcpConfig(mcp.secret) : undefined;
-  const mcpFile = mcp?.secret ? (temp?.file ?? ctx.durable!.keep(MCP_CONFIG_FILE, mcp.secret)) : '';
+  const temp = mcp?.file && !ctx.durable ? tempMcpConfig(mcp.file) : undefined;
+  const mcpFile = mcp?.file ? (temp?.file ?? ctx.durable!.keep(MCP_CONFIG_FILE, mcp.file)) : '';
   return {
     cwd: opts.cwd,
     abortController: opts.abortController,

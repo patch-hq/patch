@@ -85,8 +85,11 @@ export interface DispatcherOptions {
   idGenerator?: () => string;
   /** Fires kept per job for an away host; past it the oldest goes. */
   pendingCapPerJob?: number;
-  /** Settles what the roster answers for these chats: after it resolves, a chat it holds is answered from its row. */
-  chatsReady?: (chatIds: readonly string[]) => Promise<void>;
+  /**
+   * Settles what the roster answers for these chats: after it resolves, a chat it holds is answered from its row.
+   * Resolves to the next seq of each chat's record, which outlives its row and its host's copy.
+   */
+  chatsReady?: (chatIds: readonly string[]) => Promise<ReadonlyMap<string, number>>;
   /** Does the roster know the chat? Absent: never, so a first fire spawns. */
   chatExists?: (chatId: string) => boolean;
   /** Which host a `message` action's chat lives on; null when the roster has never seen it. */

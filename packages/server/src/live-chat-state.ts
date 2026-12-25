@@ -57,7 +57,7 @@ export class LiveChatState implements ChatState {
     this.edits = new ServerEdits({
       open: (id) => this.open(id),
       put: (next) => this.put(next),
-      eventOf: (row) => this.eventOf(row),
+      eventOf: (row) => this.eventOf(row, this.rows.get(row.chatId)?.turn),
       rehomed: (id, hostId) => {
         const entry = this.facts.get(id);
         if (entry) entry.hostId = hostId;
@@ -80,7 +80,7 @@ export class LiveChatState implements ChatState {
       },
     });
     this.hosts = new HostGroup({
-      roster: o.roster,
+      roster: () => this.rows.landed().then(() => o.roster),
       now: this.now,
       open: (id) => this.rows.open(id),
       refresh: (id, facts, opts) => this.refresh(id, facts, opts),
@@ -174,7 +174,11 @@ export class LiveChatState implements ChatState {
 
   // What hosts report
 
-  observe(event: WireEvent): Promise<void> {
+  factsApplied(hostId: string): Promise<void> {
+    return this.hosts.applied(hostId);
+  }
+
+  observe(event: WireEvent): Promise<ChatSummary | undefined> {
     if (event.type === 'chat.state' || event.type === 'chat.spawned')
       this.lost.delete(event.chatId);
     // A turn's end is stamped on its frame: a first turn that ended is not owed, whether or not a busy fact was ever seen.
@@ -240,7 +244,7 @@ export class LiveChatState implements ChatState {
       logger: this.o.logger,
     });
     if (next === held.row) return null;
-    const event = this.eventOf(await this.put(next), this.rows.get(chatId)?.turn);
+    const event = this.eventOf(await this.put(next), held.turn);
     if (opts.tell) this.statusListeners.forEach((l) => l(event));
     return event;
   }
@@ -346,10 +350,7 @@ export class LiveChatState implements ChatState {
     return held ? this.eventOf(held.row, held.turn) : null;
   }
 
-  private eventOf(
-    row: ChatSummary,
-    turn: TurnDetails | undefined = this.rows.get(row.chatId)?.turn,
-  ) {
+  private eventOf(row: ChatSummary, turn: TurnDetails | undefined): ChatStateEvent {
     return stateEventOf(row, turn, this.readMarks?.get(row.chatId));
   }
 }

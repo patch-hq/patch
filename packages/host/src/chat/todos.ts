@@ -91,7 +91,7 @@ export class ChatTodos {
         localId: randomUUID(),
         ...(decision.attachments ? { attachments: decision.attachments } : {}),
         origin: 'machine',
-        ...(state.todosRestricted ? { restricted: true as const } : {}),
+        restricted: state.todosRestricted === true,
       })
       .catch((err: unknown) =>
         this.host.logger.warn({ chatId, err }, 'todo auto-advance failed to fire next item'),

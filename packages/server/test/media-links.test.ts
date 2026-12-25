@@ -13,9 +13,6 @@ import { MEDIA_LINK_WINDOW_MS } from '../src/media-links.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
-// As once no surface below protocol 21 may connect: the bare and `?sig=` forms are shut.
-vi.mock('@patch/wire', async (load) => ({ ...(await load<object>()), MIN_SURFACE_PROTOCOL: 21 }));
-
 const BOUNDARY = '----patchmedialinks';
 const ARTIFACT = '/api/chats/c1/artifact/a1';
 

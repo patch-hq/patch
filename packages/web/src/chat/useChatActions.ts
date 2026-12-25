@@ -5,7 +5,7 @@ import {
   type Connection,
   editQueuedMessage,
   isLocalIdSettled,
-  permissionResponses,
+  changeNow,
   promoteMessage,
   takeSentEdit,
   unqueueMessage,
@@ -49,7 +49,8 @@ export function useChatActions(
       try {
         // Via the tracker, not a bare send: a response down a zombie socket is
         // redelivered until the host's echo is seen.
-        permissionResponses.send(
+        changeNow(
+          'chat.answer',
           answers
             ? {
                 type: 'chat.permission_response',

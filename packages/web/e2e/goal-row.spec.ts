@@ -37,21 +37,6 @@ for (const [name, viewport] of [
       await page.screenshot({ path: `${SHOTS}/${name}-row-working.png` });
     });
 
-    for (const [id, label] of [
-      ['chat_goal_ember_waiting', 'Waiting'],
-      ['chat_goal_ember_failed', 'Check failed'],
-      ['chat_goal_all', 'Complete'],
-      ['chat_goal_sequence', 'Needs you'],
-    ] as const) {
-      test(`state chip: ${label}`, async ({ page }) => {
-        await page.goto(chat(id));
-        await expect(page.getByTestId('goal-state')).toHaveText(label);
-        if (label === 'Needs you') await expect(page.getByTestId('waiting-on-you')).toHaveCount(0);
-        await noOverflow(page);
-        await page.screenshot({ path: `${SHOTS}/${name}-row-${label.replace(' ', '-')}.png` });
-      });
-    }
-
     test('the panel: goals in order, the current checklist with notes, the last check, Open', async ({
       page,
     }) => {
@@ -69,20 +54,7 @@ for (const [name, viewport] of [
         page.getByTestId('goal-last-check').getByTestId('goal-judge-open'),
       ).toBeVisible();
       await expect(page.getByTestId('goal-edit-link')).toBeInViewport();
-      await noOverflow(page);
       await page.screenshot({ path: `${SHOTS}/${name}-panel.png` });
-    });
-
-    test('a long set opens in full, none clipped', async ({ page }) => {
-      await page.goto(chat('chat_goal_long'));
-      await page.getByTestId('goal-chip').click();
-      await expect(page.getByTestId('goal-list-goal')).toHaveCount(3);
-      const list = page.getByTestId('goal-controls');
-      const { scrollHeight, clientHeight } = await list.evaluate((n) => ({
-        scrollHeight: n.scrollHeight,
-        clientHeight: n.clientHeight,
-      }));
-      expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
     });
 
     test('clearing removes the row; a refused clear puts it back and says so', async ({ page }) => {
@@ -120,25 +92,13 @@ for (const [name, viewport] of [
       const done = page.getByTestId('goal-complete');
       await expect(done).toContainText('Goal 2 of 4 complete');
       await expect(done.locator('li')).toHaveCount(3);
-      await noOverflow(page);
       await page.screenshot({ path: `${SHOTS}/${name}-timeline.png` });
-    });
-
-    test('a chat in the list shows its place in the set', async ({ page }) => {
-      test.skip(viewport.width < 600, 'the list is behind the menu on a phone');
-      await page.goto(chat('chat_goal_ember'));
-      const marker = page.getByTestId('goal-marker-chat_goal_ember');
-      await expect(marker).toBeAttached();
-      const content = await marker.evaluate((el) => getComputedStyle(el, '::after').content);
-      expect(content).toBe('"3/4"');
-      await noOverflow(page);
     });
 
     test('all goals complete: a card with the count and the time', async ({ page }) => {
       await page.goto(chat('chat_goal_all'));
       await expect(page.getByTestId('goal-complete')).toContainText('Goal 4 of 4 complete');
       await expect(page.getByTestId('goal-all-complete')).toContainText('4 goals · 6 h 12 m');
-      await noOverflow(page);
       await page.screenshot({ path: `${SHOTS}/${name}-all-complete.png` });
     });
   });

@@ -12,6 +12,9 @@
 // in the cwd, so a test decides exactly when a message finishes. Every user line
 // received is appended to `received.jsonl`, and each process's arguments to `argv.jsonl`.
 // It reports the session id it was started on (`--session-id`, else the one it resumes).
+//
+// Each turn opens with an `init` naming the permission mode in force, as the real CLI's does. With a
+// file `no-auto` in the cwd, `auto` is unavailable and it runs `default` instead without saying so.
 import { appendFileSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -19,6 +22,7 @@ const flag = (name) => {
   const at = process.argv.indexOf(name);
   return at >= 0 ? process.argv[at + 1] : undefined;
 };
+let permissionMode = flag('--permission-mode');
 const SESSION = flag('--session-id') ?? flag('--resume') ?? 'sess';
 appendFileSync('argv.jsonl', `${JSON.stringify(process.argv.slice(2))}\n`);
 
@@ -58,6 +62,13 @@ function next() {
     type: 'command_lifecycle',
     command_uuid: m.uuid,
     state: 'started',
+    uuid: id(),
+    session_id: SESSION,
+  });
+  say({
+    type: 'system',
+    subtype: 'init',
+    permissionMode: permissionMode === 'auto' && existsSync('no-auto') ? 'default' : permissionMode,
     uuid: id(),
     session_id: SESSION,
   });
@@ -207,6 +218,7 @@ createInterface({ input: process.stdin })
           },
         });
       } else {
+        if (sub === 'set_permission_mode') permissionMode = m.request.mode;
         // A session given MCP servers is asked how they are doing: the real CLI always sends a list.
         const response = sub === 'mcp_status' ? { mcpServers: [] } : {};
         say({

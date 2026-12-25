@@ -24,11 +24,17 @@ function multipart(
   filename: string,
   contentType: string,
   bytes: Buffer,
+  fields: Record<string, string> = {},
 ): {
   payload: Buffer;
   headers: Record<string, string>;
 } {
   const payload = Buffer.concat([
+    ...Object.entries(fields).map(([name, value]) =>
+      Buffer.from(
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+      ),
+    ),
     Buffer.from(
       `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\n` +
         `Content-Type: ${contentType}\r\n\r\n`,
@@ -288,6 +294,42 @@ describe('draft attachments', () => {
       }
     });
 
+    it('the message that carries a file takes it off the draft, and leaves the others', async () => {
+      const { built, credential } = await makeApp();
+      try {
+        const upload = async (name: string, fields?: Record<string, string>): Promise<string> => {
+          const mp = multipart(name, 'image/png', PNG, fields);
+          const res = await built.app.inject({
+            method: 'POST',
+            url: '/api/chats/c1/attachment',
+            headers: { authorization: `Bearer ${credential}`, ...mp.headers },
+            payload: mp.payload,
+          });
+          return (res.json() as { ref: { id: string } }).ref.id;
+        };
+        const draftIds = () => built.composerAttachments.get('c1').map((a) => a.id);
+        const sent = await upload('sent.png', { key: 'k1' });
+        const later = await upload('later.png', { key: 'k2' });
+        expect(draftIds()).toEqual([sent, later]);
+        built.serverQueue.ack('srf-web-1', {
+          type: 'chat.input',
+          chatId: 'c1',
+          message: 'look',
+          localId: 'm1',
+          attachments: [{ id: sent, name: 'sent.png', mimeType: 'image/png', kind: 'image' }],
+        });
+        expect(draftIds()).toEqual([later]);
+
+        // A sent message's own upload never shows on the draft, and claims what an earlier try left there.
+        await upload('mine.png', { key: 'k3', for: 'message' });
+        expect(draftIds()).toEqual([later]);
+        expect(await upload('later.png', { key: 'k2', for: 'message' })).toBe(later);
+        expect(draftIds()).toEqual([]);
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('detach with ids releases only those, so a file attached after Send stays on the draft', async () => {
       const { built, credential } = await makeApp();
       try {
@@ -424,7 +466,11 @@ describe('draft attachments', () => {
         expect(storeRequests).toHaveLength(0);
 
         // Served back from the draft-scoped route.
-        const get = await built.app.inject({ method: 'GET', url: ref.url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url: ref.url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.statusCode).toBe(200);
         expect(get.rawPayload.equals(PNG)).toBe(true);
       } finally {

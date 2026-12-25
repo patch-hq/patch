@@ -144,7 +144,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     serverQueue: deps.serverQueue,
     connections,
     hostPresence,
-    chatRelay,
     idGenerator: deps.idGenerator,
     history,
     viewPosition: deps.viewPosition,

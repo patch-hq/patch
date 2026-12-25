@@ -3,13 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildProgram } from './helpers/runCli.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const skillPath = join(here, '..', '..', 'host', 'skill', 'patch-cli', 'SKILL.md');
-const entry = join(here, '..', 'src', 'index.ts');
 
 function documentedCommands(): string[][] {
   const text = readFileSync(skillPath, 'utf8');
@@ -31,32 +30,15 @@ function documentedCommands(): string[][] {
   return out;
 }
 
-const helpCache = new Map<string, string>();
-function helpFor(path: string[]): string {
-  const key = path.join(' ');
-  let h = helpCache.get(key);
-  if (h === undefined) {
-    const r = spawnSync(process.execPath, ['--import', 'tsx', entry, ...path, '--help'], {
-      encoding: 'utf8',
-    });
-    h = r.stdout + r.stderr;
-    helpCache.set(key, h);
-  }
-  return h;
-}
-
 // Words after the command path may be positional arguments (`chats get <id>`),
-// so walk only while the parent's help lists the next word as a subcommand.
+// so walk only while the current command has subcommands.
 function resolves(words: string[]): boolean {
-  const top = helpFor([]);
-  if (!new RegExp(`^  ${words[0]}[ \\n]`, 'm').test(top)) return false;
-  let path = [words[0]!];
-  for (const w of words.slice(1)) {
-    const help = helpFor(path);
-    const commands = help.split(/^Commands:\n/m)[1];
-    if (commands === undefined) return true; // leaf: rest are arguments
-    if (!new RegExp(`^  ${w}[ |\\n]`, 'm').test(commands)) return false;
-    path = [...path, w];
+  let cmd = buildProgram();
+  for (const w of words) {
+    if (cmd.commands.length === 0) return true; // leaf: rest are arguments
+    const next = cmd.commands.find((c) => c.name() === w || c.aliases().includes(w));
+    if (!next) return false;
+    cmd = next;
   }
   return true;
 }

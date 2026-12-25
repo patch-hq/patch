@@ -9,10 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/api/rest', () => ({ api: { revoke: vi.fn().mockResolvedValue(undefined) } }));
 
 import { loadCredential, store } from '../src/lib/credential';
-import { pairCredential } from '../src/lib/accountData';
+import { pairCredential, signOutQuestion } from '../src/lib/accountData';
+import { recordingStore } from '../src/lib/recordingStore';
 import { deactivateThisDevice } from '../src/lib/signOut';
 import { mobileCredentialPlatform } from '../src/lib/restPlatform';
 import { resumeOutbox } from '../src/lib/hookGate';
+import { useUiStore } from '../src/stores/uiStore';
 import { useTaskDraftStore } from '../src/stores/taskDraftStore';
 import { useComposerDraftStore } from '@patch/client';
 import { captureSends, resetOutbox } from './testUtils/outbox';
@@ -122,5 +124,60 @@ describe('leaving by hand', () => {
     expect(useTaskDraftStore.getState().drafts).toEqual({});
     await pairCredential(jwt('A'));
     expect(outbox.list()).toHaveLength(0);
+  });
+});
+
+describe('recordings kept on the phone', () => {
+  const meta = (id: string, landed = false) => ({
+    id,
+    accountId: 'A',
+    startedAt: 1,
+    target: { key: 'c1', draft: false, label: 'Chat' },
+    sendAfter: false,
+    landed,
+  });
+  const keepRecording = async (id: string, landed = false): Promise<void> => {
+    await recordingStore.create(meta(id, landed));
+    await recordingStore.append(id, new Int16Array(16000));
+  };
+
+  it('are counted in the sign-out question when their words have not landed', async () => {
+    await keepRecording('r1');
+    await keepRecording('r2', true);
+    expect(await signOutQuestion('It is removed.')).toBe(
+      'It is removed. 1 recording not yet turned into words will be lost.',
+    );
+  });
+
+  it('that cannot be counted are said, and the question is still asked', async () => {
+    const all = vi
+      .spyOn(recordingStore, 'all')
+      .mockRejectedValueOnce(new Error('storage unreadable'));
+    useUiStore.setState({ errors: [] });
+    expect(await signOutQuestion('It is removed.')).toBe(
+      'It is removed. The recordings on this device could not be counted.',
+    );
+    expect(JSON.stringify(useUiStore.getState().errors)).toContain('storage unreadable');
+    all.mockRestore();
+  });
+
+  it('go with the account on sign-out', async () => {
+    await keepRecording('r1');
+    await deactivateThisDevice();
+    expect(await recordingStore.list('A')).toEqual([]);
+  });
+
+  it('go when a different account pairs, and stay when the same one does', async () => {
+    await keepRecording('r1');
+    await pairCredential(jwt('A'));
+    expect(await recordingStore.list('A')).toHaveLength(1);
+    await pairCredential(jwt('B'));
+    expect(await recordingStore.list('A')).toEqual([]);
+  });
+
+  it('stay when the session is refused', async () => {
+    await keepRecording('r1');
+    mobileCredentialPlatform.refused('expired', { neverLinked: false });
+    expect(await recordingStore.list('A')).toHaveLength(1);
   });
 });

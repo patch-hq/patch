@@ -2,9 +2,15 @@ import { isEndpointModel, providerForModel, type HarnessId } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 import type { OAuthCheckResult } from './hostOptions.js';
-import type { BedrockRun } from './providers/claude/env.js';
+import type { OneShotCall } from './oneShotText.js';
 import type { SdkBackend } from './sdkBackend.js';
 import { runSmallJob } from './smallJobModels.js';
+
+/** What a one-shot runs on. */
+type OneShotRoute = Pick<
+  OneShotCall,
+  'sdkBackend' | 'model' | 'accessToken' | 'bedrock' | 'accountId'
+>;
 
 /** A route to a chat's own model, through its backend and the model-aware credential gate. */
 interface OwnRoute {
@@ -43,13 +49,7 @@ export interface ChatSmallJobOptions {
 export function makeChatSmallJob<I extends { chatId: string; chatModel?: string }, R>(
   opts: ChatSmallJobOptions,
   label: string,
-  run: (
-    sdkBackend: SdkBackend,
-    accessToken: string,
-    bedrock: BedrockRun | undefined,
-    model: string,
-    input: I,
-  ) => Promise<R>,
+  run: (route: OneShotRoute, input: I) => Promise<R>,
 ): (input: I) => Promise<R | null> {
   const ownByProvider: Record<
     HarnessId,
@@ -78,10 +78,14 @@ export function makeChatSmallJob<I extends { chatId: string; chatModel?: string 
         );
         return null;
       }
-      return await run(own.dep.sdkBackend, auth.accessToken, auth.bedrock, model, input);
+      const { accessToken, bedrock, accountId } = auth;
+      return await run(
+        { sdkBackend: own.dep.sdkBackend, model, accessToken, bedrock, accountId },
+        input,
+      );
     }
     return await runSmallJob(opts, `${label} ${input.chatId}`, (accessToken, model, bedrock) =>
-      run(opts.sdkBackend, accessToken, bedrock, model, input),
+      run({ sdkBackend: opts.sdkBackend, model, accessToken, bedrock }, input),
     );
   };
 }

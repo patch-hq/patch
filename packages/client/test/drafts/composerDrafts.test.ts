@@ -284,3 +284,16 @@ describe('a composer being typed in is never overwritten', () => {
     expect(wire.sent.at(-1)).toEqual(set('c', 'next'));
   });
 });
+
+describe('before the surface has configured the client', () => {
+  it('holds what waits for it, runs it once configured, and runs later ones at once', async () => {
+    vi.resetModules();
+    const fresh = await import('../../src/platform.js');
+    const ran: string[] = [];
+    fresh.whenConfigured(() => ran.push('waited'));
+    expect(ran).toEqual([]);
+    fresh.configureClient(platformBase);
+    fresh.whenConfigured(() => ran.push('after'));
+    expect(ran).toEqual(['waited', 'after']);
+  });
+});

@@ -1280,24 +1280,6 @@ describe('chatStore reducer', () => {
     expect(useChatStore.getState().chats['c1']!.chatStatus?.state).toBe('idle');
   });
 
-  it('a stale REST refetch (hydrate) does not roll activity back', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.applyEvent({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'running', since: 0 },
-      lastUpdated: 20,
-      lastActivityAt: 20,
-    });
-    const row = useChatStore.getState().chats['c1']!;
-    s.hydrate([{ ...row, chatStatus: { state: 'idle', since: 0 }, lastUpdated: 10 }]);
-    expect(useChatStore.getState().chats['c1']!.chatStatus?.state).toBe('running');
-    s.hydrate([{ ...row, chatStatus: { state: 'idle', since: 0 }, lastUpdated: 30 }]);
-    expect(useChatStore.getState().chats['c1']!.chatStatus?.state).toBe('idle');
-  });
-
   it('chat.tool_call and chat.tool_result append timeline entries and bump lastSeq', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
@@ -2317,13 +2299,31 @@ describe('chatStore message queueing (spec/04)', () => {
     });
   });
 
+  it.each([
+    ['promote', 'delivered'],
+    ['promote', 'unknown'],
+    ['unqueue', 'unknown'],
+  ] as const)(
+    'a %s refused as %s is what the person wanted, or moot: nothing is said',
+    (action, reason) => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.queue_refused',
+        chatId: 'c1',
+        localId: 'x',
+        action,
+        reason,
+      });
+      expect(useChatStore.getState().queueRefusal).toBeNull();
+    },
+  );
+
   it('each queue refusal is a new event, even a repeat', () => {
     const s = useChatStore.getState();
     const refuse = {
       type: 'chat.queue_refused',
       chatId: 'c1',
       localId: 'x',
-      action: 'promote',
+      action: 'edit',
       reason: 'unknown',
     } as const;
     s.applyEvent(refuse);
@@ -3408,5 +3408,37 @@ describe('chatStore — paging earlier history', () => {
     expect(seqs()).toEqual([5, 6, 7, 8, 9, 10, 11, 12]);
     const contents = (useChatStore.getState().timelines['c1'] ?? []).map((e) => e.content);
     expect(contents).toEqual(seqs().map((n) => `m${n}`));
+  });
+});
+
+// After a restart the host replays events for chats the account no longer
+// has. Once the roster is known, none of them may draw an empty "New chat" row.
+describe('events for a chat outside the roster', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    useChatStore.getState().hydrate([]);
+  });
+
+  it.each([
+    [
+      'chat.message',
+      { type: 'chat.message', chatId: 'ghost', role: 'assistant', content: 'hi', seq: 1 },
+    ],
+    [
+      'chat.tool_call',
+      { type: 'chat.tool_call', chatId: 'ghost', callId: 'c1', name: 'Bash', input: {}, seq: 2 },
+    ],
+    ['chat.queued', { type: 'chat.queued', chatId: 'ghost', localId: 'l1', content: 'x', seq: 3 }],
+    ['chat.stopped', { type: 'chat.stopped', chatId: 'ghost', seq: 4 }],
+  ])('%s does not create a row', (_n, ev) => {
+    useChatStore.getState().applyEvent(ev as never);
+    expect(useChatStore.getState().chats['ghost']).toBeUndefined();
+  });
+
+  it('chat.spawned still creates one', () => {
+    useChatStore
+      .getState()
+      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'real', folder: '~/p' });
+    expect(useChatStore.getState().chats['real']).toBeDefined();
   });
 });

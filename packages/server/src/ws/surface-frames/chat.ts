@@ -10,11 +10,10 @@ import type { ComposerDraftStore } from '../../composer-drafts.js';
 import type { HostLink } from '../../host-link.js';
 import type { PresenceTracker } from '../../presence.js';
 import type { ServerQueue } from '../../server-queue.js';
-import type { ChatStateRelay } from '../chat-state.js';
 import type { TaskStore } from '../../tasks.js';
 import type { HostPresence } from '../host-presence.js';
 import { applyTaskOp } from './stores.js';
-import { rows, type FrameTable } from './table.js';
+import { rows, type FrameTable, type Verdict } from './table.js';
 
 /** Requests about a live turn: sent now or not at all, and the sender is told which. */
 const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
@@ -39,7 +38,6 @@ export interface ChatFrameDeps {
   activity?: Pick<ActivityLog, 'recordFocus'>;
   connections: Pick<SurfaceConnections, 'sendToSurface'>;
   hostPresence: Pick<HostPresence, 'noteUnanswered'>;
-  chatRelay: Pick<ChatStateRelay, 'forwardContinue'>;
   idGenerator: () => string;
   /** The shared voice devices and screens the owner has said trust everyone. */
   voiceTrustedDevices: () => readonly string[];
@@ -125,22 +123,25 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
   const relayChatRequest = async (
     event: Extract<WireEvent, { type: ChatRequestType }>,
     conn: ConnectedSurface,
-  ): Promise<void> => {
+  ): Promise<Verdict | void> => {
     if ('chatId' in event && typeof event.chatId === 'string') {
       conn.watchedChats.add(event.chatId);
       await deps.chatState.open(event.chatId);
     }
     const went = deps.hostLink.send(conn.surfaceId, event);
-    if (!('chatId' in event) || typeof event.chatId !== 'string') return;
-    if (!LIVE_CHAT_REQUESTS.has(event.type)) return;
-    const host = (await deps.chatState.open(event.chatId))?.hostId ?? deps.hostLink.hostId();
+    // A change for a host that is not linked was not done, and the surface that made it keeps it for the host's return.
+    const verdict = went ? undefined : 'later';
+    if (!('chatId' in event) || typeof event.chatId !== 'string') return verdict;
+    if (!LIVE_CHAT_REQUESTS.has(event.type)) return verdict;
+    // Read without waiting (it was opened above): the host can answer, or go, the moment it has the frame.
+    const host = deps.chatState.held(event.chatId)?.hostId ?? deps.hostLink.hostId();
     if (host === null) {
       deps.connections.sendToSurface(conn.surfaceId, {
         type: 'chat.error',
         chatId: event.chatId,
         error: { code: 'chat_not_found', message: `no such chat: ${event.chatId}` },
       });
-      return;
+      return verdict;
     }
     if (!went) {
       deps.connections.sendToSurface(conn.surfaceId, {
@@ -151,11 +152,12 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
           message: `${deps.refuseAway(host).message}, so that did not reach it. Try again when it is back.`,
         },
       });
-      return;
+      return verdict;
     }
     // Handed to a socket that may be dead: nothing answers a stop, so it is
     // remembered until the host speaks again, or is found to be away.
     deps.hostPresence.noteUnanswered(host, conn.surfaceId, event.chatId);
+    return verdict;
   };
 
   return {
@@ -277,13 +279,27 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         });
         return;
       }
-      relayToHost(conn, { ...request, forkPoint: point } as never, log);
+      // Held by the server's own queue while the host is away; only a request it could not write down is later.
+      return relayToHost(conn, { ...request, forkPoint: point } as never, log)
+        ? undefined
+        : 'later';
     }),
-    'chat.permission_response': (event, conn, log) => void relayToHost(conn, event, log),
-    'chat.continue_request': (event, conn) => {
-      void deps.chatRelay.forwardContinue(event.chatId, conn.surfaceId);
+    'chat.permission_response': (event, conn, log) =>
+      relayToHost(conn, event, log) ? undefined : 'later',
+    'chat.continue_request': async ({ turnId, ...event }, conn) => {
+      const status = (await deps.chatState.open(event.chatId))?.chatStatus;
+      // The failure the person saw is no longer the latest: there is nothing left to continue.
+      if (turnId !== undefined && status?.lastEnd?.turnId !== turnId) return 'stale';
+      // Only a chat the server reads as failed has anything to continue; the host decides from its own state.
+      if (status?.state !== 'failed') return 'stale';
+      return deps.hostLink.send(conn.surfaceId, event) ? undefined : 'later';
     },
-    'chat.stop_request': (event, conn) => {
+    'chat.stop_request': async ({ turnId, ...event }, conn) => {
+      // A Stop that names its turn ends that turn only: one held across a drop must not end a later turn.
+      if (turnId !== undefined) {
+        const status = (await deps.chatState.open(event.chatId))?.chatStatus;
+        if (status?.turnId !== turnId) return 'stale';
+      }
       // A person's Stop ends the turn they were watching; what an agent or the host
       // had queued behind it would start the moment it settles, and Stop would
       // look like it did nothing.

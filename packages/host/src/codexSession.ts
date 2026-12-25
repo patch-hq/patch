@@ -59,6 +59,8 @@ export interface CodexSessionDeps {
   skillFolder: string | undefined;
   /** What Codex is called for the model the chat runs; absent for the account's default. */
   model: string | undefined;
+  /** The JSON Schema every turn's last message must fit. */
+  outputSchema: SdkRunOptions['answerSchema'];
   permissionMode: SdkRunOptions['permissionMode'];
   onPermissionRequest: SdkRunOptions['onPermissionRequest'];
   /** End app-server and let go of it. */
@@ -206,6 +208,7 @@ export class CodexSession implements ProviderSession {
       clientUserMessageId: message.uuid,
       input: [...(catalogue ? [text(catalogue)] : []), text(message.content)],
       ...(this.model !== undefined ? { model: this.model } : {}),
+      ...(this.deps.outputSchema ? { outputSchema: this.deps.outputSchema } : {}),
       ...codexTurnPermission(this.permission.mode),
     });
     turn.id ??= started.turn.id;

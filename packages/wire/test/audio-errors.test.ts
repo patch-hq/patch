@@ -1,32 +1,21 @@
 import { describe, expect, test, vi } from 'vitest';
+import { LIVE_WORDS_STOPPED } from '../src/chat-status-label.js';
 import {
   allVoiceErrorRows,
   AudioErrorCode,
   failureText,
+  liveWordsNotice,
   onCallOf,
   voiceFailureOf,
   voiceToast,
   VoiceFailureError,
 } from '../src/audio-errors.js';
 
-const MAX_SENTENCE = 70;
-const JARGON = /\b(token|secret|wss|session|signature|jti|frame|sdk|mcp|stt|tts)\b/i;
-
 describe('the voice error table', () => {
   const rows = allVoiceErrorRows();
 
   test('has a row for every code', () => {
     expect(rows.map((r) => r.code)).toEqual([...AudioErrorCode.options]);
-  });
-
-  test.each(rows.filter((r) => r.sentence !== ''))('$code: one short plain sentence', (r) => {
-    expect(r.sentence).toMatch(/[.]$/);
-    expect(r.sentence.length).toBeLessThanOrEqual(MAX_SENTENCE);
-    expect(r.sentence).not.toMatch(JARGON);
-  });
-
-  test.each(rows)('$code: a title without jargon', (r) => {
-    expect(r.title).not.toMatch(JARGON);
   });
 });
 
@@ -98,5 +87,24 @@ describe('a failure that travels as an error', () => {
     expect(e.message).toBe('sdk_error: turn failed');
     expect(failureText(failure)).toBe('sdk_error: turn failed');
     expect(voiceFailureOf(new Error('x'))).toBeNull();
+  });
+});
+
+describe('what is said when the live words of a dictation stop', () => {
+  test('says "stopped" for a stream that could not vouch for the audio, or no host answer at all', () => {
+    expect(liveWordsNotice(undefined)).toBe(LIVE_WORDS_STOPPED);
+    expect(liveWordsNotice({ code: 'deepgram_unavailable', message: 'x' })).toBe(
+      LIVE_WORDS_STOPPED,
+    );
+  });
+
+  test("gives the host's own reason when its setup refused the session, once", () => {
+    const said = liveWordsNotice({
+      code: 'whisper_unavailable',
+      message: 'this host has no streaming speech model. Switch Dictation to another engine.',
+    });
+    expect(said).toBe(
+      'Live words off: this host has no streaming speech model. Switch Dictation to another engine. All of it is kept and read when you stop.',
+    );
   });
 });

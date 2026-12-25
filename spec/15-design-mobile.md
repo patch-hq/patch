@@ -242,6 +242,7 @@ Artifacts (`14-design-web.md` § Artifacts). A published artifact appears in the
 ### Decision cards
 
 The chat's open decision cards sit above the composer, as on web (`14-design-web.md` § Decision cards): one at a time with `2 of 5`, the arrows, then Dismiss as an ✕ icon at the end of the header (labelled Dismiss for a screen reader), otherwise the same parts in the same order (the note row, `Send note`, `Nothing to add`, the Pad preview, a Pad that cannot be read marked `Preview failed`, and the record with `What the agent received` folded and queued answers marked `Queued`), without the keys, 44 dp targets, pill-shaped buttons and note field, and images that open full screen. A ref opens an http(s) URL in the browser, a Pad on the Pad screen, and a `.md` or `.docx` path in the document editor; any other ref is shown as its label only. The card stays up until the host drops it from `chat.state`, so an answer that never lands leaves it showing. Answer turns draw as the same decision record.
+The same line of changes not sent (what, why, Send again, Discard) sits above the composer for a Stop, a removal, a model or another change the server refused or did not confirm within the hour, as on web (`14-design-web.md`); the chat's row in the list says so too.
 
 ### Composer
 
@@ -475,7 +476,7 @@ Files is a tab of the bottom navigation. It is the same feature as web's (`14-de
 
 - Top level: a host chip (a sheet of hosts, places and a "Go to a folder" path box), search ("Find a file or a line"), Favourites, Recently edited by agents, Recent and Places. Favourites are web's, folders then files, and absent when there are none. Recently edited by agents starts folded; its heading folds it and the choice is remembered on the phone. Places are Skills, Claude settings, the host's project folders, Home and Whole disk. A folder's ⋯ and a file's ⋯ add and remove a favourite.
 - A folder is a list screen, folders first and files with their size, with the path at the top and every segment tappable, `/` included. Back walks back the way the user came.
-- A file opens full screen in CodeMirror inside a WebView bundled with the app like the terminal's xterm, so nothing is fetched from the network; the page is JavaScript inside the app's bundle, so it travels in an over-the-air update and needs no new APK. The header has back, the name, the folder, find (CodeMirror's search) and ⋯ (favourite, rename, delete); the status line shows Saved or the agent note. Autosave, conflict handling and the change view are web's; the change view's Undo button sits on its own row on a narrow screen.
+- A file opens full screen in CodeMirror inside a WebView bundled with the app like the terminal's xterm, so nothing is fetched from the network; the page is JavaScript inside the app's bundle, so it travels in an over-the-air update and needs no new APK. The header has back, the name, the folder, find (CodeMirror's search) and ⋯ (favourite, rename, delete); the keyboard's autocorrect works in every file; the status line shows Saved or the agent note. Autosave, conflict handling and the change view are web's; the change view's Undo button sits on its own row on a narrow screen.
 - In a chat, a file link, a card or an edit row opens the file at the change, and the chat header's folder button opens the chat's folder.
 
 ## Terminal
@@ -665,7 +666,7 @@ The link is up, down or still starting, and host presence is tracked separately 
 - A host being offline is a first-class, explained state, not silent degradation (see `12-error-and-offline.md` § Host-offline UX). When the server reports a chat as host offline, updating or queued for an offline host (`05-surfaces.md` § Chat status):
   - The status line says it (`12-error-and-offline.md` § Offline), read from the chat's status and never from host presence. A chat list row follows `05-surfaces.md` § Chat status.
   - Navigation stays fully available — the user can read history and browse chats/settings everywhere.
-  - The composer stays usable and queues: a message into an existing chat, or an editor save, is accepted, shown with its one line (`12-error-and-offline.md` § Host-offline UX), and delivered on reconnect (`12-error-and-offline.md` § Host-offline UX). A new chat for an offline host is accepted and appears at once ("Starts when you're back online"). Only voice note and voice call, which carry ephemeral audio, render visibly disabled with a reason naming the host.
+  - The composer stays usable and queues: a message into an existing chat, or an editor save, is accepted, shown with its one line (`12-error-and-offline.md` § Host-offline UX), and delivered on reconnect (`12-error-and-offline.md` § Host-offline UX). A new chat for an offline host is accepted and appears at once ("Starts when you're back online"). Only voice note and voice call, which carry ephemeral audio, render visibly disabled with a reason naming the host. Dictation is not disabled: with no connection it records to the device and is read when the link is back (`07-voice-app.md` § Nothing said is lost).
 
 ## Cross-refs
 

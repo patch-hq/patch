@@ -47,6 +47,7 @@ export class DictationRun {
     readonly logger: Logger,
     readonly sendAudio: (ev: AudioEvent) => void,
     private readonly engine: DictationEngine,
+    private readonly resumable = false,
   ) {}
 
   /** Samples of mic audio given to the provider so far. */
@@ -103,6 +104,12 @@ export class DictationRun {
     if (this.dead || text === this.lastSent) return;
     this.lastSent = text;
     this.sendAudio({ type: 'audio.transcript_partial', sessionId: this.sessionId, text });
+  }
+
+  /** The words up to `samples` are settled; a surface that can resume from there is told (see `audio.dictation_confirmed`). */
+  confirmed(samples: number, text: string): void {
+    if (this.dead || !this.resumable) return;
+    this.sendAudio({ type: 'audio.dictation_confirmed', sessionId: this.sessionId, samples, text });
   }
 
   /** The whole dictation, or a failure when the provider has not answered for all the audio it was given. */

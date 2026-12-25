@@ -12,9 +12,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
+import { resetOutbox } from '../lib/outbox.js';
 import {
   type ChatRow,
-  permissionResponses,
+  outbox,
   useChatStore,
   usePresenceStore,
   useBatchStore,
@@ -243,7 +244,7 @@ describe('AppShell', () => {
     cleanup();
     vi.unstubAllGlobals();
     delete (window as unknown as { patch?: unknown }).patch;
-    permissionResponses.reset();
+    resetOutbox();
     usePresenceStore.setState({ connection: 'offline', hostOnline: false });
   });
 
@@ -1192,12 +1193,14 @@ describe('AppShell', () => {
       });
     });
     fireEvent.click(await screen.findByTestId('voice-permission-approve'));
-    expect(wsSend).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        requestId: 'req-vp',
-        approve: true,
-      }),
+    await vi.waitFor(() =>
+      expect(wsSend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          requestId: 'req-vp',
+          approve: true,
+        }),
+      ),
     );
     await waitFor(() => {
       expect(
@@ -1227,12 +1230,14 @@ describe('AppShell', () => {
       });
     });
     fireEvent.click(await screen.findByTestId('voice-permission-deny'));
-    expect(wsSend).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        requestId: 'req-vp-deny',
-        approve: false,
-      }),
+    await vi.waitFor(() =>
+      expect(wsSend).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          requestId: 'req-vp-deny',
+          approve: false,
+        }),
+      ),
     );
     await waitFor(() => {
       expect(
@@ -1268,7 +1273,7 @@ describe('AppShell', () => {
     // Todoist: "questions are timing out after I answer them" — a send
     // that fails at the moment of the tap used to block resolution and
     // surface an error the user could do nothing useful with. It now
-    // resolves like any other answer and lets `permissionResponses`
+    // resolves like any other answer and lets the outbox
     // redeliver once the link is good.
     await renderShell('/');
     // Wait for the mount's own chat.focus_change frame before arming the
@@ -1289,7 +1294,9 @@ describe('AppShell', () => {
     });
     fireEvent.click(await screen.findByTestId('voice-permission-approve'));
     await waitFor(() => {
-      expect(permissionResponses.size()).toBe(1);
+      expect(
+        outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.answer'),
+      ).toHaveLength(1);
     });
     expect(
       useUiStore.getState().errors.some((e) => /permission send failed/i.test(e.message)),

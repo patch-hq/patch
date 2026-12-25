@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { encodeAudio } from '@patch/wire/audio';
+import { usePresenceStore } from '@patch/client';
 import type { PhoneSpeechEvent } from '../src/lib/phoneSpeech';
 
 const api = {
@@ -179,5 +180,128 @@ describe('stream engine — a failed live leg loses nothing and is said once', (
     const outcome = await handle.finish(true);
     expect(outcome).toMatchObject({ kind: 'failed', reason: 'server down' });
     expect((outcome as { reading: { pcm: Int16Array } }).reading.pcm.length).toBe(10 * 640);
+  });
+});
+
+describe('stream engine — a dropped socket is carried on from the words the host settled', () => {
+  const samplesSent = (ws: FakeWebSocket): number =>
+    ws.sent.reduce<number>((n, d) => n + (d instanceof ArrayBuffer ? d.byteLength / 2 : 0), 0);
+  const settle = (ws: FakeWebSocket, samples: number, text: string): void =>
+    ws.emitMessage(
+      encodeAudio({ type: 'audio.dictation_confirmed', sessionId: 'sess', samples, text }),
+    );
+
+  async function start(connection: 'connected' | 'offline', hostSettles = true) {
+    api.voiceToken.mockResolvedValue({
+      token: 't',
+      sessionId: 'sess',
+      audioUrl: '/a',
+      expiresAt: 0,
+      ...(hostSettles ? { resumable: true } : {}),
+    });
+    usePresenceStore.setState({ connection });
+    const { startDictation } = await import('../src/lib/dictation');
+    const onPartial = vi.fn();
+    const onLiveLost = vi.fn();
+    const handle = startDictation('c1', onPartial, vi.fn(), vi.fn(), {
+      engine: 'stream',
+      onLiveLost,
+    });
+    await flush();
+    const first = FakeWebSocket.instances[0]!;
+    first.emitOpen();
+    return { handle, onPartial, onLiveLost, first };
+  }
+
+  it('opens a new session that is given only the audio after the settled mark, and joins the words', async () => {
+    const { handle, onPartial, first } = await start('connected');
+    speak(400); // 10 frames of 640
+    settle(first, 4 * 640, 'one two');
+    speak(200); // 5 more
+    first.emitClose(1006, 'gone');
+    await flush();
+    const second = FakeWebSocket.instances[1]!;
+    expect(second).toBeDefined();
+    second.emitOpen();
+    expect(samplesSent(second)).toBe(11 * 640);
+    expect(JSON.parse(second.sent[0] as string)).toMatchObject({ resumable: true });
+    second.emitMessage(
+      encodeAudio({ type: 'audio.transcript_partial', sessionId: 'sess', text: 'three' }),
+    );
+    expect(onPartial).toHaveBeenLastCalledWith('one two three');
+    const done = handle.finish(true);
+    await flush();
+    second.emitMessage(
+      encodeAudio({ type: 'audio.transcript_final', sessionId: 'sess', text: 'three four' }),
+    );
+    expect(await done).toEqual({ kind: 'text', text: 'one two three four' });
+    expect(api.voiceTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('with the link down says the live words stopped, and the stop reads only what is after the mark', async () => {
+    api.voiceTranscribe.mockResolvedValue({ ok: true, transcript: 'three four' });
+    const { handle, onLiveLost, first } = await start('offline');
+    speak(400);
+    settle(first, 2 * 640, 'one two');
+    first.emitClose(1006, 'gone');
+    await flush();
+    expect(onLiveLost).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'one two three four' });
+    expect(api.voiceTranscribe).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  it('opens the session again when the link returns, and says the live words are back', async () => {
+    const { onLiveLost, first } = await start('offline');
+    speak(400);
+    first.emitClose(1006, 'gone');
+    await flush();
+    usePresenceStore.setState({ connection: 'connected' });
+    await flush();
+    const second = FakeWebSocket.instances[1]!;
+    second.emitOpen();
+    expect(samplesSent(second)).toBe(10 * 640);
+    second.emitMessage(
+      encodeAudio({ type: 'audio.transcript_partial', sessionId: 'sess', text: 'hello' }),
+    );
+    expect(onLiveLost.mock.calls.map((c) => (c[0] === null ? null : 'notice'))).toEqual([
+      'notice',
+      null,
+    ]);
+  });
+
+  it('a tail read that fails keeps the whole recording for Try again', async () => {
+    api.voiceTranscribe.mockRejectedValue(new Error('server down'));
+    const { handle, first } = await start('offline');
+    speak(400);
+    settle(first, 2 * 640, 'one two');
+    first.emitClose(1006, 'gone');
+    await flush();
+    const outcome = await handle.finish(true);
+    expect(outcome).toMatchObject({ kind: 'failed', reason: 'server down' });
+    expect((outcome as { reading: { pcm: Int16Array } }).reading.pcm.length).toBe(10 * 640);
+  });
+
+  it('a tail too short to read is not sent; the settled words are the transcript', async () => {
+    const { handle, first } = await start('offline');
+    speak(400);
+    settle(first, 10 * 640 - 100, 'one two');
+    first.emitClose(1006, 'gone');
+    await flush();
+    expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'one two' });
+    expect(api.voiceTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('an older host, which the token does not promise settled words from, is not asked, and a drop only stops the live words', async () => {
+    api.voiceTranscribe.mockResolvedValue({ ok: true, transcript: 'one two three' });
+    const { handle, onLiveLost, first } = await start('connected', false);
+    expect(JSON.parse(first.sent[0] as string)).not.toHaveProperty('resumable');
+    speak(400);
+    first.emitClose(1006, 'gone');
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(onLiveLost).toHaveBeenCalledTimes(1);
+    expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'one two three' });
   });
 });

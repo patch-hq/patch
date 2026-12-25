@@ -17,8 +17,12 @@ import type { Roster } from './roster.js';
 /** A chat used within this long before its host went away reads the outage; an older one is left as it is. */
 export const OUTAGE_RELEVANCE_MS = 24 * 60 * 60 * 1000;
 
+/** A chat's row on its way to the disk: its `chat.state` once there, null when nothing moved. */
+type Written = Promise<ChatStateEvent | null>;
+
 export interface HostScope {
-  roster: Roster;
+  /** The roster, once it holds every row as it is now: a query of it must not miss one still being written. */
+  roster: () => Promise<Roster>;
   now: () => number;
   open: (chatId: string) => Promise<ChatSummary | undefined>;
   refresh: (
@@ -41,7 +45,8 @@ export interface HostScope {
 export class HostGroup {
   /** Hosts whose full chat list has been seen since the server started. */
   private readonly seen = new Set<string>();
-  private snapshots: Promise<unknown> = Promise.resolve();
+  /** Each host's snapshots and walks, applied one after another, whatever other hosts are doing. */
+  private readonly queues = new Map<string, { applied: Promise<void>; told: Promise<void> }>();
 
   constructor(private readonly s: HostScope) {}
 
@@ -53,24 +58,67 @@ export class HostGroup {
     return this.seen.has(hostId);
   }
 
+  /** Resolves once everything hosts have said so far is applied, written and told. */
   async idle(): Promise<void> {
-    await this.snapshots;
+    await Promise.all([...this.queues.values()].map((q) => q.told));
+  }
+
+  /** Resolves once everything the host has said of its chats so far is applied. */
+  async applied(hostId: string): Promise<void> {
+    await this.queues.get(hostId)?.applied;
+  }
+
+  /** Runs `work` in the host's turn, and `after` once every change it made is written and told. Resolves to those that moved a chat. */
+  private enqueue(
+    hostId: string,
+    work: (changed: (written: Written) => void) => Promise<void>,
+    after: () => void = () => undefined,
+  ): Promise<ChatStateEvent[]> {
+    const before = this.queues.get(hostId);
+    const writes: Written[] = [];
+    const applied = this.applied(hostId).then(() =>
+      work((written) => {
+        // It is awaited below, after the rest of the work: until then a failure is nobody's yet.
+        written.catch(() => undefined);
+        writes.push(written);
+      }),
+    );
+    const told = applied.then(async () => {
+      const events = await Promise.all(writes);
+      after();
+      return events.filter((event) => event !== null);
+    });
+    this.queues.set(hostId, {
+      applied: applied.catch(() => undefined),
+      told: told.then(
+        () => before?.told,
+        () => before?.told,
+      ),
+    });
+    return told;
   }
 
   /**
    * A host's snapshot: each chat named takes its facts whole. With `complete` the host named every chat it
    * holds work for, so any other chat of its that has something going on is at rest.
    */
-  snapshot(hostId: string, chats: readonly HostChatFacts[], complete: boolean): Promise<void> {
-    const run = this.snapshots.then(() => this.apply(hostId, chats, complete));
-    this.snapshots = run.catch(() => undefined);
-    return run;
+  async snapshot(
+    hostId: string,
+    chats: readonly HostChatFacts[],
+    complete: boolean,
+  ): Promise<void> {
+    await this.enqueue(
+      hostId,
+      (changed) => this.apply(hostId, chats, complete, changed),
+      () => complete && this.s.synced(hostId),
+    );
   }
 
   private async apply(
     hostId: string,
     chats: readonly HostChatFacts[],
     complete: boolean,
+    changed: (written: Written) => void,
   ): Promise<void> {
     const named = new Map(chats.map(({ chatId, ...host }) => [chatId, host]));
     for (const [chatId, host] of named)
@@ -79,7 +127,7 @@ export class HostGroup {
       for (const [chatId, entry] of this.s.entries()) {
         if (entry.hostId === hostId && !named.has(chatId)) named.set(chatId, AT_REST);
       }
-      for await (const rows of this.s.roster.busyOnHost(hostId)) {
+      for await (const rows of (await this.s.roster()).busyOnHost(hostId)) {
         for (const row of rows) if (!named.has(row.chatId)) named.set(row.chatId, AT_REST);
       }
     }
@@ -87,46 +135,46 @@ export class HostGroup {
       const row = await this.s.open(chatId);
       if (!row) continue;
       const facts = factsOnHostSnapshot(this.s.factsOf(chatId), host);
-      await this.s.refresh(chatId, facts, { tell: true, own: false });
+      changed(this.s.refresh(chatId, facts, { tell: true, own: false }));
       this.s.onHostFacts(chatId, this.s.held(chatId)?.hostId ?? row.hostId);
     }
-    if (complete) this.s.synced(hostId);
   }
 
   /**
    * Every chat of the host that is doing something or was used lately reads its status again, each told as it
    * moves. `away` is how the host stood when it changed, for a change that may be undone before it is read.
-   * The walk runs in the snapshots' queue, so a host that is back never has its snapshot overtaken by it.
+   * The walk runs in the host's queue, so a host that is back never has its snapshot overtaken by it.
    */
   awayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
-    const run = this.snapshots.then(() => this.walk(hostId, away));
-    this.snapshots = run.catch(() => undefined);
-    return run;
+    return this.enqueue(hostId, (changed) => this.walk(hostId, away, changed));
   }
 
-  private async walk(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
-    const events: ChatStateEvent[] = [];
+  private async walk(
+    hostId: string,
+    away: AwayHost | null | undefined,
+    changed: (written: Written) => void,
+  ): Promise<void> {
     const visited = new Set<string>();
     const visit = async (rows: ChatSummary[]): Promise<void> => {
       for (const { chatId } of rows) {
         if (visited.has(chatId) || !(await this.s.open(chatId))) continue;
         visited.add(chatId);
-        const event = await this.s.refresh(chatId, this.s.factsOf(chatId), {
-          tell: true,
-          own: true,
-          ...(away !== undefined ? { away } : {}),
-        });
-        if (event) events.push(event);
+        changed(
+          this.s.refresh(chatId, this.s.factsOf(chatId), {
+            tell: true,
+            own: true,
+            ...(away !== undefined ? { away } : {}),
+          }),
+        );
       }
     };
-    for await (const rows of this.s.roster.busyOnHost(hostId)) await visit(rows);
-    for await (const rows of this.s.roster.recentOnHost(
+    for await (const rows of (await this.s.roster()).busyOnHost(hostId)) await visit(rows);
+    for await (const rows of (await this.s.roster()).recentOnHost(
       hostId,
       this.s.now() - OUTAGE_RELEVANCE_MS,
     )) {
       await visit(rows);
     }
-    return events;
   }
 
   /** The chats an outage interrupted: a turn in flight or a message held. */
@@ -135,7 +183,7 @@ export class HostGroup {
     for (const [chatId, entry] of this.s.entries()) {
       if (entry.hostId === hostId && this.s.owed(chatId)) ids.add(chatId);
     }
-    for await (const rows of this.s.roster.busyOnHost(hostId)) {
+    for await (const rows of (await this.s.roster()).busyOnHost(hostId)) {
       for (const row of rows) if (this.s.owed(row.chatId)) ids.add(row.chatId);
     }
     return [...ids];

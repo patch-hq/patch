@@ -15,27 +15,38 @@ export const voiceApi = {
   recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
   /** A one-shot voice-session token bound to this surface and `chatId` (spec/07). */
   voiceToken: (chatId: string, role: AudioSessionRole) =>
-    request<{ token: string; sessionId: string; audioUrl: string; expiresAt: number }>(
-      '/api/voice/token',
-      {
-        method: 'POST',
-        body: { chatId, role, surfaceKind: restPlatform().surfaceKind },
-      },
-    ),
+    request<{
+      token: string;
+      sessionId: string;
+      audioUrl: string;
+      expiresAt: number;
+      /** The host settles a dictation's words, so the surface may ask for `resumable`. Absent: it may not. */
+      resumable?: boolean;
+    }>('/api/voice/token', {
+      method: 'POST',
+      body: { chatId, role, surfaceKind: restPlatform().surfaceKind },
+    }),
   /**
    * A recorded voice note: the host transcribes the clip and the server sends `prefix` (text
    * already typed into the composer) plus the transcript as the chat's next user turn. `text` is
-   * that turn as sent. Waits for the link rather than failing on the clock.
+   * that turn as sent. Waits for the link rather than failing on the clock. `localId` is the id the
+   * surface minted for the note: sent again with the same one, it is the same turn to the host.
    */
   voiceNote: (
     chatId: string,
     audio: UploadFile,
     prefix = '',
+    localId?: string,
   ): Promise<{ ok: true; transcript: string; text: string }> =>
     request('/api/voice/note', {
       method: 'POST',
       form: {
-        fields: { chatId, surfaceKind: restPlatform().surfaceKind, prefix },
+        fields: {
+          chatId,
+          surfaceKind: restPlatform().surfaceKind,
+          prefix,
+          ...(localId === undefined ? {} : { localId }),
+        },
         parts: [{ field: 'audio', ...audio }],
       },
     }),

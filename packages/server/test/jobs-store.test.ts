@@ -108,6 +108,20 @@ describe('JobStore', () => {
     }
   });
 
+  it('saves wakeHost on create, keeps it across a reload and can switch it off', async () => {
+    const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+    const job = store.create({ ...sampleBody('wake'), wakeHost: true });
+    expect(job.wakeHost).toBe(true);
+    await store.close();
+    const reloaded = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+    try {
+      expect(reloaded.get(job.id)?.wakeHost).toBe(true);
+      expect(reloaded.patch(job.id, { wakeHost: false }).wakeHost).toBe(false);
+    } finally {
+      await reloaded.close();
+    }
+  });
+
   it('persists jobs atomically and reloads from disk', async () => {
     const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     const job = store.create(sampleBody());

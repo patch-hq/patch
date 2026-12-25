@@ -4,7 +4,7 @@
 // this module is the thin wiring that sends it through the SAME
 // guaranteed-delivery path the composer / QuestionCard use, and reports back
 // whether it went out. Each lower-level call (sendMessage,
-// permissionResponses, chatStore.resolvePermission) already has its
+// changeNow, chatStore.resolvePermission) already has its
 // own exhaustive tests — these pin only the wiring: right call, right args,
 // right result reported back.
 
@@ -21,7 +21,7 @@ const resolvePermission = vi.fn();
 let connection: 'connected' | 'offline' = 'connected';
 vi.mock('@patch/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@patch/client')>()),
-  permissionResponses: { send: (...args: unknown[]) => permissionSend(...args) },
+  changeNow: (_name: string, ...args: unknown[]) => permissionSend(...args),
   useChatStore: { getState: () => ({ resolvePermission }) },
   usePresenceStore: { getState: () => ({ connection }), setState: () => undefined },
 }));

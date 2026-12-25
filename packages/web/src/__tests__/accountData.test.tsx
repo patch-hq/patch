@@ -22,7 +22,8 @@ vi.mock('../api/rest.js', () => ({
   },
 }));
 
-import { pairCredential } from '../lib/accountData.js';
+import { pairCredential, signOutQuestion } from '../lib/accountData.js';
+import { recordingStore } from '../lib/recordingStore.js';
 import { loadCredential, saveCredential } from '../lib/credential.js';
 import { endRejectedSession } from '../lib/rejectedSession.js';
 import { forgetAccountOnDevice } from '../lib/forgetAccountOnDevice.js';
@@ -163,5 +164,62 @@ describe('a second tab', () => {
     at(null);
     expect(reload).toHaveBeenCalledTimes(2);
     saveCredential(jwt('A'));
+  });
+});
+
+describe('recordings kept in this browser', () => {
+  const keepRecording = async (id: string, landed = false): Promise<void> => {
+    await recordingStore.create({
+      id,
+      accountId: 'A',
+      startedAt: 1,
+      target: { kind: 'composer', id: 'c1', label: 'Chat' },
+      sendAfter: false,
+      landed,
+    });
+    await recordingStore.append(id, new Int16Array(16000));
+  };
+  afterEach(async () => {
+    await recordingStore.clear();
+  });
+
+  it('are counted in the sign-out question when their words have not landed', async () => {
+    await keepRecording('r1');
+    await keepRecording('r2', true);
+    expect(await signOutQuestion('It is removed.')).toBe(
+      'It is removed. 1 recording not yet turned into words will be lost.',
+    );
+  });
+
+  it('that cannot be counted are said, and the question is still asked', async () => {
+    const all = vi
+      .spyOn(recordingStore, 'all')
+      .mockRejectedValueOnce(new Error('storage unreadable'));
+    useUiStore.setState({ errors: [] });
+    expect(await signOutQuestion('It is removed.')).toBe(
+      'It is removed. The recordings on this device could not be counted.',
+    );
+    expect(JSON.stringify(useUiStore.getState().errors)).toContain('storage unreadable');
+    all.mockRestore();
+  });
+
+  it('go with the account on sign-out', async () => {
+    await keepRecording('r1');
+    await forgetAccountOnDevice();
+    expect(await recordingStore.all()).toEqual([]);
+  });
+
+  it('go when a different account signs in, and stay when the same one does', async () => {
+    await keepRecording('r1');
+    await pairCredential(jwt('A'));
+    expect(await recordingStore.all()).toHaveLength(1);
+    await pairCredential(jwt('B'));
+    expect(await recordingStore.all()).toEqual([]);
+  });
+
+  it('stay when the session is refused', async () => {
+    await keepRecording('r1');
+    await endRejectedSession('unauthenticated', () => undefined);
+    expect(await recordingStore.all()).toHaveLength(1);
   });
 });

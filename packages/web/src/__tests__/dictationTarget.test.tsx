@@ -4,6 +4,7 @@
 // the input, and a dictation begun on the new-chat screen follows the chat that
 // gets created from it.
 
+import { pcm16ToWavBlob } from '../lib/pcmWav.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -32,7 +33,7 @@ import type { startDictationPreview } from '../lib/dictationPreview.js';
 const rec = () => ({
   onLevel: () => {},
   onPcm: () => {},
-  stop: vi.fn(async () => new Blob(['x'], { type: 'audio/wav' })),
+  stop: vi.fn(async () => pcm16ToWavBlob(new Int16Array(16000))),
   cancel: vi.fn(),
 });
 const previewFactory: typeof startDictationPreview = () => ({
@@ -247,7 +248,7 @@ describe('clicking the pop-up', () => {
 });
 
 describe('words with nowhere to go are never silent', () => {
-  it('a new-chat draft that was deleted mid-dictation reports the words in the error detail', async () => {
+  it('a new-chat draft that was deleted mid-dictation keeps the words in a new draft, and says so', async () => {
     const draftId = useNewChatDraftStore.getState().create('/work');
     const ui = render(
       composer({ chatId: 'new', newChatDraftId: draftId, resolveChatId: async () => 'chat9' }),
@@ -257,9 +258,14 @@ describe('words with nowhere to go are never silent', () => {
     useNewChatDraftStore.getState().remove(draftId);
     act(() => session()!.controls.stop());
     await waitFor(() =>
-      expect(useUiStore.getState().errors.some((e) => /spoken words/.test(e.detail ?? ''))).toBe(
-        true,
-      ),
+      expect(
+        Object.values(useNewChatDraftStore.getState().drafts).some((d) =>
+          /spoken words/.test(d.text),
+        ),
+      ).toBe(true),
+    );
+    expect(useUiStore.getState().errors.some((e) => /new chat draft/.test(e.detail ?? ''))).toBe(
+      true,
     );
   });
 });

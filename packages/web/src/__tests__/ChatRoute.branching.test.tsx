@@ -78,6 +78,12 @@ function renderChat(chatId: string, ws: Parameters<typeof ChatRoute>[0]['ws'] = 
   );
 }
 
+/** A fork is a change: the outbox sends it on the active socket, which is the test's. */
+function renderForking(...args: Parameters<typeof renderChat>) {
+  setActiveWs(args[1] as never);
+  return renderChat(...args);
+}
+
 const TWO_TRACKS = {
   type: 'chat.branches' as const,
   chatId: 'c-fork',
@@ -185,7 +191,7 @@ describe('editing a user turn forks a track', () => {
       { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
       { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
-    renderChat('c-fork', ws);
+    renderForking('c-fork', ws);
 
     fireEvent.click(screen.getByTestId('msg-edit'));
     fireEvent.change(screen.getByTestId('composer-input'), {
@@ -223,7 +229,7 @@ describe('editing a user turn forks a track', () => {
       ref: { id: 'a1', name: 'pic.png', mimeType: 'image/png', kind: 'image', url: '/x/a1' },
     });
     seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
-    renderChat('c-fork', ws);
+    renderForking('c-fork', ws);
 
     fireEvent.click(screen.getByTestId('msg-edit'));
     fireEvent.change(screen.getByTestId('composer-file-input'), {
@@ -248,7 +254,7 @@ describe('editing a user turn forks a track', () => {
       { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
       { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
-    renderChat('c-fork', ws);
+    renderForking('c-fork', ws);
 
     fireEvent.click(screen.getByTestId('msg-edit'));
     fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'ask again' } });
@@ -299,7 +305,7 @@ describe('editing a user turn forks a track', () => {
         },
       ]),
     );
-    renderChat('c-fork', ws);
+    renderForking('c-fork', ws);
     const edits = screen.getAllByTestId('msg-edit');
     fireEvent.click(edits[edits.length - 1]!);
     fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'ask again' } });
@@ -337,7 +343,7 @@ describe('editing a user turn forks a track', () => {
       { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
       { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
-    renderChat('c-fork', ws);
+    renderForking('c-fork', ws);
 
     fireEvent.click(screen.getByTestId('msg-edit'));
     fireEvent.change(screen.getByTestId('composer-input'), { target: { value: '' } });

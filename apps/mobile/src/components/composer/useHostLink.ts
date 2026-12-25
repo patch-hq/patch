@@ -1,22 +1,16 @@
 import { hostLinkState, useLinkDown, usePresenceStore } from '@patch/client';
-import { hostControlDisabledReason, hostControlsDisabled } from '../../lib/connection';
 
 /**
- * Two gates (spec/12 § Daemon-offline UX). Text and Send stay usable whenever
- * the socket is up: a message sent while the host is offline is queued and
- * delivered on reconnect, and so is a file. Voice needs the host itself, since
- * audio cannot be queued.
+ * Text, Send and dictation stay usable whatever the link: a message sent while
+ * the host is offline is queued and delivered on reconnect, and a dictation is
+ * recorded to the device and read when the link is back (spec/07, spec/12).
  */
 export function useHostLink() {
-  const conn = usePresenceStore((s) => s.connection);
   const daemon = usePresenceStore(hostLinkState);
   const linkDown = useLinkDown();
-  const reason = hostControlDisabledReason(conn, daemon);
   return {
     daemon,
     linkDown,
-    hostDisabled: hostControlsDisabled(conn, daemon),
-    hostReason: reason,
   };
 }
 

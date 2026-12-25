@@ -333,9 +333,7 @@ export class Delegates {
         message: opts.message,
         localId: randomUUID(),
         origin: 'machine',
-        ...(this.host.permissionMode.restrictedNow(opts.parentChatId)
-          ? { restricted: true as const }
-          : {}),
+        restricted: this.host.permissionMode.restrictedNow(opts.parentChatId),
       });
     } catch (err) {
       this.waiters.delete(opts.id);
@@ -392,7 +390,6 @@ export class Delegates {
         message: 'You were paused. Carry on from where you stopped.',
         localId: randomUUID(),
         origin: 'machine',
-        ...(this.host.permissionMode.restrictedNow(id) ? { restricted: true as const } : {}),
       })
       .catch((err: unknown) =>
         this.host.events.backgroundFailure(id, 'patch_delegate: resume failed', err),
@@ -618,7 +615,7 @@ export class Delegates {
         message,
         localId: randomUUID(),
         origin: 'machine',
-        ...(restricted ? { restricted: true as const } : {}),
+        restricted,
       })
       .catch((err: unknown) =>
         this.host.events.backgroundFailure(

@@ -40,6 +40,8 @@ export interface DictationControls {
   cancel(): void;
   /** Read the recording again after a failure; absent when it cannot be. */
   retry?(): void;
+  /** Let go of a recording that is waiting to be read, keeping its audio on the device for a later take-up. */
+  aside?(): void;
 }
 
 export interface DictationSession {
@@ -140,4 +142,19 @@ export function adoptNewChatDictation(draftId: string, chatId: string, label: st
   if (!s || s.target.kind !== 'composer' || s.target.draftId !== draftId) return;
   st.retarget(s.token, { kind: 'composer', id: chatId, label });
   st.setVisible(s.token, false);
+}
+
+/** `onTarget` hears each move of the running session `token` to another input, until the returned stop is called. */
+export function followRetargets(
+  token: number,
+  onTarget: (target: DictationTarget) => void,
+): () => void {
+  let last = useDictationSessionStore.getState().session?.target;
+  return useDictationSessionStore.subscribe((st) => {
+    const now = st.session?.token === token ? st.session.target : undefined;
+    if (now && now !== last) {
+      last = now;
+      onTarget(now);
+    }
+  });
 }

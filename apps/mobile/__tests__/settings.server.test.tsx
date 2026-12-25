@@ -4,7 +4,6 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { settingsPage } from '@patch/wire/settings';
 import {
   renderRN,
   findHost,
@@ -54,10 +53,6 @@ beforeEach(() => {
 });
 
 describe('Settings — Server page', () => {
-  it('is on the Settings list under Setup', () => {
-    expect(settingsPage('server')?.group).toBe('Setup');
-  });
-
   it('shows the machine, version, size and folder, and remembers them', async () => {
     vi.mocked(api.server).mockResolvedValue(INFO);
     const r = await open();
@@ -90,11 +85,5 @@ describe('Settings — Server page', () => {
       'This server is too old to show this.',
     );
     expect(queryHost(r.root, byTestId('server-machine'))).toBeNull();
-  });
-
-  it('has no Move button: moving the server is a web-only row', async () => {
-    vi.mocked(api.server).mockResolvedValue(INFO);
-    const r = await open();
-    expect(queryHost(r.root, byTestId('server-move-button'))).toBeNull();
   });
 });

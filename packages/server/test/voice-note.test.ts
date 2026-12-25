@@ -18,7 +18,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
+import pino from 'pino';
 import { buildAll } from '../src/app.js';
+import { createServer } from '../src/http/create-server.js';
+import { registerVoiceNoteRoute } from '../src/voice/note.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -67,6 +70,7 @@ function multipartBody(opts: {
   mimetype?: string;
   surfaceKind?: string;
   prefix?: string;
+  localId?: string;
 }): { payload: Buffer; headers: Record<string, string> } {
   const boundary = '----patchtestboundary1234567890';
   const CRLF = '\r\n';
@@ -101,6 +105,16 @@ function multipartBody(opts: {
       ),
     );
   }
+  if (opts.localId !== undefined) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}${CRLF}` +
+          `Content-Disposition: form-data; name="localId"${CRLF}${CRLF}` +
+          `${opts.localId}${CRLF}`,
+        'utf8',
+      ),
+    );
+  }
   if (opts.audio !== undefined) {
     chunks.push(
       Buffer.from(
@@ -121,48 +135,45 @@ function multipartBody(opts: {
 }
 
 describe('POST /api/voice/note', () => {
-  let dir: string;
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'patch-voice-note-'));
-  });
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  async function makeApp() {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: user });
-    registry.upsertSurface({
-      surfaceId: 'srf-mobile-1',
-      surfaceKind: 'mobile',
-      label: 'phone',
-      issuedAt: 1,
+  async function makeApp(opts: { host?: InProcessHostLink; timeoutMs?: number } = {}) {
+    const hostLink = opts.host ?? new FakeTranscribeHost();
+    const { app } = await createServer({ logger: false });
+    app.decorateRequest('caller');
+    app.addHook('onRequest', async (req) => {
+      req.caller = {
+        kind: 'surface',
+        surfaceKind: 'mobile',
+        accountId: 'acct',
+        surfaceId: 'srf-mobile-1',
+        label: 'phone',
+        issuedAt: 1,
+        scopes: ['account', 'voice'],
+        expiresAt: null,
+      };
     });
-    const hostLink = new FakeTranscribeHost();
-    const built = await buildAll({ logger: false, registry, hostLink });
-    // Seed a real chat so the existence check passes.
-    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
-    const jwt = await mintSurfaceCredential({
-      userPrivateKey: user.privateKey,
-      surfaceId: 'srf-mobile-1',
-      surfaceKind: 'mobile',
-      label: 'phone',
-    });
-    return { built, hostLink, jwt, registry };
+    const chats = new Set(['c1']);
+    let n = 0;
+    registerVoiceNoteRoute(app, {
+      logger: pino({ level: 'silent' }),
+      registry: { getSurface: () => ({ surfaceKind: 'mobile' }) } as unknown as Registry,
+      roster: { get: async (id: string) => (chats.has(id) ? { chatId: id } : undefined) } as never,
+      hostLink,
+      idGenerator: () => `id-${++n}`,
+      ...(opts.timeoutMs !== undefined ? { transcribeTimeoutMs: opts.timeoutMs } : {}),
+      surfaceCalls: { startDirect: () => true, endDirect: () => true, holdsDirect: () => true },
+    } as never);
+    return { built: { app }, hostLink: hostLink as FakeTranscribeHost };
   }
 
-  const authed = (jwt: string) => ({ authorization: `Bearer ${jwt}` });
-
   it('transcribes the uploaded clip and injects a voice-app chat.input', async () => {
-    const { built, hostLink, jwt } = await makeApp();
+    const { built, hostLink } = await makeApp();
     const audio = Buffer.from('fake-m4a-bytes-', 'binary');
     try {
       const body = multipartBody({ chatId: 'c1', audio });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
+        headers: body.headers,
         payload: body.payload,
       });
       expect(res.statusCode).toBe(200);
@@ -187,6 +198,46 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  it('uses the localId the surface minted, so a note sent again is the same turn to the host', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: 'note-123' });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      expect((inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>).localId).toBe(
+        'note-123',
+      );
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('an empty localId is no localId: the server mints one', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: '' });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      const id = (inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>).localId;
+      expect(typeof id).toBe('string');
+      expect(id).not.toBe('');
+    } finally {
+      await built.app.close();
+    }
+  });
+
   // --- the typed composer text rides along as `prefix` (spec/07 § 1. Voice note)
   //
   // Todoist 6hW5QcMPmf6gWhwc / 6hVhq54fM2mFf8c6: "patch starting a voice
@@ -195,7 +246,7 @@ describe('POST /api/voice/note', () => {
   // simply thrown away. It now leads the turn and the transcript follows it.
 
   it('puts the typed composer text AHEAD of the transcript in one turn', async () => {
-    const { built, hostLink, jwt } = await makeApp();
+    const { built, hostLink } = await makeApp();
     try {
       const body = multipartBody({
         chatId: 'c1',
@@ -205,7 +256,7 @@ describe('POST /api/voice/note', () => {
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
+        headers: body.headers,
         payload: body.payload,
       });
       expect(res.statusCode).toBe(200);
@@ -230,13 +281,13 @@ describe('POST /api/voice/note', () => {
   it('joins with exactly one space however the typed text was left', async () => {
     // The composer keeps whatever whitespace the user typed; the join must not
     // turn a trailing space into a double space or a leading one into an indent.
-    const { built, hostLink, jwt } = await makeApp();
+    const { built, hostLink } = await makeApp();
     try {
       const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), prefix: '  please   ' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
+        headers: body.headers,
         payload: body.payload,
       });
       expect(res.statusCode).toBe(200);
@@ -250,13 +301,13 @@ describe('POST /api/voice/note', () => {
   });
 
   it('an empty composer sends the transcript alone — no leading space', async () => {
-    const { built, hostLink, jwt } = await makeApp();
+    const { built, hostLink } = await makeApp();
     try {
       const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), prefix: '' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
+        headers: body.headers,
         payload: body.payload,
       });
       expect(res.statusCode).toBe(200);
@@ -272,7 +323,7 @@ describe('POST /api/voice/note', () => {
   it('keeps the typed text even when the clip transcribes to nothing', async () => {
     // Whisper hearing silence must not cost the user the words he had already
     // written — the whole point of carrying them. The turn is the typed text.
-    const { built, hostLink, jwt } = await makeApp();
+    const { built, hostLink } = await makeApp();
     hostLink.transcript = '   ';
     try {
       const body = multipartBody({
@@ -283,7 +334,7 @@ describe('POST /api/voice/note', () => {
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
+        headers: body.headers,
         payload: body.payload,
       });
       expect(res.statusCode).toBe(200);
@@ -296,8 +347,27 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  it('gives the agent no turn when nothing was said and nothing was typed', async () => {
+    const { built, hostLink } = await makeApp();
+    hostLink.transcript = '   ';
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ ok: true, transcript: '', text: '' });
+      expect(hostLink.sent.filter((s) => s.event.type === 'chat.input')).toEqual([]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('detects a .wav upload as the wav format', async () => {
-    const { built, hostLink, jwt } = await makeApp();
+    const { built, hostLink } = await makeApp();
     try {
       const body = multipartBody({
         chatId: 'c1',
@@ -308,11 +378,415 @@ describe('POST /api/voice/note', () => {
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
+        headers: body.headers,
         payload: body.payload,
       });
       expect(res.statusCode).toBe(200);
       expect(hostLink.lastRequest?.format).toBe('wav');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('rejects an unknown chatId with 404', async () => {
+    const { built } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'NOPE', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('rejects a missing audio file with 400', async () => {
+    const { built } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'c1' });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(400);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('maps a host unsupported_format error to 400 and injects nothing', async () => {
+    const { built, hostLink } = await makeApp();
+    hostLink.mode = 'unsupported';
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toBe('unsupported_format');
+      expect(hostLink.sent.some((s) => s.event.type === 'chat.input')).toBe(false);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('maps a host transcription failure to 502', async () => {
+    const { built, hostLink } = await makeApp();
+    hostLink.mode = 'failed';
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(502);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('rejects a non-multipart body with 400', async () => {
+    const { built } = await makeApp();
+    try {
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: { 'content-type': 'application/json' },
+        payload: { not: 'multipart' },
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toBe('expected multipart/form-data');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('drains an unexpected file fieldname and still rejects a body with no `audio` field', async () => {
+    const { built } = await makeApp();
+    try {
+      const boundary = '----patchtestboundary-wrongfield';
+      const CRLF = '\r\n';
+      const payload = Buffer.concat([
+        Buffer.from(
+          `--${boundary}${CRLF}Content-Disposition: form-data; name="chatId"${CRLF}${CRLF}c1${CRLF}`,
+        ),
+        Buffer.from(
+          `--${boundary}${CRLF}Content-Disposition: form-data; name="notaudio"; filename="x.bin"${CRLF}` +
+            `Content-Type: application/octet-stream${CRLF}${CRLF}`,
+        ),
+        Buffer.from('drained-bytes'),
+        Buffer.from(CRLF),
+        Buffer.from(`--${boundary}--${CRLF}`),
+      ]);
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: {
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toBe('audio file is required');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('rejects a truncated/malformed multipart body with 400 (busboy parse error)', async () => {
+    const { built } = await makeApp();
+    try {
+      const boundary = '----patchtestboundary-truncated';
+      const payload = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="x.m4a"\r\n` +
+          `Content-Type: audio/m4a\r\n\r\nnot-actually-terminated-properly`,
+      );
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: {
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toContain('invalid multipart body');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('rejects a chatId-less upload with 400', async () => {
+    const { built } = await makeApp();
+    try {
+      const body = multipartBody({ audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toBe('chatId is required');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('rejects a present-but-empty audio field with 400', async () => {
+    const { built } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.alloc(0) });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toBe('audio file is required');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it("rejects an oversized clip with 400 (caught by @fastify/multipart's own fileSize limit)", async () => {
+    const { built } = await makeApp();
+    try {
+      const big = Buffer.alloc(25 * 1024 * 1024 + 1);
+      const body = multipartBody({ chatId: 'c1', audio: big });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toContain('too large');
+    } finally {
+      await built.app.close();
+    }
+  }, 15_000);
+
+  it('detects wav from a wav mimetype even when the filename does not end in .wav', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      const body = multipartBody({
+        chatId: 'c1',
+        audio: Buffer.from('RIFFxxxx'),
+        filename: 'clip.bin',
+        mimetype: 'audio/x-wav',
+      });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.lastRequest?.format).toBe('wav');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('returns 504 when the host never replies to the transcribe request', async () => {
+    // A plain InProcessHostLink (unlike FakeTranscribeHost) never replies to the transcribe request.
+    const { built } = await makeApp({ host: new InProcessHostLink(), timeoutMs: 50 });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(504);
+      expect((res.json() as { error: string }).error).toBe('daemon_timeout');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('accepts an empty filename / absent content-type file part and still defaults to m4a', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      const boundary = '----patchtestboundary-nofilename';
+      const CRLF = '\r\n';
+      const payload = Buffer.concat([
+        Buffer.from(
+          `--${boundary}${CRLF}Content-Disposition: form-data; name="chatId"${CRLF}${CRLF}c1${CRLF}`,
+        ),
+        // No Content-Type header on the file part, and an empty filename —
+        // both are still real strings (busboy classifies by filename
+        // *presence*, not content), so this exercises `.toLowerCase()` on
+        // edge-case-but-real values rather than the defensive `?? ''`
+        // fallback (see the v8-ignore comment in src/voice/note.ts).
+        Buffer.from(
+          `--${boundary}${CRLF}Content-Disposition: form-data; name="audio"; filename=""${CRLF}${CRLF}`,
+        ),
+        Buffer.from('raw-bytes-no-content-type'),
+        Buffer.from(CRLF),
+        Buffer.from(`--${boundary}--${CRLF}`),
+      ]);
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: {
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.lastRequest?.format).toBe('m4a');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('host transcription failure defaults code/message to internal when `error` is omitted', async () => {
+    const hostLink = new InProcessHostLink();
+    const origSend = hostLink.send.bind(hostLink);
+    hostLink.send = async (surfaceId, event) => {
+      origSend(surfaceId, event);
+      if (event.type === 'patch.voice_note.transcribe_request') {
+        await hostLink.emit({
+          type: 'patch.voice_note.transcribe_response',
+          requestId: event.requestId,
+          ok: true,
+          // `transcript` omitted — result.ok is true but the shape is still
+          // invalid, hitting the same failure branch as ok:false without an
+          // `error` payload.
+        });
+      }
+    };
+    const { built } = await makeApp({ host: hostLink });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(502);
+      const bodyJson = res.json() as { error: string; message: string };
+      expect(bodyJson.error).toBe('internal');
+      expect(bodyJson.message).toBe('transcription failed');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('honours a surfaceKind form field (web) on the transcribe request AND the injected source', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      const body = multipartBody({
+        chatId: 'c1',
+        audio: Buffer.from('RIFFwav'),
+        filename: 'voice-note.wav',
+        mimetype: 'audio/wav',
+        surfaceKind: 'web',
+      });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.lastRequest?.surfaceKind).toBe('web');
+      const ev = hostLink.sent.find((s) => s.event.type === 'chat.input')!.event as Extract<
+        WireEvent,
+        { type: 'chat.input' }
+      >;
+      expect(ev.source).toEqual({ kind: 'voice-app', surfaceKind: 'web' });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('falls back to mobile for an unknown surfaceKind value', async () => {
+    const { built, hostLink } = await makeApp();
+    try {
+      const body = multipartBody({
+        chatId: 'c1',
+        audio: Buffer.from('x'),
+        surfaceKind: 'smart-fridge',
+      });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.lastRequest?.surfaceKind).toBe('mobile');
+    } finally {
+      await built.app.close();
+    }
+  });
+});
+
+// POST /api/voice/transcribe — transcribe ONLY (no chat injection). Used by the
+// composer dictation mic (spec/C1): the recognised text lands in the composer
+// input for the user to edit, so the turn must NOT be submitted server-side.
+
+// Who may upload a note is the app's caller table, and a stray frame must leave the
+// server up, so these boot the whole app.
+describe('POST /api/voice/note: in the whole app', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-voice-note-auth-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function makeApp() {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-mobile-1',
+      surfaceKind: 'mobile',
+      label: 'phone',
+      issuedAt: 1,
+    });
+    const hostLink = new FakeTranscribeHost();
+    const built = await buildAll({ logger: false, registry, hostLink });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-mobile-1',
+      surfaceKind: 'mobile',
+      label: 'phone',
+    });
+    return { built, hostLink, jwt, registry };
+  }
+
+  it('answers a signed-in surface, so the refusals below are the credential\u2019s doing', async () => {
+    const { built, jwt } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: { authorization: `Bearer ${jwt}`, ...body.headers },
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
     } finally {
       await built.app.close();
     }
@@ -329,74 +803,6 @@ describe('POST /api/voice/note', () => {
         payload: body.payload,
       });
       expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects an unknown chatId with 404', async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const body = multipartBody({ chatId: 'NOPE', audio: Buffer.from('x') });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects a missing audio file with 400', async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const body = multipartBody({ chatId: 'c1' });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(400);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('maps a host unsupported_format error to 400 and injects nothing', async () => {
-    const { built, hostLink, jwt } = await makeApp();
-    hostLink.mode = 'unsupported';
-    try {
-      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('unsupported_format');
-      expect(hostLink.sent.some((s) => s.event.type === 'chat.input')).toBe(false);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('maps a host transcription failure to 502', async () => {
-    const { built, hostLink, jwt } = await makeApp();
-    hostLink.mode = 'failed';
-    try {
-      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(502);
     } finally {
       await built.app.close();
     }
@@ -444,281 +850,10 @@ describe('POST /api/voice/note', () => {
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
+        headers: { authorization: `Bearer ${jwt}`, ...body.headers },
         payload: body.payload,
       });
       expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects a non-multipart body with 400', async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), 'content-type': 'application/json' },
-        payload: { not: 'multipart' },
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('expected multipart/form-data');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('drains an unexpected file fieldname and still rejects a body with no `audio` field', async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const boundary = '----patchtestboundary-wrongfield';
-      const CRLF = '\r\n';
-      const payload = Buffer.concat([
-        Buffer.from(
-          `--${boundary}${CRLF}Content-Disposition: form-data; name="chatId"${CRLF}${CRLF}c1${CRLF}`,
-        ),
-        Buffer.from(
-          `--${boundary}${CRLF}Content-Disposition: form-data; name="notaudio"; filename="x.bin"${CRLF}` +
-            `Content-Type: application/octet-stream${CRLF}${CRLF}`,
-        ),
-        Buffer.from('drained-bytes'),
-        Buffer.from(CRLF),
-        Buffer.from(`--${boundary}--${CRLF}`),
-      ]);
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: {
-          ...authed(jwt),
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('audio file is required');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects a truncated/malformed multipart body with 400 (busboy parse error)', async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const boundary = '----patchtestboundary-truncated';
-      const payload = Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="x.m4a"\r\n` +
-          `Content-Type: audio/m4a\r\n\r\nnot-actually-terminated-properly`,
-      );
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: {
-          ...authed(jwt),
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toContain('invalid multipart body');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects a chatId-less upload with 400', async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const body = multipartBody({ audio: Buffer.from('x') });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('chatId is required');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects a present-but-empty audio field with 400', async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const body = multipartBody({ chatId: 'c1', audio: Buffer.alloc(0) });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('audio file is required');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it("rejects an oversized clip with 400 (caught by @fastify/multipart's own fileSize limit)", async () => {
-    const { built, jwt } = await makeApp();
-    try {
-      const big = Buffer.alloc(25 * 1024 * 1024 + 1);
-      const body = multipartBody({ chatId: 'c1', audio: big });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toContain('too large');
-    } finally {
-      await built.app.close();
-    }
-  }, 15_000);
-
-  it('detects wav from a wav mimetype even when the filename does not end in .wav', async () => {
-    const { built, hostLink, jwt } = await makeApp();
-    try {
-      const body = multipartBody({
-        chatId: 'c1',
-        audio: Buffer.from('RIFFxxxx'),
-        filename: 'clip.bin',
-        mimetype: 'audio/x-wav',
-      });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(200);
-      expect(hostLink.lastRequest?.format).toBe('wav');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('returns 504 when the host never replies to the transcribe request', async () => {
-    // A plain InProcessHostLink (unlike FakeTranscribeHost) never
-    // replies to the transcribe request, so this waits out the real 30s
-    // STORE_REQUEST_TIMEOUT_MS.
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: user });
-    registry.upsertSurface({
-      surfaceId: 'srf-mobile-1',
-      surfaceKind: 'mobile',
-      label: 'phone',
-      issuedAt: 1,
-    });
-    const hostLink = new InProcessHostLink();
-    const built = await buildAll({ logger: false, registry, hostLink, voiceNoteTimeoutMs: 50 });
-    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
-    const jwt = await mintSurfaceCredential({
-      userPrivateKey: user.privateKey,
-      surfaceId: 'srf-mobile-1',
-      surfaceKind: 'mobile',
-      label: 'phone',
-    });
-    try {
-      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { authorization: `Bearer ${jwt}`, ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(504);
-      expect((res.json() as { error: string }).error).toBe('daemon_timeout');
-    } finally {
-      await built.app.close();
-    }
-  }, 35_000);
-
-  it('accepts an empty filename / absent content-type file part and still defaults to m4a', async () => {
-    const { built, hostLink, jwt } = await makeApp();
-    try {
-      const boundary = '----patchtestboundary-nofilename';
-      const CRLF = '\r\n';
-      const payload = Buffer.concat([
-        Buffer.from(
-          `--${boundary}${CRLF}Content-Disposition: form-data; name="chatId"${CRLF}${CRLF}c1${CRLF}`,
-        ),
-        // No Content-Type header on the file part, and an empty filename —
-        // both are still real strings (busboy classifies by filename
-        // *presence*, not content), so this exercises `.toLowerCase()` on
-        // edge-case-but-real values rather than the defensive `?? ''`
-        // fallback (see the v8-ignore comment in src/voice/note.ts).
-        Buffer.from(
-          `--${boundary}${CRLF}Content-Disposition: form-data; name="audio"; filename=""${CRLF}${CRLF}`,
-        ),
-        Buffer.from('raw-bytes-no-content-type'),
-        Buffer.from(CRLF),
-        Buffer.from(`--${boundary}--${CRLF}`),
-      ]);
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: {
-          ...authed(jwt),
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        payload,
-      });
-      expect(res.statusCode).toBe(200);
-      expect(hostLink.lastRequest?.format).toBe('m4a');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('host transcription failure defaults code/message to internal when `error` is omitted', async () => {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: user });
-    registry.upsertSurface({
-      surfaceId: 'srf-mobile-1',
-      surfaceKind: 'mobile',
-      label: 'phone',
-      issuedAt: 1,
-    });
-    const hostLink = new InProcessHostLink();
-    const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId, event) => {
-      origSend(surfaceId, event);
-      if (event.type === 'patch.voice_note.transcribe_request') {
-        await hostLink.emit({
-          type: 'patch.voice_note.transcribe_response',
-          requestId: event.requestId,
-          ok: true,
-          // `transcript` omitted — result.ok is true but the shape is still
-          // invalid, hitting the same failure branch as ok:false without an
-          // `error` payload.
-        });
-      }
-    };
-    const built = await buildAll({ logger: false, registry, hostLink });
-    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
-    const jwt = await mintSurfaceCredential({
-      userPrivateKey: user.privateKey,
-      surfaceId: 'srf-mobile-1',
-      surfaceKind: 'mobile',
-      label: 'phone',
-    });
-    try {
-      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { authorization: `Bearer ${jwt}`, ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(502);
-      const bodyJson = res.json() as { error: string; message: string };
-      expect(bodyJson.error).toBe('internal');
-      expect(bodyJson.message).toBe('transcription failed');
     } finally {
       await built.app.close();
     }
@@ -739,60 +874,8 @@ describe('POST /api/voice/note', () => {
       await built.app.close();
     }
   });
-
-  it('honours a surfaceKind form field (web) on the transcribe request AND the injected source', async () => {
-    const { built, hostLink, jwt } = await makeApp();
-    try {
-      const body = multipartBody({
-        chatId: 'c1',
-        audio: Buffer.from('RIFFwav'),
-        filename: 'voice-note.wav',
-        mimetype: 'audio/wav',
-        surfaceKind: 'web',
-      });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(200);
-      expect(hostLink.lastRequest?.surfaceKind).toBe('web');
-      const ev = hostLink.sent.find((s) => s.event.type === 'chat.input')!.event as Extract<
-        WireEvent,
-        { type: 'chat.input' }
-      >;
-      expect(ev.source).toEqual({ kind: 'voice-app', surfaceKind: 'web' });
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('falls back to mobile for an unknown surfaceKind value', async () => {
-    const { built, hostLink, jwt } = await makeApp();
-    try {
-      const body = multipartBody({
-        chatId: 'c1',
-        audio: Buffer.from('x'),
-        surfaceKind: 'smart-fridge',
-      });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/voice/note',
-        headers: { ...authed(jwt), ...body.headers },
-        payload: body.payload,
-      });
-      expect(res.statusCode).toBe(200);
-      expect(hostLink.lastRequest?.surfaceKind).toBe('mobile');
-    } finally {
-      await built.app.close();
-    }
-  });
 });
 
-// POST /api/voice/transcribe — transcribe ONLY (no chat injection). Used by the
-// composer dictation mic (spec/C1): the recognised text lands in the composer
-// input for the user to edit, so the turn must NOT be submitted server-side.
 describe('POST /api/voice/transcribe', () => {
   let dir: string;
   beforeEach(() => {

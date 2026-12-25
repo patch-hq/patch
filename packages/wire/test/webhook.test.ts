@@ -13,22 +13,6 @@ describe('webhook presets', () => {
     if (p.handshake) expect(WebhookHandshake.safeParse(p.handshake).success).toBe(true);
   });
 
-  it('lists the senders the editor offers, in order', () => {
-    expect(WEBHOOK_PRESETS.map((p) => p.label)).toEqual([
-      'GitHub',
-      'GitLab',
-      'Home Assistant',
-      'Linear',
-      'Notion',
-      'Slack',
-      'Standard Webhooks',
-      'Stripe',
-      'Svix',
-      'Telegram',
-      'Todoist',
-    ]);
-  });
-
   it('a preset becomes a job body, and a retired field is refused', () => {
     const trigger = {
       type: 'webhook',

@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ScreenCallReport } from '@patch/wire/screen-call';
-import { reportCallToApp, screenCallOf } from '../screen/appCall.js';
+import { reportCallToApp, reportFootToApp, screenCallOf } from '../screen/appCall.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '@patch/client';
 import { clearCalls, seedCall } from './helpers/calls.js';
@@ -54,6 +54,26 @@ describe('the display page’s call, told to the app', () => {
       'key-of-this-display',
       'key-of-this-display',
     ]);
+  });
+
+  it('tells an app that takes it the colour at the foot of the page, once per change', () => {
+    const feet = (): unknown[] =>
+      sent.filter((m) => (m as { type: string }).type === 'patch.screen.foot');
+    window.patchScreenCallKey = 'k';
+    stop = reportCallToApp({ postMessage: (m) => sent.push(JSON.parse(m)) });
+    reportFootToApp('rgb(1, 2, 3)');
+    expect(feet()).toEqual([]);
+    stop();
+    window.patchScreenCallKey = 'k';
+    window.patchScreenFoot = true;
+    stop = reportCallToApp({ postMessage: (m) => sent.push(JSON.parse(m)) });
+    reportFootToApp('rgb(1, 2, 3)');
+    reportFootToApp(null);
+    expect(feet()).toEqual([
+      { type: 'patch.screen.foot', key: 'k', color: 'rgb(1, 2, 3)' },
+      { type: 'patch.screen.foot', key: 'k', color: null },
+    ]);
+    delete window.patchScreenFoot;
   });
 
   it('sends nothing that has not changed', () => {

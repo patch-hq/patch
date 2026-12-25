@@ -14,7 +14,6 @@ import {
   type OutboxTurn,
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
-import { attachmentsApi } from '../rest/endpoints/attachments.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
@@ -75,10 +74,6 @@ export const outbox = new Outbox({
         throw asOutboxFailure(e, 'host', false);
       })
       .finally(() => uploadProgress.clear(entry.localId, file.key)),
-  unwanted: (entry, ref) =>
-    void attachmentsApi
-      .detachAttachments(entry.chatId, [ref.id])
-      .catch((e: Error) => console.error('draft attachment release:', e.message)),
   send: (event, entry) => {
     deliveryPlatform().send(event as WireEvent);
     if (entry.interrupt) {
@@ -91,11 +86,11 @@ export const outbox = new Outbox({
   },
   sendChange: async (entry, signal) => {
     const kind = changeKinds[entry.name as ChangeName] as
-      | { send(body: unknown, signal: AbortSignal): Promise<unknown> }
+      | { send(body: unknown, signal: AbortSignal, id: string): Promise<unknown> }
       | undefined;
     if (!kind) throw new Error(`unknown change ${entry.name}`);
     try {
-      const answer = await kind.send(entry.body, signal);
+      const answer = await kind.send(entry.body, signal, entry.localId);
       changeLanded.emit({ name: entry.name, body: entry.body, answer, gone: false });
     } catch (e) {
       if (e instanceof ApiError && e.status === 404 && goneOnNotFound(entry)) {
@@ -103,7 +98,9 @@ export const outbox = new Outbox({
         changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
         return;
       }
-      throw asOutboxFailure(e, entry.name === 'chat.spawn' ? 'spawn' : 'host');
+      throw e instanceof TryLater
+        ? e
+        : asOutboxFailure(e, entry.name === 'chat.spawn' ? 'spawn' : 'host');
     }
   },
   release: (entry) => deliveryPlatform().outbox.release?.(entry),

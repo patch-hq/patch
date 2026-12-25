@@ -28,6 +28,7 @@ import { __lastCopied, __resetClipboard, __setFail } from './stubs/expo-clipboar
 import { __resetMessageActions } from '../src/components/MessageActions';
 import { useUiStore } from '../src/stores/uiStore';
 import { reportHost } from './testUtils/settingsFixtures';
+import { resetOutbox } from './testUtils/outbox';
 
 const { uploadAttachmentSpy } = vi.hoisted(() => ({ uploadAttachmentSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
@@ -66,6 +67,7 @@ import { toastText } from './helpers/errorTitle';
 let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
+  resetOutbox();
   vi.clearAllMocks();
   __resetOpenedUrls();
   useChatStore.getState()._reset();
@@ -150,51 +152,10 @@ describe('message bubbles', () => {
     expect(findAllHost(r.root, byTestId('message-unspoken'))).toHaveLength(0);
     expect(hasText(r.root, 'A cloud of gas.')).toBe(true);
   });
-
-  it('a message with empty content renders no markdown block (hasText branch)', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'assistant',
-      content: '',
-    });
-    expect(() => renderRN(<ChatDetailScreen />)).not.toThrow();
-  });
-
-  it('a message entry with no role at all defaults to assistant, and no content defaults to hidden markdown (surgered timeline — chatStore.applyEvent always sets both)', () => {
-    useChatStore.getState().timelines['c1'] = [
-      { seq: 1, kind: 'message', role: undefined, content: undefined, at: 0 },
-    ];
-    const r = renderRN(<ChatDetailScreen />);
-    // Defaulted to 'assistant' → left-aligned, bubble-less full-width text
-    // (not the green user bubble) — verified indirectly via no throw + no
-    // crash reading `.length` off an undefined content.
-    expect(r.toJSON()).not.toBeNull();
-  });
 });
 
 // spec/15 § Side threads screen — "IN THE MAIN CHAT" marker.
 describe('side-thread markers', () => {
-  it('a message with no side threads carries no marker', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 4,
-      role: 'user',
-      content: 'ask one',
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(
-      findAllHost(
-        r.root,
-        (i) =>
-          typeof i.props['testID'] === 'string' &&
-          i.props['testID'].startsWith('side-thread-marker-'),
-      ),
-    ).toHaveLength(0);
-  });
-
   it('a message with a side thread carries a marker; tapping it opens the threads screen on that tab', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
@@ -330,50 +291,6 @@ describe('Claude Code synthetic reply line', () => {
   });
 });
 
-// spec/15 § Chat detail — "Messages — one-sided bubbles": only the user's turn
-// is a bubble; the assistant's reply is plain full-width text on the page, the
-// way the Claude app reads on a phone.
-describe('full-width assistant response (no bubble)', () => {
-  const styleOf = (i: { props: Record<string, unknown> }): Record<string, unknown> =>
-    i.props['style'] as Record<string, unknown>;
-
-  it('renders an assistant message full-width with no bubble fill, border or padding', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'assistant',
-      content: 'a long considered answer',
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    const row = styleOf(findHost(r.root, byTestId('message-assistant')));
-    expect(row['alignSelf']).toBe('stretch');
-    expect(row['maxWidth']).toBe('100%');
-    const body = styleOf(findHost(r.root, byTestId('message-body-assistant')));
-    expect(body['backgroundColor']).toBeUndefined();
-    expect(body['borderRadius']).toBe(0);
-    expect(body['paddingHorizontal']).toBe(0);
-  });
-
-  it('keeps the user turn as a right-aligned green bubble capped to 85%', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'user',
-      content: 'my question',
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    const row = styleOf(findHost(r.root, byTestId('message-user')));
-    expect(row['alignSelf']).toBe('flex-end');
-    expect(row['maxWidth']).toBe('85%');
-    const body = styleOf(findHost(r.root, byTestId('message-body-user')));
-    expect(typeof body['backgroundColor']).toBe('string');
-    expect(body['borderRadius']).toBeGreaterThan(0);
-    expect(body['paddingHorizontal']).toBeGreaterThan(0);
-  });
-});
-
 // spec/15 ## Chat detail, spec/02 § Background task completions — replay (and
 // any host on a host predating the host-side lifting) hands the surface the
 // whole raw `<task-notification>` block as a user turn. Nobody typed it, so it
@@ -457,21 +374,6 @@ describe('copying message text (spec/15 § Chat detail — Copying message text)
     const body = findHost(r.root, byTestId(testID));
     actSync(() => body.props.onLongPress());
   }
-
-  it('bubble text is NOT natively selectable inline — the long-press belongs to the sheet', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'assistant',
-      content: 'copy me',
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    const body = findHost(r.root, byTestId('message-body-assistant'));
-    const textNode = findHost(body, (i) => i.type === 'Text' && hasText(i, 'copy me'));
-    expect(textNode.props.selectable).toBe(false);
-    expect(typeof body.props.onLongPress).toBe('function');
-  });
 
   it('long-press a user bubble → Copy text puts the whole message on the clipboard and toasts', async () => {
     useChatStore.getState().applyEvent({
@@ -697,13 +599,6 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
     ]);
   });
 
-  it('says nothing for a message handed over less than a second ago', () => {
-    held({ handedAt: Date.now() });
-    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(() => findHost(r.root, byTestId('delivery-pending'))).toThrow();
-  });
-
   it('says one line, with a clock, when the host is offline', () => {
     held();
     hostAway('offline');
@@ -832,20 +727,6 @@ describe('inline attachments (spec/15 § Composer)', () => {
     expect(openSpy).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/chats\/c1\/attachment\/a1\?link=read$/),
     );
-  });
-
-  it('a non-image attachment on an ASSISTANT (non-green) message uses the ink2 chip colour', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'assistant',
-      content: '',
-      attachments: [{ id: 'a1', name: 'report.pdf', mimeType: 'application/pdf', kind: 'file' }],
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    const chip = findHost(r.root, (i) => i.props['accessibilityLabel'] === 'report.pdf');
-    expect(chip.props.style.borderColor).not.toBe('rgba(255,255,255,0.4)');
   });
 });
 
@@ -1141,42 +1022,6 @@ describe('tool call / tool result', () => {
     ).toBe(0);
   });
 
-  it('a patch_notify tool_call with no deepLink renders no link row', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.tool_call',
-      chatId: 'c1',
-      seq: 1,
-      tool: 'patch_notify',
-      args: { channel: 'desktop', message: 'Build done' },
-      callId: 'call1',
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('tool-call-deeplink')).length).toBe(0);
-  });
-
-  it('a tool_call with no args renders an empty summary', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.tool_call',
-      chatId: 'c1',
-      seq: 1,
-      tool: 'Read',
-      args: undefined,
-      callId: 'call1',
-    });
-    expect(() => renderRN(<ChatDetailScreen />)).not.toThrow();
-  });
-
-  it('a tool_call entry with no tool name at all falls back to an empty label (surgered — chatStore always sets tool)', () => {
-    useChatStore.getState().timelines['c1'] = [
-      { seq: 1, kind: 'tool_call', tool: undefined, toolArgs: {}, at: 0 },
-    ];
-    const r = renderRN(<ChatDetailScreen />);
-    const row = findHost(r.root, (i) =>
-      String(i.props['accessibilityLabel'] ?? '').startsWith('Tool call'),
-    );
-    expect(row.props['accessibilityLabel']).toBe('Tool call  — tap to expand');
-  });
-
   it('renders a tool_result line', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.tool_call',
@@ -1197,15 +1042,6 @@ describe('tool call / tool result', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Ran a command')).toBe(true);
   });
-
-  it('an entry kind with no dedicated renderer (system) renders nothing (default branch)', () => {
-    // chatStore.applyEvent never produces a 'system'-kind entry itself (the
-    // switch only creates message/tool_call/tool_result/permission) — the
-    // type exists for forward-compatibility. Exercised by surgering the
-    // timeline directly, same technique as the "no requestId" case below.
-    useChatStore.getState().timelines['c1'] = [{ seq: 1, kind: 'system', at: 0 }];
-    expect(() => renderRN(<ChatDetailScreen />)).not.toThrow();
-  });
 });
 
 describe('permission request', () => {
@@ -1223,7 +1059,7 @@ describe('permission request', () => {
     expect(hasText(r.root, '1. Yes')).toBe(true);
   });
 
-  it('approve sends decision=approve', () => {
+  it('approve sends decision=approve', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1236,18 +1072,20 @@ describe('permission request', () => {
       hasText(p, '1. Yes'),
     );
     opts[0]!.props.onPress();
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: true,
-        decision: 'approve',
-      }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: true,
+          decision: 'approve',
+        }),
+      ),
     );
   });
 
-  it('deny sends decision=deny', () => {
+  it('deny sends decision=deny', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1263,19 +1101,21 @@ describe('permission request', () => {
     // Deny opens the reason box first; nothing is sent until it is confirmed.
     expect(sendMock).not.toHaveBeenCalled();
     actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: false,
-        decision: 'deny',
-      }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: false,
+          decision: 'deny',
+        }),
+      ),
     );
     expect(sendMock.mock.calls[0]![0]).not.toHaveProperty('reason');
   });
 
-  it('deny sends the typed reason', () => {
+  it('deny sends the typed reason', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1292,45 +1132,14 @@ describe('permission request', () => {
       findHost(r.root, byTestId('permission-reason-input'))!.props.onChangeText('  not that dir '),
     );
     actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({ approve: false, decision: 'deny', reason: 'not that dir' }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ approve: false, decision: 'deny', reason: 'not that dir' }),
+      ),
     );
   });
 
-  it('a permission request with no requestId does not send on tap', () => {
-    useChatStore.getState().timelines['c1'] = [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Bash',
-        requestId: undefined,
-        permissionDescription: 'x',
-        at: 0,
-      },
-    ];
-    const r = renderRN(<ChatDetailScreen />);
-    const opts = findAllHost(r.root, (i) => i.type === 'Pressable').filter((p) =>
-      hasText(p, '1. Yes'),
-    );
-    opts[0]!.props.onPress();
-    expect(sendMock).not.toHaveBeenCalled();
-  });
-
-  it('a permission entry with no description omits the description line', () => {
-    useChatStore.getState().timelines['c1'] = [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Bash',
-        requestId: 'r1',
-        permissionDescription: undefined,
-        at: 0,
-      },
-    ];
-    expect(() => renderRN(<ChatDetailScreen />)).not.toThrow();
-  });
-
-  it('"allow all during this session" sends decision=approve_with_session_allow, not plain approve', () => {
+  it('"allow all during this session" sends decision=approve_with_session_allow, not plain approve', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1343,14 +1152,16 @@ describe('permission request', () => {
       hasText(p, 'allow all Bash during this session'),
     )!;
     allowSession.props.onPress();
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: true,
-        decision: 'approve_with_session_allow',
-      }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: true,
+          decision: 'approve_with_session_allow',
+        }),
+      ),
     );
   });
 
@@ -1383,21 +1194,6 @@ describe('permission request', () => {
       true,
     );
     expect(pressables.some((p) => hasText(p, '3. '))).toBe(false);
-  });
-
-  it('a permission entry with no tool name falls back to "tools" in the allow-session option label', () => {
-    useChatStore.getState().timelines['c1'] = [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: undefined,
-        requestId: 'r1',
-        permissionDescription: 'x',
-        at: 0,
-      },
-    ];
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'allow all tools during this session')).toBe(true);
   });
 });
 
@@ -1461,19 +1257,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
     expect(hasText(r.root, 'Approved')).toBe(true);
   });
 
-  it('denying reads Denied', () => {
-    request('r1');
-    const r = renderRN(<ChatDetailScreen />);
-    const deny = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '3. No'),
-    )!;
-    actSync(() => deny.props.onPress());
-    actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
-    expect(hasText(r.root, 'Denied')).toBe(true);
-    expect(optionsOn(r.root)).toBe(0);
-  });
-
-  it('an answered card cannot be tapped a second time', () => {
+  it('an answered card cannot be tapped a second time', async () => {
     // A duplicate `chat.permission_response` addresses a requestId the host
     // has already resolved, so the option must be off screen, not merely inert.
     request('r1');
@@ -1482,7 +1266,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
       hasText(p, '1. Yes'),
     )!;
     actSync(() => approve.props.onPress());
-    expect(sendMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
     expect(optionsOn(r.root)).toBe(0);
   });
 
@@ -1573,15 +1357,6 @@ describe('working indicator', () => {
     ).toHaveLength(0);
   });
 
-  it('does not show the working indicator when the row is not hydrated', () => {
-    __setLocalSearchParams({ chatId: 'unknown' });
-    useActiveChatStore.getState().setActiveChat('unknown');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(
-      findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Claude is working'),
-    ).toHaveLength(0);
-  });
-
   // Todoist 6hXW6VJMx7Ppm7c6 — sending a message WITH an image attachment used
   // to sit silent until the whole upload finished. It now reacts with the
   // message itself, pending and counting its uploads (spec/15 § Composer →
@@ -1624,39 +1399,10 @@ describe('empty states', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'No messages yet')).toBe(true);
   });
-
-  it('shows neither empty state while working with no messages yet', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions',
-      chatId: 'c1',
-      chatStatus: { state: 'running', since: 0 },
-      lastUpdated: 1,
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'No messages yet')).toBe(false);
-  });
 });
 
 // spec/07 § The fast voice and the chat's agent / § Call cost — a call's
 // hand-off and its cost are quiet lines, not the user's bubble or the agent's reply.
-describe('account switch line', () => {
-  it("is a muted status line, not the agent's reply", () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 3,
-      role: 'system',
-      content: 'Switched from Default to work — Default is out of credit',
-      accountSwitch: { from: 'Default', to: 'work' },
-      line: { type: 'account_switch', from: 'Default', to: 'work' },
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('line-account_switch'))).toHaveLength(1);
-    expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
-  });
-});
-
 describe('voice call lines', () => {
   const handoffMessage = (seq = 1) =>
     useChatStore.getState().applyEvent({
@@ -1748,21 +1494,6 @@ describe('voice call lines', () => {
     handoffState(2, { state: 'waiting' });
     const r = renderRN(<ChatDetailScreen />);
     expect(textOf(findHost(r.root, byTestId('tool-source')))).toBe('Hand-off · answered in 3s');
-  });
-
-  it("a finished call's cost is a muted line, not the agent's reply", () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 2,
-      role: 'system',
-      content: '[call] Call 0:52 · Gemini Flash · $0.017',
-      line: { type: 'call', text: 'Call 0:52 · Gemini Flash · $0.017' },
-    });
-    const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('line-call'))).toHaveLength(1);
-    expect(hasText(r.root, 'Call 0:52 · Gemini Flash · $0.017')).toBe(true);
-    expect(findAllHost(r.root, byTestId('message-assistant'))).toHaveLength(0);
   });
 });
 

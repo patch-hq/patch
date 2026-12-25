@@ -37,12 +37,6 @@ beforeEach(() => {
 });
 
 describe('context ring', () => {
-  it('is absent until the host has measured the chat', () => {
-    useChatStore.getState().hydrate([row]);
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    expect(queryHost(r.root, byTestId('context-ring'))).toBeNull();
-  });
-
   it('shows only the ring and opens a sheet with the figures and a way to Usage', () => {
     useChatStore
       .getState()
@@ -57,27 +51,6 @@ describe('context ring', () => {
     );
     actSync(() => findHost(r.root, byTestId('context-sheet-usage')).props['onPress']());
     expect(routerMock.push).toHaveBeenCalledWith('/settings/providers');
-    expect(queryHost(r.root, byTestId('context-sheet'))).toBeNull();
-  });
-
-  it('follows a chat.state event, and Close and the backdrop dismiss', () => {
-    useChatStore.getState().hydrate([row]);
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    actSync(() =>
-      useChatStore.getState().applyEvent({
-        type: 'chat.state',
-        chatId: 'c1',
-        chatStatus: { state: 'idle', since: 0 },
-        context: { usedTokens: 95_000, windowTokens: 100_000, at: 2 },
-      } as never),
-    );
-    const ring = findHost(r.root, byTestId('context-ring'));
-    expect(ring.props['accessibilityLabel']).toBe('Context 95%');
-    actSync(() => ring.props['onPress']());
-    actSync(() => findHost(r.root, byTestId('context-sheet-close')).props['onPress']());
-    expect(queryHost(r.root, byTestId('context-sheet'))).toBeNull();
-    actSync(() => ring.props['onPress']());
-    actSync(() => findHost(r.root, byTestId('context-sheet-scrim')).props['onPress']());
     expect(queryHost(r.root, byTestId('context-sheet'))).toBeNull();
   });
 

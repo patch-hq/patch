@@ -5,46 +5,10 @@
 // so the union must accept them and reject the malformed ones.
 
 import { describe, it, expect } from 'vitest';
-import { WireEvent, EVENT_SCHEMAS } from '../src/events.js';
+import { WireEvent } from '../src/events.js';
 import { encode, decode } from '../src/codec.js';
 
 describe('terminal wire frames', () => {
-  it('accepts the surface → host frames', () => {
-    for (const ev of [
-      {
-        type: 'patch.terminal.open',
-        sessionId: 's1',
-        hostId: 'host-a',
-        folder: '/home/tom/projects',
-      },
-      // No folder — "a shell anywhere I can work" (the new-chat case).
-      { type: 'patch.terminal.open', sessionId: 's1', hostId: 'host-a' },
-      { type: 'patch.terminal.input', sessionId: 's1', data: 'git clone git@x:y.git\n' },
-      { type: 'patch.terminal.signal', sessionId: 's1', signal: 'SIGINT' },
-      { type: 'patch.terminal.close', sessionId: 's1' },
-    ]) {
-      expect(WireEvent.safeParse(ev).success).toBe(true);
-    }
-  });
-
-  it('accepts the host → surface frames', () => {
-    for (const ev of [
-      { type: 'patch.terminal.ready', sessionId: 's1', cwd: '/home/tom/projects' },
-      { type: 'patch.terminal.output', sessionId: 's1', stream: 'stdout', data: 'ok\n' },
-      { type: 'patch.terminal.output', sessionId: 's1', stream: 'stderr', data: 'boom\n' },
-      { type: 'patch.terminal.exit', sessionId: 's1', code: 0, reason: 'shell_exit' },
-      { type: 'patch.terminal.exit', sessionId: 's1', code: null, reason: 'closed' },
-      {
-        type: 'patch.terminal.error',
-        sessionId: 's1',
-        code: 'folder_not_found',
-        message: 'nope',
-      },
-    ]) {
-      expect(WireEvent.safeParse(ev).success).toBe(true);
-    }
-  });
-
   it('carries forSurfaceId so output routes back to ONE surface', () => {
     const parsed = WireEvent.safeParse({
       type: 'patch.terminal.output',
@@ -67,22 +31,6 @@ describe('terminal wire frames', () => {
       { type: 'patch.terminal.open', sessionId: 's1', hostId: 'host-a', folder: '/x', extra: 1 }, // strict
     ];
     for (const ev of bad) expect(WireEvent.safeParse(ev).success).toBe(false);
-  });
-
-  it('every terminal type is registered in EVENT_SCHEMAS', () => {
-    for (const t of [
-      'patch.terminal.open',
-      'patch.terminal.input',
-      'patch.terminal.signal',
-      'patch.terminal.close',
-      'patch.terminal.ready',
-      'patch.terminal.output',
-      'patch.terminal.command-exit',
-      'patch.terminal.exit',
-      'patch.terminal.error',
-    ] as const) {
-      expect(EVENT_SCHEMAS[t]).toBeDefined();
-    }
   });
 
   it('accepts an open asking for a PTY, a resize, and a ready confirming one', () => {

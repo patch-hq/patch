@@ -42,8 +42,6 @@ export interface OutboxPorts {
   promote(entry: OutboxEntry, signal: AbortSignal): Promise<Record<string, AttachmentRef>>;
   /** Holds while the link or the host is away; `signal` ends the hold, for this and `promote`. */
   upload(entry: OutboxEntry, file: OutboxFile, signal: AbortSignal): Promise<AttachmentRef>;
-  /** A file landed on the chat after its turn left the outbox: take it off the chat's draft, where the upload put it. */
-  unwanted(entry: OutboxEntry, ref: AttachmentRef): void;
   /** Throws while there is no link; the entry is sent again by `reconnected`. */
   send(event: ChatInputEvent, entry: OutboxEntry): void;
   /**
@@ -76,6 +74,8 @@ const nextId = (prefix: string, now: number): string =>
   `${prefix}-${now.toString(36)}-${counter}-${Math.random().toString(36).slice(2, 6)}`;
 
 export class Outbox {
+  /** What ends the send of each change being sent. */
+  private readonly holds = new Map<string, AbortController>();
   /** Each lane's entries by localId, so a lane is read without scanning the rest. */
   private readonly lanes = new Map<string, Map<string, QueueEntry>>();
   /** The one entry per lane that has been handed over and awaits its ack or answer. */
@@ -361,8 +361,7 @@ export class Outbox {
           .map(async (f) => {
             f.ref = await this.ports.upload(entry, f, hold.signal);
             await this.persist(entry);
-            if (isGone()) this.ports.unwanted(entry, f.ref);
-            else this.emit({ type: 'upsert', entry });
+            if (!isGone()) this.emit({ type: 'upsert', entry });
           }),
       );
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
@@ -424,6 +423,7 @@ export class Outbox {
     }
     this.changesActive += 1;
     const hold = new AbortController();
+    this.holds.set(mapKey(entry.lane, entry.localId), hold);
     const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
     this.ports.sendChange(entry, hold.signal).then(
       () => this.finishChange(entry, timer, null),
@@ -442,6 +442,7 @@ export class Outbox {
     failure: Error | null,
   ): void {
     clearTimeout(timer);
+    this.holds.delete(mapKey(entry.lane, entry.localId));
     this.changesActive -= 1;
     if (this.get(entry.lane, entry.localId) === entry) {
       if (failure === null) this.settle(entry, true);
@@ -492,6 +493,8 @@ export class Outbox {
     const lane = laneOf(entry);
     this.drop(entry);
     this.preparing.get(mapKey(lane, entry.localId))?.abort();
+    // A change gone from the outbox (discarded, or answered some other way) stops being sent, and frees its place.
+    this.holds.get(mapKey(lane, entry.localId))?.abort();
     if (this.inFlight.get(lane) === entry.localId) this.inFlight.delete(lane);
     this.emit({ type: 'remove', lane, localId: entry.localId, delivered });
     if (entry.kind === 'change' && entry.name === 'chat.spawn') {

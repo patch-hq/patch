@@ -73,6 +73,7 @@ export function deliveryStateOf(
   blocked = false,
   inFlight = 0,
 ): DeliveryState {
+  const line = holdLine(status, hostName);
   if (entry?.kind === 'turn') {
     const done = entry.files.filter((f) => f.ref).length;
     const total = entry.files.length;
@@ -92,11 +93,11 @@ export function deliveryStateOf(
         retryable: false,
       };
     }
-    if (phase === 'uploading') return { phase, ...NONE, upload };
+    // With nothing to carry it, an upload waits like any other message.
+    if (phase === 'uploading' && line === null) return { phase, ...NONE, upload };
   } else if (!queued) {
     return { phase: 'delivered', ...NONE };
   }
-  const line = holdLine(status, hostName);
   if (line !== null) return { phase: 'waiting', ...NONE, line, retryable: true };
   if (!entry) return { phase: 'delivered', ...NONE };
   if (blocked && entry.handedAt === undefined) {

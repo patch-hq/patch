@@ -146,15 +146,17 @@ describe('chat-detail — permission mode padlock', () => {
     });
   });
 
-  it('choosing a mode sends chat.settings carrying the SDK mode id', () => {
+  it('choosing a mode sends chat.settings carrying the SDK mode id', async () => {
     const r = render('default');
     findHost(r.root, byTestId('permission-mode-padlock')).props['onPress']();
     option(r.root, 'acceptEdits').props['onPress']();
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.settings',
-      chatId: 'c1',
-      permissionMode: 'acceptEdits',
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.settings',
+        chatId: 'c1',
+        permissionMode: 'acceptEdits',
+      }),
+    );
   });
 
   it('greys out a mode the chat model cannot run, and choosing it sends nothing', () => {

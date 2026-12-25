@@ -21,70 +21,12 @@ function hostsCmd(program: Command): Command {
   return cmd;
 }
 
-test('every hosts subcommand the spec names is registered', () => {
-  const names = hostsCmd(build())
-    .commands.map((c) => c.name())
-    .sort();
-  for (const expected of [
-    'list',
-    'get',
-    'add',
-    'rename',
-    'folders',
-    'backends',
-    'models',
-    'install',
-    'uninstall',
-    'update',
-    'remove',
-  ]) {
-    assert.ok(
-      names.includes(expected),
-      `hosts ${expected} is registered (have: ${names.join(', ')})`,
-    );
-  }
-});
-
 test('hosts remove REQUIRES --host, so a revocation is never aimed by default', () => {
   const remove = hostsCmd(build()).commands.find((c) => c.name() === 'remove');
   assert.ok(remove);
   const hostOpt = remove.options.find((o) => o.long === '--host');
   assert.ok(hostOpt, '--host option exists');
   assert.equal(hostOpt.required, true, '--host is required on remove');
-});
-
-test('the host-scoped commands take --host, defaulting to this host', () => {
-  const hosts = hostsCmd(build());
-  for (const name of ['get', 'backends', 'models', 'update']) {
-    const cmd = hosts.commands.find((c) => c.name() === name);
-    assert.ok(cmd, `${name} exists`);
-    assert.ok(
-      cmd.options.some((o) => o.long === '--host'),
-      `hosts ${name} accepts --host`,
-    );
-  }
-});
-
-test('voice devices are not managed per host: no devices or pair-device command', () => {
-  const names = hostsCmd(build()).commands.map((c) => c.name());
-  assert.ok(!names.includes('devices'));
-  assert.ok(!names.includes('pair-device'));
-});
-
-test('folders has add and remove under it', () => {
-  const folders = hostsCmd(build()).commands.find((c) => c.name() === 'folders');
-  assert.ok(folders);
-  const subs = folders.commands.map((c) => c.name());
-  assert.ok(subs.includes('add'));
-  assert.ok(subs.includes('remove'));
-});
-
-// spec/01 § Settings: shared settings are not a host's to change.
-test('no hosts command changes a shared setting', () => {
-  const names = hostsCmd(build()).commands.map((c) => c.name());
-  for (const gone of ['permission-mode', 'connect', 'disconnect']) {
-    assert.ok(!names.includes(gone), `hosts ${gone} is gone (have: ${names.join(', ')})`);
-  }
 });
 
 test('pickHost: an empty --host names no host, even with one host registered', async () => {

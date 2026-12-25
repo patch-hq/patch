@@ -14,6 +14,7 @@
 
 import {
   ScreenCallReport,
+  ScreenFootReport,
   screenCallActionScript,
   screenCallKeyScript,
   type ScreenCall,
@@ -29,6 +30,8 @@ export interface ScreenCallDeps {
   inject(script: string): void;
   /** The notification's buttons; returns an unsubscribe. */
   onAction(handler: (action: VoiceServiceAction) => void): () => void;
+  /** The colour at the foot of the page, null for the display's own. */
+  foot(color: string | null): void;
   /** Said where the user sees it. */
   fail(message: string): void;
 }
@@ -68,13 +71,18 @@ export class ScreenCallHolder {
     return screenCallKeyScript(this.key);
   }
 
-  /** A message from the page: the page sends nothing but its call. */
+  /** A message from the page: its call, or the colour at its foot. */
   onMessage(raw: string): void {
     let json: unknown;
     try {
       json = JSON.parse(raw);
     } catch (e) {
       this.deps.fail(`The screen sent a message that is not JSON: ${(e as Error).message}`);
+      return;
+    }
+    const foot = ScreenFootReport.safeParse(json);
+    if (foot.success && foot.data.key === this.key) {
+      this.deps.foot(foot.data.color);
       return;
     }
     const parsed = ScreenCallReport.safeParse(json);

@@ -33,8 +33,6 @@ export function ComposerField({
   autoFocus,
   resolving,
   placeholder,
-  hostDisabled,
-  hostDisabledReason,
   dictationOn,
 }: {
   chatId: string;
@@ -47,8 +45,6 @@ export function ComposerField({
   autoFocus: boolean;
   resolving: boolean;
   placeholder: string;
-  hostDisabled: boolean;
-  hostDisabledReason: string | null;
   dictationOn: boolean;
 }): React.ReactElement {
   const colors = useTheme();
@@ -160,12 +156,7 @@ export function ComposerField({
           padRight={FIELD_PAD_SIDE}
         />
       ) : null}
-      <MicButton
-        dictation={dictation}
-        shown={dictationOn}
-        disabled={hostDisabled}
-        disabledReason={hostDisabledReason}
-      />
+      <MicButton dictation={dictation} shown={dictationOn} />
       {editing ? null : <AddButton att={att} slash={slash} resolving={resolving} />}
     </View>
   );

@@ -57,7 +57,7 @@ function fakeAccurate(read: (pcm: Int16Array) => Promise<string>): {
   return { backend, reads };
 }
 
-function setup(read: (pcm: Int16Array) => Promise<string>) {
+function setup(read: (pcm: Int16Array) => Promise<string>, resumable = false) {
   const sent: AudioEvent[] = [];
   const l = fakeLive();
   const a = fakeAccurate(read);
@@ -66,6 +66,7 @@ function setup(read: (pcm: Int16Array) => Promise<string>) {
     sendAudio: (e) => sent.push(e),
     live: l.live,
     accurate: a.backend,
+    ...(resumable ? { resumable } : {}),
   });
   session.start();
   const partials = (): string[] =>
@@ -76,8 +77,12 @@ function setup(read: (pcm: Int16Array) => Promise<string>) {
     sent
       .filter((e) => e.type === 'audio.transcript_final')
       .map((e) => (e as { text: string }).text);
+  const confirmed = (): { samples: number; text: string }[] =>
+    sent
+      .filter((e) => e.type === 'audio.dictation_confirmed')
+      .map((e) => e as unknown as { samples: number; text: string });
   const errors = (): AudioEvent[] => sent.filter((e) => e.type === 'audio.error');
-  return { session, l, a, sent, partials, finals, errors };
+  return { session, l, a, sent, partials, finals, errors, confirmed };
 }
 
 const tick = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -165,5 +170,61 @@ describe('HostDictationSession', () => {
     t.l.emit({ type: 'text', text: 'late' });
     t.session.onMicFrame(new Int16Array(100));
     expect(t.sent.length).toBe(before);
+  });
+
+  describe('a resumable surface is told which words are settled', () => {
+    test('after each phrase is read, with the samples it covers and every settled word before it', async () => {
+      const reads = ['One.', 'Two.'];
+      const t = setup(async () => reads.shift()!, true);
+      t.session.onMicFrame(new Int16Array(6 * SECOND));
+      t.l.emit({ type: 'phrase', text: 'one', startSample: 0, endSample: 2 * SECOND });
+      await tick();
+      t.l.emit({ type: 'phrase', text: 'two', startSample: 3 * SECOND, endSample: 5 * SECOND });
+      await tick();
+      expect(t.confirmed()).toEqual([
+        { type: 'audio.dictation_confirmed', sessionId: 's1', samples: 2 * SECOND, text: 'One.' },
+        {
+          type: 'audio.dictation_confirmed',
+          sessionId: 's1',
+          samples: 5 * SECOND,
+          text: 'One. Two.',
+        },
+      ]);
+    });
+
+    test('a phrase still being read holds back the ones after it', async () => {
+      let release!: (t: string) => void;
+      const first = new Promise<string>((r) => (release = r));
+      const reads = [first, Promise.resolve('Two.')];
+      const t = setup(() => reads.shift()!, true);
+      t.session.onMicFrame(new Int16Array(6 * SECOND));
+      t.l.emit({ type: 'phrase', text: 'one', startSample: 0, endSample: 2 * SECOND });
+      t.l.emit({ type: 'phrase', text: 'two', startSample: 3 * SECOND, endSample: 5 * SECOND });
+      await tick();
+      expect(t.confirmed()).toEqual([]);
+      release('One.');
+      await tick();
+      expect(t.confirmed().map((c) => c.text)).toEqual(['One. Two.']);
+    });
+
+    test('a failed read settles the phrase with the words as heard', async () => {
+      const t = setup(async () => {
+        throw new Error('down');
+      }, true);
+      t.session.onMicFrame(new Int16Array(3 * SECOND));
+      t.l.emit({ type: 'phrase', text: 'one', startSample: 0, endSample: 2 * SECOND });
+      await tick();
+      expect(t.confirmed()).toEqual([
+        { type: 'audio.dictation_confirmed', sessionId: 's1', samples: 2 * SECOND, text: 'one' },
+      ]);
+    });
+
+    test('a surface that did not ask is sent nothing new', async () => {
+      const t = setup(async () => 'One.');
+      t.session.onMicFrame(new Int16Array(3 * SECOND));
+      t.l.emit({ type: 'phrase', text: 'one', startSample: 0, endSample: 2 * SECOND });
+      await tick();
+      expect(t.confirmed()).toEqual([]);
+    });
   });
 });

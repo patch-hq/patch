@@ -22,7 +22,7 @@
 // free runners and the short unit slices fill in around them.
 
 import { execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { isMain } from './lib/is-main.mjs';
 
 // The suites big enough to want runners of their own, and how many each is split over by vitest
 // --shard, so that every slice's tests take about four minutes; the rest share one runner.
@@ -76,16 +76,14 @@ export function slices(packages, { browser }) {
       });
     }
   }
-  out.push(
-    {
-      name: 'checks',
-      layers: 'lint,types,mock,personal,scripts',
-      packages: '',
-      shard: '',
-      unitShard: '',
-      system: false,
-    },
-  );
+  out.push({
+    name: 'checks',
+    layers: 'lint,types,mock,personal,scripts',
+    packages: '',
+    shard: '',
+    unitShard: '',
+    system: false,
+  });
   for (const b of buckets(packages)) {
     for (let i = 1; i <= b.shards; i++) {
       out.push({
@@ -111,7 +109,7 @@ function turboLs(extraArgs, env) {
   return json.packages.items.map((i) => i.name);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const all = argv.includes('--all');
   const baseIdx = argv.indexOf('--base');

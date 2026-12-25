@@ -28,6 +28,7 @@ let deps: ScreenCallDeps & {
   stop: ReturnType<typeof vi.fn>;
   inject: ReturnType<typeof vi.fn>;
   fail: ReturnType<typeof vi.fn>;
+  foot: ReturnType<typeof vi.fn>;
 };
 let press: ((a: VoiceServiceAction) => void) | null;
 let unsubscribed: number;
@@ -41,6 +42,7 @@ beforeEach(() => {
     stop: vi.fn(async () => undefined),
     inject: vi.fn(),
     fail: vi.fn(),
+    foot: vi.fn(),
     onAction: (h) => {
       press = h;
       return () => {
@@ -49,6 +51,22 @@ beforeEach(() => {
       };
     },
   };
+});
+
+describe('the colour at the foot of the page', () => {
+  const foot = (color: string | null, key = KEY): string =>
+    JSON.stringify({ type: 'patch.screen.foot', key, color });
+
+  it('is taken from the display page, and from no other page in the WebView', () => {
+    const h = new ScreenCallHolder(deps, KEY);
+    h.onMessage(foot('rgb(247, 242, 234)'));
+    h.onMessage(foot(null));
+    expect(deps.foot.mock.calls).toEqual([['rgb(247, 242, 234)'], [null]]);
+    h.onMessage(foot('rgb(0, 0, 0)', 'another'));
+    h.onMessage(foot('url(x)'));
+    expect(deps.foot).toHaveBeenCalledTimes(2);
+    expect(deps.fail).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('a call on a screen', () => {
@@ -123,7 +141,7 @@ describe('a call on a screen', () => {
 
   it('hands the page the key in a script for the page’s own frame', () => {
     expect(new ScreenCallHolder(deps, KEY).keyScript).toBe(
-      'window.patchScreenCallKey = "key-of-this-display"; true;',
+      'window.patchScreenCallKey = "key-of-this-display"; window.patchScreenFoot = true; true;',
     );
   });
 

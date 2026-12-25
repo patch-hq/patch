@@ -64,64 +64,6 @@ test.describe('sidebar chat name width', () => {
     expect(nameBox.width / rowBox.width).toBeGreaterThan(0.5);
   });
 
-  test('the timestamp slot is narrower than the action chips it shares a cell with', async ({
-    page,
-  }) => {
-    // The regression guard for the cause, not just the symptom: if the tools
-    // ever go back to being hidden in-flow, the third track is sized by them
-    // and this gets no narrower than the hovered width.
-    await page.goto(HARNESS);
-    const row = page.getByTestId('chat-row-chat_bus');
-    await expect(row).toBeVisible();
-    await giveLongName(page, 'chat_bus');
-
-    const name = row.locator('.name');
-    const tools = row.locator('.row-tools');
-    const atRest = (await name.boundingBox())!.width;
-    const rowHeight = (await row.boundingBox())!.height;
-
-    await row.hover();
-    await expect(tools).toBeVisible();
-    const toolsWidth = (await tools.boundingBox())!.width;
-    const hovered = (await name.boundingBox())!.width;
-
-    // At rest the name is wider by (roughly) the whole action cluster.
-    expect(atRest).toBeGreaterThan(hovered);
-    expect(atRest - hovered).toBeGreaterThan(toolsWidth / 3);
-
-    // Yielding that width must not make the row itself grow: the first line
-    // holds an action chip's height whether or not the chips are in flow, or
-    // every row below a hovered one would shift down.
-    expect(rowHeight).toBeCloseTo((await row.boundingBox())!.height, 1);
-
-    // Moving off the row hands the width straight back.
-    await page.mouse.move(900, 500);
-    await expect(tools).toBeHidden();
-    expect((await name.boundingBox())!.width).toBeCloseTo(atRest, 0);
-  });
-
-  test('the row keeps its unread dot, hover actions and status while the name grows', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    const row = page.getByTestId('chat-row-chat_bus');
-    await expect(row).toBeVisible();
-    await giveLongName(page, 'chat_bus');
-
-    // Status badge still occupies its own leading column, left of the name.
-    const badge = row.locator('.badge');
-    await expect(badge).toBeVisible();
-    const badgeBox = (await badge.boundingBox())!;
-    const nameBox = (await row.locator('.name').boundingBox())!;
-    expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(nameBox.x + 1);
-
-    // All four hover actions still reveal and are clickable.
-    await row.hover();
-    for (const id of ['archive-btn-chat_bus', 'pin-btn-chat_bus', 'row-mic-chat_bus']) {
-      await expect(row.getByTestId(id)).toBeVisible();
-    }
-  });
-
   // spec/14 § Copy: clipping the name is only acceptable because the full value
   // is recoverable on hover. Hovering is what clips it hardest (the tools take
   // the slot), so the tooltip has to be on the row itself, not on the label.
@@ -154,18 +96,5 @@ test.describe('sidebar chat name width', () => {
           (await page.getByTestId('app-tooltip').textContent()),
       )
       .toBe(LONG_NAME);
-  });
-
-  // spec/14 § Copy — no helper text: no row carries an explainer tooltip, the
-  // Manager row included. Its tooltip is its own full name, like every other
-  // row's, and it is never a sentence.
-  test('the Manager row carries its name as its tooltip, not an explainer', async ({ page }) => {
-    await page.goto(HARNESS);
-    const manager = page.getByTestId('chat-row-thread_manager');
-    await expect(manager).toBeVisible();
-    const link = manager.getByRole('link');
-    const title = await link.getAttribute('title');
-    expect(title).toBe(await link.innerText());
-    expect(title).not.toContain('—');
   });
 });

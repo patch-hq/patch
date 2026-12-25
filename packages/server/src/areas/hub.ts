@@ -108,6 +108,12 @@ export function buildHubArea(
       await Promise.all(chatIds.map((id) => chatState.open(id)));
     },
     hostCritical: (hostId) => hostHealth.critical(hostId),
+    // Its files are the message's now, so none is left on the draft for the next one.
+    accepted: ({ chatId, attachments }) =>
+      drafts.composerAttachments.release(
+        chatId,
+        (attachments ?? []).map((a) => a.id),
+      ),
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => void chatState.recompute(chatId),
@@ -152,10 +158,11 @@ export function buildHubArea(
   // The server alone decides a chat's status: the registry applies each host
   // frame's facts before anything else sees it, so every reader downstream gets
   // the server's status, never a host's.
-  hostLink.setEventGate?.(async (event) => {
+  hostLink.setEventGate?.(async (event, fromHostId) => {
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string') await chatState.open(chatId);
-    if (event.type === 'chat.state') await chatState.settled();
+    if (event.type === 'chat.state' && fromHostId !== null)
+      await chatState.factsApplied(fromHostId);
     const gated = chatState.gate(event);
     const out = serverQueue.gate(gated);
     chatState.markApplied(gated, out);
@@ -266,7 +273,9 @@ export function buildHubArea(
       }
       const surfaceKind = registry.getSurface(auth.surfaceId)?.surfaceKind;
       if (surfaceKind === undefined) return reply.code(403).send({ error: 'unknown surface' });
-      return hub.commandCall({ surfaceId: auth.surfaceId, surfaceKind }, parsed.data);
+      const ack = await hub.commandCall({ surfaceId: auth.surfaceId, surfaceKind }, parsed.data);
+      // Nothing was handed on: say so, so the caller keeps the command rather than reading it as taken.
+      return ack === 'later' ? reply.code(503).send({ error: 'host_offline' }) : ack;
     }),
   );
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.

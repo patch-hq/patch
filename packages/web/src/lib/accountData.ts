@@ -9,12 +9,16 @@ import {
   leaveAccount as leave,
   recordOwner as record,
   setOwner,
+  signOutWarning,
   usePreferencesStore,
 } from '@patch/client';
 import { clearChatList } from './chatListCache.js';
 import { accountIdOf, credentialStorageKey, loadCredential, saveCredential } from './credential.js';
 import { forgetOpenedPads } from './openedPads.js';
 import { clearBlobs } from './outboxBlobs.js';
+import { errorCopy } from '@patch/wire';
+import { useUiStore } from '../stores/uiStore.js';
+import { recordingStore } from './recordingStore.js';
 import { clearTranscripts } from './transcriptCache.js';
 
 /** What this browser keeps whoever is signed in: its own key and id, its layout and shortcuts, and the settings of its microphone and speaker. Every other key is the account's. */
@@ -59,7 +63,20 @@ export async function dropServerCopies(): Promise<void> {
 /** The account is left: everything of it in this browser is dropped. Resolves when the databases are cleared. */
 export async function leaveAccount(): Promise<void> {
   leave(DEVICE_KEYS);
-  await Promise.all([dropServerCopies(), clearBlobs()]);
+  // Recordings of the account go with it (a refused session never gets here, so it keeps them).
+  await Promise.all([dropServerCopies(), clearBlobs(), recordingStore.clear()]);
+}
+
+/** The sign-out question: what leaving would lose, recordings not yet words included. */
+export async function signOutQuestion(message: string): Promise<string> {
+  try {
+    const kept = (await recordingStore.all()).filter((m) => !m.landed).length;
+    return signOutWarning(message, kept);
+  } catch (e) {
+    // Said, and the question still asks: an unreadable store is no reason the person cannot sign out.
+    useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
+    return `${message} The recordings on this device could not be counted.`;
+  }
 }
 
 /** Store `jwt`. Unless it is the account whose data is here, that account is left first. */

@@ -193,7 +193,7 @@ export class WsHub {
   commandCall(
     surface: { surfaceId: string; surfaceKind: string },
     event: import('@patch/wire').CallCommandEvent,
-  ): Promise<import('@patch/wire').CallAckEvent> {
+  ): ReturnType<CallRelay['command']> {
     return this.parts.calls.command(surface, event);
   }
 

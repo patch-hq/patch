@@ -60,21 +60,20 @@ export function composerHotkeyUp(at: number): boolean {
 // has come back to the chat, its (new) composer takes them into the box in
 // front of them; if not, they go into the chat's draft. Either way they end up
 // in the input they were dictated into.
-const lateWords = new Map<string, (words: string) => void>();
+const lateWords = new Map<string, (words: string) => boolean>();
 
 /** Register the composer on screen for `chatId` to take late words; returns the unregister. */
-export function registerLateWords(chatId: string, take: (words: string) => void): () => void {
+export function registerLateWords(chatId: string, take: (words: string) => boolean): () => void {
   lateWords.set(chatId, take);
   return () => {
     if (lateWords.get(chatId) === take) lateWords.delete(chatId);
   };
 }
 
-/** Land late `words` for `chatId`: in its composer if one is up, else through `intoDraft`. */
-export function landLateWords(chatId: string, words: string, intoDraft: () => void): void {
+/** Land late `words` for `chatId`: in its composer if one is up, else through `intoDraft`. False when they could not be put anywhere. */
+export function landLateWords(chatId: string, words: string, intoDraft: () => boolean): boolean {
   const take = lateWords.get(chatId);
-  if (take) take(words);
-  else intoDraft();
+  return take ? take(words) : intoDraft();
 }
 
 // A composer that is on the page can be brought to the user: scrolled into view

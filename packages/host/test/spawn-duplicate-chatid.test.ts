@@ -49,6 +49,14 @@ describe('spawnChat with a repeated chatId', () => {
   });
 });
 
+describe('spawnChat for a chat the server already has a record of', () => {
+  it('numbers its first entry where the record left off', async () => {
+    const { daemon, folder } = setup();
+    await daemon.spawner.spawn({ folder, chatId: 'CHAT1', nextSeq: 461 });
+    expect(daemon.chatEvents.nextSeq('CHAT1')).toBe(461);
+  });
+});
+
 describe('spawnChat with a repeated localId', () => {
   it('confirms the chat again so the server hears of it', async () => {
     const { daemon, folder } = setup();

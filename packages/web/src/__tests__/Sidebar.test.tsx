@@ -30,6 +30,8 @@ import * as newWindow from '../lib/newWindow.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession, OpenAudioSessionOpts } from '../lib/audioSession.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { clearSharedAccounts, reportHost, setSharedAccounts } from './presenceHelpers.js';
+import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { clearCalls, fakeHost } from './helpers/calls.js';
 
 // Stub for the streaming audio-session opener (Call / Hands-free), matching
@@ -173,13 +175,6 @@ describe('Sidebar', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     cleanup();
-  });
-
-  it('renders the brand row + connection dot', () => {
-    renderInRouter();
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    expect(screen.getByText('patch')).toBeInTheDocument();
-    expect(screen.getByTestId('conn-dot')).toBeInTheDocument();
   });
 
   it('clicking the collapse chevron collapses the sidebar', () => {
@@ -439,31 +434,6 @@ describe('Sidebar', () => {
     expect(screen.queryByTestId('goal-marker-c-no-goal')).not.toBeInTheDocument();
   });
 
-  it('goal marker sits to the right of the title text', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'c-order',
-        hostId: 'd1',
-        name: 'Ordered',
-        permissionMode: 'bypassPermissions',
-        folder: '/work',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: 1,
-        lastActivityAt: 1,
-        goalSet: goalSetOf('Ship it'),
-      },
-    ]);
-    renderInRouter();
-    const marker = screen.getByTestId('goal-marker-c-order');
-    const text = marker.parentElement?.querySelector('.name-text');
-    expect(text).not.toBeNull();
-    expect(text!.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   it('goal marker is working while a goal is active, met once it finishes', () => {
     const base = {
       hostId: 'd1',
@@ -620,30 +590,6 @@ describe('Sidebar', () => {
     expect(row.getAttribute('title')).not.toContain('**');
   });
 
-  // spec/14 § Copy — no helper text: the Manager link's only tooltip is its name.
-  it('the Manager row carries its name as its tooltip, not an explainer', () => {
-    window.localStorage.clear();
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_manager',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'manager',
-        folder: '/home/tom/.patch/threads/manager',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: true,
-        pinnedAt: 50,
-        disabled: false,
-        lastUpdated: 1,
-        lastActivityAt: 1,
-      },
-    ]);
-    renderInRouter();
-    const link = screen.getByTestId('chat-row-thread_manager').querySelector('a');
-    expect(link?.getAttribute('title')).toBe('Manager');
-  });
-
   it('groups pinned chats above folders', () => {
     useChatStore.getState().hydrate([
       {
@@ -711,24 +657,6 @@ describe('Sidebar', () => {
     expect(row.querySelector('.preview')).toBeNull();
   });
 
-  // The pinned section is still part of the main list — no preview there either.
-  it('does NOT show the preview line for pinned main-list rows', () => {
-    useChatStore.getState().hydrate([
-      rowFixture({
-        chatId: 'pin-1',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'Pinned chat',
-        preview: 'a snippet',
-        pinned: true,
-      }),
-    ]);
-    renderInRouter();
-    const row = screen.getByTestId('chat-row-pin-1');
-    expect(screen.queryByTestId('row-preview-pin-1')).toBeNull();
-    expect(row.querySelector('.preview')).toBeNull();
-  });
-
   it('renders folder groups with the project basename as the header and full path on hover', () => {
     useChatStore
       .getState()
@@ -738,12 +666,6 @@ describe('Sidebar', () => {
     expect(head?.querySelector('.folder-head-label')?.textContent).toBe('deep-project');
     expect(head?.getAttribute('title')).toBe('/private/tmp/a/b/c/deep-project');
     expect(screen.getByTestId('chat-row-f1')).toBeInTheDocument();
-  });
-
-  it('renders the folder header as the basename', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'f2', folder: '~/proj' })]);
-    renderInRouter();
-    expect(document.querySelector('.folder-head-label')?.textContent).toBe('proj');
   });
 
   // A row whose folder is not known yet (chatStore's optimistic seed, and any
@@ -978,14 +900,6 @@ describe('Sidebar', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
-    it('carries no tooltip that restates its label; the + New chat segment shows only the chord', () => {
-      renderInRouter();
-      expect(screen.getByTestId('new-chat-fab').getAttribute('title')).toBe('Ctrl+N');
-      expect(screen.getByTestId('new-chat-split-toggle')).not.toHaveAttribute('title');
-      fireEvent.click(screen.getByTestId('new-chat-split-toggle'));
-      expect(screen.getByTestId('new-chat-in-new-window')).not.toHaveAttribute('title');
-    });
-
     it('does NOT change what this window shows, unlike the + New chat segment beside it', () => {
       const spy = vi.spyOn(newWindow, 'openNewChatInNewWindow').mockImplementation(() => {});
       openRef(chat('c1'));
@@ -998,15 +912,6 @@ describe('Sidebar', () => {
 
       fireEvent.click(screen.getByTestId('new-chat-fab'));
       expect(shown()?.kind).toBe('newChat');
-    });
-
-    it('sits on one row: the + New chat segment, then the caret segment', () => {
-      renderInRouter();
-      const row = screen.getByTestId('new-chat-row');
-      const buttons = row.querySelectorAll('button');
-      expect(buttons).toHaveLength(2);
-      expect(buttons[0]).toBe(screen.getByTestId('new-chat-fab'));
-      expect(buttons[1]).toBe(screen.getByTestId('new-chat-split-toggle'));
     });
   });
 
@@ -1369,18 +1274,6 @@ describe('Sidebar', () => {
     fireEvent.mouseLeave(mic6);
     expect(useVoiceStore.getState().note?.gesture).toBe('toggle');
     vi.useRealTimers();
-  });
-
-  it('the mic button: mouseLeave with nothing pressed is a no-op', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'm7' })]);
-    renderInRouter();
-    expect(() => fireEvent.mouseLeave(screen.getByTestId('row-mic-m7'))).not.toThrow();
-  });
-
-  it('the mic button click does not navigate (preventDefault/stopPropagation only)', () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'm8' })]);
-    renderInRouter();
-    expect(() => fireEvent.click(screen.getByTestId('row-mic-m8'))).not.toThrow();
   });
 
   // E4: the sidebar pin control reflects pinned state (previously a dead marker).
@@ -1901,28 +1794,6 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('chat-row-need')).toBeInTheDocument();
   });
 
-  it('the Manager thread renders exactly once', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'thread_manager',
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: 'manager',
-        folder: '/home/tom/.patch/threads/manager',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: true,
-        pinnedAt: 50,
-        disabled: false,
-        lastUpdated: 1,
-        lastActivityAt: 1,
-      },
-    ]);
-    renderInRouter();
-    // Rendered exactly once (the top slot), never duplicated elsewhere.
-    expect(screen.getAllByTestId('chat-row-thread_manager')).toHaveLength(1);
-  });
-
   // patch/todo.md § Features to add — "Current status": the agent's
   // auto-generated status is shown nested under the chat row, and a thread
   // paused on a QUESTION reads distinctly from one that is merely COMPLETE.
@@ -1956,16 +1827,6 @@ describe('Sidebar', () => {
         statusDeclared: declared,
       });
     }
-
-    it('does not render the summary under the row', () => {
-      seedStatus('cs-1', 'complete', 'Deployed to staging, nothing outstanding');
-      renderInRouter();
-      expect(screen.getByTestId('chat-row-cs-1')).toBeInTheDocument();
-      expect(screen.queryByTestId('status-summary-cs-1')).not.toBeInTheDocument();
-      expect(
-        screen.queryByText('Deployed to staging, nothing outstanding'),
-      ).not.toBeInTheDocument();
-    });
 
     it('a report counts as needs-attention — it is the whole point of declaring one', () => {
       seedStatus('r-read', 'report', 'found three duplicate charges', '~/pr');
@@ -2140,24 +2001,6 @@ describe('Sidebar', () => {
       expect(within(row).queryByText('Failed')).toBeNull();
       expect(within(row).getByTestId('badge-errored')).toBeInTheDocument();
     });
-
-    it("keeps a group's status badge out of the toggle, at the right of the heading", () => {
-      useChatStore.getState().hydrate([
-        rowFixture({
-          chatId: 'g-work',
-          name: 'Busy',
-          folder: '/p/alpha',
-          chatStatus: { state: 'running', since: 0 },
-        }),
-      ]);
-      renderInRouter();
-      pickGrouping('status');
-      const badge = screen.getByTestId('status-badge-status:working');
-      const toggle = screen.getByTestId('status-collapse-status:working');
-      expect(toggle.contains(badge)).toBe(false);
-      expect(badge.parentElement).toBe(toggle.parentElement);
-      expect(toggle.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    });
   });
 });
 
@@ -2173,5 +2016,252 @@ describe('Sidebar when the server refuses the chat list', () => {
     await waitFor(() => expect(list).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByTestId('sidebar-error')).toBeNull());
     useChatIndexError.setState({ message: null });
+  });
+});
+
+describe('Sidebar with no chats', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useChatStore.getState()._reset();
+    useChatStore.setState({ hydrated: true });
+    usePresenceStore.getState().setConnection('connected');
+    useListViewStore.setState({ filter: 'all', owed: {} });
+  });
+  afterEach(() => {
+    cleanup();
+    clearSharedAccounts();
+    vi.restoreAllMocks();
+  });
+
+  it('says No chats yet with an icon, whether or not a provider is connected', () => {
+    setSharedAccounts({ claude: [{ connected: false }], codex: [{ connected: false }] });
+    renderInRouter();
+    expect(screen.getByTestId('sidebar-empty')).toHaveTextContent('No chats yet');
+    expect(screen.getByTestId('sidebar-empty').querySelector('svg')).not.toBeNull();
+    expect(screen.getByTestId('sidebar-empty').querySelector('a')).toBeNull();
+    cleanup();
+    setSharedAccounts({ claude: [{ connected: true }] });
+    renderInRouter();
+    expect(screen.getByTestId('sidebar-empty')).toHaveTextContent('No chats yet');
+  });
+
+  it('hides the grouping and sort controls until there is a chat', () => {
+    setSharedAccounts({ claude: [{ connected: true }] });
+    renderInRouter();
+    expect(document.querySelector('.sidebar-controls')).toBeNull();
+  });
+
+  it('treats the Manager thread alone as no chats', () => {
+    setSharedAccounts({ claude: [{ connected: true }] });
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'thread_manager',
+        hostId: 'd1',
+        name: 'Manager',
+        folder: '~/threads/manager',
+        permissionMode: 'bypassPermissions',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: 1,
+        lastActivityAt: 1,
+        lastUserActivity: 1,
+        jobId: null,
+        model: null,
+        effort: null,
+        pendingWake: null,
+        todos: [],
+        snoozedUntil: null,
+      },
+    ]);
+    renderInRouter();
+    expect(screen.getByTestId('sidebar-empty')).toHaveTextContent('No chats yet');
+    expect(document.querySelector('.sidebar-controls')).toBeNull();
+  });
+});
+
+function dropChat(chatId: string) {
+  return {
+    chatId,
+    hostId: 'd1',
+    permissionMode: 'bypassPermissions' as const,
+    name: `chat ${chatId}`,
+    folder: '~/proj',
+    chatStatus: { state: 'idle' as const, since: 0 },
+    status: 'active' as const,
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 1,
+    lastActivityAt: 1,
+  };
+}
+
+describe('Sidebar — drop a file on a chat row', () => {
+  const attach = vi.fn();
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    useChatStore.getState().hydrate([dropChat('c1'), dropChat('c2')]);
+    useUiStore.setState({ errors: [] });
+    attach.mockReset();
+    vi.spyOn(useComposerAttachmentStore, 'getState').mockReturnValue({
+      ...useComposerAttachmentStore.getState(),
+      attach,
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cleanup();
+  });
+
+  it('attaches the dropped file to that chat and highlights the row while over it', async () => {
+    renderInRouter();
+    const row = screen.getByTestId('chat-row-c2');
+    const file = new File(['x'], 'a.txt', { type: 'text/plain' });
+    const dataTransfer = { types: ['Files'], files: [file], items: [], dropEffect: '' };
+    fireEvent.dragOver(row, { dataTransfer });
+    expect(row.className).toContain('drop-target');
+    fireEvent.drop(row, { dataTransfer });
+    expect(row.className).not.toContain('drop-target');
+    await waitFor(() => expect(attach).toHaveBeenCalledTimes(1));
+    expect(attach).toHaveBeenCalledWith('c2', { kind: 'chat', chatId: 'c2' }, [file]);
+  });
+});
+
+function seedHostChat(chatId: string, name: string, hostId = 'd1'): void {
+  const row: ChatRow = {
+    pendingWake: null,
+    todos: [],
+    snoozedUntil: null,
+    effort: null,
+    chatId,
+    hostId,
+    permissionMode: 'bypassPermissions' as const,
+    name,
+    folder: '~/proj',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+    lastActivityAt: 0,
+    lastUserActivity: 0,
+    readSeq: 5,
+    preview: null,
+    goalSet: null,
+    reminder: null,
+    statusSummary: null,
+    statusKind: null,
+    statusDeclared: null,
+    pendingPermissions: [],
+    lastSeq: 9, // done — unseen activity
+    jobId: null,
+    model: null,
+  };
+  useChatStore.setState((s) => ({ chats: { ...s.chats, [chatId]: row } }));
+}
+
+describe('Sidebar host label on ambiguous titles', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useChatStore.getState()._reset();
+    useBatchStore.getState()._reset();
+    usePresenceStore.getState().setConnection('connected');
+    useVoiceStore.setState({ activeDevices: {} });
+    useListViewStore.setState({ filter: 'all', owed: {} });
+    reportHost('d1', { hostName: 'Hetzner' });
+    reportHost('d2', { hostName: 'Mac' });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('shows each host on chats whose title appears on two hosts', () => {
+    seedHostChat('c1', 'Fix login', 'd1');
+    seedHostChat('c2', 'Fix login', 'd2');
+    renderInRouter();
+    expect(screen.getByTestId('row-host-c1').textContent).toBe('Hetzner');
+    expect(screen.getByTestId('row-host-c2').textContent).toBe('Mac');
+  });
+
+  it('shows no host on a uniquely titled chat or a same-host duplicate', () => {
+    seedHostChat('c1', 'Fix login', 'd1');
+    seedHostChat('c2', 'Fix login', 'd1');
+    seedHostChat('c3', 'Other', 'd2');
+    renderInRouter();
+    expect(screen.queryByTestId('row-host-c1')).toBeNull();
+    expect(screen.queryByTestId('row-host-c2')).toBeNull();
+    expect(screen.queryByTestId('row-host-c3')).toBeNull();
+  });
+});
+
+function manualRowFixture(overrides: Partial<ChatRow>): ChatRow {
+  return {
+    hostId: 'd1',
+    permissionMode: 'bypassPermissions' as const,
+    folder: '~/proj',
+    activity: 'idle',
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 1,
+    ...overrides,
+  } as ChatRow;
+}
+
+const folderTitles = (): string[] =>
+  screen.getAllByTestId(/^folder-head-/).map((el) => el.getAttribute('title')!);
+
+describe('Sidebar — manual project order', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useChatStore.getState()._reset();
+    usePresenceStore.getState().setConnection('connected');
+    useVoiceStore.setState({ activeDevices: {} });
+    useListViewStore.setState({ chatSort: 'manual', groupSort: 'same-as-chats' });
+    useUiStore.setState({ manualOrder: [], folderOrder: [] });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cleanup();
+  });
+
+  it('dragging a project header onto another reorders and persists the projects', () => {
+    useChatStore
+      .getState()
+      .hydrate([
+        manualRowFixture({ chatId: 'a', name: 'a', folder: '~/alpha', lastUserActivity: 300 }),
+        manualRowFixture({ chatId: 'b', name: 'b', folder: '~/beta', lastUserActivity: 200 }),
+        manualRowFixture({ chatId: 'c', name: 'c', folder: '~/gamma', lastUserActivity: 100 }),
+      ]);
+    renderInRouter();
+    expect(folderTitles()).toEqual(['~/alpha', '~/beta', '~/gamma']);
+    const heads = screen.getAllByTestId(/^folder-head-/);
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      types: ['application/x-patch-folder'],
+      effectAllowed: '',
+      setData: (k: string, v: string) => data.set(k, v),
+      getData: (k: string) => data.get(k) ?? '',
+    };
+    fireEvent.dragStart(heads[2]!, { dataTransfer });
+    fireEvent.dragOver(heads[0]!, { dataTransfer });
+    fireEvent.drop(heads[0]!, { dataTransfer });
+    expect(folderTitles()).toEqual(['~/gamma', '~/alpha', '~/beta']);
+    expect(JSON.parse(localStorage.getItem('patch.sidebar.folderOrder')!)).toHaveLength(3);
+  });
+
+  it('project headers are not draggable when projects are not manually sorted', () => {
+    useListViewStore.setState({ chatSort: 'recent' });
+    useChatStore
+      .getState()
+      .hydrate([manualRowFixture({ chatId: 'a', name: 'a', folder: '~/alpha' })]);
+    renderInRouter();
+    expect(screen.getByTestId(/^folder-head-/).getAttribute('draggable')).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+  findAllHost,
   findHost,
   queryHost,
   byLabel,
@@ -9,6 +10,8 @@ import {
   byTestId,
   renderRN,
   update,
+  actAsync,
+  flush,
   flushMicrotasks,
 } from './testUtils/render';
 import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
@@ -19,6 +22,7 @@ import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStor
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { HookCheckResponse } from '@patch/wire/hooks';
 
+const upload = vi.hoisted(() => vi.fn());
 const check = vi.fn<(c: string, m: string, n?: unknown) => Promise<HookCheckResponse>>();
 vi.mock('../src/lib/hookCheck', async (orig) => ({
   ...(await orig<typeof import('../src/lib/hookCheck')>()),
@@ -27,7 +31,7 @@ vi.mock('../src/lib/hookCheck', async (orig) => ({
 vi.mock('../src/api/rest', () => ({
   api: {
     skills: vi.fn().mockResolvedValue({ skills: [] }),
-    uploadAttachment: vi.fn(),
+    uploadAttachment: upload,
     detachAttachments: vi.fn().mockResolvedValue({ ok: true }),
   },
 }));
@@ -249,5 +253,88 @@ describe('Composer — message hooks', () => {
     expect(submitSpy).toHaveBeenCalledTimes(1);
     const msg = (useChatStore.getState().timelines['c1'] ?? []).find((e) => e.kind === 'message');
     expect(msg?.hookAdvise).toEqual([{ hookId: 'h4', hookName: 'Nudge', analysis: 'a thought' }]);
+  });
+});
+
+// A send with an image shows it once, never twice. The sent message is echoed into the chat
+// (its files uploading) the moment Send is pressed, while the hook check is still running; the
+// draft's chips must already be gone from the composer by then, and come back when the user edits
+// after a block.
+describe('Composer — image send while the hook check is running', () => {
+  beforeEach(() => {
+    upload.mockImplementation((chatId: string, f: { name: string }) =>
+      Promise.resolve({
+        ok: true,
+        ref: {
+          id: 'srv-1',
+          name: f.name,
+          mimeType: 'image/png',
+          kind: 'image',
+          url: `/x/${chatId}`,
+        },
+      }),
+    );
+  });
+  afterEach(() => upload.mockReset());
+
+  const chips = (r: ReturnType<typeof renderRN>): number =>
+    findAllHost(r.root, byTestId('composer-attachment')).length;
+
+  async function sendWithImage(): Promise<ReturnType<typeof renderRN>> {
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    await actAsync(async () => {
+      useComposerAttachmentStore
+        .getState()
+        .attach('c1', { kind: 'chat', chatId: 'c1' }, [
+          { uri: 'file:///img.png', name: 'img.png', mimeType: 'image/png' },
+        ]);
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(chips(r)).toBe(1);
+    await actAsync(async () => {
+      findHost(r.root, byLabel('Send message')).props['onPress']();
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    return r;
+  }
+
+  it('shows the image in the chat only, not also as a draft chip', async () => {
+    check.mockReturnValue(new Promise(() => {}));
+    const r = await sendWithImage();
+    expect(useChatStore.getState().timelines['c1']?.[0]?.attachments).toHaveLength(1);
+    expect(chips(r)).toBe(0);
+  });
+
+  it('brings the chip back when the check blocks the send and the user edits', async () => {
+    let resolve!: (v: HookCheckResponse) => void;
+    check.mockReturnValue(new Promise((res) => (resolve = res)));
+    const r = await sendWithImage();
+    await actAsync(async () => {
+      resolve({ decision: 'block', results: [] });
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(useChatStore.getState().timelines['c1'] ?? []).toHaveLength(0);
+    await actAsync(async () => {
+      findHost(r.root, byTestId('hook-block-edit')).props['onPress']();
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(chips(r)).toBe(1);
+  });
+
+  it('releases the image from the draft once the check passes', async () => {
+    let resolve!: (v: HookCheckResponse) => void;
+    check.mockReturnValue(new Promise((res) => (resolve = res)));
+    const r = await sendWithImage();
+    await actAsync(async () => {
+      resolve({ decision: 'pass', results: [] });
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(chips(r)).toBe(0);
+    expect(useComposerAttachmentStore.getState().byKey['c1'] ?? []).toHaveLength(0);
   });
 });
