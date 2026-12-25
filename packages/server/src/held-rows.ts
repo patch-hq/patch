@@ -35,11 +35,11 @@ export class HeldRows {
   }
 
   /**
-   * The row held, or else read from the roster, once the chat's writes have landed. Once stopped, a read
-   * that needs the database never settles, as a write does not.
+   * The row held, which is newer than any write of it still on its way, or else read from the roster once
+   * those have landed. Once stopped, a read that needs the database never settles, as a write does not.
    */
   async open(chatId: string): Promise<ChatSummary | undefined> {
-    await this.tails.get(chatId);
+    if (!this.rows.has(chatId)) await this.tails.get(chatId);
     const known = this.rows.get(chatId);
     if (known) return this.hold(chatId, known).row;
     if (this.stopped) return new Promise(() => undefined);
@@ -104,7 +104,7 @@ export class HeldRows {
     return this.enqueue(next.chatId, async () => {
       const stored = await this.roster.upsert(next);
       const held = this.rows.get(next.chatId);
-      if (held?.row === next) held.row = { ...next, feedPos: stored.feedPos };
+      if (held) held.row = { ...held.row, feedPos: stored.feedPos };
       return stored;
     });
   }
