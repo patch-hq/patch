@@ -146,7 +146,6 @@ describe('artifactView', () => {
     back: nothing,
     foot: { kind: 'idle', call: nothing, dictate: nothing },
     said,
-    clock: () => '10:49',
   };
   const dictating = {
     kind: 'dictating' as const,

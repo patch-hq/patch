@@ -190,6 +190,7 @@ let oneWay: { chatId: string; call: OneWayCall } | null = null;
 
 const mainEl = el('div');
 const barEl = el('div', 'bar-host');
+const barClock = el('span', 'clock num');
 /** One sandboxed frame per page lives here for good: moving a frame reloads it. */
 const boxEl = el('div', 'pg');
 const bubblesEl = el('div');
@@ -681,6 +682,8 @@ let bar: { signature: string; view: View } | null = null;
 interface Choice {
   signature: string;
   build: () => View;
+  /** The timer the view itself shows, which the bar then leaves out. */
+  timerId?: string;
   /** Bring a view already showing up to date; without it, a new signature draws it again. */
   sync?: (view: View) => void;
 }
@@ -786,7 +789,6 @@ function artifactProps(chatId: string): ArtifactProps {
     back: () => go({ at: 'chat', chatId }),
     foot,
     said: foot.kind === 'dictating' ? heard : [...newestAnswer(items), ...heard],
-    clock: (n) => clockText(new Date(n)).time,
   };
 }
 
@@ -809,6 +811,7 @@ function chatProps(chatId: string, row: ChatRow): ChatProps {
 function timerChoice(t: ScreenTimer, count: number, back?: () => void): Choice {
   return {
     signature: JSON.stringify(['timer', t, count, back !== undefined]),
+    timerId: t.id,
     build: () =>
       timerView({
         timer: t,
@@ -829,13 +832,13 @@ function talkingTo(): string | null {
   return useVoiceStore.getState().call?.chatId ?? oneWay?.chatId ?? null;
 }
 
-/** The timers, soonest first, and the call under way on a chat that is not showing. */
-function barProps(): BarProps {
+/** The timers, soonest first, and the call under way on a chat: those the view is not showing itself. */
+function barProps(shownTimer?: string): BarProps {
   const talking = talkingTo();
   const here = 'chatId' in state.nav ? state.nav.chatId : null;
   const away = talking !== null && talking !== here ? talking : null;
   return {
-    timers: [...state.timers].sort((a, b) => a.endsAt - b.endsAt),
+    timers: state.timers.filter((t) => t.id !== shownTimer).sort((a, b) => a.endsAt - b.endsAt),
     skewMs: state.skewMs,
     call: away === null ? null : 'On a call',
     open: (id) => {
@@ -1020,17 +1023,18 @@ function choose(now: number): Choice {
   };
 }
 
-/** The bar, or nothing when there is nothing for it to hold. */
-function syncBar(on: boolean, now: number): void {
-  const p = barProps();
+/** The bar: the time, then the timers and call there are. */
+function syncBar(on: boolean, now: number, shownTimer?: string): void {
+  const p = barProps(shownTimer);
   const has = on && (p.timers.length > 0 || p.call !== null);
   document.body.classList.toggle('barred', has);
   const signature = JSON.stringify([has, p.timers, p.call]);
   if (bar?.signature !== signature) {
     const view = barView(p);
-    barEl.replaceChildren(...(has ? [view.root] : []));
+    barEl.replaceChildren(barClock, ...(has ? [view.root] : []));
     bar = { signature, view };
   }
+  barClock.textContent = clockText(new Date(now)).time;
   bar.view.tick?.(now);
 }
 
@@ -1084,16 +1088,16 @@ function render(): void {
   boxEl.classList.toggle('made', made !== null);
   dismissFull.hidden = !(onPage && page?.fullscreen);
   syncPages(onPage ? page : null);
-  // Timers sit in the bar over everything but the clock (which draws them itself), the alarm,
-  // one timer filling the screen, and a full-screen page, which has nothing over it but bubbles.
+  // The bar is over everything but the idle clock (which draws the timers itself), the alarm
+  // and a full-screen page, which has nothing over it but bubbles.
   const full = onPage && page?.fullscreen === true;
-  const barred = !full && !/^(\["(idle|timer)"|alarm:)/.test(shown.signature);
+  const barred = !full && !/^(\["idle"|alarm:)/.test(shown.signature);
   // The bar is part of the view's own top row, which a view redraws when it changes.
   if (barred) {
     const slot = shown.view.root.querySelector('.bar-slot')!;
     if (barEl.parentElement !== slot) slot.append(barEl);
   }
-  syncBar(barred, now);
+  syncBar(barred, now, next.timerId);
   syncBubbles(full && 'bubbles' in timers ? timers.bubbles : [], now);
   setRinging(timers.kind === 'alarm');
 }

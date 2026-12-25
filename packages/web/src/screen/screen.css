@@ -1874,11 +1874,18 @@ button:disabled {
   color: var(--ink-3);
   letter-spacing: 0;
 }
-/* the timers, over everything but the clock */
+/* the time and the timers, over everything but the idle clock: items of the view's own top row */
+.bar-slot,
 .bar-host {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 5;
+  display: contents;
+}
+.bar-host .clock {
+  flex: none;
+  margin-right: auto;
+  font-size: 11vmin;
+  font-weight: 600;
+  line-height: 9vmin;
+  letter-spacing: -0.03em;
 }
 .bar-t {
   display: flex;
@@ -1922,10 +1929,9 @@ button:disabled {
 .barred .pg {
   top: 31vmin;
 }
-.tm-back {
+.tm-a .hd {
   position: absolute;
-  top: 4.4vmin;
-  left: 4.4vmin;
+  inset: 0 0 auto;
 }
 .cd {
   grid-template-columns: minmax(0, 1fr);
@@ -2170,14 +2176,9 @@ button:disabled {
 .tabs .back {
   flex: none;
 }
-.bar-slot {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.bar-host {
-  position: static;
-}
 .bar-host .bar-t {
+  flex: 1 1 auto;
+  min-width: 0;
   height: 9vmin;
   padding: 0;
   gap: 1.4vmin;
@@ -2294,14 +2295,9 @@ button:disabled {
   .tabs .back {
     margin-left: auto;
   }
-  .bar-slot {
+  .bar-host .bar-t {
     order: 1;
     flex: 1 0 100%;
-  }
-  .bar-slot:not(:has(.tchip)) {
-    display: none;
-  }
-  .bar-host .bar-t {
     height: 8vmin;
   }
   .bar-host .tchip {
@@ -2334,11 +2330,6 @@ button:disabled {
 .cd .hd h1 {
   flex-shrink: 100;
 }
-@media (orientation: landscape) {
-  .bar-slot {
-    flex-basis: auto;
-  }
-}
 .bar-host .tchip.call,
 .i-a .tchip.call {
   flex: none;
@@ -2354,8 +2345,26 @@ button:disabled {
   .bar-host .bar-t {
     gap: 1vmin;
   }
+  /* a name gives way before a timer is cut off */
   .bar-host .tchip {
-    padding: 0 2vmin;
+    flex: 0 1 auto;
+    min-width: 21vmin;
+    padding: 0 1.8vmin;
+    gap: 1vmin;
+  }
+  .bar-host .tchip .n {
+    min-width: 0;
+  }
+  .hd h1,
+  .cd .hd h1 {
+    min-width: 11vmin;
+  }
+  .tm-a {
+    padding-top: 12vmin;
+    gap: 3vmin;
+  }
+  .tm-a .rg {
+    width: 52vmin;
   }
 }
 /* an artifact's card in the thread */
@@ -2390,16 +2399,6 @@ button:disabled {
   border-color: transparent;
   background: transparent;
 }
-.av .clock {
-  flex: none;
-  font-size: 5vmin;
-  font-weight: 600;
-}
-.av .bar-slot {
-  order: 0;
-  position: relative;
-  flex: 1 1 0;
-}
 .av .bar-host .bar-t {
   height: 7vmin;
 }
@@ -2427,11 +2426,11 @@ button:disabled {
 .av .bar-host .bar-t.all {
   position: absolute;
   z-index: 6;
-  top: -4.5vmin;
-  left: 0;
+  top: 1.5vmin;
+  left: 44vmin;
   flex-wrap: wrap;
   width: max-content;
-  max-width: 70vw;
+  max-width: calc(100vw - 46vmin);
   height: auto;
   padding: 1vmin;
   border-radius: 4.5vmin;
@@ -2537,18 +2536,24 @@ button:disabled {
   .av .speak span {
     display: inline;
   }
-  .av .bar-t:not(.all) .past3 {
-    display: none;
-  }
-  .av .tmore.wide {
-    display: block;
-  }
+}
+.av .bar-t:not(.all) .past {
+  display: none;
+}
+.av .tmore {
+  display: block;
 }
 @media (orientation: portrait) {
-  .av .bar-t:not(.all) .past1 {
-    display: none;
+  .av .hd {
+    flex-wrap: wrap;
+    height: auto;
   }
-  .av .tmore.upright {
-    display: block;
+  .barred .pg.made:not(.full, .carded) {
+    top: 21vmin;
+  }
+  .av .bar-host .bar-t.all {
+    top: 12vmin;
+    left: 2vmin;
+    max-width: 96vw;
   }
 }

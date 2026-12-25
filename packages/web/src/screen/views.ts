@@ -92,7 +92,7 @@ export function edgeTab(count: number, onClick: () => void): HTMLElement {
   return b;
 }
 
-/** Where the timers go in a view's one top row. */
+/** Where the clock and the timers go in a view's one top row. */
 const barSlot = (): HTMLElement => el('div', 'bar-slot');
 
 // --- idle ------------------------------------------------------------------
@@ -533,6 +533,9 @@ export interface BarProps {
   toCall(): void;
 }
 
+/** How many timers an artifact's row has room for. */
+const ROOM = 3;
+
 /** The running timers, soonest first. */
 export function barView(p: BarProps): View {
   const root = el('div', 'bar-t');
@@ -544,21 +547,16 @@ export function barView(p: BarProps): View {
   }
   const chips = p.timers.map((t, i) => {
     const b = button(t.state === 'paused' ? 'tchip paused' : 'tchip', '', () => p.open(t.id));
-    b.classList.toggle('past1', i >= 1);
-    b.classList.toggle('past3', i >= 3);
+    b.classList.toggle('past', i >= ROOM);
     const time = el('span', 'tm num');
     b.append(el('span', 'n', timerName(t)), time);
     root.append(b);
     return { t, time };
   });
   // Where there is room for only some of them (an artifact's row), the rest are behind a count.
-  for (const [cls, room] of [
-    ['upright', 1],
-    ['wide', 3],
-  ] as const) {
-    if (p.timers.length <= room) continue;
-    const count = `+${p.timers.length - room}`;
-    const more = button(`tmore ${cls}`, count, () => {
+  if (p.timers.length > ROOM) {
+    const count = `+${p.timers.length - ROOM}`;
+    const more = button('tmore', count, () => {
       const all = root.classList.toggle('all');
       more.replaceChildren(all ? icon('close') : count);
       more.setAttribute('aria-label', all ? 'Fewer timers' : 'More timers');
@@ -591,7 +589,6 @@ export interface ArtifactProps {
   foot: ChatFoot;
   /** The chat's newest answer, and what is being heard. */
   said: readonly Line[];
-  clock(now: number): string;
 }
 
 export interface ArtifactView extends View {
@@ -611,12 +608,10 @@ export function artifactView(first: ArtifactProps): ArtifactView {
   let p = first;
   const root = fill('av');
   const hd = el('div', 'hd');
-  const clock = el('span', 'clock num');
   const ctl = el('div', 'ctl');
   const over = el('div', 'said gone');
   hd.append(
     iconButton('back', 'back', 'Back', () => p.back()),
-    clock,
     barSlot(),
     ctl,
   );
@@ -729,13 +724,7 @@ export function artifactView(first: ArtifactProps): ArtifactView {
   drawControls();
   drawSaid();
   if (first.foot.kind !== 'idle' && first.said.length > 0) show();
-  return {
-    root,
-    sync,
-    tick(now) {
-      clock.textContent = p.clock(now);
-    },
-  };
+  return { root, sync };
 }
 
 // --- a page ----------------------------------------------------------------
@@ -806,8 +795,10 @@ export interface TimerProps {
 export function timerView(p: TimerProps): View {
   const t = p.timer;
   const root = fill('tm-a');
-  if (p.back) root.append(iconButton('back tm-back', 'back', 'Back', p.back));
-  root.append(el('div', 'tl', timerName(t)));
+  const hd = el('div', 'hd');
+  if (p.back) hd.append(iconButton('back', 'back', 'Back', p.back));
+  hd.append(barSlot());
+  root.append(hd, el('div', 'tl', timerName(t)));
   const rg = el('div', 'rg');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 100 100');

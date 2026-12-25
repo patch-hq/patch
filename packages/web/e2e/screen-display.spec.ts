@@ -605,6 +605,91 @@ test('?theme= forces day or night, and the clock decides otherwise (dark 19:00 t
 });
 
 for (const [name, size] of [
+  ['landscape', BAR_SIZE],
+  ['portrait', { width: BAR_SIZE.height, height: BAR_SIZE.width }],
+] as const) {
+  test(`the time is large and in one piece on every screen with a bar (${name})`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize(size);
+    await page.route('**/api/chats/c1/artifact/a1/view', (route) =>
+      route.fulfill({ json: { url: '/api/chats/c1/artifact/a1?link=x' } }),
+    );
+    await page.route('**/api/chats/c1/artifact/a1?**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><h1>Christmas Day</h1>' }),
+    );
+    const s = await open(page, {
+      chats: [chatOf('c1', 'Christmas dinner prep planning', 'waiting_for_user')],
+      messages: {
+        c1: [
+          { role: 'user', content: 'Make me a plan' },
+          {
+            type: 'chat.artifact',
+            artifactId: 'a1',
+            title: 'Christmas Day',
+            url: '/api/chats/c1/artifact/a1?sig=x',
+            path: 'plan.html',
+            ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+            updatedAt: Date.now(),
+          } as { type: 'chat.artifact' },
+        ],
+      },
+    });
+    const three = [
+      timerOf('t1', 'Baste turkey'),
+      timerOf('t2', 'Potatoes'),
+      timerOf('t3', 'Bread sauce'),
+    ];
+    const clock = page.locator('.bar-host .clock');
+    const check = async (view: string): Promise<void> => {
+      for (const timers of [[], three]) {
+        s.timers(timers);
+        await expect(page.locator('.bar-host .tchip')).toHaveCount(timers.length);
+        await expect(clock).toHaveText(/^\d\d:\d\d$/);
+        await expect(clock).toBeInViewport({ ratio: 1 });
+        const px = await clock.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+        expect(px).toBeGreaterThan(size.width < size.height ? size.width / 10 : size.height / 10);
+        const at = (await clock.boundingBox())!;
+        const row = clock.locator(
+          'xpath=ancestor::*[contains(@class,"hd") or contains(@class,"tabs")]',
+        );
+        const others = await row
+          .locator('button:visible, h1, .tab')
+          .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+        for (const o of others) {
+          const apart =
+            o.right <= at.x + 1 ||
+            o.left >= at.x + at.width - 1 ||
+            o.bottom <= at.y + 1 ||
+            o.top >= at.y + at.height - 1;
+          expect(apart, `${view}: ${JSON.stringify([o, at])}`).toBe(true);
+          expect(o.right, `${view} runs off the side`).toBeLessThanOrEqual(size.width + 1);
+        }
+        await page.screenshot({ path: info.outputPath(`${view}-${timers.length}.png`) });
+      }
+    };
+    s.screen([pageOf('p', 'Gravy', '<h1>Gravy</h1>')], 'p');
+    await check('page');
+    await page.getByRole('button', { name: 'Chats' }).click();
+    await check('chats');
+    await page.getByRole('button', { name: 'Open' }).click();
+    await check('chat');
+    await page.locator('.made').click();
+    await expect(page.locator('iframe[title="Christmas Day"]')).toBeVisible();
+    await check('artifact');
+    // One timer opened to fill the screen: the others stay in the bar, and the time with them.
+    await page.locator('.tchip', { hasText: 'Potatoes' }).click();
+    await expect(page.locator('.tm-a .tl')).toHaveText('Potatoes');
+    await expect(page.locator('.tchip .n')).toHaveText(['Baste turkey', 'Bread sauce']);
+    await expect(clock).toBeInViewport({ ratio: 1 });
+    const [hd, name] = [page.locator('.tm-a .hd'), page.locator('.tm-a .tl')];
+    const [a, b] = [(await hd.boundingBox())!, (await name.boundingBox())!];
+    expect(a.y + a.height).toBeLessThanOrEqual(b.y);
+    await page.screenshot({ path: info.outputPath('timer.png') });
+  });
+}
+
+for (const [name, size] of [
   ['landscape', { width: 2000, height: 1200 }],
   ['portrait', { width: 1200, height: 2000 }],
 ] as const) {
@@ -1081,7 +1166,7 @@ test(`with three timers up, a page and a chat keep most of the screen`, async ({
     return (b.width * b.height) / (THREE_TIMERS_SIZE.width * THREE_TIMERS_SIZE.height);
   };
   const whole = async (): Promise<void> => {
-    const slot = (await page.locator('.bar-slot').boundingBox())!;
+    const slot = (await page.locator('.bar-host .bar-t').boundingBox())!;
     for (const c of await page.locator('.tchip').all()) {
       const b = (await c.boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(slot.x - 1);
@@ -1262,14 +1347,13 @@ for (const [way, size] of [
     await card.click();
     const frame = page.frameLocator('iframe[title="Christmas plan"]');
     await expect(frame.getByText('Version 1')).toBeVisible();
-    await expect(page.locator('.bar-slot').getByText('Turkey')).toBeVisible();
+    await expect(page.locator('.bar-host').getByText('Turkey')).toBeVisible();
     await page.screenshot({ path: info.outputPath('artifact.png') });
     const box = (await page.locator('iframe[title="Christmas plan"]').boundingBox())!;
     expect((box.width * box.height) / (size.width * size.height)).toBeGreaterThan(0.84);
 
     // The last answer floats over it from the Chat button. A swipe takes a message away, and a tap goes to the chat.
     await frame.getByLabel('Baste').check();
-    await expect(page.locator('.av .clock')).toHaveText(/^\d\d:\d\d$/);
     const chat = page.getByRole('button', { name: 'Chat', exact: true });
     const said = page.locator('.said');
     await expect(said).toBeHidden();
@@ -1325,12 +1409,12 @@ for (const [way, size] of [
     // With more timers than the row has room for, the rest are behind a count.
     s.timers(['Turkey', 'Potatoes', 'Sprouts', 'Bread sauce'].map((n, i) => timerOf(`t${i}`, n)));
     const more = page.getByRole('button', { name: 'More timers' });
-    await expect(more).toHaveText(way === 'portrait' ? '+3' : '+1');
+    await expect(more).toHaveText('+1');
     const [row, ctl] = await Promise.all([
       more.boundingBox(),
       page.locator('.av .ctl').boundingBox(),
     ]);
-    expect(row!.x + row!.width).toBeLessThanOrEqual(ctl!.x);
+    expect(row!.x + row!.width <= ctl!.x || row!.y >= ctl!.y + ctl!.height).toBe(true);
     await page.screenshot({ path: info.outputPath('timers.png') });
     await more.click();
     await expect(page.locator('.tchip', { hasText: 'Bread sauce' })).toBeInViewport({ ratio: 1 });
