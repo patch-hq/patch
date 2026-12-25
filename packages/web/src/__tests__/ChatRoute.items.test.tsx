@@ -8,10 +8,11 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { newRow, useChatStore } from '@patch/client';
+import { type ChatEventEntry, newRow, useChatStore, usePresenceStore } from '@patch/client';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import type { WireEvent } from '@patch/wire';
+import { useUiStore } from '../stores/uiStore.js';
+import type { AttachmentRef, WireEvent } from '@patch/wire';
 
 function renderChat(chatId: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -159,5 +160,272 @@ describe('ChatRoute — items button', () => {
 
     expect(archive).toHaveBeenCalledWith(chatId, ['a7']);
     await waitFor(() => expect(screen.getAllByTestId('artifact-row')).toHaveLength(6));
+  });
+});
+
+function seedDeployChat(folder = 'foo'): void {
+  useChatStore.getState().hydrate([
+    {
+      chatId: 'c1',
+      hostId: 'd1',
+      permissionMode: 'bypassPermissions' as const,
+      name: 'deploy',
+      folder,
+      chatStatus: { state: 'idle', since: 0 },
+      status: 'active',
+      pinned: false,
+      pinnedAt: null,
+      disabled: false,
+      lastUpdated: 0,
+      lastActivityAt: 0,
+      goalSet: null,
+      reminder: null,
+      pendingWake: null,
+      todos: [],
+    },
+  ]);
+}
+
+function resetTranscriptTest(): void {
+  useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
+  useUiStore.getState().clearToasts();
+  usePresenceStore.getState().setConnection('connected');
+  usePresenceStore.getState().setHostOnline('d1', true);
+}
+
+describe('ChatRoute — patch_ask_human card', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_800_000_000_000);
+    resetTranscriptTest();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function ask(args: Record<string, unknown>): void {
+    seedDeployChat();
+    useChatStore.getState().applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 1,
+      tool: 'mcp__patch__patch_ask_human',
+      args,
+      callId: 'call-1',
+    });
+  }
+
+  it('shows the task with a clickable link and a copyable code, outside any tool group', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    ask({
+      task: 'Open https://device.example.com/activate and enter ABCD-EFGH',
+      why: 'until then the login is blocked',
+    });
+    renderChat('c1');
+    expect(screen.getByTestId('ask-human-task').textContent).toContain('and enter ABCD-EFGH');
+    expect(screen.getByTestId('ask-human-why').textContent).toContain('blocked');
+    const link = screen.getByTestId('ask-human-link');
+    expect(link.getAttribute('href')).toBe('https://device.example.com/activate');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.queryByTestId('tool-group')).toBeNull();
+    const code = screen.getByTestId('ask-human-code');
+    fireEvent.click(code);
+    expect(writeText).toHaveBeenCalledWith('ABCD-EFGH');
+    await vi.waitFor(() => expect(code.getAttribute('data-copied')).toBe('true'));
+  });
+
+  it('leaves a request with unreadable args as the ordinary row', () => {
+    ask({ nope: true });
+    renderChat('c1');
+    expect(screen.queryByTestId('ask-human-card')).toBeNull();
+  });
+});
+
+describe('ChatRoute — patch_report', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_800_000_000_000);
+    resetTranscriptTest();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function call(result: { result: string; isError?: boolean }): void {
+    seedDeployChat();
+    useChatStore.getState().applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 1,
+      tool: 'mcp__patch__patch_report',
+      args: { title: 'Morning email', body: '3 need a reply:\n\n- Ruth\n- Plumber' },
+      callId: 'call-1',
+    });
+    useChatStore.getState().applyEvent({
+      type: 'chat.tool_result',
+      chatId: 'c1',
+      seq: 2,
+      tool: 'mcp__patch__patch_report',
+      callId: 'call-1',
+      ...result,
+    } as never);
+  }
+
+  it('draws a kept report as a card with a Report chip, title and markdown body', () => {
+    call({ result: '{"ok":true,"id":"r1"}' });
+    renderChat('c1');
+    const card = screen.getByTestId('report-card');
+    expect(card.textContent).toContain('Report');
+    expect(screen.getByTestId('report-title').textContent).toBe('Morning email');
+    expect(card.querySelectorAll('.md li')).toHaveLength(2);
+  });
+
+  it('draws a failed call as an ordinary tool row', () => {
+    call({ result: 'report_refused', isError: true });
+    renderChat('c1');
+    expect(screen.queryByTestId('report-card')).toBeNull();
+  });
+});
+
+describe('ChatRoute — Skill tool call', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(1_800_000_000_000);
+    resetTranscriptTest();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('shows the reason instead of a link when the skill lives outside the chat folder', async () => {
+    vi.spyOn(api, 'skills').mockResolvedValue({
+      skills: ['plant'],
+      paths: { plant: '/home/tom/.claude/skills/plant.md' },
+      descriptions: { plant: 'Sow what is in season.' },
+      frontmatter: {},
+    });
+    seedDeployChat('/home/tom/projects/bus');
+    useChatStore.getState().applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 1,
+      tool: 'Skill',
+      args: { skill: 'plant' },
+      callId: 'call-1',
+    });
+    renderChat('c1');
+
+    screen.getByTestId('tool-call-summary').click();
+    const reason = await screen.findByTestId('tool-call-skill-unavailable');
+    expect(reason.textContent).toContain('outside this folder');
+    expect(screen.queryByTestId('tool-call-skill-link')).toBeNull();
+  });
+
+  it('draws a skill it cannot open as an inert chip whose tooltip says why', async () => {
+    vi.spyOn(api, 'skills').mockResolvedValue({
+      skills: ['process-bits'],
+      paths: { 'process-bits': '/home/tom/.claude/skills/process-bits/SKILL.md' },
+      descriptions: {},
+      frontmatter: {},
+    });
+    seedDeployChat('/home/tom/projects/bus');
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 1,
+      role: 'user',
+      content: 'then run /process-bits',
+    } as never);
+    renderChat('c1');
+
+    const chip = await screen.findByTestId('msg-skill-chip-inert');
+    expect(chip.textContent).toBe('Process bits');
+    expect(chip.getAttribute('title')).toContain('outside this folder');
+    expect(screen.queryByTestId('msg-skill-link')).toBeNull();
+  });
+});
+
+describe('ChatRoute — image-only message', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+  });
+
+  it('renders the attachment and no empty text bubble for a user message with no text', () => {
+    const chatId = 'c-img';
+    const img: AttachmentRef = {
+      id: '01ABC',
+      name: 'image.jpg',
+      mimeType: 'image/jpeg',
+      kind: 'image',
+    };
+    useChatStore.getState().adoptRow(newRow(chatId, 'd1', '/x/folder'));
+    useChatStore.getState().addLocalMessage(chatId, '', 'L1', [img]);
+    focusChat(chatId);
+
+    renderChat(chatId);
+
+    expect(screen.getByTestId('msg-attachment-img')).toBeInTheDocument();
+    expect(screen.queryByTestId('msg-content')).not.toBeInTheDocument();
+  });
+});
+
+describe('ChatRoute — live voice-note (transcribing) bubble', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+  });
+
+  it('renders a live "transcribing" placeholder bubble for an in-flight voice note (empty content)', () => {
+    const chatId = 'c-vn';
+    useChatStore.getState().adoptRow(newRow(chatId, 'd1', '/x/folder'));
+    useChatStore.getState().addTranscribingMessage(chatId, 'VN1');
+    focusChat(chatId);
+
+    renderChat(chatId);
+
+    expect(screen.getByTestId('msg-transcribing')).toBeInTheDocument();
+  });
+
+  it('once resolved, the same bubble shows the recognised text and drops the transcribing placeholder', () => {
+    const chatId = 'c-vn2';
+    useChatStore.getState().adoptRow(newRow(chatId, 'd1', '/x/folder'));
+    useChatStore.getState().addTranscribingMessage(chatId, 'VN2');
+    useChatStore.getState().resolveTranscription(chatId, 'VN2', 'check the oven');
+    focusChat(chatId);
+
+    renderChat(chatId);
+
+    expect(screen.queryByTestId('msg-transcribing')).not.toBeInTheDocument();
+    expect(screen.getByText('check the oven')).toBeInTheDocument();
+  });
+});
+
+describe('repeated turn errors', () => {
+  const err = (seq: number, content: string): ChatEventEntry => ({
+    seq,
+    kind: 'error',
+    errorCode: 'handoff_overflow',
+    content,
+  });
+
+  function renderWith(timeline: ChatEventEntry[]): void {
+    useChatStore.getState()._reset();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    seedDeployChat();
+    useChatStore.setState((st) => ({ timelines: { ...st.timelines, c1: timeline } }));
+    renderChat('c1');
+  }
+
+  it('draws three identical consecutive errors once', () => {
+    renderWith([err(1, 'limit hit'), err(2, 'limit hit'), err(3, 'limit hit')]);
+    expect(screen.getAllByTestId('turn-error')).toHaveLength(1);
+  });
+
+  it('still draws a different error', () => {
+    renderWith([err(1, 'limit hit'), err(2, 'other'), err(3, 'limit hit')]);
+    expect(screen.getAllByTestId('turn-error')).toHaveLength(3);
   });
 });

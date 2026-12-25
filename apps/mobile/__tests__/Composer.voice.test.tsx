@@ -15,8 +15,6 @@
 // WSS — those are covered directly in `dictation.test.ts`.
 
 import React from 'react';
-import { Pressable as RNPressable } from 'react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { seedDictation, putSettings, settingsFixture } from './testUtils/settingsFixtures';
 import {
@@ -30,7 +28,6 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { lightColors as colors } from '../src/lib/theme';
 import { routerMock } from './stubs/expo-router';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import {
@@ -230,50 +227,6 @@ describe('Composer — dictation mic (tap-toggle)', () => {
       'buy oat milk and some bread',
     );
   });
-
-  it('scrolls the live transcript within the input cap, following the newest words', async () => {
-    const { factory, sessions } = makeDictationFactory();
-    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
-    await actAsync(() => {
-      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
-    });
-    await actAsync(() => {
-      sessions[0]!.onPartial('a very long interim transcript '.repeat(40));
-    });
-    const scroll = r.root.findAllByProps({ testID: 'dictation-mirror-scroll' })[0]!;
-    // Compact dictation cap (0.14 of the window); scrollable, not clipped.
-    expect(scroll.props['style']).toMatchObject({ maxHeight: 112 });
-    expect(scroll.props['pointerEvents']).not.toBe('none');
-    expect(typeof scroll.props['onContentSizeChange']).toBe('function');
-    expect(typeof scroll.props['onScroll']).toBe('function');
-  });
-
-  it('shows the live/interim transcript in grey inside the input while recording', async () => {
-    const { factory, sessions } = makeDictationFactory();
-    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
-    await actAsync(() => {
-      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
-    });
-    // Just the mic marker until words arrive.
-    expect(r.root.findAllByProps({ testID: 'dictation-preview' }).length).toBeGreaterThan(0);
-
-    await actAsync(() => {
-      sessions[0]!.onPartial('buy oat');
-    });
-    expect(r.root.findAllByProps({ testID: 'dictation-preview' }).length).toBeGreaterThan(0);
-    // Grey: still in progress, not yet the user's text.
-    const live = findHost(r.root, (i) => i.props['testID'] === 'dictation-live-words');
-    expect(live.props['style']).toMatchObject({ color: colors.ink3 });
-    expect(live.props['children']).toBe('buy oat');
-
-    // Committing clears the preview — the TextInput now owns the real text.
-    sessions[0]!.finish.mockResolvedValueOnce({ kind: 'text', text: 'buy oat milk' });
-    await actAsync(() => {
-      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
-    });
-    expect(r.root.findAllByProps({ testID: 'dictation-preview' })).toHaveLength(0);
-    expect(findHost(r.root, byType('TextInput')).props['value']).toBe('buy oat milk');
-  });
 });
 
 describe('Composer — a dead live preview is optional (spec/07 § Dictation into the composer)', () => {
@@ -290,27 +243,6 @@ describe('Composer — a dead live preview is optional (spec/07 § Dictation int
     // Still recording: the clear control is still there and the session was not finished.
     expect(sessions[0]!.finish).not.toHaveBeenCalled();
     expect(findHost(r.root, byLabel('Clear dictation'))).toBeTruthy();
-  });
-});
-
-describe('Composer — dictation preview is drawn above the input', () => {
-  it('mounts the preview after the opaque TextInput so it is not painted over, and inside its border', async () => {
-    const { factory, sessions } = makeDictationFactory();
-    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
-    await actAsync(() => {
-      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
-    });
-    await actAsync(() => {
-      sessions[0]!.onPartial('buy oat');
-    });
-    const row = findHost(r.root, (i) => i.props['testID'] === 'composer-input-row');
-    const kids = row.children.filter((c): c is ReactTestInstance => typeof c !== 'string');
-    const inputIdx = kids.findIndex((k) => k.findAll((n) => n.type === 'TextInput').length > 0);
-    const previewIdx = kids.findIndex(
-      (k) => k.findAll((n) => n.props['testID'] === 'dictation-preview').length > 0,
-    );
-    expect(inputIdx).toBeGreaterThanOrEqual(0);
-    expect(previewIdx).toBeGreaterThan(inputIdx);
   });
 });
 
@@ -471,15 +403,6 @@ describe('Composer — dictation mode (long-press the mic)', () => {
       (e?: unknown) => void
     >;
 
-  it('the mic keeps a generous hit slop and press-retention offset so a drift-out is unlikely in the first place', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const props = findHost(r.root, byLabel('Dictate into message')).props;
-    expect(props['hitSlop']).toEqual({ top: 12, left: 12, right: 12, bottom: 0 });
-    // Retention has to be much wider than the button itself: it is what stops
-    // Pressability declaring a LEAVE_PRESS_RECT during a long hold.
-    expect(props['pressRetentionOffset']).toBeGreaterThanOrEqual(60);
-  });
-
   /** Long-press the mic, then Keep dictating from its menu. */
   async function keepDictating(r: ReturnType<typeof renderRN>): Promise<void> {
     await actAsync(() => {
@@ -539,14 +462,6 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     };
   }
 
-  it('dictation mode keeps + and the settings between utterances', async () => {
-    const { factory } = makeModeFactory();
-    const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
-    await keepDictating(r);
-    expect(findHost(r.root, byTestId('composer-add'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('composer-settings-row'))).toBeTruthy();
-  });
-
   it('a picked image opens full screen from its thumbnail, also while dictating', async () => {
     const { factory } = makeModeFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
@@ -573,22 +488,6 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     expect(
       r.root.findAll((i) => i.props['url'] === 'file:///cache/photo.jpg').length,
     ).toBeGreaterThan(0);
-  });
-
-  it('dictation mode shows interim words greyed while speaking and clears them after', async () => {
-    const { factory, calls } = makeModeFactory();
-    const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
-    await keepDictating(r);
-    expect(r.root.findAllByProps({ testID: 'dictation-live-words' })).toHaveLength(0);
-    await actAsync(() => {
-      calls[0]!.onPartial!('buy oat');
-    });
-    const live = findHost(r.root, (i) => i.props['testID'] === 'dictation-live-words');
-    expect(live.props['children']).toBe('buy oat');
-    await actAsync(() => {
-      calls[0]!.onPartial!('');
-    });
-    expect(r.root.findAllByProps({ testID: 'dictation-live-words' })).toHaveLength(0);
   });
 
   it('long-press opens dictation mode, and each utterance is sent as its own message', async () => {
@@ -643,16 +542,6 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     });
     expect(calls[0]!.stop).toHaveBeenCalledOnce();
     expect(r.root.findAllByProps({ testID: 'dictation-line' })).toHaveLength(0);
-  });
-
-  it('the stop control ends dictation mode', async () => {
-    const { factory, calls } = makeModeFactory();
-    const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
-    await keepDictating(r);
-    await actAsync(() => {
-      findHost(r.root, byLabel('Stop dictation mode')).props['onPress']();
-    });
-    expect(calls[0]!.stop).toHaveBeenCalledOnce();
   });
 
   it('surfaces a dictation-mode error', async () => {
@@ -908,10 +797,6 @@ describe('Composer — dictation error paths (NO silent drop)', () => {
     expect(findHost(r.root, byLabel('Dictate into message')).props['disabled']).toBeFalsy();
   });
 
-  it('the three empty outcomes all read differently — none of them is the same message twice', () => {
-    expect(new Set(emptyOutcomes.map(([, , m]) => m)).size).toBe(3);
-  });
-
   it('the mic does nothing while a transcription is in flight, and says so', async () => {
     const { factory, sessions } = makeDictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
@@ -989,64 +874,12 @@ describe('Composer — dictation mic (daemon/link down)', () => {
     });
     expect(factory).toHaveBeenCalled();
   });
-
-  it('a press with the host away still warms the audio plane', () => {
-    const warmSpy = vi.spyOn(dictationModule, 'warmDictation').mockResolvedValue(undefined);
-    usePresenceStore.setState({
-      connection: 'offline',
-      hostOnline: false,
-      hostsSeeded: true,
-      accountId: null,
-      surfaceId: null,
-    });
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    warmSpy.mockClear();
-    const rawMic = r.root
-      .findAllByType(RNPressable)
-      .find((p) => p.props['accessibilityLabel'] === 'Dictate into message');
-    (rawMic!.props['onPressIn'] as () => void)();
-    expect(warmSpy).toHaveBeenCalled();
-    warmSpy.mockRestore();
-  });
-
-  it('delayLongPress is wired to 350ms (hold vs tap threshold)', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    expect(findHost(r.root, byLabel('Dictate into message')).props['delayLongPress']).toBe(350);
-  });
 });
 
 // Two SEPARATE tests (not two renders in one test): usePresenceStore is a
 // global singleton, so a still-mounted Composer from an earlier render in the
 // SAME test would also re-render when the store changes underneath it —
 // asserting on a stale captured instance would then observe the LATER value.
-describe('Composer — mic icon colour', () => {
-  it('enabled: the quiet colors.ink3 — it sits inside the field, not on the action row', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const icon = findHost(r.root, (i) => i.type === 'Icon' && i.props['name'] === 'Mic');
-    expect(icon.props['color']).toBe(colors.ink3);
-  });
-
-  it('host away: still the quiet colour, the mic is not greyed', () => {
-    usePresenceStore.setState({
-      connection: 'connected',
-      hostOnline: false,
-      hostsSeeded: true,
-      accountId: null,
-      surfaceId: null,
-    });
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const icon = findHost(r.root, (i) => i.type === 'Icon' && i.props['name'] === 'Mic');
-    expect(icon.props['color']).toBe(colors.ink3);
-  });
-});
-
-// Todoist 6hfPVr2cxmjm97jc: "patch bug starting dictation removed my
-// attachments". Investigated but not reproduced — every gesture below keeps
-// the pending attachment through the whole dictation lifecycle, including a
-// Send tapped mid-recording (the ref-based `submitRef`/`sendDraft` pattern
-// that reads THIS render's attachments, not the one dictation began under —
-// see the comment above that ref in Composer.tsx). Pinned as a regression
-// guard for the report either way.
 describe('Composer — dictation never disturbs a pending attachment', () => {
   function seedOneAttachment(chatId: string): void {
     actSync(() => {

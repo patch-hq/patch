@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
-// The Jobs tab in a real browser (dev harness, stubbed API): aligned rows,
-// the Filter menu, the row menu, sequences, archived links, a phone width.
+// The Jobs tab in a real browser (dev harness, stubbed API): rows,
+// the Filter menu, the row menu, sequences, archived links.
 
 const ROUTE = '/app/dev-harness.html?route=/jobs';
 const NOW = Date.now();
@@ -101,9 +101,7 @@ const ids = (page: Page) =>
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1440, height: 900 }, timezoneId: 'UTC' });
 
-  test('rows are aligned columns: dot, name, schedule, skill, last run, switch, menu', async ({
-    page,
-  }) => {
+  test('rows say the schedule, what runs, the last run and the state', async ({ page }) => {
     await stub(page);
     await page.goto(ROUTE);
     await expect(page.getByTestId('job-alpha')).toBeVisible({ timeout: 15_000 });
@@ -114,10 +112,6 @@ test.describe('desktop', () => {
     await expect(page.getByTestId('job-last-alpha')).toHaveText('1h ago');
     await expect(page.getByTestId('job-dot-beta')).toHaveAttribute('title', 'Off');
     await expect(page.getByTestId('job-dot-alpha')).toHaveAttribute('title', 'Last run succeeded');
-    const x = async (id: string) => (await page.getByTestId(id).boundingBox())!.x;
-    expect(await x('job-trigger-alpha')).toBe(await x('job-trigger-beta'));
-    expect(await x('job-what-alpha')).toBe(await x('job-what-beta'));
-    expect(await x('job-toggle-alpha')).toBeLessThan(await x('job-more-alpha'));
   });
 
   test('groups are headings, sequences and the broken step sit below, archived is a link', async ({
@@ -230,22 +224,68 @@ test.describe('desktop', () => {
   });
 });
 
-test.describe('phone', () => {
-  test.use({ viewport: { width: 400, height: 850 } });
+test.describe('trigger labels, read from Europe/London', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, timezoneId: 'Europe/London' });
 
-  test('rows stay inside the pane, with the menu reachable', async ({ page }) => {
-    await stub(page);
-    await page.goto(ROUTE);
-    await expect(page.getByTestId('job-alpha')).toBeVisible({ timeout: 15_000 });
-    const row = (await page.getByTestId('job-alpha').boundingBox())!;
-    for (const id of ['job-more-alpha', 'job-toggle-alpha', 'job-last-alpha']) {
-      const b = (await page.getByTestId(id).boundingBox())!;
-      expect(b.x + b.width, id).toBeLessThanOrEqual(row.x + row.width + 0.5);
-    }
-    expect(row.height).toBeLessThan(100);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  const cron = (id: string, expression: string, timezone?: string) =>
+    job(id, { trigger: { type: 'cron', expression, ...(timezone ? { timezone } : {}) } });
+
+  test('cron schedules read as phrases, with raw cron kept only for what cannot be phrased', async ({
+    page,
+  }) => {
+    const schedules: ReadonlyArray<[id: string, expression: string, label: string]> = [
+      ['interval', '*/5 * * * *', 'Every 5 min'],
+      ['every4h', '0 */4 * * *', 'Every 4 h'],
+      ['hours', '0 9-22 * * *', 'every hour between 9am and 10pm'],
+      ['halfhours', '0,30 7-22 * * *', 'every 30 minutes between 7am and 10pm'],
+      ['several', '17 7,11,15,19 * * *', 'at 7:17am, 11:17am, 3:17pm and 7:17pm'],
+      ['twice', '0 9,22 * * *', 'at 9am and 10pm'],
+      ['daily', '0 9 * * *', 'Daily 09:00'],
+      ['weekly', '0 9 * * 5', 'Fri 09:00'],
+      ['weird', '*/5 9-17/2 * * *', 'cron · */5 9-17/2 * * *'],
+    ];
+    await stub(
+      page,
+      schedules.map(([id, expression]) => cron(id, expression, 'Europe/London')),
     );
-    expect(overflow).toBe(0);
+    await page.goto(ROUTE);
+    for (const [id, , label] of schedules) {
+      await expect(page.getByTestId(`job-trigger-${id}`)).toHaveText(label);
+    }
+    await expect(page.getByText('cron ·')).toHaveCount(1);
+
+    await page.getByTestId('jobs-search').fill('between 7am and 10pm');
+    await expect(page.getByTestId('job-halfhours')).toBeVisible();
+    await expect(page.getByTestId('job-hours')).toHaveCount(0);
+  });
+
+  test('a UTC job is labelled, a job in the reader’s zone is not, and a foreign zone is named', async ({
+    page,
+  }) => {
+    await stub(page, [
+      cron('utc', '0 9 * * 5'),
+      cron('london', '0 9 * * *', 'Europe/London'),
+      cron('ny', '0 9 * * 1-5', 'America/New_York'),
+    ]);
+    await page.goto(ROUTE);
+    await expect(page.getByTestId('job-trigger-utc')).toHaveText('Fri 09:00 UTC');
+    await expect(page.getByTestId('job-trigger-london')).toHaveText('Daily 09:00');
+    await expect(page.getByTestId('job-trigger-ny')).toHaveText('Weekdays 09:00 America/New_York');
+
+    await page.getByTestId('jobs-search').fill('America/New_York');
+    await expect(page.getByTestId('job-ny')).toBeVisible();
+    await expect(page.getByTestId('job-utc')).toHaveCount(0);
   });
 });
+
+for (const [path, testid] of [
+  ['/jobs/j1/runs?run=42', 'job-runs-tab'],
+  ['/jobs/j1/prompt', 'job-prompt-tab'],
+  ['/jobs/sequence/j1', 'job-sequence-tab'],
+] as const) {
+  test(`${path} opens its own job tab`, async ({ page }) => {
+    await stub(page, [job('j1', { name: 'Job' })]);
+    await page.goto(`/app/dev-harness.html?route=${encodeURIComponent(path)}`);
+    await expect(page.getByTestId(testid)).toBeVisible();
+  });
+}

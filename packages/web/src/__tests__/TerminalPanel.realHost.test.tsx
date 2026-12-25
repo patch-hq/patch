@@ -10,7 +10,9 @@
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, configure } from '@testing-library/react';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
@@ -93,8 +95,13 @@ describe('TerminalPanel against a real host shell', { timeout: 30_000 }, () => {
   it('the running indicator appears while a command runs and clears when it finishes', async () => {
     mount();
     await live();
-    type('sleep 0.5');
+    // The command blocks on a pipe until the test writes to it, so the running
+    // state lasts exactly as long as the test wants it to.
+    const gate = join(dir, 'gate');
+    execFileSync('mkfifo', [gate]);
+    type('cat gate');
     expect(screen.getByTestId('terminal-running')).toHaveTextContent('⌃C interrupts');
+    await writeFile(gate, 'released\n');
     await waitFor(() => expect(screen.queryByTestId('terminal-running')).toBeNull());
     idle();
   });
@@ -235,7 +242,10 @@ describe('TerminalPanel against a real host shell', { timeout: 30_000 }, () => {
     mount();
     await live();
     type('cat');
-    await new Promise((r) => setTimeout(r, 300));
+    type('still-reading');
+    await waitFor(() =>
+      expect(scroll().match(/still-reading\n/g)?.length).toBeGreaterThanOrEqual(2),
+    );
     expect(screen.getByTestId('terminal-running')).toBeInTheDocument();
     fireEvent.keyDown(input(), { key: 'c', ctrlKey: true });
     await waitFor(() => idle());

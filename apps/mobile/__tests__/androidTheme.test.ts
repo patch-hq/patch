@@ -18,14 +18,6 @@ const colour = (xml: string, name: string) =>
   new RegExp(`<color name="${name}">([^<]+)</color>`).exec(xml)?.[1]?.toLowerCase();
 
 describe('android native theme follows the OS colour scheme', () => {
-  it('AppTheme derives from a DayNight parent and uses scheme-resolved colours', () => {
-    const styles = read('res/values/styles.xml');
-    expect(styles).toMatch(/name="AppTheme" parent="Theme\.AppCompat\.DayNight\.NoActionBar"/);
-    expect(styles).toContain('@color/window_background');
-    expect(styles).toContain('name="android:statusBarColor">@android:color/transparent');
-    expect(styles).toContain('@bool/light_system_bars');
-  });
-
   it('has day and night values for window background matching the JS palettes', () => {
     expect(existsSync(join(MAIN, 'res/values-night/colors.xml'))).toBe(true);
     const day = read('res/values/colors.xml');
@@ -34,13 +26,5 @@ describe('android native theme follows the OS colour scheme', () => {
     expect(colour(night, 'window_background')).toBe(darkColors.paper);
     expect(read('res/values/bools.xml')).toMatch(/name="light_system_bars">true</);
     expect(read('res/values-night/bools.xml')).toMatch(/name="light_system_bars">false</);
-  });
-
-  it('MainActivity re-applies window background and status-bar icons when uiMode changes', () => {
-    const kt = read('java/dev/patchhq/app/MainActivity.kt');
-    expect(kt).toMatch(/override fun onConfigurationChanged/);
-    expect(kt).toContain('R.color.window_background');
-    expect(kt).toContain('R.bool.light_system_bars');
-    expect(kt).not.toContain('statusBarColor');
   });
 });

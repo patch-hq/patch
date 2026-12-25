@@ -36,3 +36,11 @@ test('the app is packaged hardened, on a current Electron', () => {
   // Nothing asks the app's binary to be a Node: the fuse refuses it.
   assert.doesNotMatch(read('src/first-run/index.ts'), /ELECTRON_RUN_AS_NODE/);
 });
+
+test('the app may use the camera for video calls: the entitlement and the reason macOS shows', () => {
+  assert.match(
+    read('build/entitlements.mac.plist'),
+    /com\.apple\.security\.device\.camera<\/key>\s*<true\/>/,
+  );
+  assert.match(read('electron-builder.yml'), /NSCameraUsageDescription: .+/);
+});

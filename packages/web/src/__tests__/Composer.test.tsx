@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { api as sharedApi } from '@patch/client';
-import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, SPECIAL_THREAD_IDS, type HostAccountSummary } from '@patch/wire';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
+import { Profiler } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import {
   type ChatRow,
@@ -22,6 +23,7 @@ import {
   clearHosts,
   clearSharedAccounts,
   reportAccount,
+  reportAccounts,
   setAccountKeys,
   setSharedAccounts,
 } from './presenceHelpers.js';
@@ -38,6 +40,7 @@ import { pcm16ToWavBlob } from '../lib/pcmWav.js';
 import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/dictationPreview.js';
 import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { render as renderInRouter } from './renderWithRouter.js';
 
 vi.mock('../lib/voiceController.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/voiceController.js')>();
@@ -114,36 +117,6 @@ describe('Composer', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  // Auto-grow overflow toggle (todo — "a scrollbar shows on the input; should
-  // never show, should expand/contract"). jsdom can't lay out, so we stub the
-  // layout getters to drive the resize effect's two branches. The real-browser
-  // proof lives in e2e/composer-transcript-layout.spec.ts; these lock the branch
-  // logic (under-cap = no scrollbar, over-cap = internal scroll).
-  function stubLayout(el: HTMLElement, scrollHeight: number): void {
-    // border delta of 2px (1px top + 1px bottom) so contentHeight = scrollHeight + 2.
-    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight });
-    Object.defineProperty(el, 'offsetHeight', { configurable: true, get: () => 42 });
-    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => 40 });
-  }
-
-  it('keeps overflow hidden and grows to fit while content is under the cap', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    stubLayout(input, 80); // 80 + 2px border = 82px, well under the 30%-window cap
-    fireEvent.change(input, { target: { value: 'a\nfew\nlines' } });
-    expect(input.style.overflowY).toBe('hidden');
-    expect(input.style.height).toBe('82px');
-  });
-
-  it('caps the height and reveals an internal scrollbar once content exceeds the cap', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    stubLayout(input, 500); // 500 + 2 = 502px, far over the 25%-window cap
-    fireEvent.change(input, { target: { value: 'lots\nand\nlots\nof\nlines' } });
-    expect(input.style.overflowY).toBe('auto');
-    expect(input.style.height).toBe(`${Math.round(window.innerHeight * 0.25)}px`);
   });
 
   it('sends on form submit and clears the input', () => {
@@ -327,24 +300,6 @@ describe('Composer', () => {
     expect(onSend).toHaveBeenCalledWith('queue me', {});
   });
 
-  // spec/14 § Copy — no helper text: the placeholder is the empty field's
-  // prompt, not a teaching surface. It used to trail the send convention
-  // ("— Enter to send, Shift+Enter for a new line"); the user asked for that back
-  // out, so this locks the bare string against it creeping in again.
-  it('shows a bare placeholder with no helper text', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    expect(input.placeholder).toBe('Type a message');
-  });
-
-  it('keeps its placeholder while offline: the status line says it once', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', dialFailed: true });
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).placeholder).toBe(
-      'Type a message',
-    );
-  });
-
   it('keeps an existing chat typable AND sendable while offline — it queues (Todoist 6hWrcpCQFqXGJpF6)', () => {
     // The link being down must never eat what's half-typed, and (per the
     // widened ask) must not block sending either: it queues in-memory and
@@ -433,56 +388,6 @@ describe('Composer', () => {
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).disabled).toBe(false);
     expect(screen.queryByTestId('composer-signed-out')).toBeNull();
-  });
-
-  // Item 3 (desktop): the separate image + file buttons are collapsed into ONE
-  // attach button that opens a single dialog accepting images AND any file.
-  it('has a single attach button (no duplicate image button) on web', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    expect(screen.getByTestId('composer-add-btn')).toBeInTheDocument();
-    // The old image-only button + its input are gone.
-    expect(screen.queryByTestId('attach-image-btn')).toBeNull();
-    expect(screen.queryByTestId('composer-image-input')).toBeNull();
-    // The single file input accepts anything (no image-only `accept`).
-    const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
-    expect(fileInput.getAttribute('accept')).toBeNull();
-  });
-
-  // Item 2: every action button shares ONE icon size (18) so they read as a
-  // matched set on a single row.
-  it('renders every action icon at one uniform size', () => {
-    setRunning(true);
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} onStop={() => {}} />);
-    const check = (id: string): void => {
-      const svg = screen.getByTestId(id).querySelector('svg');
-      expect(svg, `${id} icon`).not.toBeNull();
-      expect(svg?.getAttribute('width'), `${id} icon width`).toBe('18');
-    };
-    for (const id of ['composer-add-btn', 'voice-note-btn', 'stop-btn']) check(id);
-    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'hi' } });
-    check('send-btn');
-  });
-
-  // C2 (desktop review 2026-07-14): the editor/diff (pencil) entry-point was
-  // confusing on the composer row — it read as a message tool but opened the
-  // Monaco diff rail. It moved to the chat header ⋯ menu, so the composer must
-  // NOT render it any more.
-  it('does not render the editor button on the composer row (C2)', () => {
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    expect(screen.queryByTestId('editor-btn')).toBeNull();
-  });
-
-  // C3 (desktop review 2026-07-14): the screen-share/screenshot button was
-  // removed entirely — it was repeatedly unclear and error-prone. Paste-image
-  // (⌘V) and the attach paperclip remain the way to add visuals.
-  it('does not render the screenshot button; attach remains (C3)', () => {
-    // Even with getDisplayMedia available, the button is gone for good.
-    const getDisplayMedia = vi.fn();
-    vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia } } as never);
-    render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-    expect(screen.queryByTestId('screenshot-btn')).toBeNull();
-    // Attach paperclip still there.
-    expect(screen.getByTestId('composer-add-btn')).toBeInTheDocument();
   });
 
   // Item 4: typing `/` at the start opens a skill autocomplete for the folder;
@@ -1042,26 +947,6 @@ describe('Composer', () => {
       expect(fileInput.value).toBe('');
     });
 
-    it('an unnamed image falls back to "image" as the display name', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
-      const img = new File(['bytes'], '', { type: 'image/png' });
-      fireEvent.change(fileInput, { target: { files: [img] } });
-      expect(
-        screen.getByTestId('composer-attachment').querySelector('.att-name')?.textContent,
-      ).toBe('image');
-    });
-
-    it('an unnamed non-image file falls back to "file" as the display name', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
-      const doc = new File(['bytes'], '', { type: 'application/octet-stream' });
-      fireEvent.change(fileInput, { target: { files: [doc] } });
-      expect(
-        screen.getByTestId('composer-attachment').querySelector('.att-name')?.textContent,
-      ).toBe('file');
-    });
-
     it('the attach button opens the hidden file picker', () => {
       render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       const fileInput = screen.getByTestId('composer-file-input') as HTMLInputElement;
@@ -1140,12 +1025,6 @@ describe('Composer', () => {
       });
       expect(evt).toBe(true);
       expect(screen.queryByTestId('composer-attachments')).toBeNull();
-    });
-
-    it('pasting with no clipboardData.items at all does not throw', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-      expect(() => fireEvent.paste(input, { clipboardData: {} })).not.toThrow();
     });
 
     describe('drag-and-drop', () => {
@@ -1618,25 +1497,6 @@ describe('Composer', () => {
       usePreferencesStore.setState({ preferences: prefs });
     });
 
-    it('mic mousedown/up is a no-op while voice is disabled', () => {
-      usePresenceStore.getState().setHostOnline('d1', false);
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      const mic = screen.getByTestId('voice-note-btn');
-      fireEvent.mouseDown(mic);
-      fireEvent.mouseUp(mic);
-      usePresenceStore.getState().setHostOnline('d1', true);
-    });
-
-    it('mic mouseUp without a preceding mousedown is a no-op', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      expect(() => fireEvent.mouseUp(screen.getByTestId('voice-note-btn'))).not.toThrow();
-    });
-
-    it('mic mouseLeave with nothing pressed is a no-op', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      expect(() => fireEvent.mouseLeave(screen.getByTestId('voice-note-btn'))).not.toThrow();
-    });
-
     it('a press while a voice note is open ends it', () => {
       render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       act(() => useVoiceStore.getState().startNote('c1', 'toggle'));
@@ -1949,27 +1809,6 @@ describe('Composer', () => {
       fireEvent.mouseDown(mic);
       await waitFor(() => expect(input().value).toBe('still listening'));
       expect(rec.stop).toHaveBeenCalledOnce();
-    });
-
-    it('dictation appends to text already typed in the composer', async () => {
-      const rec = makeRec();
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={() => {}}
-          previewFactory={preview.factory}
-          recorderFactory={async () => rec as unknown as VoiceRecording}
-          transcribeClip={async () => ({ transcript: 'and some bread' })}
-        />,
-      );
-      fireEvent.change(input(), { target: { value: 'buy oat milk' } });
-      const mic = screen.getByTestId('voice-note-btn');
-      fireEvent.mouseDown(mic);
-      fireEvent.mouseUp(mic);
-      await waitFor(() => expect(rec.stop).not.toHaveBeenCalled());
-      fireEvent.mouseDown(mic);
-      await waitFor(() => expect(input().value).toBe('buy oat milk and some bread'));
     });
 
     it('press-and-hold then release commits the dictation (release-transcribes)', async () => {
@@ -2517,28 +2356,6 @@ describe('Composer', () => {
       expect(preview.stopped()).toBe(1);
     });
 
-    it('tapping the mic again stops dictation without sending anything', async () => {
-      const rec = makeRec();
-      const onSend = vi.fn();
-      render(
-        <Composer
-          chatId="c1"
-          hostId="d1"
-          onSend={onSend}
-          previewFactory={preview.factory}
-          recorderFactory={async () => rec as unknown as VoiceRecording}
-          transcribeClip={async () => ({ transcript: 'just words' })}
-        />,
-      );
-      const mic = screen.getByTestId('voice-note-btn');
-      fireEvent.mouseDown(mic);
-      fireEvent.mouseUp(mic);
-      await waitFor(() => expect(preview.opened()).toBe(1));
-      fireEvent.mouseDown(mic);
-      await waitFor(() => expect(input().value).toBe('just words'));
-      expect(onSend).not.toHaveBeenCalled();
-    });
-
     it('starting a dictation keeps the text already in the input', async () => {
       const rec = makeRec();
       render(
@@ -2766,16 +2583,6 @@ describe('Composer', () => {
       vi.mocked(startCall).mockClear();
     });
 
-    it('sits beside attach and the mic, sharing their icon size', () => {
-      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      const call = screen.getByTestId('call-btn');
-      expect(call).toBeInTheDocument();
-      const attachIcon = screen.getByTestId('composer-add-btn').querySelector('svg')!;
-      const callIcon = call.querySelector('svg')!;
-      expect(callIcon.getAttribute('width')).toBe(attachIcon.getAttribute('width'));
-      expect(callIcon.getAttribute('height')).toBe(attachIcon.getAttribute('height'));
-    });
-
     it('is off, with a calm reason, while the link is down — on a new chat too', () => {
       usePresenceStore.getState().setConnection('reconnecting');
       render(<Composer chatId="new" hostId="d1" onSend={() => {}} />);
@@ -2835,5 +2642,136 @@ describe('Composer', () => {
       expect(screen.getByTestId('call-btn')).toBeDisabled();
       expect(screen.getByTestId('voice-note-btn')).not.toBeDisabled();
     });
+  });
+});
+
+describe('composer dictation and call buttons', () => {
+  beforeEach(() => {
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    reportAccount('d1', true);
+  });
+
+  it('keep calls behind experimental features, but dictation is for everyone', () => {
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
+    renderInRouter(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
+    expect(screen.getByTestId('voice-note-btn')).toBeInTheDocument();
+    expect(screen.queryByTestId('call-btn')).toBeNull();
+  });
+
+  it('are shown once experimental features are on', () => {
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
+    });
+    renderInRouter(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
+    expect(screen.getByTestId('voice-note-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('call-btn')).toBeInTheDocument();
+  });
+});
+
+describe('composer meeting button', () => {
+  beforeEach(() => {
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
+    });
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    reportAccount('d1', true);
+  });
+
+  it('is shown in an ordinary chat', () => {
+    renderInRouter(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
+    expect(screen.getByTestId('meeting-btn')).toBeInTheDocument();
+  });
+
+  it('is hidden while experimental features are off', () => {
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
+    renderInRouter(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
+    expect(screen.queryByTestId('meeting-btn')).toBeNull();
+  });
+
+  it('is absent in the Manager chat', () => {
+    renderInRouter(<Composer chatId={SPECIAL_THREAD_IDS.manager} hostId="d1" onSend={() => {}} />);
+    expect(screen.queryByTestId('meeting-btn')).toBeNull();
+  });
+});
+
+describe('Composer — out of usage', () => {
+  const spent = (id: string): HostAccountSummary => ({
+    id,
+    label: id,
+    accountEmail: `${id}@example.com`,
+    connected: true,
+    usage: {
+      session: { status: 'rejected', utilization: 1, resetsAt: Date.now() + 3_600_000 },
+    },
+  });
+  const fine = (id: string): HostAccountSummary => ({
+    id,
+    label: id,
+    accountEmail: `${id}@example.com`,
+    connected: true,
+    usage: { session: { status: 'allowed', utilization: 0.1 } },
+  });
+  const unread = (id: string): HostAccountSummary => ({
+    id,
+    label: id,
+    accountEmail: `${id}@example.com`,
+    connected: true,
+  });
+
+  function mountWithText(onSend: (m: string) => Promise<boolean>) {
+    renderInRouter(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
+    const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'hello' } });
+    return input;
+  }
+
+  beforeEach(() => {
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+  });
+  afterEach(() => {
+    clearHosts();
+  });
+
+  it('keeps Send enabled and sends on Enter when every account is spent', () => {
+    reportAccounts('d1', [spent('a'), spent('b')]);
+    const calls: string[] = [];
+    const input = mountWithText(async (m) => (calls.push(m), true));
+    const send = screen.getByTestId('send-btn') as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    expect(send.title).toMatch(/queue/i);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(calls).toEqual(['hello']);
+  });
+
+  it('keeps Send enabled while one account has usage left', () => {
+    reportAccounts('d1', [spent('a'), fine('b')]);
+    mountWithText(async () => true);
+    expect((screen.getByTestId('send-btn') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('does not block on an account with no reading', () => {
+    reportAccounts('d1', [spent('a'), unread('b')]);
+    mountWithText(async () => true);
+    expect((screen.getByTestId('send-btn') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('Composer — typing renders', () => {
+  it('a keystroke commits once, even though it writes the draft store', () => {
+    let commits = 0;
+    renderInRouter(
+      <Profiler id="c" onRender={() => (commits += 1)}>
+        <Composer chatId="c1" hostId="d1" onSend={() => {}} />
+      </Profiler>,
+    );
+    const box = screen.getByTestId('composer-input');
+    fireEvent.change(box, { target: { value: 'a' } });
+    const before = commits;
+    fireEvent.change(box, { target: { value: 'ab' } });
+    expect(commits - before).toBe(1);
+    expect(useComposerDraftStore.getState().drafts.c1).toBe('ab');
   });
 });

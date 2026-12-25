@@ -5,6 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MIN_SURFACE_PROTOCOL, WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import { SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
+import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { build } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -75,6 +77,44 @@ describe('/api/web-bundle', () => {
     try {
       const res = await app.inject({ method: 'GET', url: '/api/web-bundle' });
       expect(res.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('the speech models over the API', () => {
+  beforeEach(() => {
+    mkdirSync(join(web, 'models'));
+    writeFileSync(join(web, 'models', 'silero_vad.onnx'), 'vad bytes');
+    writeFileSync(join(web, 'models', 'smart_turn.onnx'), 'turn bytes');
+    writeFileSync(join(web, 'models', 'other.onnx'), 'not a speech model');
+  });
+
+  it('serves each model at its API path, the same bytes as under /app', async () => {
+    const app = await serve();
+    try {
+      for (const model of [SILERO_VAD_MODEL, SMART_TURN_MODEL]) {
+        const viaApi = await app.inject({ method: 'GET', url: model.apiPath });
+        const viaApp = await app.inject({ method: 'GET', url: model.path });
+        expect(viaApi.statusCode).toBe(200);
+        expect(viaApi.body).toBe(viaApp.body);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('serves nothing else from the models folder, and 404s a missing model', async () => {
+    rmSync(join(web, 'models', 'smart_turn.onnx'));
+    const app = await serve();
+    try {
+      expect((await app.inject({ method: 'GET', url: '/api/models/other.onnx' })).statusCode).toBe(
+        404,
+      );
+      expect((await app.inject({ method: 'GET', url: SMART_TURN_MODEL.apiPath })).statusCode).toBe(
+        404,
+      );
     } finally {
       await app.close();
     }

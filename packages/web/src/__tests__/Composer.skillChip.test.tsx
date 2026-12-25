@@ -4,7 +4,14 @@
 
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import {
+  render as rtlRender,
+  screen,
+  fireEvent,
+  waitFor,
+  cleanup,
+  act,
+} from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import { Composer } from '../components/Composer.js';
@@ -60,6 +67,7 @@ describe('Composer — skill chips', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -92,9 +100,9 @@ describe('Composer — skill chips', () => {
   it('does not open when a slash does not begin a word', async () => {
     const input = renderComposer();
     fireEvent.change(input, { target: { value: 'a/pl' } });
-    // Give any (harmless) background fetch a chance to settle, then confirm
-    // neither the menu nor a chip ever appears for it.
-    await new Promise((r) => setTimeout(r, 0));
+    // Let any (harmless) background fetch settle, then confirm neither the
+    // menu nor a chip ever appears for it.
+    await act(async () => {});
     expect(screen.queryByTestId('composer-skill-menu')).toBeNull();
     expect(screen.queryByTestId('composer-chip')).toBeNull();
   });
@@ -146,14 +154,16 @@ describe('Composer — skill chips', () => {
     const chip = await screen.findByTestId('composer-chip');
     fireEvent.mouseEnter(chip);
     const popover = await screen.findByTestId('composer-chip-preview-popover');
+    vi.useFakeTimers();
     fireEvent.mouseLeave(chip);
-    await new Promise((r) => setTimeout(r, 100));
+    act(() => vi.advanceTimersByTime(100));
     expect(screen.getByTestId('composer-chip-preview-popover')).toBeInTheDocument();
     fireEvent.mouseEnter(popover);
-    await new Promise((r) => setTimeout(r, 400));
+    act(() => vi.advanceTimersByTime(400));
     expect(screen.getByTestId('composer-chip-preview-popover')).toBeInTheDocument();
     fireEvent.mouseLeave(popover);
-    await waitFor(() => expect(screen.queryByTestId('composer-chip-preview-popover')).toBeNull());
+    act(() => vi.runOnlyPendingTimers());
+    expect(screen.queryByTestId('composer-chip-preview-popover')).toBeNull();
   });
 
   it('shows the preview on click too (tap, on a touch surface)', async () => {

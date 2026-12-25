@@ -8,8 +8,7 @@
 // through the window, or one whose request was replayed after a reconnect,
 // would show a full minute that is in fact half gone. These pin the arithmetic
 // and the accessible name; the drawn geometry is measured in
-// `e2e/question-countdown.spec.ts` and the CSS is locked in
-// `questionExpirySettingStyles.test.ts`.
+// `e2e/question-countdown.spec.ts`.
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';

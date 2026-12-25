@@ -1,17 +1,26 @@
 // Dictation mode (spec/07 § Dictation mode): right-click the composer mic →
 // Keep dictating, and it stays open; each finished utterance is sent as its
 // own message.
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { pcm16ToWavBlob } from '../lib/pcmWav.js';
+import {
+  usePresenceStore,
+  usePreferencesStore,
+  useChatStore,
+  useComposerDraftStore,
+} from '@patch/client';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { shownPath } from './layoutFixtures.js';
-import { reportAccount } from './presenceHelpers.js';
+import { reportAccount, clearSharedAccounts } from './presenceHelpers.js';
+import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { startDictationMode, DictationModeCallbacks } from '../lib/dictationMode.js';
+import type { VoiceRecording } from '../lib/voiceRecorder.js';
+import type { startDictationPreview } from '../lib/dictationPreview.js';
 
 describe('composer dictation mode', () => {
   let cb: DictationModeCallbacks;
@@ -279,5 +288,61 @@ describe('right button never starts a hold recording', () => {
     fireEvent.mouseDown(mic, { button: 2 });
     fireEvent.mouseUp(mic, { button: 2 });
     expect(recorderFactory).not.toHaveBeenCalled();
+  });
+});
+
+const dictationSession = () => useDictationSessionStore.getState().session;
+
+describe('dictation start state', () => {
+  beforeEach(() => {
+    clearSharedAccounts();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    reportAccount('d1', true);
+    useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+    useComposerDraftStore.getState()._reset();
+    useUiStore.setState({ errors: [] });
+    useChatStore.getState()._reset();
+  });
+
+  it('is starting (dim, no level bar) until the recorder resolves, then listening', async () => {
+    let firstFrame!: (r: VoiceRecording) => void;
+    const opening = new Promise<VoiceRecording>((r) => (firstFrame = r));
+    const preview: typeof startDictationPreview = () => ({
+      push: () => {},
+      finish: async () => '',
+      stop: () => {},
+    });
+    render(
+      <Composer
+        chatId="c1"
+        hostId="d1"
+        onSend={() => {}}
+        previewFactory={preview}
+        recorderFactory={() => opening}
+      />,
+    );
+    const mic = screen.getByTestId('voice-note-btn');
+    fireEvent.mouseDown(mic);
+    fireEvent.mouseUp(mic);
+
+    expect(dictationSession()?.phase).toBe('starting');
+    expect(mic.className).toContain('starting');
+    expect(mic.className).not.toContain('active');
+    expect(screen.queryByTestId('dictation-level')).toBeNull();
+
+    await act(async () => {
+      firstFrame({
+        onLevel: () => {},
+        onPcm: () => {},
+        stop: vi.fn(async () => pcm16ToWavBlob(new Int16Array(16000))),
+        cancel: vi.fn(),
+      } as unknown as VoiceRecording);
+      await opening;
+    });
+    await waitFor(() => expect(dictationSession()?.phase).toBe('listening'));
+    expect(mic.className).toContain('active');
+    expect(mic.className).not.toContain('starting');
+    expect(screen.getByTestId('dictation-level')).toBeInTheDocument();
   });
 });

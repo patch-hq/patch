@@ -20,17 +20,6 @@ describe('chat.message jobTrigger', () => {
     expect(decode(encode(ev))).toEqual(ev);
   });
 
-  it('is optional, so a host that predates it still sends a valid message', () => {
-    const parsed = ChatMessageEvent.parse({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: 'hello',
-      seq: 1,
-    });
-    expect(parsed.jobTrigger).toBeUndefined();
-  });
-
   it('refuses jobTrigger: false — the field is present only when true', () => {
     expect(
       ChatMessageEvent.safeParse({

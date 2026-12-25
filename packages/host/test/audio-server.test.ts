@@ -58,6 +58,21 @@ async function recvOne(ws: WebSocket): Promise<AudioEvent> {
   });
 }
 
+/**
+ * Wait until the server has dealt with everything this socket sent: a ping comes back only after
+ * the frames sent before it were read, and the loop turns that follow let their handlers finish.
+ * A socket the server has closed answers with its close instead.
+ */
+async function settled(ws: WebSocket): Promise<void> {
+  await new Promise<void>((resolve) => {
+    ws.once('close', () => resolve());
+    ws.once('pong', () => resolve());
+    if (ws.readyState === WebSocket.OPEN) ws.ping();
+    else resolve();
+  });
+  for (let i = 0; i < 3; i++) await new Promise<void>((r) => setImmediate(r));
+}
+
 async function startServer(opts?: {
   cap?: number;
   reply?: string;
@@ -235,8 +250,9 @@ describe('audio WSS server', () => {
       }),
     );
     ws.terminate();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(server.getSessionState('sess-gone')).toBeUndefined();
+    await vi.waitFor(() => {
+      expect(server.getSessionState('sess-gone')).toBeUndefined();
+    });
   });
 
   test('rejects expired tokens', async () => {
@@ -290,8 +306,9 @@ describe('audio WSS server', () => {
       }),
     );
     // Allow the server to consume the JTI.
-    await new Promise((r) => setTimeout(r, 50));
-    expect(server.activeCount()).toBe(1);
+    await vi.waitFor(() => {
+      expect(server.activeCount()).toBe(1);
+    });
     // Second session reusing the same JTI under a different sessionId.
     const ws2 = await openSocket(server.port, 'sess-r2');
     const token2 = await mintToken({
@@ -344,8 +361,9 @@ describe('audio WSS server', () => {
       sockets.push(ws);
     }
     // Wait for both to register.
-    await new Promise((r) => setTimeout(r, 80));
-    expect(server.activeCount()).toBe(2);
+    await vi.waitFor(() => {
+      expect(server.activeCount()).toBe(2);
+    });
     // Third session should be rejected.
     const sid3 = 'sess-cap-3';
     const ws3 = await openSocket(server.port, sid3);
@@ -414,7 +432,7 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     // Now send a binary PCM16 frame whose first 16-bit LE sample is 0x1234.
     // Bytes on the wire: 0x34, 0x12 → Int16Array[0] should be 0x1234.
     const buf = Buffer.alloc(4);
@@ -423,8 +441,9 @@ describe('audio WSS server', () => {
     buf[2] = 0xff;
     buf[3] = 0x7f; // = 0x7fff (max positive int16)
     ws.send(buf, { binary: true });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(observed.length).toBeGreaterThan(0);
+    await vi.waitFor(() => {
+      expect(observed.length).toBeGreaterThan(0);
+    });
     expect(observed[0]).toBe(0x1234);
     ws.close();
   });
@@ -492,7 +511,7 @@ describe('audio WSS server', () => {
         deviceId: 'kitchen',
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.activeCount()).toBe(1);
     ws.close();
   });
@@ -520,7 +539,7 @@ describe('audio WSS server', () => {
         deviceId: 'voice-pe-canned',
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
 
     // Collect frames after the canned-speak request.
     const ttsChunks: AudioEvent[] = [];
@@ -540,10 +559,7 @@ describe('audio WSS server', () => {
     // ONCE and sends it — so nothing arrives until the (paced) mock stream
     // finishes (4 chunks × 80 ms). Poll up to 2 s instead of a fixed 200 ms
     // sleep that races the pacing and saw zero frames.
-    const deadline = Date.now() + 2000;
-    while (binaryFrames === 0 && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await vi.waitFor(() => expect(binaryFrames).toBeGreaterThan(0), { timeout: 2000 });
     expect(ttsChunks.length).toBeGreaterThan(0);
     expect(binaryFrames).toBeGreaterThan(0);
     // The session entered the speaking state via the Kokoro path.
@@ -596,10 +612,10 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.speakCanned(surfaceId, 'this will fail mid-stream')).toBe(true);
     // Give the background speak() promise time to reject and be caught.
-    await new Promise((r) => setTimeout(r, 100));
+    await settled(ws);
     // No crash — the server (and this session) is still healthy.
     expect(server.activeCount()).toBe(1);
     ws.close();
@@ -641,10 +657,10 @@ describe('audio WSS server', () => {
           token: callToken,
         }),
       );
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(s3.getSessionState(callSid)).toBeDefined());
       wsCall.send(encodeAudio({ type: 'audio.session_end' }));
       wsCall.close();
-      await new Promise((r) => setTimeout(r, 50));
+      await settled(wsCall);
 
       // A device session closing -> wasPhoneCall: false.
       const devSid = 'sess-closed-device';
@@ -668,11 +684,12 @@ describe('audio WSS server', () => {
           deviceId: 'kitchen',
         }),
       );
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(s3.getSessionState(devSid)).toBeDefined());
       wsDev.close();
-      await new Promise((r) => setTimeout(r, 50));
 
-      expect(closedEvents).toEqual([{ wasPhoneCall: true }, { wasPhoneCall: false }]);
+      await vi.waitFor(() => {
+        expect(closedEvents).toEqual([{ wasPhoneCall: true }, { wasPhoneCall: false }]);
+      });
     } finally {
       await s3.close();
     }
@@ -705,14 +722,15 @@ describe('audio WSS server', () => {
           deviceId: 'kitchen',
         }),
       );
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(s2.getSessionState(sid)).toBeDefined());
       expect(events).toEqual([{ deviceId: 'kitchen', active: true }]);
       ws.close();
-      await new Promise((r) => setTimeout(r, 50));
-      expect(events).toEqual([
-        { deviceId: 'kitchen', active: true },
-        { deviceId: 'kitchen', active: false },
-      ]);
+      await vi.waitFor(() => {
+        expect(events).toEqual([
+          { deviceId: 'kitchen', active: true },
+          { deviceId: 'kitchen', active: false },
+        ]);
+      });
     } finally {
       await s2.close();
     }
@@ -771,7 +789,7 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     // Focus-follow: the control plane delivered chat.focus_change → host
     // routes it here for the matching surface. The audio WSS stays open.
     server.setFocusForSurface(surfaceId, 'chat-b');
@@ -779,8 +797,9 @@ describe('audio WSS server', () => {
     const frame = Buffer.from(new Int16Array(3840).fill(3000).buffer); // 240 ms of speech-level audio
     ws.send(frame, { binary: true });
     ws.send(frame, { binary: true });
-    await new Promise((r) => setTimeout(r, 80));
-    expect(submittedChatIds).toEqual(['chat-b']);
+    await vi.waitFor(() => {
+      expect(submittedChatIds).toEqual(['chat-b']);
+    });
     ws.close();
   });
 
@@ -810,9 +829,9 @@ describe('audio WSS server', () => {
           token,
         }),
       );
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(s2.getSessionState(sid)).toBeDefined());
       ws.close();
-      await new Promise((r) => setTimeout(r, 50));
+      await settled(ws);
       expect(events).toEqual([]);
     } finally {
       await s2.close();
@@ -1046,19 +1065,20 @@ describe('audio WSS server', () => {
           token,
         }),
       );
-      await new Promise((r) => setTimeout(r, 30));
+      await vi.waitFor(() => expect(s.getSessionState(sid)).toBeDefined());
       // Stream a couple of mic frames (the held audio). VAD ignores them, so
       // no turn commits yet.
       const frame = Buffer.from(new Int16Array(3840).fill(3000).buffer);
       ws.send(frame, { binary: true });
       ws.send(frame, { binary: true });
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(ws);
       expect(submitted).toEqual([]);
       // Release → surface sends session_end{committed}. The host finalizes the
       // buffered utterance and commits exactly one turn into the bound chat.
       ws.send(encodeAudio({ type: 'audio.session_end', sessionId: sid, reason: 'committed' }));
-      await new Promise((r) => setTimeout(r, 80));
-      expect(submitted).toEqual([{ chatId: 'note-chat' }]);
+      await vi.waitFor(() => {
+        expect(submitted).toEqual([{ chatId: 'note-chat' }]);
+      });
     } finally {
       await s.close();
     }
@@ -1109,11 +1129,11 @@ describe('audio WSS server', () => {
           token,
         }),
       );
-      await new Promise((r) => setTimeout(r, 30));
+      await vi.waitFor(() => expect(s.getSessionState(sid)).toBeDefined());
       ws.send(Buffer.alloc(960), { binary: true });
-      await new Promise((r) => setTimeout(r, 20));
+      await settled(ws);
       ws.send(encodeAudio({ type: 'audio.session_end', sessionId: sid, reason: 'cancelled' }));
-      await new Promise((r) => setTimeout(r, 80));
+      await settled(ws);
       expect(submitted).toEqual([]);
     } finally {
       await s.close();
@@ -1240,7 +1260,7 @@ describe('audio WSS server', () => {
         }),
       );
       // Give the server a moment to process + attempt (and fail) its reply.
-      await new Promise((r) => setTimeout(r, 50));
+      await settled(ws);
       // No crash, and the connection is still tracked as not-yet-active.
       expect(server.activeCount()).toBe(0);
     } finally {
@@ -1266,16 +1286,17 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.activeCount()).toBe(1);
     // Write an invalid WS frame (opcode 0xF is reserved/invalid) straight onto
     // the underlying socket — triggers ws's protocol-error path server-side.
     // @ts-expect-error accessing the underlying net.Socket (internal to `ws`)
     ws._socket.write(Buffer.from([0x8f, 0x80, 0x00, 0x00, 0x00, 0x00]));
-    await new Promise((r) => setTimeout(r, 100));
     // The server is still alive and didn't crash the process; the connection
     // was torn down as a result of the protocol violation.
-    expect(server.activeCount()).toBe(0);
+    await vi.waitFor(() => {
+      expect(server.activeCount()).toBe(0);
+    });
   });
 
   test('an audio.pcm16 announcement with a mismatched sample count is logged (debug) and the frame is still processed using its actual length', async () => {
@@ -1315,13 +1336,14 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     // Announce 999 samples, then actually send a 480-sample (960-byte) frame.
     ws.send(encodeAudio({ type: 'audio.pcm16', ts: Date.now(), sampleRate: 16000, samples: 999 }));
     ws.send(Buffer.alloc(960), { binary: true });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(observedLengths).toEqual([480]); // actual byte length wins, not the announced 999
-    ws.close();
+    await vi.waitFor(() => {
+      expect(observedLengths).toEqual([480]); // actual byte length wins, not the announced 999
+      ws.close();
+    });
   });
 
   test('an odd-byte-length binary PCM16 frame is rejected as invalid_frame', async () => {
@@ -1341,7 +1363,7 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     const closePromise = new Promise<{ code: number; reason: string }>((resolve) => {
       ws.once('close', (code, reason) => resolve({ code, reason: reason.toString() }));
     });
@@ -1388,11 +1410,11 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     // Should not crash the connection or the process — the error is caught
     // and logged inside the mic-frame handler.
     ws.send(Buffer.alloc(960), { binary: true });
-    await new Promise((r) => setTimeout(r, 50));
+    await settled(ws);
     expect(server.activeCount()).toBe(1);
     ws.close();
   });
@@ -1563,11 +1585,11 @@ describe('audio WSS server', () => {
           token,
         }),
       );
-      await new Promise((r) => setTimeout(r, 30));
+      await vi.waitFor(() => expect(s.getSessionState(sid)).toBeDefined());
       // Buffer some mic audio (any nonzero-length frame) so finalizeNote takes
       // the runTurn() branch, which reaches the (throwing) getPendingPermission.
       ws.send(Buffer.alloc(960), { binary: true });
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(ws);
       const closePromise = new Promise<void>((resolve) => ws.once('close', () => resolve()));
       ws.send(encodeAudio({ type: 'audio.session_end', sessionId: sid, reason: 'committed' }));
       // The socket still closes despite the finalize error (`.finally(() =>
@@ -1616,7 +1638,7 @@ describe('audio WSS server', () => {
         deviceId: 'kitchen',
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(deviceSid)).toBeDefined());
     expect(server.phoneCallActive()).toBe(false);
 
     // A phone-side voice-call (web/desktop/mobile, role voice-call) DOES count.
@@ -1639,13 +1661,14 @@ describe('audio WSS server', () => {
         token: callToken,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(callSid)).toBeDefined());
     expect(server.phoneCallActive()).toBe(true);
 
     wsCall.send(encodeAudio({ type: 'audio.session_end' }));
     wsCall.close();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(server.phoneCallActive()).toBe(false);
+    await vi.waitFor(() => {
+      expect(server.phoneCallActive()).toBe(false);
+    });
     wsDevice.close();
   });
 
@@ -1690,14 +1713,11 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.injectUtterance(surfaceId, 'what time is it')).toBe(true);
     // injectTranscript streams per-word partials (60ms apart) before
     // committing the final turn — poll rather than a fixed sleep.
-    const deadline = Date.now() + 2000;
-    while (submittedChatIds.length === 0 && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 25));
-    }
+    await vi.waitFor(() => expect(submittedChatIds).toEqual(['chat-inj']), { timeout: 2000 });
     expect(submittedChatIds).toEqual(['chat-inj']);
     ws.close();
   });
@@ -1740,11 +1760,11 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     // Returns true synchronously (a session exists) even though the
     // fire-and-forget injectTranscript() will reject shortly after.
     expect(server.injectUtterance(surfaceId, 'yes')).toBe(true);
-    await new Promise((r) => setTimeout(r, 50));
+    await settled(ws);
     // No crash — the server is still healthy.
     expect(server.activeCount()).toBe(1);
     ws.close();
@@ -1785,7 +1805,7 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.speakCanned(surfaceId, 'a canned phrase to speak')).toBe(true);
     ws.close();
   });
@@ -1826,10 +1846,10 @@ describe('audio WSS server', () => {
         token: token1,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid1)).toBeDefined());
     expect(server.activeCount()).toBe(1);
     ws1.close();
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.activeCount()).toBe(0));
 
     // Advance the clock PAST the first token's exp — the next `consume()`
     // call prunes it before checking membership.
@@ -1856,7 +1876,7 @@ describe('audio WSS server', () => {
         token: token2,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid2)).toBeDefined());
     // Accepted, NOT rejected as a replay — the stale jti was pruned.
     expect(server.activeCount()).toBe(1);
     ws2.close();
@@ -1890,7 +1910,7 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.activeCount()).toBe(1);
     ws.close();
   });
@@ -1912,7 +1932,7 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.activeCount()).toBe(1);
     // `audio.transcript_partial` is surface-emitted but the host has no
     // handling for it — must fall into the `default:` no-op branch, not
@@ -1924,7 +1944,7 @@ describe('audio WSS server', () => {
         text: 'unexpected but valid',
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await settled(ws);
     expect(server.activeCount()).toBe(1);
     ws.close();
   });
@@ -1957,7 +1977,7 @@ describe('audio WSS server', () => {
         token,
       }),
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(server.getSessionState(sid)).toBeDefined());
     expect(server.activeCount()).toBe(1);
     // Throw on ONLY the very first `.close()` call (the handle's own
     // `active.socket.close()` inside its per-session loop, which runs before
@@ -2042,7 +2062,7 @@ describe('audio WSS server', () => {
         token: tokenA,
       }),
     );
-    await new Promise((r) => setTimeout(r, 40));
+    await vi.waitFor(() => expect(server.getSessionState(sharedSessionId)).toBeDefined());
 
     const wsB = await openSocket(server.port, sharedSessionId);
     const tokenB = await mintToken({
@@ -2063,21 +2083,25 @@ describe('audio WSS server', () => {
         token: tokenB,
       }),
     );
-    await new Promise((r) => setTimeout(r, 40));
+    await settled(wsB);
     // `sessions.set(sharedSessionId, …)` was overwritten by B — only 1 entry.
     expect(server.activeCount()).toBe(1);
 
     // Close B first: its close handler finds itself in `sessions` (still B's
     // entry) and cleans up `surfaceIndex[surfaceB]` + `sessions[sharedSessionId]`.
     wsB.close();
-    await new Promise((r) => setTimeout(r, 40));
-    expect(server.activeCount()).toBe(0);
+    await vi.waitFor(
+      () => {
+        expect(server.activeCount()).toBe(0);
+      },
+      { timeout: 10_000 },
+    );
 
     // Close A: its close handler looks up `sessions.get(sharedSessionId)` —
     // already gone (deleted by B's close) — so it CANNOT clean up
     // `surfaceIndex[surfaceA]`, which is now orphaned.
     wsA.close();
-    await new Promise((r) => setTimeout(r, 40));
+    await settled(wsA);
 
     // The orphaned surfaceId (A) has a dangling surfaceIndex entry pointing
     // at a sessionId no longer in `sessions` — every routing method must

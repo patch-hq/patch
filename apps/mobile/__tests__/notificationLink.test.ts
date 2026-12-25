@@ -4,6 +4,8 @@
 // than silent.
 
 import { describe, it, expect } from 'vitest';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { newChatRoute } from '../src/lib/newChat';
 import {
   resolveNotificationAction,
   deepLinkWords,
@@ -381,4 +383,19 @@ describe('a push chat id that is not one path segment', () => {
       expect(resolveNotificationAction({ chatId }, { title: 't', body: 'b' }).action).toBeNull();
     },
   );
+});
+
+// "New chat" always lands on the freshly-created chat, NEVER on Manager (spec/15 ## New chat flow).
+describe('newChatRoute', () => {
+  it('routes to the new chat detail, flagged as just created', () => {
+    expect(newChatRoute('01HXNEWCHATID')).toBe('/chats/01HXNEWCHATID?justCreated=1');
+  });
+
+  it('refuses to route a new chat to Manager', () => {
+    expect(() => newChatRoute(SPECIAL_THREAD_IDS.manager)).toThrow();
+  });
+
+  it('refuses an empty chat id', () => {
+    expect(() => newChatRoute('')).toThrow();
+  });
 });

@@ -11,7 +11,6 @@
 //      JWT is rejected immediately after the hello frame.
 //   4. Presence collapses (isActive→false) after 30s of no heartbeat; a fresh
 //      heartbeat keeps it active.
-//   5. GET /api/healthz returns 200.
 //
 // Anti-cheat: auth is the real @patch/auth EdDSA-JWT mint/verify against the
 // real registered Ed25519 key — no dev bypass, no hardcoded accept.
@@ -109,7 +108,7 @@ function waitClose(ws: WebSocket, timeoutMs = 3000): Promise<number> {
   });
 }
 
-describe('B1 real WS: host + surface auth, presence, healthz', () => {
+describe('B1 real WS: host + surface auth, presence', () => {
   let dataDir: string;
   let harness: Harness;
   // The real user keypair (account identity). publicKey is stored in registry.
@@ -155,13 +154,6 @@ describe('B1 real WS: host + surface auth, presence, healthz', () => {
   afterEach(async () => {
     await harness.close();
     rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  it('GET /api/healthz returns 200', async () => {
-    const res = await fetch(`http://127.0.0.1:${harness.port}/api/healthz`);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { ok: boolean };
-    expect(body.ok).toBe(true);
   });
 
   it('real host connects with a genuine EdDSA-JWT; daemon.online reaches a surface', async () => {

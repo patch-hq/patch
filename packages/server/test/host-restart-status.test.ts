@@ -4,7 +4,7 @@
 // Failed carrying a Continue that reaches the host.
 
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,6 +51,8 @@ const open = (ws: WebSocket): Promise<void> =>
     ws.once('error', reject);
   });
 
+const RESTART_WINDOW_MS = 400;
+
 describe('host restart statuses', () => {
   let dataDir: string;
   let user: { publicKey: string; privateKey: string };
@@ -84,7 +86,7 @@ describe('host restart statuses', () => {
       registry,
       presence: new PresenceTracker(),
       logger: false,
-      hostAway: { graceMs: 0, restartWindowMs: 400, minReportedOutageMs: 0 },
+      hostAway: { graceMs: 0, restartWindowMs: RESTART_WINDOW_MS, minReportedOutageMs: 0 },
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
@@ -141,6 +143,12 @@ describe('host restart statuses', () => {
       }),
     );
     return { ws, log };
+  }
+
+  /** Every frame the server was already going to send has gone out: a second connection got its answer after them. */
+  async function barrier(): Promise<void> {
+    const extra = await surface();
+    extra.ws.close();
   }
 
   const facts = (chatId: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -204,7 +212,7 @@ describe('host restart statuses', () => {
       s.log.frames.filter((f) => f.type === 'host.offline').length;
     const before = offlineFrames();
     h.ws.close();
-    await new Promise((r) => setTimeout(r, 100));
+    await barrier();
     // The link dropping inside the window is the announced gap: not an error, not offline.
     expect(s.log.has('chat.error')).toBe(false);
     expect(offlineFrames()).toBe(before);
@@ -217,7 +225,7 @@ describe('host restart statuses', () => {
     );
     send(back.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').at(-1) === 'running', 'running again');
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, RESTART_WINDOW_MS + 200));
     // The window no longer applies once the host reattached.
     expect(s.log.statuses('c1').at(-1)).toBe('running');
     back.ws.close();
@@ -260,7 +268,7 @@ describe('host restart statuses', () => {
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
     spawn(h.ws, 'quiet');
-    await new Promise((r) => setTimeout(r, 50));
+    await s.log.until(() => s.log.statuses('quiet').length > 0, 'quiet listed');
     h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'restart' }));
     await s.log.until(() => s.log.statuses('quiet').includes('host_restarting'), 'restarting');
     h.ws.close();
@@ -282,7 +290,7 @@ describe('host restart statuses', () => {
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
     spawn(h.ws, 'quiet');
-    await new Promise((r) => setTimeout(r, 50));
+    await s.log.until(() => s.log.statuses('quiet').length > 0, 'quiet listed');
     h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'update' }));
     await s.log.until(() => s.log.statuses('quiet').includes('host_restarting'), 'restarting');
     // The host never went: once the window ends the chat reads its own status, not offline.
@@ -296,14 +304,14 @@ describe('host restart statuses', () => {
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
     spawn(h.ws, 'quiet');
-    await new Promise((r) => setTimeout(r, 50));
+    await s.log.until(() => s.log.statuses('quiet').length > 0, 'quiet listed');
     const other = await host('daemon-2');
     await s.log.until(
       () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
       'other online',
     );
     other.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'update' }));
-    await new Promise((r) => setTimeout(r, 200));
+    await barrier();
     expect(s.log.statuses('quiet')).not.toContain('host_restarting');
     other.ws.close();
     h.ws.close();
@@ -378,7 +386,7 @@ describe('host restart statuses', () => {
     h.ws.close();
     const back = await host();
     back.ws.send(attached());
-    await new Promise((r) => setTimeout(r, 150));
+    await barrier();
     expect(back.log.has('chat.host_offline_span')).toBe(false);
     back.ws.close();
   });
@@ -400,12 +408,10 @@ describe('host restart statuses', () => {
     );
     send(back.ws, stopped('c1'));
     await s.log.until(() => s.log.statuses('c1').at(-1) === 'failed', 'failed');
-    // The chat waits for the user.
-    await new Promise((r) => setTimeout(r, 200));
-    expect(back.log.has('chat.continue_request')).toBe(false);
-
     s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
     await back.log.until(() => back.log.has('chat.continue_request'), 'continue at host');
+    // The chat waited for the user: the one Continue that reached the host is theirs.
+    expect(back.log.frames.filter((f) => f.type === 'chat.continue_request')).toHaveLength(1);
     back.ws.close();
   });
 
@@ -431,10 +437,18 @@ describe('host restart statuses', () => {
     await s.log.until(() => s.log.has('host.online'), 'host.online');
     spawn(h.ws, 'c1');
     send(h.ws, running('c1'));
+    spawn(h.ws, 'c2');
+    send(h.ws, stopped('c2'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
+    await s.log.until(() => s.log.statuses('c2').at(-1) === 'failed', 'failed');
     s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
-    await new Promise((r) => setTimeout(r, 300));
-    expect(h.log.has('chat.continue_request')).toBe(false);
+    s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c2' }));
+    await h.log.until(() => h.log.has('chat.continue_request'), 'the failed chat continues');
+    expect(
+      h.log.frames
+        .filter((f) => f.type === 'chat.continue_request')
+        .map((f) => (f as { chatId: string }).chatId),
+    ).toEqual(['c2']);
     h.ws.close();
   });
 });
@@ -516,9 +530,10 @@ describe('after a server restart', () => {
       // Inside the window: the host may still be on its way back, whatever each chat was doing.
       expect(await status('quiet')).toBe('host_restarting');
       expect(await status('busy')).toBe('host_restarting');
-      await new Promise((r) => setTimeout(r, 500));
-      expect(await status('quiet')).toBe('host_offline');
-      expect(await status('busy')).toBe('host_offline');
+      await vi.waitFor(async () => {
+        expect(await status('quiet')).toBe('host_offline');
+        expect(await status('busy')).toBe('host_offline');
+      });
     } finally {
       await second.app.close();
     }

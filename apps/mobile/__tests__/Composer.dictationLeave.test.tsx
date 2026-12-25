@@ -1,7 +1,9 @@
 // A dictation belongs to the app, not to the composer that started it (spec/07
 // § Dictation into the composer — When the input is off screen): leaving the
 // chat does not end it, its words land in the input they started in, and a
-// chat created from the new-chat screen takes them over.
+// chat created from the new-chat screen takes them over. Send pressed
+// mid-dictation is a send: the turn shows as transcribing at once and goes out
+// when its words land, whether or not the composer is still on screen.
 
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -25,6 +27,14 @@ vi.mock('../src/lib/dictation', async (orig) => ({
   ...(await orig<typeof dictationModule>()),
   transcribeReading: transcribe,
 }));
+
+const sent = vi.hoisted(() => vi.fn());
+const checked = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/outbox', () => ({
+  outbox: { discard: vi.fn() },
+  sendMessage: sent,
+}));
+vi.mock('../src/lib/hookGate', () => ({ checkHeld: checked }));
 
 vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), uploadAttachment: vi.fn() },
@@ -61,6 +71,17 @@ function fakeFactory(outcome: DictationOutcome): {
   ) as unknown as typeof dictationModule.startDictation;
   return { factory, fakes };
 }
+
+function deferredFactory() {
+  let resolve!: (o: DictationOutcome) => void;
+  const outcome = new Promise<DictationOutcome>((r) => (resolve = r));
+  const factory = vi.fn(
+    (): DictationHandle => ({ finish: vi.fn(async () => outcome) }),
+  ) as unknown as typeof dictationModule.startDictation;
+  return { factory, resolve };
+}
+
+const rows = () => useChatStore.getState().timelines['c1'] ?? [];
 
 const session = () => useDictationSessionStore.getState().session;
 // The pill shows a session no composer on screen is showing.
@@ -328,5 +349,48 @@ describe('Composer — dictation started on the new-chat screen', () => {
     await startDictating(r);
     dictationSession.retarget(draftId, 'chat-9', 'Brand new');
     expect(session()?.target.key).toBe('c1');
+  });
+});
+
+describe('Composer — Send pressed while dictating', () => {
+  beforeEach(() => {
+    sent.mockReset().mockResolvedValue('m1');
+    checked.mockReset().mockResolvedValue(undefined);
+  });
+
+  async function dictateAndSend(r: ReturnType<typeof renderRN>) {
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    await actAsync(() => {
+      findHost(r.root, (i) =>
+        String(i.props['accessibilityLabel'] ?? '').startsWith('Send message'),
+      ).props['onPress']();
+    });
+  }
+
+  it('shows the turn as transcribing, and sends it after the composer has gone', async () => {
+    const { factory, resolve } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await dictateAndSend(r);
+    expect(rows().filter((e) => e.transcribing)).toHaveLength(1);
+
+    await actAsync(() => r.unmount());
+    await actAsync(async () => resolve({ kind: 'text', text: 'hello there' }));
+
+    expect(rows().filter((e) => e.transcribing)).toHaveLength(0);
+    expect(sent).toHaveBeenCalledWith('c1', 'hello there', [], { held: true });
+    expect(getComposerDraft('c1')).toBe('');
+  });
+
+  it('takes the transcribing row away and sends nothing when no words come', async () => {
+    const { factory, resolve } = deferredFactory();
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await dictateAndSend(r);
+    await actAsync(() => r.unmount());
+    await actAsync(async () => resolve({ kind: 'no-speech' }));
+
+    expect(rows().filter((e) => e.transcribing)).toHaveLength(0);
+    expect(sent).not.toHaveBeenCalled();
   });
 });

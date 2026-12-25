@@ -3,7 +3,7 @@ import { stubSettingsApi } from './settingsHarness.js';
 
 // spec/14 § Getting started: the card and panel drop steps (saved to the
 // account) and hide for good. The first chat's folder question and the empty
-// sidebar are covered in NewChatRoute.test.tsx and Sidebar.empty.test.tsx, since
+// sidebar are covered in NewChatRoute.test.tsx and Sidebar.test.tsx, since
 // the harness always has chats and a remembered folder.
 
 const SHOTS = process.env['PATCH_WELCOME_SHOTS'];

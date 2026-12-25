@@ -2,7 +2,7 @@
 // calls the Host's actions directly. Exercises spawn → message → pin →
 // archive → resume → replay.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,6 +157,13 @@ class WiredHostLink implements HostLink {
   async close(): Promise<void> {}
 }
 
+/** Resolves once the server has handled everything this client sent before it. */
+async function settled(client: WireTestClient): Promise<void> {
+  const ack = client.waitFor('surface.heartbeat_ack');
+  client.send({ type: 'surface.heartbeat' });
+  await ack;
+}
+
 describe('integration: spawn → message → pin → archive → resume → replay', () => {
   let dataDir: string;
   let patchHome: string;
@@ -243,8 +250,7 @@ describe('integration: spawn → message → pin → archive → resume → repl
 
       // 5. Subscribe + send input.
       c1.send({ type: 'chat.focus_change', chatId });
-      // Give the focus_change a moment to be processed before triggering output.
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(c1);
       sdk.enqueue([
         { type: 'assistant', content: 'hello back', sessionId: 'sess-int' },
         { type: 'result', sessionId: 'sess-int' },
@@ -305,7 +311,7 @@ describe('integration: spawn → message → pin → archive → resume → repl
       const replayMessages: string[] = [];
       c2.on('chat.message', (e) => replayMessages.push(e.content));
       c2.history(chatId, { after: 0 });
-      await new Promise((r) => setTimeout(r, 100));
+      await vi.waitFor(() => expect(replayMessages).toContain('hello back'));
       // Replay comes from the chat's own log (spec/04 § History) and shows
       // what was actually said, not a harness transcript.
       expect(replayMessages).toContain('hello back');
@@ -441,7 +447,7 @@ describe('integration: spawn → message → pin → archive → resume → repl
       const chatId = (spawnRes.json() as { chatId: string }).chatId;
       await c1.waitFor('chat.spawned', (e) => e.chatId === chatId);
       c1.send({ type: 'chat.focus_change', chatId });
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(c1);
       sdk.enqueue([
         { type: 'assistant', content: 'tail-msg', sessionId: 'sess-mock' },
         { type: 'result', sessionId: 'sess-mock' },
@@ -473,7 +479,8 @@ describe('integration: spawn → message → pin → archive → resume → repl
       c2.on('chat.message', (e) => replayMessages.push(e.content));
       c2.on('chat.error', (e) => replayErrors.push(e.error.code));
       c2.historyFromLastSeen(chatId);
-      await new Promise((r) => setTimeout(r, 100));
+      await vi.waitFor(() => expect(replayMessages).toContain('tail-msg'));
+      await settled(c2);
       expect(replayErrors).toEqual([]);
       expect(replayMessages).toContain('tail-msg');
       await c2.close();

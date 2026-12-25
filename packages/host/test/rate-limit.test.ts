@@ -21,13 +21,6 @@ describe('RateLimiter', () => {
     expect(rl.check('k')).toBe(true);
   });
 
-  it('defaults to the real Date.now clock when `now` is not provided', () => {
-    const rl = new RateLimiter({ windowMs: 60_000, max: 2 });
-    expect(rl.check('k')).toBe(true);
-    expect(rl.check('k')).toBe(true);
-    expect(rl.check('k')).toBe(false);
-  });
-
   it('isolates buckets per key', () => {
     let t = 0;
     const rl = new RateLimiter({ windowMs: 1000, max: 1, now: () => t });

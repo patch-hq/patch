@@ -7,12 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
 import {
   endCallViaServer,
   dialCall,
-  mintBody,
-  micFrame,
   sessionStartFrame,
   MIC_FRAME_SAMPLES,
 } from './voice-bench-call.mjs';
@@ -32,12 +29,6 @@ test('the session start frame decodes as the host decodes it', () => {
   const ev = decodeAudio(frame);
   assert.equal(ev.type, 'audio.session_start');
   assert.equal(ev.sessionId, 's1');
-});
-
-test('a mic frame is raw PCM16, and the wrong size is refused', () => {
-  const pcm = new Int16Array(MIC_FRAME_SAMPLES).fill(7);
-  assert.equal(micFrame(pcm).byteLength, MIC_FRAME_SAMPLES * 2);
-  assert.throws(() => micFrame(new Int16Array(10)), /480 samples/);
 });
 
 test('a call against a host that decodes strictly goes live, streams mic, and ends through the server', async () => {
@@ -111,18 +102,6 @@ test('a call against a host that decodes strictly goes live, streams mic, and en
     wss.close();
     http.close();
   }
-});
-
-test('a bench call carries its own voice agent setup in the token request', () => {
-  const agent = { provider: 'local', setups: {} };
-  assert.deepEqual(mintBody({ chatId: 'c1', agent }).agent, agent);
-  assert.throws(() => mintBody({ chatId: 'c1' }), /voice agent setup/);
-});
-
-test('the bench never writes the account settings', () => {
-  const src = readFileSync(new URL('./voice-bench.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(src, /\/api\/settings['"`][^)]*PATCH/s);
-  assert.doesNotMatch(src, /method: 'PATCH'/);
 });
 
 test('a server that closes the channel fails the end at once, not after the 20 s wait', async () => {

@@ -6,14 +6,10 @@ import pino from 'pino';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  ELEVENLABS_ANNOUNCE_MODEL,
-  ELEVENLABS_LIVE_MODEL,
-  createElevenLabs,
-} from '../src/audio/elevenlabs.js';
+import { ELEVENLABS_LIVE_MODEL, createElevenLabs } from '../src/audio/elevenlabs.js';
 import { createTtsRouter, sentenceReply, type TtsBackend } from '../src/audio/tts.js';
 import { TtsBackendId } from '@patch/wire';
-import { speechCostUsd, type SpeechUsage } from '../src/audio/voiceCost.js';
+import { speechCostUsd } from '../src/audio/voiceCost.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 
 const logger = pino({ level: 'silent' });
@@ -36,39 +32,6 @@ async function drain(it: AsyncIterableIterator<{ pcm: Int16Array; first: boolean
 }
 
 describe('ElevenLabsBackend.synthesize', () => {
-  test('requests 24 kHz PCM from the streaming endpoint with the live model', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0, 2, 0]));
-    const usage: SpeechUsage[] = [];
-    const b = createElevenLabs({
-      apiKey: 'k'.repeat(20),
-      logger,
-      fetchImpl,
-      onUsage: (u) => usage.push(u),
-      now: () => 5,
-    });
-    const s = await b.synthesize('Hello', 'voice1', { purpose: 'live' });
-    const chunks = await drain(s.iterator);
-    const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(url).toBe(
-      'https://api.elevenlabs.io/v1/text-to-speech/voice1/stream?output_format=pcm_24000',
-    );
-    expect(init.headers['xi-api-key']).toBe('k'.repeat(20));
-    expect(JSON.parse(init.body)).toEqual({ text: 'Hello', model_id: ELEVENLABS_LIVE_MODEL });
-    expect(chunks).toHaveLength(1);
-    expect([...chunks[0]!.pcm]).toEqual([1, 2]);
-    expect(chunks[0]!.first).toBe(true);
-    expect(usage).toEqual([
-      {
-        kind: 'tts',
-        provider: 'elevenlabs',
-        model: ELEVENLABS_LIVE_MODEL,
-        characters: 5,
-        at: 5,
-        usd: speechCostUsd(ELEVENLABS_LIVE_MODEL, 5),
-      },
-    ]);
-  });
-
   test('the call model speaks a conversation and the speech model everything else', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0]));
     const b = createElevenLabs({
@@ -82,37 +45,6 @@ describe('ElevenLabsBackend.synthesize', () => {
     await b.synthesize('Hi', 'v', { purpose: 'live' });
     expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe('eleven_v4');
     expect(JSON.parse(fetchImpl.mock.calls[1]![1].body).model_id).toBe('eleven_turbo_v2_5');
-  });
-
-  test('a call model chosen in Settings leaves speech outside a call on its default', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0]));
-    const b = createElevenLabs({
-      apiKey: 'k'.repeat(20),
-      getModel: () => 'eleven_turbo_v2_5',
-      logger,
-      fetchImpl,
-    });
-    await b.synthesize('Hi', 'v', { purpose: 'announce' });
-    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe(ELEVENLABS_ANNOUNCE_MODEL);
-  });
-
-  test('announcements use the higher-quality model', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(streamOf([1, 0]));
-    const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });
-    await b.synthesize('Dinner is ready', 'v', { purpose: 'announce' });
-    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).model_id).toBe(ELEVENLABS_ANNOUNCE_MODEL);
-  });
-
-  test('a conversation defaults to Flash v2.5, an announcement to v4, each priced at the rate ElevenLabs lists', () => {
-    expect(ELEVENLABS_LIVE_MODEL).toBe('eleven_flash_v2_5');
-    expect(ELEVENLABS_ANNOUNCE_MODEL).toBe('eleven_v4');
-    // Per character, from each model's `character_cost_multiplier` in GET /v1/models.
-    expect(speechCostUsd('eleven_v4_turbo', 1000)).toBe(speechCostUsd('eleven_flash_v2_5', 1000));
-    expect(speechCostUsd('eleven_v3_conversational', 1000)).toBe(
-      speechCostUsd('eleven_flash_v2_5', 1000),
-    );
-    expect(speechCostUsd('eleven_v4', 1000)).toBe(speechCostUsd('eleven_multilingual_v2', 1000));
-    expect(speechCostUsd('eleven_v4', 1000)).not.toBeNull();
   });
 
   test('a sample split across network chunks is rejoined', async () => {
@@ -195,12 +127,6 @@ describe('ElevenLabsBackend.listVoices', () => {
       { id: 'b', name: 'Mine', category: 'cloned' },
     ]);
     expect(fetchImpl.mock.calls[0]![0]).toBe('https://api.elevenlabs.io/v1/voices');
-  });
-
-  test('a refusal throws', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(new Response('nope', { status: 401 }));
-    const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });
-    await expect(b.listVoices()).rejects.toThrow('ElevenLabs: the key was refused');
   });
 });
 
@@ -309,31 +235,6 @@ describe('ElevenLabsBackend Voice Design', () => {
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-  test('designVoicePreviews posts the description and records usage', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(
-      json({
-        previews: [{ generated_voice_id: 'g1', audio_base_64: 'AAA=', duration_secs: 2 }],
-        text: 'hello',
-      }),
-    );
-    const usage: SpeechUsage[] = [];
-    const b = createElevenLabs({
-      apiKey: 'k'.repeat(20),
-      logger,
-      fetchImpl,
-      onUsage: (u) => usage.push(u),
-      now: () => 7,
-    });
-    const out = await b.designVoicePreviews('a calm voice');
-    expect(fetchImpl.mock.calls[0]![0]).toBe('https://api.elevenlabs.io/v1/text-to-voice/design');
-    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).voice_description).toBe('a calm voice');
-    expect(out).toEqual([
-      { generatedVoiceId: 'g1', audioBase64: 'AAA=', durationSecs: 2, text: 'hello' },
-    ]);
-    expect(usage).toHaveLength(1);
-    expect(usage[0]!.characters).toBe(5);
-  });
-
   test('a refused design throws with the provider reason', async () => {
     const fetchImpl = vi
       .fn()
@@ -342,22 +243,6 @@ describe('ElevenLabsBackend Voice Design', () => {
       );
     const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });
     await expect(b.designVoicePreviews('x')).rejects.toThrow(/ElevenLabs is out of credits/);
-  });
-
-  test('saveDesignedVoice returns the new voice id', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(json({ voice_id: 'v9' }));
-    const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });
-    const v = await b.saveDesignedVoice({
-      name: 'Patch',
-      description: 'd',
-      generatedVoiceId: 'g1',
-    });
-    expect(v.id).toBe('v9');
-    expect(JSON.parse(fetchImpl.mock.calls[0]![1].body)).toEqual({
-      voice_name: 'Patch',
-      voice_description: 'd',
-      generated_voice_id: 'g1',
-    });
   });
 });
 

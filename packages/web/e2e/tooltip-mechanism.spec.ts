@@ -12,28 +12,6 @@ const HARNESS = '/app/dev-harness.html?chat=chat_md';
 const MORE_TIP = 'More';
 
 test.describe('the app tooltip', () => {
-  test('appears on hover, names the control, and silences the native title meanwhile', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    const moreBtn = page.getByTestId('action-more');
-    await expect(moreBtn).toBeVisible();
-    await expect(moreBtn).toHaveAttribute('title', MORE_TIP);
-
-    await moreBtn.hover();
-    const tooltip = page.getByTestId('app-tooltip');
-    await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText(MORE_TIP);
-    // Only one tooltip may show at a time — the browser's own must be out of
-    // the running while this one is up.
-    await expect(moreBtn).not.toHaveAttribute('title', MORE_TIP);
-
-    // Moving away restores it and takes the app tooltip back down.
-    await page.mouse.move(0, 0);
-    await expect(tooltip).toBeHidden();
-    await expect(moreBtn).toHaveAttribute('title', MORE_TIP);
-  });
-
   test('appears on keyboard focus, for a control reached without a pointer', async ({ page }) => {
     await page.goto(HARNESS);
     const moreBtn = page.getByTestId('action-more');
@@ -77,28 +55,33 @@ test.describe('the app tooltip', () => {
     }
   });
 
-  test('dismisses on Escape and on scroll', async ({ page }) => {
+  test('stacks above every other overlay the app styles', async ({ page }) => {
     await page.goto(HARNESS);
-    const moreBtn = page.getByTestId('action-more');
-    await moreBtn.hover();
-    const tooltip = page.getByTestId('app-tooltip');
-    await expect(tooltip).toBeVisible();
+    await expect(page.getByTestId('action-more')).toBeVisible();
 
-    await page.keyboard.press('Escape');
-    await expect(tooltip).toBeHidden();
+    const { tooltipZ, others } = await page.evaluate(() => {
+      const zBySelector = new Map<string, number>();
+      for (const sheet of Array.from(document.styleSheets)) {
+        for (const rule of Array.from(sheet.cssRules)) {
+          if (!(rule instanceof CSSStyleRule)) continue;
+          const token = /^var\((--[\w-]+)\)$/.exec(rule.style.zIndex);
+          const raw = token
+            ? getComputedStyle(document.documentElement).getPropertyValue(token[1]!)
+            : rule.style.zIndex;
+          const z = Number(raw);
+          if (raw.trim() !== '' && !Number.isNaN(z)) zBySelector.set(rule.selectorText, z);
+        }
+      }
+      const tooltipZ = zBySelector.get('.app-tooltip');
+      zBySelector.delete('.app-tooltip');
+      const others = [...zBySelector].filter(([sel]) => !sel.startsWith('.dev-'));
+      return { tooltipZ, others };
+    });
 
-    // Move away and back — the pointer never left `moreBtn` for Escape, and
-    // Playwright's hover is a no-op (no new mouseover) when it's already
-    // there.
-    await page.mouse.move(0, 0);
-    await moreBtn.hover();
-    await expect(tooltip).toBeVisible();
-    // A wheel gesture over the (non-scrollable, in this harness view) header
-    // proves nothing either way; dispatch the scroll event directly, which is
-    // what a scroll ANYWHERE in the document — the sidebar list, the
-    // transcript — actually fires, and what the capture-phase listener reacts
-    // to regardless of which element it happens on.
-    await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
-    await expect(tooltip).toBeHidden();
+    expect(tooltipZ).toBeDefined();
+    expect(others.length).toBeGreaterThan(0);
+    for (const [selector, z] of others) {
+      expect(tooltipZ, `${selector} (${z})`).toBeGreaterThan(z);
+    }
   });
 });

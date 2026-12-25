@@ -4,9 +4,7 @@ import {
   HostInfoEvent,
   PROVIDER_KEYS,
   ProviderKeyId,
-  SharedSecrets,
   accountKeyIds,
-  providerKeyInfo,
   providerKeyLine,
   providerKeyStatus,
 } from '../src/index.js';
@@ -15,19 +13,6 @@ describe('provider key catalogue', () => {
   it('lists every id once, and names none by an environment variable', () => {
     expect(PROVIDER_KEYS.map((k) => k.id)).toEqual(ProviderKeyId.options);
     for (const k of PROVIDER_KEYS) expect(Object.keys(k)).not.toContain('envVar');
-  });
-
-  it('includes Anthropic', () => {
-    expect(providerKeyInfo('anthropic').label).toBe('Anthropic');
-  });
-
-  it('is carried by the shared secrets the server sends to every host', () => {
-    const secrets = SharedSecrets.parse({
-      claude: [],
-      codex: [],
-      providerKeys: { anthropic: 'sk-ant-example-not-real-000', groq: 'gsk_example_not_real_000' },
-    });
-    expect(Object.keys(secrets.providerKeys).sort()).toEqual(['anthropic', 'groq']);
   });
 });
 

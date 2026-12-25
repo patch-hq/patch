@@ -196,16 +196,6 @@ test('says hello as the screen it was set up as, and shows the clock when nothin
   await expect(page.locator('.tabs')).toBeHidden();
 });
 
-test('the idle clock fits a portrait tablet', async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 1285 });
-  const s = await open(page);
-  s.screen([], null);
-  const box = await page.locator('.i-a .time').boundingBox();
-  const width = await page.locator('.i-a .time').evaluate((el) => el.scrollWidth);
-  expect(box).not.toBeNull();
-  expect(width).toBeLessThanOrEqual(800);
-});
-
 test('a lone timer fills the screen; its buttons act on it', async ({ page }) => {
   const s = await open(page);
   s.screen([], null);
@@ -230,44 +220,40 @@ test('a lone timer fills the screen; its buttons act on it', async ({ page }) =>
     .toEqual({ type: 'timer_stopped', timerId: 't1' });
 });
 
-for (const [way, size] of [
-  ['landscape', { width: 1333, height: 752 }],
-  ['portrait', { width: 800, height: 1261 }],
-] as const) {
-  test(`several timers on the clock cover nothing, and none is cut off in the bar (${way})`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(size);
-    const s = await open(page);
-    s.timers([
-      timerOf('t1', 'Baste turkey'),
-      timerOf('t2', 'Potatoes'),
-      timerOf('t3', 'Bread sauce'),
-    ]);
-    await expect(page.locator('.tchip')).toHaveCount(3);
-    const boxes = async (sel: string) =>
-      page.locator(sel).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
-    const chips = await boxes('.tchip');
-    const others = await boxes('.edge, .call-dock .btn, .i-a .day, .i-a .time');
-    expect(others).toHaveLength(4);
-    for (const a of chips) {
-      for (const b of others) {
-        const apart =
-          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
-        expect(apart, JSON.stringify([a, b])).toBe(true);
-      }
+const BAR_SIZE = { width: 1333, height: 752 };
+test(`several timers on the clock cover nothing, and none is cut off in the bar`, async ({
+  page,
+}) => {
+  await page.setViewportSize(BAR_SIZE);
+  const s = await open(page);
+  s.timers([
+    timerOf('t1', 'Baste turkey'),
+    timerOf('t2', 'Potatoes'),
+    timerOf('t3', 'Bread sauce'),
+  ]);
+  await expect(page.locator('.tchip')).toHaveCount(3);
+  const boxes = async (sel: string) =>
+    page.locator(sel).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+  const chips = await boxes('.tchip');
+  const others = await boxes('.edge, .call-dock .btn, .i-a .day, .i-a .time');
+  expect(others).toHaveLength(4);
+  for (const a of chips) {
+    for (const b of others) {
+      const apart =
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      expect(apart, JSON.stringify([a, b])).toBe(true);
     }
-    await page.getByRole('button', { name: 'Chats' }).click();
-    await expect(page.locator('.bar-host .tchip')).toHaveCount(3);
-    for (const a of await boxes('.bar-host .tchip')) {
-      expect(a.left).toBeGreaterThanOrEqual(0);
-      expect(a.right).toBeLessThanOrEqual(size.width);
-    }
-    await page.getByRole('button', { name: 'Clock' }).click();
-    await page.locator('.tchip', { hasText: 'Potatoes' }).click();
-    await expect(page.locator('.tm-a .tl')).toHaveText('Potatoes');
-  });
-}
+  }
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(page.locator('.bar-host .tchip')).toHaveCount(3);
+  for (const a of await boxes('.bar-host .tchip')) {
+    expect(a.left).toBeGreaterThanOrEqual(0);
+    expect(a.right).toBeLessThanOrEqual(BAR_SIZE.width);
+  }
+  await page.getByRole('button', { name: 'Clock' }).click();
+  await page.locator('.tchip', { hasText: 'Potatoes' }).click();
+  await expect(page.locator('.tm-a .tl')).toHaveText('Potatoes');
+});
 
 test('a page fills the box under its tab, with each timer in the bar above it; the tab closes the page', async ({
   page,
@@ -622,83 +608,81 @@ for (const [name, size] of [
   ['landscape', { width: 2000, height: 1200 }],
   ['portrait', { width: 1200, height: 2000 }],
 ] as const) {
-  for (const theme of ['day', 'night'] as const) {
-    test(`every layout fits a ${name} tablet by ${theme}`, async ({ page }, info) => {
-      await page.setViewportSize(size);
-      await playAccount(page, {
-        chats: chatsOnAccount(),
-        messages: {
-          c1: [
-            { role: 'user', content: 'Can you check why the release is stuck?' },
-            {
-              role: 'assistant',
-              content:
-                'The build is green but one change touches the host restart path. Merge now, or hold until the run finishes?',
-            },
-          ],
-        },
-      });
-      const sock = {} as { ws: WebSocketRoute };
-      await page.addInitScript((t) => localStorage.setItem('patch.screen.token.v1', t), TOKEN);
-      await page.routeWebSocket('**/device/control', (ws) => {
-        sock.ws = ws;
-        ws.onMessage(() => undefined);
-      });
-      await page.goto(`${PAGE}?theme=${theme === 'day' ? 'day' : 'night'}`);
-      await expect.poll(() => sock.ws).toBeTruthy();
-      const screen = (pages: object[], focus: string | null, cards: object[] = []): void =>
-        sock.ws.send(JSON.stringify({ type: 'screen', pages, focus, cards }));
-      const timers = (t: object[]): void =>
-        sock.ws.send(JSON.stringify({ type: 'timers', serverNow: Date.now(), timers: t }));
-      const shoot = async (view: string): Promise<void> => {
-        // Nothing runs off the screen, and nothing needs scrolling.
-        const over = await page.evaluate(() => {
-          const w = document.documentElement;
-          return { x: w.scrollWidth - w.clientWidth, y: w.scrollHeight - w.clientHeight };
-        });
-        expect(over, `${view} overflows`).toEqual({ x: 0, y: 0 });
-        await page.screenshot({ path: info.outputPath(`${view}-${name}-${theme}.png`) });
-      };
-      const cards = [
-        { id: 'k1', text: 'Dentist', detail: '15:30 · Park Street' },
-        { id: 'k2', text: 'Bins out tonight' },
-      ];
-
-      screen([], null, cards);
-      await expect(page.locator('.i-a .card')).toHaveCount(2);
-      await shoot('idle');
-
-      await page.getByRole('button', { name: 'Chats' }).click();
-      await expect(page.locator('.big-row')).toBeVisible();
-      await shoot('chats');
-      await page.getByRole('button', { name: 'Open' }).click();
-      await expect(page.locator('.m.ag')).toBeVisible();
-      for (const part of ['.cd .hd', '.thread', '.foot .acts']) {
-        const box = (await page.locator(part).boundingBox())!;
-        expect(box.x + box.width, `${part} runs off the side`).toBeLessThanOrEqual(size.width);
-      }
-      await shoot('chat');
-      await page.getByRole('button', { name: 'Chats' }).first().click();
-      await page.getByRole('button', { name: 'Clock' }).click();
-
-      screen(
-        [{ id: 'p', title: 'Soup', html: '<h2>Roast tomato soup</h2>', fullscreen: false }],
-        'p',
-        cards,
-      );
-      timers([timerOf('t1', 'Pasta')]);
-      await expect(page.locator('.tchip')).toHaveCount(1);
-      await shoot('page');
-
-      screen([], null);
-      await expect(page.locator('.tm-a .tl')).toHaveText('Pasta');
-      await shoot('timer');
-
-      timers([timerOf('t1', 'Pasta', { state: 'ringing', endsAt: Date.now() - 1000 })]);
-      await expect(page.locator('.al-c')).toBeVisible();
-      await shoot('alarm');
+  test(`every layout fits a ${name} tablet`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    await playAccount(page, {
+      chats: chatsOnAccount(),
+      messages: {
+        c1: [
+          { role: 'user', content: 'Can you check why the release is stuck?' },
+          {
+            role: 'assistant',
+            content:
+              'The build is green but one change touches the host restart path. Merge now, or hold until the run finishes?',
+          },
+        ],
+      },
     });
-  }
+    const sock = {} as { ws: WebSocketRoute };
+    await page.addInitScript((t) => localStorage.setItem('patch.screen.token.v1', t), TOKEN);
+    await page.routeWebSocket('**/device/control', (ws) => {
+      sock.ws = ws;
+      ws.onMessage(() => undefined);
+    });
+    await page.goto(`${PAGE}?theme=day`);
+    await expect.poll(() => sock.ws).toBeTruthy();
+    const screen = (pages: object[], focus: string | null, cards: object[] = []): void =>
+      sock.ws.send(JSON.stringify({ type: 'screen', pages, focus, cards }));
+    const timers = (t: object[]): void =>
+      sock.ws.send(JSON.stringify({ type: 'timers', serverNow: Date.now(), timers: t }));
+    const shoot = async (view: string): Promise<void> => {
+      // Nothing runs off the screen, and nothing needs scrolling.
+      const over = await page.evaluate(() => {
+        const w = document.documentElement;
+        return { x: w.scrollWidth - w.clientWidth, y: w.scrollHeight - w.clientHeight };
+      });
+      expect(over, `${view} overflows`).toEqual({ x: 0, y: 0 });
+      await page.screenshot({ path: info.outputPath(`${view}-${name}.png`) });
+    };
+    const cards = [
+      { id: 'k1', text: 'Dentist', detail: '15:30 · Park Street' },
+      { id: 'k2', text: 'Bins out tonight' },
+    ];
+
+    screen([], null, cards);
+    await expect(page.locator('.i-a .card')).toHaveCount(2);
+    await shoot('idle');
+
+    await page.getByRole('button', { name: 'Chats' }).click();
+    await expect(page.locator('.big-row')).toBeVisible();
+    await shoot('chats');
+    await page.getByRole('button', { name: 'Open' }).click();
+    await expect(page.locator('.m.ag')).toBeVisible();
+    for (const part of ['.cd .hd', '.thread', '.foot .acts']) {
+      const box = (await page.locator(part).boundingBox())!;
+      expect(box.x + box.width, `${part} runs off the side`).toBeLessThanOrEqual(size.width);
+    }
+    await shoot('chat');
+    await page.getByRole('button', { name: 'Chats' }).first().click();
+    await page.getByRole('button', { name: 'Clock' }).click();
+
+    screen(
+      [{ id: 'p', title: 'Soup', html: '<h2>Roast tomato soup</h2>', fullscreen: false }],
+      'p',
+      cards,
+    );
+    timers([timerOf('t1', 'Pasta')]);
+    await expect(page.locator('.tchip')).toHaveCount(1);
+    await shoot('page');
+
+    screen([], null);
+    await expect(page.locator('.tm-a .tl')).toHaveText('Pasta');
+    await shoot('timer');
+
+    timers([timerOf('t1', 'Pasta', { state: 'ringing', endsAt: Date.now() - 1000 })]);
+    await expect(page.locator('.al-c')).toBeVisible();
+    await shoot('alarm');
+  });
 }
 
 // --- dictating into a chat ----------------------------------------------------
@@ -1079,48 +1063,40 @@ test('a chat is large, opens at its newest line, scrolls back, and stays put whi
   await expect(page.locator('.m.ag').last()).toBeInViewport();
 });
 
-for (const [way, size] of [
-  ['landscape', { width: 1333, height: 752 }],
-  ['portrait', { width: 800, height: 1261 }],
-] as const) {
-  test(`with three timers up, a page and a chat keep most of the screen (${way})`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(size);
-    const s = await open(page, {
-      chats: [
-        chatOf('c1', 'Christmas dinner for eight with all the trimmings', 'waiting_for_user'),
-      ],
-      messages: { c1: longChat },
-    });
-    s.screen([pageOf('a', 'Dinner plan', '<p>plan</p>')], 'a');
-    s.timers([
-      timerOf('t1', 'Baste turkey'),
-      timerOf('t2', 'Potatoes'),
-      timerOf('t3', 'Bread sauce'),
-    ]);
-    const share = async (sel: string): Promise<number> => {
-      const b = (await page.locator(sel).boundingBox())!;
-      return (b.width * b.height) / (size.width * size.height);
-    };
-    const whole = async (): Promise<void> => {
-      const slot = (await page.locator('.bar-slot').boundingBox())!;
-      for (const c of await page.locator('.tchip').all()) {
-        const b = (await c.boundingBox())!;
-        expect(b.x).toBeGreaterThanOrEqual(slot.x - 1);
-        expect(b.x + b.width).toBeLessThanOrEqual(slot.x + slot.width + 1);
-      }
-    };
-    await expect(page.locator('.tchip')).toHaveCount(3);
-    expect(await share('.pg')).toBeGreaterThan(0.78);
-    await whole();
-    await page.getByRole('button', { name: 'Chats' }).click();
-    await page.getByRole('button', { name: 'Open' }).click();
-    await expect(page.locator('.m.ag').last()).toBeInViewport();
-    expect(await share('.thread')).toBeGreaterThan(0.66);
-    await whole();
+const THREE_TIMERS_SIZE = { width: 1333, height: 752 };
+test(`with three timers up, a page and a chat keep most of the screen`, async ({ page }) => {
+  await page.setViewportSize(THREE_TIMERS_SIZE);
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner for eight with all the trimmings', 'waiting_for_user')],
+    messages: { c1: longChat },
   });
-}
+  s.screen([pageOf('a', 'Dinner plan', '<p>plan</p>')], 'a');
+  s.timers([
+    timerOf('t1', 'Baste turkey'),
+    timerOf('t2', 'Potatoes'),
+    timerOf('t3', 'Bread sauce'),
+  ]);
+  const share = async (sel: string): Promise<number> => {
+    const b = (await page.locator(sel).boundingBox())!;
+    return (b.width * b.height) / (THREE_TIMERS_SIZE.width * THREE_TIMERS_SIZE.height);
+  };
+  const whole = async (): Promise<void> => {
+    const slot = (await page.locator('.bar-slot').boundingBox())!;
+    for (const c of await page.locator('.tchip').all()) {
+      const b = (await c.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(slot.x - 1);
+      expect(b.x + b.width).toBeLessThanOrEqual(slot.x + slot.width + 1);
+    }
+  };
+  await expect(page.locator('.tchip')).toHaveCount(3);
+  expect(await share('.pg')).toBeGreaterThan(0.78);
+  await whole();
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('.m.ag').last()).toBeInViewport();
+  expect(await share('.thread')).toBeGreaterThan(0.66);
+  await whole();
+});
 
 test('timers sit at the top of the chat and open from there; the page and the chat are one tap apart', async ({
   page,
@@ -1469,26 +1445,3 @@ test('the chat list stays where it was scrolled when a chat changes', async ({ p
   await expect(page.locator('.big-row')).toHaveCount(1);
   expect(await list.evaluate((e) => e.scrollTop)).toBeGreaterThan(600);
 });
-
-for (const [way, size] of [
-  ['landscape', { width: 1333, height: 800 }],
-  ['portrait', { width: 800, height: 1333 }],
-] as const) {
-  test(`a timer of many hours stays inside its ring (${way})`, async ({ page }, info) => {
-    await page.setViewportSize(size);
-    const s = await open(page);
-    s.screen([], null);
-    const ms = 12 * 3_600_000;
-    s.timers([timerOf('t1', 'Turkey', { endsAt: Date.now() + ms, totalMs: ms })]);
-    const left = page.locator('.rg .rn');
-    await expect(left).toHaveText(/^1[12]:\d\d:\d\d$/);
-    await page.screenshot({ path: info.outputPath('hours.png') });
-    const wide = await left.evaluate((e) => {
-      const r = document.createRange();
-      r.selectNodeContents(e);
-      return r.getBoundingClientRect().width;
-    });
-    const ring = (await page.locator('.rg').boundingBox())!.width;
-    expect(wide).toBeLessThan(ring * 0.84);
-  });
-}

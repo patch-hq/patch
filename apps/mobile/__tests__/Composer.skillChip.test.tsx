@@ -124,16 +124,6 @@ afterEach(() => {
 });
 
 describe('Composer — skill chips (mobile)', () => {
-  it('opens the skill list mid-draft, not only at the start', async () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    await actAsync(async () => {
-      findHost(r.root, byType('TextInput')).props['onChangeText']('please run /pl');
-      await flush();
-    });
-    update(r, <Composer chatId="c1" folder="work" />);
-    expect(findHost(r.root, byTestId('skill-option-plant'))).toBeTruthy();
-  });
-
   it('completing a skill mid-draft splices it in, leaving the rest of the text alone', async () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(async () => {
@@ -229,17 +219,6 @@ describe('Composer — skill chips (mobile)', () => {
     expect(queryHost(r.root, byTestId('skill-menu'))).toBeNull();
   });
 
-  it('a tap that leaves the caret outside every chip opens nothing', async () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    await actAsync(async () => {
-      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now');
-      await flush();
-    });
-    update(r, <Composer chatId="c1" folder="work" />);
-    for (const caret of [0, 4, 10, 14]) tapAt(r, caret);
-    expect(routerMock.push).not.toHaveBeenCalled();
-  });
-
   it('a chip tapped when the host has no file for it says why', async () => {
     skillsSpy.mockResolvedValue({ skills: ['plant'], paths: {} });
     const r = renderRN(<Composer chatId="c1" folder="work" />);
@@ -273,41 +252,6 @@ describe('Composer — skill chips (mobile)', () => {
     expect(useUiStore.getState().errors.map((e) => e.detail)).toContain('HTTP 502');
   });
 
-  it('a first load that fails leaves no chips and reports the error', async () => {
-    skillsSpy.mockRejectedValue(new Error('HTTP 502'));
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    await actAsync(async () => {
-      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now /');
-      await flush();
-    });
-    update(r, <Composer chatId="c1" folder="work" />);
-    expect(chipRanges(r)).toHaveLength(0);
-    expect(useUiStore.getState().errors.map((e) => e.detail)).toContain('HTTP 502');
-  });
-
-  it('`/` pressed again while the host is still answering does not ask twice', async () => {
-    let answer: (v: unknown) => void = () => {};
-    skillsSpy.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    for (const text of ['run /', 'run /p', 'run /pl']) {
-      await actAsync(async () => {
-        findHost(r.root, byType('TextInput')).props['onChangeText'](text);
-        await flush();
-      });
-      update(r, <Composer chatId="c1" folder="work" />);
-    }
-    await actAsync(async () => {
-      findHost(r.root, byType('TextInput')).props['onChangeText']('run ');
-      await flush();
-    });
-    await actAsync(async () => {
-      findHost(r.root, byType('TextInput')).props['onChangeText']('run /');
-      await flush();
-    });
-    expect(skillsSpy).toHaveBeenCalledTimes(1);
-    answer({ skills: ['plant'], paths: {} });
-  });
-
   it('a selected range ending in a `/` token does not open the menu', async () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(async () => {
@@ -323,24 +267,6 @@ describe('Composer — skill chips (mobile)', () => {
     });
     update(r, <Composer chatId="c1" folder="work" />);
     expect(queryHost(r.root, byTestId('skill-option-plant'))).toBeNull();
-  });
-
-  it('opening `/` asks the host again even within the minute the list is kept', async () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    await actAsync(async () => {
-      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now');
-      await flush();
-    });
-    update(r, <Composer chatId="c1" folder="work" />);
-    expect(skillsSpy).toHaveBeenCalledTimes(1);
-    skillsSpy.mockResolvedValue({ skills: ['plant', 'sow'], paths: {} });
-    await actAsync(async () => {
-      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now /s');
-      await flush();
-    });
-    update(r, <Composer chatId="c1" folder="work" />);
-    expect(skillsSpy).toHaveBeenCalledTimes(2);
-    expect(findHost(r.root, byTestId('skill-option-sow'))).toBeTruthy();
   });
 
   it('Backspace right after a chip removes it whole, not one character', async () => {

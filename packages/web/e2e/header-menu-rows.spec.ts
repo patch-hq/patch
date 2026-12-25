@@ -58,3 +58,23 @@ test.describe('⋯ menu rows line up and the whole Snooze row is a button', () =
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
   });
 });
+
+test('the ⋯ menu paints over the header edge, so the header border does not show through', async ({
+  page,
+}) => {
+  await page.goto(HARNESS);
+  await page.getByTestId('action-more').click();
+  const menu = page.getByTestId('head-menu');
+  await expect(menu).toBeVisible();
+  const covered = await page.evaluate(() => {
+    const head = document.querySelector('.chat-bar') as HTMLElement;
+    const m = document.querySelector('[data-testid="head-menu"]') as HTMLElement;
+    const headRect = head.getBoundingClientRect();
+    const menuRect = m.getBoundingClientRect();
+    const el = document.elementFromPoint(menuRect.x + menuRect.width / 2, headRect.bottom - 0.5);
+    return el !== null && m.contains(el);
+  });
+  expect(covered).toBe(true);
+  const bg = await menu.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+});

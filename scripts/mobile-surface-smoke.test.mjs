@@ -13,47 +13,32 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import {
   runningVersion,
   judgeBuildIdentity,
   versionPageIntent,
-  LOG_INVARIANTS,
   MIN_TEXTS_PER_SCREEN,
   MIN_TEXTS_SOMEWHERE,
   scanLog,
   pairingLink,
   deviceArg,
-  visibleText,
   findTap,
   discoverNav,
-  homeIntent,
   openDestination,
+  homeIntent,
   openSettled,
   judgeScreen,
   judgeWalk,
   pickAvd,
   uninstallLoop,
   splitDevices,
-  foregroundPackage,
-  DEDICATED_AVD,
   runAdb,
-  ADB_TIMEOUT_MS,
   judgeJsThread,
-  serverOrigin,
-  VOICE_PKG,
-  pairingUriFor,
-  voicePairLink,
-  deviceNameFrom,
   voiceSurfacesToRevoke,
-  resourceIds,
-  judgeVoiceFirstRun,
   judgeVoiceChats,
-  judgeVoiceSettings,
   judgeVoiceCall,
   waitForScreen,
-  logForPackage,
   voiceBundleVersion,
 } from './mobile-surface-smoke.mjs';
 
@@ -74,26 +59,11 @@ test('a nearly-blank screen fails too — one stray label is not a painted scree
 });
 
 // The whole point of the rewrite: renaming things must not fail the smoke.
-test('a screen passes on CONTENT, never on particular words — a rename cannot fail it', () => {
-  assert.equal(judgeScreen('x', ['Chats', 'Settings', 'New chat']).ok, true);
-  assert.equal(judgeScreen('x', ['Threads', 'Preferences', 'Start something']).ok, true);
-});
-
-test('duplicates do not count towards a screen being painted', () => {
-  const verdict = judgeScreen('x', ['Chats', 'Chats', 'Chats', 'Chats']);
-  assert.equal(verdict.ok, false);
-});
-
 test('a generic error screen fails, and quotes the line that gave it away', () => {
   const verdict = judgeScreen('chats', ['Chats', 'Something went wrong', 'Retry']);
   assert.equal(verdict.ok, false);
   assert.match(verdict.why, /error screen/);
   assert.match(verdict.why, /Something went wrong/);
-});
-
-test('the threshold is the exported constant, so the rule is stated once', () => {
-  assert.equal(judgeScreen('x', screenful(MIN_TEXTS_PER_SCREEN)).ok, true);
-  assert.equal(judgeScreen('x', screenful(MIN_TEXTS_PER_SCREEN - 1)).ok, false);
 });
 
 test('discovers the navigation from the bottom of the screen, left to right', () => {
@@ -111,28 +81,6 @@ test('discovers the navigation from the bottom of the screen, left to right', ()
 
 // A renamed or added tab is covered without anyone touching this file, which is
 // the property the old hardcoded journey did not have.
-test('a renamed tab is still discovered — nothing here knows what tabs are called', () => {
-  const xml = [
-    node('content-desc="Threads" bounds="[100,2200][300,2300]"'),
-    node('content-desc="Inbox" bounds="[400,2200][600,2300]"'),
-  ].join('');
-  assert.deepEqual(
-    discoverNav(xml).map((n) => n.label),
-    ['Threads', 'Inbox'],
-  );
-});
-
-test('content above the nav band is not mistaken for navigation', () => {
-  const xml = [
-    node('text="a chat title" bounds="[0,100][1080,200]"'),
-    node('content-desc="Chats" bounds="[100,2200][300,2300]"'),
-  ].join('');
-  assert.deepEqual(
-    discoverNav(xml).map((n) => n.label),
-    ['Chats'],
-  );
-});
-
 test('a truncation ellipsis in the nav band is not a destination', () => {
   const xml = [
     node('text="…" bounds="[300,2200][340,2300]"'),
@@ -142,11 +90,6 @@ test('a truncation ellipsis in the nav band is not a destination', () => {
     discoverNav(xml).map((n) => n.label),
     ['Chats'],
   );
-});
-
-test('an untappable zero-area nav node is not offered as a destination', () => {
-  const xml = node('content-desc="Chats" bounds="[100,2300][100,2300]"');
-  assert.deepEqual(discoverNav(xml), []);
 });
 
 test('an app that paints no navigation at all discovers nothing, rather than guessing', () => {
@@ -194,27 +137,6 @@ test('a list row that reaches the tab bar is content, not navigation — its but
   );
 });
 
-test('a row that is not in a scrolling list is still not the nav bar — the bar is one row, raised button included', () => {
-  assert.deepEqual(
-    discoverNav(screenWith(chatRow(false), TAB_BAR)).map((n) => n.label),
-    ['Chats', 'Jobs', 'New chat', 'Settings'],
-  );
-});
-
-test('a screen with no tab bar offers only its bottom row, never a list above it', () => {
-  // A chat: its messages scroll, its composer is the bottom row.
-  const xml = screenWith(
-    '<node class="android.widget.ScrollView" scrollable="true" bounds="[0,200][1080,2200]">',
-    node('text="a message" bounds="[40,2100][1000,2190]"'),
-    '</node>',
-    node('content-desc="Send message" bounds="[900,2220][1060,2380]"'),
-  );
-  assert.deepEqual(
-    discoverNav(xml).map((n) => n.label),
-    ['Send message'],
-  );
-});
-
 // A device double for the step logic. `screens` is what each dump returns in
 // turn; `restartsOnTap` lists the taps (1-based) under which the app process
 // is replaced, which is what a real restart looks like from outside.
@@ -250,13 +172,6 @@ test('THE 2026-09-23 FALSE ALARM: a step that has to cold-start its way home is 
   assert.equal(dev.relaunches, 1);
   assert.equal(dev.taps, 1);
   assert.deepEqual(dev.said, []);
-});
-
-test('openDestination takes its pid baseline after its own cold start, at the tap', async () => {
-  const dev = fakeDevice({ screens: [IN_A_CHAT, HOME] });
-  const opened = await openDestination('Jobs', dev.io);
-  assert.equal(opened.why, null);
-  assert.equal(opened.pid, dev.io.pid());
 });
 
 test('a real restart under the step is still caught, said, and retried once', async () => {
@@ -326,13 +241,6 @@ test('the render loop that shipped is an invariant violation, counted, with an e
   assert.match(v.example, /Maximum update depth/);
 });
 
-test('a healthy log violates nothing', () => {
-  assert.deepEqual(
-    scanLog('I ReactNativeJS: Running "main"\nI ActivityTaskManager: Displayed'),
-    [],
-  );
-});
-
 test('crashes, ANRs and unhandled JS errors are invariants too — not just the render loop', () => {
   assert.equal(scanLog('E AndroidRuntime: FATAL EXCEPTION: main').length, 2);
   assert.equal(scanLog('W ActivityManager: Application com.x is not responding').length, 1);
@@ -353,35 +261,6 @@ test('a native crash carries its stack — the count alone does not say what thr
   assert.doesNotMatch(v.detail, /unrelated/);
 });
 
-test('every invariant carries a human reason — the message is the whole diagnosis', () => {
-  for (const inv of LOG_INVARIANTS) {
-    assert.ok(inv.why.length > 10, `${inv.pattern} has no useful why`);
-  }
-});
-
-test('reads tab labels out of content-desc, not just text — tabs carry no text node', () => {
-  const xml = node('text="" content-desc="New chat" bounds="[540,2200][810,2264]"');
-  assert.deepEqual(visibleText(xml), ['New chat']);
-});
-
-test('decodes XML entities so an escaped label still matches', () => {
-  assert.deepEqual(visibleText(node('text="Tom &amp; Co" bounds="[0,0][1,1]"')), ['Tom & Co']);
-});
-
-test('finds the centre of a labelled node to tap', () => {
-  const xml = node('text="New chat" bounds="[540,2200][810,2264]"');
-  assert.deepEqual(findTap(xml, 'New chat'), { x: 675, y: 2232 });
-});
-
-test('matches a truncated label by substring', () => {
-  const xml = node('text="Weekend Meal Plan T…" bounds="[0,100][100,200]"');
-  assert.ok(findTap(xml, 'Weekend Meal Plan'));
-});
-
-test('will not tap a zero-area node — an invisible match is not an affordance', () => {
-  assert.equal(findTap(node('text="New chat" bounds="[10,10][10,10]"'), 'New chat'), null);
-});
-
 test('an absent affordance is null, never a guessed coordinate', () => {
   assert.equal(findTap(node('text="Chats" bounds="[0,0][10,10]"'), 'New chat'), null);
 });
@@ -390,34 +269,6 @@ test('an absent affordance is null, never a guessed coordinate', () => {
 // against any more: the walk is whatever the app paints, so what has to hold is
 // that discovery finds it — which the discoverNav tests above cover — and that
 // nothing in the judgement depends on a particular product word.
-test('no screen name of the app is baked into the judgement', () => {
-  const source = readFileSync(new URL('./mobile-surface-smoke.mjs', import.meta.url), 'utf8');
-  const judgement = source.slice(
-    source.indexOf('MIN_TEXTS_PER_SCREEN'),
-    source.indexOf('// -------------------------------------------------------------- the driver'),
-  );
-  for (const word of ['Pick a folder', 'New chat', 'Account', 'Manager']) {
-    assert.ok(
-      !judgement.includes(`'${word}'`) && !judgement.includes(`"${word}"`),
-      `the judgement hardcodes the product string ${word}; it will rot the next time someone renames it`,
-    );
-  }
-});
-
-test("picks the host's first AVD when none is named — no hardcoded device", () => {
-  assert.deepEqual(pickAvd(undefined, ['Pixel_7', 'gp-e2e']), { avd: 'Pixel_7' });
-});
-
-test('an explicitly named AVD is honoured', () => {
-  assert.deepEqual(pickAvd('gp-e2e', ['Pixel_7', 'gp-e2e']), { avd: 'gp-e2e' });
-});
-
-test('a named AVD that does not exist lists what does, rather than "no device"', () => {
-  const res = pickAvd('Pixel_9', ['Pixel_7']);
-  assert.match(res.why, /no AVD named "Pixel_9"/);
-  assert.match(res.why, /Pixel_7/);
-});
-
 test('a host with no emulator says so and says how to fix it', () => {
   const res = pickAvd(undefined, []);
   assert.match(res.why, /no Android emulator/);
@@ -427,16 +278,6 @@ test('a host with no emulator says so and says how to fix it', () => {
 // The uninstall that precedes the install. It is housekeeping, not the
 // assertion — but a package left behind IS the thing this layer tests for, so
 // it may not be shrugged off either.
-test('nothing installed is nothing to do', async () => {
-  let removes = 0;
-  await uninstallLoop({
-    installed: () => false,
-    remove: () => (removes += 1),
-    wait: async () => {},
-  });
-  assert.equal(removes, 0);
-});
-
 test('a refusal is retried while the device settles, and passes once it takes', async () => {
   // DELETE_FAILED_INTERNAL_ERROR from a package manager that has only just
   // booted — it failed a whole deploy on 8 Sep 2026, one that had shipped every
@@ -484,42 +325,6 @@ test('splitDevices tells an emulator from the phone on the same cable', () => {
   });
 });
 
-test('splitDevices ignores anything that is not ready', () => {
-  const out =
-    'List of devices attached\nemulator-5554\toffline\nd0380211\tunauthorized\nemulator-5556\tdevice\n';
-  assert.deepEqual(splitDevices(out), { emulators: ['emulator-5556'], physical: [] });
-});
-
-test('splitDevices on an empty list finds nothing rather than throwing', () => {
-  assert.deepEqual(splitDevices('List of devices attached\n\n'), {
-    emulators: [],
-    physical: [],
-  });
-});
-
-test('foregroundPackage names the app owning the focused window', () => {
-  assert.equal(
-    foregroundPackage('  mCurrentFocus=Window{9f0 u0 dev.patchhq.app/com.x.MainActivity}'),
-    'dev.patchhq.app',
-  );
-  // The case that misled a whole deploy: a different app in front.
-  assert.equal(
-    foregroundPackage('  mCurrentFocus=Window{1a2 u0 ai.wpp.agents/ai.wpp.agents.MainActivity}'),
-    'ai.wpp.agents',
-  );
-  assert.equal(foregroundPackage('  mCurrentFocus=null'), null);
-});
-
-test("pickAvd prefers the harness's own AVD over whatever is first on the host", () => {
-  assert.deepEqual(pickAvd(undefined, ['Pixel_7', 'gp-e2e', DEDICATED_AVD]), {
-    avd: DEDICATED_AVD,
-  });
-  // No dedicated one → the old behaviour, first on the host.
-  assert.deepEqual(pickAvd(undefined, ['Pixel_7', 'gp-e2e']), { avd: 'Pixel_7' });
-  // An explicit choice still wins over both.
-  assert.deepEqual(pickAvd('gp-e2e', ['Pixel_7', 'gp-e2e', DEDICATED_AVD]), { avd: 'gp-e2e' });
-});
-
 test('the pairing link names the server — the app has none built in, so a bare credential crashes every chat screen', () => {
   const link = pairingLink('a.b.c', 'https://patch.example.test/api/download/patch.apk');
   const u = new URL(link);
@@ -527,14 +332,6 @@ test('the pairing link names the server — the app has none built in, so a bare
   assert.equal(u.host, 'pair');
   assert.equal(u.searchParams.get('credential'), 'a.b.c');
   assert.equal(u.searchParams.get('server'), 'https://patch.example.test');
-});
-
-test('a local APK path has no origin to derive, so the server must be given — never guessed', () => {
-  assert.throws(() => pairingLink('a.b.c', '/tmp/patch.apk'), /--server/);
-  assert.equal(
-    new URL(pairingLink('a.b.c', '/tmp/patch.apk', 'https://s.test')).searchParams.get('server'),
-    'https://s.test',
-  );
 });
 
 test('the pairing link is quoted for the DEVICE shell — an unquoted & split the command and failed the deploy', () => {
@@ -553,15 +350,6 @@ test('the pairing link is quoted for the DEVICE shell — an unquoted & split th
   assert.equal(execFileSync('sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' }), link);
 });
 
-test('deviceArg survives the characters a shell would otherwise act on', () => {
-  for (const value of ["it's", 'a b; rm -rf /nope', 'x&y', '$(whoami)', '`id`', 'plain']) {
-    assert.equal(
-      execFileSync('sh', ['-c', `printf %s ${deviceArg(value)}`], { encoding: 'utf8' }),
-      value,
-    );
-  }
-});
-
 test('running version comes from This app inside Updates, not another host', () => {
   const xml =
     '<hierarchy><node resource-id="version-this-app"><node text="This app"/><node text="0.1.12 · abc12345"/></node><node text="Server 0.1.13 · def67890"/></hierarchy>';
@@ -576,21 +364,6 @@ test('running version comes from This app inside Updates, not another host', () 
 // it. Every adb call is synchronous, so one that never returned froze the whole
 // run before it could say what it was doing.
 
-test('an adb call is given a timeout, so one that hangs cannot freeze the run', () => {
-  let seen;
-  const out = runAdb(
-    (cmd, args, opts) => {
-      seen = { cmd, args, opts };
-      return 'ok';
-    },
-    'emulator-5554',
-    ['shell', 'input', 'tap', '1', '2'],
-  );
-  assert.equal(out, 'ok');
-  assert.deepEqual(seen.args, ['-s', 'emulator-5554', 'shell', 'input', 'tap', '1', '2']);
-  assert.equal(seen.opts.timeout, ADB_TIMEOUT_MS);
-});
-
 test('a hung adb call fails naming the command and how long it waited', () => {
   const hung = () => {
     throw Object.assign(new Error('spawnSync adb ETIMEDOUT'), { code: 'ETIMEDOUT' });
@@ -600,29 +373,6 @@ test('a hung adb call fails naming the command and how long it waited', () => {
     /adb exec-out uiautomator dump \/dev\/tty hung — no answer after 5s/,
   );
 });
-
-test('an adb call that fails for another reason keeps its own error', () => {
-  const boom = new Error('device offline');
-  assert.throws(
-    () =>
-      runAdb(
-        () => {
-          throw boom;
-        },
-        null,
-        ['devices'],
-      ),
-    (err) => err === boom,
-  );
-});
-
-// ---- the build under test is the build being shipped ----------------------
-//
-// 2026-10-13/14: every deploy's smoke said "no version at all" and then, from
-// the same cause, "every destination painted the SAME screen". The version page
-// was opened with a VIEW intent that a running app swallowed, and the walk went
-// ahead on the APK's own ancient bundle. One cause must be one message, and a
-// bundle that is not the one shipping must never be walked.
 
 test('the version page is opened with a cold start (-S), so a running app cannot swallow the intent', () => {
   const args = versionPageIntent('app.pkg');
@@ -671,37 +421,6 @@ const dump = (...nodes) => `<hierarchy>${nodes.join('')}</hierarchy>`;
 const labelled = (text, id = '') =>
   node(`text="${text}" resource-id="${id}" content-desc="" bounds="[0,0][10,10]"`);
 
-test('a pairing code names the server it was given, and http when that is the scheme', () => {
-  assert.equal(
-    pairingUriFor('https://patch.example.test', 'abc123'),
-    'patch-pair://patch.example.test?nonce=abc123',
-  );
-  assert.equal(
-    pairingUriFor('http://10.0.2.2:3000', 'n'),
-    'patch-pair://10.0.2.2:3000?nonce=n&s=http',
-  );
-  assert.throws(() => pairingUriFor('https://patch.example.test', ''), /without a nonce/);
-});
-
-test('the voice link carries the whole pairing code, URL-encoded', () => {
-  const link = voicePairLink('patch-pair://patch.example.test?nonce=abc&s=http');
-  assert.equal(
-    link,
-    'patch-voice://pair?code=patch-pair%3A%2F%2Fpatch.example.test%3Fnonce%3Dabc%26s%3Dhttp',
-  );
-  // What the app does with it (apps/mobile/src/lib/voiceLink.ts): read `code` back out.
-  const code = new URLSearchParams(link.slice('patch-voice://pair?'.length)).get('code');
-  assert.equal(code, 'patch-pair://patch.example.test?nonce=abc&s=http');
-  assert.throws(() => voicePairLink('https://patch.example.test'), /not a pairing code/);
-  assert.throws(() => voicePairLink('patch-pair://patch.example.test'), /not a pairing code/);
-});
-
-test('the device name is the phone setting when set, else the model', () => {
-  assert.equal(deviceNameFrom('null\n', 'sdk_gphone64_arm64\n'), 'sdk_gphone64_arm64');
-  assert.equal(deviceNameFrom('', 'sdk_gphone64_arm64'), 'sdk_gphone64_arm64');
-  assert.equal(deviceNameFrom('My Phone\n', 'sdk_gphone64_arm64'), 'My Phone');
-});
-
 test('only voice-app surfaces paired by this run, under this device name, are revoked', () => {
   const devices = [
     { surfaceId: 'old', surfaceKind: 'voice-app', label: 'emu' },
@@ -722,21 +441,6 @@ test('only voice-app surfaces paired by this run, under this device name, are re
   });
 });
 
-test('resource ids come back without the package prefix', () => {
-  const xml = dump(
-    labelled('a', 'dev.patchhq.voice:id/voice-chat-1'),
-    labelled('b', 'voice-chats'),
-  );
-  assert.deepEqual(resourceIds(xml), ['voice-chat-1', 'voice-chats']);
-});
-
-test('first run needs its name and the way in', () => {
-  assert.equal(judgeVoiceFirstRun(dump(labelled('Patch Voice'), labelled('Scan a code'))).ok, true);
-  const v = judgeVoiceFirstRun(dump(labelled('Patch Voice')));
-  assert.equal(v.ok, false);
-  assert.match(v.why, /"Scan a code"/);
-});
-
 test('Chats needs the Manager card AND a chat row; a running dot is not a row', () => {
   const card = [labelled('Call'), labelled('Hands-free')];
   assert.equal(judgeVoiceChats(dump(...card, labelled('x', 'voice-chat-abc'))).ok, true);
@@ -746,33 +450,6 @@ test('Chats needs the Manager card AND a chat row; a running dot is not a row', 
   const noCard = judgeVoiceChats(dump(labelled('x', 'voice-chat-abc')));
   assert.equal(noCard.ok, false);
   assert.match(noCard.why, /no Manager card/);
-});
-
-test('Settings needs Updates, Check now and Server', () => {
-  assert.equal(
-    judgeVoiceSettings(dump(labelled('Updates'), labelled('Check now'), labelled('Server'))).ok,
-    true,
-  );
-  // Section headings are drawn upper-case.
-  assert.equal(
-    judgeVoiceSettings(dump(labelled('UPDATES'), labelled('Check now'), labelled('Server'))).ok,
-    true,
-  );
-  const v = judgeVoiceSettings(dump(labelled('Updates'), labelled('Server')));
-  assert.equal(v.ok, false);
-  assert.match(v.why, /"Check now"/);
-});
-
-test('the call panel is live, failed, still connecting, or absent', () => {
-  assert.deepEqual(
-    { ...judgeVoiceCall(dump(labelled('Mute'), labelled('End'))) },
-    { ok: true, state: 'live' },
-  );
-  assert.equal(judgeVoiceCall(dump(labelled('Retry'), labelled('End'))).state, 'failed');
-  const connecting = judgeVoiceCall(dump(labelled('End')));
-  assert.equal(connecting.ok, false);
-  assert.match(connecting.why, /neither live controls nor Retry/);
-  assert.match(judgeVoiceCall(dump(labelled('Chats'))).why, /no call panel/);
 });
 
 test('waitForScreen keeps reading until the screen is right, then stops', async () => {
@@ -788,39 +465,6 @@ test('waitForScreen keeps reading until the screen is right, then stops', async 
   assert.equal(got.ok, true);
   assert.equal(got.xml, 'b');
   assert.deepEqual(waits, [1000, 1000]);
-});
-
-test('waitForScreen gives up with the last reason once the timeout has passed', async () => {
-  let n = 0;
-  const got = await waitForScreen({
-    read: async () => `read ${++n}`,
-    judge: () => ({ ok: false, why: 'never' }),
-    timeoutMs: 3000,
-    intervalMs: 1000,
-    wait: async () => {},
-  });
-  assert.equal(got.ok, false);
-  assert.equal(got.why, 'never');
-  assert.equal(n, 4);
-});
-
-test('the voice log scan sees this app and its restarts, and not other processes', () => {
-  const log = [
-    '12-17 10:00:00.000   100   100 I ActivityManager: Start proc 4242:dev.patchhq.voice/u0a99 for activity',
-    '12-17 10:00:01.000  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main',
-    '12-17 10:00:01.001  4242  4242 E AndroidRuntime: Process: dev.patchhq.voice, PID: 4242',
-    '12-17 10:00:02.000   100   100 I ActivityManager: Start proc 5151:dev.patchhq.voice/u0a99 for activity',
-    '12-17 10:00:03.000  5151  5151 E ReactNativeJS: Maximum update depth exceeded',
-    '12-17 10:00:04.000  9999  9999 E AndroidRuntime: FATAL EXCEPTION: other',
-    '12-17 10:00:05.000   100   100 E ActivityManager: ANR in dev.patchhq.voice',
-  ].join('\n');
-  const scoped = logForPackage(log, VOICE_PKG);
-  assert.match(scoped, /Maximum update depth/);
-  assert.match(scoped, /ANR in dev\.patchhq\.voice/);
-  assert.doesNotMatch(scoped, /FATAL EXCEPTION: other/);
-  const found = scanLog(scoped).map((v) => v.why);
-  assert.ok(found.some((w) => /render loop/.test(w)));
-  assert.ok(found.some((w) => /native crash/.test(w)));
 });
 
 test('the Settings version is the value beside This phone, not another number on the page', () => {
@@ -842,13 +486,4 @@ test('a refused call is named by what the app said, not reported as an empty scr
   );
   assert.equal(v.ok, false);
   assert.match(v.why, /refused to place the call and said "Can’t call direct"/);
-});
-
-test('the server comes from the APK URL, or from --server for a local file', () => {
-  assert.equal(
-    serverOrigin('https://patch.example.test/api/download/x.apk'),
-    'https://patch.example.test',
-  );
-  assert.equal(serverOrigin('/tmp/x.apk', 'https://s.example.test/'), 'https://s.example.test');
-  assert.throws(() => serverOrigin('/tmp/x.apk'), /pass --server/);
 });

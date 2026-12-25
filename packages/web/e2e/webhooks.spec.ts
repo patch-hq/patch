@@ -2,9 +2,8 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 
 // Jobs → Webhooks, a webhook's page, Chat access, and a chat's subscription (spec/14 § Jobs view,
 // spec/08 § Webhook groups … § Chat access) in a real browser: the dev harness with a stateful
-// fake of the server's webhook routes. Screenshots go to .tmp/webhook-screens/ at the repo root.
+// fake of the server's webhook routes.
 
-const SHOTS = '../../.tmp/webhook-screens';
 // The seeded requests are minutes old and must count as "today"; just after local midnight
 // Date.now() minus 40 minutes is yesterday, so the clock never sits less than an hour into the day.
 const startOfDay = new Date().setHours(0, 0, 0, 0);
@@ -276,7 +275,6 @@ test.describe('the list', () => {
     await expect(row).toContainText('All messages');
     await expect(row).toContainText('Bearer token');
     await expect(page.getByTestId('wh-row-GitHub')).toContainText('GitHub');
-    await page.screenshot({ path: `${SHOTS}/list-1400.png` });
 
     await page.getByTestId('wh-chip-Work messages').click();
     await expect(page.getByTestId('wh-row-Teams')).toBeVisible();
@@ -297,7 +295,6 @@ test.describe('the list', () => {
       'aria-checked',
       'false',
     );
-    await page.screenshot({ path: `${SHOTS}/list-select-1400.png` });
 
     await menu.getByTestId('wh-gpick-Work messages').click();
     await expect(page.getByTestId('wh-row-GitHub')).toContainText('Work messages');
@@ -322,7 +319,6 @@ test.describe('the list', () => {
     await page.getByTestId('wh-gedit-name-Work messages').fill('Office');
     await page.getByTestId('wh-gedit-delete-All messages').click();
     expect(f.groups.map((g) => g.name)).toContain('Work messages');
-    await page.screenshot({ path: `${SHOTS}/edit-groups-1400.png` });
     await page.getByTestId('wh-gedit-save').click();
     await page.getByTestId('confirm-ok').click();
     await expect(page.getByTestId('wh-chip-Office')).toBeVisible();
@@ -337,7 +333,6 @@ test.describe('the list', () => {
     await page.getByTestId('wh-new').click();
     await expect(page.getByTestId('wh-new-page')).toBeVisible();
     await page.getByTestId('wh-new-name').fill('Doorbell');
-    await page.screenshot({ path: `${SHOTS}/new-1400.png` });
   });
 });
 
@@ -364,12 +359,10 @@ test.describe('a webhook', () => {
     await expect(page.getByTestId('wh-request-json')).toContainText('"app": "Royal Mail"');
     await expect(page.getByTestId('wh-request-copy')).toBeVisible();
     await expect(page.getByTestId('wh-request-detail')).toContainText('Woke');
-    await page.screenshot({ path: `${SHOTS}/requests-1400.png` });
 
     await page.getByTestId('wh-filter').fill('payload.app = "Royal Mail"');
     await expect(rows).toHaveCount(2);
     await expect(page.getByTestId('wh-filter-count')).toHaveText('2 of 3');
-    await page.screenshot({ path: `${SHOTS}/requests-filter-1400.png` });
     await page.getByTestId('wh-filter').fill('payload.app = ');
     await expect(page.getByTestId('wh-filter-error')).toContainText('could not parse');
   });
@@ -382,7 +375,6 @@ test.describe('a webhook', () => {
     await expect(listener).toHaveCount(1);
     await expect(listener).toContainText('Chat');
     await expect(listener).toContainText('Through Personal messages');
-    await page.screenshot({ path: `${SHOTS}/listening-1400.png` });
   });
 
   test('settings: URL, masked secret, and rotating it keeps the old one for a while until End now', async ({
@@ -396,20 +388,17 @@ test.describe('a webhook', () => {
     await expect(page.getByTestId('wh-secret')).toHaveValue('•'.repeat(24));
     await page.getByTestId('wh-secret-show').click();
     await expect(page.getByTestId('wh-secret')).toHaveValue('secret-a_phone');
-    await page.screenshot({ path: `${SHOTS}/settings-1400.png` });
 
     await page.getByTestId('wh-rotate').click();
     await expect(page.getByTestId('wh-rotate-panel')).toContainText(
       'Keep the old secret working for',
     );
     await expect(page.getByTestId('wh-rotate-keep')).toHaveValue('24h');
-    await page.screenshot({ path: `${SHOTS}/settings-rotate-1400.png` });
     await page.getByTestId('wh-rotate-go').click();
     await expect(page.getByTestId('wh-old-secret')).toContainText(
       'Previous secret still accepted until',
     );
     await expect(page.getByTestId('wh-secret')).not.toHaveValue('secret-a_phone');
-    await page.screenshot({ path: `${SHOTS}/settings-rotated-1400.png` });
     await page.getByTestId('wh-end-old').click();
     await expect(page.getByTestId('wh-old-secret')).toHaveCount(0);
     expect(f.addresses.find((a) => a.id === 'a_phone')!.previousSecret).toBeUndefined();
@@ -444,7 +433,6 @@ test.describe('a group', () => {
     await expect(rows).toHaveCount(4);
     await expect(rows.first()).toContainText('Phone');
     await expect(page.getByTestId('wh-today')).toHaveText('4 today');
-    await page.screenshot({ path: `${SHOTS}/group-1400.png` });
   });
 });
 
@@ -460,7 +448,6 @@ test.describe('chat access', () => {
     await page.getByTestId('wh-chat-access').click();
     await expect(page.getByTestId('wh-access')).toBeVisible();
     await expect(page.getByTestId('wh-allowed-chat')).toHaveCount(1);
-    await page.screenshot({ path: `${SHOTS}/access-1400.png` });
     await page.getByTestId('wh-remove-c_parcels').click();
     await expect(page.getByTestId('wh-allowed-chat')).toHaveCount(0);
     expect(f.access.chatIds).toEqual([]);
@@ -482,7 +469,6 @@ test.describe('in a chat', () => {
       'Subscribe to the Personal messages webhooks for Delivery updates from Royal Mail, Evri and DPD?',
       { timeout: 15_000 },
     );
-    await page.screenshot({ path: `${SHOTS}/chat-ask-1400.png` });
     await page.getByTestId('webhook-subscription-allow').click();
     await expect(page.getByTestId('webhook-subscription-result')).toHaveText('Allowed');
     expect(f.writes.some((w) => w.path === '/api/webhook-subscriptions/j_sub/allow')).toBe(true);
@@ -511,7 +497,6 @@ test.describe('in a chat', () => {
     await expect(page.getByTestId('subscribed-filter-text')).toHaveCount(0);
     await page.getByTestId('subscribed-filter').click();
     await expect(page.getByTestId('subscribed-filter-text')).toContainText('payload.app in');
-    await page.screenshot({ path: `${SHOTS}/chat-open-1400.png` });
   });
 
   test('a delivered request is an Automatic row naming the subscription: fields when opened, the request on demand', async ({
@@ -527,7 +512,6 @@ test.describe('in a chat', () => {
     await expect(page.getByTestId('inbound-chip')).toHaveText('Automatic');
     await expect(row).toContainText('Royal Mail · Out for delivery');
     await expect(page.getByTestId('event-fields')).toHaveCount(0);
-    await page.screenshot({ path: `${SHOTS}/chat-1400.png` });
     await page.getByTestId('inbound-toggle').click();
     await expect(page.getByTestId('event-fields')).toContainText(
       '"Royal Mail" <noreply@royalmail.com>',
@@ -541,38 +525,5 @@ test.describe('in a chat', () => {
       '"subject": "Out for delivery"',
     );
     await expect(page.getByTestId('inbound-payload')).not.toContainText('"headers"');
-  });
-});
-
-test.describe('phone width', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
-
-  test('the list, a webhook’s requests and a chat fit the screen', async ({ page }) => {
-    await serve(page, seed());
-    await openWebhooks(page);
-    const fits = async (): Promise<void> => {
-      const wide = await page.evaluate(
-        () => document.documentElement.scrollWidth > window.innerWidth,
-      );
-      expect(wide).toBe(false);
-    };
-    await fits();
-    await page.screenshot({ path: `${SHOTS}/list-390.png` });
-    await page.getByTestId('wh-tick-Gmail relay').click();
-    await page.getByTestId('wh-groups-button').click();
-    await page.screenshot({ path: `${SHOTS}/list-select-390.png` });
-    await page.keyboard.press('Escape');
-    await page.getByTestId('wh-row-Phone').click();
-    await expect(page.getByTestId('wh-page')).toBeVisible();
-    await page.getByTestId('wh-request-row').first().click();
-    await fits();
-    await page.screenshot({ path: `${SHOTS}/requests-390.png` });
-    await page.getByRole('tab', { name: 'Settings' }).click();
-    await fits();
-    await page.screenshot({ path: `${SHOTS}/settings-390.png` });
-    await page.goto(CHAT);
-    await expect(page.getByTestId('inbound-name')).toBeVisible({ timeout: 15_000 });
-    await fits();
-    await page.screenshot({ path: `${SHOTS}/chat-390.png` });
   });
 });

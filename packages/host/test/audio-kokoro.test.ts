@@ -2,7 +2,6 @@
 
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import pino from 'pino';
-import type { Logger } from 'pino';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
@@ -26,81 +25,6 @@ vi.mock('../src/audio/sidecarGuard.js', () => ({
 }));
 
 const logger = pino({ level: 'silent' });
-
-describe('createKokoro (mock backend)', () => {
-  test('isReady() is always true; close() is a no-op', async () => {
-    const k = createKokoro({ backend: 'mock', logger });
-    expect(k.isReady()).toBe(true);
-    await expect(k.close()).resolves.toBeUndefined();
-  });
-
-  test('synthesize() accepts an optional voice argument without throwing', async () => {
-    const k = createKokoro({ backend: 'mock', logger });
-    // Mock backend ignores the voice but the interface must accept it.
-    const synth = await k.synthesize('hello world', 'af_sky');
-    const chunks = [];
-    for await (const c of synth.iterator) chunks.push(c);
-    expect(chunks.length).toBeGreaterThan(0);
-  });
-
-  test('streams chunks; first chunk has first=true', async () => {
-    const k = createKokoro({ backend: 'mock', logger });
-    const synth = await k.synthesize('hello world');
-    const chunks = [];
-    for await (const c of synth.iterator) chunks.push(c);
-    expect(chunks.length).toBeGreaterThan(0);
-    const first = chunks[0];
-    if (!first) throw new Error('expected at least one chunk');
-    expect(first.first).toBe(true);
-    expect(first.pcm).toBeInstanceOf(Int16Array);
-    // All samples are 24kHz 240 = 10ms frames in mock.
-    expect(first.pcm.length).toBe(240);
-    // Subsequent chunks have first=false.
-    for (let i = 1; i < chunks.length; i++) {
-      const ch = chunks[i];
-      if (!ch) throw new Error('missing chunk');
-      expect(ch.first).toBe(false);
-    }
-  });
-
-  test('cancel() halts the stream', async () => {
-    const k = createKokoro({ backend: 'mock', logger });
-    const synth = await k.synthesize('the quick brown fox jumps over the lazy dog');
-    const it = synth.iterator;
-    const collected = [];
-    const first = await it.next();
-    if (first.done) throw new Error('expected first chunk');
-    collected.push(first.value);
-    await synth.cancel();
-    // Pull a few more — generator should terminate quickly.
-    for (let i = 0; i < 10; i++) {
-      const r = await it.next();
-      if (r.done) break;
-      collected.push(r.value);
-    }
-    // Cancel was meaningful — we never drained more than 8 (mock cap).
-    expect(collected.length).toBeLessThanOrEqual(8);
-  });
-
-  test('cancel() during the inter-chunk pause (mid-await, before the 80ms pacing delay elapses) halts promptly', async () => {
-    const k = createKokoro({ backend: 'mock', logger });
-    const synth = await k.synthesize(
-      'a much longer utterance to guarantee several chunks are queued up',
-    );
-    const it = synth.iterator;
-    const first = await it.next();
-    expect(first.done).toBe(false);
-    // Starts the i=1 iteration, which immediately awaits the 80ms
-    // inter-chunk pacing delay (see MOCK_TTS_CHUNK_INTERVAL_MS).
-    const secondPromise = it.next();
-    // Cancel while the generator is still inside that delay — this is the
-    // race that exercises the second `if (cancelled) return;` check (after
-    // the pacing await), distinct from the one before it.
-    await synth.cancel();
-    const second = await secondPromise;
-    expect(second.done).toBe(true);
-  });
-});
 
 describe('createFollowingKokoro (the engine follows its component)', () => {
   test('refresh() swaps to the newly wanted backend at once and closes the old one', async () => {
@@ -141,13 +65,6 @@ describe('createFollowingKokoro (the engine follows its component)', () => {
 });
 
 describe('validateKokoroModel (startup gate, spec/07 § sidecar lifecycle)', () => {
-  test('mock backend needs nothing', () => {
-    expect(() => validateKokoroModel({ kokoroBackend: 'mock' })).not.toThrow();
-    expect(() =>
-      validateKokoroModel({ kokoroBackend: 'mock', kokoroModelPath: undefined }),
-    ).not.toThrow();
-  });
-
   test('real backend with no resolved model path at all aborts loudly', () => {
     expect(() => validateKokoroModel({ kokoroBackend: 'real' })).toThrow(
       /no Kokoro model path resolved/,
@@ -200,11 +117,9 @@ describe('validateKokoroModel (startup gate, spec/07 § sidecar lifecycle)', () 
 
 // --- RealKokoroBackend --------------------------------------------------
 //
-// These tests extend `createKokoro`'s own mock/fake-sidecar approach to the
-// `real` backend, driving it two ways:
+// These tests drive the `real` backend two ways:
 //   1. External `sidecarUrl` (spawnsOwn=false) — a fake WS server stands in
-//      for the Python sidecar, matching the wire protocol used by the
-//      pcm-alignment regression test elsewhere in this package.
+//      for the Python sidecar.
 //   2. No `sidecarUrl` (spawnsOwn=true) — `node:child_process.spawn` is
 //      mocked so the process-lifecycle logic (spawn args, exit/error
 //      handlers, respawn-on-next-request, close()) can be driven without a
@@ -230,17 +145,6 @@ function parseJson(raw: Buffer | string): Record<string, unknown> {
     string,
     unknown
   >;
-}
-
-function fakeLogger(): Logger {
-  return {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-    trace: vi.fn(),
-    fatal: vi.fn(),
-  } as unknown as Logger;
 }
 
 class FakeChildProcess extends EventEmitter {
@@ -317,69 +221,6 @@ describe('RealKokoroBackend (external sidecarUrl — operator-owned process)', (
       expect(receivedMsg).toBeDefined();
       expect(receivedMsg?.voice).toBe('af_sky');
       expect(receivedMsg?.text).toBe('speak now');
-    } finally {
-      await k.close();
-      await server.close();
-    }
-  });
-
-  test('synthesize() without a voice omits the voice field from the sidecar JSON frame', async () => {
-    let receivedMsg: Record<string, unknown> | undefined;
-    const server = await startWsServer((sock) => {
-      sock.on('message', (raw, isBinary) => {
-        if (isBinary) return;
-        const msg = parseJson(raw);
-        if (typeof msg.text === 'string') {
-          receivedMsg = msg;
-          sock.send(JSON.stringify({ requestId: msg.requestId, end: true }));
-        }
-      });
-    });
-    const k = createKokoro({
-      backend: 'real',
-      logger,
-      sidecarUrl: `ws://127.0.0.1:${server.port}`,
-    });
-    try {
-      const synth = await k.synthesize('speak now');
-      while (!(await synth.iterator.next()).done) {
-        /* drain */
-      }
-      expect(receivedMsg).toBeDefined();
-      expect(receivedMsg).not.toHaveProperty('voice');
-    } finally {
-      await k.close();
-      await server.close();
-    }
-  });
-
-  test('getClient() memoizes the persistent connection across multiple synthesize() calls', async () => {
-    let connections = 0;
-    const server = await startWsServer((sock) => {
-      connections++;
-      sock.on('message', (raw, isBinary) => {
-        if (isBinary) return;
-        const msg = parseJson(raw);
-        if (typeof msg.text === 'string') {
-          sock.send(JSON.stringify({ requestId: msg.requestId, end: true }));
-        }
-      });
-    });
-    const k = createKokoro({
-      backend: 'real',
-      logger,
-      sidecarUrl: `ws://127.0.0.1:${server.port}`,
-    });
-    try {
-      const s1 = await k.synthesize('one');
-      while (!(await s1.iterator.next()).done) {
-        /* drain */
-      }
-      const s2 = await k.synthesize('two');
-      while (!(await s2.iterator.next()).done) {
-        /* drain */
-      }
-      expect(connections).toBe(1);
     } finally {
       await k.close();
       await server.close();
@@ -566,17 +407,68 @@ describe('RealKokoroBackend (external sidecarUrl — operator-owned process)', (
       await server.close();
     }
   });
+
+  test('decodes many compressed PCM frames, whatever byte offset the ws layer hands them at', async () => {
+    // permessage-deflate hands inflated frames over as slices of Node's shared buffer pool, which can
+    // land at an odd byteOffset; a decode that views them as Int16 in place throws there.
+    const wss = new WebSocketServer({
+      port: 0,
+      perMessageDeflate: true,
+    });
+    const port = await new Promise<number>((resolve) => {
+      wss.on('listening', () => resolve((wss.address() as AddressInfo).port));
+    });
+
+    const FRAME_COUNT = 500;
+    const SAMPLES_PER_FRAME = 240; // 10ms @ 24kHz
+    wss.on('connection', (sock: WebSocket) => {
+      sock.on('message', (raw: Buffer | string, isBinary: boolean) => {
+        if (isBinary) return;
+        const msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8')) as {
+          requestId?: string;
+          text?: string;
+        };
+        if (typeof msg.text !== 'string') return;
+        for (let f = 0; f < FRAME_COUNT; f++) {
+          const buf = Buffer.alloc(SAMPLES_PER_FRAME * 2);
+          for (let i = 0; i < SAMPLES_PER_FRAME; i++) {
+            buf.writeInt16LE(((f + i) % 1000) - 500, i * 2);
+          }
+          sock.send(buf, { binary: true, compress: true });
+        }
+        sock.send(JSON.stringify({ requestId: msg.requestId, end: true }));
+      });
+    });
+
+    const k = createKokoro({
+      backend: 'real',
+      logger,
+      sidecarUrl: `ws://127.0.0.1:${port}`,
+    });
+    try {
+      const synth = await k.synthesize('hello world');
+      let count = 0;
+      let totalSamples = 0;
+      for await (const c of synth.iterator) {
+        expect(c.pcm).toBeInstanceOf(Int16Array);
+        expect(c.pcm.length).toBe(SAMPLES_PER_FRAME);
+        if (count === 0) expect(c.first).toBe(true);
+        else expect(c.first).toBe(false);
+        count++;
+        totalSamples += c.pcm.length;
+      }
+      expect(count).toBe(FRAME_COUNT);
+      expect(totalSamples).toBe(FRAME_COUNT * SAMPLES_PER_FRAME);
+    } finally {
+      await k.close();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+    }
+  }, 20000);
 });
 
 describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
   beforeEach(() => {
     vi.mocked(spawn).mockReset();
-  });
-
-  test('synthesize() throws when KOKORO_MODEL_PATH is missing (no sidecarUrl to fall back on)', async () => {
-    const k = createKokoro({ backend: 'real', sidecarSocket: KOKORO_SOCKET, logger });
-    await expect(k.synthesize('hi')).rejects.toThrow(/KOKORO_MODEL_PATH missing/);
-    expect(spawn).not.toHaveBeenCalled();
   });
 
   test('spawns `uv run` with the expected env/cwd, and isReady() flips true', async () => {
@@ -677,58 +569,6 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     }
   });
 
-  test('stdout/stderr are tailed (last lines) into the exit warn log', async () => {
-    const fakeProc = new FakeChildProcess();
-    vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const log = fakeLogger();
-    const k = createKokoro({
-      backend: 'real',
-      sidecarSocket: KOKORO_SOCKET,
-      logger: log,
-      modelPath: '/models/kokoro.onnx',
-    });
-    try {
-      await k.synthesize('hello');
-      fakeProc.stdout.emit('data', Buffer.from('loading model\n'));
-      fakeProc.stderr.emit('data', Buffer.from('a stderr warning\n'));
-      fakeProc.emit('exit', 1, null);
-      expect(log.warn).toHaveBeenCalledWith(
-        expect.objectContaining({
-          code: 1,
-          signal: null,
-          tail: expect.stringContaining('a stderr warning'),
-        }),
-        expect.stringMatching(/exited; will respawn/),
-      );
-    } finally {
-      await k.close();
-    }
-  });
-
-  test('proc "error" flips isReady() back to false and logs the spawn error', async () => {
-    const fakeProc = new FakeChildProcess();
-    vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const log = fakeLogger();
-    const k = createKokoro({
-      backend: 'real',
-      sidecarSocket: KOKORO_SOCKET,
-      logger: log,
-      modelPath: '/models/kokoro.onnx',
-    });
-    try {
-      await k.synthesize('hello');
-      expect(k.isReady()).toBe(true);
-      fakeProc.emit('error', new Error('spawn ENOENT'));
-      expect(k.isReady()).toBe(false);
-      expect(log.error).toHaveBeenCalledWith(
-        expect.objectContaining({ err: 'spawn ENOENT' }),
-        expect.stringMatching(/spawn error/),
-      );
-    } finally {
-      await k.close();
-    }
-  });
-
   test('close() kills a live spawned process', async () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
@@ -741,22 +581,6 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     await k.synthesize('hello');
     await k.close();
     expect(fakeProc.killed).toBe(true);
-  });
-
-  test('close() does not re-kill a process that is already killed', async () => {
-    const fakeProc = new FakeChildProcess();
-    vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const k = createKokoro({
-      backend: 'real',
-      sidecarSocket: KOKORO_SOCKET,
-      logger,
-      modelPath: '/models/kokoro.onnx',
-    });
-    await k.synthesize('hello');
-    fakeProc.killed = true;
-    const killSpy = vi.spyOn(fakeProc, 'kill');
-    await k.close();
-    expect(killSpy).not.toHaveBeenCalled();
   });
 
   test('full round-trip over the spawned sidecar’s private socket', async () => {

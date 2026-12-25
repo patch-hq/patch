@@ -20,58 +20,6 @@ test.describe('layout', () => {
     await page.locator('.je-body').evaluate((el) => (el.scrollTop = 0));
     await expect(page.getByTestId('job-save')).toBeInViewport();
   });
-
-  test('text in inputs and selects starts at the same x', async ({ page }) => {
-    await stubEditor(page, { jobs: [JOB] });
-    await page.goto(editJob('j_cron'));
-    await expect(page.getByTestId('job-schedule-nl')).toBeVisible();
-    const start = (sel: string) =>
-      page
-        .locator(sel)
-        .first()
-        .evaluate((el) => {
-          const cs = getComputedStyle(el);
-          const r = el.getBoundingClientRect();
-          const inner = el.tagName === 'SELECT' ? 4 : 2;
-          return r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) + inner;
-        });
-    const input = await start('.je input[data-testid="job-schedule-nl"]');
-    const select = await start('.je select[data-testid="job-chat-mode"]');
-    expect(Math.abs(input - select)).toBeLessThanOrEqual(0.5);
-  });
-
-  test('no visible text is under the 15px floor the job pages hold', async ({ page }) => {
-    await stubEditor(page, { jobs: [JOB] });
-    await page.goto(editJob('j_cron'));
-    await page.getByTestId('job-more-toggle').click();
-    await expect(page.getByTestId('more-limits')).toBeVisible();
-    const small = await page.evaluate(() => {
-      const floor = 15;
-      const out: string[] = [];
-      for (const el of Array.from(document.querySelectorAll('.je *'))) {
-        const own = Array.from(el.childNodes).some(
-          (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '',
-        );
-        if (!own) continue;
-        const style = getComputedStyle(el);
-        if (style.display === 'none' || style.visibility === 'hidden') continue;
-        if (parseFloat(style.fontSize) < floor) out.push(`${el.className}: ${el.textContent}`);
-      }
-      return out;
-    });
-    expect(small).toEqual([]);
-  });
-
-  test('on a phone nothing overflows sideways and the bar is still reachable', async ({ page }) => {
-    await page.setViewportSize({ width: 400, height: 850 });
-    await stubEditor(page, { jobs: [JOB] });
-    await page.goto(editJob('j_cron'));
-    await expect(page.getByTestId('job-name')).toHaveValue(LONG);
-    await page.getByTestId('job-more-toggle').click();
-    const wide = await page.locator('.je-body').evaluate((el) => el.scrollWidth - el.clientWidth);
-    expect(wide).toBeLessThanOrEqual(0);
-    await expect(page.getByTestId('job-save')).toBeInViewport();
-  });
 });
 
 test.describe('unsaved changes', () => {

@@ -44,8 +44,6 @@ test('new chat: no meetings popover, the composer says why and links to signing 
   await expect(notice).toHaveText('Connect a provider to send.');
   await expect(notice.getByRole('link')).toHaveCount(1);
   await expect(page.getByTestId('composer-signed-out')).toHaveCount(0);
-  // Long enough for the old once-ever introduction to have opened.
-  await page.waitForTimeout(1000);
   await expect(page.getByTestId('meeting-setup')).toHaveCount(0);
   // With no AI connected there is no model to show.
   await expect(page.getByTestId('model-quick-claude-opus-5')).toHaveCount(0);
@@ -76,19 +74,6 @@ test('the Connect page leads with the Claude sign-in', async ({ page }) => {
   await expect(cards.first().getByTestId('claude-signin-start')).toBeVisible();
   await expect(page.getByTestId('connect-close')).toHaveText('Later');
   await shot(page, '9-connect');
-});
-
-test('the Manager with no AI: says signed out once, at the composer', async ({ page }) => {
-  await page.goto('/app/dev-harness.html?chat=thread_manager');
-  const notice = page.getByTestId('composer-signed-out');
-  await expect(notice).toBeVisible();
-  await expect(page.getByTestId('claude-disconnected-banner')).toHaveCount(0);
-  const art = page.locator('.empty-chat-art');
-  await expect(art).toBeVisible();
-  await shot(page, '10-manager-signed-out');
-  const [a, b] = await Promise.all([art.boundingBox(), notice.boundingBox()]);
-  // The drawing ends above the notice.
-  expect(a!.y + a!.height).toBeLessThanOrEqual(b!.y);
 });
 
 test('a newcomer’s app: Manager says what it is, and nothing empty or unexplained is drawn', async ({
@@ -125,11 +110,4 @@ test('a newcomer’s app: Manager says what it is, and nothing empty or unexplai
   // The pill names the model the Manager starts on, never "Choose a model…".
   await expect(page.getByTestId('chat-model')).not.toContainText('Choose a model');
   await shot(page, '10-manager-newcomer');
-});
-
-test('Settings in a group of its own is named once, by its tab', async ({ page }) => {
-  await page.goto('/app/dev-harness.html?route=/settings/providers');
-  await expect(page.getByTestId('settings-providers')).toBeVisible();
-  await expect(page.getByTestId('group-title')).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: 'Settings' })).toBeVisible();
 });

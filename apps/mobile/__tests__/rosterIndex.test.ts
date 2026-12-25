@@ -3,10 +3,15 @@
 // one changed row at a time.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const listChats = vi.hoisted(() => vi.fn());
+vi.mock('../src/api/rest', () => ({ api: { listChats } }));
 import { folderGroupKey, SPECIAL_THREAD_IDS } from '@patch/wire';
 import { type ChatRow, needsAttention, useChatStore } from '@patch/client';
 import { seedChats } from '@patch/client/testing';
 import { deriveChatTitle } from '../src/lib/labels';
+import { refreshRoster } from '../src/lib/rosterRefresh';
+import { useUiStore } from '../src/stores/uiStore';
 import { byProject, RECENT_CHATS, roster, sectionOf, subscribe } from '../src/stores/rosterIndex';
 
 const project = (folder: string, hostId = 'h1') => ({
@@ -431,5 +436,20 @@ describe('commits keep what did not change', () => {
     expect(enumerations).toBe(0);
     expect(reads).toBeLessThan(200);
     off();
+  });
+});
+
+// A roster refresh the network never carried waits for the link; an HTTP answer is still shown.
+describe('refreshRoster', () => {
+  beforeEach(() => {
+    listChats.mockReset();
+    useUiStore.setState({ errors: [] });
+  });
+
+  it('still shows a real HTTP 500', async () => {
+    listChats.mockRejectedValueOnce(Object.assign(new Error('internal'), { status: 500 }));
+    await refreshRoster();
+    expect(listChats).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().errors).toHaveLength(1);
   });
 });

@@ -1,7 +1,8 @@
 // The host file service (spec/02 § Files, spec/03 § Files).
 //
 // Real files in a temp dir — the handler's whole job is what lands on disk, so
-// nothing about the filesystem is mocked.
+// the filesystem is real; `rename` only passes through, so one test can make it
+// report a move across filesystems, which a temp dir cannot produce.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -18,6 +19,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -29,6 +31,11 @@ import {
   isUtf8Text,
 } from '../../src/hostFiles/errors.js';
 import { handleHostFilesRequest, type HostFilesDeps } from '../../src/hostFiles/handler.js';
+
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>();
+  return { ...actual, rename: vi.fn(actual.rename) };
+});
 
 type Response = Extract<WireEvent, { type: 'patch.host_files.response' }>;
 
@@ -382,6 +389,19 @@ describe('create, mkdir, rename, delete', () => {
     expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('a');
     expect(readFileSync(join(dir, 'e', 'inner'), 'utf8')).toBe('i');
     expect(changed.mock.calls).toEqual([[join(dir, 'a.txt')], [join(dir, 'b.txt')]]);
+  });
+
+  it('names a move across filesystems as one, not a raw errno', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    vi.mocked(rename).mockRejectedValueOnce(
+      Object.assign(new Error('cross-device'), { code: 'EXDEV' }),
+    );
+    const res = await ask({ op: 'rename', path: join(dir, 'a.txt'), to: join(dir, 'b.txt') });
+    expect(res.error).toMatchObject({
+      code: 'internal',
+      message: expect.stringContaining('across filesystems'),
+    });
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('a');
   });
 
   it('moves a link itself: to a directory, to a file, and one that dangles', async () => {

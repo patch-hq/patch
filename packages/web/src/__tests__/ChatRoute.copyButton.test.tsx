@@ -154,3 +154,31 @@ describe('a voice tool call', () => {
     expect(screen.getAllByTestId('tool-call')).toHaveLength(1);
   });
 });
+
+const LINK_TURNS: ChatEventEntry[] = [
+  { seq: 1, kind: 'message', role: 'user', content: 'hi' },
+  {
+    seq: 2,
+    kind: 'message',
+    role: 'assistant',
+    content: 'see [docs](https://example.com/x)',
+  },
+];
+
+describe('message context menu on a link', () => {
+  it('opens the message menu off a link (control)', () => {
+    seedChat(LINK_TURNS);
+    renderChat();
+    fireEvent.contextMenu(screen.getAllByTestId('msg')[1]!);
+    expect(screen.getByTestId('msg-context-menu')).toBeInTheDocument();
+  });
+
+  it('does not open the message menu, nor cancel the native one, on a link', () => {
+    seedChat(LINK_TURNS);
+    renderChat();
+    const link = screen.getByRole('link', { name: 'docs' });
+    const notCancelled = fireEvent.contextMenu(link);
+    expect(screen.queryByTestId('msg-context-menu')).not.toBeInTheDocument();
+    expect(notCancelled).toBe(true);
+  });
+});

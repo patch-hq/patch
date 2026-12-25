@@ -159,7 +159,7 @@
    come back UP to `--bg-elevated`. A tint-vs-tint pairing would have read in
    one theme and vanished in the other — `--waiting-tint` is a pale amber in
    light and a near-black brown in dark. Locked by
-   `e2e/question-card-style.spec.ts` in both themes. */
+   `e2e/dark-contrast.spec.ts` in dark. */
 .question-card {
   background: var(--bg-panel);
   /* The countdown ring's anchor. Without it the ring escapes to the nearest

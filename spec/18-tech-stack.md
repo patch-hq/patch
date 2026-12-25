@@ -151,7 +151,7 @@ No SQLite or other database.
 Which layer a test belongs to is decided by `19-testing.md`. This section is only the tools each layer uses.
 
 - Vitest for every package that can carry its dependency footprint: server, host, wire, auth, web, mobile. A root config with project-per-package config.
-- The Node runtime's own test runner for the CLI and the desktop shell, with coverage from the runtime's own coverage flags. Both discover tests by pattern.
+- The Node runtime's own test runner for the CLI and the desktop shell. Both discover tests by pattern.
 - Playwright for the browser layer, driven against the component dev harness rather than a booted stack, so a layout regression is caught without a server in the picture.
 - Maestro for the Android surface layer. It drives a plain debug or release build with no native instrumentation and no separate instrumented build, grants permissions on launch, emits JUnit XML, and exits non-zero on failure. It drives the whole device, so it can see the notification shade and the native incoming-call screen, which is what the voice surface needs and what a grey-box driver scoped to the app's own view tree cannot reach.
 - The Android emulator needs hardware virtualisation, so the surface layer runs only on a host exposing a KVM device. The deployment box does not.
