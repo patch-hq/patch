@@ -74,28 +74,28 @@ export function isRestrictedEntry(entry: LedgerEntry): boolean {
 }
 
 /**
- * Whether the latest prompted turn of the chat was a restricted one. What follows it, a turn the
- * agent opens by itself or a process it left running, is restricted until the next one begins.
+ * Whether a branch's latest prompted turn was a restricted one. What follows it, a turn the agent
+ * opens by itself or a process it left running, is restricted until the next one begins.
  */
-export function latestTurnRestricted(chatDir: string): boolean {
-  if (!existsSync(chatDir)) return false;
-  let latest: LedgerEntry | undefined;
-  for (const file of readdirSync(chatDir).filter((f) => /^session(\..+)?\.json$/.test(f))) {
-    // The ledger is in the order its turns run. One only waiting has not begun, and one withdrawn
-    // unrestricted may never have, so neither lifts anything.
-    const last = readEntries(join(chatDir, file))
-      .reverse()
-      .find(
-        (e) =>
-          e.state !== 'accepted' &&
-          (isRestrictedEntry(e) ||
-            e.took === true ||
-            e.state === 'started' ||
-            e.state === 'completed'),
-      );
-    if (last && (!latest || last.acceptedAt > latest.acceptedAt)) latest = last;
-  }
-  return latest !== undefined && isRestrictedEntry(latest);
+function latestTurnRestricted(entries: readonly LedgerEntry[]): boolean {
+  // The ledger is in the order its turns run. One only waiting has not begun, and one withdrawn
+  // unrestricted may never have, so neither lifts anything.
+  const last = [...entries]
+    .reverse()
+    .find(
+      (e) =>
+        e.state !== 'accepted' &&
+        (isRestrictedEntry(e) ||
+          e.took === true ||
+          e.state === 'started' ||
+          e.state === 'completed'),
+    );
+  return last !== undefined && isRestrictedEntry(last);
+}
+
+/** `latestTurnRestricted` of the ledger a branch left on disk; one never written has had no turn. */
+export function ledgerLeftRestricted(path: string): boolean {
+  return existsSync(path) && latestTurnRestricted(readEntries(path));
 }
 
 /** How many finished entries are kept for dedupe; older ones are still in the chat's log. */
@@ -268,6 +268,10 @@ export class Ledger {
 
   in(...states: EntryState[]): LedgerEntry[] {
     return this.entries.filter((e) => states.includes(e.state));
+  }
+
+  get latestTurnRestricted(): boolean {
+    return latestTurnRestricted(this.entries);
   }
 
   /** Nothing is on its way to the agent that it has not yet begun. */

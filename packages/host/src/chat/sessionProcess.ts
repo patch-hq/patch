@@ -120,6 +120,7 @@ export async function startProcess(
     chatId,
     state.model,
     oauth.accessToken,
+    branch.branchId,
     first.restricted,
   );
   const opts: SdkRunOptions = await buildSdkOptions(host, subject, {

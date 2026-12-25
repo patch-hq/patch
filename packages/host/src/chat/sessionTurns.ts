@@ -180,6 +180,14 @@ export class SessionTurns {
     return false;
   }
 
+  /** The branches whose agent has a process. */
+  liveBranches(chatId: string): string[] {
+    return this.registry
+      .of(chatId)
+      .filter(({ session }) => session.state !== 'closed')
+      .map(({ branchId }) => branchId);
+  }
+
   /** Whether the chat's own agent is working: starting a process or busy with a turn. */
   isWorking(chatId: string): boolean {
     // A chat whose record is gone (deleted, or its home removed) has nothing working.
@@ -506,7 +514,11 @@ export class SessionTurns {
         this.host,
         turns.runner!.request(),
         this.processBranch(chatId, branchId, turns.side),
-        { uuid: '', fork: undefined, restricted: session.startedEntries().some(isRestrictedEntry) },
+        {
+          uuid: '',
+          fork: undefined,
+          restricted: this.host.permissionMode.inRestrictedTurn(chatId, branchId),
+        },
         new AbortController(),
         undefined,
         left,
@@ -546,7 +558,7 @@ export class SessionTurns {
     return root.branchId;
   }
 
-  private ledgerPathOf(chatId: string, branchId: string): string {
+  ledgerPathOf(chatId: string, branchId: string): string {
     return ledgerPath(chatDirOf(this.host.metaStore, chatId), branchId, this.rootBranch(chatId));
   }
 
@@ -645,6 +657,7 @@ export class SessionTurns {
             chatId,
             state.model,
             turns.accessToken,
+            branchId,
             isRestrictedEntry(entry),
           ),
         };
