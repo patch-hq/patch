@@ -1256,6 +1256,7 @@
     "chat.spawn_request:loop.message": {"kind":"string"},
     "chat.spawn_request:model": {"kind":"string","optional":true},
     "chat.spawn_request:name": {"kind":"string","optional":true},
+    "chat.spawn_request:nextSeq": {"kind":"number","optional":true},
     "chat.spawn_request:parentChatId": {"kind":"string","optional":true},
     "chat.spawn_request:permissionMode": {"kind":"enum","values":["auto","default","acceptEdits","bypassPermissions","plan"],"optional":true},
     "chat.spawn_request:preferredAccountId": {"kind":"string","optional":true},
