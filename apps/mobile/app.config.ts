@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.23',
+  version: '0.3.24',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -266,7 +266,8 @@ const config: ExpoConfig = {
   // before one the phone already has (patches/expo-updates@58.0.23.patch): native, so only an
   // APK with it is protected.
   // 0.3.23: the release signing password is no longer in build.gradle.
-  runtimeVersion: '0.3.23',
+  // 0.3.24: a release built without the signing password fails rather than coming out unsigned.
+  runtimeVersion: '0.3.24',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
