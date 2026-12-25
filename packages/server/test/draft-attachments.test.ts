@@ -466,7 +466,11 @@ describe('draft attachments', () => {
         expect(storeRequests).toHaveLength(0);
 
         // Served back from the draft-scoped route.
-        const get = await built.app.inject({ method: 'GET', url: ref.url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url: ref.url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.statusCode).toBe(200);
         expect(get.rawPayload.equals(PNG)).toBe(true);
       } finally {
