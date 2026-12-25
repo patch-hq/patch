@@ -209,12 +209,13 @@ export function buildPromptGoldens(): Goldens {
 
   // --- Bare one-shot profiles and one-shot jobs ----------------------------------------------
   g['oneshot.system.classifier'] = CLASSIFIER_SYSTEM_PROMPT;
+  g['oneshot.system.answer'] = promptStore.text('oneshot.system.answer');
   g['oneshot.system.research'] = RESEARCH_SYSTEM_PROMPT;
   g['oneshot.system.investigator'] = INVESTIGATOR_SYSTEM_PROMPT;
   g['oneshot.title'] = buildTitlePrompt({
     chatId: 'chat-1',
     folder: '/work/app',
-    firstUserMessage: 'can you help me respond to the workday form?',
+    userMessage: 'can you help me respond to the workday form?',
   });
   const calls = [
     { tool: 'Bash', args: { command: 'pnpm install' } },
