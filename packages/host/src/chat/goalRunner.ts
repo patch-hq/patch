@@ -198,6 +198,11 @@ export class GoalRunner {
       this.endCheck(chatId, judgeChatId);
       return refused('the chat has moved on, so this check is void');
     }
+    if (!this.reads.hasReadChat(judgeChatId)) {
+      return refused(
+        `this check has not read the working chat (${chatId}). Read it with patch_peek or patch_history, with a smaller limit if a read is refused`,
+      );
+    }
     const applied = applyVerdict(set, goal.id, verdict, host.now());
     if ('error' in applied) return refused(applied.error);
     const { turnId } = set.check;
