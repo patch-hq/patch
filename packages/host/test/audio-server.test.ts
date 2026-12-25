@@ -2063,6 +2063,7 @@ describe('audio WSS server', () => {
       }),
     );
     await vi.waitFor(() => expect(server.getSessionState(sharedSessionId)).toBeDefined());
+    const [sessionA] = server.sessionsOnChat('c');
 
     const wsB = await openSocket(server.port, sharedSessionId);
     const tokenB = await mintToken({
@@ -2083,19 +2084,16 @@ describe('audio WSS server', () => {
         token: tokenB,
       }),
     );
-    await settled(wsB);
+    await vi.waitFor(() => expect(server.sessionsOnChat('c')[0]).not.toBe(sessionA));
     // `sessions.set(sharedSessionId, …)` was overwritten by B — only 1 entry.
     expect(server.activeCount()).toBe(1);
 
     // Close B first: its close handler finds itself in `sessions` (still B's
     // entry) and cleans up `surfaceIndex[surfaceB]` + `sessions[sharedSessionId]`.
     wsB.close();
-    await vi.waitFor(
-      () => {
-        expect(server.activeCount()).toBe(0);
-      },
-      { timeout: 10_000 },
-    );
+    await vi.waitFor(() => {
+      expect(server.activeCount()).toBe(0);
+    });
 
     // Close A: its close handler looks up `sessions.get(sharedSessionId)` —
     // already gone (deleted by B's close) — so it CANNOT clean up
