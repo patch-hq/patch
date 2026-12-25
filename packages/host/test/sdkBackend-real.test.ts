@@ -599,25 +599,22 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
     );
     expect(calls[1]!.options['model']).toBe('claude-opus');
     expect(calls[1]!.options['permissionMode']).toBe('plan');
-    // `patch` (this host's own tools) FIRST, then the host's enabled MCP
-    // servers in list order (Settings → MCP), each as a stdio server.
     const servers = calls[1]!.options['mcpServers'] as Record<string, unknown>;
-    // One carrying environment values goes by private file, off the command line.
-    expect(Object.keys(servers)).toEqual(['patch', 'playwright']);
+    // The host's enabled MCP servers (Settings → MCP) go by private file, off the command line.
     const file = (calls[1]!.options['extraArgs'] as Record<string, string>)['mcp-config']!;
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
       mcpServers: {
+        playwright: {
+          type: 'stdio',
+          command: 'npx',
+          args: ['@playwright/mcp@latest', '--headless'],
+          env: {},
+        },
         'my-tools': { type: 'stdio', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
       },
     });
     expect(servers).toEqual({
       patch: { type: 'stdio', command: 'node', args: ['server.js'], env: { FOO: 'bar' } },
-      playwright: {
-        type: 'stdio',
-        command: 'npx',
-        args: ['@playwright/mcp@latest', '--headless'],
-        env: {},
-      },
     });
   });
 
