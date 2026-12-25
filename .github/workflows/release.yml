@@ -1033,6 +1033,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/sign-release.mjs
+            /scripts/lib/is-main.mjs
             /release/
             /apps/mobile/certs/
             /package.json
