@@ -104,13 +104,18 @@ export class HeldRows {
     return this.enqueue(next.chatId, async () => {
       const stored = await this.roster.upsert(next);
       const held = this.rows.get(next.chatId);
-      if (held) held.row = { ...held.row, feedPos: stored.feedPos };
+      if (held?.row === next) held.row = { ...next, feedPos: stored.feedPos };
       return stored;
     });
   }
 
+  /** Resolves once every write begun so far has landed. */
+  async landed(): Promise<void> {
+    await Promise.all([...this.inflight]);
+  }
+
   async settled(): Promise<void> {
-    while (this.inflight.size > 0) await Promise.all([...this.inflight]);
+    while (this.inflight.size > 0) await this.landed();
     if (this.dropped > 0) {
       // A warning, not an error: the stop was deliberate and the hosts send their state again on reconnect,
       // so this is not a bug in Patch (an error line is filed as one).

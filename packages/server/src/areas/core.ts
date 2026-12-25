@@ -175,7 +175,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   app.addHook('onClose', async () => hostLink.close());
 
   // First, so every later observer reads the state this event just wrote.
-  hostLink.onEvent((event) => chatState.observe(event));
+  hostLink.onEvent(async (event) => void (await chatState.observe(event)));
   attachRecordImport(hostLink, store.records, chatState, log);
 
   return {

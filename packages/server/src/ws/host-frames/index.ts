@@ -1,4 +1,4 @@
-import { relayedToSurfaces, type WireEvent } from '@patch/wire';
+import { relayedToSurfaces, type ChatSummary, type WireEvent } from '@patch/wire';
 import type { ChatState } from '../../chat-state.js';
 import { forSurfaces, onSurfaceTrack } from '../../surface-entry.js';
 import type { HostFrameVerdict } from '../../host-link.js';
@@ -21,8 +21,11 @@ type Intake<T extends FrameType> = (
 ) => 'consumed' | void;
 type IntakeTable = { [T in FrameType]?: Intake<T> };
 
-/** Runs on a frame about to reach surfaces: remembers what late joiners need and returns what surfaces are shown. */
-type Shape<T extends FrameType> = (event: Extract<WireEvent, { type: T }>) => WireEvent;
+/** Runs on a frame about to reach surfaces, with the row the frame made: remembers what late joiners need and returns what surfaces are shown. */
+type Shape<T extends FrameType> = (
+  event: Extract<WireEvent, { type: T }>,
+  row: ChatSummary | undefined,
+) => WireEvent;
 type ShapeTable = { [T in FrameType]?: Shape<T> };
 
 export interface HostFramesDeps extends FanOutDeps {
@@ -113,8 +116,7 @@ export class HostFrames {
         return event;
       },
       // The status is the server's (spec/12 § Chat status): the mirror already derived it from this frame.
-      'chat.state': (event) => {
-        const row = chatState.held(event.chatId);
+      'chat.state': (event, row) => {
         const chatStatus = row?.chatStatus;
         let shaped = event;
         if (chatStatus) shaped = { ...shaped, chatStatus };
@@ -146,8 +148,7 @@ export class HostFrames {
         return event;
       },
       // The mirror observes the host link before this runs, so it already holds the link a job made.
-      'chat.spawned': (event) => {
-        const row = chatState.held(event.chatId);
+      'chat.spawned': (event, row) => {
         let shaped = event;
         if (row?.feedPos !== undefined) shaped = { ...shaped, feedPos: row.feedPos };
         if (row?.jobId) shaped = { ...shaped, jobId: row.jobId };
@@ -177,12 +178,13 @@ export class HostFrames {
       | ((e: WireEvent, from: string | null) => 'consumed' | void)
       | undefined;
     if (intake?.(event, fromHostId) === 'consumed') return;
-    if (!deps.ingest) return this.show(event);
+    if (!deps.ingest)
+      return this.show(event, deps.chatState.held((event as { chatId?: string }).chatId ?? ''));
     // The row's write gives it its place in the feed, which a `chat.state` is shown with.
     return Promise.all([deps.ingest.record(event), deps.chatState.observe(event)]).then(
-      ([result]) => {
+      ([result, row]) => {
         if (result.verdict === 'refused') return 'refused';
-        if (result.broadcast) this.show(event);
+        if (result.broadcast) this.show(event, row);
       },
     );
   };
@@ -194,16 +196,18 @@ export class HostFrames {
     return row === undefined ? event : { ...event, branchId: row.activeBranchId };
   }
 
-  private show(event: WireEvent): void {
+  private show(event: WireEvent, row: ChatSummary | undefined): void {
     const active = this.deps.chatState.held(
       (event as { chatId?: string }).chatId ?? '',
     )?.activeBranchId;
     const surfaceEvent = forSurfaces(active === undefined ? event : onSurfaceTrack(event, active));
     if (!relayedToSurfaces(surfaceEvent.type)) return;
-    const shape = this.shape[surfaceEvent.type] as ((e: WireEvent) => WireEvent) | undefined;
+    const shape = this.shape[surfaceEvent.type] as
+      | ((e: WireEvent, row: ChatSummary | undefined) => WireEvent)
+      | undefined;
     fanOut(
       this.deps,
-      shape ? shape(surfaceEvent) : surfaceEvent,
+      shape ? shape(surfaceEvent, row) : surfaceEvent,
       aboutSubagent(this.deps.chatState, surfaceEvent),
     );
   }
