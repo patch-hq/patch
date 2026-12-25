@@ -11,11 +11,12 @@ const RELEASE_SIGNING = `        release {
             // The real upload key (same one EAS uses, see ../../credentials.json),
             // so local \`assembleRelease\` APKs share EAS's signature and install
             // over each other + over EAS builds in place. The passwords and alias
-            // are gradle properties (scripts/build-apk-local.mjs); without them a release fails.
+            // are gradle properties (scripts/build-apk-local.mjs). Blank without them, so signing
+            // fails; null would build the release unsigned.
             storeFile file('../../credentials/patch-upload.keystore')
-            storePassword findProperty('PATCH_RELEASE_STORE_PASSWORD')
-            keyAlias findProperty('PATCH_RELEASE_KEY_ALIAS')
-            keyPassword findProperty('PATCH_RELEASE_KEY_PASSWORD')
+            storePassword findProperty('PATCH_RELEASE_STORE_PASSWORD') ?: ''
+            keyAlias findProperty('PATCH_RELEASE_KEY_ALIAS') ?: ''
+            keyPassword findProperty('PATCH_RELEASE_KEY_PASSWORD') ?: ''
         }
 `;
 
