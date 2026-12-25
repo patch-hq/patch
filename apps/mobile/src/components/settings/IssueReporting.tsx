@@ -39,7 +39,7 @@ export function IssueReporting(): React.ReactElement {
     <>
       <Row
         title="File errors automatically"
-        subtitle="Server errors and app crashes become GitHub issues. Only the error, build and platform are sent, never chats, ids or paths."
+        subtitle="Server errors and app crashes become GitHub issues. Only the error, build and platform are sent, never chats or paths. A chat history fault also sends the chat's id."
         right={
           <ToggleSwitch
             testID="issue-reporting"

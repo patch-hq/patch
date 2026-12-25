@@ -19,6 +19,8 @@ export interface SpawnChatOptions {
    * ids in those cases).
    */
   chatId?: string;
+  /** The seq the chat's first entry takes: past what the server's record of it holds. */
+  nextSeq?: number;
   /** Idempotency key for spawn — host dedupes (localId) within a window. */
   localId?: string;
   /**

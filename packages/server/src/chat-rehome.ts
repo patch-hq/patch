@@ -14,7 +14,7 @@ const SERVER_SURFACE = '_server';
 
 export interface ChatRehomeDeps {
   chatState: Pick<ChatState, 'open' | 'rehome'>;
-  records: Pick<RecordStore, 'facts'>;
+  records: Pick<RecordStore, 'nextSeq'>;
   ingest: Pick<HostIngest, 'drained'>;
   hostLink: Pick<HostLink, 'sendTo' | 'moveOwed'>;
   broadcast: (event: ChatStateEvent) => void;
@@ -48,7 +48,7 @@ export async function rehomeChat(deps: ChatRehomeDeps, move: ChatMove): Promise<
     type: 'chat.moved',
     chatId,
     toHostId,
-    nextSeq: (await deps.records.facts(chatId)).highWater + 1,
+    nextSeq: await deps.records.nextSeq(chatId),
     ...(folder !== undefined ? { folder } : {}),
     // The branch the chat is on goes with it: the new host would otherwise write on the main branch.
     ...(row ? { track: { branches: row.branches, activeBranchId: row.activeBranchId } } : {}),

@@ -131,7 +131,10 @@ describe('a job slot across a server restart', () => {
       hostLink: link,
       logger,
       idGenerator: seqIds(),
-      chatsReady: async (ids) => void (await Promise.all(ids.map((id) => chats.open(id)))),
+      chatsReady: async (ids) => {
+        await Promise.all(ids.map((id) => chats.open(id)));
+        return new Map();
+      },
       chatStatus: {
         onStatus: (l) => chats.onStatus(l),
         onHostSynced: (l) => chats.onHostSynced(l),

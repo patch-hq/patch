@@ -48,9 +48,9 @@ function world(highWater = 4) {
       },
     },
     records: {
-      facts: async () => {
+      nextSeq: async () => {
         log.push(`highWater:${rows.get('c1')?.hostId}`);
-        return { highWater: highWaterNow } as never;
+        return highWaterNow + 1;
       },
     },
     ingest: {
