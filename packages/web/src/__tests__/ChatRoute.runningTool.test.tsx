@@ -388,3 +388,63 @@ describe('a running command', () => {
     expect(screen.getByTestId('tool-group').getAttribute('data-state')).toBe(expected);
   });
 });
+
+function armMonitor(): void {
+  useChatStore.getState().applyEvent({
+    type: 'chat.tool_call',
+    chatId: 'c1',
+    seq: 1,
+    tool: 'Monitor',
+    args: {
+      command: 'tail -f deploy.log | grep --line-buffered ERROR',
+      description: 'errors in deploy.log',
+      persistent: true,
+    },
+    callId: 'call-1',
+  });
+  useChatStore.getState().applyEvent({
+    type: 'chat.tool_result',
+    chatId: 'c1',
+    seq: 2,
+    tool: 'Monitor',
+    callId: 'call-1',
+    result: 'Monitor started (task task_7f3, persistent — runs until TaskStop or session end).',
+  });
+}
+
+describe('ChatRoute — monitors (historical replay)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
+    useUiStore.getState().clearToasts();
+    useUiStore.getState().setRunningListShowEnded(false);
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    setActiveWs(null);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    resetOutbox();
+    setActiveWs(null);
+  });
+
+  it('renders the Monitor call as a tool call naming what it watches', () => {
+    seed();
+    armMonitor();
+    renderChat();
+    const rows = screen.getAllByTestId('tool-call');
+    const text = rows.map((r) => r.textContent ?? '').join('\n');
+    expect(text).toContain('Watching errors in deploy.log');
+    expect(text).toContain('tail -f deploy.log');
+  });
+
+  it('does not add an agents chip for a replayed Monitor call', () => {
+    seed();
+    armMonitor();
+    renderChat();
+    expect(screen.queryByTestId('agents-chip')).toBeNull();
+  });
+});

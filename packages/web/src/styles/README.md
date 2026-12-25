@@ -41,7 +41,7 @@ modifier, not in a one-off.
 
 ## Rules
 
-`src/__tests__/stylesStructure.test.ts` enforces these:
+The conventions:
 
 - Every file is imported exactly once, in layer order.
 - No file over 1200 lines; split a big one by component.

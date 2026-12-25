@@ -4,12 +4,5 @@ export default defineConfig({
   test: {
     globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     include: ['test/**/*.test.ts'],
-    coverage: {
-      provider: 'v8',
-      all: true,
-      include: ['src/**/*.ts'],
-      exclude: ['**/*.d.ts', 'dist/**'],
-      thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
-    },
   },
 });

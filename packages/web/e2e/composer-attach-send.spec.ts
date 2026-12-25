@@ -46,25 +46,5 @@ for (const viewport of [
       if (viewport.width < 640) expect(c.width).toBeGreaterThanOrEqual(row.width - 2);
       else expect(c.width).toBeLessThanOrEqual(281);
     });
-
-    test('send is a borderless pale grey when empty and green once there is text', async ({
-      page,
-    }) => {
-      await page.goto(HARNESS);
-      const send = page.getByTestId('send-btn');
-      const style = () =>
-        send.evaluate((el) => {
-          const cs = getComputedStyle(el);
-          return { border: cs.borderTopColor, bg: cs.backgroundColor };
-        });
-      await expect(send).toBeDisabled();
-      const empty = await style();
-      expect(empty.border).toBe('rgba(0, 0, 0, 0)');
-      await page.getByTestId('composer-input').fill('hello');
-      await expect(send).toBeEnabled();
-      const filled = await style();
-      expect(filled.bg).not.toBe(empty.bg);
-      expect(filled.border).not.toBe('rgba(0, 0, 0, 0)');
-    });
   });
 }

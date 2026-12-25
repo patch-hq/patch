@@ -4,13 +4,17 @@
 // recurring job and the user "didn't see anything at all".
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
+import { api } from '../api/rest.js';
+import { focusedRef } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { describeTrigger } from '@patch/wire';
 
 vi.mock('../api/rest.js', () => ({
@@ -18,6 +22,7 @@ vi.mock('../api/rest.js', () => ({
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
+    getJob: vi.fn(async () => ({ id: 'j_bus', name: 'bus check' })),
     getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
     skills: vi.fn(async () => ({ skills: [] })),
     setGoal: vi.fn(async () => undefined),
@@ -162,5 +167,89 @@ describe('ChatRoute — patch_job_* rows', () => {
     });
     renderChat();
     expect(document.querySelector('[data-job]')).toBeNull();
+  });
+});
+
+describe('ChatRoute — job bar', () => {
+  function seedJobChat(jobId: string | null): void {
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'c1',
+        hostId: 'd1',
+        permissionMode: 'bypassPermissions' as const,
+        name: 'bus check',
+        folder: 'foo',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: 0,
+        lastActivityAt: 0,
+        jobId,
+        lastUserActivity: Date.UTC(2026, 9, 21, 12, 53),
+      },
+    ]);
+  }
+
+  function renderJobChat(): ReturnType<typeof render> {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/chats/c1']}>
+          <Routes>
+            <Route path="/chats/:chatId" element={<ChatRoute ws={null} />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    setActiveWs(null);
+  });
+  afterEach(() => {
+    cleanup();
+    setActiveWs(null);
+  });
+
+  it('links a job-created chat to its job', async () => {
+    seedJobChat('j_bus');
+    renderJobChat();
+    expect(screen.getByTestId('job-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('job-bar-link')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Run by "bus check" job · 21 Oct \d{2}:\d{2}/),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the job in a new tab', () => {
+    seedJobChat('j_bus');
+    renderJobChat();
+    fireEvent.click(screen.getByTestId('job-bar-link'));
+    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'job', jobId: 'j_bus' });
+  });
+
+  it('names the job that ran the chat', async () => {
+    seedJobChat('j_bus');
+    renderJobChat();
+    expect(await screen.findByText(/^Run by "bus check" job · /)).toBeInTheDocument();
+    expect(api.getJob).toHaveBeenCalledWith('j_bus');
+  });
+
+  it('shows no bar on an ordinary chat', () => {
+    seedJobChat(null);
+    renderJobChat();
+    expect(screen.queryByTestId('job-bar')).not.toBeInTheDocument();
+  });
+
+  it('hides the bar when dismissed', async () => {
+    seedJobChat('j_bus');
+    renderJobChat();
+    fireEvent.click(screen.getByTestId('job-bar-dismiss'));
+    expect(screen.queryByTestId('job-bar')).not.toBeInTheDocument();
   });
 });

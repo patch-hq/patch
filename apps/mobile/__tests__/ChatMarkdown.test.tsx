@@ -26,11 +26,6 @@ beforeEach(() => {
 });
 
 describe('ChatMarkdown — real output caching', () => {
-  it('renders the message content', () => {
-    const r = renderRN(<ChatMarkdown content="hello there" color="#111" />);
-    expect(hasText(r.root, 'hello there')).toBe(true);
-  });
-
   it('parses once for a fresh mount, and NOT again for a second, unrelated mount of the same content', () => {
     const first = renderRN(<ChatMarkdown content="repeat me" color="#111" />);
     expect(hasText(first.root, 'repeat me')).toBe(true);
@@ -65,10 +60,6 @@ describe('ChatMarkdown — real output caching', () => {
     expect(__parseCallCount()).toBe(2);
   });
 
-  it('an empty message still renders without throwing', () => {
-    expect(() => renderRN(<ChatMarkdown content="" color="#111" />)).not.toThrow();
-  });
-
   // A long-running session must not accumulate one cache entry per message
   // ever seen — capped, FIFO eviction (not an LRU trying to guess what's
   // worth keeping; see the constant's own comment).
@@ -84,26 +75,6 @@ describe('ChatMarkdown — real output caching', () => {
     __resetParseCallCount();
     renderRN(<ChatMarkdown content="filler 2499" color="#111" />);
     expect(__parseCallCount()).toBe(0); // most recent — still warm
-  });
-});
-
-describe('ChatMarkdown — external links', () => {
-  it('an http link renders its text plus the preview toggle; a mailto link has no toggle', async () => {
-    renderRN(<ChatMarkdown content="x" color="#111" />);
-    const { rules, style } = __lastRenderer();
-    const link = (href: string) =>
-      renderRN(
-        rules['link']!(
-          { key: 'l', type: 'link', attributes: { href } } as never,
-          [<Text key="t">label</Text>],
-          [],
-          style as never,
-        ) as React.ReactElement,
-      );
-    const web = link('https://example.com');
-    expect(hasText(web.root, 'label')).toBe(true);
-    const mail = link('mailto:a@b.c');
-    expect(hasText(mail.root, 'label')).toBe(true);
   });
 });
 

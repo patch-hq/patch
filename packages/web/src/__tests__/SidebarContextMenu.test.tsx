@@ -13,6 +13,7 @@ import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
+import { ContextMenu } from '../components/ContextMenu.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { PromptModal } from '../components/PromptModal.js';
 import {
@@ -539,5 +540,44 @@ describe('sidebar row context menu over a multi-selection', () => {
     const menu = screen.getByTestId('chat-context-menu-c3');
     expect(menu.textContent).toContain('Rename');
     expect(useSelectionStore.getState().selected).toEqual([]);
+  });
+});
+
+describe('ContextMenu hover', () => {
+  it('moves focus to the hovered row so only one row is highlighted', () => {
+    const items = ['a', 'b', 'c'].map((id) => ({
+      id,
+      label: id,
+      icon: null,
+      run: () => {},
+    }));
+    render(
+      <ContextMenu
+        anchor={{ x: 10, y: 10 }}
+        items={items}
+        onClose={() => {}}
+        label="m"
+        testId="m"
+      />,
+    );
+    expect(document.activeElement).toBe(screen.getByTestId('m-a'));
+    fireEvent.mouseMove(screen.getByTestId('m-c'));
+    expect(document.activeElement).toBe(screen.getByTestId('m-c'));
+  });
+
+  it('drops the highlight when the pointer leaves the row', () => {
+    const items = ['a', 'b'].map((id) => ({ id, label: id, icon: null, run: () => {} }));
+    render(
+      <ContextMenu
+        anchor={{ x: 10, y: 10 }}
+        items={items}
+        onClose={() => {}}
+        label="m"
+        testId="m"
+      />,
+    );
+    fireEvent.mouseMove(screen.getByTestId('m-b'));
+    fireEvent.mouseLeave(screen.getByTestId('m-b'));
+    expect(document.activeElement).toBe(screen.getByTestId('m'));
   });
 });

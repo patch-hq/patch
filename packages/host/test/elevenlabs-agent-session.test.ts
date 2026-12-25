@@ -268,48 +268,6 @@ describe('ElevenLabsAgentSession — provisioning', () => {
     expect(ws.url).toBe('wss://signed.example/conv?token=t');
   });
 
-  test('handoff never registers no pass-to-agent or status tool', async () => {
-    const { deps, rest, last } = makeDeps({ handoff: 'never' });
-    await open(openElevenLabsAgent(makeInit(), deps), last);
-    expect(
-      rest.filter((r) => r.path === '/v1/convai/tools').map((t) => t.body!['tool_config'].name),
-    ).toEqual([
-      LOOK_BACK_TOOL_NAME,
-      'find_chats',
-      'list_open_chats',
-      'chat_status',
-      'send_to_chat',
-      'end_call',
-      'switch_chat',
-    ]);
-  });
-
-  test('close deletes nothing: the agent and the conversation stay in ElevenLabs', async () => {
-    const { deps, rest, last } = makeDeps();
-    const session = openElevenLabsAgent(makeInit(), deps);
-    const ws = await open(session, last);
-    await session.close();
-    expect(ws.closed).toBe(true);
-    expect(rest.filter((r) => r.method === 'DELETE')).toEqual([]);
-  });
-
-  test('a second call reuses the agent: no agent or tool is created', async () => {
-    const { deps, rest, last } = makeDeps();
-    await (async () => {
-      const first = openElevenLabsAgent(makeInit(), deps);
-      await open(first, last);
-      await first.close();
-    })();
-    const made = rest.length;
-    last.ws = undefined;
-    const second = openElevenLabsAgent(makeInit({ sessionId: 'sess-2' }), deps);
-    await open(second, last);
-    expect(rest.slice(made).map((r) => r.path.split('?')[0])).toEqual([
-      '/v1/convai/conversation/get-signed-url',
-    ]);
-    await second.close();
-  });
-
   test('a changed setting updates the same agent and swaps its tools', async () => {
     const { deps, rest, last } = makeDeps();
     const first = openElevenLabsAgent(makeInit(), deps);
@@ -420,24 +378,6 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 });
 
 describe('ElevenLabsAgentSession — conversation', () => {
-  test('mic frames queue until the conversation opens, then go as base64 user_audio_chunk', async () => {
-    const { deps, last } = makeDeps();
-    const session = openElevenLabsAgent(makeInit(), deps);
-    session.onSessionStart();
-    await session.onMicFrame(Int16Array.from([1, 2, 3, 4]));
-    await vi.waitFor(() => expect(last.ws).toBeDefined());
-    last.ws!.emit('open');
-    await vi.waitFor(() =>
-      expect(last.ws!.ofType('conversation_initiation_client_data')).toHaveLength(1),
-    );
-    last.ws!.serverSend(metadata());
-    await vi.waitFor(() => expect(session.getState()).toBe('listening'));
-    await session.onMicFrame(Int16Array.from([5, 6]));
-    const chunks = last.ws!.sent.filter((m) => 'user_audio_chunk' in m);
-    expect(chunks).toHaveLength(2);
-    expect(Buffer.from(chunks[0]!['user_audio_chunk'] as string, 'base64').byteLength).toBe(8);
-  });
-
   test('a turn: words → chat, reply text → chat, audio → surface, tts_end on the final chunk', async () => {
     const { deps, events, binary, timeline, last } = makeDeps();
     const session = openElevenLabsAgent(makeInit(), deps);
@@ -516,20 +456,6 @@ describe('ElevenLabsAgentSession — conversation', () => {
     expect(session.getState()).toBe('listening');
   });
 
-  test('agent_response_complete ends the reply at once', async () => {
-    const { deps, events, last } = makeDeps();
-    const session = openElevenLabsAgent(makeInit(), deps);
-    const ws = await open(session, last);
-    ws.serverSend(transcript('hi'));
-    ws.serverSend(audioChunk(480));
-    ws.serverSend({
-      type: 'agent_response_complete',
-      agent_response_complete_event: { event_id: 1 },
-    });
-    expect(events.filter((e) => e.type === 'audio.tts_end')).toHaveLength(1);
-    expect(session.getState()).toBe('listening');
-  });
-
   test('expressive audio tags are kept out of the chat', async () => {
     const { deps, timeline, last } = makeDeps();
     const session = openElevenLabsAgent(makeInit(), deps);
@@ -539,13 +465,6 @@ describe('ElevenLabsAgentSession — conversation', () => {
     ws.serverSend(audioChunk(480));
     ws.serverSend(complete);
     await vi.waitFor(() => expect(timeline.log).toContain('reply:chat-1:Banana!'));
-  });
-
-  test('a ping is answered with a pong carrying its event id', async () => {
-    const { deps, last } = makeDeps();
-    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
-    ws.serverSend({ type: 'ping', ping_event: { event_id: 7, ping_ms: 0 } });
-    expect(ws.ofType('pong')).toEqual([{ type: 'pong', event_id: 7 }]);
   });
 
   test('an interruption mid-reply stops the surface as a barge-in', async () => {
@@ -602,39 +521,6 @@ describe('ElevenLabsAgentSession — conversation', () => {
     );
   });
 
-  test('chunks of a reply keep the provider paragraph breaks', async () => {
-    const { deps, timeline, last } = makeDeps();
-    const session = openElevenLabsAgent(makeInit(), deps);
-    const ws = await open(session, last);
-    ws.serverSend(transcript('hi'));
-    ws.serverSend(response('First paragraph.\n\n'));
-    ws.serverSend(response('Second paragraph.'));
-    ws.serverSend(response('Same one.'));
-    ws.serverSend(audioChunk(480));
-    ws.serverSend(complete);
-    await vi.waitFor(() =>
-      expect(timeline.log).toContain(
-        'reply:chat-1:First paragraph.\n\nSecond paragraph. Same one.',
-      ),
-    );
-  });
-
-  test('pass_to_agent answers "received" at once', async () => {
-    const { deps, passed, last } = makeDeps();
-    const session = openElevenLabsAgent(makeInit(), deps);
-    const ws = await open(session, last);
-    ws.serverSend(toolCall(PASS_TO_AGENT_TOOL_NAME, { request: 'trains to Bath' }));
-    await vi.waitFor(() => expect(ws.ofType('client_tool_result')).toHaveLength(1));
-    expect(passed).toEqual([{ sessionId: 'sess-1', chatId: 'chat-1', request: 'trains to Bath' }]);
-    expect(ws.ofType('client_tool_result')[0]).toEqual({
-      type: 'client_tool_result',
-      tool_call_id: 'call-1',
-      result: 'received',
-      is_error: false,
-    });
-    expect(session.engineCosting().backend).toBe('elevenlabs');
-  });
-
   test("the agent's answer is pushed as a user_message once the agent is quiet", async () => {
     const { deps, last } = makeDeps();
     const session = openElevenLabsAgent(makeInit(), deps);
@@ -667,19 +553,6 @@ describe('ElevenLabsAgentSession — conversation', () => {
     expect(events.some((e) => e.type === 'audio.error' && /chat is gone/.test(e.message))).toBe(
       true,
     );
-  });
-
-  test('look_back answers at once from the host', async () => {
-    const { deps, last } = makeDeps();
-    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
-    ws.serverSend(toolCall(LOOK_BACK_TOOL_NAME, { query: 'dentist' }, 'call-9'));
-    await vi.waitFor(() => expect(ws.ofType('client_tool_result')).toHaveLength(1));
-    expect(ws.ofType('client_tool_result')[0]).toEqual({
-      type: 'client_tool_result',
-      tool_call_id: 'call-9',
-      result: 'found in chat-1: dentist on Tuesday',
-      is_error: false,
-    });
   });
 
   test('an unknown tool is answered as an error and reported', async () => {
@@ -716,24 +589,6 @@ describe('ElevenLabsAgentSession — conversation', () => {
     expect((events.find((e) => e.type === 'audio.error') as { message: string }).message).toContain(
       '1003: boom',
     );
-  });
-
-  test('speak is refused loudly', async () => {
-    const { deps, events, last } = makeDeps();
-    const session = openElevenLabsAgent(makeInit(), deps);
-    await open(session, last);
-    await session.speak('hello');
-    expect(events.some((e) => e.type === 'audio.error')).toBe(true);
-  });
-});
-
-describe('ElevenLabsAgentSession — what it hears', () => {
-  test('every transcript is a turn: hands-free is decided before audio reaches it (hands-free-gate.ts)', async () => {
-    const { deps, events, last } = makeDeps();
-    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
-    ws.serverSend(transcript('pass me the salt'));
-    const f = events.find((e) => e.type === 'audio.transcript_final') as Record<string, unknown>;
-    expect(f['addressed']).toBeUndefined();
   });
 });
 

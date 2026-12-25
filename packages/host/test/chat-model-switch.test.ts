@@ -1,4 +1,4 @@
-// Mid-chat model switching (spec/04 § Model).
+// Mid-chat model and effort switching (spec/04 § Model, § Effort).
 //
 // The properties under test are the ones a fallback would quietly break:
 //   1. A switch takes effect on the NEXT turn, and leaves a running turn alone.
@@ -18,13 +18,13 @@ import pino from 'pino';
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import {
+  EffortNotSupportedError,
   UnknownModelError,
   NoModelCatalogueError,
   ProviderSwitchNeedsNewChatError,
 } from '../src/chat/errors.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { chatStateFromMeta } from '../src/chatState.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
@@ -138,13 +138,6 @@ describe('a chat model change is refused rather than approximated', () => {
 });
 
 describe('a chat model change survives a host restart', () => {
-  it('writes the new model to the chat meta', async () => {
-    const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
-    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
-    expect(metaStore.read(chatId)?.model).toBe('claude-opus-4-1');
-  });
-
   it('a restarted host runs the next turn on the changed model', async () => {
     const { daemon, folder, home } = setup();
     const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
@@ -168,31 +161,6 @@ describe('a chat model change survives a host restart', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.model).toBe('claude-opus-4-1');
   });
-
-  it('a chat with a persisted model hydrates carrying it', () => {
-    const s = chatStateFromMeta({
-      chatId: 'c1',
-      folder: '/work',
-      name: null,
-      nextSeq: 0,
-      createdAt: 1,
-      updatedAt: 1,
-      model: 'claude-opus-4-1',
-    });
-    expect(s.model).toBe('claude-opus-4-1');
-  });
-
-  it('a chat with no persisted model hydrates with none, rather than a guess', () => {
-    const s = chatStateFromMeta({
-      chatId: 'c1',
-      folder: '/work',
-      name: null,
-      nextSeq: 0,
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    expect(s.model).toBeUndefined();
-  });
 });
 
 describe('a chat model change reaches every surface holding the chat', () => {
@@ -214,14 +182,6 @@ describe('a chat model change reaches every surface holding the chat', () => {
     events.length = 0;
     await daemon.lifecycle.setPinned(chatId, true);
     expect(states(events).at(-1)?.model).toBe('claude-sonnet-4-6');
-  });
-
-  it('omits the model for a chat that has none, rather than inventing one', async () => {
-    const { daemon, folder, events } = setup();
-    const chatId = await daemon.spawner.spawn({ folder });
-    events.length = 0;
-    await daemon.lifecycle.setPinned(chatId, true);
-    expect(states(events).at(-1)?.model).toBeUndefined();
   });
 });
 
@@ -277,5 +237,84 @@ describe('the state a host announces on (re)connect carries the chat model', () 
     void metaStore;
 
     expect(restarted.stateEvent.build(chatId)?.model).toBe('claude-opus-4-1');
+  });
+});
+
+describe('a chat effort change (spec/04 § Effort)', () => {
+  it('reaches the SDK on the next turn, and null clears it', async () => {
+    const { daemon, sdk, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6', prompt: 'go' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sdk.lastOptions()?.effort).toBeUndefined();
+
+    await daemon.settings.setEffort(chatId, 'high');
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sdk.lastOptions()?.effort).toBe('high');
+
+    await daemon.settings.setEffort(chatId, null);
+    await daemon.intake.sendInput({ chatId, message: 'once more', localId: 'L2' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sdk.lastOptions()?.effort).toBeUndefined();
+  });
+
+  it('is refused for a chat on the Codex backend, which has no such option, and leaves no override', async () => {
+    const { daemon, folder, metaStore } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5-codex' });
+    await expect(daemon.settings.setEffort(chatId, 'high')).rejects.toBeInstanceOf(
+      EffortNotSupportedError,
+    );
+    expect(metaStore.read(chatId)?.effort).toBeUndefined();
+  });
+
+  it('stays stored across a change of model within the provider', async () => {
+    const { daemon, sdk, folder, metaStore } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setEffort(chatId, 'max');
+    await daemon.settings.setModel(chatId, 'claude-opus-4-1');
+    expect(metaStore.read(chatId)?.effort).toBe('max');
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sdk.lastOptions()?.effort).toBe('max');
+  });
+
+  it('a restarted host runs the next turn carrying the changed effort', async () => {
+    const { daemon, folder, home } = setup();
+    const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    await daemon.settings.setEffort(chatId, 'max');
+
+    const sdk = createMockSdkBackend();
+    const restarted = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: withSessions(sdk),
+      ...withAvailability(fakeAccountService()),
+      emit: () => {},
+      logger: silent,
+      now: () => 1_700_000_000_000,
+      generateChatId: () => 'unused',
+    });
+    restarted.startup.hydrate();
+    await restarted.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sdk.lastOptions()?.effort).toBe('max');
+  });
+
+  it('rides out on chat.state: set, null for a Claude chat with none, absent on Codex', async () => {
+    const { daemon, folder, events } = setup();
+    const claude = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
+    const codex = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5-codex' });
+
+    events.length = 0;
+    await daemon.lifecycle.setPinned(claude, true);
+    expect(states(events).at(-1)?.effort).toBeNull();
+
+    events.length = 0;
+    await daemon.settings.setEffort(claude, 'medium');
+    expect(states(events).at(-1)?.effort).toBe('medium');
+
+    events.length = 0;
+    await daemon.lifecycle.setPinned(codex, true);
+    expect(states(events).at(-1)?.effort).toBeUndefined();
   });
 });

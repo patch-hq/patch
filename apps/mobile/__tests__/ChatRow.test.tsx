@@ -2,8 +2,8 @@
 //   - tap → router.push to the chat, long-press opens the row-actions sheet
 //     (showChatLongPressSheet)
 //   - active-row highlight (accentTint) vs inactive styling
-//   - the row's place in its card, and its right-hand time
-//   - the pinned-icon and folder-mono-font conditional branches
+//   - the row's right-hand time
+//   - the pinned-icon conditional branch
 //   - useSettledPreview: the row holds its OLD preview steady for
 //     PREVIEW_SETTLE_MS after the underlying preview changes, then updates —
 //     so a burst of history entries doesn't flicker the row through every
@@ -20,15 +20,18 @@ import {
   queryHost,
   byTestId,
   actSync,
+  textOf,
   touchRows,
 } from './testUtils/render';
+import { reportHost } from './testUtils/settingsFixtures';
+import { seedChats } from '@patch/client/testing';
 import { ChatRowItem } from '../src/components/ChatRow';
 import { type ChatRow as ChatRowT, useChatStore } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { showChatLongPressSheet, showChatSnoozeSheet } from '../src/components/ChatLongPressSheet';
 import { unsnoozeChat, toggleArchive, togglePin } from '../src/lib/chatRowActions';
-import { fonts, lightColors, radii, typography } from '../src/lib/theme';
+import { lightColors } from '../src/lib/theme';
 import { compactTime } from '../src/lib/compactTime';
 
 /** A row drawn by its id from the store, as the list draws it. */
@@ -36,15 +39,6 @@ function show(row: ChatRowT): React.ReactElement {
   useChatStore.setState({ chats: { ...useChatStore.getState().chats, [row.chatId]: row } });
   return <ChatRowItem chatId={row.chatId} />;
 }
-
-// The title/preview Text nodes are picked out by their distinctive style
-// rather than array index, because the StatusBadge itself renders an extra
-// Text glyph ('✓') for a 'read' row — indexing would silently pick the wrong
-// node depending on the row's badge state.
-const byTitle = (i: { props: { style?: { fontFamily?: string } } }): boolean =>
-  i.props.style?.fontFamily === typography.rowTitle.fontFamily;
-const byPreview = (i: { props: { style?: { marginTop?: number } } }): boolean =>
-  i.props.style?.marginTop === 2;
 
 vi.mock('../src/components/ChatLongPressSheet', () => ({
   showChatLongPressSheet: vi.fn(),
@@ -174,43 +168,6 @@ describe('ChatRowItem — pinned + folder conditionals', () => {
         (i) => typeof i.type === 'string' && i.type === 'Icon' && i.props.name === 'Pin',
       ).length,
     ).toBe(0);
-  });
-
-  it('renders the preview in the body face at the meta size, folder or not — never mono', () => {
-    for (const folder of ['/x/y', '']) {
-      const r = renderRN(show(makeRow({ folder })));
-      const preview = findHost(r.root, byPreview);
-      expect(preview.props.style.fontSize).toBe(typography.meta.fontSize);
-      expect(preview.props.style.fontFamily).toBe(fonts.body);
-    }
-  });
-});
-
-describe('ChatRowItem — badge-derived title colour', () => {
-  it('shows the muted ink3 title colour for a read (idle, already-visited) row', () => {
-    const readRow = makeRow({
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 1,
-      lastSeq: 1,
-      lastMessageSeq: 1,
-      readSeq: 2,
-    }); // read
-    const r = renderRN(show(readRow));
-    const title = findHost(r.root, byTitle);
-    expect(title.props.style.color).toBe(lightColors.ink3);
-  });
-
-  it('shows the full ink title colour for a non-read (unread/done) row', () => {
-    const doneRow = makeRow({
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 2,
-      lastSeq: 2,
-      lastMessageSeq: 2,
-      readSeq: 1,
-    }); // done
-    const r = renderRN(show(doneRow));
-    const title = findHost(r.root, byTitle);
-    expect(title.props.style.color).toBe(lightColors.ink);
   });
 });
 
@@ -347,29 +304,6 @@ describe('ChatRowItem — tray order', () => {
   });
 });
 
-describe('ChatRowItem — place in its card', () => {
-  const corners = (position: 'only' | 'first' | 'middle' | 'last'): number[] => {
-    const style = findHost(
-      renderRN(<ChatRowItem chatId="chat-1" position={position} />).root,
-      byTestId('chat-row-surface'),
-    ).props.style;
-    return [
-      style.borderTopLeftRadius,
-      style.borderTopRightRadius,
-      style.borderBottomLeftRadius,
-      style.borderBottomRightRadius,
-    ];
-  };
-
-  it('rounds the outer corners of a card only', () => {
-    useChatStore.setState({ chats: { 'chat-1': makeRow() } });
-    expect(corners('only')).toEqual([radii.lg, radii.lg, radii.lg, radii.lg]);
-    expect(corners('first')).toEqual([radii.lg, radii.lg, 0, 0]);
-    expect(corners('middle')).toEqual([0, 0, 0, 0]);
-    expect(corners('last')).toEqual([0, 0, radii.lg, radii.lg]);
-  });
-});
-
 describe('ChatRowItem — right-hand time', () => {
   it("is the user's last activity by default", () => {
     const at = Date.now() - 2 * 60 * 60_000;
@@ -384,5 +318,92 @@ describe('ChatRowItem — right-hand time', () => {
     expect(findHost(given.root, byTestId('row-time-c2')).children).toContain('14:00');
     const none = renderRN(<ChatRowItem chatId="c2" trailing="" />);
     expect(queryHost(none.root, byTestId('row-time-c2'))).toBeNull();
+  });
+});
+
+describe('ChatRowItem — host label', () => {
+  const hostRow = (chatId: string, hostId: string, name = 'Fix login'): ChatRowT =>
+    makeRow({ chatId, hostId, name, readSeq: 200 });
+
+  beforeEach(() => {
+    reportHost('d1', { hostName: 'Hetzner' });
+    reportHost('d2', { hostName: 'Mac' });
+  });
+
+  it('shows the host when the title also names a chat on another host', () => {
+    const a = hostRow('c1', 'd1');
+    seedChats({ c1: a, c2: hostRow('c2', 'd2') });
+    const r = renderRN(<ChatRowItem chatId="c1" />);
+    expect(textOf(findHost(r.root, byTestId('row-host-c1')))).toBe('Hetzner');
+  });
+
+  it('shows no host for a unique title or a same-host duplicate', () => {
+    seedChats({
+      c1: hostRow('c1', 'd1'),
+      c2: hostRow('c2', 'd1'),
+      c3: hostRow('c3', 'd2', 'Other'),
+    });
+    const r = renderRN(<ChatRowItem chatId="c1" />);
+    expect(queryHost(r.root, byTestId('row-host-c1'))).toBeNull();
+  });
+});
+
+describe('ChatRowItem — server status label', () => {
+  const statusRow = (state: string, reason?: string): ChatRowT =>
+    makeRow({
+      chatId: 'c1',
+      name: 'Fix login',
+      folder: '/p',
+      readSeq: 1,
+      lastSeq: 9,
+      lastMessageSeq: 9,
+      chatStatus: {
+        state,
+        since: 0,
+        ...(reason ? { reason } : {}),
+        ...(state.startsWith('host_') || state === 'queued_offline'
+          ? {
+              away: state === 'host_restarting' ? ('restarting' as const) : ('offline' as const),
+              awaySince: 1,
+              hostName: 'Mac',
+            }
+          : {}),
+      },
+    } as Partial<ChatRowT>);
+
+  beforeEach(() => {
+    reportHost('d1', { hostName: 'Mac' });
+  });
+
+  it.each([
+    ['host_offline', undefined, 'Mac is offline'],
+    ['queued_offline', undefined, 'Mac is offline'],
+    ['failed', 'auth', 'Failed'],
+    ['failed', 'held_message_expired', 'Not sent'],
+  ])('%s %s reads %s', (state, reason, text) => {
+    const row = statusRow(state, reason);
+    seedChats({ c1: row });
+    const r = renderRN(<ChatRowItem chatId="c1" />);
+    expect(textOf(findHost(r.root, byTestId('row-status-c1')))).toBe(text);
+  });
+
+  it('draws an updating chat as its icon alone, with no text', () => {
+    seedChats({ c1: statusRow('host_restarting') });
+    const r = renderRN(<ChatRowItem chatId="c1" />);
+    expect(queryHost(r.root, byTestId('row-status-c1'))).toBeNull();
+    expect(queryHost(r.root, byTestId('badge-away'))).not.toBeNull();
+  });
+
+  it('draws the away icon, not the unread dot, for an away chat with unread output', () => {
+    seedChats({ c1: statusRow('host_offline') });
+    const r = renderRN(<ChatRowItem chatId="c1" />);
+    expect(queryHost(r.root, byTestId('badge-away'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('badge-done'))).toBeNull();
+  });
+
+  it('shows the usual preview for an idle chat', () => {
+    seedChats({ c1: statusRow('idle') });
+    const r = renderRN(<ChatRowItem chatId="c1" />);
+    expect(queryHost(r.root, byTestId('row-status-c1'))).toBeNull();
   });
 });

@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 // spec/14 § Copy — no helper text, verified against what the browser actually
-// paints rather than against the source. The unit sweep
-// (src/__tests__/tooltipCopy.test.ts) can only see STATIC `title="…"`
+// paints rather than against the source. The lint rule
+// (patch/tooltip-copy) can only see STATIC `title="…"`
 // attributes; half the app's tooltips are computed at render time from state,
 // and those are exactly the ones that had drifted into sentences ("Off — hidden
 // from the agent", "Working — stays open and quiet until it has something to

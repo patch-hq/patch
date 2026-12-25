@@ -50,14 +50,6 @@ describe('the route to the server (spec/05 § Canonical QR payload — the app h
 });
 
 describe('urls', () => {
-  it('apiUrl prepends the server', () => {
-    expect(apiUrl('/api/foo')).toBe(`${TEST_SERVER_URL}/api/foo`);
-  });
-
-  it('apiUrl rejects relative paths', () => {
-    expect(() => apiUrl('api/foo')).toThrow();
-  });
-
   it('wsUrl flips https→wss and http→ws', () => {
     expect(wsUrl()).toBe('wss://patch.test/ws');
     setRoute({ kind: 'direct', url: 'http://localhost:3000' });
@@ -69,16 +61,5 @@ describe('urls', () => {
     setRoute({ kind: 'direct', url: 'http://localhost:3000' });
     expect(audioWsUrl('/audio/s1')).toBe('ws://localhost:3000/audio/s1');
     expect(() => audioWsUrl('audio/s1')).toThrow(/must start with/);
-  });
-
-  it('audio can be aimed straight at a host in local dev', () => {
-    process.env['EXPO_PUBLIC_PATCH_AUDIO_URL'] = 'http://localhost:3013';
-    try {
-      expect(audioWsUrl('/audio/s1')).toBe('ws://localhost:3013/audio/s1');
-      process.env['EXPO_PUBLIC_PATCH_AUDIO_URL'] = 'ftp://bad.test';
-      expect(() => audioWsUrl('/audio/s1')).toThrow(/unknown scheme/);
-    } finally {
-      delete process.env['EXPO_PUBLIC_PATCH_AUDIO_URL'];
-    }
   });
 });

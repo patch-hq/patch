@@ -2,8 +2,7 @@
 //
 // This is a pure vertical-rhythm contract: jsdom has no cascade, so there is
 // nothing behavioural to assert. The values are locked against the source of
-// `index.css` instead, the same way `desktopReviewStyles.test.ts` locks the
-// other visual rules.
+// `index.css` instead.
 
 import { describe, it, expect } from 'vitest';
 import { readAppCssResolved } from '../styles/readAppCss.js';

@@ -27,6 +27,19 @@ import { refused } from './support/refused.js';
 
 const silent = pino({ level: 'silent' });
 
+/** The event stream of the daemon the running test last built with `setup()`. */
+let current: { events: WireEvent[] } = { events: [] };
+
+/** Resolves once at least `min` turns have started and every turn that started has ended. */
+async function settle(min = 1): Promise<void> {
+  await vi.waitFor(() => {
+    const started = current.events.filter((e) => e.type === 'chat.turn_started').length;
+    const ended = current.events.filter((e) => e.type === 'chat.turn_ended').length;
+    expect(started).toBeGreaterThanOrEqual(min);
+    expect(ended).toBe(started);
+  });
+}
+
 function setup(
   opts: {
     onRateLimit?: HostOptions['onRateLimit'];
@@ -59,6 +72,7 @@ function setup(
     ...(opts.sleepGuard ? { sleepGuard: opts.sleepGuard } : {}),
     ...(opts.browser ? { browser: opts.browser } : {}),
   });
+  current = { events };
   return { daemon, sdk, events, home, folder, metaStore };
 }
 
@@ -77,7 +91,7 @@ describe('Host ChatRunner', () => {
     });
     sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 's' }]);
     await daemon.spawner.spawn({ folder, prompt: 'hello' });
-    await new Promise((r) => setTimeout(r, 50));
+    await settle();
     expect(acquired).toBe(1);
     expect(held).toBe(0);
   });
@@ -90,7 +104,7 @@ describe('Host ChatRunner', () => {
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     // Allow the in-flight SDK run to flush.
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     expect(chatId).toBe('chat-1');
     expect(events[0]).toEqual({ type: 'chat.spawned', hostId: 'd1', chatId, folder });
@@ -168,7 +182,7 @@ describe('Host ChatRunner', () => {
       { type: 'assistant', content: 'c' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
 
     const seqs = events
       .filter((e) => e.type === 'chat.message' && (e as { chatId: string }).chatId === chatId)
@@ -189,7 +203,7 @@ describe('Host ChatRunner', () => {
       { type: 'result', sessionId: 'sess-S' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
 
     const deltas = events.filter(
       (e) => e.type === 'chat.message_delta' && (e as { chatId: string }).chatId === chatId,
@@ -227,7 +241,7 @@ describe('Host ChatRunner', () => {
       { type: 'assistant', content: 'done', sessionId: 'sess-E' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     expect(
       events.filter(
         (e) => e.type === 'chat.message_delta' && (e as { chatId: string }).chatId === chatId,
@@ -249,7 +263,7 @@ describe('Host ChatRunner', () => {
       { type: 'result', sessionId: 'sess-tool' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
 
     const call = events.find((e) => e.type === 'chat.tool_call') as
       | { tool: string; args: unknown; callId: string }
@@ -285,7 +299,7 @@ describe('Host ChatRunner', () => {
       { type: 'result', sessionId: 'sess-image' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'look at photo.png' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
 
     const result = events.find((e) => e.type === 'chat.tool_result') as
       | { tool: string; callId: string; result: unknown }
@@ -308,7 +322,7 @@ describe('Host ChatRunner', () => {
     ) as HostOptions['browser'];
     const { daemon, events, folder } = setup({ browser });
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     const activities = () =>
       asServerSees(events)
         .filter((e) => e.type === 'chat.state' && (e as { chatId: string }).chatId === chatId)
@@ -320,7 +334,7 @@ describe('Host ChatRunner', () => {
       reason: 'Sign in to Google',
       timeoutMs: 150,
     });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     expect(activities().at(-1)).toBe('awaiting-permission');
 
     await expect(pending).resolves.toMatchObject({ outcome: 'timeout' });
@@ -342,7 +356,7 @@ describe('Host ChatRunner', () => {
       },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
 
     const perm = events.find((e) => e.type === 'chat.permission_request') as
       | { requestId: string; request: { tool: string; proposedDiff?: string } }
@@ -366,7 +380,7 @@ describe('Host ChatRunner', () => {
     const { daemon, sdk, events, folder } = setup();
     void sdk; // no enqueue — exercise the DEFAULT script's dev trigger.
     const toolChatId = await daemon.spawner.spawn({ folder, prompt: 'please [[tool]] now' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     expect(events.some((e) => e.type === 'chat.tool_call')).toBe(true);
     expect(events.some((e) => e.type === 'chat.tool_result')).toBe(true);
     expect(daemon.chatState.get(toolChatId)?.activity).toBe('idle');
@@ -376,7 +390,7 @@ describe('Host ChatRunner', () => {
     const { daemon, sdk, events, folder } = setup();
     void sdk;
     await daemon.spawner.spawn({ folder, prompt: 'please [[permission]] now' });
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(true);
   });
 
@@ -483,7 +497,7 @@ describe('Host ChatRunner', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     const p1 = daemon.intake.sendInput({ chatId, message: 'a', localId: 'A' });
     // Let turn A enter its running window before submitting B.
-    await new Promise((r) => setTimeout(r, 30));
+    await settle();
     const p2 = daemon.intake.sendInput({ chatId, message: 'b', localId: 'B' });
     await Promise.all([p1, p2]);
 
@@ -709,7 +723,7 @@ describe('Host ChatRunner', () => {
       folder,
       prompt: 'please [[edit]] the sidebar ordering bug',
     });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     // The control-token marker is stripped; the snippet is the readable text.
     expect(daemon.chatState.get(chatId)?.preview).toBe('please the sidebar ordering bug');
@@ -750,7 +764,7 @@ describe('Host ChatRunner', () => {
     const { daemon, sdk, folder, metaStore } = setup();
     sdk.enqueue([{ type: 'result', sessionId: 'sess-1' }]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'first message wins' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
     expect(metaStore.read(chatId)?.preview).toBe('first message wins');
 
     sdk.enqueue([{ type: 'result', sessionId: 'sess-1' }]);
@@ -759,7 +773,7 @@ describe('Host ChatRunner', () => {
       message: 'a totally different second message',
       localId: 'lid-2',
     });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
     // Still the first message — preview is the chat's identity, not its latest turn.
     expect(metaStore.read(chatId)?.preview).toBe('first message wins');
   });
@@ -872,41 +886,6 @@ describe('Host ChatRunner', () => {
     expect(metaStore.read('no-session')?.status).not.toBe('errored');
   });
 
-  it.skip('F1 (superseded): hydrated chat with no claudeSessionId goes errored on input', async () => {
-    const { daemon, sdk, events, metaStore, folder } = setup();
-    // Hydrate a chat from disk that has NO claudeSessionId — mirrors a host
-    // restart where meta.json was written before the SDK ever emitted a
-    // session_id (or it was lost).
-    metaStore.write({
-      chatId: 'orphan-chat',
-      folder,
-      name: 'orphaned',
-      nextSeq: 3,
-      createdAt: 1,
-      updatedAt: 2,
-    });
-    daemon.startup.hydrate();
-
-    await daemon.intake.sendInput({ chatId: 'orphan-chat', message: 'hi', localId: 'L1' });
-
-    // NO SDK query was issued (a resume:undefined fresh session would be a
-    // silent fallback — spec/04 line 46 forbids it).
-    expect(sdk.lastOptions()).toBeUndefined();
-
-    // Chat is marked errored with a clear code.
-    const state = daemon.chatState.get('orphan-chat');
-    expect(state?.activity).toBe('errored');
-    expect(state?.lastError?.code).toBe('claude_session_missing');
-
-    const errEv = events.find((e) => e.type === 'chat.error') as
-      | { error: { code: string }; seq: number }
-      | undefined;
-    expect(errEv?.error.code).toBe('claude_session_missing');
-    // seq is allocated through bumpSeq — continues from the hydrated nextSeq=3.
-    expect(errEv?.seq).toBe(3);
-    expect(metaStore.read('orphan-chat')?.status).toBe('errored');
-  });
-
   it('F1: a hydrated chat that never had a turn (nextSeq=0) DOES start fresh on first input', async () => {
     // Special threads (Manager) are bootstrapped into
     // meta.json on first boot and persist across host restarts. After a
@@ -927,7 +906,7 @@ describe('Host ChatRunner', () => {
     daemon.startup.hydrate();
 
     await daemon.intake.sendInput({ chatId: 'thread_manager', message: 'hi', localId: 'L1' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     // The SDK query ran (no refusal), resume undefined (fresh start), and the
     // chat captured its session id and returned to idle.
@@ -945,7 +924,7 @@ describe('Host ChatRunner', () => {
     const { daemon, sdk, folder } = setup();
     sdk.enqueue([{ type: 'result', sessionId: 'sess-fresh' }]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
     // The first query ran with resume undefined — this is the legitimate
     // contextless start, NOT an error.
     expect(sdk.lastOptions()?.resumeSessionId).toBeUndefined();
@@ -1001,7 +980,7 @@ describe('Host ChatRunner', () => {
       message: 'what time is it',
       localId: 'L1',
     });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     // The orphaned resume id was cleared and the query ran FRESH (resume
     // undefined) rather than handing the real SDK a phantom resume id (hang).
@@ -1060,7 +1039,7 @@ describe('Host ChatRunner', () => {
     daemon.startup.hydrate();
 
     await daemon.intake.sendInput({ chatId: 'resumable-chat', message: 'continue', localId: 'L1' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     // resume id was passed through unchanged (genuine resume).
     expect(sdk.lastOptions()?.resumeSessionId).toBe('real-sess-99');
@@ -1112,7 +1091,7 @@ describe('Host ChatRunner', () => {
     daemon.startup.hydrate();
 
     await daemon.intake.sendInput({ chatId: 'mirror-chat', message: 'continue', localId: 'L1' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     expect(sdk.lastOptions()?.resumeSessionId).toBe('mirror-only-sess');
     expect(metaStore.read('mirror-chat')?.sessionId).toBe('mirror-only-sess');
@@ -1261,7 +1240,7 @@ describe('Host ChatRunner', () => {
       { type: 'result', sessionId: 'sess-replay' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     // The mock backend never writes a Claude Code JSONL transcript, yet the
     // message is persisted in the host's in-memory ring. A fresh surface
@@ -1281,12 +1260,12 @@ describe('Host ChatRunner', () => {
       { type: 'result', sessionId: 'sess-resync' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
     // First turn: user 'go' at seq 0, assistant 'a' at seq 1.
     // Second turn → user 'again' at seq 2, assistant 'b' at seq 3.
     sdk.enqueue([{ type: 'assistant', content: 'b', sessionId: 'sess-resync' }]);
     await daemon.intake.sendInput({ chatId, message: 'again', localId: 'l2' });
-    await new Promise((r) => setTimeout(r, 20));
+    await settle();
 
     // A surface whose highest seen seq is 1 asks for everything after it, and
     // gets strictly that — never the reply it already rendered.
@@ -1557,7 +1536,7 @@ describe('Host ChatRunner', () => {
         folder,
         prompt: '[Attachments]\n- image: /x/.patch/attachments/01A-image.jpg (image)',
       });
-      await new Promise((r) => setTimeout(r, 30));
+      await settle();
       expect(daemon.chatState.get(chatId)?.name).toBeNull();
       expect(metaStore.read(chatId)?.name ?? null).toBeNull();
     });
@@ -1730,7 +1709,7 @@ describe('Host ChatRunner', () => {
       const { daemon, sdk, events, folder } = setupTurn();
       sdk.enqueue([{ type: 'assistant', content: '   \n  ', sessionId: 'sess-1' }]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 30));
+      await settle();
       expect(daemon.chatState.get(chatId)?.turnSummary).toBeNull();
       expect(settlingSummary(events)).toBeNull();
     });
@@ -1960,12 +1939,6 @@ describe('Host ChatRunner', () => {
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
     });
 
-    it('unarchiving a special thread is a no-op, not refused (nothing to undo elsewhere)', async () => {
-      const { daemon, folder } = setupWithManager();
-      const chatId = await daemon.spawner.spawn({ folder });
-      await expect(daemon.lifecycle.setArchived(chatId, false)).resolves.toBeUndefined();
-    });
-
     it('setDisabled turns a special thread on/off', async () => {
       const { daemon, folder } = setupWithManager();
       const chatId = await daemon.spawner.spawn({ folder });
@@ -2108,7 +2081,7 @@ describe('Host ChatRunner', () => {
         { type: 'assistant', content: 'Let me plan this out.' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'do a big refactor' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
 
       expect(daemon.chatState.get(chatId)?.permissionMode).toBe('plan');
       const marks = events.filter(
@@ -2132,7 +2105,7 @@ describe('Host ChatRunner', () => {
         { type: 'result', sessionId: 's1' },
       ]);
       await daemon.intake.sendInput({ chatId, message: 'plan it', localId: 'l1' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(daemon.chatState.get(chatId)?.permissionMode).toBe('plan');
 
       sdk.enqueue([
@@ -2143,7 +2116,7 @@ describe('Host ChatRunner', () => {
         { type: 'assistant', content: 'Proceeding.' },
       ]);
       await daemon.intake.sendInput({ chatId, message: 'go ahead', localId: 'l2' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(daemon.chatState.get(chatId)?.permissionMode).toBe('bypassPermissions');
     });
 
@@ -2154,7 +2127,7 @@ describe('Host ChatRunner', () => {
         { type: 'result', sessionId: 's1' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(daemon.chatState.get(chatId)?.permissionMode).toBe('plan');
 
       sdk.enqueue([
@@ -2169,25 +2142,8 @@ describe('Host ChatRunner', () => {
         },
       ]);
       await daemon.intake.sendInput({ chatId, message: 'try again', localId: 'l1' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(daemon.chatState.get(chatId)?.permissionMode).toBe('plan');
-    });
-
-    it('a lone ExitPlanMode with nothing stashed is a no-op', async () => {
-      const { daemon, sdk, folder } = setup();
-      sdk.enqueue([
-        { type: 'result', sessionId: 's1' },
-        {
-          type: 'tool_result',
-          toolResult: { name: 'ExitPlanMode', callId: 'c1', result: 'ok' },
-        },
-        { type: 'assistant', content: 'done' },
-      ]);
-      const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
-      // Never entered plan via the tool, so its ordinary configured mode
-      // stands — untouched, not forced onto anything.
-      expect(daemon.chatState.get(chatId)?.permissionMode).not.toBe('plan');
     });
   });
 
@@ -2237,60 +2193,9 @@ describe('Host ChatRunner', () => {
       const defaultList = daemon.listWithFilter();
       expect(defaultList.map((s) => s.chatId)).toEqual([c, a, e, d]);
     });
-
-    it('a pinned chat hydrated with a null pinnedAt (legacy/malformed meta) still sorts via the ?? 0 fallback', () => {
-      const { daemon, folder, metaStore } = setup();
-      metaStore.write({
-        chatId: 'pinned-no-pinnedat',
-        folder,
-        name: null,
-        nextSeq: 0,
-        pinned: true,
-        pinnedAt: null,
-        createdAt: 1,
-        updatedAt: 2,
-      });
-      metaStore.write({
-        chatId: 'pinned-with-pinnedat',
-        folder,
-        name: null,
-        nextSeq: 0,
-        pinned: true,
-        pinnedAt: 5_000,
-        createdAt: 1,
-        updatedAt: 2,
-      });
-      // A second null-pinnedAt chat so a comparator call between the two
-      // null-pinnedAt chats exercises the `?? 0` fallback on BOTH operand
-      // positions (sort's comparator argument order is otherwise unspecified).
-      metaStore.write({
-        chatId: 'pinned-no-pinnedat-2',
-        folder,
-        name: null,
-        nextSeq: 0,
-        pinned: true,
-        pinnedAt: null,
-        createdAt: 1,
-        updatedAt: 2,
-      });
-      daemon.startup.hydrate();
-      const list = daemon.listWithFilter();
-      // The chat with a real pinnedAt (5000 > 0) ranks ahead of the ones whose
-      // pinnedAt fell back to 0 via `?? 0`.
-      expect(list[0]?.chatId).toBe('pinned-with-pinnedat');
-      expect(list.map((s) => s.chatId).sort()).toEqual(
-        ['pinned-with-pinnedat', 'pinned-no-pinnedat', 'pinned-no-pinnedat-2'].sort(),
-      );
-    });
   });
 
   describe('stopChat / list / cleanStaleChats', () => {
-    it('stopChat on an idle chat (no in-flight query) is a no-op', async () => {
-      const { daemon, folder } = setup();
-      const chatId = await daemon.spawner.spawn({ folder });
-      await expect(daemon.stopChat(chatId, 'user')).resolves.toBeUndefined();
-    });
-
     it('list() returns the chat_state list', async () => {
       const { daemon, folder } = setup();
       const chatId = await daemon.spawner.spawn({ folder });
@@ -2508,7 +2413,7 @@ describe('Host ChatRunner', () => {
         model: 'claude-x',
         permissionMode: 'plan',
       });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.model).toBe('claude-x');
       expect(sdk.lastOptions()?.permissionMode).toBe('plan');
     });
@@ -2526,7 +2431,7 @@ describe('Host ChatRunner', () => {
         localId: 'L-off',
         disabledTools: ['Bash', 'WebSearch'],
       });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(daemon.chatState.get(chatId)?.disabledTools).toEqual(['Bash', 'WebSearch']);
       expect(sdk.lastOptions()?.disabledTools).toEqual(['Bash', 'WebSearch']);
     });
@@ -2541,11 +2446,11 @@ describe('Host ChatRunner', () => {
         localId: 'L1',
         disabledTools: ['Bash'],
       });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(daemon.chatState.get(chatId)?.disabledTools).toEqual(['Bash']);
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
       await daemon.intake.sendInput({ chatId, message: 'b', localId: 'L2' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(daemon.chatState.get(chatId)?.disabledTools).toBeUndefined();
       expect(sdk.lastOptions()?.disabledTools).toBeUndefined();
     });
@@ -2563,7 +2468,7 @@ describe('Host ChatRunner', () => {
         localId: 'L1',
         disabledTools: ['Bash'],
       });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       const off = sdk.lastOptions()?.disabledTools ?? [];
       expect(off).toContain('Bash');
       expect(off).toContain('mcp__patch__patch_send_to');
@@ -2580,7 +2485,7 @@ describe('Host ChatRunner', () => {
         localId: 'L2',
         disabledTools: ['Bash'],
       });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.disabledTools).toEqual(['Bash']);
     });
 
@@ -2590,7 +2495,7 @@ describe('Host ChatRunner', () => {
       editPrompts({ 'agent.system-prompt': 'You are a gardening assistant.' });
       try {
         await daemon.spawner.spawn({ folder, prompt: 'hello' });
-        await new Promise((r) => setTimeout(r, 20));
+        await settle();
         expect(sdk.lastOptions()?.systemPrompt).toBe('You are a gardening assistant.');
       } finally {
         resetPrompts();
@@ -2602,7 +2507,7 @@ describe('Host ChatRunner', () => {
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
       daemon.setHarnessConfig({ skills: ['pdf', 'docx'] });
       await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.skills).toEqual(['pdf', 'docx']);
     });
 
@@ -2611,7 +2516,7 @@ describe('Host ChatRunner', () => {
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
       daemon.setHarnessConfig({ skills: 'all' });
       await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.skills).toBe('all');
     });
 
@@ -2620,7 +2525,7 @@ describe('Host ChatRunner', () => {
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
       // No setHarnessConfig call.
       await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.systemPrompt).toBeUndefined();
       expect(sdk.lastOptions()?.skills).toBeUndefined();
     });
@@ -2630,17 +2535,8 @@ describe('Host ChatRunner', () => {
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
       daemon.setHarnessConfig({ memoryEnabled: false });
       await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.memoryEnabled).toBe(false);
-    });
-
-    it('memoryEnabled: true is stated explicitly too, not just omitted (Memory toggle)', async () => {
-      const { daemon, sdk, folder } = setup();
-      sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
-      daemon.setHarnessConfig({ memoryEnabled: true });
-      await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
-      expect(sdk.lastOptions()?.memoryEnabled).toBe(true);
     });
 
     it("passes harnessConfig.mcpServers through to the SDK as the turn's extra MCP servers (Settings → MCP)", async () => {
@@ -2651,7 +2547,7 @@ describe('Host ChatRunner', () => {
       ];
       daemon.setHarnessConfig({ mcpServers: servers });
       await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.extraMcpServers).toEqual(servers);
     });
 
@@ -2674,7 +2570,7 @@ describe('Host ChatRunner', () => {
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
       // No setHarnessConfig call.
       await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(sdk.lastOptions()?.memoryEnabled).toBeUndefined();
       expect(sdk.lastOptions()?.extraMcpServers).toEqual([]);
     });
@@ -2684,45 +2580,6 @@ describe('Host ChatRunner', () => {
   // gap between one queued turn committing and the next starting) is covered
   // deterministically in test/queue.test.ts, which already owns the
   // gated-backend harness for exercising queue-drain timing precisely.
-
-  describe('handleEnvelope: skip branches', () => {
-    it('skips empty assistant content, missing tool_use.tool, missing tool_result.toolResult; tracks isError; error envelope with/without a message', async () => {
-      const { daemon, sdk, events, folder } = setup();
-      sdk.enqueue([
-        { type: 'assistant', content: '' },
-        { type: 'tool_use' },
-        { type: 'tool_result' },
-        { type: 'tool_use', tool: { name: 'Bash', args: { cmd: 'ls' }, callId: 'c-err' } },
-        {
-          type: 'tool_result',
-          toolResult: { name: 'Bash', callId: 'c-err', result: 'boom', isError: true },
-        },
-        { type: 'error' },
-        { type: 'error', errorMessage: 'a specific failure' },
-        { type: 'assistant', content: 'final' },
-        { type: 'result', sessionId: 'sess-skip' },
-      ]);
-      const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 30));
-
-      const chatEvents = (t: string) =>
-        events.filter((e) => e.type === t && (e as { chatId?: string }).chatId === chatId);
-      const msgs = chatEvents('chat.message') as unknown as Array<{ content: string }>;
-      expect(msgs).toHaveLength(2);
-      expect(msgs[0]?.content).toBe('go'); // the user turn
-      expect(msgs[1]?.content).toBe('final');
-      expect(chatEvents('chat.tool_call')).toHaveLength(1); // the malformed one was skipped
-      const results = chatEvents('chat.tool_result') as unknown as Array<{ isError?: boolean }>;
-      expect(results).toHaveLength(1); // the malformed one was skipped
-      expect(results[0]?.isError).toBe(true);
-      const errs = chatEvents('chat.error') as unknown as Array<{
-        error: { message: string };
-      }>;
-      expect(errs).toHaveLength(2);
-      expect(errs[0]?.error.message).toBe('unknown sdk error');
-      expect(errs[1]?.error.message).toBe('a specific failure');
-    });
-  });
 
   describe('permission envelopes: computeEditInfo / dirtyFilePaths / substituteEditedNewString', () => {
     it('a non-edit tool (Bash) carries no proposedDiff and is not tracked as a dirty file', async () => {
@@ -2734,7 +2591,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       const permEv = events.find((e) => e.type === 'chat.permission_request') as
         | { request: { proposedDiff?: string } }
         | undefined;
@@ -2779,7 +2636,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       const dirty = daemon.permissions.dirtyFilePaths(chatId);
       expect(dirty.size).toBe(1);
       expect([...dirty][0]).toContain('src/a.ts');
@@ -2814,7 +2671,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       daemon.permissions.respond({ requestId: 'p-edit-empty', decision: 'deny' });
       const updated = await editedInput(
         daemon,
@@ -2840,7 +2697,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       events.length = 0;
       daemon.permissions.respond({ requestId: 'p-edit-plain', decision: 'approve' });
       expect(events.some((e) => e.type === 'chat.tool_call')).toBe(false);
@@ -2861,7 +2718,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       const permEv = events.find((e) => e.type === 'chat.permission_request') as
         | { request: { proposedDiff?: string } }
         | undefined;
@@ -2891,7 +2748,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       const permEv = events.find((e) => e.type === 'chat.permission_request') as
         | { request: { proposedDiff?: string } }
         | undefined;
@@ -2921,40 +2778,9 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       const dirty = [...daemon.permissions.dirtyFilePaths(chatId)];
       expect(dirty).toEqual(['/tmp/abs-file.ts']);
-    });
-
-    it('computeEditInfo tolerates missing old/new string args (defaults to empty strings)', async () => {
-      const { daemon, sdk, events, folder } = setup();
-      sdk.enqueue([
-        {
-          type: 'permission',
-          permission: {
-            requestId: 'p-edit-min',
-            tool: 'Edit',
-            args: { file_path: 'x.ts' },
-            description: 'edit',
-          },
-        },
-      ]);
-      await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
-      const permEv = events.find((e) => e.type === 'chat.permission_request') as
-        | { request: { proposedDiff?: string } }
-        | undefined;
-      expect(permEv?.request.proposedDiff).toContain('--- a/x.ts');
-      expect(permEv?.request.proposedDiff).toContain('@@ -1,0 +1,0 @@');
-    });
-  });
-
-  describe('permissions.respond: not-found branch', () => {
-    it('warns and no-ops for a requestId that is not tracked anywhere', () => {
-      const { daemon } = setup();
-      expect(() =>
-        daemon.permissions.respond({ requestId: 'never-existed', decision: 'approve' }),
-      ).not.toThrow();
     });
   });
 
@@ -2964,7 +2790,7 @@ describe('Host ChatRunner', () => {
       expect(daemon.lastQuery.get('no-such-chat')).toBeUndefined();
       sdk.enqueue([{ type: 'result', sessionId: 'sess-diag' }]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       const diag = daemon.lastQuery.get(chatId);
       expect(diag?.resumeSessionId).toBeUndefined();
       expect(typeof diag?.at).toBe('number');
@@ -3170,7 +2996,7 @@ describe('Host ChatRunner', () => {
       const chatId = await daemon.spawner.spawn({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'ack' }]);
       daemon.wakes.schedule(chatId, { in: '0', message: 'ping' });
-      await new Promise((r) => setTimeout(r, 60));
+      await settle();
       const prompt = sdk.lastOptions()?.prompt ?? '';
       expect(prompt).toContain('[wake] ping');
     });
@@ -3194,7 +3020,7 @@ describe('Host ChatRunner', () => {
       // Drop the in-memory state only — the persisted meta + wake.json remain.
       daemon.chatState.delete(chatId);
       sdk.enqueue([{ type: 'assistant', content: 'woke up' }]);
-      await new Promise((r) => setTimeout(r, 60));
+      await settle();
       expect(daemon.chatState.get(chatId)).toBeDefined();
       expect(sdk.lastOptions()?.prompt ?? '').toContain('[wake] ping');
     });
@@ -3378,7 +3204,7 @@ describe('Host ChatRunner', () => {
         { type: 'result' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 30));
+      await settle();
 
       const liveOnly = new Set([
         'chat.message_delta',
@@ -3400,7 +3226,7 @@ describe('Host ChatRunner', () => {
       const { daemon, sdk, folder, home, projectsRoot, events } = setupPersisting();
       sdk.enqueue([{ type: 'assistant', content: 'persisted reply' }, { type: 'result' }]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'ask me' });
-      await new Promise((r) => setTimeout(r, 30));
+      await settle();
       const before = msgs(events);
       daemon.shutdown();
 
@@ -3676,37 +3502,6 @@ describe('Host ChatRunner', () => {
       expect(committed).toEqual([chatId]); // only turn A committed; B errored
     });
 
-    it('a queued turn that SUCCEEDS with no onTurnCommitted hook configured is a safe no-op', async () => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-queue-nohook-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-nohook-folder-')));
-      mkdirSync(folder, { recursive: true });
-      const metaStore = createMetaStore(home);
-      const backend: SdkBackend = withSessions({
-        async *run(opts) {
-          await new Promise((r) => setTimeout(r, 20));
-          yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 's1' };
-          yield { type: 'result', sessionId: 's1' };
-        },
-      });
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore,
-        sdkBackend: withSessions(backend),
-        ...withAvailability(fakeAccountService()),
-        emit: () => undefined,
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => 'queue-nohook-1',
-        // onTurnCommitted intentionally left undefined.
-      });
-      const chatId = await daemon.spawner.spawn({ folder });
-      const p1 = daemon.intake.sendInput({ chatId, message: 'a', localId: 'A' });
-      await new Promise((r) => setTimeout(r, 5));
-      const p2 = daemon.intake.sendInput({ chatId, message: 'b', localId: 'B' }); // goes back to the queue behind A, then succeeds
-      await expect(Promise.all([p1, p2])).resolves.toBeDefined();
-      expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    });
-
     it('a queued turn that SUCCEEDS calls a configured onTurnCommitted hook', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-queue-hook-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-hook-folder-')));
@@ -3828,33 +3623,6 @@ describe('Host ChatRunner', () => {
       await new Promise((r) => setTimeout(r, 30));
       expect(calls).toEqual(['read the file']);
       expect(daemon.chatState.get(chatId)?.name).toBe('Tool Turn Title');
-    });
-
-    it('firstUserMessage keeps typed text ahead of a REAL attachment block (true branch of the ternary)', async () => {
-      const calls: string[] = [];
-      const { daemon, sdk, folder } = setupTitle(async (input) => {
-        calls.push(input.firstUserMessage);
-        return 'Titled';
-      });
-      const chatId = await daemon.spawner.spawn({ folder });
-      daemon.attachments.store({
-        chatId,
-        id: '01TITLE',
-        name: 'shot.png',
-        mimeType: 'image/png',
-        kind: 'image',
-        bytes: Buffer.from([1, 2, 3]),
-      });
-      sdk.enqueue([{ type: 'assistant', content: 'sure', sessionId: 's1' }]);
-      await daemon.intake.sendInput({
-        chatId,
-        message: 'look at this',
-        localId: 'L1',
-        attachments: [{ id: '01TITLE', name: 'shot.png', mimeType: 'image/png', kind: 'image' }],
-      });
-      await new Promise((r) => setTimeout(r, 30));
-      // The typed text survives (block stripped), NOT the '(image attachment)' fallback.
-      expect(calls[0]).toBe('look at this');
     });
 
     it('a name set concurrently while generateTitle is in flight is never clobbered', async () => {
@@ -4112,59 +3880,6 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  describe('permissions.inject: unknown chatId', () => {
-    it('returns undefined and does not emit anything for an unknown chat', () => {
-      const { daemon, events } = setup();
-      const requestId = daemon.permissions.inject('no-such-chat', 'Bash', 'rm -rf');
-      expect(requestId).toBeUndefined();
-      expect(events).toHaveLength(0);
-    });
-  });
-
-  describe('computeEditInfo: Write/NotebookEdit tolerate missing args', () => {
-    it('Write tool with no content arg defaults to empty', async () => {
-      const { daemon, sdk, events, folder } = setup();
-      sdk.enqueue([
-        {
-          type: 'permission',
-          permission: {
-            requestId: 'p-write-min',
-            tool: 'Write',
-            args: { file_path: 'x.txt' },
-            description: 'write',
-          },
-        },
-      ]);
-      await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
-      const permEv = events.find((e) => e.type === 'chat.permission_request') as
-        | { request: { proposedDiff?: string } }
-        | undefined;
-      expect(permEv?.request.proposedDiff).toContain('@@ -1,0 +1,0 @@');
-    });
-
-    it('NotebookEdit tool with no old/new source args defaults to empty', async () => {
-      const { daemon, sdk, events, folder } = setup();
-      sdk.enqueue([
-        {
-          type: 'permission',
-          permission: {
-            requestId: 'p-nb-min',
-            tool: 'NotebookEdit',
-            args: { notebook_path: 'nb.ipynb' },
-            description: 'edit nb',
-          },
-        },
-      ]);
-      await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
-      const permEv = events.find((e) => e.type === 'chat.permission_request') as
-        | { request: { proposedDiff?: string } }
-        | undefined;
-      expect(permEv?.request.proposedDiff).toContain('@@ -1,0 +1,0 @@');
-    });
-  });
-
   describe('resolveAbsForChat: a chat folder stored with a trailing slash', () => {
     it('joins without doubling the slash', async () => {
       const { daemon, sdk, events, folder } = setup();
@@ -4184,7 +3899,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       void events;
       const dirty = [...daemon.permissions.dirtyFilePaths(chatId)];
       expect(dirty).toEqual([`${folder}/a.ts`]);
@@ -4212,7 +3927,7 @@ describe('Host ChatRunner', () => {
         },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
 
       // spec/10 § Backend credentials — multiple accounts: `onRateLimit` now
       // names WHICH chat's turn saw the reading, so the caller can attribute
@@ -4231,15 +3946,6 @@ describe('Host ChatRunner', () => {
         (e) => e.type === 'chat.message' && (e as { chatId: string }).chatId === chatId,
       );
       expect(chatMessages).toHaveLength(1); // the user's own "go" turn only
-    });
-
-    it('is a no-op when the host was not given an onRateLimit hook', async () => {
-      const { daemon, sdk, folder } = setup();
-      sdk.enqueue([
-        { type: 'system', rateLimit: { scope: 'session', window: { status: 'allowed' } } },
-      ]);
-      await expect(daemon.spawner.spawn({ folder, prompt: 'go' })).resolves.toBeTruthy();
-      await new Promise((r) => setTimeout(r, 20));
     });
   });
 

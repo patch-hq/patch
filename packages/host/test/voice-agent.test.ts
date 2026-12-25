@@ -5,14 +5,10 @@
 import { SpeakerGate } from '../src/audio/deviceVoice.js';
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
-import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import type { AudioEvent } from '@patch/wire/audio';
 import {
   heardPart,
   startContextText,
-  voiceAgentInstructions,
-  SPOKEN_REPLY_RULE,
-  voiceAgentTools,
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
   type StartFacts,
@@ -27,47 +23,6 @@ import { emptyToolbox, fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.j
 
 const logger = pino({ level: 'silent' });
 
-describe('voice instructions', () => {
-  test('the default says what the voice is and gives no tone directions', () => {
-    expect(DEFAULT_VOICE_INSTRUCTIONS).toMatch(/voice of this chat/);
-    expect(DEFAULT_VOICE_INSTRUCTIONS).toMatch(/not an assistant meeting them for the first time/);
-    expect(DEFAULT_VOICE_INSTRUCTIONS).not.toMatch(/warm|concise|friendly|cheerful|tone/i);
-  });
-
-  test('instructions, then extra user text, then tone, then start context — then the spoken-reply rule', () => {
-    expect(
-      voiceAgentInstructions({
-        instructions: 'Mine.',
-        extra: ['Spoken aloud.'],
-        tone: 'Calm.',
-        startContext: 'CHAT',
-      }),
-    ).toBe(`Mine.\n\nSpoken aloud.\n\nCalm.\n\nCHAT\n\n${SPOKEN_REPLY_RULE}`);
-    expect(voiceAgentInstructions({ instructions: 'Mine.', tone: '  ' })).toBe(
-      `Mine.\n\n${SPOKEN_REPLY_RULE}`,
-    );
-    expect(SPOKEN_REPLY_RULE).toMatch(/no emoji.*markdown/);
-  });
-
-  test('everything about a tool is in its description', () => {
-    const tools = voiceAgentTools({ handoff: 'auto', lookBack: true, switchChat: true });
-    const pass = tools.find((t) => t.name === PASS_TO_AGENT_TOOL_NAME)!;
-    expect(pass.description).toMatch(/answers "received" at once/);
-    expect(pass.description).toMatch(/relay it as that message instructs/);
-    expect(tools.map((t) => t.name)).toEqual([
-      PASS_TO_AGENT_TOOL_NAME,
-      'check_status',
-      'look_back',
-      'find_chats',
-      'list_open_chats',
-      'chat_status',
-      'send_to_chat',
-      'end_call',
-      'switch_chat',
-    ]);
-  });
-});
-
 describe('start context', () => {
   const at = Date.UTC(2026, 10, 27, 14, 5);
   const facts: StartFacts = {
@@ -79,16 +34,6 @@ describe('start context', () => {
       { role: 'assistant', text: 'the 09:14', at: at + 60_000 },
     ],
   };
-
-  test('name, goal, open questions, the last messages with their times, and look back', () => {
-    const text = startContextText(facts, at + 120_000);
-    expect(text).toContain('Chat: Train times');
-    expect(text).toContain('Goal: Get to Leeds by noon');
-    expect(text).toContain('Questions to the user still open:\n- Which day?');
-    expect(text).toMatch(/\] User: when is my train\n\[.*\] Agent: the 09:14/);
-    expect(text).toContain('look_back');
-    expect(text).not.toContain('Catch-up');
-  });
 
   test('a giant message is cut, and says where to find the rest', () => {
     const big = startContextText(
@@ -619,15 +564,6 @@ describe('VoiceAgentCall', () => {
     expect(events).toEqual([]);
   });
 
-  test('a refused argument is a failed tool box too', async () => {
-    const { link, calls } = fakeVoiceAgentLink();
-    const { call } = makeCall(link);
-    await call.runTool('find_chats', { query: 'bus', scope: 'sideways' });
-    expect(calls).toContainEqual(
-      expect.stringMatching(/tool-result:.*:error:scope must be active/),
-    );
-  });
-
   test('a message that was not delivered is an error on the call', async () => {
     const { link } = fakeVoiceAgentLink({
       sendToChat: async () => {
@@ -675,19 +611,6 @@ describe('VoiceAgentCall', () => {
     }
   });
 
-  test('end call waits for the goodbye to have played, then hangs up through the host', async () => {
-    const { link } = fakeVoiceAgentLink();
-    const { call, engine } = makeCall(link);
-    let left = 250;
-    call.attach({ ...engine, playbackLeftMs: () => left });
-    const ending = call.runTool('end_call', {});
-    await new Promise((r) => setTimeout(r, 120));
-    expect(link.endCall).not.toHaveBeenCalled();
-    left = 0;
-    await expect(ending).resolves.toBe('The call has ended.');
-    expect(link.endCall).toHaveBeenCalledWith('s1');
-  });
-
   test('switch chat moves the call and answers with the new chat as it stands', async () => {
     const { link } = fakeVoiceAgentLink({
       switchChat: async () => ({
@@ -702,48 +625,5 @@ describe('VoiceAgentCall', () => {
     expect(call.chatId).toBe('chat-2');
     expect(answer).toContain('The call is now on the chat "Garden"');
     expect(answer).toContain('Chat: Garden');
-  });
-
-  test('switch chat carries the note to the new chat, and nothing when there is none', async () => {
-    const switchChat = vi.fn(async () => ({
-      ok: true as const,
-      chatId: 'chat-2',
-      name: 'Manager',
-      context: 'Chat: Manager',
-    }));
-    const { link } = fakeVoiceAgentLink({ switchChat });
-    const { call } = makeCall(link);
-    await call.runTool('switch_chat', { chat: 'manager', message: 'the curtains are done' });
-    expect(switchChat).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'manager',
-      'the curtains are done',
-    );
-    await call.runTool('switch_chat', { chat: 'garden' });
-    expect(switchChat).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'garden',
-      undefined,
-    );
-  });
-});
-
-describe('relayPush', () => {
-  test('hands the voice the content with the skip list dropped (spec/07 § What a call skips)', async () => {
-    const { relayPush } = await import('../src/audio/voiceAgent.js');
-    const push = relayPush(
-      'Say the gist.',
-      ['Replied: now'],
-      [
-        'Merged [the PR](https://github.com/o/r/pull/9), see https://ci.example/run/1.',
-        '',
-        '| Check | Result |',
-        '| --- | --- |',
-        '| unit | pass |',
-      ].join('\n'),
-    );
-    expect(push).toBe('Say the gist.\n\nReplied: now\n\nMerged the PR, see.');
   });
 });

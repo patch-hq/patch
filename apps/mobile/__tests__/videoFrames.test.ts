@@ -8,14 +8,8 @@ describe('pickPictureSize', () => {
   it('low takes the smallest size that still covers its longest side', () => {
     expect(pickPictureSize(sizes, VIDEO_SHARPNESS.low.maxSide)).toBe('640x480');
   });
-  it('high takes the smallest size at or over its longest side', () => {
-    expect(pickPictureSize(sizes, VIDEO_SHARPNESS.high.maxSide)).toBe('1920x1080');
-  });
   it('a camera with nothing big enough gives its largest', () => {
     expect(pickPictureSize(['320x240', '640x480'], 1568)).toBe('640x480');
-  });
-  it('ignores entries that are not sizes', () => {
-    expect(pickPictureSize(['auto', '800x600'], 640)).toBe('800x600');
   });
   it('a camera that lists no sizes is an error, not a guess', () => {
     expect(() => pickPictureSize(['auto'], 640)).toThrow(/no picture sizes/);

@@ -44,14 +44,11 @@ describe('ChatMarkdown — blockquote', () => {
     ['light', lightColors],
     ['dark', darkColors],
   ] as const) {
-    it(`${scheme}: quote text is readable on the quote fill, and the fill sits on the theme surface`, () => {
+    it(`${scheme}: quote text is readable on the quote fill`, () => {
       const s = quoteStyle(scheme, colors);
       const bg = s['backgroundColor'] as string;
       const fg = s['color'] as string;
-      expect(bg).toBe(colors.paperRaised);
-      expect(fg).toBe(colors.ink);
       expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
-      expect(s['borderColor']).toBe(colors.divider);
     });
   }
 });

@@ -24,9 +24,6 @@ export type WindowChrome = {
   autoHideMenuBar?: boolean;
 };
 
-/** Diameter of a macOS traffic light, so `y` can be given as a centre-line. */
-export const TRAFFIC_LIGHT_DIAMETER = 12;
-
 /**
  * Where the traffic lights are pinned once the bar behind them is gone. The
  * default position assumes a title bar's height; with the bar hidden they would

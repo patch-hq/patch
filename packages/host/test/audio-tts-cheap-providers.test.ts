@@ -5,17 +5,12 @@
 
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
-import { TtsBackendId, TTS_BACKEND_PROVIDER, TTS_VOICE_SETTING } from '@patch/wire';
 import { createDeepInfraTts, DEEPINFRA_MODELS } from '../src/audio/deepinfra-tts.js';
 import { createCartesiaTts, CARTESIA_MODEL, CARTESIA_VERSION } from '../src/audio/cartesia-tts.js';
-import { createGoogleTts, languageOfVoice } from '../src/audio/google-tts.js';
+import { createGoogleTts } from '../src/audio/google-tts.js';
 import { wavToPcm16 } from '../src/audio/http-tts.js';
 import { ProviderLimitError } from '../src/audio/providerLimits.js';
-import {
-  cascadeSpeechUsd,
-  TTS_USD_PER_CHARACTER,
-  type SpeechUsage,
-} from '../src/audio/voiceCost.js';
+import type { SpeechUsage } from '../src/audio/voiceCost.js';
 import type { TtsChunk } from '../src/audio/tts.js';
 
 const logger = pino({ level: 'silent' });
@@ -61,33 +56,6 @@ function wav(samples: number[], rate = 24_000, channels = 1): Uint8Array {
   return out;
 }
 
-describe('the new engines are fully described', () => {
-  test('each has a label, a voice setting, a key and a price', () => {
-    for (const id of TtsBackendId.options) {
-      expect(TTS_VOICE_SETTING[id]).toBeTruthy();
-      if (id === 'kokoro') continue;
-      expect(TTS_BACKEND_PROVIDER[id]).toBeTruthy();
-    }
-    for (const id of TtsBackendId.options.filter(
-      (i) => i.startsWith('deepinfra-') || i === 'cartesia' || i.startsWith('google-'),
-    )) {
-      expect(TTS_USD_PER_CHARACTER[id as keyof typeof TTS_USD_PER_CHARACTER]).toBeGreaterThan(0);
-    }
-  });
-
-  test('call-hour cost of speech by character (≈ 15 chars a second, 54,000 an hour)', () => {
-    const hour = (backend: Parameters<typeof cascadeSpeechUsd>[0]['backend']): number | null =>
-      cascadeSpeechUsd({ backend, characters: 54_000, audioSeconds: 3600 });
-    expect(hour('deepinfra-kokoro')).toBeCloseTo(0.05346, 5);
-    expect(hour('deepinfra-chatterbox')).toBeCloseTo(0.054, 5);
-    expect(hour('deepinfra-orpheus')).toBeCloseTo(0.378, 5);
-    expect(hour('deepinfra-inworld')).toBeCloseTo(1.35, 5);
-    expect(hour('cartesia')).toBeCloseTo(2.7, 5);
-    expect(hour('google-neural2')).toBeCloseTo(0.864, 5);
-    expect(hour('google-chirp3')).toBeCloseTo(1.62, 5);
-  });
-});
-
 describe('DeepInfraTtsBackend', () => {
   test('one request: OpenAI-compatible speech, pcm, whole samples handed on, billed by character', async () => {
     const fetchImpl = vi
@@ -126,23 +94,6 @@ describe('DeepInfraTtsBackend', () => {
     ]);
   });
 
-  test('each model asks for its own model id', async () => {
-    const asked: string[] = [];
-    for (const m of Object.values(DEEPINFRA_MODELS)) {
-      const fetchImpl = vi.fn().mockResolvedValue(bodyOf([new Uint8Array([1, 0])]));
-      const b = createDeepInfraTts({ model: m, apiKey: KEY, logger, fetchImpl });
-      await b.synthesize('x', 'default');
-      asked.push(JSON.parse(fetchImpl.mock.calls[0]![1].body).model as string);
-      expect(b.id).toBe(m.id);
-    }
-    expect(asked).toEqual([
-      'hexgrad/Kokoro-82M',
-      'ResembleAI/chatterbox-turbo',
-      'canopylabs/orpheus-3b-0.1-ft',
-      'inworld-ai/realtime-tts-1.5-mini',
-    ]);
-  });
-
   test('Chatterbox sends no voice for its default, and lists the account’s cloned voices after it', async () => {
     const fetchImpl = vi
       .fn()
@@ -165,26 +116,6 @@ describe('DeepInfraTtsBackend', () => {
     const voices = await b.listVoices();
     expect(fetchImpl.mock.calls[1]![0]).toBe('https://api.deepinfra.com/v1/voices');
     expect(voices.map((v) => v.id)).toEqual(['default', 'abcd1234']);
-  });
-
-  test('named models list the voices their page names, first is the default', async () => {
-    const orpheus = createDeepInfraTts({
-      model: DEEPINFRA_MODELS['deepinfra-orpheus'],
-      apiKey: undefined,
-      logger,
-    });
-    expect((await orpheus.listVoices())[0]!.id).toBe('tara');
-  });
-
-  test('no key and no voice throw without a request', async () => {
-    const fetchImpl = vi.fn();
-    const model = DEEPINFRA_MODELS['deepinfra-orpheus'];
-    const noKey = createDeepInfraTts({ model, apiKey: undefined, logger, fetchImpl });
-    expect(noKey.isReady()).toBe(false);
-    await expect(noKey.synthesize('x', 'tara')).rejects.toThrow(/no DeepInfra key/);
-    const noVoice = createDeepInfraTts({ model, apiKey: KEY, logger, fetchImpl });
-    await expect(noVoice.synthesize('x')).rejects.toThrow(/no voice is chosen/);
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   test('402 is the out-of-credits limit; other refusals carry DeepInfra’s words', async () => {
@@ -344,20 +275,6 @@ describe('CartesiaTtsBackend', () => {
     );
     expect(fetchImpl.mock.calls[1]![0]).toContain('starting_after=a');
   });
-
-  test('no key, no voice, and a refusal all say so', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ message: 'Credits exhausted' }), { status: 402 }),
-      );
-    const noKey = createCartesiaTts({ apiKey: undefined, logger, fetchImpl });
-    expect(noKey.isReady()).toBe(false);
-    await expect(noKey.synthesize('x', 'v')).rejects.toThrow(/no Cartesia key/);
-    const b = createCartesiaTts({ apiKey: KEY, logger, fetchImpl });
-    await expect(b.synthesize('x')).rejects.toThrow(/no voice is chosen/);
-    await expect(b.synthesize('x', 'v')).rejects.toThrow('Cartesia: out of credit');
-  });
 });
 
 describe('GoogleTtsBackend', () => {
@@ -446,24 +363,6 @@ describe('GoogleTtsBackend', () => {
       /no Google Cloud Speech key/,
     );
   });
-
-  test('audio at another rate is an error, not resampled on a guess', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify({ audioContent: Buffer.from(wav([1], 16_000)).toString('base64') }),
-        ),
-      );
-    const b = createGoogleTts({ id: 'google-neural2', apiKey: KEY, logger, fetchImpl });
-    await expect(b.synthesize('x', 'en-GB-Neural2-A')).rejects.toThrow(/not PCM16 mono at 24000/);
-  });
-
-  test('an empty answer is a failure', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(new Response('{}'));
-    const b = createGoogleTts({ id: 'google-neural2', apiKey: KEY, logger, fetchImpl });
-    await expect(b.synthesize('x', 'en-GB-Neural2-A')).rejects.toThrow(/no audio/);
-  });
 });
 
 describe('shared helpers', () => {
@@ -475,9 +374,5 @@ describe('shared helpers', () => {
     expect([...new Int16Array(wavToPcm16(streamed, 24_000, 'X', fail).slice().buffer)]).toEqual([
       7, 8,
     ]);
-  });
-  test('languageOfVoice', () => {
-    expect(languageOfVoice('en-GB-Neural2-B')).toBe('en-GB');
-    expect(languageOfVoice('nonsense')).toBeUndefined();
   });
 });

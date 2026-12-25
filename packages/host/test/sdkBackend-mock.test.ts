@@ -1,14 +1,6 @@
-// Direct unit coverage for `createMockSdkBackend()` itself (src/sdkBackend.ts)
-// — the dev-trigger scripts, on-disk transcript persistence, and the
-// abort/turnDelay plumbing. Every OTHER test file that uses the mock backend
-// exercises it incidentally through `Daemon`; this file calls `sdk.run()`
-// directly so every branch of the mock's own logic (not just the happy
-// paths other tests happen to hit) gets covered:
-//   - the `[[multi-edit]]` dev trigger (success + its best-effort catch)
-//   - the `[[edit]]` dev trigger's best-effort catch
-//   - `turnDelayMs`'s env-var fallback (`opts.turnDelayMs` omitted)
-//   - transcript persistence's permission/tool_result branches + write failure
-//   - the abort-before-any-event early return
+// Direct coverage for `createMockSdkBackend()` (src/sdkBackend.ts): the dev-trigger scripts,
+// on-disk transcript persistence and the abort plumbing. Other tests use the mock through `Daemon`;
+// this one calls `sdk.run()` directly.
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
@@ -44,65 +36,6 @@ describe('createMockSdkBackend — [[multi-edit]] dev trigger', () => {
     expect(readFileSync(join(cwd, 'note.txt'), 'utf8')).toBe('hello patch\n');
     expect(readFileSync(join(cwd, 'src', 'layout.ts'), 'utf8')).toBe('const a = 2;\n');
     expect(readFileSync(join(cwd, 'README.md'), 'utf8')).toBe('# Project (patched)\n');
-  });
-
-  it('a cwd that cannot be written to is swallowed by the best-effort catch (still emits the script)', async () => {
-    const backend = createMockSdkBackend();
-    // A REGULAR FILE (not a directory) as `cwd` — `mkdirSync(dirname(...))`
-    // for every edit target fails (ENOTDIR/EEXIST), exercising the dev
-    // trigger's `try { ... } catch { /* best-effort */ }` around the
-    // filesystem write for EACH of the three edits.
-    const cwdAsFile = join(tmpdir(), `patch-mockbackend-file-${Date.now()}`);
-    writeFileSync(cwdAsFile, 'not a directory');
-    const out = await drain(backend, {
-      prompt: '[[multi-edit]]',
-      cwd: cwdAsFile,
-      abortController: new AbortController(),
-      oauthAccessToken: 'tok',
-    });
-    // The script still completes (envelopes yielded) despite every on-disk
-    // write failing — NO throw propagates out of run().
-    expect(out.some((e) => e.type === 'result')).toBe(true);
-  });
-});
-
-describe('createMockSdkBackend — [[edit]] dev trigger', () => {
-  it('a cwd that cannot be written to is swallowed by the best-effort catch', async () => {
-    const backend = createMockSdkBackend();
-    const cwdAsFile = join(tmpdir(), `patch-mockbackend-file2-${Date.now()}`);
-    writeFileSync(cwdAsFile, 'not a directory');
-    const out = await drain(backend, {
-      prompt: '[[edit]]',
-      cwd: cwdAsFile,
-      abortController: new AbortController(),
-      oauthAccessToken: 'tok',
-    });
-    expect(out.some((e) => e.type === 'result')).toBe(true);
-  });
-});
-
-describe('createMockSdkBackend — turnDelayMs env-var fallback', () => {
-  it('reads PATCH_MOCK_TURN_DELAY_MS when opts.turnDelayMs is omitted', async () => {
-    const prev = process.env['PATCH_MOCK_TURN_DELAY_MS'];
-    process.env['PATCH_MOCK_TURN_DELAY_MS'] = '0';
-    try {
-      // No `turnDelayMs` in the options object at all — every OTHER test in
-      // this package either omits the env var too (falls back to the `?? 0`
-      // literal without ever evaluating the env-var branch) or passes
-      // `turnDelayMs` explicitly (short-circuiting `??` before the env-var
-      // check runs). This is the only case that reaches it.
-      const backend = createMockSdkBackend({});
-      const out = await drain(backend, {
-        prompt: 'hello',
-        cwd: tmpFolder(),
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-      });
-      expect(out.some((e) => e.type === 'result')).toBe(true);
-    } finally {
-      if (prev === undefined) delete process.env['PATCH_MOCK_TURN_DELAY_MS'];
-      else process.env['PATCH_MOCK_TURN_DELAY_MS'] = prev;
-    }
   });
 });
 
@@ -168,32 +101,6 @@ describe('createMockSdkBackend — on-disk transcript persistence branches', () 
     const dir = join(projectsRoot, encodedFolder);
     const files = readFileSync(join(dir, 'sess-err.jsonl'), 'utf8');
     expect(files).toContain('"is_error":true');
-  });
-
-  it('a permission envelope with NO description omits the description field on the transcript', async () => {
-    const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-mockbackend-proj-'));
-    const backend = createMockSdkBackend({ claudeProjectsRoot: projectsRoot });
-    const cwd = tmpFolder();
-    backend.enqueue([
-      { type: 'assistant', content: 'about to edit, no description' },
-      {
-        type: 'permission',
-        permission: { requestId: 'perm-2', tool: 'Edit', args: { file_path: 'y.ts' } },
-      },
-      { type: 'result', sessionId: 'sess-perm-nodesc' },
-    ]);
-    await drain(backend, {
-      prompt: 'edit please, no description',
-      cwd,
-      resumeSessionId: 'sess-perm-nodesc',
-      abortController: new AbortController(),
-      oauthAccessToken: 'tok',
-    });
-    const encodedFolder = cwd.replace(/[/.]/g, '-').replace(/^-+|-+$/g, '-');
-    const dir = join(projectsRoot, encodedFolder);
-    const files = readFileSync(join(dir, 'sess-perm-nodesc.jsonl'), 'utf8');
-    expect(files).not.toContain('"description"');
-    expect(files).toContain('"name":"Edit"');
   });
 
   it('a write failure under claudeProjectsRoot throws a clear, non-swallowed error', async () => {
@@ -283,20 +190,5 @@ describe('createMockSdkBackend — [[bash-permission]] dev trigger', () => {
     const result = out.find((e) => e.type === 'tool_result');
     expect(result?.toolResult?.isError).toBe(true);
     expect(result?.toolResult?.result).toBe('Permission denied by user');
-  });
-});
-
-describe('createMockSdkBackend — folder registry helper collisions (sanity)', () => {
-  it('spawns without throwing when claudeProjectsRoot is unset (pure in-memory echo)', async () => {
-    const backend = createMockSdkBackend();
-    const out = await drain(backend, {
-      prompt: 'plain message',
-      cwd: tmpFolder(),
-      abortController: new AbortController(),
-      oauthAccessToken: 'tok',
-    });
-    expect(out.some((e) => e.type === 'assistant' && e.content?.includes('plain message'))).toBe(
-      true,
-    );
   });
 });

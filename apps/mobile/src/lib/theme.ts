@@ -126,7 +126,7 @@ export const fonts = {
   bodyBold: face('Inter_600SemiBold', 'Inter-SemiBold'),
   // Code ONLY — code blocks, inline code, tool-call args/output, diffs, the
   // file editor, the terminal, script fields. Never labels, paths, ids,
-  // timestamps or status text; monoGuard.test.ts holds the line.
+  // timestamps or status text; the lint rule in eslint.config.mjs holds the line.
   mono: face('JetBrainsMono_400Regular', 'JetBrainsMono-Regular'),
 } as const;
 

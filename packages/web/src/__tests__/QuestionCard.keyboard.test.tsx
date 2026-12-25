@@ -5,8 +5,8 @@
 // the Tab sequence, so Tab steps question-to-question, and the arrow keys move
 // between the focused question's own options. These pin the mechanism — which
 // option carries `tabIndex=0`, where the cursor lands, and that moving never
-// chooses. The real browser's own Tab/Enter/Space behaviour (which jsdom does
-// not implement) is proved in e2e/question-card-keyboard.spec.ts.
+// chooses. The real browser's own Tab/Enter/Space behaviour is not covered here: jsdom
+// does not implement it.
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -248,5 +248,105 @@ describe('answering a question card from the keyboard', () => {
 
     for (const b of answersOf(LIB_Q)) expect(b).toHaveAttribute('aria-disabled', 'true');
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+const LOST_Q = 'Which rule do you want?';
+
+function lostAnswerEntry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
+  return {
+    seq: 1,
+    kind: 'permission',
+    tool: 'AskUserQuestion',
+    requestId: 'req-lost',
+    toolArgs: {
+      questions: [
+        {
+          header: 'Rule',
+          question: LOST_Q,
+          multiSelect: false,
+          options: [{ label: 'A', description: 'a' }],
+        },
+      ],
+    },
+    permissionResolved: 'approve',
+    permissionAnswers: { [LOST_Q]: 'a long typed answer' },
+    ...over,
+  };
+}
+
+describe('question card outcome', () => {
+  afterEach(() => cleanup());
+
+  it('says Answered when the host accepted the answer', () => {
+    render(<QuestionCard entry={lostAnswerEntry()} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByTestId('permission-outcome').textContent).toBe('Answered');
+  });
+
+  it('says the answer was not received when the host denied it after the optimistic resolve', () => {
+    render(
+      <QuestionCard
+        entry={lostAnswerEntry({ permissionCancelled: true })}
+        onAnswer={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('permission-outcome').textContent).toBe(
+      'The question had timed out: your answer was sent as a message',
+    );
+  });
+});
+
+function renderChordCard() {
+  const entry: ChatEventEntry = {
+    seq: 1,
+    kind: 'permission',
+    tool: 'AskUserQuestion',
+    requestId: 'req-chord',
+    toolArgs: { questions: [libraryQuestion] },
+  };
+  return render(<QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+}
+
+describe('QuestionCard — the Send answer button names its chord', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows ⌘↵ on a Mac keyboard', () => {
+    vi.stubGlobal('navigator', { userAgentData: { platform: 'macOS' } } as never);
+    renderChordCard();
+    const submit = screen.getByTestId('question-submit');
+    expect(submit.textContent).toContain('Send answer');
+    expect(submit.textContent).toContain('⌘↵');
+    expect(submit.textContent).not.toContain('Ctrl');
+  });
+
+  it('shows Ctrl+Enter on a Windows keyboard', () => {
+    vi.stubGlobal('navigator', { userAgentData: { platform: 'Windows' } } as never);
+    renderChordCard();
+    const submit = screen.getByTestId('question-submit');
+    expect(submit.textContent).toContain('Ctrl+Enter');
+    expect(submit.textContent).not.toContain('⌘');
+  });
+
+  it('draws the chord as decoration and says it in words in the accessible name', () => {
+    // Glyphs read aloud are noise, and the button still has to be findable as
+    // "Send answer" — same aria-hidden split the option indicators use.
+    vi.stubGlobal('navigator', { userAgentData: { platform: 'macOS' } } as never);
+    renderChordCard();
+    const submit = screen.getByTestId('question-submit');
+    const chord = submit.querySelector('[data-testid="question-submit-chord"]');
+    expect(chord).not.toBeNull();
+    expect(chord?.getAttribute('aria-hidden')).toBe('true');
+    expect(submit.getAttribute('aria-label')).toBe('Send answer, Command-Enter');
+    expect(screen.getByRole('button', { name: 'Send answer, Command-Enter' })).toBe(submit);
+  });
+
+  it('never leaves the chord blank when the browser says nothing', () => {
+    vi.stubGlobal('navigator', {} as never);
+    renderChordCard();
+    expect(screen.getByTestId('question-submit-chord').textContent).toBe('Ctrl+Enter');
   });
 });

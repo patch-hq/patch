@@ -141,6 +141,43 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(jobs.list()).toHaveLength(1);
   });
 
+  it('op=create with an invalid cron expression -> invalid_input, nothing persisted', async () => {
+    await link.emit({
+      type: 'patch.jobs.request',
+      requestId: 'r-create-cron',
+      op: 'create',
+      body: {
+        name: 'bad cron',
+        trigger: { type: 'cron', expression: 'not a cron' },
+        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
+      },
+    });
+    const resp = findResponse(link, 'r-create-cron');
+    expect(resp.ok).toBe(false);
+    expect(resp.error?.code).toBe('invalid_input');
+    expect(resp.error?.message).toContain('invalid cron');
+    expect(jobs.list()).toHaveLength(0);
+  });
+
+  it('op=create with an invalid JSONata filter -> invalid_input, nothing persisted', async () => {
+    await link.emit({
+      type: 'patch.jobs.request',
+      requestId: 'r-create-filter',
+      op: 'create',
+      body: {
+        name: 'bad filter',
+        trigger: { type: 'cron', expression: '0 9 * * *' },
+        filter: 'payload.x = = bad',
+        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
+      },
+    });
+    const resp = findResponse(link, 'r-create-filter');
+    expect(resp.ok).toBe(false);
+    expect(resp.error?.code).toBe('invalid_input');
+    expect(resp.error?.message).toContain('invalid JSONata');
+    expect(jobs.list()).toHaveLength(0);
+  });
+
   it('op=patch with no jobId -> invalid_input', async () => {
     await link.emit({
       type: 'patch.jobs.request',

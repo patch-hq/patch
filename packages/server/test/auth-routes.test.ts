@@ -7,7 +7,7 @@
 //   - POST /api/auth/pair/complete: new surface submits {nonce, devicePublicKey,
 //     clientType}; the SERVER mints its credential with the account private key.
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,6 +112,69 @@ describe('auth REST routes', () => {
     return built;
   }
 
+  // Each of these is refused before the route does anything, so none leaves a
+  // record behind and one boot serves them all.
+  describe('refusals that change nothing', () => {
+    let app: Awaited<ReturnType<typeof makeApp>>['app'];
+    let groupDir: string;
+    let user: ReturnType<typeof generateUserKeypair>;
+    beforeAll(async () => {
+      groupDir = mkdtempSync(join(tmpdir(), 'patch-auth-refusals-'));
+      user = generateUserKeypair(() => new Uint8Array(32).fill(23));
+      const registry = Registry.load(groupDir);
+      bootstrap(registry, user);
+      ({ app } = await makeApp(registry, { dataDir: groupDir }));
+    });
+    afterAll(async () => {
+      await app.close();
+      rmSync(groupDir, { recursive: true, force: true });
+    });
+
+    it('pair/start requires an authenticated linked surface (401 anonymously)', async () => {
+      const res = await app.inject({ method: 'POST', url: '/api/auth/pair/start' });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('POST /api/webhooks/:address returns 404 for an unknown (well-formed) address (group 9 task B)', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/webhooks/j_01H0000000000000000000000Z',
+        payload: {},
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: 'address not found' });
+    });
+
+    it('POST /api/webhooks/:address rejects path traversal with 400 (CRITICAL C1)', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/webhooks/..%2F..%2Ftmp%2Fattacker',
+        payload: {},
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: 'invalid address' });
+    });
+
+    it('requireAuth: a malformed bearer token is rejected with 401 (verify throws)', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { authorization: 'Bearer not-a-real-jwt' },
+      });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('GET /api/auth/me refuses a signed credential whose surface has no record', async () => {
+      const jwt = await surfaceBearer(user, 'srf-not-registered', 'desktop', 'new mac');
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(401);
+    });
+  });
+
   it('POST /api/auth/account bootstraps + enrols the first surface (server mints)', async () => {
     const device = generateUserKeypair(() => new Uint8Array(32).fill(20));
     const registry = Registry.load(dir);
@@ -207,19 +270,6 @@ describe('auth REST routes', () => {
         headers: { authorization: `Bearer ${completeBody.credential}` },
       });
       expect(me.statusCode).toBe(200);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('pair/start requires an authenticated linked surface (401 anonymously)', async () => {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(23));
-    const registry = Registry.load(dir);
-    bootstrap(registry, user);
-    const { app } = await makeApp(registry);
-    try {
-      const res = await app.inject({ method: 'POST', url: '/api/auth/pair/start' });
-      expect(res.statusCode).toBe(401);
     } finally {
       await app.close();
     }
@@ -409,38 +459,6 @@ describe('auth REST routes', () => {
         '/home/tom/projects/patch',
         '/home/tom/x',
       ]);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('POST /api/webhooks/:address returns 404 for an unknown (well-formed) address (group 9 task B)', async () => {
-    const registry = Registry.load(dir);
-    const { app } = await makeApp(registry);
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/webhooks/j_01H0000000000000000000000Z',
-        payload: {},
-      });
-      expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'address not found' });
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('POST /api/webhooks/:address rejects path traversal with 400 (CRITICAL C1)', async () => {
-    const registry = Registry.load(dir);
-    const { app } = await makeApp(registry);
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/webhooks/..%2F..%2Ftmp%2Fattacker',
-        payload: {},
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: 'invalid address' });
     } finally {
       await app.close();
     }
@@ -716,23 +734,6 @@ describe('auth REST routes', () => {
     }
   });
 
-  it('requireAuth: a malformed bearer token is rejected with 401 (verify throws)', async () => {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(100));
-    const registry = Registry.load(dir);
-    bootstrap(registry, user);
-    const { app } = await makeApp(registry);
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/auth/me',
-        headers: { authorization: 'Bearer not-a-real-jwt' },
-      });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('requireAuth: a revoked surface is rejected with 401 even with a valid signature', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(101));
     const registry = Registry.load(dir);
@@ -987,24 +988,6 @@ describe('auth REST routes', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(registry.isHostRevoked('daemon-1')).toBe(true);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('GET /api/auth/me refuses a signed credential whose surface has no record', async () => {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(112));
-    const registry = Registry.load(dir);
-    bootstrap(registry, user);
-    const jwt = await surfaceBearer(user, 'srf-not-registered', 'desktop', 'new mac');
-    const { app } = await makeApp(registry);
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/auth/me',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(401);
     } finally {
       await app.close();
     }

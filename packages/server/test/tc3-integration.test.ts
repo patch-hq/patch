@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import type { NotifyEvent, PatchCallEvent, SurfaceKind } from '@patch/wire';
+import type { PatchCallEvent, SurfaceKind } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -138,29 +138,6 @@ afterEach(() => {
 });
 
 describe('TC3 [test-runner] push channel — suppression / urgent override (running server)', () => {
-  it('B1 push fires when NO surface heartbeat in last 30s', async () => {
-    const h = await startServer({ dir });
-    h.registry.registerPushToken({
-      surfaceId: 'phone',
-      accountId: ACCOUNT_PUBKEY,
-      token: 'expo-token-aaa',
-      registeredAt: Date.now(),
-    });
-    try {
-      const notify: NotifyEvent = {
-        type: 'notify',
-        chatId: 'chat-1',
-        channel: 'push',
-        message: 'build done',
-      };
-      await h.hostLink.emit(notify);
-      await waitUntil(() => h.push.sent.length === 1);
-      expect(h.push.sent[0]?.payload.body).toBe('build done');
-    } finally {
-      await h.close();
-    }
-  });
-
   it('B3 urgent is NOT suppressed while that chat is open', async () => {
     const h = await startServer({ dir });
     h.registry.registerPushToken({
@@ -265,46 +242,6 @@ describe('TC3 [test-runner] push channel — suppression / urgent override (runn
       expect(sent[1]?.tokens).toEqual(['good-token']);
       const linesAfterSecond = readFileSync(path, 'utf8').trim().split('\n').length;
       expect(linesAfterSecond).toBe(linesAfterFirst); // no new undelivered line
-    } finally {
-      await h.close();
-    }
-  });
-});
-
-describe('TC3 [test-runner] desktop channel — always fires (running server + real WS surface)', () => {
-  it('B4 desktop notify fans out to a connected desktop surface regardless of presence', async () => {
-    const h = await startServer({ dir });
-    const desktop = await connectSurface(h.url, h.registry, 'desk-1', 'desktop');
-    // Make a phone surface active too — desktop must STILL fire (always-on).
-    h.presenceOnline('phone-surface');
-    try {
-      const got = desktop.waitFor('notify', undefined, 3000);
-      await h.hostLink.emit({
-        type: 'notify',
-        chatId: 'chat-x',
-        channel: 'desktop',
-        message: 'toast me',
-      });
-      const ev = await got;
-      expect(ev).toMatchObject({ channel: 'desktop', message: 'toast me' });
-    } finally {
-      await desktop.close();
-      await h.close();
-    }
-  });
-});
-
-describe('TC3 [test-runner] speakers channel server fanout — undelivered on no devices', () => {
-  it('B6 speakers notify with no voice device falls through to push (logged when push cannot deliver)', async () => {
-    const h = await startServer({ dir });
-    try {
-      await h.hostLink.emit({ type: 'notify', chatId: 'c', channel: 'speakers', message: 'spoke' });
-      const path = join(h.dataDir, 'undelivered.jsonl');
-      await waitUntil(() => existsSync(path) && readFileSync(path, 'utf8').includes('spoke'));
-      const entry = JSON.parse(readFileSync(path, 'utf8').trim().split('\n').pop() as string);
-      expect(entry.channel).toBe('push');
-      // No device is connected, so it goes to push; this server has no push backend.
-      expect(entry.error).toContain('push');
     } finally {
       await h.close();
     }

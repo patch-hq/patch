@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { SidebarBackdrop } from '../components/SidebarBackdrop.js';
+import { SidebarExpandButton } from '../components/SidebarExpandButton.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 describe('SidebarBackdrop', () => {
@@ -38,5 +39,30 @@ describe('SidebarBackdrop', () => {
     render(<SidebarBackdrop />);
     fireEvent.click(screen.getByTestId('sidebar-backdrop'));
     expect(useUiStore.getState().sidebarCollapsed).toBe(true);
+  });
+});
+
+describe('SidebarExpandButton', () => {
+  beforeEach(() => {
+    useUiStore.setState({ sidebarCollapsed: false });
+  });
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders nothing while the sidebar is expanded', () => {
+    const { container } = render(<SidebarExpandButton />);
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('sidebar-expand')).not.toBeInTheDocument();
+  });
+
+  it('shows the expand chevron once the sidebar is collapsed, and clicking it expands it', () => {
+    useUiStore.setState({ sidebarCollapsed: true });
+    render(<SidebarExpandButton />);
+    const btn = screen.getByTestId('sidebar-expand');
+    expect(btn).toBeInTheDocument();
+
+    fireEvent.click(btn);
+    expect(useUiStore.getState().sidebarCollapsed).toBe(false);
   });
 });

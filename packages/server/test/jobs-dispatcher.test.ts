@@ -137,6 +137,25 @@ describe('JobDispatcher', () => {
     expect(Mustache.render('{{a}}', { a: '&' })).toBe('&amp;');
   });
 
+  it('keys the first fire after a restart the same as every later one', async () => {
+    const link = new InProcessHostLink();
+    const disp = new TrackedJobDispatcher({
+      dataDir: dir,
+      logs: new JobLogs(dir),
+      hostLink: link,
+      logger: silentLogger,
+      idGenerator: () => 'fid',
+    });
+    const job = makeJob({
+      action: { type: 'continue', hostId: 'd1', folder: '/persist', prompt: 'go', key: '{{task}}' },
+    });
+    await disp.dispatch(job, { task: 'Fix A/B & C' }, 'webhook');
+    const spawn = link.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
+    const chatId = spawn?.type === 'chat.spawn_request' ? spawn.chatId : '';
+    expect(chatId).toContain('Fix-A-B-C');
+    expect(chatId).not.toMatch(/x2F|amp/);
+  });
+
   it('skill action turns into /skill\\n\\n<json-payload>', async () => {
     const out = renderPrompt(
       { type: 'spawn', hostId: 'd1', folder: '/x', skill: 'todoist-handler' },

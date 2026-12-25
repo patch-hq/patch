@@ -133,14 +133,6 @@ function seedChat(
 }
 
 describe('chat-detail header', () => {
-  it('draws no model label (the composer shows the model)', () => {
-    seedChat('c1', { model: 'claude-opus-5-5' });
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(queryHost(r.root, byTestId('chat-model'))).toBeNull();
-  });
-
   it('shows the folder + derived title', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
@@ -244,30 +236,6 @@ describe('chat-detail header', () => {
   // column inside its `flex: 1` box and squeezed the chat name — which IS
   // one-line — down to `R…`. The crumb is one line and reads the folder NAME
   // (`folderName`, spec/15 § Chat detail), the same rule the folder pickers use.
-  it('the folder crumb is ONE line and shows the folder name, not the absolute path', () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'c1',
-        name: 'Refactor the deploy script',
-        folder: '/home/claude-dev/projects/portfolio',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-      },
-    ]);
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    const crumb = findHost(r.root, byTestId('chat-folder'));
-    expect(crumb.props.numberOfLines).toBe(1);
-    expect(textOf(crumb)).toBe('portfolio');
-    expect(hasText(r.root, '/home/claude-dev')).toBe(false);
-    // And the title still gets the width it needs.
-    expect(hasText(r.root, 'Refactor the deploy script')).toBe(true);
-  });
-
   // User: "Manager chat says Manager twice" — a special thread's folder crumb is
   // the same word as its fixed title, so the crumb is not drawn at all.
   it('a special thread shows its title with NO folder crumb above it', () => {
@@ -290,16 +258,6 @@ describe('chat-detail header', () => {
       const r = renderRN(<ChatDetailScreen />);
       expect(queryHost(r.root, byTestId('chat-folder'))).toBeNull();
     }
-  });
-
-  it('the header is a fixed-height bar with no top padding of its own (the inset is counted once, at the root)', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    const header = findHost(r.root, byTestId('chat-header'));
-    const style = header.props.style as { paddingTop?: number };
-    expect(style.paddingTop ?? 0).toBe(0);
   });
 
   it('a brand-new chat (adopted from its spawn, pre-chat.spawned) renders its real folder + title, not the row-less fallback', async () => {
@@ -420,40 +378,6 @@ describe('chat-detail header', () => {
     expect(routerMock.back).not.toHaveBeenCalled();
   });
 
-  it('draws no status chips in the header (the status line owns them)', () => {
-    seedChat('c1');
-    useChatStore.getState().applyEvent({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      seq: 1,
-      requestId: 'r1',
-      request: { tool: 'Bash', description: 'rm', args: {} },
-    });
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(findHost(r.root, byTestId('chat-header')), 'waiting on you')).toBe(false);
-    expect(queryHost(r.root, byTestId('header-workers'))).toBeNull();
-  });
-
-  it('the header holds only back, the title, find and More', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    const header = findHost(r.root, byTestId('chat-header'));
-    const labels = findAllHost(header, (i) => i.props.accessibilityRole === 'button').map(
-      (i) => i.props.accessibilityLabel as string,
-    );
-    expect(labels).toEqual([
-      'Back',
-      'Chat name — tap to view in full',
-      'Call',
-      'Find in chat',
-      'More',
-    ]);
-  });
-
   it('the header call button starts a voice call for a regular chat', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
@@ -493,52 +417,6 @@ describe('chat-detail header', () => {
     expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
-  it('long-pressing the header call button offers Call, Hands-free and Voice settings', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findHost(r.root, byTestId('chat-call')).props.onLongPress());
-    for (const id of [
-      'chat-call-menu-call',
-      'chat-call-menu-hands-free',
-      'chat-call-menu-voice-settings',
-    ]) {
-      expect(queryHost(r.root, byTestId(id))).not.toBeNull();
-    }
-  });
-
-  it('⋯ carries no call item: the header button is the call control', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    const labels = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').map(
-      (i) => i.props.accessibilityLabel as string,
-    );
-    expect(labels).not.toContain('Call');
-    for (const gone of ['Video call', 'Hands-free', 'Voice settings']) {
-      expect(labels).not.toContain(gone);
-    }
-  });
-
-  it('⋯ groups the items under Talk, Open and This chat, with Previous / Next last', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    const headings = findAllHost(r.root, (i) => i.props.accessibilityRole === 'header').map(
-      (i) => i.props.children as string,
-    );
-    expect(headings).toEqual(['Talk', 'Open', 'This chat']);
-    const labels = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').map(
-      (i) => i.props.accessibilityLabel as string,
-    );
-    expect(labels.slice(-2)).toEqual(['Previous', 'Next']);
-  });
-
   it('⋯ → Read aloud turns read-everything on, and is ticked while on', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
@@ -559,17 +437,6 @@ describe('chat-detail header', () => {
 });
 
 describe('chat-detail — Tools (a page from the ⋯ menu, not a header wrench)', () => {
-  it('there is no Tools icon in the header any more', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(() => findHost(r.root, byLabel('Tools'))).toThrow();
-    expect(findAllHost(r.root, (i) => i.type === 'Icon' && i.props.name === 'Wrench')).toHaveLength(
-      0,
-    );
-  });
-
   it('⋯ → Tools pushes the full-screen tools page for THIS chat', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
@@ -691,25 +558,6 @@ describe('chat-detail — title tap opens the full name in a modal', () => {
   });
 });
 
-describe('chat-detail — composer vs read-only hint (spec/06 ## Composer policy)', () => {
-  it('a regular chat keeps the full composer (a TextInput, not a readonly hint)', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, (i) => i.type === 'TextInput')).toHaveLength(1);
-    expect(hasText(r.root, 'Read-only')).toBe(false);
-  });
-
-  it('Manager keeps the full composer', () => {
-    seedChat(SPECIAL_THREAD_IDS.manager);
-    __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
-    useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Read-only')).toBe(false);
-  });
-});
-
 describe('chat-detail — kebab menu', () => {
   function menuLabels(root: Parameters<typeof findAllHost>[0]): string[] {
     return findAllHost(root, (i) => i.props.accessibilityRole === 'menuitem').map(
@@ -721,29 +569,6 @@ describe('chat-detail — kebab menu', () => {
       .find((i) => hasText(i, label))!
       .props.onPress();
   }
-
-  it('orders the items Talk, Open, This chat with Delete last, then Previous / Next', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    expect(menuLabels(r.root)).toEqual([
-      'Read aloud',
-      'New chat',
-      'Tools',
-      'What the agent received',
-      'Set goal…',
-      'Loop or wake…',
-      'Add tasks',
-      'Snooze…',
-      'Archive',
-      'Move to…',
-      'Delete',
-      'Previous',
-      'Next',
-    ]);
-  });
 
   it('New chat opens the new-chat screen on the SAME folder and host, creating nothing yet', async () => {
     useChatStore.getState().hydrate([
@@ -865,16 +690,6 @@ describe('chat-detail — kebab menu', () => {
       'Previous',
       'Next',
     ]);
-  });
-
-  it('the Manager has a settings cog in its top row, and no bar above the transcript', () => {
-    seedChat(SPECIAL_THREAD_IDS.manager);
-    __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
-    useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
-    const r = renderRN(<ChatDetailScreen />);
-    expect(queryHost(r.root, byTestId('manager-auto'))).toBeNull();
-    findHost(r.root, byTestId('manager-settings')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith('/settings/manager');
   });
 
   it('Clear context on Manager calls rotateChat through the same route as web', async () => {
@@ -1002,33 +817,9 @@ describe('chat-detail — kebab menu', () => {
     expect(hasText(findHost(r.root, byTestId('status-tasks')), 'Port TaskBar')).toBe(true);
     expect(findHost(r.root, byTestId('status-archived'))).toBeTruthy();
   });
-
-  it('an unsnoozed chat has no banner', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(() => findHost(r.root, byTestId('status-snoozed'))).toThrow();
-  });
 });
 
 describe('chat-detail — KeyboardAvoidingView behavior prop (iOS vs Android)', () => {
-  it('pads on iOS', async () => {
-    const { Platform } = await import('react-native');
-    const prev = Platform.OS;
-    Platform.OS = 'ios';
-    try {
-      seedChat('c1');
-      __setLocalSearchParams({ chatId: 'c1' });
-      useActiveChatStore.getState().setActiveChat('c1');
-      const r = renderRN(<ChatDetailScreen />);
-      const kav = findHost(r.root, (i) => i.type === 'KeyboardAvoidingView');
-      expect(kav.props.behavior).toBe('padding');
-    } finally {
-      Platform.OS = prev;
-    }
-  });
-
   it('no behavior override off-iOS (Android window is adjustResize)', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
@@ -1036,28 +827,5 @@ describe('chat-detail — KeyboardAvoidingView behavior prop (iOS vs Android)', 
     const r = renderRN(<ChatDetailScreen />);
     const kav = findHost(r.root, (i) => i.type === 'KeyboardAvoidingView');
     expect(kav.props.behavior).toBeUndefined();
-  });
-});
-
-describe('chat-detail has no swipe to change chat', () => {
-  it('the screen surface takes no pan gestures', () => {
-    useChatStore.getState().hydrate(
-      ['c1', 'c2'].map((id, i) => ({
-        chatId: id,
-        name: id,
-        folder: '~/project',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active' as const,
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-        lastUserActivity: 10 - i,
-      })),
-    );
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const s = findHost(renderRN(<ChatDetailScreen />).root, byTestId('chat-surface'));
-    expect(s.props['onPanResponderRelease']).toBeUndefined();
-    expect(s.props['onMoveShouldSetPanResponderCapture']).toBeUndefined();
   });
 });

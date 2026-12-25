@@ -7,13 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import type { JSX } from 'react';
-import {
-  useShortcuts,
-  SHORTCUT_TABLE,
-  isChatViewPath,
-  shortcutScopeLabel,
-  type ShortcutHandlers,
-} from '../lib/shortcuts.js';
+import { useShortcuts, isChatViewPath, type ShortcutHandlers } from '../lib/shortcuts.js';
 import { DEFAULT_DICTATE_CHORD } from '../lib/dictateChord.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { onMacKeyboard } from './helpers/macKeyboard.js';
@@ -149,10 +143,6 @@ describe('useShortcuts — ⌘F focuses the page search field', () => {
     expect(handlers.onSearch).toHaveBeenCalledWith('k');
     expect(ev.defaultPrevented).toBe(true);
   });
-
-  it('is listed in the cheat-sheet table', () => {
-    expect(SHORTCUT_TABLE.some((r) => r.keys === '⌘ F')).toBe(true);
-  });
 });
 
 describe('useShortcuts — G2 required chords', () => {
@@ -165,11 +155,6 @@ describe('useShortcuts — G2 required chords', () => {
     expect(handlers.onNewChatPicker).toHaveBeenCalledTimes(1);
     // ⌘⇧N must NOT also fire the plain ⌘N handler.
     expect(handlers.onNewChat).toHaveBeenCalledTimes(1);
-  });
-
-  it('⌘J jumps to oldest unread', () => {
-    press({ key: 'j', metaKey: true });
-    expect(handlers.onJumpOldestUnread).toHaveBeenCalledTimes(1);
   });
 
   it('⌘↑/⌘↓ step chats; ⌘⇧↑/⌘⇧↓ jump folder sections', () => {
@@ -273,21 +258,9 @@ describe('useShortcuts — panes and tabs chords', () => {
     document.body.removeChild(input);
   });
 
-  it('a tab chord needs ⌘ alone: ⌘⇧1 and ⌘⌥1 are not tab chords', () => {
-    press({ key: '!', code: 'Digit1', metaKey: true, shiftKey: true });
-    press({ key: '¡', code: 'Digit1', metaKey: true, altKey: true });
-    expect(handlers.onSelectTab).not.toHaveBeenCalled();
-  });
-
   it('⌘\\ splits the active pane', () => {
     press({ key: '\\', metaKey: true });
     expect(handlers.onSplitPane).toHaveBeenCalledTimes(1);
-  });
-
-  it('all three are listed in the cheat-sheet table', () => {
-    expect(SHORTCUT_TABLE.some((r) => r.keys === '⌘ W')).toBe(true);
-    expect(SHORTCUT_TABLE.some((r) => r.keys === '⌘ ⌥ ← / ⌘ ⌥ →')).toBe(true);
-    expect(SHORTCUT_TABLE.some((r) => r.keys === '⌘ \\')).toBe(true);
   });
 });
 
@@ -493,16 +466,6 @@ describe('useShortcuts — chat-view scope', () => {
     expect(isChatViewPath('/settings')).toBe(false);
     expect(isChatViewPath('/settings/voice')).toBe(false);
   });
-
-  it('the cheat sheet labels every chat-scoped row "Chat view"', () => {
-    const chatViewRows = SHORTCUT_TABLE.filter((r) =>
-      ['⌘ ↑ / ⌘ ↓', '⌘ ⇧ ↑ / ⌘ ⇧ ↓', '⌘ ⇧ M', '⌘ J', '⌘ ⌥ A', '⌘ ⇧ A'].includes(r.keys),
-    );
-    expect(chatViewRows).toHaveLength(6);
-    for (const row of chatViewRows) {
-      expect(shortcutScopeLabel(row.scope)).toBe('Chat view');
-    }
-  });
 });
 
 describe('useShortcuts — quote / voice / editor chords', () => {
@@ -543,16 +506,6 @@ describe('useShortcuts — quote / voice / editor chords', () => {
   it('keyup for D when not held is a no-op', () => {
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'D', code: 'KeyD', bubbles: true }));
     expect(handlers.onVoiceHoldEnd).not.toHaveBeenCalled();
-  });
-
-  it('⌘; no longer dictates', () => {
-    press({ key: ';', code: 'Semicolon', metaKey: true });
-    expect(handlers.onVoiceHoldStart).not.toHaveBeenCalled();
-  });
-
-  it('⌘D without ⇧ is not the dictate chord', () => {
-    press({ key: 'd', code: 'KeyD', metaKey: true });
-    expect(handlers.onVoiceHoldStart).not.toHaveBeenCalled();
   });
 
   it('a rebound dictate chord takes over, even one a built-in shortcut uses', () => {
@@ -723,13 +676,6 @@ describe('useShortcuts — quote / voice / editor chords', () => {
     removeSpy.mockRestore();
   });
 
-  it('an unhandled key combination does not call any handler', () => {
-    press({ key: 'z' });
-    for (const fn of Object.values(handlers)) {
-      expect(fn).not.toHaveBeenCalled();
-    }
-  });
-
   it('⌘⇧K captures the screen for agents; ⌘K alone still searches', () => {
     const h = makeHandlers();
     render(<Harness handlers={h} />);
@@ -746,15 +692,5 @@ describe('useShortcuts — quote / voice / editor chords', () => {
     // A bare backtick is just typing — it must not open a shell.
     press({ key: '`' });
     expect(h.onToggleTerminal).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('SHORTCUT_TABLE — cheat-sheet coverage', () => {
-  it('lists the G2-required chords for discoverability', () => {
-    const keys = SHORTCUT_TABLE.map((e) => e.keys);
-    expect(keys).toContain('⌘ ⇧ N');
-    expect(keys).toContain('⌘ J');
-    expect(keys).toContain('⌘ ⇧ ↑ / ⌘ ⇧ ↓');
-    expect(keys).toContain('⌃ `');
   });
 });

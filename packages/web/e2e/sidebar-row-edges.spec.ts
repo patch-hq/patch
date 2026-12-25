@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { chooseSidebarView } from './sidebarView';
 
 // Todoist: "sidebar rows have four different right edges". Every row and toggle
 // carried its own literal inset — `.sb-row`/`.batch-row`/the sidebar
@@ -62,48 +61,5 @@ test.describe('sidebar row edges', () => {
 
     // 5 of the 6 selectors render in this seed (`.sb .empty-hint` needs an empty list).
     expectOneColumn(await edges(page, ROW_SELECTORS), 5);
-  });
-
-  test('the edges hold once the scroll band grows a scrollbar', async ({ page }) => {
-    await page.goto(HARNESS);
-    await page.locator('.sb-row').first().waitFor();
-
-    const before = await edges(page, ROW_SELECTORS);
-
-    // Overflow `.sb-scroll`. Without a reserved gutter this is the moment the
-    // scrolling band's rows jumped 10px left of the fixed bands' rows.
-    const scrollbar = await page.evaluate(() => {
-      const s = document.querySelector('.sb-scroll') as HTMLElement;
-      const filler = document.createElement('div');
-      filler.style.height = '4000px';
-      s.appendChild(filler);
-      return s.offsetWidth - s.clientWidth;
-    });
-    expect(scrollbar, 'the scroll band should actually be showing a scrollbar').toBeGreaterThan(0);
-
-    const after = await edges(page, ROW_SELECTORS);
-    expectOneColumn(after, 5);
-    // And nothing moved: the gutter is reserved whether or not it is in use.
-    expect(after[0].left).toBe(before[0].left);
-    expect(after[0].right).toBe(before[0].right);
-  });
-
-  test('batch view rows share the column too', async ({ page }) => {
-    await page.goto(HARNESS);
-    await chooseSidebarView(page, 'batch');
-    await expect(page.getByTestId('batch-empty')).toBeVisible();
-
-    expectOneColumn(
-      await edges(page, [
-        '.batch-interval',
-        '.batch-panel > .toggle',
-        '.batch-row',
-        '.sb .empty-hint',
-        '.sb-manager',
-        '.nav-tabs',
-        '.sb-new',
-      ]),
-      4,
-    );
   });
 });

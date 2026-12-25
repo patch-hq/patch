@@ -29,7 +29,8 @@ test.describe('Failed job runs', () => {
       });
     });
     await page.goto(HARNESS);
-    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('sidebar')).toBeVisible();
+    await expect(page.getByTestId('chat-row-chat_bus')).toBeVisible();
     await expect(page.getByTestId('job-alerts')).toHaveCount(0);
     await expect(page.getByTestId('job-alert')).toHaveCount(0);
     expect(polled).toBe(0);

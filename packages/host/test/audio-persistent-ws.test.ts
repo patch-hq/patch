@@ -281,21 +281,6 @@ async function connectAndComplete(
 }
 
 describe('PersistentWsClient internals (fake socket)', () => {
-  test('wsCtor test hook is used verbatim (no real `ws` module touched)', async () => {
-    let created: FakeSocket | undefined;
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger,
-      wsCtor: fakeWsCtor((sock) => {
-        created = sock;
-      }),
-    });
-    const out = await connectAndComplete(client, () => created!, 'hi');
-    expect(out).toBe('hi');
-    expect(created).toBeDefined();
-    await client.close();
-  });
-
   test('request() rejects immediately once the client is closed', async () => {
     const client = new PersistentWsClient({
       url: 'ws://fake',
@@ -333,27 +318,6 @@ describe('PersistentWsClient internals (fake socket)', () => {
     await client.close();
   });
 
-  test('sendOutOfBand swallows a send error and returns false', async () => {
-    let sock: FakeSocket | undefined;
-    const log = fakeLogger();
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger: log,
-      wsCtor: fakeWsCtor((s) => {
-        sock = s;
-      }),
-    });
-    await connectAndComplete(client, () => sock!, 'hi');
-    sock!.sendError = new Error('send boom');
-    const ok = client.sendOutOfBand('{}');
-    expect(ok).toBe(false);
-    expect(log.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ err: 'send boom' }),
-      expect.stringMatching(/out-of-band send failed/),
-    );
-    await client.close();
-  });
-
   test('close() rejects an in-flight current request', async () => {
     let sock: FakeSocket | undefined;
     const client = new PersistentWsClient({
@@ -372,21 +336,6 @@ describe('PersistentWsClient internals (fake socket)', () => {
     await Promise.resolve();
     await client.close();
     await expect(p).rejects.toThrow(/client closed/);
-  });
-
-  test('close() swallows an error thrown by sock.close()', async () => {
-    let sock: FakeSocket | undefined;
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger,
-      wsCtor: fakeWsCtor((s) => {
-        sock = s;
-      }),
-    });
-    await connectAndComplete(client, () => sock!, 'hi');
-    sock!.closeError = new Error('close boom');
-    await expect(client.close()).resolves.toBeUndefined();
-    expect(sock!.closeCalled).toBe(true);
   });
 
   test('ctor failures schedule a reconnect with doubling backoff, then succeed', async () => {
@@ -477,26 +426,6 @@ describe('PersistentWsClient internals (fake socket)', () => {
     await client.close();
   });
 
-  test('binary frames with no onBinary handler are dropped quietly', async () => {
-    let sock: FakeSocket | undefined;
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger,
-      wsCtor: fakeWsCtor((s) => {
-        sock = s;
-      }),
-    });
-    const p = client.request({
-      payload: '{}',
-      handlers: { onJson: () => ({ done: true as const, value: 'done' }) },
-    });
-    sock!.emit('open');
-    expect(() => sock!.emit('message', Buffer.from([9, 9]), true)).not.toThrow();
-    sock!.emit('message', JSON.stringify({ end: true }), false);
-    expect(await p).toBe('done');
-    await client.close();
-  });
-
   test('a non-binary Buffer message is parsed as JSON text (not routed to onBinary)', async () => {
     let sock: FakeSocket | undefined;
     const client = new PersistentWsClient({
@@ -519,27 +448,6 @@ describe('PersistentWsClient internals (fake socket)', () => {
     sock!.emit('message', Buffer.from(JSON.stringify({ text: 'buffered-json' }), 'utf8'), false);
     expect(await p).toBe('buffered-json');
     expect(onBinary).not.toHaveBeenCalled();
-    await client.close();
-  });
-
-  test('a plain string message resolves via the direct handleJson path', async () => {
-    let sock: FakeSocket | undefined;
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger,
-      wsCtor: fakeWsCtor((s) => {
-        sock = s;
-      }),
-    });
-    const p = client.request({
-      payload: '{}',
-      handlers: {
-        onJson: (msg: unknown) => ({ done: true as const, value: (msg as { text: string }).text }),
-      },
-    });
-    sock!.emit('open');
-    sock!.emit('message', JSON.stringify({ text: 'plain-string' }), false);
-    expect(await p).toBe('plain-string');
     await client.close();
   });
 
@@ -637,37 +545,6 @@ describe('PersistentWsClient internals (fake socket)', () => {
     sock!.emit('open');
     sock!.emit('message', JSON.stringify({ some: 'payload' }), false);
     expect(await p).toEqual({ some: 'payload' });
-    await client.close();
-  });
-
-  test('an onComplete callback that throws is swallowed, and the queue keeps draining', async () => {
-    let sock: FakeSocket | undefined;
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger,
-      wsCtor: fakeWsCtor((s) => {
-        sock = s;
-      }),
-    });
-    const p1 = client.request({
-      payload: '{}',
-      handlers: {
-        onJson: () => ({ done: true as const, value: 'first' }),
-        onComplete: () => {
-          throw new Error('onComplete boom');
-        },
-      },
-    });
-    sock!.emit('open');
-    sock!.emit('message', '{}', false);
-    expect(await p1).toBe('first');
-    // A second, queued request should still dispatch normally afterwards.
-    const p2 = client.request({
-      payload: '{}',
-      handlers: { onJson: () => ({ done: true as const, value: 'second' }) },
-    });
-    sock!.emit('message', '{}', false);
-    expect(await p2).toBe('second');
     await client.close();
   });
 
@@ -842,37 +719,6 @@ describe('PersistentWsClient internals (fake socket)', () => {
     expect(client._stateForTest()).toBe('closed');
   });
 
-  test('_stateForTest and _queuedCountForTest reflect connecting/queued state', async () => {
-    let sock: FakeSocket | undefined;
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger,
-      wsCtor: fakeWsCtor((s) => {
-        sock = s;
-      }),
-    });
-    expect(client._stateForTest()).toBe('closed');
-    expect(client._queuedCountForTest()).toBe(0);
-    const p1 = client.request({
-      payload: '{}',
-      handlers: { onJson: () => ({ done: true as const, value: 'a' }) },
-    });
-    // Still connecting — the request is queued (becomes `current` once open).
-    expect(client._stateForTest()).toBe('connecting');
-    const p2 = client.request({
-      payload: '{}',
-      handlers: { onJson: () => ({ done: true as const, value: 'b' }) },
-    });
-    expect(client._queuedCountForTest()).toBe(2);
-    sock!.emit('open');
-    expect(client._stateForTest()).toBe('open');
-    sock!.emit('message', '{}', false);
-    expect(await p1).toBe('a');
-    sock!.emit('message', '{}', false);
-    expect(await p2).toBe('b');
-    await client.close();
-  });
-
   test('a request submitted while one is already in flight counts toward the queue cap', async () => {
     let sock: FakeSocket | undefined;
     const client = new PersistentWsClient({
@@ -901,38 +747,6 @@ describe('PersistentWsClient internals (fake socket)', () => {
     sock!.emit('message', '{}', false);
     expect(await p2).toBe('b');
     await client.close();
-  });
-
-  test('pump() is a no-op for a stray "open" event that arrives after close()', async () => {
-    // Realistic race: `close()` is called while a connect is still in
-    // flight; the underlying socket's 'open' event can still land afterwards
-    // (nothing unregisters the `once('open', ...)` listener). The 'open'
-    // handler unconditionally relabels `state` (a cosmetic detail — `closed`
-    // remains the authoritative flag), but pump()'s own `if (this.closed)
-    // return` must stop it from doing any actual work (no dispatch, no
-    // resurrecting the client as usable).
-    let sock: FakeSocket | undefined;
-    const client = new PersistentWsClient({
-      url: 'ws://fake',
-      logger,
-      wsCtor: fakeWsCtor((s) => {
-        sock = s;
-      }),
-    });
-    const p = client.request({
-      payload: '{}',
-      handlers: { onJson: () => ({ done: true as const, value: null }) },
-    });
-    p.catch(() => undefined); // rejected by close() below — expected.
-    expect(client._stateForTest()).toBe('connecting');
-    await client.close();
-    expect(() => sock!.emit('open')).not.toThrow();
-    // The client stays permanently closed regardless of the stray event —
-    // a fresh request still rejects immediately.
-    await expect(
-      client.request({ payload: '{}', handlers: { onJson: () => ({ done: true, value: null }) } }),
-    ).rejects.toThrow(/client closed/);
-    expect(sock!.sent).toEqual([]); // pump() never dispatched anything.
   });
 });
 

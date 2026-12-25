@@ -1,6 +1,6 @@
 // The routes that take tens of megabytes answer someone who is not signed in
 // before reading any of it.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ describe('a large body from someone not signed in', () => {
   let dir: string;
   let built: Awaited<ReturnType<typeof buildAll>>;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-body-before-auth-'));
     built = await buildAll({
       logger: false,
@@ -21,7 +21,7 @@ describe('a large body from someone not signed in', () => {
       hostLink: new InProcessHostLink(),
     });
   });
-  afterEach(async () => {
+  afterAll(async () => {
     await built.app.close();
     rmSync(dir, { recursive: true, force: true });
   });

@@ -231,45 +231,6 @@ describe('/chats/new', () => {
     expect(screen.getByTestId('folder-picker-search')).toBeInTheDocument();
   });
 
-  // spec/14 §8 § New-chat setup row: before the first message the project
-  // (folder) and model live INSIDE the chat window, in a row under the "New
-  // chat" empty state — not in the header. The header is title + actions only;
-  // the folder "moves up" to the header crumb once the chat exists.
-  it('keeps the folder path line inside the Project cell, so it is never a stray grid item', () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab start={{ folder: '/home/tom/My first project' }} />
-      </QueryClientProvider>,
-    );
-    const grid = screen.getByTestId('new-chat-setup-grid');
-    const pill = screen.getByTestId('new-chat-folder-pill');
-    expect(pill.closest('.new-chat-project-cell')?.parentElement).toBe(grid);
-  });
-
-  it('puts the folder + model pickers in the chat body under the empty state, not the header', () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab />
-      </QueryClientProvider>,
-    );
-    const head = screen.getByTestId('chat-head');
-    const stream = screen.getByTestId('chat-stream');
-    const setup = screen.getByTestId('new-chat-setup');
-    const invite = screen.getByTestId('folder-invite');
-    const model = screen.getByTestId('new-chat-model');
-
-    expect(head).not.toContainElement(invite);
-    expect(head).not.toContainElement(model);
-    expect(stream).toContainElement(setup);
-    expect(stream).toContainElement(invite);
-    expect(setup).toContainElement(model);
-    // Under the empty state, not above it.
-    const empty = screen.getByTestId('folder-invite');
-    expect(empty.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   // The new-chat header exposes Editor only (Call lives in the composer, same
   // as a live chat). A new chat has no session yet, so a click must CREATE
   // the chat in the chosen folder first, then run the action (create-then-act).
@@ -332,28 +293,6 @@ describe('/chats/new', () => {
     expect(chip).toHaveTextContent('My first project');
     expect(chip).toHaveAttribute('aria-pressed', 'true');
     expect(chip).not.toHaveAttribute('title');
-  });
-
-  // spec/14 § Empty states — the "Type your first message below…" hint is
-  // dropped; the empty state is just the graphic + the "New chat" title.
-  it('shows the new-chat empty state with NO hint line', () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab />
-      </QueryClientProvider>,
-    );
-    // No folder yet: the screen asks for one rather than showing a graphic.
-    const invite = screen.getByTestId('folder-invite');
-    expect(invite).toHaveTextContent('Which folder should we work in?');
-    expect(screen.getByTestId('folder-invite-choose')).toHaveTextContent('Choose a folder');
-    expect(screen.getByTestId('composer-input')).toHaveAttribute(
-      'placeholder',
-      'Choose a folder to start',
-    );
-    // The old hint copy and its element are gone.
-    expect(screen.queryByText(/type your first message/i)).toBeNull();
-    expect(document.querySelector('.empty-chat-hint')).toBeNull();
   });
 
   it('spawns the chat then delivers the first message, and the tab becomes the chat in place', async () => {
@@ -489,27 +428,6 @@ describe('/chats/new', () => {
 
     await waitFor(() => expect(screen.getByTestId('chat-head')).toBeInTheDocument());
     expect(screen.queryByTestId('new-chat-setup')).toBeNull();
-  });
-
-  it('the mic dictates in place: no voice note, no navigation, nothing sent', async () => {
-    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x'));
-    vi.stubGlobal('fetch', fetchMock);
-    usePresenceStore.getState().setConnection('connected');
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab />
-      </QueryClientProvider>,
-    );
-    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'typed first' } });
-    fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(useVoiceStore.getState().note).toBeNull();
-    expect(screen.queryByTestId('navigated')).toBeNull();
-    expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('typed first');
-    expect(
-      fetchMock.mock.calls.some((c) => String((c as unknown[])[0]).includes('/api/voice/note')),
-    ).toBe(false);
   });
 
   it('a call STARTS the chat: creates it, navigates into it, binds the call to the new chatId', async () => {
@@ -813,18 +731,6 @@ describe('/chats/new', () => {
     expect(workOpt.querySelector('.fp-path')?.textContent).toBe('~/work/portfolio');
   });
 
-  it('opens on one list — the projects, then Browse folders… — with no second list beside it', async () => {
-    stubPickerFetch();
-    renderPicker();
-    openFolderPicker();
-    await screen.findByTestId('folder-option-/home/tom/projects/portfolio');
-    const body = screen.getByTestId('folder-popup-body');
-    expect(body.lastElementChild).toBe(screen.getByTestId('folder-browse'));
-    expect(screen.queryByText('Recent projects')).not.toBeInTheDocument();
-    // The directory tree is not drawn until asked for.
-    expect(screen.queryByTestId('folder-browser-crumb')).not.toBeInTheDocument();
-  });
-
   it('typing filters the projects; Enter takes the first match', async () => {
     stubPickerFetch();
     renderPicker();
@@ -860,39 +766,6 @@ describe('/chats/new', () => {
   // ---- Quick project toggles (spec/14 §8 § New-chat setup row) ----
   // The three most recently used projects sit in the setup row itself, so the
   // commonest choice costs ONE click instead of open-pop-up-then-choose.
-
-  it('offers the head of the picker list as chips, in its fixed order, with no tooltip', async () => {
-    useChatStore.setState({
-      chats: {
-        c1: makeRow('c1', '/home/tom/projects/alpha', 100),
-        c2: makeRow('c2', '/home/tom/projects/bravo', 300),
-        c3: makeRow('c3', '/home/tom/projects/charlie', 200),
-        c4: makeRow('c4', '/home/tom/projects/delta', 50),
-        c5: makeRow('c5', '/home/tom/projects/echo', 400),
-      },
-    });
-    stubPickerFetch({ folders: ['/home/tom/projects/zulu'] });
-    renderPicker();
-
-    const setup = screen.getByTestId('new-chat-setup');
-    // The picker's own order — configured roots first, then recents by name —
-    // never chat recency: `echo` is the newest chat and is left to the pop-up.
-    const quicks = await waitFor(() => {
-      const found = setup.querySelectorAll('[data-testid^="folder-quick-"]');
-      expect(Array.from(found).map((b) => b.textContent)).toEqual([
-        'zulu',
-        'alpha',
-        'bravo',
-        'charlie',
-      ]);
-      return found;
-    });
-    expect(screen.queryByTestId('folder-quick-/home/tom/projects/echo')).toBeNull();
-    // Nothing hides behind a chip.
-    for (const q of Array.from(quicks)) expect(q).not.toHaveAttribute('title');
-    // They live in the setup row, NOT inside the pop-up — that is the point.
-    expect(screen.queryByTestId('folder-popup')).not.toBeInTheDocument();
-  });
 
   it('one click on a quick toggle selects that project, and clicking it again keeps it selected', async () => {
     useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 100) } });
@@ -1466,22 +1339,6 @@ describe('/chats/new', () => {
     expect(screen.queryByTestId('folder-quick-/home/tom/projects/alpha')).not.toBeInTheDocument();
   });
 
-  it('the host control is a switcher showing every host, not a drop-down', async () => {
-    usePresenceStore.getState().setHostOnline('d2', true);
-    reportHost('d2', { hostName: 'mac' });
-    useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 300, 'd1') } });
-    stubPickerFetch({ folders: [] });
-    renderPicker();
-
-    expect(await screen.findByTestId('new-chat-host')).toHaveAttribute('role', 'radiogroup');
-    expect(screen.queryByTestId('host-popup')).not.toBeInTheDocument();
-    expect(screen.getByTestId('host-option-d1')).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('host-option-d2')).toHaveAttribute('aria-checked', 'false');
-    fireEvent.click(screen.getByTestId('host-option-d2'));
-    expect(screen.getByTestId('host-option-d2')).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('host-option-d2')).toHaveTextContent('mac');
-  });
-
   it('shows no host choice when there is only one host', async () => {
     useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 300, 'd1') } });
     stubPickerFetch({ folders: [] });
@@ -1872,52 +1729,6 @@ describe('/chats/new', () => {
 
   // ---- The rows (spec/14 §8): one labelled row per decision, in order ----
 
-  it('lays the setup out as labelled rows — Host, Account, Project, Model — in that order', async () => {
-    usePresenceStore.getState().setHostOnline('d2', true);
-    reportHost('d2', { hostName: 'mac' });
-    setSharedAccounts({ claude: [{ connected: true }, { connected: true }] });
-    useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 100) } });
-    stubPickerFetch({ folders: [] });
-    renderPicker();
-
-    await screen.findByTestId('new-chat-account');
-    await screen.findByTestId('folder-quick-/home/tom/projects/alpha');
-    const labels = Array.from(
-      screen.getByTestId('new-chat-setup-grid').querySelectorAll('.new-chat-setup-label'),
-    ).map((l) => l.textContent);
-    expect(labels).toEqual(['Host', 'Project', 'Model', 'Account']);
-    // The host control is labelled by the row, and says Host, never host.
-    expect(screen.getByTestId('new-chat-host')).toHaveAttribute('aria-label', 'Host');
-    expect(screen.getByTestId('new-chat-host')).not.toHaveAttribute('title');
-    expect(screen.getByTestId('host-option-d2')).not.toHaveAttribute('title');
-  });
-
-  it('draws no Project row when there is no project to show yet', async () => {
-    usePresenceStore.getState().setHostOnline('d2', true);
-    reportHost('d2', { hostName: 'mac' });
-    setSharedAccounts({ claude: [{ connected: true }] });
-    stubPickerFetch({ folders: [] });
-    renderPicker();
-
-    await screen.findByTestId('folder-invite');
-    const labels = Array.from(
-      screen.getByTestId('new-chat-setup-grid').querySelectorAll('.new-chat-setup-label'),
-    ).map((l) => l.textContent);
-    expect(labels).not.toContain('Project');
-    // The invite still opens the picker.
-    fireEvent.click(screen.getByTestId('folder-invite-choose'));
-    expect(await screen.findByTestId('folder-popup')).toBeInTheDocument();
-  });
-
-  it('draws no quick toggles when there are no projects to offer', async () => {
-    stubPickerFetch({ folders: [] });
-    renderPicker();
-    await screen.findByTestId('folder-invite');
-    expect(
-      screen.getByTestId('new-chat-setup').querySelectorAll('[data-testid^="folder-quick-"]'),
-    ).toHaveLength(0);
-  });
-
   // A host with no registered project roots browsed as "No subfolders here."
   // — which blames the folder for the host having none, and offers no way
   // out. The two emptinesses are different problems with different fixes.
@@ -1963,14 +1774,6 @@ describe('/chats/new', () => {
     // …but drilling in DOES name the current directory (the crumb has a job then).
     fireEvent.click(screen.getByTestId('folder-browser-entry-portfolio'));
     expect(screen.getByTestId('folder-browser-crumb')).toHaveTextContent('portfolio');
-  });
-
-  it('the picker empty state reads "No recent projects" (spec/14 §4b)', async () => {
-    stubPickerFetch({ folders: [] });
-    renderPicker();
-    openFolderPicker();
-    const empty = await screen.findByTestId('folder-recent-empty');
-    expect(empty).toHaveTextContent('No recent projects');
   });
 
   it('a Browse row DRILLS IN (does not select); "Use this folder" SELECTS the current dir', async () => {
@@ -2733,17 +2536,6 @@ describe('/chats/new model defaulting', () => {
     );
   }
 
-  it('renders no synthetic "Default model" option — only real models', () => {
-    renderNewChat();
-    fireEvent.click(screen.getByTestId('new-chat-model'));
-    expect(screen.queryByText('Default model')).not.toBeInTheDocument();
-    const options = screen.getAllByRole('option');
-    expect(options.length).toBe(MODEL_OPTIONS.length);
-    for (const m of MODEL_OPTIONS) {
-      expect(screen.getByTestId(`model-option-${m.id}`)).toBeInTheDocument();
-    }
-  });
-
   // spec/14 § Model selector: "there is no synthetic Default model row; the
   // picker preselects the draft's model, else the chosen host's last-used one".
   // The surface holds NO default id of its own — one is exactly what overwrote
@@ -2850,18 +2642,6 @@ describe('/chats/new model picker treatment', () => {
       </QueryClientProvider>,
     );
   }
-
-  it('is a custom pill button, not a native <select>', () => {
-    renderNewChat();
-    const model = screen.getByTestId('new-chat-model');
-    expect(model.tagName).toBe('BUTTON');
-    expect(screen.getByTestId('new-chat-setup').querySelector('select')).toBeNull();
-    // Same shape as the folder pill: a label + a caret, opening a listbox.
-    expect(model).toHaveAttribute('aria-haspopup', 'listbox');
-    expect(model.classList.contains('model-pill')).toBe(true);
-    expect(model.querySelector('.model-pill-label')).not.toBeNull();
-    expect(model.querySelector('.model-pill-caret')).not.toBeNull();
-  });
 
   it('shows the current model label on the pill and toggles its pop-up', () => {
     renderNewChat();

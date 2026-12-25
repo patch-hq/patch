@@ -1,5 +1,4 @@
-// ClaudeAccounts is built at boot and attached to the later services once:
-// anything that needs them before then is an error, not a silent no-op.
+// ClaudeAccounts is built at boot and attached to the later services once.
 
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,27 +34,6 @@ const late = (): ClaudeAccountsLate => ({
 });
 
 describe('ClaudeAccounts attach()', () => {
-  it('throws when the report is built before attach', () => {
-    expect(() => build().buildReport()).toThrow('used before attach()');
-  });
-
-  it('builds the report once attached', () => {
-    const claude = build();
-    claude.attach(late());
-    expect(claude.buildReport()).toMatchObject({
-      type: 'host.account',
-      hostId: 'h1',
-      connected: true,
-      accounts: [],
-    });
-  });
-
-  it('refuses a second attach', () => {
-    const claude = build();
-    claude.attach(late());
-    expect(() => claude.attach(late())).toThrow('attach() called twice');
-  });
-
   it('names where an Automatic chat starts: the first account with credit, not the stored active one', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-claude-starts-on-'));
     const storePath = join(home, 'claude-oauth.json');

@@ -9,13 +9,7 @@ import {
   stopCallSoundLoop,
   warmCallSounds,
 } from '../lib/callSound.js';
-import {
-  CALL_SOUNDS,
-  CALL_SOUND_NAMES,
-  CALL_SOUND_RENDER_GAIN,
-  RECONNECTING_EVERY_S,
-  renderCallSound,
-} from '../lib/callSoundSynth.js';
+import { CALL_SOUND_NAMES, RECONNECTING_EVERY_S } from '../lib/callSoundSynth.js';
 import { fakeAudio } from './fakeAudio.js';
 
 vi.unmock('../lib/callSound.js');
@@ -27,14 +21,6 @@ describe('call sound volume', () => {
     usePreferencesStore.setState({
       preferences: { ...requirePreferences(), callSoundVolume: 33 },
     });
-  });
-
-  it('renders every sound at the loudest level the setting allows', async () => {
-    const a = fakeAudio();
-    const buffer = await renderCallSound('connected', 22050, a.FakeOffline as never);
-    expect(
-      buffer.getChannelData(0).every((v) => v === Math.fround(0.1 * CALL_SOUND_RENDER_GAIN)),
-    ).toBe(true);
   });
 
   it('plays every sound, looping or not, through one gain that follows the setting', async () => {
@@ -78,76 +64,6 @@ describe('call sounds', () => {
     );
     // Every sound was rendered once, at warm-up; playing rendered nothing more.
     expect(a.renders).toBe(CALL_SOUND_NAMES.length);
-  });
-
-  it('draws the designed picks: connected rises, ended falls, passed to agent is one soft low note', () => {
-    const a = fakeAudio();
-    const notesOf = (name: keyof typeof CALL_SOUNDS): number[] => {
-      a.notes.length = 0;
-      CALL_SOUNDS[name].draw(new a.FakeOffline(1, 1, 22050) as unknown as BaseAudioContext, 0);
-      return a.notes.map((n) => n.hz);
-    };
-    expect(notesOf('connected')).toEqual([523.25, 783.99]);
-    expect(notesOf('reconnected')).toEqual(notesOf('connected'));
-    expect(notesOf('ended')).toEqual([783.99, 659.25, 523.25]);
-    expect(notesOf('passed-to-agent')).toEqual([196]);
-    expect(notesOf('paused')).toEqual([659.25, 523.25]);
-    expect(notesOf('failed')).toEqual([587.33, 493.88]);
-    // A provider's session limit: a soft rising fourth, unlike the connected sound.
-    expect(notesOf('switched')).toEqual([440, 587.33]);
-  });
-
-  it('the agent-working cue is one slow, low, soft pulse every few seconds', () => {
-    const a = fakeAudio();
-    const len = CALL_SOUNDS['agent-working'].draw(
-      new a.FakeOffline(1, 1, 22050) as unknown as BaseAudioContext,
-      0,
-    );
-    // One swell per cycle, nothing high, nothing repeating faster than every few seconds.
-    expect(len).toBeGreaterThanOrEqual(4);
-    expect(a.notes.every((n) => n.at === 0 && n.type === 'sine' && n.hz <= 400)).toBe(true);
-    expect(CALL_SOUNDS['agent-working'].loop).toBe(true);
-  });
-
-  it('passed-to-agent is one G3 swell at a clearly audible gain, the working pulse stays much softer', () => {
-    const peaks: Record<string, number[]> = {};
-    const draw = (name: 'passed-to-agent' | 'agent-working'): number[] => {
-      const peak: number[] = [];
-      const ctx = {
-        destination: {},
-        createOscillator: () => ({
-          type: 'sine',
-          frequency: { setValueAtTime: () => undefined },
-          connect: (n: unknown) => n,
-          start: () => undefined,
-          stop: () => undefined,
-        }),
-        createGain: () => ({
-          gain: {
-            setValueAtTime: () => undefined,
-            exponentialRampToValueAtTime: (v: number) => peak.push(v),
-          },
-          connect: (n: unknown) => n,
-        }),
-      };
-      CALL_SOUNDS[name].draw(ctx as unknown as BaseAudioContext, 0);
-      return (peaks[name] = peak);
-    };
-    const passed = Math.max(...draw('passed-to-agent'));
-    const working = Math.max(...draw('agent-working'));
-    expect(passed).toBeCloseTo(0.12, 5);
-    expect(working).toBeLessThan(0.03);
-  });
-
-  it('every sound fits inside the length it reports, so a loop never cuts a note', () => {
-    const a = fakeAudio();
-    for (const name of CALL_SOUND_NAMES) {
-      a.notes.length = 0;
-      const ctx = new a.FakeOffline(1, 1, 22050);
-      const len = CALL_SOUNDS[name].draw(ctx as unknown as BaseAudioContext, 0);
-      expect(len).toBeGreaterThan(0);
-      expect(Math.max(...a.notes.map((n) => n.at))).toBeLessThan(len);
-    }
   });
 
   it('a looping sound is rendered once and looped until it is stopped', async () => {

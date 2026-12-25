@@ -1,6 +1,6 @@
 // Group 9B: REST CRUD for /api/jobs* — JWT auth + zod body validation.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -186,55 +186,6 @@ describe('jobs REST routes', () => {
     }
   });
 
-  it('rejects unauthenticated requests with 401', async () => {
-    const { built } = await bootstrap();
-    try {
-      const res = await built.app.inject({ method: 'GET', url: '/api/jobs' });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects invalid body with 400 + zod issues', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { name: 'x' /* missing trigger + action */ },
-      });
-      expect(res.statusCode).toBe(400);
-      const body = res.json() as { error: string; issues: unknown[] };
-      expect(body.error).toBe('invalid body');
-      expect(body.issues.length).toBeGreaterThan(0);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects invalid cron expression with 400 (group 10 MAJOR M3)', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: {
-          name: 'bad cron',
-          trigger: { type: 'cron', expression: 'not a real cron' },
-          action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
-        },
-      });
-      expect(res.statusCode).toBe(400);
-      const body = res.json() as { issues: Array<{ message: string }> };
-      expect(body.issues.some((i) => i.message.includes('invalid cron'))).toBe(true);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('rejects non-5-field cron (6/7 fields) with 400, accepts 5-field (spec/08 standard 5-field; H1-d1-1)', async () => {
     const { built, jwt } = await bootstrap();
     try {
@@ -272,28 +223,6 @@ describe('jobs REST routes', () => {
     }
   });
 
-  it('rejects invalid JSONata filter with 400 (group 10 MAJOR M3)', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: {
-          name: 'bad filter',
-          trigger: { type: 'cron', expression: '0 9 * * *' },
-          filter: '$.broken(',
-          action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
-        },
-      });
-      expect(res.statusCode).toBe(400);
-      const body = res.json() as { issues: Array<{ message: string }> };
-      expect(body.issues.some((i) => i.message.includes('invalid JSONata'))).toBe(true);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('rejects action.message.chatId that is not in chat registry (group 10 MAJOR DX-M3)', async () => {
     const { built, jwt } = await bootstrap();
     try {
@@ -317,20 +246,6 @@ describe('jobs REST routes', () => {
       expect(res.statusCode).toBe(400);
       const body = res.json() as { issues: Array<{ message: string }> };
       expect(body.issues.some((i) => i.message.includes('action.chatId not found'))).toBe(true);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('DELETE an unknown id -> 404', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const res = await built.app.inject({
-        method: 'DELETE',
-        url: '/api/jobs/j_does_not_exist',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
     } finally {
       await built.app.close();
     }
@@ -535,20 +450,6 @@ describe('jobs REST routes', () => {
     }
   });
 
-  it('GET unknown id → 404', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/jobs/j_does_not_exist',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('GET /runs and /webhooks for a nonexistent job → 404 (TH1 H1-d2-3)', async () => {
     const { built, jwt } = await bootstrap();
     try {
@@ -586,48 +487,6 @@ describe('jobs REST routes', () => {
       });
       expect(queue.statusCode).toBe(404);
       expect((queue.json() as { error: string }).error).toBe('job not found');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects an action with neither skill nor prompt (TH1 H1-d2-1)', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const spawn = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: {
-          name: 'no-op spawn',
-          trigger: { type: 'cron', expression: '0 8 * * *' },
-          action: { type: 'spawn', hostId: 'd1', folder: '/tmp' },
-        },
-      });
-      expect(spawn.statusCode).toBe(400);
-      expect(
-        (spawn.json() as { issues: Array<{ message: string }> }).issues.some((i) =>
-          /a skill, a prompt, or both/.test(i.message),
-        ),
-      ).toBe(true);
-
-      await observe(built.chatState, {
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'real',
-        folder: '/x',
-      });
-      const message = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: {
-          name: 'no-op message',
-          trigger: { type: 'cron', expression: '0 8 * * *' },
-          action: { type: 'message', chatId: 'real' },
-        },
-      });
-      expect(message.statusCode).toBe(400);
     } finally {
       await built.app.close();
     }
@@ -675,20 +534,6 @@ describe('jobs REST routes', () => {
     }
   });
 
-  it('rejects a syntactically-malformed bearer token with 401 (verifySurfaceCredential throws)', async () => {
-    const { built } = await bootstrap();
-    try {
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/jobs',
-        headers: { authorization: 'Bearer not-a-real-jwt-at-all' },
-      });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('accepts a message action whose chatId IS present in a warm chat registry', async () => {
     const { built, jwt } = await bootstrap();
     try {
@@ -709,57 +554,6 @@ describe('jobs REST routes', () => {
         },
       });
       expect(res.statusCode).toBe(201);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('PATCH with an invalid cron expression is rejected with 400 (invalid_body / JobValidationError)', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const job = built.jobs.create({
-        name: 'patch-bad-cron-target',
-        trigger: { type: 'cron', expression: '0 9 * * *' },
-        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
-      });
-      const res = await built.app.inject({
-        method: 'PATCH',
-        url: `/api/jobs/${job.id}`,
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { trigger: { type: 'cron', expression: 'not a real cron' } },
-      });
-      expect(res.statusCode).toBe(400);
-      const body = res.json() as { issues: Array<{ message: string }> };
-      expect(body.issues.some((i) => i.message.includes('invalid cron'))).toBe(true);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('every job route rejects an unauthenticated request with 401', async () => {
-    const { built } = await bootstrap();
-    try {
-      const job = built.jobs.create({
-        name: 'auth-probe',
-        trigger: { type: 'cron', expression: '0 9 * * *' },
-        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
-      });
-      const routes: Array<{ method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; url: string }> = [
-        { method: 'GET', url: `/api/jobs/${job.id}` },
-        { method: 'POST', url: '/api/jobs' },
-        { method: 'PATCH', url: `/api/jobs/${job.id}` },
-        { method: 'DELETE', url: `/api/jobs/${job.id}` },
-        { method: 'POST', url: `/api/jobs/${job.id}/enable` },
-        { method: 'POST', url: `/api/jobs/${job.id}/disable` },
-        { method: 'POST', url: `/api/jobs/${job.id}/run` },
-        { method: 'GET', url: `/api/jobs/${job.id}/runs` },
-        { method: 'GET', url: `/api/jobs/${job.id}/webhooks` },
-        { method: 'GET', url: `/api/jobs/${job.id}/queue` },
-      ];
-      for (const route of routes) {
-        const res = await built.app.inject({ method: route.method, url: route.url });
-        expect(res.statusCode, `${route.method} ${route.url}`).toBe(401);
-      }
     } finally {
       await built.app.close();
     }
@@ -805,41 +599,6 @@ describe('jobs REST routes', () => {
     }
   });
 
-  it('PATCH an unknown id -> 404', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const res = await built.app.inject({
-        method: 'PATCH',
-        url: '/api/jobs/j_does_not_exist',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { name: 'x' },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('PATCH with an invalid body -> 400', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const job = built.jobs.create({
-        name: 'patch-invalid',
-        trigger: { type: 'cron', expression: '0 9 * * *' },
-        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
-      });
-      const res = await built.app.inject({
-        method: 'PATCH',
-        url: `/api/jobs/${job.id}`,
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { trigger: { type: 'cron' } /* missing required expression */ },
-      });
-      expect(res.statusCode).toBe(400);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('PATCH rejects action.message.chatId that is not in a WARM chat registry (400, not 503)', async () => {
     const { built, jwt } = await bootstrap();
     try {
@@ -863,26 +622,6 @@ describe('jobs REST routes', () => {
       expect(res.statusCode).toBe(400);
       const body = res.json() as { issues: Array<{ message: string }> };
       expect(body.issues.some((i) => i.message.includes('action.chatId not found'))).toBe(true);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('enable / disable on an unknown id -> 404', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const enable = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs/j_does_not_exist/enable',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(enable.statusCode).toBe(404);
-      const disable = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs/j_does_not_exist/disable',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(disable.statusCode).toBe(404);
     } finally {
       await built.app.close();
     }
@@ -987,27 +726,6 @@ describe('jobs REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/jobs/:id/run rejects unauthenticated requests with 401', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const create = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: {
-          name: 'run-now-auth',
-          trigger: { type: 'cron', expression: '0 9 * * *' },
-          action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
-        },
-      });
-      const job = create.json() as { id: string };
-      const res = await built.app.inject({ method: 'POST', url: `/api/jobs/${job.id}/run` });
-      expect(res.statusCode).toBe(401);
     } finally {
       await built.app.close();
     }
@@ -1131,18 +849,253 @@ describe('jobs REST routes', () => {
     }
   });
 
-  it('GET /api/jobs/:id/webhooks rejects a malformed jobId with 400', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      const res = await built.app.inject({
+  describe('what the routes refuse, on the route plugin alone', () => {
+    // Every case here is answered before anything is written: a 401, a 404 for an
+    // unknown id, or a 400 for a body that never becomes a job. The afterEach holds
+    // the store to the one seeded job.
+    let groupDir: string;
+    let app: ReturnType<typeof Fastify>;
+    let store: JobStore;
+    let jwt: string;
+    let seed: Job;
+
+    beforeAll(async () => {
+      groupDir = mkdtempSync(join(tmpdir(), 'patch-jobs-refusals-'));
+      const user = generateUserKeypair(() => new Uint8Array(32).fill(20));
+      const registry = Registry.load(groupDir);
+      registry.bootstrapAccount({ keypair: user });
+      registry.upsertSurface({
+        surfaceId: 'srf-jobs',
+        surfaceKind: 'terminal',
+        label: 'cli',
+        issuedAt: 1,
+      });
+      jwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-jobs',
+        surfaceKind: 'terminal',
+        label: 'cli',
+      });
+      app = Fastify();
+      registerCallerAuthority(app, registry);
+      store = new JobStore({ dataDir: groupDir, logger: silentLogger, watch: false });
+      seed = store.create({
+        name: 'refusal-target',
+        trigger: { type: 'cron', expression: '0 9 * * *' },
+        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
+      });
+      registerJobRoutes(app, {
+        logger: silentLogger,
+        registry,
+        jobs: store,
+        jobLogs: new JobLogs(groupDir),
+        roster: {
+          get: async (id: string) => (id === 'real' ? { chatId: id } : undefined),
+        } as never,
+      });
+      await app.ready();
+    });
+    afterAll(async () => {
+      await app.close();
+      await store.close();
+      rmSync(groupDir, { recursive: true, force: true });
+    });
+    afterEach(() => {
+      expect(store.list().map((j) => j.id)).toEqual([seed.id]);
+    });
+
+    it('rejects unauthenticated requests with 401', async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/jobs' });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('rejects invalid body with 400 + zod issues', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/jobs',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { name: 'x' /* missing trigger + action */ },
+      });
+      expect(res.statusCode).toBe(400);
+      const body = res.json() as { error: string; issues: unknown[] };
+      expect(body.error).toBe('invalid body');
+      expect(body.issues.length).toBeGreaterThan(0);
+    });
+
+    it('rejects invalid cron expression with 400 (group 10 MAJOR M3)', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/jobs',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: {
+          name: 'bad cron',
+          trigger: { type: 'cron', expression: 'not a real cron' },
+          action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      const body = res.json() as { issues: Array<{ message: string }> };
+      expect(body.issues.some((i) => i.message.includes('invalid cron'))).toBe(true);
+    });
+
+    it('rejects invalid JSONata filter with 400 (group 10 MAJOR M3)', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/jobs',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: {
+          name: 'bad filter',
+          trigger: { type: 'cron', expression: '0 9 * * *' },
+          filter: '$.broken(',
+          action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      const body = res.json() as { issues: Array<{ message: string }> };
+      expect(body.issues.some((i) => i.message.includes('invalid JSONata'))).toBe(true);
+    });
+
+    it('DELETE an unknown id -> 404', async () => {
+      const res = await app.inject({
+        method: 'DELETE',
+        url: '/api/jobs/j_does_not_exist',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('GET unknown id → 404', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/jobs/j_does_not_exist',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('rejects an action with neither skill nor prompt (TH1 H1-d2-1)', async () => {
+      const spawn = await app.inject({
+        method: 'POST',
+        url: '/api/jobs',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: {
+          name: 'no-op spawn',
+          trigger: { type: 'cron', expression: '0 8 * * *' },
+          action: { type: 'spawn', hostId: 'd1', folder: '/tmp' },
+        },
+      });
+      expect(spawn.statusCode).toBe(400);
+      expect(
+        (spawn.json() as { issues: Array<{ message: string }> }).issues.some((i) =>
+          /a skill, a prompt, or both/.test(i.message),
+        ),
+      ).toBe(true);
+
+      const message = await app.inject({
+        method: 'POST',
+        url: '/api/jobs',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: {
+          name: 'no-op message',
+          trigger: { type: 'cron', expression: '0 8 * * *' },
+          action: { type: 'message', chatId: 'real' },
+        },
+      });
+      expect(message.statusCode).toBe(400);
+    });
+
+    it('rejects a syntactically-malformed bearer token with 401 (verifySurfaceCredential throws)', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/jobs',
+        headers: { authorization: 'Bearer not-a-real-jwt-at-all' },
+      });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('PATCH with an invalid cron expression is rejected with 400 (invalid_body / JobValidationError)', async () => {
+      const job = seed;
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/jobs/${job.id}`,
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { trigger: { type: 'cron', expression: 'not a real cron' } },
+      });
+      expect(res.statusCode).toBe(400);
+      const body = res.json() as { issues: Array<{ message: string }> };
+      expect(body.issues.some((i) => i.message.includes('invalid cron'))).toBe(true);
+    });
+
+    it('every job route rejects an unauthenticated request with 401', async () => {
+      const job = seed;
+      const routes: Array<{ method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; url: string }> = [
+        { method: 'GET', url: `/api/jobs/${job.id}` },
+        { method: 'POST', url: '/api/jobs' },
+        { method: 'PATCH', url: `/api/jobs/${job.id}` },
+        { method: 'DELETE', url: `/api/jobs/${job.id}` },
+        { method: 'POST', url: `/api/jobs/${job.id}/enable` },
+        { method: 'POST', url: `/api/jobs/${job.id}/disable` },
+        { method: 'POST', url: `/api/jobs/${job.id}/run` },
+        { method: 'GET', url: `/api/jobs/${job.id}/runs` },
+        { method: 'GET', url: `/api/jobs/${job.id}/webhooks` },
+        { method: 'GET', url: `/api/jobs/${job.id}/queue` },
+      ];
+      for (const route of routes) {
+        const res = await app.inject({ method: route.method, url: route.url });
+        expect(res.statusCode, `${route.method} ${route.url}`).toBe(401);
+      }
+    });
+
+    it('PATCH an unknown id -> 404', async () => {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/api/jobs/j_does_not_exist',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { name: 'x' },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('PATCH with an invalid body -> 400', async () => {
+      const job = seed;
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/api/jobs/${job.id}`,
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { trigger: { type: 'cron' } /* missing required expression */ },
+      });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('enable / disable on an unknown id -> 404', async () => {
+      const enable = await app.inject({
+        method: 'POST',
+        url: '/api/jobs/j_does_not_exist/enable',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(enable.statusCode).toBe(404);
+      const disable = await app.inject({
+        method: 'POST',
+        url: '/api/jobs/j_does_not_exist/disable',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(disable.statusCode).toBe(404);
+    });
+
+    it('POST /api/jobs/:id/run rejects unauthenticated requests with 401', async () => {
+      const job = seed;
+      const res = await app.inject({ method: 'POST', url: `/api/jobs/${job.id}/run` });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('GET /api/jobs/:id/webhooks rejects a malformed jobId with 400', async () => {
+      const res = await app.inject({
         method: 'GET',
         url: '/api/jobs/..%2Ftraversal/webhooks',
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(res.statusCode).toBe(400);
-    } finally {
-      await built.app.close();
-    }
+    });
   });
 
   describe('a bare registerJobRoutes harness (no jobLogs / a throwing JobsInterface)', () => {

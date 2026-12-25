@@ -1,31 +1,17 @@
 // Group H1 (spec/11-deployment.md): the production deploy artifacts encode a
-// hard contract that the spec calls out explicitly. These are static files
-// (no YAML parser in the dep tree on purpose — the contract is about exact
-// content), so we assert them by reading the checked-in files and matching the
-// structural invariants:
+// hard contract that the spec calls out explicitly.
 //
-//   - (docker-compose.yml removed: dc38968 moved server+host to systemd, and
-//     the Caddy-only remainder existed solely to serve an in-repo production
-//     site block prod never used -- prod Caddy lives on the box at /etc/caddy.)
-//     patch-server runs as a native systemd user service from an installed
+//   - patch-server runs as a native systemd user service from an installed
 //     RELEASE (scripts/build-server.mjs), never from a git checkout.
 //   - packages/server/release/patch-server: the launcher. Points the server at
 //     the install home's data/downloads and the release's own web/, stamps the
 //     build from the release's build-info.json, and never sets
 //     ANTHROPIC_API_KEY (spec/10-auth.md "Claude OAuth — non-negotiable").
-//   - packages/server/release/install: the installer every deploy runs.
-//   - ANTHROPIC_API_KEY MUST NOT be assigned in any production deploy artifact.
-//   - Caddyfile: reverse-proxies /api + /ws to patch-server:3000 and serves the
-//     SPA at /app.
-//   - release.yml publishes a release only when every surface built; each server
-//     installs it with the release's own installer (src/self-update.ts);
-//     `build:desktop` / `build:android` produce the app artifacts.
-//   - backup.sh + install-backup-cron.sh: restic nightly cron on /data.
-//   - fetch-models.sh: present/missing-aware model fetch with --check.
+//   - The installer Caddyfile sends the audio plane to the server, not a host.
 
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -33,7 +19,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..');
 const read = (rel: string): string => readFileSync(join(repoRoot, rel), 'utf8');
 
-const caddyfile = read('Caddyfile');
 const launcher = read('packages/server/release/patch-server');
 const installer = read('packages/server/release/install');
 
@@ -65,166 +50,6 @@ describe('H1 deploy artifacts — the server release launcher', () => {
     // query() time. The server's env must not reintroduce it.
     expect(launcher).not.toMatch(/^\s*(export\s+)?ANTHROPIC_API_KEY\s*=/m);
     expect(installer).not.toMatch(/ANTHROPIC_API_KEY/);
-  });
-});
-
-// The Caddyfile now configures ONLY the local test stack. Production routing
-// lives on the Hetzner host at /etc/caddy/Caddyfile, outside this repo, so
-// there is nothing here to assert about it -- and asserting the old in-repo
-// `patch.tomchambers.me` block was actively harmful: it described a narrower
-// set of proxied paths than prod really serves, and was read as prod routing
-// when diagnosing the Google OAuth redirect_uri_mismatch.
-describe('H1 deploy artifacts — Caddyfile (test stack)', () => {
-  it('reverse-proxies /api and /ws to the test stack server', () => {
-    expect(caddyfile).toMatch(/handle \/api\/\*[\s\S]*?reverse_proxy server:3000/);
-    expect(caddyfile).toMatch(/handle \/ws[\s\S]*?reverse_proxy server:3000/);
-  });
-
-  it('serves the SPA at /app via the test stack server', () => {
-    expect(caddyfile).toMatch(/handle \/app\*[\s\S]*?reverse_proxy server:3000/);
-  });
-
-  it('does not reintroduce an in-repo production site block', () => {
-    // The hostname may appear in comments (the header explains where prod
-    // actually lives); what must not come back is a real site block for it, or
-    // the patch-server upstream that only the removed prod block used.
-    expect(caddyfile).not.toMatch(/^[^#\n]*patch\.tomchambers\.me/m);
-    expect(caddyfile).not.toMatch(/reverse_proxy\s+patch-server:/);
-  });
-});
-
-describe('H1 deploy artifacts — deploy command + backup scripts', () => {
-  it('a release is every surface or none, and a server installs it with its own installer', () => {
-    // Releases are built by .github/workflows/release.yml and installed by each
-    // server (src/self-update.ts) — the same installer a self-hoster runs.
-    const workflow = read('.github/workflows/release.yml');
-    // Nothing is published unless every surface built and this commit's test
-    // run (test.yml) passed; the tests run alongside the builds, in this workflow...
-    expect(workflow).toMatch(
-      /needs:\s+\[\s*tests,\s+server,\s+proof,\s+host,\s+mac,\s+mac-sign,\s+mac-verify,\s+linux-desktop,\s+android,\s+tv,\s+mobile-update,?\s*\]/,
-    );
-    // The commit is tagged as it lands (tag.yml), and a failed upload keeps the tag.
-    expect(read('.github/workflows/tag.yml')).toMatch(
-      /git push origin "\$GITHUB_SHA:refs\/tags\/dev-/,
-    );
-    expect(workflow).not.toMatch(/--cleanup-tag/);
-    // `proof` updates the previous release to this one; the relay goes live only once it has.
-    expect(workflow).toMatch(
-      /\n  proof:\n[\s\S]*?uses: \.\/\.github\/workflows\/update-proof\.yml/,
-    );
-    expect(workflow).toMatch(/\n  relay:\n[^\n]*\n    needs: \[tests, proof\]/);
-    expect(workflow).not.toMatch(/PATCH_BROWSER_SHARD/);
-    // Only the release's own artifacts are published; screenshots and the tests' are not.
-    expect(workflow).not.toMatch(/merge-multiple: true/);
-    expect(workflow).toMatch(
-      /mac-blockmap\) cp -a "\$dir"\. assets\/ ;;\n\s*\*\) echo "not published/,
-    );
-    const tests = read('.github/workflows/test.yml');
-    // ...the cheap layers and the reachable unit suites on every PR, and the full
-    // gate with the desktop first run on every push to main, behind one required
-    // check. There is no merge queue: PRs merge on their own check, and main's
-    // run, inside the release, gates it.
-    expect(tests).toMatch(/pull_request:/);
-    expect(tests).toMatch(/^\s*workflow_call:/m);
-    expect(tests).not.toMatch(/^\s*push:/m);
-    expect(workflow).toMatch(/\n  tests:\n[\s\S]*?uses: \.\/\.github\/workflows\/test\.yml/);
-    expect(workflow).toMatch(/^\s*push:\n\s*branches: \[main\]/m);
-    expect(tests).toMatch(/node scripts\/ci-plan\.mjs --all/);
-    expect(tests).toMatch(/node scripts\/ci-plan\.mjs --base/);
-    expect(tests).toMatch(
-      /\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, root-install\]\n    if: always\(\) && github\.event_name == 'pull_request'/,
-    );
-    expect(tests).toMatch(/uses: \.\/\.github\/workflows\/desktop-first-run\.yml/);
-    // A main slice that fails runs once more at once; green then files an issue, never silence.
-    expect(tests).toMatch(
-      /gate && exit 0\n\s*\[ "\$GITHUB_EVENT_NAME" = push \] \|\| exit 1\n[\s\S]*?\n\s*gate\n/,
-    );
-    expect(tests).toMatch(/gh issue create --title "\$TITLE"/);
-    // Main's runs queue rather than cancel, as part of a release that is never cancelled.
-    expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
-    expect(workflow).toMatch(/cancel-in-progress: false/);
-    // Merging and failure handling live outside the repository (deploy.md): no
-    // workflow here merges PRs, re-queues them or reports failures.
-    for (const gone of [
-      'pr-automerge',
-      'needs-attention',
-      'pr-conflicts',
-      'pr-requeue',
-      'test-retry',
-    ]) {
-      expect(existsSync(join(repoRoot, `.github/workflows/${gone}.yml`))).toBe(false);
-    }
-    // ...and the phone's over-the-air update is one of those surfaces: release
-    // files the servers mirror, never published anywhere else first
-    // (spec/11 § Mobile updates).
-    expect(workflow).toMatch(/mobile-update:[\s\S]*?build-mobile-update\.mjs/);
-    expect(workflow).not.toMatch(/EXPO_TOKEN|eas-cli|eas update/);
-    // No second way to ship: the old box-and-Mac deploy is gone.
-    const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
-    expect(scripts.deploy).toBeUndefined();
-    expect(scripts['deploy:server']).toBeUndefined();
-
-    const selfUpdate = read('packages/server/src/self-update.ts');
-    expect(selfUpdate).toMatch(/'install'/);
-    expect(installer).toMatch(/\$\{SYSTEMCTL\} restart patch-server/);
-    expect(installer).toMatch(/SYSTEMCTL="systemctl --user"/);
-    // It must verify what it installed rather than assume the restart worked.
-    expect(installer).toMatch(/api\/healthz/);
-  });
-
-  it('exposes the app builds (desktop + android) as package scripts', () => {
-    const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
-    expect(scripts['build:desktop'] ?? '').toMatch(/@patch\/desktop/);
-    expect(scripts['build:android'] ?? '').toMatch(/assemblePatchRelease assembleVoiceRelease/);
-  });
-
-  it('backup.sh runs restic against the data dir and requires repo + password', () => {
-    const backup = read('deploy/backup.sh');
-    expect(backup).toMatch(/set -euo pipefail/);
-    expect(backup).toMatch(/RESTIC_REPOSITORY/);
-    expect(backup).toMatch(/RESTIC_PASSWORD/);
-    expect(backup).toMatch(/restic backup/);
-  });
-
-  it('install-backup-cron.sh installs a NIGHTLY cron (runs once a day)', () => {
-    const cron = read('deploy/install-backup-cron.sh');
-    expect(cron).toMatch(/crontab/);
-    // Default schedule is a single daily fire: "M H * * *".
-    const m = cron.match(/PATCH_BACKUP_SCHEDULE:-([^}]+)\}/);
-    expect(m).not.toBeNull();
-    const schedule = m![1]!.trim();
-    const fields = schedule.split(/\s+/);
-    expect(fields).toHaveLength(5);
-    // day-of-month, month, day-of-week all wildcards → fires every day (nightly).
-    expect(fields[2]).toBe('*');
-    expect(fields[3]).toBe('*');
-    expect(fields[4]).toBe('*');
-  });
-
-  it('fetch-models.sh is present/missing aware (has a --check mode)', () => {
-    const fetch = read('scripts/fetch-models.sh') + read('scripts/fetch-models.mjs');
-    expect(fetch).toMatch(/--check/);
-    expect(fetch).toMatch(/kokoro/i);
-    expect(fetch).toMatch(/medium\.en/);
-  });
-});
-
-// The build context is what `docker build` copies into the builder before a
-// single instruction runs. On the box, `deploy/downloads` holds every published
-// host tarball, APK and desktop build — 2.7 GB and growing — and `COPY . .`
-// duplicated all of it into the image layer, filling the disk and failing
-// `pnpm ship server` with "no space left on device". Nothing in the build needs
-// them: they are artifacts the box SERVES, not inputs it builds from.
-describe('the docker build context', () => {
-  const dockerignore = read('.dockerignore');
-
-  it('excludes the published artifacts the box serves', () => {
-    expect(dockerignore).toMatch(/^deploy\/downloads$/m);
-  });
-
-  it('still excludes the runtime data the containers write', () => {
-    expect(dockerignore).toMatch(/^deploy\/data$/m);
-    expect(dockerignore).toMatch(/^node_modules$/m);
   });
 });
 

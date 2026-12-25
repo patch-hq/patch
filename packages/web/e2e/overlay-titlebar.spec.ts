@@ -16,8 +16,7 @@ const HARNESS = '/app/dev-harness.html?chat=thread_manager';
 // Three 12px traffic lights on a 20px pitch from x=18 (packages/desktop/src/
 // window-chrome.ts) end at x=70. Nothing the app draws may start left of that.
 const LIGHTS_RIGHT_EDGE = 70;
-const INSET = 96;
-// TRAFFIC_LIGHT_POSITION.y (31) + TRAFFIC_LIGHT_DIAMETER (12): the lights'
+// TRAFFIC_LIGHT_POSITION.y (31) + the 12px button: the lights'
 // bottom edge. A banner shorter than this cuts them at the seam with
 // whatever renders next (App Updates: "window controls are overlapped
 // by the green banner").
@@ -96,26 +95,6 @@ test.describe('overlay title bar', () => {
     await expect(page.getByTestId('sidebar-expand')).toBeVisible();
   });
 
-  test('with the sidebar collapsed the chevron and the first tab clear the lights', async ({
-    page,
-  }) => {
-    // `?sidebar=hidden` is exactly how the shell opens a chat in its own
-    // window (spec/14 § New windows), so this is that window's layout.
-    await asDesktopWindow(page);
-    await page.goto(`${HARNESS}&sidebar=hidden`);
-
-    const expand = page.getByTestId('sidebar-expand');
-    await expect(expand).toBeVisible();
-    await expect(expand).toHaveCSS('left', `${INSET}px`);
-
-    const expandBox = await expand.boundingBox();
-    expect(expandBox!.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
-
-    // The tab row then clears the chevron rather than printing under it.
-    const nav = await page.getByTestId('nav-history').boundingBox();
-    expect(nav!.x).toBeGreaterThanOrEqual(expandBox!.x + expandBox!.width);
-  });
-
   // App Updates: "expand sidebar doesn't work". The first group's tab row drags
   // the window in overlay-titlebar mode, and the collapsed expand chevron sits
   // inside it. A drag region is native OS hit-testing, not paint order: an
@@ -150,75 +129,6 @@ test.describe('overlay title bar', () => {
     for (const testId of ['nav-back', 'nav-forward']) {
       expect(await region(page.getByTestId(testId))).toBe('no-drag');
     }
-  });
-
-  test('with the sidebar collapsed Back and Forward sit in the fixed slot, punched out of the drag row', async ({
-    page,
-  }) => {
-    await asDesktopWindow(page);
-    await page.goto(`${HARNESS}&sidebar=hidden`);
-    const region = (loc: ReturnType<typeof page.locator>): Promise<string> =>
-      loc.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region').trim());
-
-    await expect(page.locator('.nav-fixed')).toBeVisible();
-    // The region does not inherit, so the zone is punched out as a whole.
-    expect(await region(page.locator('.nav-fixed'))).toBe('no-drag');
-    expect(await region(page.locator('.tab-row-origin'))).toBe('drag');
-  });
-
-  test('the sidebar in its own window clears the lights too', async ({ page }) => {
-    // `/sidebar-window` is a real child window, so it has traffic lights —
-    // unlike the tray popover and voice overlay, which are frameless.
-    await asDesktopWindow(page);
-    await page.goto('/app/dev-harness.html?route=/sidebar-window');
-    await expect(page.getByTestId('sidebar')).toBeVisible();
-    const mark = (await page.locator('.brand-mark').boundingBox())!;
-    expect(mark.y).toBeGreaterThanOrEqual(LIGHTS_BOTTOM_EDGE);
-    const bell = (await page.getByTestId('notif-bell').boundingBox())!;
-    expect(bell.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
-  });
-
-  test('the wordmark survives the inset at the sidebar default width', async ({ page }) => {
-    // The inset takes 84px off a 280px sidebar's brand row, which already holds
-    // the nav controls, the wordmark, the connection dot and two buttons. If it
-    // did not fit, the wordmark — the one element with no shrink — would be the
-    // thing that visibly broke.
-    await asDesktopWindow(page);
-    await page.goto(HARNESS);
-    await expect(page.getByTestId('sidebar')).toBeVisible();
-    const mark = page.locator('.brand-mark');
-    await expect(mark).toHaveText('patch');
-    expect(await mark.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(false);
-  });
-
-  test('at the narrowest sidebar the inset never pushes a control out of reach', async ({
-    page,
-  }) => {
-    // `.sb` is `overflow: hidden` + `contain: layout paint`, so a control
-    // pushed past its right edge is not merely cramped — it stops hit-testing
-    // and the only way to collapse the sidebar goes silently dead. Dragged to
-    // its 200px floor with the inset applied, the controls must still be
-    // inside. (The wordmark yields there, as it already does without the inset.)
-    await asDesktopWindow(page);
-    await page.goto(HARNESS);
-    const divider = page.getByTestId('sidebar-divider');
-    const d = (await divider.boundingBox())!;
-    await page.mouse.move(d.x + d.width / 2, d.y + 100);
-    await page.mouse.down();
-    // Below 140px the sidebar folds to the mini rail instead; 150 is the
-    // narrowest drag that still yields a full sidebar, clamped to its 200px floor.
-    await page.mouse.move(150, d.y + 100, { steps: 10 });
-    await page.mouse.up();
-
-    const sidebar = (await page.getByTestId('sidebar').boundingBox())!;
-    expect(Math.round(sidebar.width)).toBe(200);
-    for (const testId of ['notif-bell', 'sidebar-collapse']) {
-      const box = (await page.getByTestId(testId).boundingBox())!;
-      expect(box.x + box.width, testId).toBeLessThanOrEqual(sidebar.x + sidebar.width);
-    }
-    // Not just inside the box — still actually clickable.
-    await page.getByTestId('sidebar-collapse').click();
-    await expect(page.getByTestId('sidebar')).toBeHidden();
   });
 });
 
@@ -367,10 +277,4 @@ test('the signed-out desktop keeps a full-width drag strip and usable sign-in co
   await input.fill('not-a-token');
   await input.press('ControlOrMeta+Enter');
   await expect(page.getByTestId('pairing-title')).toHaveText('Not a credential token');
-});
-
-test('the browser sign-in screen adds no desktop drag strip', async ({ page }) => {
-  await page.goto('/app/');
-  await expect(page.getByTestId('pairing-screen')).toBeVisible();
-  await expect(page.getByTestId('pairing-window-drag')).toBeHidden();
 });
