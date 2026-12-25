@@ -174,6 +174,10 @@ export class LiveChatState implements ChatState {
 
   // What hosts report
 
+  factsApplied(hostId: string): Promise<void> {
+    return this.hosts.applied(hostId);
+  }
+
   observe(event: WireEvent): Promise<void> {
     if (event.type === 'chat.state' || event.type === 'chat.spawned')
       this.lost.delete(event.chatId);
