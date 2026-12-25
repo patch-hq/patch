@@ -95,7 +95,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode((findProperty('PATCH_VERSION_CODE') ?: '1').toInteger())
-        versionName "0.3.22"
+        versionName "0.3.23"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -120,12 +120,12 @@ android {
         release {
             // The real upload key (same one EAS uses, see ../../credentials.json),
             // so local `assembleRelease` APKs share EAS's signature and install
-            // over each other + over EAS builds in place. Password lives in the
-            // in-repo credentials.json; overridable via gradle props.
+            // over each other + over EAS builds in place. The passwords and alias
+            // are gradle properties (scripts/build-apk-local.mjs); without them a release fails.
             storeFile file('../../credentials/patch-upload.keystore')
-            storePassword findProperty('PATCH_RELEASE_STORE_PASSWORD') ?: 'patchstore2026'
-            keyAlias findProperty('PATCH_RELEASE_KEY_ALIAS') ?: 'patch'
-            keyPassword findProperty('PATCH_RELEASE_KEY_PASSWORD') ?: 'patchstore2026'
+            storePassword findProperty('PATCH_RELEASE_STORE_PASSWORD')
+            keyAlias findProperty('PATCH_RELEASE_KEY_ALIAS')
+            keyPassword findProperty('PATCH_RELEASE_KEY_PASSWORD')
         }
     }
     buildTypes {
