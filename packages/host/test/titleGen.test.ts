@@ -246,7 +246,13 @@ describe('makeTitleGenerator', () => {
     const claude = createMockSdkBackend();
     const codex = createMockSdkBackend();
     codex.enqueue(answers('Bus Route Plan'));
-    const resolveOAuth = vi.fn(okOAuth);
+    const resolveOAuth = vi.fn(
+      (): OAuthCheckResult => ({
+        ok: true,
+        accessToken: '',
+        accountId: 'chatgpt-1',
+      }),
+    );
     const runOnAccountWithCredit = vi.fn(runWith(okOAuth));
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
@@ -259,6 +265,7 @@ describe('makeTitleGenerator', () => {
     expect(title).toBe('Bus Route Plan');
     expect(resolveOAuth).toHaveBeenCalledWith('openai/gpt-5-codex');
     expect(codex.lastOptions()?.model).toBe('openai/gpt-5-codex');
+    expect(codex.lastOptions()?.accountId).toBe('chatgpt-1');
     expect(claude.lastOptions()).toBeUndefined();
     expect(runOnAccountWithCredit).not.toHaveBeenCalled();
   });

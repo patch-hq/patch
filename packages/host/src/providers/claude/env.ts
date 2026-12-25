@@ -198,14 +198,18 @@ export function sdkFlagSettings(
   };
 }
 
-/** The SDK options for a resolved Claude credential: a token, or a Bedrock profile. */
+/** The SDK options for a resolved credential: a token or a Bedrock profile, and the account it is of. */
 export function sdkCredential(auth: {
   accessToken: string;
   bedrock?: BedrockRun | undefined;
-}): Pick<SdkRunOptions, 'oauthAccessToken' | 'bedrock'> {
-  return auth.bedrock !== undefined
-    ? { oauthAccessToken: '', bedrock: auth.bedrock }
-    : { oauthAccessToken: auth.accessToken };
+  accountId?: string | undefined;
+}): Pick<SdkRunOptions, 'oauthAccessToken' | 'bedrock' | 'accountId'> {
+  return {
+    ...(auth.accountId !== undefined ? { accountId: auth.accountId } : {}),
+    ...(auth.bedrock !== undefined
+      ? { oauthAccessToken: '', bedrock: auth.bedrock }
+      : { oauthAccessToken: auth.accessToken }),
+  };
 }
 
 /**

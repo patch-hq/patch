@@ -8,6 +8,8 @@ export interface OneShotCall {
   model: string;
   accessToken: string;
   bedrock?: BedrockRun | undefined;
+  /** The account the credential is of; a ChatGPT call runs in that account's own process. */
+  accountId?: string | undefined;
   /** Abort the call after this long. */
   timeoutMs: number;
   /** The error text when the backend reports a failure without saying why. */
@@ -37,7 +39,7 @@ export async function* oneShotRun(call: OneShotCall): AsyncGenerator<SdkEnvelope
       cwd: call.cwd,
       resumeSessionId: undefined,
       abortController,
-      ...sdkCredential({ accessToken: call.accessToken, bedrock: call.bedrock }),
+      ...sdkCredential(call),
       model: call.model,
       permissionMode: 'bypassPermissions',
     })) {

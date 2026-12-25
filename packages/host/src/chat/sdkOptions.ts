@@ -103,7 +103,6 @@ export async function buildSdkOptions(
     ...(turnIds?.newSessionId !== undefined ? { newSessionId: turnIds.newSessionId } : {}),
     abortController: subject.abort,
     ...sdkCredential(oauth),
-    ...(oauth.accountId ? { accountId: oauth.accountId } : {}),
     ...(mcpServer ? { mcpServer } : {}),
     ...(chatToken !== undefined ? { chatToken } : {}),
     ...(state.model !== undefined ? { model: state.model } : {}),

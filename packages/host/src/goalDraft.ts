@@ -30,16 +30,13 @@ export function makeGoalDrafter(
   opts: MakeGoalDrafterOptions,
 ): (input: DraftGoalInput) => Promise<string | null> {
   // `null`: the provider's chats get no drafted goal (an ACP agent would run it as a turn of its own).
-  return makeChatSmallJob(opts, 'goal draft', (sdkBackend, accessToken, bedrock, model, input) =>
+  return makeChatSmallJob(opts, 'goal draft', (route, input) =>
     shortAnswer({
       what: 'goal draft',
       maxLength: MAX_GOAL_LEN,
-      sdkBackend,
+      ...route,
       prompt: buildPrompt(input),
       cwd: input.folder,
-      model,
-      accessToken,
-      bedrock,
       timeoutMs: DRAFT_TIMEOUT_MS,
     }),
   );
