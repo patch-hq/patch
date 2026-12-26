@@ -1,0 +1,6 @@
+{"screens":[
+{"id":"updating","name":"Updating (after Restart)","path":"updating.html"},
+{"id":"finishing","name":"Finishing (opened mid-install)","path":"finishing.html"},
+{"id":"long-wait","name":"Taking long","path":"long-wait.html"},
+{"id":"failed","name":"Didn't finish","path":"failed.html"}
+]}
