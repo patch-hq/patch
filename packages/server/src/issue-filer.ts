@@ -152,6 +152,9 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
     )
   )
     return null;
+  // Claude Code refused because the signed-in Claude subscription has ended or a payment is past
+  // due: the account's state, not a defect in Patch (#2793).
+  if (/Claude Code can't use your Claude subscription/.test(message)) return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 

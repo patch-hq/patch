@@ -248,6 +248,17 @@ describe('hostTurnFailureReport', () => {
       ),
     ).toBeNull();
   });
+  it('ignores a Claude subscription that has ended or is past due', () => {
+    expect(
+      hostTurnFailureReport(
+        err(
+          'sdk_error',
+          "Claude Code returned an error result: Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at <url> (if you just paid, try again shortly)",
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+  });
   it('ignores server-generated, non-sdk and limit errors', () => {
     expect(hostTurnFailureReport(err('sdk_error', 'boom'), null)).toBeNull();
     expect(hostTurnFailureReport(err('daemon_unavailable', 'lost'), 'host-1')).toBeNull();
