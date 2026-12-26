@@ -5778,6 +5778,8 @@ export const ComposerDraftUpdatedEvent = z
     chatId: z.string().min(1),
     text: z.string().min(1),
     updatedAt: z.number(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type ComposerDraftUpdatedEvent = z.infer<typeof ComposerDraftUpdatedEvent>;
@@ -5792,6 +5794,8 @@ export const ComposerDraftClearedEvent = z
     type: z.literal('composer_draft.cleared'),
     chatId: z.string().min(1),
     updatedAt: z.number(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type ComposerDraftClearedEvent = z.infer<typeof ComposerDraftClearedEvent>;
@@ -6111,6 +6115,8 @@ export const NewChatDraftUpdatedEvent = z
     type: z.literal('new_chat_draft.updated'),
     draft: NewChatDraftBody.extend({ text: z.string().min(1) }),
     updatedAt: z.number(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type NewChatDraftUpdatedEvent = z.infer<typeof NewChatDraftUpdatedEvent>;
@@ -6121,6 +6127,8 @@ export const NewChatDraftRemovedEvent = z
     type: z.literal('new_chat_draft.removed'),
     id: z.string().min(1),
     updatedAt: z.number(),
+    /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
+    from: z.string().min(1).optional(),
   })
   .strict();
 export type NewChatDraftRemovedEvent = z.infer<typeof NewChatDraftRemovedEvent>;

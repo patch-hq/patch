@@ -7,6 +7,7 @@ import { newRow } from '../chat/rows.js';
 import {
   errorCopy,
   taskOpFrame,
+  type TaskOp,
   type CallCommandEvent,
   type ChatForkRequestEvent,
   type ChatPermissionResponseEvent,
@@ -14,6 +15,7 @@ import {
   type ChatEffortRequestEvent,
   type ChatModelRequestEvent,
   type ChatSettingsEvent,
+  type WireEvent,
 } from '@patch/wire';
 import { TryLater } from '@patch/outbox';
 import { platform } from '../platform.js';
@@ -31,6 +33,8 @@ interface Kind<B> {
   replaces?: true;
   /** The id the change goes by on the server, when the device chose one. */
   idOf?(body: B): string;
+  /** Kept in step for the person, not something they did: not counted among what waits or is not sent. */
+  background?: true;
 }
 
 const kind = <B>(k: Kind<B>): Kind<B> => k;
@@ -43,6 +47,13 @@ export const answerLane = (chatId: string | undefined, requestId: string): strin
   `${chatId ?? 'chat'}/answer/${requestId}`;
 
 export const changeKinds = {
+  /** A draft's text, or its removal, as the server should now hold it; the last edit in the lane is the one that matters. */
+  'draft.sync': kind<{ lane: string; event: WireEvent }>({
+    lane: (b) => b.lane,
+    replaces: true,
+    background: true,
+    send: (b, signal, id) => frame(id, b.event, signal),
+  }),
   /**
    * An answer to a permission or question card. The card resolves the moment it is tapped, so the answer is held
    * until the host echoes the request (sent for an expiry too). A repeat of it, here or on redelivery, is one
@@ -151,6 +162,11 @@ export const changeKinds = {
     lane: (b) => `${b.chatId}/queued/${b.localId}`,
     replaces: true,
     send: (b, signal, id) => frame(id, { type: 'chat.edit_queued_request', ...b }, signal),
+  }),
+  /** One edit of the areas and tasks. They share a lane, so an area made and then filled arrive in that order. */
+  'task.op': kind<TaskOp>({
+    lane: () => 'tasks',
+    send: (b, signal, id) => frame(id, taskOpFrame(b), signal),
   }),
   'chat.assign': kind<{ chatId: string; taskId: string }>({
     lane: (b) => b.chatId,

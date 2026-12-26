@@ -71,6 +71,8 @@ export function uploadAttachmentTo(
         method: 'POST',
         form: { fields, parts },
         timeoutMs: HAND_OVER_TIMEOUT_MS,
+        // Under its key it is the same attachment however often it arrives.
+        repeatable: file.key !== undefined,
         signal,
         ...(progress
           ? {

@@ -1,6 +1,6 @@
 // The one REST request layer. A non-2xx answer is thrown as an ApiError; nothing is swallowed.
 // A call whose credential ran out renews it once and asks again. A request that got no answer at all holds
-// until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
+// until the link returns and goes again (`holdUntilReached`), except a POST that is not marked `repeatable`; the caller sees it fail only when the link proves
 // to be working, so the server is there and not answering.
 
 import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
@@ -60,6 +60,8 @@ export interface RequestOptions {
   stream?: boolean;
   /** The request outlives the page that sent it (a save on the way out). */
   keepalive?: boolean;
+  /** A POST that is safe to send again when it got no answer: it names what it makes by an id the device chose, or sets an absolute value. */
+  repeatable?: boolean;
   /** Bytes handed over so far, of the whole body. The attempt's ceiling then counts from the last movement, not from the start. */
   onProgress?: (sent: number, total: number) => void;
 }
@@ -176,7 +178,7 @@ function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<
     });
   return attemptOnce(path, { ...init, signal: abort.signal, ...(onProgress ? { onProgress } : {}) })
     .catch((e: unknown) => {
-      throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
+      throw abort.signal.aborted ? noAnswer(new Error(`no answer within ${ms / 1000}s`)) : e;
     })
     .finally(() => clearTimeout(timer));
 }
@@ -331,12 +333,18 @@ function send<T>(
   init: RequestOptions,
   consume: (res: Response) => Promise<T>,
 ): Promise<T> {
-  const read = (init.method ?? 'GET') === 'GET' && init.timeoutMs === undefined;
+  const method = init.method ?? 'GET';
+  const read = method === 'GET' && init.timeoutMs === undefined;
+  // A POST nothing names by an id may have gone through before the link broke: sending it again could do it twice.
+  // It fails as not reached, and whoever sent it says so, or holds it itself under an id (the outbox).
+  const again = method !== 'POST' || init.repeatable === true;
   return renewing(
     async () =>
       read
         ? holdUntilReached(() => attemptWatched(path, init, consume), init.signal)
-        : consume(await holdUntilReached(() => attempt(path, init), init.signal)),
+        : again
+          ? consume(await holdUntilReached(() => attempt(path, init), init.signal))
+          : consume(await attempt(path, init)),
     init.signal,
   );
 }

@@ -9,6 +9,7 @@ export const voiceApi = {
   voiceprint: (pcm: string) =>
     request<{ voiceprint: number[]; seconds: number }>('/api/voice/voiceprint', {
       method: 'POST',
+      repeatable: true,
       body: { pcm },
     }),
   /** The voices the voice devices heard lately, for enrolment. */
@@ -24,6 +25,7 @@ export const voiceApi = {
       resumable?: boolean;
     }>('/api/voice/token', {
       method: 'POST',
+      repeatable: true,
       body: { chatId, role, surfaceKind: restPlatform().surfaceKind },
     }),
   /**
@@ -40,6 +42,8 @@ export const voiceApi = {
   ): Promise<{ ok: true; transcript: string; text: string }> =>
     request('/api/voice/note', {
       method: 'POST',
+      // With its localId it is the same turn however often it arrives.
+      repeatable: localId !== undefined,
       form: {
         fields: {
           chatId,
@@ -57,6 +61,7 @@ export const voiceApi = {
   ): Promise<{ ok: true; transcript: string }> =>
     request('/api/voice/transcribe', {
       method: 'POST',
+      repeatable: true,
       form: {
         fields: { surfaceKind: restPlatform().surfaceKind, ...opts },
         parts: [{ field: 'audio', ...audio }],
@@ -66,6 +71,7 @@ export const voiceApi = {
   voiceTurnCheck: (audio: UploadFile): Promise<{ ok: true; probability: number }> =>
     request('/api/voice/turn-check', {
       method: 'POST',
+      repeatable: true,
       form: { parts: [{ field: 'audio', ...audio }] },
     }),
   /** A direct call's cloud speech and turns (spec/07 § Direct calls); a refusal rejects as the engine's own error. */
@@ -90,6 +96,7 @@ export const voiceApi = {
   callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
     request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
       method: 'POST',
+      repeatable: true,
       body: req,
     }),
   /** Read aloud: the chat's host speaks `text` and the WAV clip comes back. */

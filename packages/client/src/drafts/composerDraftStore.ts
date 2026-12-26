@@ -10,11 +10,9 @@ import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
 export const COMPOSER_DRAFT_PREFIX = 'patch.composerDraft:';
-export const COMPOSER_PENDING_KEY = 'patch.composerDraftPending';
 
 const sync = createDraftSync<string>({
-  pendingKey: COMPOSER_PENDING_KEY,
-  removing: (chatId): boolean => useComposerDraftStore.getState().drafts[chatId] === undefined,
+  lane: (chatId) => `draft/composer/${chatId}`,
   event: (chatId): WireEvent => {
     const text = useComposerDraftStore.getState().drafts[chatId];
     return text === undefined
@@ -58,9 +56,8 @@ interface ComposerDraftStore {
   /** Whether the composer has focus. On blur, returns the text to show if a newer server update was held back meanwhile. */
   setFocused(chatId: string, focused: boolean): string | undefined;
   applyDraftList(drafts: { chatId: string; text: string; updatedAt: number }[]): void;
-  applyDraftUpdated(chatId: string, text: string, updatedAt: number): void;
-  applyDraftCleared(chatId: string, updatedAt: number): void;
-  resendPendingOnReconnect(): void;
+  applyDraftUpdated(chatId: string, text: string, updatedAt: number, from?: string): void;
+  applyDraftCleared(chatId: string, updatedAt: number, from?: string): void;
   _reset(): void;
 }
 
@@ -119,8 +116,9 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       const incoming = new Set(entries.map((e) => e.chatId));
       const drafts = { ...get().drafts };
       for (const { chatId, text, updatedAt } of entries) {
+        if (sync.owes(chatId)) continue;
         if (sync.isFocused(chatId)) sync.hold(chatId, text, updatedAt);
-        else if (!sync.owes(chatId)) {
+        else {
           drafts[chatId] = text;
           persist(chatId, text);
         }
@@ -133,14 +131,16 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       set({ drafts });
     },
 
-    applyDraftUpdated(chatId, text, updatedAt) {
+    applyDraftUpdated(chatId, text, updatedAt, from) {
+      if (sync.isOwnEcho(chatId, from)) return;
       if (sync.isFocused(chatId)) return sync.holdUpdate(chatId, text, updatedAt);
       if (sync.owesNewerEdit(chatId, updatedAt)) return;
       sync.settle(chatId);
       put(chatId, text);
     },
 
-    applyDraftCleared(chatId, updatedAt) {
+    applyDraftCleared(chatId, updatedAt, from) {
+      if (sync.isOwnEcho(chatId, from)) return;
       if (sync.isFocused(chatId)) {
         // Nothing typed here is unconfirmed, so the text on screen is the draft that was just sent or emptied elsewhere.
         if (!sync.owes(chatId) && updatedAt >= sync.editedAt(chatId)) {
@@ -153,8 +153,6 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       sync.settle(chatId);
       if (chatId in get().drafts) put(chatId, undefined);
     },
-
-    resendPendingOnReconnect: sync.resend,
 
     _reset() {
       for (const chatId of Object.keys(get().drafts)) persist(chatId, undefined);

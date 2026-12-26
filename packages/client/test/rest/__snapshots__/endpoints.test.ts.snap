@@ -190,7 +190,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/views/x/send",
   "DELETE /api/views/x",
   "GET /api/pads/x",
-  "POST /api/pads "x"",
+  "POST /api/pads {"id":"x-1","name":"x","device":"desktop","chatId":"c"}",
   "POST /api/pads/x/screens {"screens":"x"}",
   "PATCH /api/pads/x "x"",
   "POST /api/pads/x/send {"id":"x"}",

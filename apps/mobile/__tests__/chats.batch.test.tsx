@@ -6,6 +6,7 @@
 
 import { useListViewStore } from '@patch/client';
 import React from 'react';
+import { useUiStore } from '../src/stores/uiStore';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,
@@ -218,6 +219,15 @@ describe('Batch view', () => {
     openBatch(r);
     actSync(() => findHost(r.root, byTestId('batch-start-20')).props['onPress']());
     expect(startBatchSpy).toHaveBeenCalledWith({ type: 'time', minutes: 20 });
+  });
+
+  it('says so where the start was pressed when the server does not take it', async () => {
+    startBatchSpy.mockRejectedValueOnce(new Error('refused'));
+    useUiStore.setState({ errors: [] });
+    const r = renderRN(<ChatsScreen />);
+    openBatch(r);
+    actSync(() => findHost(r.root, byTestId('batch-start-20')).props['onPress']());
+    await vi.waitFor(() => expect(useUiStore.getState().errors).toHaveLength(1));
   });
 
   it('before check-in, lists members marked only "waiting"', () => {

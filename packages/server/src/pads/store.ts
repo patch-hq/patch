@@ -233,12 +233,19 @@ export class PadStore {
     writeJson(this.file(pad.id), pad);
   }
 
-  create(input: { name: string; app: string | null; chatId: string; device: Device }): PadRecord {
+  /** `id` is one the device chose: the caller has already seen that no pad holds it. */
+  create(input: {
+    name: string;
+    app: string | null;
+    chatId: string;
+    device: Device;
+    id?: string;
+  }): PadRecord {
     if (!input.name?.trim()) throw new PadError(400, 'a pad needs a name');
     if (!input.chatId)
       throw new PadError(400, 'chatId is required: Send delivers changes into this chat');
-    let id = slugify(input.name);
-    while (existsSync(this.dir(id)))
+    let id = input.id ?? slugify(input.name);
+    while (input.id === undefined && existsSync(this.dir(id)))
       id = `${slugify(input.name).slice(0, 44)}-${newHex().slice(0, 4)}`;
     const now = Date.now();
     return this.save({

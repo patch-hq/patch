@@ -11,9 +11,10 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Layers, X } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
+import { useUiStore } from '../stores/uiStore';
 import { useRosterRows } from '../stores/rosterIndex';
 import { ChatStatusBadge } from './ChatStatusBadge';
-import { deriveBadge } from '@patch/wire';
+import { deriveBadge, errorCopy } from '@patch/wire';
 import { EmptyState } from './EmptyState';
 import { EMPTY_STATES } from '../lib/emptyStates';
 import { deriveChatTitle } from '../lib/labels';
@@ -28,6 +29,13 @@ const CHECK_IN_CHOICES: { label: string; choice: BatchCheckInChoice }[] = [
 
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/** A batch step the server does not take says so where it was pressed. */
+function said(call: Promise<unknown>): void {
+  call.catch((e: unknown) =>
+    useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e as Error }),
+  );
 }
 
 export function BatchView(): React.ReactElement {
@@ -64,7 +72,7 @@ export function BatchView(): React.ReactElement {
               key={label}
               testID={`batch-start-${choice.type === 'time' ? choice.minutes : 'all-done'}`}
               accessibilityRole="button"
-              onPress={() => void start(choice)}
+              onPress={() => said(start(choice))}
               style={{
                 paddingVertical: space.sm,
                 paddingHorizontal: space.md,
@@ -101,7 +109,7 @@ export function BatchView(): React.ReactElement {
             <Pressable
               testID="batch-checkin-now"
               accessibilityRole="button"
-              onPress={() => void checkInNow()}
+              onPress={() => said(checkInNow())}
               hitSlop={10}
             >
               <Text style={{ ...typography.label, color: colors.leaf }}>Check in now</Text>
@@ -110,7 +118,7 @@ export function BatchView(): React.ReactElement {
           <Pressable
             testID="batch-end"
             accessibilityRole="button"
-            onPress={() => void end()}
+            onPress={() => said(end())}
             hitSlop={10}
           >
             <Text style={{ ...typography.label, color: colors.leaf }}>End batch</Text>
@@ -142,7 +150,7 @@ export function BatchView(): React.ReactElement {
             testID={`batch-remove-${chatId}`}
             accessibilityRole="button"
             accessibilityLabel="remove from batch"
-            onPress={() => void removeMember(chatId)}
+            onPress={() => said(removeMember(chatId))}
             hitSlop={10}
           >
             <X size={16} color={colors.ink3} />

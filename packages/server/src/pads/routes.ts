@@ -56,6 +56,7 @@ import {
   slugify,
   SHARE_TTL_MS,
   deviceId,
+  validId,
   type Batch,
   type Device,
   type PadRecord,
@@ -614,6 +615,21 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           throw new PadError(400, `chatId "${String(b['chatId'])}" is not a chat on this server`);
         }
         const device: Device = b['device'] === 'phone' ? 'phone' : 'desktop';
+        // An id the device chose names the pad: the same request again is the pad already made, whatever came of the answer.
+        const chosen = b['id'];
+        if (chosen !== undefined) {
+          if (!validId(chosen)) throw new PadError(400, 'id is not a valid pad id');
+          const held = store.get(chosen);
+          if (held) {
+            if (
+              held.name !== String(b['name'] ?? '').trim() ||
+              held.chatId !== String(b['chatId'])
+            ) {
+              throw new PadError(409, `a different pad already has the id "${chosen}"`);
+            }
+            return view(held);
+          }
+        }
         const captured = Array.isArray(b['screens']) ? b['screens'] : [];
         const picks = Array.isArray(b['from']) ? b['from'] : [];
         const pad = store.create({
@@ -621,6 +637,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           app: typeof b['app'] === 'string' && b['app'] ? b['app'] : null,
           chatId: String(b['chatId']),
           device,
+          ...(chosen !== undefined ? { id: chosen } : {}),
         });
         try {
           if (captured.length === 0 && picks.length === 0) {

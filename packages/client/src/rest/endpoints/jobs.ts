@@ -11,7 +11,7 @@ export const jobsApi = {
       `/api/chats/${encodeURIComponent(chatId)}/jobs`,
     ),
   createJob: (body: unknown, signal?: AbortSignal) =>
-    request<unknown>('/api/jobs', { method: 'POST', body, signal }),
+    request<unknown>('/api/jobs', { method: 'POST', repeatable: true, body, signal }),
   patchJob: (id: string, body: unknown, signal?: AbortSignal) =>
     request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal }),
   /** The addresses webhook jobs listen on, each with how many jobs use it. */
@@ -119,9 +119,15 @@ export const jobsApi = {
   deleteHook: (id: string) =>
     request<void>(`/api/hooks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   enableHook: (id: string) =>
-    request<Hook>(`/api/hooks/${encodeURIComponent(id)}/enable`, { method: 'POST' }),
+    request<Hook>(`/api/hooks/${encodeURIComponent(id)}/enable`, {
+      method: 'POST',
+      repeatable: true,
+    }),
   disableHook: (id: string) =>
-    request<Hook>(`/api/hooks/${encodeURIComponent(id)}/disable`, { method: 'POST' }),
+    request<Hook>(`/api/hooks/${encodeURIComponent(id)}/disable`, {
+      method: 'POST',
+      repeatable: true,
+    }),
   jobWebhooks: (id: string) =>
     request<{ webhooks: unknown[]; last?: WebhookLast }>(
       `/api/jobs/${encodeURIComponent(id)}/webhooks?limit=1`,
@@ -186,9 +192,15 @@ export const jobsApi = {
       }>;
     }>(`/api/jobs/${encodeURIComponent(id)}/queue`),
   enableJob: (id: string) =>
-    request<unknown>(`/api/jobs/${encodeURIComponent(id)}/enable`, { method: 'POST' }),
+    request<unknown>(`/api/jobs/${encodeURIComponent(id)}/enable`, {
+      method: 'POST',
+      repeatable: true,
+    }),
   disableJob: (id: string) =>
-    request<unknown>(`/api/jobs/${encodeURIComponent(id)}/disable`, { method: 'POST' }),
+    request<unknown>(`/api/jobs/${encodeURIComponent(id)}/disable`, {
+      method: 'POST',
+      repeatable: true,
+    }),
   // POST /api/jobs/:id/run (spec/08 ## Manual run) — fires the job's action
   // once, immediately, outside its normal trigger.
   // `draft` fires that unsaved patch body instead of the saved job.
@@ -208,6 +220,7 @@ export const jobsApi = {
   translateRecurrenceRule: (hostId: string, phrase: string) =>
     request<{ rrule: string; description: string }>('/api/jobs/recurrence/translate', {
       method: 'POST',
+      repeatable: true,
       body: { hostId, phrase },
     }),
 };

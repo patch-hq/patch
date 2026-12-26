@@ -514,10 +514,11 @@ describe('NewChat — setup quick picks', () => {
     typeText(r, 'go');
     await send(r);
     await vi.waitFor(() =>
-      expect(outbox.list().flatMap((e) => (e.kind === 'change' ? [e.name] : []))).toEqual([
-        'chat.spawn',
-        'chat.effort',
-      ]),
+      expect(
+        outbox
+          .list()
+          .flatMap((e) => (e.kind === 'change' && e.name !== 'draft.sync' ? [e.name] : [])),
+      ).toEqual(['chat.spawn', 'chat.effort']),
     );
     expect(wsSend.mock.calls.filter((c) => c[0]?.type === 'chat.effort_request')).toHaveLength(0);
   });

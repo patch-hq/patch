@@ -4,15 +4,9 @@
 // Pending ticks live here, not in a component, so leaving the page does not cancel one.
 
 import { createAccountStore } from './accountStore.js';
-import {
-  errorCopy,
-  taskOpFrame,
-  type TaskArea,
-  type TaskItem,
-  type TaskOp,
-  type TasksStateEvent,
-} from '@patch/wire';
-import { deliveryPlatform, platform } from '../platform.js';
+import { type TaskArea, type TaskItem, type TaskOp, type TasksStateEvent } from '@patch/wire';
+import { changeNow } from '../changes/submit.js';
+import { outbox } from '../delivery/outbox.js';
 
 export const TASK_UNDO_MS = 5000;
 
@@ -36,15 +30,9 @@ interface TasksState {
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
-/** Send one op. False, with an error toast, when it could not go out: nothing is dropped silently. */
-export function sendTaskOp(op: TaskOp): boolean {
-  try {
-    deliveryPlatform().send(taskOpFrame(op));
-    return true;
-  } catch (err) {
-    platform().toast.error(errorCopy.failed('edit'), { detail: (err as Error).message });
-    return false;
-  }
+/** Make one edit of the areas or tasks: stored on the device, sent in order, and shown as not sent if the server does not take it. */
+export function sendTaskOp(op: TaskOp): void {
+  changeNow('task.op', op);
 }
 
 /** A surface-minted id for an area or a task. */
@@ -56,6 +44,18 @@ export function newTaskId(prefix: 'area' | 'task'): string {
 export function taskOfChat(tasks: readonly TaskItem[], chatId: string): TaskItem | undefined {
   return tasks.find((t) => t.chatIds.includes(chatId));
 }
+
+/** Whether the outbox still holds the complete of `taskId`, sent or not. */
+const completing = (taskId: string): boolean =>
+  outbox
+    .inLane('tasks')
+    .some(
+      (e) =>
+        e.kind === 'change' &&
+        e.name === 'task.op' &&
+        (e.body as TaskOp).kind === 'task.complete' &&
+        (e.body as { id: string }).id === taskId,
+    );
 
 const without = (pending: TasksState['pending'], taskId: string): TasksState['pending'] => {
   const { [taskId]: _gone, ...rest } = pending;
@@ -96,10 +96,8 @@ export const useTasksStore = createAccountStore<TasksState>((set, get) => ({
       taskId,
       setTimeout(() => {
         timers.delete(taskId);
-        // Not sent, so not done: the tick is undone and the toast says why.
-        if (sendTaskOp({ kind: 'task.complete', id: taskId })) {
-          set((s) => ({ pending: { ...s.pending, [taskId]: { sentAt: Date.now(), dueAt } } }));
-        } else set((s) => ({ pending: without(s.pending, taskId) }));
+        sendTaskOp({ kind: 'task.complete', id: taskId });
+        set((s) => ({ pending: { ...s.pending, [taskId]: { sentAt: Date.now(), dueAt } } }));
       }, TASK_UNDO_MS),
     );
   },
@@ -122,3 +120,15 @@ export const useTasksStore = createAccountStore<TasksState>((set, get) => ({
     set({ areas: [], tasks: [], loadError: null, loaded: false, pending: {} });
   },
 }));
+
+// A complete the person discards leaves the outbox without the server having acted on it: the row is unticked then, not before,
+// so a tick that is held or not sent keeps reading as ticked beside the note that says so.
+outbox.subscribe((change) => {
+  if (change.type !== 'remove' || change.delivered || change.lane !== 'tasks') return;
+  const { pending } = useTasksStore.getState();
+  const kept = Object.fromEntries(
+    Object.entries(pending).filter(([id, p]) => p.sentAt === null || completing(id)),
+  );
+  if (Object.keys(kept).length !== Object.keys(pending).length)
+    useTasksStore.setState({ pending: kept });
+});
