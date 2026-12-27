@@ -174,6 +174,8 @@ describe('snoozeDeps', () => {
 
 describe('useSnoozeChoices', () => {
   it('offers the rows at the account hours', () => {
+    // A Sunday would fold "next week" into "tomorrow morning", so pin a Wednesday.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 10, 0, 0) });
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     let ids: string[] = [];
@@ -184,6 +186,7 @@ describe('useSnoozeChoices', () => {
     act(() => void create(createElement(Probe)));
     expect(ids).not.toContain('until-done');
     expect(ids).toContain('next-week');
+    vi.useRealTimers();
   });
 });
 
