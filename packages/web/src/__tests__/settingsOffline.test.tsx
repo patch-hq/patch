@@ -77,7 +77,11 @@ function mount() {
 const modelPill = (): string | undefined =>
   screen.getByTestId('chat-model').querySelector('.model-pill-label')?.textContent ?? undefined;
 const effortPill = (): HTMLElement => screen.getByTestId('chat-effort');
-const flush = (ms = 0): Promise<void> => act(() => vi.advanceTimersByTimeAsync(ms));
+const flush = async (ms = 0): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
 const errors = (): number => useUiStore.getState().errors.length;
 
 function pickModel(): void {
