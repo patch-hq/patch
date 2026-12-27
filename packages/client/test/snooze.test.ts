@@ -176,12 +176,18 @@ describe('useSnoozeChoices', () => {
   it('offers the rows at the account hours', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
+    // A Wednesday: on a Sunday "tomorrow morning" is Monday and swallows "next week".
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 12, 0, 0) });
     let ids: string[] = [];
     const Probe = (): null => {
       ids = useSnoozeChoices().map((c) => c.id);
       return null;
     };
-    act(() => void create(createElement(Probe)));
+    try {
+      act(() => void create(createElement(Probe)));
+    } finally {
+      vi.useRealTimers();
+    }
     expect(ids).not.toContain('until-done');
     expect(ids).toContain('next-week');
   });
