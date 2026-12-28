@@ -318,7 +318,8 @@ describe('redelivery', () => {
     const first = h.greeted({ changes: true });
     await submitChange('chat.stop', { chatId: 'c1' });
     await vi.advanceTimersByTimeAsync(0);
-    const changes = () => wire.sent.filter((e) => e.type === 'change') as Array<{ id: string }>;
+    const changes = () => wire.sent.filter((e) => e.type === 'change');
+    const changeId = (i: number) => (changes()[i] as unknown as { id: string }).id;
     wire.sent = changes();
     expect(changes()).toHaveLength(1);
 
@@ -336,7 +337,7 @@ describe('redelivery', () => {
 
     closeLate({ code: 1006 });
     await vi.advanceTimersByTimeAsync(0);
-    second.receive({ type: 'change.result', id: changes()[1]!.id, outcome: 'done' });
+    second.receive({ type: 'change.result', id: changeId(1), outcome: 'done' });
     await vi.advanceTimersByTimeAsync(0);
     expect(outbox.list()).toHaveLength(0);
   });
