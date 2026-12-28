@@ -358,18 +358,18 @@ describe('a failed storage write belongs to its own entry', () => {
     const logged: unknown[] = [];
     const box = w.make({
       storage: {
-        set: (k, v) => void w.store.set(k, v),
-        delete: (k) => {
+        set: (k: string, v: string) => void w.store.set(k, v),
+        delete: (k: string) => {
           if (failDelete) {
             failDelete = false;
             throw new Error('disk gone');
           }
           w.store.delete(k);
         },
-        entries: (prefix) => [...w.store].filter(([k]) => k.startsWith(prefix)),
+        entries: (prefix: string) => [...w.store].filter(([k]) => k.startsWith(prefix)),
       },
       writeFailed: (e: Error) => void logged.push(e),
-    } as never);
+    });
     await box.submit(pin('a', true));
     w.calls[0]!.resolve();
     await settle();

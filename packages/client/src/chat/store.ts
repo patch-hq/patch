@@ -10,7 +10,7 @@ import { optimisticActions, type OptimisticActions } from './optimistic.js';
 import { permissionActions, type PermissionActions } from './permissions.js';
 import { whenConfigured } from '../platform.js';
 import { chatPlatform, savedList } from './persistence.js';
-import { createDraft, emptyLedger, ledgerAdd, type Ledger, type QueueRefusal } from './draft.js';
+import { emptyLedger, type Ledger, type QueueRefusal } from './draft.js';
 import { reduceEvents } from './reduce.js';
 import { newRow, mergeSnapshotRow, sameRow, type RowInput } from './rows.js';
 import { resetChatWindows } from './window.js';

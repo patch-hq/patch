@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  newRow,
   api,
   configureClient,
   observeSpawnAnswer,
@@ -96,6 +95,15 @@ describe('a new chat the server holds for its host', () => {
       error: { code: 'internal', message: 'x' },
     } as never);
     observeSpawnAnswer({ type: 'chat.state', chatId: 'n1' } as never);
+    observeSpawnAnswer({
+      type: 'chat.error',
+      error: { code: 'no_model_catalogue', message: 'x' },
+    } as never);
+    observeSpawnAnswer({
+      type: 'chat.error',
+      chatId: 'none',
+      error: { code: 'no_model_catalogue', message: 'x' },
+    } as never);
     await settle();
     expect(outbox.inLane('n1')).toHaveLength(1);
     expect(outbox.inLane('n1')[0]?.failure).toBeUndefined();
@@ -125,5 +133,18 @@ describe('how a new chat’s spawn ended', () => {
       detail: expect.stringContaining('no_model_catalogue'),
     });
     expect(await spawnOutcome('n1')).toMatchObject({ ok: false });
+  });
+
+  it('is not sent, with no detail, when the hour runs out before the host answers', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(api, 'createChat').mockResolvedValue({ chatId: 'n1', folder: '/f', status: 'held' });
+      await submitChange('chat.spawn', spawn);
+      const outcome = spawnOutcome('n1');
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000 + 1000);
+      expect(await outcome).toMatchObject({ ok: false, detail: null });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
