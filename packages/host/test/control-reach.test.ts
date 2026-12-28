@@ -2,7 +2,7 @@
 // does not run (spec/03 § Cross-chat tools), which of them hand a chat not here to the server, and
 // what a chat starts through them. Reaching beyond its lineage needs a person's leave.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,24 +22,10 @@ import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
 const LOCAL_KEY = 'local-secret';
-/** A tenth of a second of silence. */
-function wav(): Buffer {
-  const data = Buffer.alloc(4800);
-  const head = Buffer.alloc(44);
-  head.write('RIFF', 0);
-  head.writeUInt32LE(36 + data.length, 4);
-  head.write('WAVEfmt ', 8);
-  head.writeUInt32LE(16, 16);
-  head.writeUInt16LE(1, 20);
-  head.writeUInt16LE(1, 22);
-  head.writeUInt32LE(24_000, 24);
-  head.writeUInt32LE(48_000, 28);
-  head.writeUInt16LE(2, 32);
-  head.writeUInt16LE(16, 34);
-  head.write('data', 36);
-  head.writeUInt32LE(data.length, 40);
-  return Buffer.concat([head, data]);
-}
+// Decoding needs ffmpeg, which a CI runner does not have.
+vi.mock('../src/audio/ffmpegDecode.js', () => ({
+  decodeWithFfmpeg: async () => new Int16Array(2400),
+}));
 
 const HOST = { authorization: `Bearer ${LOCAL_KEY}` };
 
@@ -158,7 +144,7 @@ const HERE_OR_THROUGH_THE_SERVER: Array<[method: 'POST', url: string, body?: obj
 ];
 
 const CLIP = join(mkdtempSync(join(tmpdir(), 'patch-reach-clip-')), 'clip.wav');
-writeFileSync(CLIP, wav());
+writeFileSync(CLIP, 'a clip');
 
 /** Every route that acts on a chat this host has, and what it needs for one outside the caller's lineage. */
 const NAMING_A_CHAT: Array<
