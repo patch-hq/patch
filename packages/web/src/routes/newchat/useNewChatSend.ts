@@ -7,6 +7,7 @@ import {
   pendingChatRow,
   submitChange,
   usePresenceStore,
+  discardChange,
   spawnOutcome,
   useChatStore,
   useComposerDraftStore,
@@ -251,12 +252,13 @@ export function useNewChatSend({
     if (usePresenceStore.getState().connection !== 'connected') return true;
     const outcome = await spawnOutcome(chatId);
     if (outcome.ok) return true;
-    useChatStore.getState().removeChat(chatId);
-    const human = errorCopy.fromCode(
-      { code: '', message: outcome.detail ?? outcome.message },
-      'spawn',
-    );
-    pushError(human.title, humanToast(human));
+    // The kept draft owns what was typed, so the failed spawn is not also left in the outbox with its own Send again.
+    // `detail` is the host's code and words, as the outbox already made them from the refusal.
+    if (!outcome.discarded) {
+      useChatStore.getState().removeChat(chatId);
+      discardChange(chatId, outcome.localId);
+      pushError(errorCopy.failed('create'), { detail: outcome.detail ?? outcome.message });
+    }
     setSubmitting(false);
     return false;
   }

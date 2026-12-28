@@ -33,7 +33,7 @@ function applyAll(row: ChatRow, changes: readonly ChangeEntry[]): ChatRow {
 
 /**
  * The chat list as the person left it: each row with the changes still in the outbox applied in order,
- * and a row for every new chat the server does not have yet. A change that is not sent is not applied (`isApplied`). Cost is the rows plus the changes, however many of either.
+ * and a row for every new chat the server does not have yet. Not-sent changes are skipped (`isApplied`).
  */
 export function foldChats(rows: readonly ChatRow[], entries: readonly QueueEntry[]): ChatRow[] {
   const lanes = changesByLane(entries);

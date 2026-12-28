@@ -79,7 +79,6 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   /** Drop a chat and everything held for it; returns what was held, to `restoreChat` if the delete is refused. */
   removeChat(chatId: string): ChatSnapshot | null;
   restoreChat(snapshot: ChatSnapshot): void;
-  /** Drop a chat that never came into existence (a refused spawn) and ignore later events naming it. */
   _reset(): void;
 }
 

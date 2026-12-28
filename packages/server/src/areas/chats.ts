@@ -37,7 +37,7 @@ export function buildChatsArea(
 ): void {
   const { log, registry, idGenerator, chatState, hostLink } = core;
   const { hub, serverQueue, settings, drafts, artifacts } = deps;
-  const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
+  const dropHeld = (chatId: string): string[] => serverQueue.clear(chatId);
   const gate = reachGate(chatState, () => settings.current().agentsControlChats);
   registerChatRoutes(app, {
     gate,

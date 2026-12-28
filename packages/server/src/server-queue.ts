@@ -687,11 +687,11 @@ export class ServerQueue {
     return true;
   }
 
-  /** The chat's held messages and requests are dropped, and surfaces told. */
-  clear(chatId: string): void {
+  /** The chat's held messages and requests are dropped, and surfaces told. Returns the messages' text, in order. */
+  clear(chatId: string): string[] {
     this.requests.delete(chatId);
     const items = this.queues.get(chatId);
-    if (!items) return;
+    if (!items) return [];
     this.queues.delete(chatId);
     this.save();
     for (const item of items) {
@@ -703,6 +703,7 @@ export class ServerQueue {
       });
     }
     this.owedChanged(chatId);
+    return items.map((i) => i.event.message);
   }
 
   /** The server holds the message: it is the surface's no more, and `gate` still takes the host's own acknowledgement for it landing. */

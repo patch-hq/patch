@@ -44,6 +44,13 @@ const SpawnBody = z
 /** The host re-reads its backend credential before it creates the chat, so a cold host can take well over 5s. */
 const SPAWN_ERROR_WAIT_MS = 20_000;
 
+/** What a host answers a spawn with when it will not make the chat. */
+const SPAWN_REFUSALS: ReadonlySet<string> = new Set([
+  'no_model_catalogue',
+  'account_not_found',
+  'folder_not_found',
+]);
+
 interface SpawnFailure {
   code: Open<ChatErrorCode>;
   message: string;
@@ -63,13 +70,14 @@ export function registerSpawnRoutes(
 ): void {
   const waiting = new Map<string, Waiter>();
 
-  const settle = (chatId: string, result: SpawnFailure | 'spawned'): void => {
+  const settle = (chatId: string, result: SpawnFailure | 'spawned'): boolean => {
     const w = waiting.get(chatId);
-    if (!w) return;
+    if (!w) return false;
     waiting.delete(chatId);
     deps.hostLink.forgetSpawn(chatId);
     clearTimeout(w.timer);
     w.resolve(result);
+    return true;
   };
 
   deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
@@ -77,12 +85,38 @@ export function registerSpawnRoutes(
     if (fromHostId === null) return;
     if (event.type === 'chat.spawned') settle(event.chatId, 'spawned');
     if (event.type !== 'chat.error') return;
-    settle(event.chatId, {
+    const answered = settle(event.chatId, {
       code: event.error.code,
       message: event.error.message,
       wireChatId: event.chatId,
     });
+    // No request is waiting: the spawn was held for a host that was away, and this is its answer on its return.
+    if (!answered && SPAWN_REFUSALS.has(event.error.code)) void recordHeldRefusal(event);
   });
+
+  /** The chat says why it could not start, the way a held message that ran out does: kept, told to every device. */
+  async function recordHeldRefusal(
+    event: Extract<WireEvent, { type: 'chat.error' }>,
+  ): Promise<void> {
+    try {
+      const row = await deps.roster.get(event.chatId);
+      if (row?.spawnHeld !== true) return;
+      // What the person wrote into it cannot be delivered to a chat that does not exist: it is taken back off the
+      // queue and quoted, so it is not lost and the chat reads Not sent.
+      const unsent = deps.dropHeld(event.chatId);
+      const quoted = unsent.map((m) => `“${m.length > 80 ? `${m.slice(0, 80)}…` : m}”`).join(' ');
+      const state = await deps.chatState.markHeldExpired(
+        event.chatId,
+        `The host could not start this chat: ${event.error.message}.${quoted === '' ? '' : ` Not sent: ${quoted}`}`,
+      );
+      if (state) deps.broadcastChatState?.(state);
+    } catch (err) {
+      deps.logger.error(
+        { err, chatId: event.chatId },
+        'a held spawn was refused but its chat could not be told',
+      );
+    }
+  }
 
   app.post(
     '/api/chats',
@@ -160,7 +194,7 @@ export function registerSpawnRoutes(
           await deps.chatState.holdSpawn({ chatId, hostId, folder, localId }),
         );
         deps.logger.info({ chatId, hostId, folder }, 'spawn held for an offline host');
-        return reply.code(202).send({ chatId, folder, status: 'held' });
+        return reply.code(202).send({ chatId, folder, status: 'pending' });
       }
 
       // The waiter is registered before the frame goes out so a fast reply is never missed.

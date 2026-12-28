@@ -101,7 +101,11 @@ export class ChatFrames {
   private async spawned(event: Extract<WireEvent, { type: 'chat.spawned' }>): Promise<ChatSummary> {
     const jobId = this.t.takeSpawnJob(event.chatId);
     const held = this.t.held(event.chatId);
-    if (held) return held;
+    if (held) {
+      if (held.spawnHeld === undefined) return held;
+      const { spawnHeld: _held, ...taken } = held;
+      return this.t.put(taken);
+    }
     const row = spawnedRow(event, jobId, this.t.now());
     // A spawn owed its first turn is born running, not idle.
     return this.t.put(

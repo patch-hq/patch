@@ -139,11 +139,10 @@ describe('chat REST routes', () => {
       const started = Date.now();
       const first = await spawn();
       expect(first.statusCode).toBe(202);
-      // `held` tells the device the host's own answer is still to come, so it waits for it.
       expect(first.json()).toMatchObject({
         chatId: 'device-chosen-id',
         folder: '/tmp/x',
-        status: 'held',
+        status: 'pending',
       });
       expect(Date.now() - started).toBeLessThan(2_000);
       const frames = () => hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request');

@@ -44,7 +44,7 @@ export const chatsApi = {
     },
     signal?: AbortSignal,
   ) =>
-    request<{ chatId: string; folder: string; status: 'pending' | 'held' }>('/api/chats', {
+    request<{ chatId: string; folder: string; status: 'pending' }>('/api/chats', {
       method: 'POST',
       repeatable: true,
       body,

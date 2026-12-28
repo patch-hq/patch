@@ -54,7 +54,7 @@ export class ServerEdits {
     folder: string;
     localId: string | undefined;
   }): Promise<ChatStateEvent> {
-    const row = spawnedRow(spawn, null, this.t.now());
+    const row = { ...spawnedRow(spawn, null, this.t.now()), spawnHeld: true as const };
     return this.t.eventOf(
       await this.t.put(spawn.localId === undefined ? row : { ...row, spawnLocalId: spawn.localId }),
     );

@@ -74,6 +74,9 @@ outbox.subscribe((change) => {
   index();
   if (change.type === 'remove') {
     if (!change.delivered) void refreshRoster();
+  } else if (change.type === 'failed') {
+    // The row was laid over while the change was held; a refusal is not applied, so the server's own row comes back.
+    void refreshRoster();
   } else if (change.entry.kind === 'change') {
     lay([change.entry.lane]);
   }

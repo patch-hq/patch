@@ -6,7 +6,6 @@ import { chatPlatform, keepTranscripts } from './persistence.js';
 import { isResident, useChatStore } from './store.js';
 import { CHAT_STREAM_TYPES } from './streamTypes.js';
 import { growChatWindow } from './window.js';
-import { observeSpawnAnswer } from '../changes/spawnAnswer.js';
 
 /** A host refused an action that has no chat of its own to land on (`pending-spawn`). */
 export const hostRefused = createSignal<void>();
@@ -58,7 +57,6 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface 
         }
         if (event.chatId === 'pending-spawn') surfaceHostRefusal(event);
       }
-      observeSpawnAnswer(event);
       return surface.observe?.(event);
     },
     apply(batch) {
