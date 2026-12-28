@@ -21,7 +21,7 @@ import {
 } from '@patch/auth';
 import { ulid } from 'ulid';
 import { z } from 'zod';
-import { AUTH_CLOSE_REASONS, needsPerson, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { AUTH_CLOSE_REASONS, SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   decodeDeviceControl,
   encodeDeviceControl,
@@ -34,7 +34,6 @@ import { DIAG_CLIP_MAX_BYTES, DeviceDiag, DiagError } from './device-diag.js';
 import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
-import { hasPersonsWord } from './caller/caller.js';
 import { authed } from './http/authed.js';
 import {
   allowFrames,
@@ -533,17 +532,13 @@ export function registerDeviceControlRoute(
   // device off, including a connection that is already open.
   app.post(
     '/api/devices',
-    authed(deps.registry, async (req, reply, caller) => {
+    authed(deps.registry, async (req, reply) => {
       const parsed = AddDeviceBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({
           error: 'invalid_input',
           message: 'label is required (1-60 characters), and kind is voice-device, screen or tv',
         });
-      }
-      // A screen is an app a person answers on, so only a person's word makes one.
-      if (parsed.data.kind === 'screen' && !hasPersonsWord(caller)) {
-        return reply.code(403).send(needsPerson('add a screen'));
       }
       const key = deps.registry.getAccountPrivateKey();
       if (!key) return reply.code(503).send({ error: 'no_account' });

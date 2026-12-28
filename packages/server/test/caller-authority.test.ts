@@ -243,7 +243,7 @@ describe('each kind of caller', () => {
       Object.entries(SURFACE_SCOPES)
         .filter(([, scopes]) => scopes.includes(scope))
         .map(([kind]) => kind);
-    expect(holding('person').sort()).toEqual(['desktop', 'mobile', 'screen', 'web']);
+    expect(holding('person').sort()).toEqual(['desktop', 'mobile', 'web']);
     expect(holding('mint').sort()).toEqual(['desktop', 'mobile', 'web']);
   });
 

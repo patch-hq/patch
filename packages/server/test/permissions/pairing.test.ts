@@ -2,6 +2,7 @@
 // one issued for the server's own machine, lets no other in. The machine's own pairs the first app (spec/10 § Surface linking).
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { personsApp } from '../../src/caller/caller.js';
 import { LOCAL_ADMIN_HEADER } from '../../src/local-admin.js';
 import { LOCAL_ADMIN_TOKEN, openServerSecrets } from '../../src/server-secrets.js';
 import { callerRig } from '../helpers/caller-rig.js';
@@ -91,14 +92,13 @@ describe('letting another app in', () => {
     expect(allowed.json()).toHaveProperty('code');
   });
 
-  it('a screen, which counts as an app, is added only from an app', async () => {
+  it('a screen, which anyone in the house may touch, answers no card and lets nothing in', async () => {
     rig = await callerRig();
-    const add = (headers: Headers, kind: string) =>
-      post(headers, '/api/devices', { label: 'Kitchen', kind });
-    const script = await local();
-    expect((await add(script, 'screen')).statusCode).toBe(403);
-    expect((await add(script, 'voice-device')).statusCode).toBe(200);
-    expect((await add(await rig.surface('web'), 'screen')).statusCode).toBe(200);
+    const screen = await rig.surface('screen');
+    expect(personsApp(rig.registry, 'srf-screen')).toBeUndefined();
+    for (const url of ['/api/auth/pair/start', '/api/devices', '/api/hooks']) {
+      expect((await post(screen, url)).statusCode, url).toBe(403);
+    }
   });
 
   it('the settings that say what agents may do are changed only in an app', async () => {
@@ -107,7 +107,11 @@ describe('letting another app in', () => {
       rig.app.inject({ method: 'PATCH', url, headers, payload });
     const web = await rig.surface('web');
     for (const url of ['/api/settings', '/api/settings/shared']) {
-      for (const headers of [await rig.surface('terminal'), await local()]) {
+      for (const headers of [
+        await rig.surface('terminal'),
+        await rig.surface('screen'),
+        await local(),
+      ]) {
         const refused = await patch(headers, url, { sensitiveActions: 'always' });
         expect(refused.statusCode, url).toBe(403);
       }

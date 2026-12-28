@@ -82,7 +82,7 @@ export type Caller = PublicCaller | KnownCaller;
 export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
 /**
- * A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones.
+ * A screen is a tablet anyone in the house may touch, so it has the account's API and is not taken as a person.
  * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person.
  */
 export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
@@ -91,7 +91,7 @@ export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   desktop: ['account', 'mint', 'revoke', 'person'],
   mobile: ['account', 'mint', 'revoke', 'person'],
   'voice-app': ['voice'],
-  screen: ['account', 'person'],
+  screen: ['account'],
   'voice-device': ['device'],
   tv: ['device'],
 };
@@ -128,9 +128,9 @@ const scopesOf = (s: { surfaceKind: SurfaceKind; surfaceId: string }): readonly 
 export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
   scopesOf(s).includes('person');
 
-/** Whether this surface is an app someone signed in to, Patch Voice included: no terminal, file or piece of hardware. */
+/** Whether this surface is an app someone signed in to, Patch Voice and a screen included: no terminal, file or other hardware. */
 export const isApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
-  isPersonsApp(s) || s.surfaceKind === 'voice-app';
+  isPersonsApp(s) || s.surfaceKind === 'voice-app' || s.surfaceKind === 'screen';
 
 /** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */
 export const hasPersonsWord = (caller: AuthedCaller): boolean =>
