@@ -4,7 +4,6 @@ import { Composer } from '../Composer';
 import { AgentRow } from './AgentRow';
 import { ChangeNotes } from '../ChangeNotes';
 import { DecisionCards } from './DecisionCards';
-import { SubscriptionAskCards } from './SubscriptionAskCard';
 
 export function ComposerArea({
   chatId,
@@ -18,7 +17,6 @@ export function ComposerArea({
   return (
     <>
       <DecisionCards chatId={chatId} />
-      <SubscriptionAskCards chatId={chatId} />
       <AgentRow agents={agents} />
       <ChangeNotes lane={chatId} />
       <Composer key={chatId} chatId={chatId} folder={folder} />

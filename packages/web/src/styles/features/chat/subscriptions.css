@@ -103,23 +103,6 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.sub-ask {
-  margin: var(--space-sm) 0;
-  padding: 14px var(--space-lg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-  font-size: var(--text-sm);
-}
-.sub-ask-b {
-  line-height: 1.5;
-}
-.sub-ask-a {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 10px;
-}
 @container (max-width: 600px) {
   .sub-row {
     padding: var(--space-sm) 14px;

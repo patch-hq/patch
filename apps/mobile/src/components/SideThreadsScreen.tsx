@@ -14,10 +14,11 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ChevronLeft, GitFork } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
-  changeNow,
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
+  type PermissionAnswer,
+  answerPermission,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
@@ -29,6 +30,7 @@ import { useSideThreadsStore } from '../stores/sideThreadsStore';
 import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/sideThreadActions';
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
+import { SensitiveCard } from './chat/SensitiveCard';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { NotLoaded } from './NotLoaded';
@@ -302,7 +304,6 @@ function ThreadPane({
   const permissions = useChatStore(
     (s) => s.sideThreadPermissions[`${chatId}::${branchId}`] ?? EMPTY_PERMISSIONS,
   );
-  const resolveSideThreadPermission = useChatStore((s) => s.resolveSideThreadPermission);
   const [text, setText] = React.useState('');
 
   const quoted =
@@ -353,66 +354,57 @@ function ThreadPane({
             <ChatMarkdown content={e.content} color={colors.ink} selectable={false} />
           </Pressable>
         ))}
-        {permissions.map((p) => (
-          <View
-            key={p.requestId}
-            testID="side-threads-permission-card"
-            style={{
-              backgroundColor: colors.waitingTint,
-              borderRadius: radii.radius,
-              padding: space.md,
-              marginBottom: space.sm,
-            }}
-          >
-            <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{p.tool}</Text>
-            {p.description ? (
-              <Text style={{ color: colors.ink2, marginTop: 2 }}>{p.description}</Text>
-            ) : null}
-            <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
-              <Pressable
-                testID="side-threads-permission-deny"
-                onPress={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: false,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.divider,
-                  borderRadius: radii.sm,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.xs,
-                }}
-              >
-                <Text style={{ color: colors.ink }}>Deny</Text>
-              </Pressable>
-              <Pressable
-                testID="side-threads-permission-approve"
-                onPress={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: true,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-                style={{
-                  backgroundColor: colors.leaf,
-                  borderRadius: radii.sm,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.xs,
-                }}
-              >
-                <Text style={{ color: colors.onAccent }}>Approve</Text>
-              </Pressable>
+        {permissions.map((p) => {
+          const onAnswer = (answer: PermissionAnswer): void =>
+            answerPermission({ chatId, branchId, requestId: p.requestId }, answer);
+          if (p.sensitive) {
+            return <SensitiveCard key={p.requestId} card={p.sensitive} onAnswer={onAnswer} />;
+          }
+          return (
+            <View
+              key={p.requestId}
+              testID="side-threads-permission-card"
+              style={{
+                backgroundColor: colors.waitingTint,
+                borderRadius: radii.radius,
+                padding: space.md,
+                marginBottom: space.sm,
+              }}
+            >
+              <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{p.tool}</Text>
+              {p.description ? (
+                <Text style={{ color: colors.ink2, marginTop: 2 }}>{p.description}</Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
+                <Pressable
+                  testID="side-threads-permission-deny"
+                  onPress={() => onAnswer('deny')}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.divider,
+                    borderRadius: radii.sm,
+                    paddingHorizontal: space.md,
+                    paddingVertical: space.xs,
+                  }}
+                >
+                  <Text style={{ color: colors.ink }}>Deny</Text>
+                </Pressable>
+                <Pressable
+                  testID="side-threads-permission-approve"
+                  onPress={() => onAnswer('approve')}
+                  style={{
+                    backgroundColor: colors.leaf,
+                    borderRadius: radii.sm,
+                    paddingHorizontal: space.md,
+                    paddingVertical: space.xs,
+                  }}
+                >
+                  <Text style={{ color: colors.onAccent }}>Approve</Text>
+                </Pressable>
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
       </ScrollView>
       <View
         testID={`side-threads-footer-${branchId}`}

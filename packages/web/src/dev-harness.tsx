@@ -1236,8 +1236,8 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     lastActivityAt: 0,
   },
-  // spec/08 § Subscriptions — drives the webhook-subscription e2e: the card asking to allow a
-  // subscription and a request it delivered.
+  // spec/08 § Subscriptions — drives the webhook-subscription e2e: an old request to
+  // subscribe and a request it delivered.
   {
     chatId: 'chat_webhook_sub',
     hostId: 'd1',
@@ -3190,7 +3190,7 @@ useChatStore.setState((s) => ({
         at: 2,
       },
     ],
-    // spec/08 § Subscriptions — the Allow card, then a delivered request as a job fire carrying
+    // spec/08 § Subscriptions — an old request to subscribe, then a delivered request as a job fire carrying
     // the subscription's line and the event.
     chat_webhook_sub: [
       {

@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 
-// Jobs → Webhooks, a webhook's page, Chat access, and a chat's subscription (spec/14 § Jobs view,
-// spec/08 § Webhook groups … § Chat access) in a real browser: the dev harness with a stateful
+// Jobs → Webhooks, a webhook's page, and a chat's subscription (spec/14 § Jobs view,
+// spec/08 § Webhook groups) in a real browser: the dev harness with a stateful
 // fake of the server's webhook routes.
 
 // The seeded requests are minutes old and must count as "today"; just after local midnight
@@ -119,8 +119,6 @@ function seed() {
     addresses,
     groups,
     requests,
-    access: { mode: 'list' as 'list' | 'any', chatIds: ['c_parcels'] },
-    sub: { state: 'pending' as 'pending' | 'allowed' | 'gone' },
     writes: [] as Array<{ method: string; path: string; body: unknown }>,
   };
 }
@@ -237,16 +235,8 @@ async function serve(page: Page, f: Fake, opts: { subscribed?: boolean } = {}): 
       }
       return json(route, {});
     }
-    if (path === '/api/webhook-access') {
-      if (method === 'PUT') f.access = body as Fake['access'];
-      return json(route, f.access);
-    }
-    m = /^\/api\/webhook-subscriptions\/([^/]+)(?:\/(allow|deny))?$/.exec(path);
-    if (m && method === 'DELETE') return json(route, { state: 'gone' });
-    if (m) {
-      if (m[2] === 'allow') f.sub.state = 'allowed';
-      if (m[2] === 'deny') f.sub.state = 'gone';
-      return json(route, { state: f.sub.state, chatId: 'chat_webhook_sub' });
+    if (/^\/api\/webhook-subscriptions\/[^/]+$/.test(path) && method === 'DELETE') {
+      return json(route, { state: 'gone' });
     }
     return route.fallback();
   });
@@ -327,7 +317,7 @@ test.describe('the list', () => {
     await expect(page.getByTestId('wh-row-Phone')).not.toContainText('All messages');
   });
 
-  test('opens New webhook and Chat access from the head', async ({ page }) => {
+  test('opens New webhook from the head', async ({ page }) => {
     await serve(page, seed());
     await openWebhooks(page);
     await page.getByTestId('wh-new').click();
@@ -436,56 +426,8 @@ test.describe('a group', () => {
   });
 });
 
-test.describe('chat access', () => {
-  test.use({ viewport: { width: 1400, height: 900 } });
-
-  test('switches between any chat and a list, and removes a chat from the list', async ({
-    page,
-  }) => {
-    const f = seed();
-    await serve(page, f);
-    await openWebhooks(page);
-    await page.getByTestId('wh-chat-access').click();
-    await expect(page.getByTestId('wh-access')).toBeVisible();
-    await expect(page.getByTestId('wh-allowed-chat')).toHaveCount(1);
-    await page.getByTestId('wh-remove-c_parcels').click();
-    await expect(page.getByTestId('wh-allowed-chat')).toHaveCount(0);
-    expect(f.access.chatIds).toEqual([]);
-    await page.getByRole('tab', { name: 'Any chat' }).click();
-    await expect(page.getByTestId('wh-allowed')).toHaveCount(0);
-    expect(f.access.mode).toBe('any');
-  });
-});
-
 test.describe('in a chat', () => {
   test.use({ viewport: { width: 1400, height: 900 } });
-
-  test('the Allow card asks in one sentence and Allow answers it', async ({ page }) => {
-    const f = seed();
-    await serve(page, f);
-    await page.goto(CHAT);
-    const card = page.getByTestId('webhook-subscription-card');
-    await expect(card).toContainText(
-      'Subscribe to the Personal messages webhooks for Delivery updates from Royal Mail, Evri and DPD?',
-      { timeout: 15_000 },
-    );
-    await page.getByTestId('webhook-subscription-allow').click();
-    await expect(page.getByTestId('webhook-subscription-result')).toHaveText('Allowed');
-    expect(f.writes.some((w) => w.path === '/api/webhook-subscriptions/j_sub/allow')).toBe(true);
-  });
-
-  test('a card answered earlier draws as answered after a reload, and Deny is possible', async ({
-    page,
-  }) => {
-    const f = seed();
-    f.sub.state = 'gone';
-    await serve(page, f);
-    await page.goto(CHAT);
-    await expect(page.getByTestId('webhook-subscription-result')).toHaveText('Denied', {
-      timeout: 15_000,
-    });
-    await expect(page.getByTestId('webhook-subscription-allow')).toHaveCount(0);
-  });
 
   test('the Subscribed row names the target, and the funnel shows the filter', async ({ page }) => {
     await serve(page, seed());
