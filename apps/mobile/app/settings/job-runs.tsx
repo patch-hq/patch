@@ -201,7 +201,15 @@ export default function JobRuns(): React.ReactElement {
               onPress={() => router.push(`/settings/job-editor?id=${id}` as `/settings/job-editor`)}
             />
           </View>
-          <View style={{ flexDirection: 'row', gap: space.xl, marginVertical: space.lg }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              columnGap: space.xl,
+              rowGap: space.md,
+              marginVertical: space.lg,
+            }}
+          >
             <Fact label="Schedule" value={triggerLabel(found.trigger)} />
             {next !== null ? (
               <Fact label="Next run" value={whenWords(next, now, zoneOrUtc(zone))} />

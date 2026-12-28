@@ -265,7 +265,7 @@ export function ToggleSwitch({
       disabled={disabled}
       onValueChange={onChange}
       trackColor={{ false: colors.divider, true: colors.leafSoft }}
-      thumbColor={value ? colors.leaf : colors.paper}
+      thumbColor={value ? colors.leaf : colors.ink3}
     />
   );
 }
