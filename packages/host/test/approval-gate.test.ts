@@ -410,6 +410,24 @@ describe('the cards open when a host goes down', () => {
     expect(JSON.parse(readFileSync(t.file, 'utf8'))).toEqual([]);
   });
 
+  it('leave alone an approval already used by the work that takes the host down', async () => {
+    const t = await setup();
+    const server = new ApprovalServer();
+    const done = t.gate.run(t.chatId, {
+      ...work([]),
+      run: async () => {
+        // The next host starts while the work is still running here.
+        const after = new OpenCards({ file: t.file, serverApi: server.request, logger });
+        await after.settle();
+      },
+    });
+    const { requestId } = await t.card();
+    t.answer(requestId, 'approve');
+    await done;
+    expect(server.cancelled).toEqual([]);
+    expect(t.server.cancelled).toEqual([]);
+  });
+
   it('an unreadable record is logged and does not stop the host', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-cards-'));
     const file = join(dir, 'open.json');

@@ -61,7 +61,13 @@ export interface BootInfra {
   /** Why this host started and how the last one ended; undefined when the run record could not be read (which is logged). */
   startReason: StartReason | undefined;
   /** Records why the host is stopping, then logs it. */
-  noteShutdown: (via: string, caller: string, extra?: Record<string, unknown>) => void;
+  noteShutdown: (
+    via: string,
+    caller: string,
+    extra?: Record<string, unknown>,
+    /** The chat that was allowed to stop this host, to be told when it is back. */
+    askedBy?: string,
+  ) => void;
   /** Marks the stop as finished: the last act of an orderly stop. */
   noteFinished: () => void;
   /** Stops the timers and closes the healthz listener. */
@@ -101,10 +107,10 @@ export async function startBootInfra(
   }
   // The run record is re-derivable: a failure to write it is logged loudly and
   // never stops the host.
-  const noteShutdown: BootInfra['noteShutdown'] = (via, caller, extra = {}) => {
+  const noteShutdown: BootInfra['noteShutdown'] = (via, caller, extra = {}, askedBy) => {
     logger.warn({ via, caller, ...extra }, 'patch-daemon: shutdown requested');
     try {
-      recordShutdown(config.patchHome, { via, caller });
+      recordShutdown(config.patchHome, { via, caller }, askedBy);
     } catch (err) {
       logger.error({ err }, 'patch-daemon: could not record the shutdown reason');
     }

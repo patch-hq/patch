@@ -3762,6 +3762,7 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
           install: (c: string) => calls.push(`install:${c}`),
           remove: (c: string) => calls.push(`remove-c:${c}`),
         },
+        owesUpdate: () => false,
         update: async () => ({ applied: false, message: 'knows of no available update' }),
         ...over,
       },

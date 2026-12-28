@@ -65,6 +65,7 @@ function service(
     target: 'linux-x64',
     autoUpdateHosts: () => true,
     activeCalls: () => 0,
+    tell: () => undefined,
     announce: () => undefined,
     logger: quietLogger,
     lifecycle: { own: () => undefined } as never,
@@ -515,6 +516,149 @@ describe('a host that has finished starting', () => {
     await svc.ready();
     expect(existsSync(join(home, 'versions', '1.0.1'))).toBe(false);
     expect(existsSync(join(home, 'versions', '1.0.0'))).toBe(true);
+  });
+});
+
+describe('an update a chat was allowed', () => {
+  const said = '[patch] The update of Patch you asked for';
+  const selfcheck = exited(EXIT.selfcheck, 'patch install: the new build cannot start');
+
+  /** A host that has started, checked and finished starting, and what it tells its chats. */
+  async function hostOn(version: string, over: Parameters<typeof service>[0] = {}) {
+    const told: string[] = [];
+    const host = service({
+      version,
+      tell: (chatId, message) => void told.push(`${chatId} ${message}`),
+      ...over,
+    });
+    host.svc.start();
+    const inner = host.svc as unknown as { lastCheckAt: number; flight: unknown };
+    await vi.waitFor(() => expect(inner.lastCheckAt > 0 && inner.flight === null).toBe(true));
+    await host.svc.ready();
+    return { ...host, told };
+  }
+  const landOn = (version: string) => {
+    mkdirSync(join(home, 'versions', version));
+    rmSync(join(home, 'current'));
+    symlinkSync(join(home, 'versions', version), join(home, 'current'));
+  };
+
+  it('is told once by the host it brought up, and does not run again', async () => {
+    expect(await service().svc.updateFor('c1')).toMatchObject({ applied: true });
+    landOn('1.0.1');
+    const after = await hostOn('1.0.1');
+    expect(after.told).toEqual([`c1 ${said} is done: updated 1.0.0 → 1.0.1`]);
+    expect(after.ran).not.toHaveBeenCalled();
+    expect(after.svc.owes('c1')).toBe(false);
+    expect((await hostOn('1.0.1')).told).toEqual([]);
+  });
+
+  it('that was put back is told why, and does not run again', async () => {
+    await service().svc.updateFor('c1');
+    await updateRecord(
+      home,
+      () => undefined,
+      (r) =>
+        afterFailure(
+          r,
+          r.attempt!.id,
+          '1.0.1',
+          { code: 'probation', message: 'never became ready', result: 'rolled-back' },
+          Date.now(),
+        ),
+    );
+    const after = await hostOn('1.0.0');
+    expect(after.told).toEqual([`c1 ${said} did not go through: never became ready`]);
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('that was cut off is told so', async () => {
+    await service().svc.updateFor('c1');
+    const after = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(after.told).toEqual([
+      `c1 ${said} did not go through: the update to 1.0.1 was interrupted during activate`,
+    ]);
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('held for a call goes when the call ends, still allowed', async () => {
+    let calls = 1;
+    const { svc, ran, told } = await hostOn('1.0.0', {
+      activeCalls: () => calls,
+      autoUpdateHosts: () => false,
+    });
+    expect(await svc.updateFor('c1')).toMatchObject({ applied: false, deferred: true });
+    expect(svc.owes('c1')).toBe(true);
+    calls = 0;
+    svc.callsEnded();
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
+    expect(svc.owes('c1')).toBe(true);
+    expect(told).toEqual([]);
+  });
+
+  it('held while the host restarts goes afterwards, with automatic updates off', async () => {
+    await service({ activeCalls: () => 1 }).svc.updateFor('c1');
+    const after = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(after.ran).toHaveBeenCalledOnce();
+    expect(after.told).toEqual([]);
+  });
+
+  it('held, then failing, is told why', async () => {
+    let calls = 1;
+    const { svc, told } = await hostOn('1.0.0', {
+      activeCalls: () => calls,
+      autoUpdateHosts: () => false,
+      installer: selfcheck,
+    });
+    await svc.updateFor('c1');
+    calls = 0;
+    svc.callsEnded();
+    await vi.waitFor(() =>
+      expect(told).toEqual([`c1 ${said} did not go through: the new build cannot start`]),
+    );
+    await vi.waitFor(() => expect(svc.owes('c1')).toBe(false));
+  });
+
+  it('held, then put here some other way, is told there was nothing to install', async () => {
+    await service({ activeCalls: () => 1 }).svc.updateFor('c1');
+    landOn('1.0.1');
+    const after = await hostOn('1.0.1');
+    after.svc.checkNow();
+    await vi.waitFor(() => expect(after.told).toHaveLength(1));
+    expect(after.told[0]).toContain(`c1 ${said} had nothing to install`);
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('that fails at once is answered there, and not told again', async () => {
+    const { svc, told } = await hostOn('1.0.0', {
+      autoUpdateHosts: () => false,
+      installer: selfcheck,
+    });
+    expect(await svc.updateFor('c1')).toMatchObject({
+      applied: false,
+      message: 'the new build cannot start',
+    });
+    expect(svc.owes('c1')).toBe(false);
+    expect(told).toEqual([]);
+  });
+
+  it('asked for again before its chat was told answers how it went, and does not run again', async () => {
+    await service().svc.updateFor('c1');
+    const { svc, ran } = service({ autoUpdateHosts: () => false });
+    svc.start();
+    await vi.waitFor(() => expect(svc.owes('c1')).toBe(true));
+    expect((await svc.updateFor('c1')).message).toContain('was interrupted');
+    expect(ran).not.toHaveBeenCalled();
+    expect(svc.owes('c1')).toBe(false);
+  });
+
+  it('asked for by two chats runs once and tells both', async () => {
+    const before = service();
+    await Promise.all([before.svc.updateFor('c1'), before.svc.updateFor('c2')]);
+    expect(before.ran).toHaveBeenCalledOnce();
+    landOn('1.0.1');
+    const { told } = await hostOn('1.0.1');
+    expect(told.map((t) => t.split(' ')[0]).sort()).toEqual(['c1', 'c2']);
   });
 });
 

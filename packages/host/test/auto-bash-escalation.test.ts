@@ -67,7 +67,11 @@ describe('auto-mode Bash escalation', () => {
   it('is denied immediately with no approval card', async () => {
     const { chatId, events, gate } = await setup('auto');
     const res = await gate(chatId, 'Bash', { command: 'pnpm test' }, 'Run tests');
-    expect(res).toEqual({ approve: false, denyMessage: AUTO_BASH_DENIED_MESSAGE });
+    expect(res).toEqual({
+      approve: false,
+      denyMessage: AUTO_BASH_DENIED_MESSAGE,
+      by: 'cancelled',
+    });
     expect(events.some((e) => e.type === 'chat.permission_request')).toBe(false);
   });
 

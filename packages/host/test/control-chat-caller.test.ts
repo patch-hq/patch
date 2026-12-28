@@ -11,6 +11,7 @@ import type { ActionId } from '@patch/wire';
 import type { BrowserManager } from '../src/browser.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
+import type { ControlDeps } from '../src/control/deps.js';
 import { MemoryJobsStore, type JobCreateBody } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -90,6 +91,8 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   }).id;
 
   const done: string[] = [];
+  /** The chats an allowed update has yet to answer. */
+  const owed = new Set<string>();
   const askedAs: string[] = [];
   const moved: Array<[string, string]> = [];
   let relayRefusal: RemoteRelayError | undefined;
@@ -102,7 +105,14 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
       daemon: d,
       gate,
       jobs,
-      onShutdown: () => void done.push('stop'),
+      onShutdown: (askedBy) => void done.push(`stop for ${askedBy ?? 'a person'}`),
+      host: {
+        owesUpdate: (chatId: string) => owed.has(chatId),
+        update: async (forChat?: string) => {
+          done.push(`update for ${forChat ?? 'a person'}`);
+          return { applied: false, deferred: true, message: 'a call is open' };
+        },
+      } as unknown as ControlDeps['host'],
       serverLink: {
         diagnostics: () => ({ online: true, bufferSize: 0, bufferMaxPerChat: 0 }),
         dropLink: () => done.push('drop-link') > 0,
@@ -142,6 +152,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
     theirs,
     ordinary,
     done,
+    owed,
     askedAs,
     moved,
     closed,
@@ -205,6 +216,26 @@ describe('a route that changes this computer', () => {
     const res = await t.call(chatAuth(t.me), 'POST', '/internal/diag/drop-link');
     expect(res.statusCode).toBe(200);
     expect(t.done).toEqual(['drop-link']);
+  });
+
+  it.each(['update', 'stop'])(
+    '%s is run for the chat that was allowed it, or a person',
+    async (op) => {
+      const t = await setup('approve');
+      for (const headers of [chatAuth(t.me), HOST]) {
+        expect((await t.call(headers, 'POST', `/${op}`, {})).statusCode).toBeLessThan(300);
+      }
+      await vi.waitFor(() => expect(t.done).toEqual([`${op} for ${t.me}`, `${op} for a person`]));
+    },
+  );
+
+  it('an update allowed and still waiting is not asked about again, for that chat alone', async () => {
+    const t = await setup('deny');
+    t.owed.add(t.me);
+    expect((await t.call(chatAuth(t.me), 'POST', '/update', {})).statusCode).toBe(202);
+    expect(t.asked()).toEqual([]);
+    expect((await t.call(chatAuth(t.stranger), 'POST', '/update', {})).statusCode).toBe(403);
+    expect(t.asked()).toEqual([['computer.update']]);
   });
 
   it('shows an MCP server in full, its header’s name but never the value', async () => {

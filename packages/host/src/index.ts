@@ -78,6 +78,7 @@ import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ApprovalGate } from './permission/gate.js';
 import { OpenCards } from './permission/openCards.js';
+import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
@@ -298,6 +299,7 @@ async function startHost(
     autoUpdateHosts: () => settings.autoUpdateHosts,
     // A direct call's line runs on its device, so only its record says it is open.
     activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().filter(lineUp).length,
+    tell: tellChat,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -801,7 +803,7 @@ async function startHost(
 
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
   // closure is defined below. Until then the endpoint 503s.
-  let shutdownHook: (() => void) | undefined;
+  let shutdownHook: ((askedBy?: string) => void) | undefined;
   claudeAccounts.start();
 
   hostEnv.start();
@@ -839,7 +841,7 @@ async function startHost(
     serverApiClient,
     audioServer: () => audioServer,
     chatVoice,
-    onShutdown: () => shutdownHook?.(),
+    onShutdown: (askedBy) => shutdownHook?.(askedBy),
   });
 
   // The speech stack, then the audio WSS.
@@ -890,6 +892,16 @@ async function startHost(
   void selfUpdate
     .ready()
     .catch((err: unknown) => logger.error({ err }, 'self-update: ready failed'));
+  try {
+    tellStopAsker(config.patchHome, (chatId) =>
+      tellChat(
+        chatId,
+        '[patch] Patch on this computer was stopped as you asked, and is running again.',
+      ),
+    );
+  } catch (err) {
+    logger.error({ err }, 'could not tell the chat that asked for the stop that this host is back');
+  }
   testHooks?.onReady?.({
     shutdown,
     daemon,

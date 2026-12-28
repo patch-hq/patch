@@ -49,7 +49,7 @@ export interface ControlDeps {
   audioServer: () => AudioServerHandle | undefined;
   chatVoice: ChatVoice;
   /** POST /stop; the shutdown closure exists only after the control socket is up. */
-  onShutdown: () => void;
+  onShutdown: (askedBy?: string) => void;
 }
 
 /** The control area: the agent-tool HTTP server on the local socket, over everything the host built. */
