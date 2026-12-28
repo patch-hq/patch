@@ -568,7 +568,8 @@ async function giveAccountKeys(
     type: 'settings.snapshot',
     hostId: 'd1',
     version,
-    settings: DEFAULT_SHARED_SETTINGS,
+    // A live call tells times in the account's zone, and does not open without one.
+    settings: { ...DEFAULT_SHARED_SETTINGS, timezone: 'Europe/London' },
     secrets: { claude: [], codex: [], providerKeys },
   } as unknown as WireEvent);
   await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === version);
