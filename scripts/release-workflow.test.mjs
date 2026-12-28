@@ -186,6 +186,17 @@ test("release.yml starts the Mac app's run from main only, and waits for none of
   assert.ok(!needsOf(jobs.sign).some((need) => need.startsWith('mac-app')));
 });
 
+test('no workflow a release waits for can hang on a stalled checkout', () => {
+  for (const name of ['release', 'tag', 'test', 'update-proof', 'mac-app']) {
+    const text = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
+    assert.match(
+      text,
+      /\nenv:\n  GIT_HTTP_LOW_SPEED_LIMIT: 1000\n  GIT_HTTP_LOW_SPEED_TIME: 20\n/,
+      `${name}.yml`,
+    );
+  }
+});
+
 test('each push to main is tagged as it lands, by a job that does nothing else with its write token', () => {
   const tag = readFileSync(new URL('../.github/workflows/tag.yml', import.meta.url), 'utf8');
   assert.match(tag, /\non:\n  push:\n    branches: \[main\]\n\n/);
