@@ -248,6 +248,67 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       }
     });
 
+    it('takes full access from the jobs it reaches when a handshake sets the secret', async () => {
+      const { built, api, send } = await setup();
+      try {
+        const made = await api('POST', '/api/addresses', {
+          name: 'Notion',
+          check,
+          handshake: notion,
+        });
+        const { id } = made.body.address;
+        const job = built.jobs.create({
+          name: 'on notion',
+          trigger: { type: 'webhook', address: id },
+          action: ACTION,
+        });
+        built.jobs.setOutsideAccess(job.id, 'granted');
+        // Anyone who knows the URL can be first in the window.
+        const offer = await send(`/api/webhooks/${id}`, { verification_token: 'theirs' });
+        expect(offer.json()).toEqual({ status: 'handshake' });
+        expect(built.jobs.getAddress(id)?.secret).toBe('theirs');
+        expect(built.jobs.get(job.id)?.outsideAccess).toBeUndefined();
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('lets no terminal allow a chat, by the access list or by its Allow card', async () => {
+      const { built, api, rpc, makeAddress } = await setup();
+      try {
+        await makeAddress('Phone');
+        const asked = await rpc('c1', 'subscribe', {
+          webhook: 'Phone',
+          filter: 'true',
+          description: 'Mine',
+        });
+        const { id } = (asked.result as { subscription: { id: string } }).subscription;
+        const headers = await signedIn('terminal');
+        const list = await built.app.inject({
+          method: 'PUT',
+          url: '/api/webhook-access',
+          headers,
+          payload: { mode: 'any', chatIds: [] },
+        });
+        expect(list.statusCode).toBe(403);
+        expect(list.json()).toEqual(needsPerson('PUT /api/webhook-access'));
+        const allow = await built.app.inject({
+          method: 'POST',
+          url: `/api/webhook-subscriptions/${id}/allow`,
+          headers,
+        });
+        expect(allow.statusCode).toBe(403);
+        expect(allow.json()).toEqual(needsPerson('POST /api/webhook-subscriptions/:jobId/allow'));
+        expect((await api('GET', '/api/webhook-access')).body).toEqual({
+          mode: 'list',
+          chatIds: [],
+        });
+        expect((await api('GET', `/api/webhook-subscriptions/${id}`)).body.state).toBe('pending');
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('answers 400 for an address with no handshake to re-arm, and 404 for none', async () => {
       const { built, makeAddress } = await setup();
       try {

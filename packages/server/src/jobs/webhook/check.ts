@@ -13,9 +13,9 @@ import { readSource, type WebhookRequest } from './source.js';
  */
 export const SIGNATURE_DETAIL_KEEP = 4 * 1024;
 
+/** Never the signature that was expected: it is a valid one for whatever body the caller sent. */
 export interface SignatureDetail {
   received: string;
-  expected: string;
   signedText: string;
 }
 
@@ -128,7 +128,6 @@ function checkSignature(
       rejection: { code: 'mismatch', field: check.header },
       signature: {
         received: (candidates[0] as string).slice(0, SIGNATURE_DETAIL_KEEP),
-        expected: expected.toString(check.encoding),
         signedText: signed.toString('utf8', 0, SIGNATURE_DETAIL_KEEP),
       },
     };
