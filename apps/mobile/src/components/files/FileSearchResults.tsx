@@ -118,7 +118,11 @@ export function FileSearchResults({
         />
       ) : null}
       {search.truncated ? (
-        <Text style={note}>Some matches are not shown. Narrow the search.</Text>
+        <Text style={note}>
+          {nothing
+            ? 'Nothing found, but not everything could be searched'
+            : 'Some matches are not shown. Narrow the search.'}
+        </Text>
       ) : null}
       {search.error ? <Text style={{ ...note, color: colors.red }}>{search.error}</Text> : null}
       {!search.searching && !search.error && !search.truncated && nothing ? (
