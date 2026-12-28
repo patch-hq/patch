@@ -1,4 +1,5 @@
-/* The job editor tab and the prompt tab. One column that scrolls, a bar pinned under it. */
+/* The job editor tab and the prompt tab. One column that scrolls, a bar pinned under it.
+   Rows are a name on the left and the control on the right (spec/14 § Jobs view). */
 
 .je {
   flex: 1;
@@ -7,7 +8,7 @@
   display: flex;
   flex-direction: column;
   background: var(--bg-elevated);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   color: var(--ink);
 }
 .je > form {
@@ -20,71 +21,165 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* Its own scroll box clips the title's focus ring without this much. */
-  padding: 4px 28px var(--space-sm);
+  padding: 4px 28px var(--space-xl);
 }
 .je-body > * {
-  max-width: 680px;
-}
-.je-bar {
-  max-width: 736px;
+  max-width: 704px;
 }
 .je-note {
   padding: 28px;
   color: var(--ink-3);
 }
+.je-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  height: 42px;
+  padding: 0 28px;
+}
 
 /* Controls */
-.je :where(input:not(.toggle-input), textarea):not(.inputarea, .cm-editor *) {
+.je :where(input:not(.toggle-input, [type='checkbox']), textarea):not(.inputarea, .cm-editor *, .pe-area) {
   width: 100%;
   box-sizing: border-box;
+  height: 44px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  padding: 9px var(--space-md);
+  padding: 0 14px;
   font: inherit;
   color: var(--ink);
-}
-.je .select {
-  width: 100%;
-  font-size: inherit;
 }
 .je :where(input:not(.toggle-input), textarea):focus {
   outline: none;
   border-color: var(--leaf);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--leaf) 18%, transparent);
 }
-.je-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+.je .select {
+  display: grid;
+  width: 100%;
+  font-size: inherit;
+}
+.je .select > select {
+  height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.je input[type='date'],
+.je input[type='time'] {
+  color-scheme: light dark;
+}
+
+.jf-input.jf-num,
+.je input.jf-num {
+  width: 72px;
+  flex: none;
+}
+.je input.jf-time {
+  width: 128px;
+  flex: none;
+}
+.je input.jf-date {
+  flex: 1 1 auto;
+}
+.je input.jf-mono {
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+.jf-grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Title */
+.jf-title {
+  margin: 20px 0 18px;
+}
+.je .jf-name {
+  height: auto;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.3;
+  border-color: transparent;
+  margin-left: -15px;
+  width: calc(100% + 15px);
+  padding: 4px 14px;
+  background: none;
+}
+.je .jf-name:hover,
+.je .jf-name:focus {
+  border-color: var(--line);
+  background: var(--bg-elevated);
+}
+
+/* Sections and rows */
+.jf-section {
+  margin-bottom: 8px;
+}
+.jf-section > h2,
+.jf-more-head h2 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 20px;
+  line-height: 1.3;
+  margin: 34px 0 14px;
+}
+.jf-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  column-gap: 20px;
+  align-items: start;
   margin-bottom: 14px;
 }
-.je-field > span:first-child {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+.jf-row.jf-wide {
+  display: block;
 }
-.je-error {
+.jf-label {
+  padding-top: 12px;
+  color: var(--ink-3);
   font-size: var(--text-sm);
+  line-height: 1.3;
+}
+.jf-ctl {
+  min-width: 0;
+}
+.jf-ctl > .toggle {
+  margin-top: 10px;
+}
+.jf-under {
+  margin-top: 8px;
+  font-size: var(--text-min);
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+.jf-problem {
+  margin-top: 6px;
+  font-size: var(--text-min);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.jf-problem-text {
   color: var(--danger);
 }
-.je-hint {
-  margin: -6px 0 14px;
-  color: var(--text-muted);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-xs);
-  align-items: baseline;
+.jf-problem-in {
+  padding: 10px 16px 14px;
+  margin: 0;
 }
-.je-preview {
-  flex-direction: column;
-  gap: 2px;
-  margin-bottom: 6px;
+.jf-static {
+  padding-top: 12px;
+  color: var(--ink);
 }
-.je-links {
-  gap: 0 var(--space-lg);
+.jf-note {
+  margin: 0;
+  padding-top: 12px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
 }
-.je .link-btn {
+.jf-link {
   background: none;
   border: 0;
   padding: 0;
@@ -92,204 +187,505 @@
   color: var(--accent);
   cursor: pointer;
 }
-.je-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-md);
+.jf-ctl > .jf-link {
+  margin-top: 8px;
+  font-size: var(--text-min);
 }
-.je-with-action {
+.jf-gap-top {
+  margin-top: 10px;
+}
+.jf-unit {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.jf-pair {
   display: flex;
-  gap: var(--space-md);
+  gap: 10px;
+}
+.jf-pair-center,
+.jf-inline {
   align-items: center;
 }
-.je-with-action > :first-child {
+.jf-inline {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.jf-inline .toggle {
+  margin: 0;
+}
+.jf-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.jf-with-action {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.jf-with-action > :first-child {
   flex: 1 1 auto;
   min-width: 0;
 }
-
-/* Title: the name is the heading */
-.je-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 736px;
-  height: 42px;
-  padding: 0 28px;
-}
-.je-title {
-  margin-bottom: 26px;
-}
-.je-title-name {
-  margin-bottom: 10px;
-}
-.je .je-name {
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 500;
-  border-color: transparent;
-  margin-left: -9px;
-  width: calc(100% + 9px);
-  padding: var(--space-xs) var(--space-sm);
-  background: none;
-}
-.je .je-name:hover,
-.je .je-name:focus {
-  border-color: var(--line);
-  background: var(--bg-elevated);
-}
-.je-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.je-group > span {
-  color: var(--text-muted);
+.jf-sub {
+  font-size: var(--text-md);
+  font-weight: 600;
+  margin: 30px 0 14px;
 }
 
-/* Sections */
-.je-section {
-  margin-bottom: 28px;
-}
-.je-section > h2 {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 19px;
-  margin: 0 0 var(--space-md);
-}
-.je-readonly {
-  padding: 10px var(--space-md);
-  border-radius: var(--radius-md);
+/* Segmented: the pill group every choice of a few is drawn as */
+.jf-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: 10px;
   background: var(--bg-soft);
-  margin-bottom: 14px;
+  border: 1px solid var(--line-soft);
+  max-width: 100%;
 }
-.je-seg {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 14px;
-}
-.je-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* More options */
-.je-more {
-  border-top: 1px solid var(--line-soft);
-  padding-top: 14px;
-}
-.je-more > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-  list-style: none;
+.jf-seg button {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink-3);
+  padding: 7px 16px;
+  border-radius: 7px;
+  white-space: nowrap;
   cursor: pointer;
 }
-.je-more > summary::-webkit-details-marker {
-  display: none;
+.jf-seg button.on {
+  background: var(--bg-elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
-.je-more[open] > summary svg {
-  transform: rotate(180deg);
-}
-.je-sub {
-  margin-top: 20px;
-}
-.je-sub > h3 {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: var(--text-body);
-  margin: 0 0 10px;
-}
-.je-sub .toggle {
+.jf-days {
   display: flex;
-  margin-bottom: var(--space-md);
+  gap: 6px;
+  margin-top: 10px;
 }
-.je-row {
-  margin-bottom: 14px;
+.jf-days button {
+  flex: 1;
+  max-width: 58px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  cursor: pointer;
 }
-.je-row > .je-field {
-  margin-bottom: 0;
+.jf-days button.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg-elevated);
+}
+
+/* A box with a bar: the check, the script, the prompt */
+.jf-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  margin: 4px 0 14px;
+}
+.jf-box > :first-child {
+  border-top-left-radius: calc(var(--radius) - 1px);
+  border-top-right-radius: calc(var(--radius) - 1px);
+}
+.jf-bar,
+.pe-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 50px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line-soft);
+}
+.jf-bar-title {
+  padding-left: 8px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+.jf-bar-gap {
+  flex: 1;
+}
+.jf-icon {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.jf-icon:hover {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.jf-tb {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.jf-tb:hover:not(:disabled),
+.jf-tb.on {
+  background: var(--bg-soft);
+}
+.jf-tb:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.jf-command-body {
+  overflow: hidden;
+  min-height: 56px;
+}
+.jf-command-body .cm-editor {
+  height: auto;
+  max-height: inherit;
+}
+.jf-command-body .cm-scroller {
+  max-height: inherit;
+}
+.jf-foreach {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.jf-foreach .ivm {
+  flex: none;
+}
+.jf-result {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--bg-panel);
+  border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
+  min-width: 0;
+}
+.jf-result b {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.jf-result-text {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.jf-dot {
+  flex: none;
+  align-self: center;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.jf-dot.run {
+  background: var(--accent);
+}
+.jf-dot.skip {
+  border: 1.5px solid var(--ink-3);
+}
+.jf-dot.broken {
+  background: var(--danger);
 }
 
 /* Folder: the host (with several), then a field that opens the shared folder picker */
-.je-folder-row {
+.jf-folder {
+  position: relative;
+  min-width: 0;
+}
+.jf-folder-row {
   display: flex;
   gap: var(--space-sm);
 }
-.je-folder-row .select {
-  flex: 0 1 240px;
+.jf-folder-row .select {
+  flex: 0 1 220px;
 }
-.je-folder-pill {
+.jf-pick {
   flex: 1;
   min-width: 0;
+  box-sizing: border-box;
+  height: 44px;
   display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
+  align-items: center;
+  gap: 8px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  padding: 9px var(--space-md);
+  padding: 0 14px;
   font: inherit;
   color: var(--ink);
   text-align: left;
   cursor: pointer;
 }
-.je-folder-pill:hover:not(:disabled) {
+.jf-pick:hover:not(:disabled) {
   border-color: var(--leaf);
 }
-.je-folder-pill:disabled {
+.jf-pick:disabled {
   cursor: default;
-  color: var(--text-muted);
+  color: var(--ink-3);
 }
-.je-folder-name {
-  font-weight: 500;
+.jf-pick svg {
+  margin-left: auto;
+  flex: none;
+  color: var(--ink-3);
+}
+.jf-pick-name {
   white-space: nowrap;
 }
-.je-folder-path {
+.jf-pick-path {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ink-3);
+}
+.jf-bar .jf-folder {
+  flex: 0 1 auto;
+}
+.jf-bar .jf-pick {
+  height: 34px;
+  padding: 0 10px;
   font-size: var(--text-sm);
-  color: var(--text-muted);
+}
+.jf-bar .jf-folder-row .select > select {
+  height: 34px;
 }
 
-/* Prompt box: toolbar beside the tabs */
-.je .prompt-editor-bar {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: var(--space-xs) var(--space-md);
+/* More options */
+.jf-more {
+  margin-top: 28px;
+  border-top: 1px solid var(--line-soft);
 }
-.je .prompt-editor-tools {
+.jf-more-head {
   display: flex;
-  flex: 1;
   align-items: center;
-  gap: 2px;
-}
-.je .prompt-editor-tools button {
-  display: inline-flex;
-  padding: var(--space-xs) 7px;
-  border: 0;
-  border-radius: var(--radius-sm);
+  gap: 10px;
+  width: 100%;
   background: none;
-  color: var(--text-muted);
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
   cursor: pointer;
 }
-.je .prompt-editor-tools button:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
+.jf-more-head svg {
+  color: var(--ink-3);
+  flex: none;
 }
-.je .prompt-editor-tools-end {
+.jf-more-head h2 {
+  margin: 20px 0 18px;
+}
+.jf-more-sum {
   margin-left: auto;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+  text-align: right;
 }
-.je .prompt-editor textarea.job-prompt {
-  min-height: 200px;
-  line-height: 1.5;
-  resize: vertical;
+
+/* Prompt box */
+.prompt-editor {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pe-bar {
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+}
+.pe-tabs {
+  padding: 2px;
+  margin-right: 4px;
+}
+.pe-tabs button {
+  padding: 4px 12px;
+  font-size: var(--text-sm);
+}
+.pe-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.pe-find input {
+  flex: 1;
+  height: 34px;
+}
+.pe-count {
+  min-width: 64px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.pe-field,
+.pe-preview {
+  box-sizing: border-box;
+  font-size: 16px;
+  line-height: 1.65;
+}
+.pe-field {
+  position: relative;
+  flex: 1 1 auto;
+}
+.pe-field[hidden] {
+  display: none;
+}
+.pe-mirror,
+.pe-area {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 18px 20px;
+  font: inherit;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 0;
+}
+.pe-mirror {
+  min-height: 100%;
+  color: var(--ink);
+  pointer-events: none;
+}
+.je .pe-area {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+  color: transparent;
+  caret-color: var(--ink);
+}
+.je .pe-area:focus {
+  box-shadow: none;
+}
+.pe-chip {
+  background: color-mix(in srgb, var(--leaf) 16%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--leaf) 16%, transparent);
+}
+.pe-chip.bad {
+  background: var(--danger-tint);
+  box-shadow: 0 0 0 2px var(--danger-tint);
+  color: var(--danger);
+}
+.pe-preview {
+  flex: 1 1 auto;
+  min-height: 300px;
+  padding: 18px 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pe-filled {
+  background: color-mix(in srgb, var(--leaf) 12%, transparent);
+  border-radius: 4px;
+  padding: 1px 3px;
+}
+.pe-unknown {
+  padding: 10px 20px 14px;
+  font-size: var(--text-min);
+  color: var(--danger);
+  border-top: 1px solid var(--line-soft);
+}
+
+/* Insert value */
+.ivm {
+  position: relative;
+}
+.ivm-menu {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(480px, calc(100vw - 48px));
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  outline: none;
+}
+.ivm-query {
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  color: var(--ink-2);
+}
+.ivm-head {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  padding: 10px 10px 4px;
+}
+.ivm-none {
+  padding: 6px 10px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.ivm-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 14px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ivm-item.on,
+.ivm-item:hover {
+  background: var(--bg-soft);
+}
+.ivm-item code {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
+  font: 13px var(--font-mono);
+  color: var(--ink-2);
+}
+.ivm-sample {
+  grid-column: 1;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ivm-foot {
+  border-top: 1px solid var(--line-soft);
+  margin-top: 6px;
+  padding: 8px 10px 4px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
 }
 
 /* Pinned bar */
@@ -306,11 +702,16 @@
 .je-bar-gap {
   flex: 1;
 }
+.je-started {
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
 
 /* Prompt tab */
 .je-prompt {
   padding: 20px 28px;
   box-sizing: border-box;
+  overflow-y: auto;
 }
 .je-prompt-head {
   max-width: 860px;
@@ -335,53 +736,8 @@
   min-height: 0;
   max-width: 860px;
 }
-.je-prompt .prompt-editor textarea.job-prompt {
-  flex: 1;
-  font-size: var(--text-md);
-  line-height: 1.7;
-  padding: 18px 22px;
-  resize: none;
-}
-
-@media (max-width: 600px) {
-  .je-head {
-    padding: 0 14px;
-  }
-  .je-body {
-    padding: 4px 14px var(--space-sm);
-  }
-  .je-bar {
-    padding: 10px 14px 14px;
-  }
-  .je-row {
-    grid-template-columns: 1fr;
-  }
-  .je-prompt {
-    padding: 14px;
-  }
-}
-
-/* `command` carries a whole gate (see `ScriptAction`), so it gets CodeMirror with
-   shell highlighting and an Edit button that grows it to working height. */
-
-.job-script-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: var(--space-md);
-}
-.job-script-editor-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-.job-script-editor-body {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
+.je-prompt .pe-field {
+  min-height: 60vh;
 }
 
 /* Unsaved-edit indicator in a form route's header (spec/14 § Jobs view —
@@ -419,14 +775,21 @@
   gap: var(--space-sm);
   align-items: center;
 }
-.je-conds > .link-btn {
+.je-conds > .link-btn,
+.je .link-btn {
   align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
 }
 .je-cond .btn-icon {
   background: none;
   border: 0;
   padding: var(--space-xs) var(--space-sm);
-  color: var(--text-muted);
+  color: var(--ink-3);
   font: inherit;
   cursor: pointer;
 }
@@ -451,7 +814,7 @@
   content: '›';
   display: inline-block;
   width: 14px;
-  color: var(--text-muted);
+  color: var(--ink-3);
 }
 .je-fold[open] > summary::before {
   transform: rotate(90deg);
@@ -470,7 +833,7 @@
   font-size: var(--text-sm);
 }
 .je-facts dt {
-  color: var(--text-muted);
+  color: var(--ink-3);
 }
 .je-facts dd {
   margin: 0 0 var(--space-xs);
@@ -488,7 +851,7 @@
   word-break: break-all;
 }
 .je-muted {
-  color: var(--text-muted);
+  color: var(--ink-3);
   font-size: var(--text-sm);
   margin: 0 0 var(--space-sm);
 }
@@ -517,7 +880,7 @@
   font-size: var(--text-min);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--ink-3);
 }
 .je-picker-item {
   display: flex;
@@ -536,10 +899,52 @@
   background: var(--bg-soft);
 }
 .je-picker-item > :last-child {
-  color: var(--text-muted);
+  color: var(--ink-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .je-head {
+    padding: 0 16px;
+  }
+  .je-body {
+    padding: 4px 16px var(--space-lg);
+  }
+  .je-bar {
+    padding: 10px 16px 14px;
+  }
+  .jf-row {
+    grid-template-columns: 1fr;
+    row-gap: 6px;
+  }
+  .jf-label {
+    padding-top: 0;
+  }
+  .jf-static {
+    padding-top: 0;
+  }
+  .jf-note {
+    padding-top: 0;
+  }
+  .jf-more-sum {
+    font-size: var(--text-min);
+  }
+  .jf-pair {
+    flex-wrap: wrap;
+  }
+  .je-prompt {
+    padding: 14px;
+  }
+  .ivm-menu {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    width: auto;
+    top: auto;
+    bottom: 76px;
+  }
 }
 @media (max-width: 520px) {
   .je-cond {

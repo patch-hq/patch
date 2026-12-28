@@ -103,7 +103,7 @@ test.describe('webhook', () => {
   test('a new webhook job starts on a new address, ready to be named', async ({ page }) => {
     await stubEditor(page, { jobs: [], addresses: ADDRESSES });
     await page.goto(NEW_JOB);
-    await page.getByTestId('job-when-webhook').click();
+    await page.getByTestId('job-starts-webhook').click();
     await expect(page.getByTestId('job-webhook-address').locator('option:checked')).toHaveText(
       'New address',
     );
@@ -280,7 +280,7 @@ test.describe('webhook', () => {
     });
     await page.goto(editJob('s'));
     await expect(page.getByTestId('job-follows')).toContainText('Step 1 of Deploy');
-    await expect(page.getByTestId('job-follows')).toContainText('Always');
-    await expect(page.getByTestId('job-when-schedule')).toHaveCount(0);
+    await expect(page.getByTestId('job-follows')).toContainText('always');
+    await expect(page.getByTestId('job-starts-schedule')).toHaveCount(0);
   });
 });

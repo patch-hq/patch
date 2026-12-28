@@ -1,12 +1,11 @@
 import { useState, type JSX } from 'react';
 import { WEBHOOK_PRESETS, webhookPreset } from '@patch/wire/jobs';
 import { ConditionRows } from './ConditionRows.js';
-import { Field, type SectionProps } from './Field.js';
+import { Field, Row, type SectionProps } from './Field.js';
 import { LastRequest } from './LastRequest.js';
 import { VerificationFields } from './VerificationFields.js';
 import { useAddresses } from './useAddresses.js';
 import { OutsideAccessField } from '../../webhooks/OutsideAccessField.js';
-import { useWebhookLast } from './useWebhookLast.js';
 import { serverOrigin } from '../../../lib/serverOrigin.js';
 import {
   blankAddress,
@@ -32,14 +31,9 @@ const jobsWord = (n: number): string => `${n} ${n === 1 ? 'job' : 'jobs'}`;
  * address holds who sends to it, the secret, how a request is checked and its
  * URL; a change to it applies to every job on it.
  */
-export function WebhookSection({
-  draft,
-  update,
-  problems,
-  address,
-}: SectionProps & { address: string }): JSX.Element {
+export function WebhookSection({ draft, update, problems, last }: SectionProps): JSX.Element {
   const { addresses, loaded } = useAddresses();
-  const last = useWebhookLast(draft.base?.id);
+  const address = draft.trigger.type === 'webhook' ? (draft.trigger.address ?? '') : '';
   const chosen = addresses.find((a) => a.id === address);
   const editing = draft.address;
   const setAddress = (next: AddressDraft | null): void => update((d) => ({ ...d, address: next }));
@@ -58,9 +52,17 @@ export function WebhookSection({
     }));
   };
 
+  if (draft.trigger.type === 'webhook' && draft.trigger.group !== undefined) {
+    return (
+      <Row label="Sender">
+        <div className="jf-static">Listens on a group of webhooks</div>
+      </Row>
+    );
+  }
+
   return (
     <>
-      <Field label="Address" error={address === NEW_ADDRESS ? undefined : problems.address}>
+      <Field label="Sender" error={address === NEW_ADDRESS ? undefined : problems.address}>
         <Select
           value={address}
           data-testid="job-webhook-address"
@@ -109,34 +111,38 @@ export function WebhookSection({
             url={`${serverOrigin()}/api/webhooks/${chosen.id}`}
             problem={problems.webhook}
           />
-          <p className="je-hint">
-            Changes apply to {chosen.jobCount === 1 ? 'this job' : `all ${chosen.jobCount} jobs`} on
-            this address, when you save.
-            <button
-              type="button"
-              className="link-btn"
-              data-testid="job-address-done"
-              onClick={() => setAddress(null)}
-            >
-              Cancel
-            </button>
-          </p>
+          <Row label="Address">
+            <p className="jf-note">
+              Changes apply to {chosen.jobCount === 1 ? 'this job' : `all ${chosen.jobCount} jobs`}{' '}
+              on this address, when you save.
+              <button
+                type="button"
+                className="jf-link"
+                data-testid="job-address-done"
+                onClick={() => setAddress(null)}
+              >
+                Cancel
+              </button>
+            </p>
+          </Row>
         </>
       ) : chosen ? (
-        <p className="je-hint" data-testid="job-address-summary">
-          <span>
-            Sent by {webhookPreset(chosen.preset)?.label ?? 'any service'} ·{' '}
-            {checkedWords(chosen.check)} ·
-          </span>
-          <button
-            type="button"
-            className="link-btn"
-            data-testid="job-address-edit"
-            onClick={() => setAddress(editableAddress(chosen))}
-          >
-            Edit address
-          </button>
-        </p>
+        <Row label="Address">
+          <p className="jf-note" data-testid="job-address-summary">
+            <span>
+              Sent by {webhookPreset(chosen.preset)?.label ?? 'any service'} ·{' '}
+              {checkedWords(chosen.check)} ·
+            </span>
+            <button
+              type="button"
+              className="jf-link"
+              data-testid="job-address-edit"
+              onClick={() => setAddress(editableAddress(chosen))}
+            >
+              Edit address
+            </button>
+          </p>
+        </Row>
       ) : null}
       {draft.base ? <OutsideAccessField jobId={draft.base.id} /> : null}
       <ConditionRows
@@ -187,7 +193,7 @@ function AddressFields({
       </Field>
       {address.check.type !== 'none' ? (
         <Field label="Secret" error={problem}>
-          <div className={userChoosesSecret(address) ? 'je-with-action' : undefined}>
+          <div className={userChoosesSecret(address) ? 'jf-with-action' : undefined}>
             <input
               value={address.secret ?? ''}
               data-testid="job-webhook-secret"
@@ -208,7 +214,7 @@ function AddressFields({
       ) : null}
       <Field label="Webhook URL">
         {url ? (
-          <div className="je-with-action">
+          <div className="jf-with-action">
             <input readOnly value={url} data-testid="job-webhook-url" />
             <button
               type="button"

@@ -1,4 +1,3 @@
-import { requirePreferences } from '@patch/client';
 import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 
 /** One host's folders in the picker. */
@@ -95,22 +94,4 @@ export function mostRecentPair(
     }
   }
   return best ? { folder: best.folder, hostId: best.hostId } : null;
-}
-
-/**
- * Every zone this runtime knows, with `UTC` pinned first (it is the meaning of
- * a trigger with no `timezone`, so it must always be selectable). Read once at
- * module load — the list cannot change while the page is open.
- */
-export function timeZoneOptions(): string[] {
-  const supported =
-    typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
-  const rest = supported.filter((z) => z !== 'UTC');
-  // A zone the list somehow lacks (an older ICU, or the browser's own zone
-  // reported under an alias) still has to be selectable, or opening an
-  // existing job would silently rewrite its zone on save.
-  // The account's zone is always selectable, so opening a job cannot rewrite it.
-  const here = requirePreferences().timezone;
-  if (here !== '' && here !== 'UTC' && !rest.includes(here)) rest.push(here);
-  return ['UTC', ...rest.sort()];
 }
