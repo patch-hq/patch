@@ -8,8 +8,8 @@ import type { Deadlines } from './deadlines.js';
 import type { JobExecRequestEvent, JobExecResultEvent, WireEvent } from '@patch/wire';
 import { GATE_DEFAULT_TIMEOUT_MS, gateVerdict } from '@patch/wire/jobs';
 import type { JobGate } from '@patch/wire/jobs';
-import { digestPayload, type JobLogs } from './logs.js';
-import { execTail, type RunTrigger } from './outcomes.js';
+import { digestPayload } from './logs.js';
+import { execTail, type Outcomes, type RunTrigger } from './outcomes.js';
 import type { Job } from './types.js';
 
 /**
@@ -38,7 +38,7 @@ export interface GateAsked {
 }
 
 export interface GateOptions {
-  logs: JobLogs;
+  outcomes: Pick<Outcomes, 'gateUnasked' | 'gateStopped'>;
   logger: Logger;
   nowMs: () => number;
   newId: () => string;
@@ -46,7 +46,8 @@ export interface GateOptions {
   /** How long past its own timeout a gate has to be answered before it is a fault. */
   answerSlackMs: number;
   hostOnline: (hostId: string) => boolean;
-  sendToHost: (event: WireEvent) => void;
+  /** False when the request could not be sent. */
+  sendToHost: (event: WireEvent) => boolean;
   /** The gate let the fire through. */
   passed: (job: Job, payload: unknown, trigger: RunTrigger, gate: GatePassed) => void;
 }
@@ -88,9 +89,7 @@ export class Gate {
       );
       return { status: 'rejected', id: fireId };
     }
-    this.gating.set(gateKey(fireId), { gate, job, payload, trigger, payloadDigest });
     const timeoutMs = gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS;
-    this.o.deadlines.set(gateDeadline(fireId), this.o.nowMs() + timeoutMs + this.o.answerSlackMs);
     const event: JobExecRequestEvent = {
       type: 'job.exec_request',
       hostId: gate.hostId,
@@ -101,7 +100,21 @@ export class Gate {
       timeoutMs,
       payload,
     };
-    this.o.sendToHost(event);
+    this.gating.set(gateKey(fireId), { gate, job, payload, trigger, payloadDigest });
+    this.o.deadlines.set(gateDeadline(fireId), this.o.nowMs() + timeoutMs + this.o.answerSlackMs);
+    if (!this.o.sendToHost(event)) {
+      this.gating.delete(gateKey(fireId));
+      this.o.deadlines.clear(gateDeadline(fireId));
+      this.unasked(
+        { gate, job, trigger, payloadDigest },
+        `the gate request could not be sent to host ${gate.hostId}, so the gate could not be asked`,
+      );
+      this.o.logger.warn(
+        { jobId: job.id, fireId, hostId: gate.hostId },
+        'jobs: gate request not sent, fire not dispatched',
+      );
+      return { status: 'rejected', id: fireId };
+    }
     return { status: 'gating', id: fireId, event };
   }
 
@@ -137,16 +150,7 @@ export class Gate {
     fire: Pick<GatingFire, 'gate' | 'job' | 'trigger' | 'payloadDigest'>,
     error: string,
   ): void {
-    const { gate, job } = fire;
-    this.o.logs.appendRun({
-      ts: this.o.nowMs(),
-      jobId: job.id,
-      status: 'gate-error',
-      trigger: fire.trigger,
-      payloadDigest: fire.payloadDigest,
-      error,
-      action: { type: job.action.type, hostId: gate.hostId, folder: gate.folder },
-    });
+    this.o.outcomes.gateUnasked(fire.job, fire.gate, fire.trigger, fire.payloadDigest, error);
   }
 
   private settle(fire: GatingFire, event: JobExecResultEvent): void {
@@ -158,21 +162,11 @@ export class Gate {
       this.o.passed(job, payload, trigger, { gateOutput: output, gateStdout: stdout });
       return;
     }
-    this.o.logs.appendRun({
-      ts: this.o.nowMs(),
-      jobId: job.id,
-      status: verdict === 'hold' ? 'gate-held' : 'gate-error',
-      trigger,
-      payloadDigest,
+    this.o.outcomes.gateStopped(job, trigger, payloadDigest, {
+      verdict,
+      exitCode,
+      output,
       ...(verdict === 'fault' ? { error: faultMessage(exitCode, event.error) } : {}),
-      action: {
-        type: job.action.type,
-        exitCode,
-        ...(output.length > 0 ? { output } : {}),
-        ...(job.gate !== undefined && job.gate !== null
-          ? { hostId: job.gate.hostId, folder: job.gate.folder }
-          : {}),
-      },
     });
     if (verdict === 'fault') {
       this.o.logger.error(

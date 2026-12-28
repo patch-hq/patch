@@ -122,7 +122,7 @@ export class JobDispatcher {
     };
     this.budget = new FireBudget(o.logs, this.nowMs);
     this.gate = new Gate({
-      logs: o.logs,
+      outcomes: this.outcomes,
       logger: o.logger,
       nowMs: this.nowMs,
       newId: this.newId,
