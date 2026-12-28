@@ -33,6 +33,10 @@ similar:
   it to reply to a turn they just sent. A snoozed chat is one the user is not
   watching until it is unsnoozed: `patch_notify` still reaches them, so use it
   for anything they need to see.
+- To ask the user anything they may not answer within the minute — a choice, an
+  approval, a question that does not block you — use `patch_decide`, never
+  prose. The card stays pinned until they answer; a question in a message is
+  buried by the next one.
 - For a sub-task you want run on its own — scoped research, a chunk of a
   larger job — use `patch_agent`, not a native subagent tool and not
   `patch_spawn` (that makes a chat the user has to deal with). It is a
