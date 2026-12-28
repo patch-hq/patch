@@ -32,8 +32,12 @@ import {
 } from './meetingCapture.js';
 
 import { deviceLabel } from './deviceLabel.js';
+import { accountIdOf, loadCredential } from './credential.js';
+import { keepMeetingClip } from './meetingAudio.js';
 
 let capture: MeetingCapture | null = null;
+/** Clips being kept; a stop waits for them. */
+let puts: Promise<void> = Promise.resolve();
 
 // The host refused the start for want of speech: capture was opened ahead of the
 // request, so close it. The prompt starts the meeting again once a route works.
@@ -223,30 +227,37 @@ async function beginCapture(chatId: string, opts: { names?: boolean } = {}): Pro
   // the server would drop every control frame and clip sent for it.
   if (chatId === 'new') throw new Error('Send a first message to create the chat, then start it');
   const sources = await acquireSources(opts);
+  // One run of the microphone: its clips are numbered from 0 in each lane, which is what makes a clip sent again the same clip.
+  const captureId = crypto.randomUUID();
+  const seqs = { mic: 0, system: 0 };
   try {
     capture = await startMeetingCapture(
       sources,
       (source, audioBase64) => {
-        try {
-          // Who was lit up for most of the stretch this clip covers.
-          const now = Date.now();
-          const speakerName =
-            source === 'system'
-              ? speakerLog.dominant(now - wavSeconds(audioBase64.length * 0.75) * 1000, now)
-              : undefined;
-          ws().send({
-            type: 'meeting.audio',
+        // Who was lit up for most of the stretch this clip covers.
+        const now = Date.now();
+        const speakerName =
+          source === 'system'
+            ? speakerLog.dominant(now - wavSeconds(audioBase64.length * 0.75) * 1000, now)
+            : undefined;
+        // Kept before it is sent, and only let go when the host has it (lib/meetingAudio.ts).
+        puts = puts.then(() =>
+          keepMeetingClip({
+            accountId: accountIdOf(loadCredential()) ?? '',
             chatId,
+            capture: captureId,
             source,
-            audioBase64,
+            seq: seqs[source]++,
+            capturedAt: now,
             ...(speakerName ? { speakerName } : {}),
             device: deviceLabel(),
-          });
-        } catch (err) {
-          useUiStore
-            .getState()
-            .pushError(errorCopy.title('meetingAudioNotSent'), { detail: err as Error });
-        }
+            audioBase64,
+          }).catch((err: Error) => {
+            // A clip that cannot be kept is a clip that can be lost: said, and listening stops.
+            useUiStore.getState().pushError(errorCopy.title('noRoomToRecord'), { detail: err });
+            void stopCapture();
+          }),
+        );
       },
       {
         clipSeconds: speedSettings(getMeetingSpeed()).clipSeconds,
@@ -328,6 +339,11 @@ export function endMeeting(chatId: string): void {
   void stopCapture().then(() =>
     ws().send({ type: 'meeting.control_request', chatId, action: 'end' }),
   );
+}
+
+/** Read the clips the host holds whose words are not in the record yet. */
+export function retryMeetingAudio(chatId: string): void {
+  ws().send({ type: 'meeting.audio_retry_request', chatId });
 }
 
 /** Removes an ended meeting from the chat; the host answers with `meeting.state` null. */
@@ -431,7 +447,7 @@ export function requestMeeting(chatId: string): void {
 
 /** Resolves once the last clips have been delivered. */
 function stopCapture(): Promise<void> {
-  const stopped = capture?.stop() ?? Promise.resolve();
+  const stopped = (capture?.stop() ?? Promise.resolve()).then(() => puts);
   void getDesktopBridge()
     ?.endMeetingRecording?.()
     .then((dir) => {

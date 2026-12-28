@@ -831,6 +831,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'chat.pin_request': { type: 'chat.pin_request', chatId: 'c1', pinned: true },
   'meeting.control_request': { type: 'meeting.control_request', chatId: 'c1', action: 'start' },
   'meeting.get_request': { type: 'meeting.get_request', chatId: 'c1' },
+  'meeting.audio_retry_request': { type: 'meeting.audio_retry_request', chatId: 'c1' },
   'meeting.audio': { type: 'meeting.audio', chatId: 'c1', source: 'mic', audioBase64: 'AA==' },
   'meeting.notes_request': {
     type: 'meeting.notes_request',

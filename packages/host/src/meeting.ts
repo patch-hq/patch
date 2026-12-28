@@ -11,15 +11,26 @@
 
 import { accountTimeZone } from './accountTime.js';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { ProviderRefusal } from './audio/providerRefusal.js';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { noteBlock, noteLabelOf } from './notes.js';
+import {
+  MeetingAudioStore,
+  addSeq,
+  hasSeq,
+  laneKey,
+  laneOfFile,
+  type Lane,
+  type Ranges,
+} from './meetingAudio.js';
 import { prompts } from './promptStore.js';
 import { nameFixes } from './meetingVocab.js';
 import type { Logger } from 'pino';
 import type { MeetingEngine } from '@patch/wire/audio';
 import {
   meetingElapsedMs,
+  meetingTimeAt,
   meetingSpeakerLabel,
   MEETING_OWNER_EVERYONE,
   formatMeetingClock,
@@ -217,6 +228,23 @@ export function meetingContextNote(
   return noteBlock(noteLabelOf('note.meeting-context'), lines.join('\n'));
 }
 
+/** The service refused this clip itself (a 4xx about the request), not the key, credit or rate: it will refuse it again. */
+function clipRefused(err: unknown): boolean {
+  if (!(err instanceof ProviderRefusal) || err.status === undefined) return false;
+  return err.status >= 400 && err.status < 500 && ![401, 402, 403, 408, 429].includes(err.status);
+}
+
+/** The meeting stopped running at `t`. */
+function closeStretch(state: MeetingState, t: number): void {
+  const last = state.stretches?.[state.stretches.length - 1];
+  if (last && last.to === undefined) last.to = t;
+}
+
+/** The meeting is running again from `t`. */
+function openStretch(state: MeetingState, t: number): void {
+  (state.stretches ??= []).push({ from: t });
+}
+
 export class MeetingNotice extends Error {
   override readonly name = 'MeetingNotice';
 }
@@ -308,6 +336,22 @@ interface Runtime {
    * One queue per channel: a slow or rate-limited clip on one must not hold the other behind it.
    */
   txChain: Record<'mic' | 'system', Promise<void>>;
+  /**
+   * Held clips (by file name) whose reading failed, and why: `service` (it could not be reached or is out of credit:
+   * read again when it next works) or `clip` (the service refused this clip itself: only Retry reads it again).
+   */
+  failed: Map<string, 'service' | 'clip'>;
+  /** Clips whose words are in the record, per `capture/lane`: written in the same file as the words, so a kill between the two cannot add them twice. */
+  read: Record<string, Ranges>;
+  /** Clips being read now, by file name: one read at a time per clip. */
+  reading: Set<string>;
+  /** Clips being written to disk now: a repeat waits for the write and is only receipted. */
+  putting: Map<string, Promise<void>>;
+  /** Re-reads of failed clips, apart from the live chain so a new clip never waits behind them. */
+  backlog: Record<Lane, Promise<void>>;
+  backlogOn: Record<Lane, boolean>;
+  /** The person's Retry, and the clips taken up when the host starts. */
+  retry: Promise<void>;
 }
 
 /** Consecutive segments from one voice read as one line. */
@@ -414,6 +458,7 @@ export class MeetingManager {
   private readonly runtimes = new Map<string, Runtime>();
   /** Actions whose dispatch is in flight, so a second decision cannot run one twice. */
   private readonly deciding = new Set<string>();
+  private readonly audio: MeetingAudioStore;
   private readonly now: () => number;
   private readonly newId: () => string;
 
@@ -421,6 +466,12 @@ export class MeetingManager {
     this.now = deps.now ?? Date.now;
     this.newId = deps.newId ?? (() => Math.random().toString(36).slice(2, 10));
     mkdirSync(deps.dir, { recursive: true });
+    this.audio = new MeetingAudioStore(deps.dir, (file, err) =>
+      deps.logger.error(
+        { file, err: err.message },
+        'meeting: a held clip cannot be read; it is left where it is',
+      ),
+    );
   }
 
   // ---- reads ----
@@ -458,6 +509,8 @@ export class MeetingManager {
         agentEdits: [],
         transcript: [],
         error: null,
+        audio: { received: {}, failed: 0 },
+        stretches: [{ from: t }],
       },
       timer: undefined,
       analysedUpTo: 0,
@@ -468,6 +521,13 @@ export class MeetingManager {
       researching: undefined,
       chain: Promise.resolve(),
       txChain: { mic: Promise.resolve(), system: Promise.resolve() },
+      failed: new Map(),
+      read: {},
+      reading: new Set(),
+      putting: new Map(),
+      backlog: { mic: Promise.resolve(), system: Promise.resolve() },
+      backlogOn: { mic: false, system: false },
+      retry: Promise.resolve(),
     };
     this.runtimes.set(chatId, rt);
     this.armTimer(chatId, rt);
@@ -492,9 +552,11 @@ export class MeetingManager {
 
   pause(chatId: string): void {
     const rt = this.requireStatus(chatId, 'live');
-    rt.state.elapsedBaseMs = meetingElapsedMs(rt.state, this.now());
+    const t = this.now();
+    rt.state.elapsedBaseMs = meetingElapsedMs(rt.state, t);
     delete rt.state.resumedAt;
     rt.state.status = 'paused';
+    closeStretch(rt.state, t);
     this.disarmTimer(rt);
     this.commit(chatId, rt);
   }
@@ -509,6 +571,7 @@ export class MeetingManager {
     delete rt.state.endedAt;
     rt.state.status = 'live';
     rt.state.resumedAt = this.now();
+    openStretch(rt.state, rt.state.resumedAt);
     this.armTimer(chatId, rt);
     this.commit(chatId, rt);
   }
@@ -524,9 +587,10 @@ export class MeetingManager {
     delete rt.state.resumedAt;
     rt.state.status = 'ended';
     rt.state.endedAt = t;
+    closeStretch(rt.state, t);
     this.disarmTimer(rt);
     this.commit(chatId, rt);
-    await Promise.all([rt.txChain.mic, rt.txChain.system]);
+    await this.settleReads(rt);
     await this.enqueue(rt, async () => {
       await this.analyse(chatId, rt, true);
       await this.writeUp(chatId, rt);
@@ -542,10 +606,11 @@ export class MeetingManager {
         `chat ${chatId}'s meeting is ${rt.state.status}: end it before deleting`,
       );
     }
-    await Promise.all([rt.txChain.mic, rt.txChain.system]);
+    await this.settleReads(rt);
     await rt.chain;
     this.runtimes.delete(chatId);
     rmSync(this.file(chatId), { force: true });
+    await this.audio.removeAll(chatId);
     this.deps.emit({ type: 'meeting.state', chatId, meeting: null });
   }
 
@@ -608,118 +673,327 @@ export class MeetingManager {
 
   // ---- audio ----
 
-  /** Resolves once the clip is transcribed and on the state. */
+  /** Every read of a held or live clip that is in flight or queued. */
+  private settleReads(rt: Runtime): Promise<unknown> {
+    return Promise.all([
+      rt.txChain.mic,
+      rt.txChain.system,
+      rt.backlog.mic,
+      rt.backlog.system,
+      rt.retry,
+    ]);
+  }
+
+  /**
+   * One clip of audio. With `clip` (a surface that keeps clips until the host has them) the clip is written to this
+   * disk first, with its place in the meeting, and its number is put in `state.audio` — the surface's receipt — before
+   * anything is read from it; a repeat of a clip already held, or being written, is only receipted again. Without
+   * `clip` the audio is read from memory, nothing is kept, and a meeting that has ended refuses it.
+   */
   ingestAudio(
     chatId: string,
-    source: 'mic' | 'system',
+    source: Lane,
     wav: Buffer,
     speakerName?: string,
     device?: string,
+    clip?: { capture: string; seq: number; capturedAt: number; sentAt: number },
   ): Promise<void> {
     const rt = this.load(chatId);
     if (!rt) throw new MeetingError(`chat ${chatId} has no meeting`);
     if (device !== undefined) rt.state.listeningOn = device;
-    // A surface flushes its last clip before sending End; later audio is a bug.
-    if (rt.state.status === 'ended') {
-      throw new MeetingError(`chat ${chatId}'s meeting has ended`);
+    if (clip === undefined) {
+      // A surface flushes its last clip before sending End; later audio is a bug.
+      if (rt.state.status === 'ended') {
+        throw new MeetingError(`chat ${chatId}'s meeting has ended`);
+      }
+      const at = meetingElapsedMs(rt.state, this.now());
+      return this.chainRead(rt, source, async () => {
+        await this.transcribeInto(chatId, rt, source, wav, speakerName, at);
+      });
     }
-    const at = meetingElapsedMs(rt.state, this.now());
-    const next = rt.txChain[source].then(async () => {
-      const speaker = source === 'mic' ? 'you' : 'them';
-      if (source === 'system' && this.deps.hasSpeech) {
-        let speech: boolean;
-        try {
-          speech = await this.deps.hasSpeech(wav);
-        } catch (err) {
-          rt.state.error = `speech detection failed: ${(err as Error).message}`;
-          this.deps.logger.error(
-            { chatId, err: (err as Error).message },
-            'meeting: speech detection failed',
-          );
-          this.commit(chatId, rt);
-          return;
-        }
-        if (!speech) return;
-      }
-      const voices = this.deps.transcribeVoicesFor
-        ? this.deps.transcribeVoicesFor(rt.state.settings?.engine)
-        : this.deps.transcribeVoices;
-      const printed = !!voices && !!this.deps.hasVoiceprint?.();
-      let pieces: { text: string; voice?: number }[];
-      try {
-        if (voices && (speaker === 'them' || printed)) {
-          pieces = mergeVoiceRuns(await voices(`${chatId}:${rt.state.startedAt}`, wav));
-        } else {
-          pieces = [{ text: (await this.deps.transcribe(wav)).trim() }];
-        }
-      } catch (err) {
-        rt.state.error =
-          err instanceof MeetingNotice
-            ? err.message
-            : `transcription failed: ${(err as Error).message}`;
-        this.deps.logger.error(
-          { chatId, err: (err as Error).message },
-          'meeting: transcription failed',
-        );
-        this.commit(chatId, rt);
-        return;
-      }
-      let added = false;
-      const recentMic = () =>
-        rt.state.transcript
-          .filter((l) => l.speaker === 'you' && Math.abs(at - l.at) <= ECHO_WINDOW_MS)
-          .map((l) => l.text);
-      for (const { text, voice } of pieces) {
-        if (text === '' || TRANSCRIPT_NOISE.test(text)) continue;
-        // Voice 0 is the owner's print; any other voice is someone else, even on the mic.
-        const lineSpeaker =
-          printed && voice !== undefined ? (voice === 0 ? 'you' : 'them') : speaker;
-        // The owner's voice returning through system audio is not a second speaker.
-        if (lineSpeaker === 'them' && source === 'system' && isMicEcho(text, recentMic())) continue;
-        if (lineSpeaker === 'you' && source === 'mic') {
-          // The system clip can land first: retract its echo now the mic text is known.
-          // Only lines no pass has consumed yet, so the progress markers stay valid.
-          const floor = Math.max(
-            rt.analysedUpTo,
-            rt.deliveredUpTo,
-            rt.correctedUpTo,
-            rt.researchedUpTo,
-          );
-          const before = rt.state.transcript.length;
-          rt.state.transcript = rt.state.transcript.filter(
-            (l, i) =>
-              !(
-                l.speaker === 'them' &&
-                i >= floor &&
-                Math.abs(at - l.at) <= ECHO_WINDOW_MS &&
-                isMicEcho(l.text, [text])
-              ),
-          );
-          if (rt.state.transcript.length !== before) added = true;
-        }
-        rt.state.transcript.push({
-          at,
-          speaker: lineSpeaker,
-          ...(voice !== undefined && voice !== 0 ? { voice } : {}),
-          ...(lineSpeaker === 'them' && speakerName ? { name: speakerName } : {}),
-          text,
-        });
-        added = true;
-      }
-      if (!added) return;
-      if (rt.state.transcript.length > MAX_TRANSCRIPT_LINES) {
-        const drop = rt.state.transcript.length - MAX_TRANSCRIPT_LINES;
-        rt.state.transcript.splice(0, drop);
-        rt.analysedUpTo = Math.max(0, rt.analysedUpTo - drop);
-        rt.deliveredUpTo = Math.max(0, rt.deliveredUpTo - drop);
-        rt.correctedUpTo = Math.max(0, rt.correctedUpTo - drop);
-        rt.researchedUpTo = Math.max(0, rt.researchedUpTo - drop);
-      }
-      rt.state.error = null;
+    return this.keepClip(chatId, rt, source, wav, speakerName, device, clip);
+  }
+
+  /** A clip of a meeting that has ended still belongs to it: it was captured before the end. */
+  private async keepClip(
+    chatId: string,
+    rt: Runtime,
+    source: Lane,
+    wav: Buffer,
+    speakerName: string | undefined,
+    device: string | undefined,
+    clip: { capture: string; seq: number; capturedAt: number; sentAt: number },
+  ): Promise<void> {
+    const audio = (rt.state.audio ??= { received: {}, failed: 0 });
+    const key = laneKey(clip.capture, source);
+    const name = MeetingAudioStore.nameOf({ capture: clip.capture, source, seq: clip.seq });
+    const writing = rt.putting.get(name);
+    if (writing) {
+      await writing;
       this.commit(chatId, rt);
+      return;
+    }
+    if (hasSeq(audio.received[key], clip.seq)) {
+      this.commit(chatId, rt);
+      return;
+    }
+    // Its place in the meeting is fixed here, once: the surface's clock is read as the difference between what it said
+    // as it sent and what this host's says, and that moment is looked up in when the meeting was running.
+    const hostCapturedAt = clip.capturedAt + (this.now() - clip.sentAt);
+    const put = this.audio.put(chatId, {
+      chatId,
+      capture: clip.capture,
+      source,
+      seq: clip.seq,
+      capturedAt: clip.capturedAt,
+      at: meetingTimeAt(rt.state.stretches ?? [], hostCapturedAt),
+      ...(speakerName ? { speakerName } : {}),
+      ...(device ? { device } : {}),
+      wav,
     });
+    rt.putting.set(name, put);
+    try {
+      await put;
+    } finally {
+      rt.putting.delete(name);
+    }
+    audio.received[key] = addSeq(audio.received[key], clip.seq);
+    this.commit(chatId, rt);
+    return this.chainRead(rt, source, async () => {
+      await this.readStored(chatId, rt, name, true);
+    });
+  }
+
+  private chainRead(rt: Runtime, source: Lane, work: () => Promise<void>): Promise<void> {
+    const next = rt.txChain[source].then(work);
     rt.txChain[source] = next.catch(() => undefined);
     return next;
+  }
+
+  /**
+   * Read one held clip from its file, when its turn comes. The file goes once its words are in the record (or it held
+   * no speech); a failure leaves it, counted in `state.audio.failed`. After a clip is read, the failed ones of its
+   * lane that the service may now take are tried, apart from the live clips.
+   */
+  private async readStored(
+    chatId: string,
+    rt: Runtime,
+    name: string,
+    backlogAfter: boolean,
+  ): Promise<'done' | 'service' | 'clip' | 'skipped'> {
+    if (rt.reading.has(name)) return 'skipped';
+    rt.reading.add(name);
+    try {
+      const clip = await this.audio.read(chatId, name);
+      if (!clip) return 'skipped';
+      const key = laneKey(clip.capture, clip.source);
+      const recorded = hasSeq(rt.read[key], clip.seq);
+      const outcome = recorded
+        ? 'done'
+        : await this.transcribeInto(
+            chatId,
+            rt,
+            clip.source,
+            clip.wav,
+            clip.speakerName,
+            clip.at,
+            () => {
+              rt.read[key] = addSeq(rt.read[key], clip.seq);
+            },
+          );
+      if (outcome !== 'done') {
+        if (rt.failed.get(name) !== outcome) {
+          rt.failed.set(name, outcome);
+          this.settleFailed(chatId, rt);
+        }
+        return outcome;
+      }
+      await this.audio.remove(chatId, name);
+      if (rt.failed.delete(name)) this.settleFailed(chatId, rt);
+      if (backlogAfter) void this.readBacklog(chatId, rt, clip.source);
+      return 'done';
+    } finally {
+      rt.reading.delete(name);
+    }
+  }
+
+  /** Read again the lane's clips that failed because the service could not be reached, until it fails again. Clips it refused are left for Retry. */
+  private readBacklog(chatId: string, rt: Runtime, lane: Lane): Promise<void> {
+    if (rt.backlogOn[lane]) return rt.backlog[lane];
+    const names = [...rt.failed]
+      .filter(([n, why]) => why === 'service' && laneOfFile(n) === lane)
+      .map(([n]) => n)
+      .sort();
+    if (names.length === 0) return Promise.resolve();
+    rt.backlogOn[lane] = true;
+    rt.backlog[lane] = (async () => {
+      try {
+        for (const n of names) {
+          if ((await this.readStored(chatId, rt, n, false)) === 'service') break;
+        }
+      } catch (err) {
+        this.deps.logger.error(
+          { chatId, err: (err as Error).message },
+          'meeting: backlog read failed',
+        );
+      } finally {
+        rt.backlogOn[lane] = false;
+      }
+    })();
+    return rt.backlog[lane];
+  }
+
+  private settleFailed(chatId: string, rt: Runtime): void {
+    if (rt.state.audio) rt.state.audio.failed = rt.failed.size;
+    this.commit(chatId, rt);
+  }
+
+  /** Read the clips held for `chatId` again, one at a time: those that failed (Retry), or every one held (a host that has started). */
+  retryAudio(chatId: string, all = false): Promise<void> {
+    const rt = this.load(chatId);
+    if (!rt) throw new MeetingError(`chat ${chatId} has no meeting`);
+    rt.retry = rt.retry.then(async () => {
+      const names = all ? await this.audio.names(chatId) : [...rt.failed.keys()].sort();
+      for (const name of names) await this.readStored(chatId, rt, name, false);
+    });
+    const done = rt.retry;
+    rt.retry = done.catch((err: Error) => {
+      this.deps.logger.error({ chatId, err: err.message }, 'meeting: retry read failed');
+    });
+    return done;
+  }
+
+  /** At start: take up every clip a meeting still holds from before the host stopped. One meeting that cannot be taken up does not stop the others. */
+  async resumeAudio(): Promise<void> {
+    for (const chatId of await this.audio.chats()) {
+      try {
+        await this.audio.sweep(chatId);
+        await this.retryAudio(chatId, true);
+      } catch (err) {
+        this.deps.logger.error(
+          { chatId, err: (err as Error).message },
+          'meeting: could not take up held audio',
+        );
+      }
+    }
+  }
+
+  /** Put a transcript line where it was said; a pass that has gone over lines from there on goes over them again. */
+  private insertLine(rt: Runtime, line: MeetingState['transcript'][number]): void {
+    const lines = rt.state.transcript;
+    let at = lines.length;
+    while (at > 0 && lines[at - 1]!.at > line.at) at--;
+    lines.splice(at, 0, line);
+    rt.analysedUpTo = Math.min(rt.analysedUpTo, at);
+    rt.deliveredUpTo = Math.min(rt.deliveredUpTo, at);
+    rt.correctedUpTo = Math.min(rt.correctedUpTo, at);
+    rt.researchedUpTo = Math.min(rt.researchedUpTo, at);
+  }
+
+  /** Words from one clip into the record. `service` when it could not be read because the service could not be reached; `clip` when the service refused this clip itself; `done` otherwise, including a clip with no speech. */
+  private async transcribeInto(
+    chatId: string,
+    rt: Runtime,
+    source: Lane,
+    wav: Buffer,
+    speakerName: string | undefined,
+    at: number,
+    /** Called as the words go into the record, in the same write, so the clip is marked read with them. */
+    recorded?: () => void,
+  ): Promise<'done' | 'service' | 'clip'> {
+    const speaker = source === 'mic' ? 'you' : 'them';
+    if (source === 'system' && this.deps.hasSpeech) {
+      let speech: boolean;
+      try {
+        speech = await this.deps.hasSpeech(wav);
+      } catch (err) {
+        rt.state.error = `speech detection failed: ${(err as Error).message}`;
+        this.deps.logger.error(
+          { chatId, err: (err as Error).message },
+          'meeting: speech detection failed',
+        );
+        this.commit(chatId, rt);
+        return 'service';
+      }
+      if (!speech) return 'done';
+    }
+    const voices = this.deps.transcribeVoicesFor
+      ? this.deps.transcribeVoicesFor(rt.state.settings?.engine)
+      : this.deps.transcribeVoices;
+    const printed = !!voices && !!this.deps.hasVoiceprint?.();
+    let pieces: { text: string; voice?: number }[];
+    try {
+      if (voices && (speaker === 'them' || printed)) {
+        pieces = mergeVoiceRuns(await voices(`${chatId}:${rt.state.startedAt}`, wav));
+      } else {
+        pieces = [{ text: (await this.deps.transcribe(wav)).trim() }];
+      }
+    } catch (err) {
+      rt.state.error =
+        err instanceof MeetingNotice
+          ? err.message
+          : `transcription failed: ${(err as Error).message}`;
+      this.deps.logger.error(
+        { chatId, err: (err as Error).message },
+        'meeting: transcription failed',
+      );
+      this.commit(chatId, rt);
+      return clipRefused(err) ? 'clip' : 'service';
+    }
+    let added = false;
+    const recentMic = () =>
+      rt.state.transcript
+        .filter((l) => l.speaker === 'you' && Math.abs(at - l.at) <= ECHO_WINDOW_MS)
+        .map((l) => l.text);
+    for (const { text, voice } of pieces) {
+      if (text === '' || TRANSCRIPT_NOISE.test(text)) continue;
+      // Voice 0 is the owner's print; any other voice is someone else, even on the mic.
+      const lineSpeaker = printed && voice !== undefined ? (voice === 0 ? 'you' : 'them') : speaker;
+      // The owner's voice returning through system audio is not a second speaker.
+      if (lineSpeaker === 'them' && source === 'system' && isMicEcho(text, recentMic())) continue;
+      if (lineSpeaker === 'you' && source === 'mic') {
+        // The system clip can land first: retract its echo now the mic text is known.
+        // Only lines no pass has consumed yet, so the progress markers stay valid.
+        const floor = Math.max(
+          rt.analysedUpTo,
+          rt.deliveredUpTo,
+          rt.correctedUpTo,
+          rt.researchedUpTo,
+        );
+        const before = rt.state.transcript.length;
+        rt.state.transcript = rt.state.transcript.filter(
+          (l, i) =>
+            !(
+              l.speaker === 'them' &&
+              i >= floor &&
+              Math.abs(at - l.at) <= ECHO_WINDOW_MS &&
+              isMicEcho(l.text, [text])
+            ),
+        );
+        if (rt.state.transcript.length !== before) added = true;
+      }
+      this.insertLine(rt, {
+        at,
+        speaker: lineSpeaker,
+        ...(voice !== undefined && voice !== 0 ? { voice } : {}),
+        ...(lineSpeaker === 'them' && speakerName ? { name: speakerName } : {}),
+        text,
+      });
+      added = true;
+    }
+    if (!added) return 'done';
+    if (rt.state.transcript.length > MAX_TRANSCRIPT_LINES) {
+      const drop = rt.state.transcript.length - MAX_TRANSCRIPT_LINES;
+      rt.state.transcript.splice(0, drop);
+      rt.analysedUpTo = Math.max(0, rt.analysedUpTo - drop);
+      rt.deliveredUpTo = Math.max(0, rt.deliveredUpTo - drop);
+      rt.correctedUpTo = Math.max(0, rt.correctedUpTo - drop);
+      rt.researchedUpTo = Math.max(0, rt.researchedUpTo - drop);
+    }
+    rt.state.error = null;
+    recorded?.();
+    this.commit(chatId, rt);
+    return 'done';
   }
 
   /** Show `name` for a `them` voice (e.g. the user recognised Them 2 as Priya). */
@@ -1327,6 +1601,7 @@ export class MeetingManager {
       analysedUpTo: number;
       deliveredUpTo: number;
       researchedUpTo?: number;
+      readClips?: Record<string, Ranges>;
     };
     const state = MeetingState.parse(parsed.state);
     const rt: Runtime = {
@@ -1340,14 +1615,38 @@ export class MeetingManager {
       researching: undefined,
       chain: Promise.resolve(),
       txChain: { mic: Promise.resolve(), system: Promise.resolve() },
+      failed: new Map(),
+      read: {},
+      reading: new Set(),
+      putting: new Map(),
+      backlog: { mic: Promise.resolve(), system: Promise.resolve() },
+      backlogOn: { mic: false, system: false },
+      retry: Promise.resolve(),
     };
+    rt.read = parsed.readClips ?? {};
+    // This host keeps clips: it says so on every meeting it holds.
+    rt.state.audio ??= { received: {}, failed: 0 };
+    rt.state.audio.failed = 0;
+    // A meeting from before stretches were kept: one stretch, as long as it has run.
+    if (!rt.state.stretches) {
+      const t = this.now();
+      const { status, elapsedBaseMs: ran } = rt.state;
+      rt.state.stretches =
+        status === 'live'
+          ? [{ from: (rt.state.resumedAt ?? t) - ran }]
+          : status === 'ended'
+            ? [{ from: (rt.state.endedAt ?? t) - ran, to: rt.state.endedAt ?? t }]
+            : [{ from: t - ran, to: t }];
+    }
     this.runtimes.set(chatId, rt);
     // A host restart finds the meeting `live` with no audio coming: park it as
     // paused rather than pretending it is still listening.
     if (rt.state.status === 'live') {
-      rt.state.elapsedBaseMs = meetingElapsedMs(rt.state, this.now());
+      const t = this.now();
+      rt.state.elapsedBaseMs = meetingElapsedMs(rt.state, t);
       delete rt.state.resumedAt;
       rt.state.status = 'paused';
+      closeStretch(rt.state, t);
     }
     return rt;
   }
@@ -1366,6 +1665,7 @@ export class MeetingManager {
         analysedUpTo: rt.analysedUpTo,
         deliveredUpTo: rt.deliveredUpTo,
         researchedUpTo: rt.researchedUpTo,
+        readClips: rt.read,
       }),
     );
     renameSync(tmp, f);

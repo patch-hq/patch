@@ -325,6 +325,7 @@ const CHAT_REQUEST_TYPES = [
   'chat.question_activity',
   'meeting.control_request',
   'meeting.get_request',
+  'meeting.audio_retry_request',
   'meeting.audio',
   'patch.browser_view.watch',
   'patch.browser_view.stop',

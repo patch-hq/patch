@@ -88,4 +88,13 @@ describe('unsent work', () => {
       'It goes. 1 unsent message or change and 2 recordings not yet turned into words will be lost.',
     );
   });
+
+  it('counts the minutes of meeting audio the host does not have yet', () => {
+    expect(signOutWarning('It goes.', 0, 600)).toBe(
+      'It goes. 10 min of meeting audio not yet sent will be lost.',
+    );
+    expect(signOutWarning('It goes.', 1, 5)).toBe(
+      'It goes. 1 recording not yet turned into words and 1 min of meeting audio not yet sent will be lost.',
+    );
+  });
 });
