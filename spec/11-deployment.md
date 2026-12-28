@@ -137,7 +137,10 @@ layout, for machines without a service manager. The launcher points the server a
 `<home>/current/patch-server pair` asks the running server for a pairing code
 and prints it as a QR and as text. The first run on a fresh server also makes
 the account, keeping the credential it was given in `data/admin.credential`
-(0600) to open the next pairing window.
+(0600) to open the next pairing window. Where the account was made another way
+(`patch auth bootstrap`), or the kept credential is a CLI's from an earlier
+release, it takes a local credential (`10-auth.md` § Local credentials) and
+keeps that.
 
 ### One command
 

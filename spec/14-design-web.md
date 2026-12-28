@@ -1738,7 +1738,7 @@ helper text.
   with its secret), so the prompt or code on the other device closes too; a
   withdrawal that fails is logged.
 - Paste a token is for the very first sign-in of an account that has no
-  signed-in device (`patch auth bootstrap`), and is where asking lands when the
+  signed-in device (`patch-server credential`), and is where asking lands when the
   server has no account. Titled `Paste a token`, with the box. A well-formed
   JWT (3-part, with a `surface_id` claim) is checked with the server
   (`GET /api/auth/me`) and signs in as soon as it is accepted. One the server

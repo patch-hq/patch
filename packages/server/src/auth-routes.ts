@@ -1122,9 +1122,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      // Ending someone else's credential takes the scope that mints them; without it a caller signs itself out and nothing else.
+      // Ending someone else's credential takes its own scope; without it a caller signs itself out and nothing else.
       const self = parsed.data.id === auth.surfaceId && parsed.data.kind !== 'host';
-      if (!self && !auth.scopes.includes('mint')) {
+      if (!self && !auth.scopes.includes('revoke')) {
         return replyForbidden(req, reply);
       }
       // Unnamed, it is the surface of that id when there is one, else the host.
