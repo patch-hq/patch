@@ -16,8 +16,12 @@ import type { Registry } from '../registry.js';
 export type Scope =
   /** The account's ordinary API. */
   | 'account'
-  /** Creating credentials and codes: device tokens, join codes, pairing approval, revoking others. */
+  /** Letting something new hold the account: device tokens, join codes, pairing, approving a sign-in, moving the server. */
   | 'mint'
+  /** Ending another device's or host's credential. */
+  | 'revoke'
+  /** What needs a person in the Patch app, though the credential mints nothing: writing hooks, which run on every host. */
+  | 'person'
   /** What Patch Voice may do. */
   | 'voice'
   /** Hardware's own endpoints. */
@@ -68,14 +72,17 @@ export type Caller = PublicCaller | SurfaceCaller | DeviceCaller | HostCaller | 
 /** A person's app or a piece of hardware: the callers that hold a surface credential. */
 export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
-/** A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones. */
-const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
-  terminal: ['account', 'mint'],
-  web: ['account', 'mint'],
-  desktop: ['account', 'mint'],
-  mobile: ['account', 'mint'],
+/**
+ * A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones.
+ * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person (`PERSONS_APP`).
+ */
+export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
+  terminal: ['account', 'revoke'],
+  web: ['account', 'mint', 'revoke', 'person'],
+  desktop: ['account', 'mint', 'revoke', 'person'],
+  mobile: ['account', 'mint', 'revoke', 'person'],
   'voice-app': ['voice'],
-  screen: ['account'],
+  screen: ['account', 'person'],
   'voice-device': ['device'],
   tv: ['device'],
 };
