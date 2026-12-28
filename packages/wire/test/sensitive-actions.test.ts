@@ -253,7 +253,11 @@ describe('the list of sensitive actions', () => {
   });
 
   it('still asks about a chat whose title is very long', () => {
-    const long = { chat: () => 'T'.repeat(5000), computer: () => undefined };
+    const long = {
+      chat: () => 'T'.repeat(5000),
+      computer: () => undefined,
+      account: () => undefined,
+    };
     const card = cardOf([{ action: 'chat.stop', subject: { chat: 'c1' } }], long);
     expect(card.details[0]?.value).toHaveLength(121);
   });
