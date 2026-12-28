@@ -1,7 +1,13 @@
 // What can be done to a chat from its bar or its tab: the ⋯ menu's items and the
 // dialogs some of them open. One owner, so the bar and the tab menu cannot drift.
 import { useState, type JSX } from 'react';
-import { SPECIAL_THREAD_IDS, chatMenuItems, errorCopy, type ChatMenuItemId } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  chatMenuItems,
+  errorCopy,
+  goalSetOpen,
+  type ChatMenuItemId,
+} from '@patch/wire';
 import {
   ArrowRightLeft,
   Clock,
@@ -185,6 +191,7 @@ export function useChatMenu(row: ChatRow): {
     archived: row.status === 'archived',
     active: row.status === 'active',
     disabled: row.disabled ?? false,
+    hasGoal: goalSetOpen(row.goalSet),
     noTasks: row.todos.length === 0,
     hasThreads: branches.length > 0,
     ...(readAloudOn ? { readAll } : {}),

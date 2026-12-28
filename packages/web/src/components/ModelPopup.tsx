@@ -7,6 +7,7 @@ import {
   useHostModels,
   usePreferencesStore,
   usePushWait,
+  withSelected,
 } from '@patch/client';
 import { compactModelLabel } from '@patch/wire';
 import { modelSpentReason, useCredit } from '../lib/credit.js';
@@ -18,6 +19,10 @@ interface ModelPopupProps {
   lockedAccountId: string | null;
   note: string | null;
   onSelect: (modelId: string) => void;
+  /** A first choice that stores no model, ticked while `selected` is null. Always shown, whatever the list is doing. */
+  lead?: { label: string; onPick: () => void } | undefined;
+  /** Grey out models whose provider is out of credit. A job runs later, when the limit may have reset, so it leaves them choosable. */
+  withholdSpent?: boolean;
 }
 
 function Status({ testId, children }: { testId: string; children: ReactNode }): JSX.Element {
@@ -39,6 +44,8 @@ export function ModelPopup({
   lockedAccountId,
   note,
   onSelect,
+  lead,
+  withholdSpent = true,
 }: ModelPopupProps): JSX.Element {
   const catalog = useHostModels(hostId);
   const credit = useCredit(hostId, lockedAccountId);
@@ -47,9 +54,12 @@ export function ModelPopup({
   const [chats] = useState(() => Object.values(useChatStore.getState().chats));
   const noAccount = usePreferencesStore((s) => anyProviderConnected(s.shared)) === false;
   const noProvider = noAccount && catalog.models.length === 0;
-  const sections = hostId === null ? [] : modelSections(catalog.models, chats, hostId, query);
+  const sections =
+    hostId === null
+      ? []
+      : modelSections(withSelected(catalog.models, selected), chats, hostId, query);
   const reasonOf = (id: string): string | null =>
-    modelSpentReason(id, credit.rows, credit.apiKeyProviders);
+    withholdSpent ? modelSpentReason(id, credit.rows, credit.apiKeyProviders) : null;
   const firstUsable = sections.flatMap((s) => s.models).find((m) => reasonOf(m.id) === null);
 
   let body: JSX.Element | JSX.Element[];
@@ -142,6 +152,25 @@ export function ModelPopup({
           }}
         />
       </div>
+      {lead === undefined ? null : (
+        <div className="model-lead">
+          <button
+            type="button"
+            className={`menu-item model-option ${selected === null ? 'selected' : ''}`}
+            data-testid="model-lead"
+            role="option"
+            aria-selected={selected === null}
+            onClick={lead.onPick}
+          >
+            <span className="model-option-name">{lead.label}</span>
+            {selected === null ? (
+              <span className="model-option-check" aria-hidden>
+                ✓
+              </span>
+            ) : null}
+          </button>
+        </div>
+      )}
       <div className="model-scroll">
         {note !== null && catalog.status !== 'error' ? (
           <div className="model-popup-note" data-testid="model-popup-note">

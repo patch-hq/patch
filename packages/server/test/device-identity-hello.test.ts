@@ -1,7 +1,7 @@
 // A surface states its device identity every time it connects (spec/10 §
 // Surface linking): one that was paired before devices had an identity gets its
-// id and name from its next connect, and of two surfaces holding the same id
-// the newer sign-in is kept: an older one connecting never signs it out.
+// id and name from its next connect, unless another sign-in holds that id. Of two
+// surfaces already holding the same id the newer sign-in is kept.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -88,10 +88,8 @@ describe('device identity on connect', () => {
       });
       await client.connect();
       await client.waitFor('auth.ok');
-      expect(h.registry.getSurface('phone-old')).toMatchObject({
-        deviceId: 'android-1',
-        label: 'Fairphone 4',
-      });
+      expect(h.registry.getSurface('phone-old')?.label).toBe('Fairphone 4');
+      expect(h.registry.getSurface('phone-old')?.deviceId).toBeUndefined();
       expect(h.registry.getSurface('phone-old')?.revoked).toBeUndefined();
       expect(h.registry.getSurface('phone-new')?.revoked).toBeUndefined();
       await client.close();
@@ -103,6 +101,14 @@ describe('device identity on connect', () => {
   it('the newer sign-in connecting merges the older one, and sends it away if connected', async () => {
     const h = await setup();
     try {
+      // Listed twice under one id, as servers before this rule could leave them.
+      h.registry.upsertSurface({
+        surfaceId: 'phone-old',
+        surfaceKind: 'mobile',
+        label: 'Fairphone 4',
+        issuedAt: 1,
+        deviceId: 'android-1',
+      });
       const old = await h.connect('phone-old', {
         deviceId: 'android-1',
         deviceName: 'Fairphone 4',

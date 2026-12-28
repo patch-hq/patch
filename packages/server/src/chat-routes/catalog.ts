@@ -1,5 +1,6 @@
-// What a host offers, asked of it over the link: its skills in a folder, its models and its backends. These are
-// per host, so the caller names the host and a made-up answer is never given: a timeout is a 504.
+// What a host offers: its skills in a folder and its backends, asked of it over the link, and its models, which
+// the server keeps (`model-catalogues.ts`). These are per host, so the caller names the host and a made-up answer
+// is never given: a host that cannot answer and has nothing saved is a 504.
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -14,13 +15,6 @@ const MODELS_TIMEOUT_MS = 10_000;
 
 const HostQuery = z.object({ hostId: z.string().min(1) }).strict();
 const SkillsQuery = z.object({ folder: z.string().min(1), hostId: z.string().min(1) }).strict();
-
-export const requestModels = (calls: HostCalls, surfaceId: string, hostId: string) =>
-  calls.call(surfaceId, 'patch.models.response', MODELS_TIMEOUT_MS, (requestId) => ({
-    type: 'patch.models.request',
-    requestId,
-    hostId,
-  }));
 
 export function registerCatalogRoutes(
   app: FastifyInstance,
@@ -62,7 +56,7 @@ export function registerCatalogRoutes(
 
   app.get(
     '/api/models',
-    called(async (req, reply, caller) => {
+    called(async (req, reply) => {
       const q = HostQuery.safeParse(req.query);
       if (!q.success) {
         return reply.code(400).send({ error: 'invalid query', issues: q.error.issues });
@@ -70,8 +64,8 @@ export function registerCatalogRoutes(
       const { hostId } = q.data;
       const unknownHost = checkRegisteredHost(deps.registry, hostId);
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
-      const result = await requestModels(calls, senderOf(caller), hostId);
-      if (result === 'timeout') return reply.code(504).send({ error: 'daemon_timeout' });
+      const result = await deps.modelCatalogues.read(hostId);
+      if (result === 'unanswered') return reply.code(504).send({ error: 'daemon_timeout' });
       // A host whose second credential expired still offers the first backend's models: both lists go back and the
       // picker shows the error against the failing backend. Only a host where nothing resolved is an error.
       if (result.models.length === 0 && result.errors.length > 0) {

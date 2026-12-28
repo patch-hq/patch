@@ -25,15 +25,15 @@ describe('hooks REST routes', () => {
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
       surfaceId: 'srf-hooks',
-      surfaceKind: 'terminal',
-      label: 'cli',
+      surfaceKind: 'web',
+      label: 'browser',
       issuedAt: 1,
     });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-hooks',
-      surfaceKind: 'terminal',
-      label: 'cli',
+      surfaceKind: 'web',
+      label: 'browser',
     });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });

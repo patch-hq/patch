@@ -88,10 +88,10 @@ test.describe('model', () => {
     await stubEditor(page, { hosts, models });
     await page.goto(NEW_JOB);
     const model = page.getByTestId('job-spawn-model');
-    await expect(model).toHaveValue('');
-    await expect(model.locator('option[value=""]')).toHaveText('Job default (Opus 5)');
+    await expect(model).toHaveText(/^Job default · /);
     await pickFolder(page, 'd1', '/home/tom/alpha');
-    await expect(model.locator('option[value="claude-haiku-4-5"]')).toHaveCount(1);
+    await model.click();
+    await expect(page.getByTestId('model-option-claude-haiku-4-5')).toHaveCount(1);
   });
 
   test('moving the job to another host reloads that host’s catalogue', async ({ page }) => {
@@ -99,10 +99,13 @@ test.describe('model', () => {
     await page.goto(`${NEW_JOB}&hosts=two`);
     const model = page.getByTestId('job-spawn-model');
     await pickFolder(page, 'd1', '/home/tom/alpha');
-    await expect(model.locator('option[value="claude-opus-5"]')).toHaveCount(1);
+    await model.click();
+    await expect(page.getByTestId('model-option-claude-opus-5')).toHaveCount(1);
+    await page.keyboard.press('Escape');
     await pickFolder(page, 'd2', '/home/tom/beta');
-    await expect(model.locator('option[value="claude-sonnet-4-6"]')).toHaveCount(1);
-    await expect(model.locator('option[value="claude-opus-5"]')).toHaveCount(0);
+    await model.click();
+    await expect(page.getByTestId('model-option-claude-sonnet-4-6')).toHaveCount(1);
+    await expect(page.getByTestId('model-option-claude-opus-5')).toHaveCount(0);
   });
 
   test('an existing chat has no folder or model of its own', async ({ page }) => {

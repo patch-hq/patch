@@ -90,7 +90,7 @@ function SetUp({ address }: { address: string }): React.ReactElement {
     setError(null);
     setMissing(false);
     api
-      .surfacePairStart()
+      .voiceAppPairStart()
       .then((issued) => Linking.openURL(voiceAppSetupLink(issued, address)))
       .catch((e: unknown) => {
         if (notInstalled(e)) setMissing(true);

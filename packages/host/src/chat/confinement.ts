@@ -53,6 +53,11 @@ export type StartingChat = Pick<
   'chatId' | 'folder' | 'permissionMode' | 'disabledTools' | 'subagent'
 >;
 
+/** Every tool that is off in a chat: what a person switched off, and what a sub-agent was made without. */
+export const toolsOffIn = (chat: Pick<ChatState, 'disabledTools' | 'subagent'>): string[] => [
+  ...new Set([...(chat.disabledTools ?? []), ...(chat.subagent?.disallowedTools ?? [])]),
+];
+
 export interface StartRequest {
   permissionMode?: SdkPermissionMode | undefined;
   /** Absent: the starting chat's folder. Relative: beneath it. */
@@ -90,13 +95,7 @@ export function startUnder(
     folder: request.onAnotherHost
       ? folderThere(action, request.folder)
       : folderUnder(action, parent, request.folder, agentsControlChats),
-    disallowedTools: [
-      ...new Set([
-        ...(parent.disabledTools ?? []),
-        ...(parent.subagent?.disallowedTools ?? []),
-        ...(request.disallowedTools ?? []),
-      ]),
-    ],
+    disallowedTools: [...new Set([...toolsOffIn(parent), ...(request.disallowedTools ?? [])])],
   };
 }
 

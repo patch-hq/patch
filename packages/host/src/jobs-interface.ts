@@ -218,6 +218,7 @@ export class MemoryJobsStore implements JobsStore {
       filter: body.filter ?? null,
       enabled: body.enabled ?? true,
       ...(body.group !== undefined ? { group: body.group } : {}),
+      ...(body.disabledTools !== undefined ? { disabledTools: body.disabledTools } : {}),
       ...(body.ownerChatId !== undefined ? { ownerChatId: body.ownerChatId } : {}),
       ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
       createdAt: t,
@@ -239,6 +240,7 @@ export class MemoryJobsStore implements JobsStore {
       ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
       ...(body.archived !== undefined ? { archived: body.archived } : {}),
       ...(body.group !== undefined ? { group: body.group } : {}),
+      ...(body.disabledTools !== undefined ? { disabledTools: body.disabledTools } : {}),
       updatedAt: this.now(),
     };
     this.jobs.set(id, next);

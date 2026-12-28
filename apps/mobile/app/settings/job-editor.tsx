@@ -84,11 +84,7 @@ export default function JobEditor(): React.ReactElement {
     action.type === 'message'
       ? { hostId: recipient?.hostId ?? '', folder: recipient?.folder ?? '' }
       : { hostId: action.hostId, folder: action.folder };
-  const spawns = action.type === 'spawn' || action.type === 'continue';
-  const lookups = useJobLookups(
-    skillScope,
-    spawns && action.hostId.trim() !== '' ? action.hostId.trim() : null,
-  );
+  const lookups = useJobLookups(skillScope);
 
   const [saving, setSaving] = React.useState(false);
   const [running, setRunning] = React.useState(false);
@@ -198,7 +194,7 @@ export default function JobEditor(): React.ReactElement {
           {draft.base ? <JobOutsideAccess jobId={draft.base.id} /> : null}
           <GateFields draft={draft} update={update} />
           <SectionTitle spaced>Action</SectionTitle>
-          <ActionTarget draft={draft} update={update} place={where} models={lookups.models} />
+          <ActionTarget draft={draft} update={update} place={where} />
           <ActionBody
             draft={draft}
             update={update}

@@ -29,6 +29,7 @@ import { buildVoiceArea } from './areas/voice.js';
 import { buildWebArea } from './areas/web.js';
 import type { UpdateControl } from './update-control.js';
 import type { HostAwayTimers } from './host-away.js';
+import { reachGate } from './reach-gate.js';
 import type { Registry } from './registry.js';
 import type { SealedStore } from './sealed-store.js';
 import type { PresenceTracker } from './presence.js';
@@ -221,8 +222,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const settings = buildSettingsArea(app, opts, core);
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
-  const activity = buildActivityArea(app, core);
-  buildMemoriesArea(app, core);
+  const gate = reachGate(core.chatState, () => settings.current().agentsControlChats);
+  const activity = buildActivityArea(app, core, gate);
+  buildMemoriesArea(app, core, gate);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
@@ -243,13 +245,22 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
+    gate,
     downloadsDir: downloads.dir,
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core);
   const voice = buildVoiceArea(app, opts, core, { devices, hub });
-  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
+  buildChatsArea(app, opts, core, {
+    hub,
+    serverQueue,
+    settings,
+    gate,
+    drafts,
+    artifacts,
+    rehome,
+  });
   buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,

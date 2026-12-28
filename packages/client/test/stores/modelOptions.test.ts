@@ -8,10 +8,12 @@ import {
   configureClient,
   resetModelCatalog,
   setHostModels,
+  useJobDefaultLabel,
   useModelOptions,
   usePreferencesStore,
   usePresenceStore,
 } from '../../src/index.js';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { platformBase } from '../memory.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -108,5 +110,39 @@ describe('useModelOptions', () => {
     act(() => setHostModels('h', { status: 'error' }));
     expect(view.current().problem?.kind).toBe('error');
     view.unmount();
+  });
+});
+
+describe('useJobDefaultLabel', () => {
+  function label(hostId: string | null): string {
+    let got = '';
+    const Probe = (): null => {
+      got = useJobDefaultLabel(hostId);
+      return null;
+    };
+    act(() => {
+      create(createElement(Probe));
+    });
+    return got;
+  }
+
+  beforeEach(() => {
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, jobDefaultModel: 'claude-sonnet-5-5' },
+    });
+  });
+
+  it('names the account’s job default by the catalogue’s short name', () => {
+    setHostModels('h1', {
+      status: 'ready',
+      models: [{ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }],
+    });
+    expect(label('h1')).toBe('Job default · Sonnet 5.5');
+  });
+
+  it('still names it by its id when there is no host or no list', () => {
+    expect(label(null)).toBe('Job default · Sonnet 5.5');
+    setHostModels('h1', { status: 'error', models: [], error: 'daemon_timeout' });
+    expect(label('h1')).toBe('Job default · Sonnet 5.5');
   });
 });

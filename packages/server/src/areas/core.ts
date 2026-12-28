@@ -1,4 +1,5 @@
 import { makeRefuseAway, type RefuseAway } from '../host-away-refusal.js';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { ulid } from 'ulid';
@@ -9,6 +10,7 @@ import { LiveChatState } from '../live-chat-state.js';
 import { HostIngest } from '../host-ingest.js';
 import { HostInbox } from '../host-inbox.js';
 import { type HostLink, InboundHostLink } from '../host-link.js';
+import { ModelCatalogues } from '../model-catalogues.js';
 import { ExpoPushBackend } from '../notifications/expo.js';
 import { NotificationLog } from '../notifications/log.js';
 import type { PushBackend } from '../notifications/router.js';
@@ -64,6 +66,8 @@ export interface CoreArea {
   hostIngest: HostIngest;
   hostInbox: HostInbox;
   hostLink: HostLink;
+  /** What each host offers as models, kept for a host that is away. */
+  modelCatalogues: ModelCatalogues;
 }
 
 /** What every other area stands on: identity, the account's data folder, the surfaces and the host link. */
@@ -175,6 +179,13 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
       hostName: (hostId: string) => registry.hostName(hostId),
     });
   app.addHook('onClose', async () => hostLink.close());
+  const modelCatalogues = new ModelCatalogues({
+    dir: join(accountDir, 'model-catalogues'),
+    hostLink,
+    idGenerator,
+    logger: log.child({ component: 'model-catalogues' }),
+    now,
+  });
 
   // First, so every later observer reads the state this event just wrote.
   hostLink.onEvent(async (event) => void (await chatState.observe(event)));
@@ -203,5 +214,6 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     hostIngest,
     hostInbox,
     hostLink,
+    modelCatalogues,
   };
 }

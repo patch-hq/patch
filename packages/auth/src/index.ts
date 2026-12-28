@@ -139,6 +139,7 @@ export {
   ClaudeOAuthMalformedError,
   PairingNonceExpiredError,
   PairingNonceUnknownError,
+  PairingKindRefusedError,
   CredentialVerificationError,
   CredentialExpiredError,
   CredentialBindingError,
