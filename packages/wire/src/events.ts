@@ -8229,7 +8229,7 @@ export type PatchJobToggleEvent = z.infer<typeof PatchJobToggleEvent>;
 // ---------------------------------------------------------------------------
 // Jobs RPC bridge (group 10 BLOCKER B.8 + B.9).
 //
-// The host's MCP child invokes `patch_job_*` tools that hit the host's
+// The host runs `patch jobs …` commands that hit the host's
 // UDS. The host then needs to relay the mutation upstream to the SERVER
 // (which is the canonical owner of `/data/jobs/*.json`). The transport is
 // the existing host-link WebSocket; the protocol is a request/response

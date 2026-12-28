@@ -2,7 +2,7 @@
 //
 // Group 10 BLOCKER B.8: the canonical schema lives in `@patch/wire/jobs`
 // and the SERVER is the canonical owner of `/data/jobs/*.json`. The
-// host's `patch_job_*` MCP tools must NOT mutate a local in-memory
+// host's `patch jobs …` commands must NOT mutate a local in-memory
 // store — they must round-trip to the server.
 //
 // `RemoteJobsStore` implements `AsyncJobsInterface` by sending

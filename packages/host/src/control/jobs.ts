@@ -35,7 +35,7 @@ import type { RouteKit } from './kit.js';
 import { spawnStart } from './spawn.js';
 
 export interface JobsDeps {
-  /** Jobs store backing patch_job_*. Production: RemoteJobsStore. Tests: MemoryJobsStore. */
+  /** Jobs store backing `patch jobs …`. Production: RemoteJobsStore. Tests: MemoryJobsStore. */
   jobs: JobsStore;
   daemon: Daemon;
 }

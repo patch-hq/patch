@@ -2,7 +2,7 @@
 //
 // Atomic writes (temp + fsync + rename), in-memory cache, chokidar watcher
 // for external edits (CLI, version control, the cross-chat tool's
-// `patch_job_*` flows that hop through this same interface).
+// `patch jobs …` flows that hop through this same interface).
 //
 // This is the canonical owner of job state for the server; cron scheduler,
 // webhook ingress, and REST routes all consume the same store.

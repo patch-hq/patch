@@ -238,7 +238,7 @@ const jobActionAccountField = { preferredAccountId: z.string().min(1).optional()
  * per subject. `message` has no `startHidden`, having no chat of its own to
  * place.
  *
- * Lives on the ACTION, not the job: `patch_job_create`/`patch_job_update`
+ * Lives on the ACTION, not the job: `patch jobs create`/`patch jobs update`
  * forward `action` as an opaque blob (host `mcp.ts`), so an agent on a
  * not-yet-OTA'd host can still set it. A new top-level `Job` field could
  * not reach the server from those tools until the host shipped.
@@ -297,7 +297,7 @@ const jobActionLoopField = {
  * than writing `false`; the editor writes the key only when the user turns the
  * option OFF.
  *
- * `true` is nonetheless ACCEPTED on read — an agent calling `patch_job_create`
+ * `true` is nonetheless ACCEPTED on read — an agent calling `patch jobs create`
  * will reasonably spell the default out, and refusing the whole job over a
  * redundant key that says what the default already says would be hostile. It
  * means the same as absent. Only `false` changes anything.
@@ -307,7 +307,7 @@ const jobActionLoopField = {
  * Nothing about this field reaches the host, so no host needs to OTA for it.
  *
  * On the ACTION, not the job, for the same reason as `startHidden`:
- * `patch_job_create`/`patch_job_update` forward `action` as an opaque blob
+ * `patch jobs create`/`patch jobs update` forward `action` as an opaque blob
  * (host `mcp.ts`), so an agent on a not-yet-OTA'd host can still set it.
  * Carried by the two actions that CREATE a chat; `message` delivers into a chat
  * the user already owns and already hears from, and has no such flag.
@@ -432,8 +432,8 @@ export const ContinueAction = z
      * opens its own. Unkeyed, every task would pile into one chat; as a
      * `spawn`, an edit would start a second build of the same task.
      *
-     * Lives on the ACTION for the same reason as `startHidden`: `patch_job_create` /
-     * `patch_job_update` forward `action` as an opaque blob, so an agent on a
+     * Lives on the ACTION for the same reason as `startHidden`: `patch jobs create` /
+     * `patch jobs update` forward `action` as an opaque blob, so an agent on a
      * not-yet-OTA'd host can still set it.
      *
      * NO FALLBACK: a key that renders empty — a payload without that field, as
@@ -474,22 +474,24 @@ export type ContinueAction = z.infer<typeof ContinueAction>;
  * as failed — a hung command must not wedge the job's concurrency slot.
  *
  * `command` IS THE SCRIPT, not a path to one. A multi-line body is handed to
- * `bash -lc` verbatim, so a whole gate lives here rather than in a file on the
- * host — which is the point: a gate kept in a file outside Patch is a decision
+ * `bash -lc` verbatim, so a whole script lives here rather than in a file on the
+ * host — which is the point: a script kept in a file outside Patch is a command
  * nobody can read or change from the app that runs it. Every surface renders
  * this field as a code editor for that reason.
  *
- * ITS STDOUT IS ITS DECISION LOG. A gate that spends nothing most fires looks
- * identical on every one of them — `ok`, exit 0, over and over — so a gate that
- * has silently stopped working is indistinguishable from one correctly holding.
- * The contract that fixes that, and which every gate must keep:
+ * ITS STDOUT IS ITS DECISION LOG. A script that does nothing most fires looks
+ * identical on every one of them — `ok`, exit 0, over and over — so a script that
+ * has silently stopped working is indistinguishable from one correctly doing
+ * nothing. The contract that fixes that, and which every such script must keep:
  *
  *   - print a verdict on EVERY fire, including the ones that do nothing, and
  *     print it LAST (`scriptVerdictLine` shows it in the run row);
  *   - announce any chat you start with `patch:chat <chatId>`
  *     (`SCRIPT_CHAT_MARKER`), so the fire that spent money links to what it
  *     bought;
- *   - exit non-zero only for a FAULT — a gate that held on purpose succeeded.
+ *   - exit non-zero only for a FAULT — a script that did nothing on purpose succeeded.
+ *
+ * A script that DECIDES whether work is due belongs in a job's `gate`, not here (`JobGate`).
  */
 export const ScriptAction = z
   .object({
@@ -505,12 +507,15 @@ export type ScriptAction = z.infer<typeof ScriptAction>;
 /** What a `script` fire is given when the job names no timeout. */
 export const SCRIPT_ACTION_DEFAULT_TIMEOUT_MS = 60_000;
 
-/** Output kept from a script fire, per stream. Enough to diagnose, not a log sink. */
+/**
+ * Characters kept of each stream (the tail) of a command a job runs on a host: a `script` action's, and
+ * a gate's too, so `{{gate.stdout}}` is at most this long. Enough to diagnose, not a log sink.
+ */
 export const SCRIPT_ACTION_OUTPUT_LIMIT = 4000;
 
 /**
- * A gate's chat announcement. A `script` job that decides there IS work starts
- * the chat itself (`patch chats spawn`), so the server never sees a
+ * A `script` action's chat announcement. A script that starts a chat itself
+ * (`patch chats spawn`) means the server never sees a
  * `chat.spawned` for it and the run log has no `chatId` to link — the expensive
  * half of the job is invisible from the job's own history. Printing
  *
@@ -521,7 +526,7 @@ export const SCRIPT_ACTION_OUTPUT_LIMIT = 4000;
  *
  * ONE LINE, anywhere in stdout, and the LAST one wins — a command that spawns
  * twice in a fire reports the chat a reader most likely wants. Unannounced is
- * the normal case for a gate that held, and carries no chat link.
+ * the normal case for a script that found nothing to do, and carries no chat link.
  */
 export const SCRIPT_CHAT_MARKER = 'patch:chat';
 
@@ -546,9 +551,9 @@ export function parseScriptChatId(output: string): string | null {
  * The one line of a `script` fire's output worth putting in a run row: its
  * verdict.
  *
- * A gate's whole job is to decide — spawn, or hold, and why — and that decision
- * is the thing a reader is looking for when they ask "why has nothing
- * happened?". By convention a gate prints its verdict LAST, so the last
+ * A script's output is its record, and its decision is the thing a reader is
+ * looking for when they ask "why has nothing happened?". By convention a
+ * script prints its verdict LAST, so the last
  * non-empty line is the headline and the rest stays behind the expander.
  * `patch:chat` lines are machinery, not prose, and are skipped.
  *
@@ -863,8 +868,8 @@ export const Job = z
      * Beside `filter` rather than inside `action` because it is the same KIND of
      * thing — a precondition on the fire — and because it must compose with all
      * four action types. Being top-level does make it version-sensitive on the
-     * write path, exactly as `CronTrigger.timezone` is: `patch_job_create` and
-     * `patch_job_update` name their fields explicitly (only `action` is an
+     * write path, exactly as `CronTrigger.timezone` is: `patch jobs create` and
+     * `patch jobs update` name their fields explicitly (only `action` is an
      * opaque blob), so an agent on a host older than this field cannot SET a
      * gate. Reading one is safe everywhere — `patch.jobs.response.result` is
      * `z.unknown()` — and the web and phone write to the server's REST directly,
@@ -1181,7 +1186,7 @@ export type JobPatchBody = z.infer<typeof JobPatchBody>;
  *   - REST routes (`/api/jobs*`)
  *   - Cron scheduler — re-registers on changes
  *   - Webhook ingress (webhook/todoist)
- *   - Cross-chat MCP tools on the host — host's `patch_job_*` MCP tools
+ *   - Cross-chat commands on the host — host's `patch jobs …` commands
  *     forward to the server over the host-link via `patch.jobs.request`.
  *
  * Jobs DATA lives on the SERVER (persisted at `/data/jobs/*.json`); the

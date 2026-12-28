@@ -1,6 +1,6 @@
 // Server-side host-link bridge for `patch.jobs.request` events.
 //
-// Group 10 BLOCKER B.8: the host's MCP child invokes `patch_job_*` tools
+// Group 10 BLOCKER B.8: the host's `patch jobs …` commands
 // that hit the host UDS, which in turn calls `RemoteJobsStore` — that
 // store sends `patch.jobs.request` upstream. This bridge:
 //
