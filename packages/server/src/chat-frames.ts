@@ -59,7 +59,14 @@ export class ChatFrames {
       case 'chat.state':
         return this.stateOf(event);
       case 'chat.error':
-        if (SPAWN_TIME_ERROR_CODES.has(event.error.code)) await this.t.remove(event.chatId);
+        // A spawn the server is holding is not dropped by the host's word: the chat keeps what was written into it
+        // and says why it could not start (`chat-routes/spawn.ts`).
+        if (
+          SPAWN_TIME_ERROR_CODES.has(event.error.code) &&
+          this.t.held(event.chatId)?.spawnHeld !== true
+        ) {
+          await this.t.remove(event.chatId);
+        }
         return undefined;
       default:
         return undefined;

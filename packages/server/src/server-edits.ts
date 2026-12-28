@@ -60,6 +60,15 @@ export class ServerEdits {
     );
   }
 
+  /** A held spawn the host has now refused is the host's no more: false when the chat was not waiting on one. */
+  async releaseHeldSpawn(chatId: string): Promise<boolean> {
+    const row = await this.t.open(chatId);
+    if (row?.spawnHeld !== true) return false;
+    const { spawnHeld: _held, ...released } = row;
+    await this.t.put(released);
+    return true;
+  }
+
   async recordSpawnLocalId(chatId: string, localId: string): Promise<void> {
     const row = await this.t.open(chatId);
     if (!row) throw new Error(`recordSpawnLocalId: unknown chat ${chatId}`);

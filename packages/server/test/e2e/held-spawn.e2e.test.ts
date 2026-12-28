@@ -2,7 +2,11 @@
 // is the change done; what the host then says (takes it, or refuses it) is recorded on the chat, where every device,
 // and a device that reloads, reads it.
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
+import { WireTestClient } from '@patch/wire/test-client';
 import { startHarness, record, until, type E2EHarness } from './harness.js';
 
 let h: E2EHarness | undefined;
@@ -54,8 +58,11 @@ describe('e2e: a new chat held for an away host', () => {
     );
     const failed = (await row(h, jwt)).chatStatus;
     expect(failed?.message).toContain('no last-used model');
-    // The first message is not lost: the chat quotes it, and the device is told it is taken off the queue.
-    expect(failed?.message).toContain('first words');
+    // The first message is not lost: it is in a new-chat draft (not quoted), and the device is told it is off the queue.
+    expect(failed?.message).toContain('in a new-chat draft');
+    expect(failed?.message).not.toContain('first words');
+    expect(failed?.message).not.toContain('..');
+    expect(h.built.newChatDrafts.list().map((d) => d.text)).toEqual(['first words']);
     await until(
       () => states.some((e) => e.type === 'chat.dequeued' && e.localId === 'L1'),
       3000,
@@ -86,6 +93,144 @@ describe('e2e: a new chat held for an away host', () => {
     await a.close();
     await b.close();
   }, 40_000);
+
+  it('a refused first message, long, with its prompt and a file, is whole in a draft on every device, and sending it makes one chat', async () => {
+    const files = mkdtempSync(join(tmpdir(), 'patch-held-files-'));
+    process.env['PATCH_ATTACHMENTS_DIR'] = files;
+    const opts: Parameters<typeof startHarness>[0] = {
+      hostBackoffMs: [900, 900],
+      refuseSpawn: { code: 'folder_not_found', message: 'Folder not found.' },
+    };
+    try {
+      h = await startHarness(opts);
+      const jwt = await h.mintSurface('srf-held-long');
+      const a = await h.connectSurface('srf-held-long-ws');
+      expect(h.dropHostLink()).toBe(true);
+      await h.waitHostOffline();
+      const prompt = 'Start by reading the failing build. '.repeat(4);
+      const long =
+        'Then change every call site of the old helper, keeping the tests green. '.repeat(5);
+      expect(long.length).toBeGreaterThan(300);
+      const res = await h.built.app.inject({
+        method: 'POST',
+        url: '/api/chats',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: {
+          hostId: h.hostId,
+          folder: h.folder,
+          chatId: CHAT,
+          localId: CHAT,
+          prompt,
+          model: 'sonnet',
+        },
+      });
+      expect(res.statusCode).toBe(202);
+      // The file is on the server as a file sent into the chat is; the host cannot take it yet.
+      mkdirSync(join(files, CHAT), { recursive: true });
+      writeFileSync(join(files, CHAT, 'att1'), 'the file bytes');
+      a.send({
+        type: 'chat.input',
+        chatId: CHAT,
+        message: long,
+        localId: 'L1',
+        attachments: [{ id: 'att1', name: 'notes.txt', mimeType: 'text/plain', kind: 'file' }],
+      });
+      await until(() => h!.built.serverQueue.owes(CHAT), 3000, 'the message is held');
+      const b = await h.connectSurface('srf-held-long-b');
+      const seenByB = record(b, ['new_chat_draft.updated', 'new_chat_draft.attachments_changed']);
+      await h.waitHostOnline(8000);
+      await until(
+        async () => (await h!.built.chatState.open(CHAT))?.chatStatus?.state === 'failed',
+        6000,
+        'the chat says it could not start',
+      );
+      const draft = h.built.newChatDrafts.list()[0]!;
+      // Everything the person wrote, whole.
+      expect(draft.text).toBe(`${prompt}\n\n${long}`);
+      expect(draft).toMatchObject({ hostId: h.hostId, folder: h.folder, model: 'sonnet' });
+      expect(h.built.newChatAttachments.get(draft.id).map((r) => r.name)).toEqual(['notes.txt']);
+      const file = await h.built.app.inject({
+        method: 'GET',
+        url: `/api/new-chat-drafts/${draft.id}/attachment/att1`,
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(file.body).toBe('the file bytes');
+      // The chat says where it went, and the queue is empty.
+      const reason = (await row(h, jwt)).chatStatus?.message ?? '';
+      expect(reason).toContain('Folder not found');
+      expect(reason).toContain('new-chat draft');
+      expect(reason).not.toContain('..');
+      expect(h.built.serverQueue.owes(CHAT)).toBe(false);
+      // A device that was connected is told of the draft; one that connects later is greeted with it.
+      await until(
+        () =>
+          seenByB.some(
+            (e) => e.type === 'new_chat_draft.updated' && e.draft.text === `${prompt}\n\n${long}`,
+          ) &&
+          seenByB.some(
+            (e) =>
+              e.type === 'new_chat_draft.attachments_changed' &&
+              e.attachments.some((f) => f.name === 'notes.txt'),
+          ),
+        3000,
+        'the second device is told of the draft and its file',
+      );
+      const late = new WireTestClient({
+        url: `${h.wsUrl}/ws`,
+        clientType: 'surface-web',
+        auth: await h.mintSurface('srf-held-late'),
+      });
+      const greeted = record(late, ['new_chat_draft.list', 'new_chat_draft.attachments_list']);
+      await late.connect();
+      await until(
+        () =>
+          greeted.some(
+            (e) =>
+              e.type === 'new_chat_draft.list' &&
+              e.drafts.some((d) => d.id === draft.id && d.text === `${prompt}\n\n${long}`),
+          ),
+        3000,
+        'a reloaded device is greeted with the draft',
+      );
+      await until(
+        () =>
+          greeted.some(
+            (e) =>
+              e.type === 'new_chat_draft.attachments_list' &&
+              e.drafts.some((x) => x.id === draft.id && x.attachments[0]?.name === 'notes.txt'),
+          ),
+        3000,
+        'a reloaded device is greeted with the file',
+      );
+      // The host now accepts: sending the draft makes one new chat.
+      delete opts.refuseSpawn;
+      const sent = await h.built.app.inject({
+        method: 'POST',
+        url: '/api/chats',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: {
+          hostId: draft.hostId,
+          folder: draft.folder,
+          prompt: draft.text,
+          model: draft.model,
+        },
+      });
+      expect(sent.statusCode).toBe(202);
+      const listed = await h.built.app.inject({
+        method: 'GET',
+        url: '/api/chats',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      const ids = (listed.json() as { chats: { chatId: string }[] }).chats.map((c) => c.chatId);
+      expect(ids.filter((id) => id !== CHAT)).toHaveLength(1);
+      await a.close();
+      await b.close();
+      await late.close();
+    } finally {
+      delete process.env['PATCH_ATTACHMENTS_DIR'];
+      rmSync(files, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   it('a host that takes it on its return starts the chat and runs the first message', async () => {
     h = await startHarness({ hostBackoffMs: [900, 900] });

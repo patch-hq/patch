@@ -19,6 +19,7 @@ import { authed } from '../http/authed.js';
 import type { HostCalls } from './host-call.js';
 import { NOT_A_CHAT_ID, safeChatId } from '../chat-id.js';
 import { requestModels } from './catalog.js';
+import { draftRefused } from '../held-refusal.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const SpawnBody = z
@@ -84,7 +85,10 @@ export function registerSpawnRoutes(
   deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
     // Only a host's answer decides a spawn: a notice the server made itself (no host) is about some other frame.
     if (fromHostId === null) return;
-    if (event.type === 'chat.spawned') settle(event.chatId, 'spawned');
+    if (event.type === 'chat.spawned') {
+      settle(event.chatId, 'spawned');
+      deps.heldRefusal.spawns.forget(event.chatId);
+    }
     if (event.type !== 'chat.error') return;
     const answered = settle(event.chatId, {
       code: event.error.code,
@@ -92,24 +96,44 @@ export function registerSpawnRoutes(
       wireChatId: event.chatId,
     });
     // No request is waiting: the spawn was held for a host that was away, and this is its answer on its return.
-    if (!answered && SPAWN_REFUSALS.has(event.error.code)) void recordHeldRefusal(event);
+    if (!answered && SPAWN_REFUSALS.has(event.error.code)) {
+      void recordHeldRefusal(event, fromHostId);
+    }
   });
 
   /** The chat says why it could not start, the way a held message that ran out does: kept, told to every device. */
   async function recordHeldRefusal(
     event: Extract<WireEvent, { type: 'chat.error' }>,
+    fromHostId: string,
   ): Promise<void> {
     try {
       const row = await deps.roster.get(event.chatId);
-      if (row?.spawnHeld !== true) return;
-      // What the person wrote into it cannot be delivered to a chat that does not exist: it is taken back off the
-      // queue and quoted, so it is not lost and the chat reads Not sent.
-      const unsent = deps.dropHeld(event.chatId);
-      const quoted = unsent.map((m) => `“${m.length > 80 ? `${m.slice(0, 80)}…` : m}”`).join(' ');
-      const state = await deps.chatState.markHeldExpired(
+      // Only the chat's own host can refuse its spawn, and only while the server is holding it.
+      if (row?.spawnHeld !== true || row.hostId !== fromHostId) return;
+      // What the person wrote cannot reach a chat that does not exist. It is written whole into a synced new-chat
+      // draft first, and only then taken off the queue, so a failure on the way leaves it where it was.
+      const drafted = draftRefused(deps.heldRefusal, {
+        chatId: event.chatId,
+        hostId: row.hostId,
+        folder: row.folder,
+        messages: deps.heldMessages(event.chatId),
+        logger: deps.logger,
+      });
+      deps.dropHeld(event.chatId);
+      const why = event.error.message.replace(/[.\s]+$/, '');
+      const where =
+        drafted.kind === 'drafted' && drafted.draftId !== null
+          ? ' What you wrote is in a new-chat draft.'
+          : '';
+      const lost =
+        drafted.kind === 'drafted' && drafted.lost.length > 0
+          ? ` Not kept: ${drafted.lost.join(', ')}.`
+          : '';
+      const state = await deps.chatState.refuseHeldSpawn(
         event.chatId,
-        `The host could not start this chat: ${event.error.message}.${quoted === '' ? '' : ` Not sent: ${quoted}`}`,
+        `The host could not start this chat: ${why}.${where}${lost}`,
       );
+      deps.heldRefusal.spawns.forget(event.chatId);
       if (state) deps.broadcastChatState?.(state);
     } catch (err) {
       deps.logger.error(
@@ -191,6 +215,11 @@ export function registerSpawnRoutes(
       if (!deps.hostLink.isOnline(hostId)) {
         // The inbox holds the spawn on disk for the host; the chat exists meanwhile, as a row only the host's return fills in.
         deps.hostLink.send(auth.surfaceId, frame);
+        deps.heldRefusal.spawns.put(chatId, {
+          ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
+          ...(model !== undefined ? { model } : {}),
+          ...(continuedFrom !== undefined ? { continuedFrom } : {}),
+        });
         deps.broadcastChatState?.(
           await deps.chatState.holdSpawn({ chatId, hostId, folder, localId }),
         );
