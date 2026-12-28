@@ -73,7 +73,7 @@ built as a release and installed, the same way for every operator. The running s
 nothing done to source (a build, `git stash -u`, `git clean`) can reach what is
 live.
 
-Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`). A Send or a thumbnail on a host without it fails with that reason; nothing else depends on it.
+Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`), and able to run Chromium's sandbox (`02-host.md` § Browser). A Send or a thumbnail on a host without either fails with that reason; nothing else depends on it.
 
 `pnpm build:server` builds one directory and a
 tarball of it:
@@ -585,9 +585,15 @@ dependency from reading the keys, not from putting code into what is signed.
 Both sign while the commit's tests are still running; neither result is published
 unless they pass.
 
+A desktop app the release has no new build of is carried from the last release. The
+`sign` job alone carries one (`scripts/carry-apps.sh`): that release's signature must
+verify against the committed key, and every carried file must be one it was signed over.
+So a carried app is the bytes an earlier run built and checked, whatever has been done to
+the published files since.
+
 The Mac app follows its release. `release.yml` publishes without waiting for the
-app: the release carries the last Mac app published, checked against that
-release's signature, and starts `mac-app.yml` to build the new one. Once the app is
+app: the release carries the last one published, and starts `mac-app.yml` to build
+the new one. Once the app is
 signed, notarised and run, and the commit's own release is out, that workflow's
 `publish` job takes the newest dev release, checks its signature and every file,
 swaps the Mac app's files, signs `release.json` again with the same release key and

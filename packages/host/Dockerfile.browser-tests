@@ -33,4 +33,7 @@ COPY . .
 RUN pnpm --filter @patch/wire --filter @patch/auth build
 
 WORKDIR /repo/packages/host
-CMD ["pnpm", "exec", "vitest", "run", "test/browser.test.ts"]
+# Chromium's sandbox does not start as root. vitest writes its cache in node_modules.
+RUN chown pwuser node_modules
+USER pwuser
+CMD ["node_modules/.bin/vitest", "run", "test/browser.test.ts"]
