@@ -116,15 +116,26 @@ export function registerHostSettings(
     hostOnly,
   );
 
-  kit.cliRoute(app, claudeMcpSave, async ({ body: { name, origin, server } }) => {
-    await refusingAsync('claude_mcp_failed', () => host.claudeMcp.save(origin, name, server));
-    return { ok: true };
-  });
+  // Every chat in the server's scope starts what these write.
+  kit.cliRoute(
+    app,
+    claudeMcpSave,
+    async ({ body: { name, origin, server } }) => {
+      await refusingAsync('claude_mcp_failed', () => host.claudeMcp.save(origin, name, server));
+      return { ok: true };
+    },
+    hostOnly,
+  );
 
-  kit.cliRoute(app, claudeMcpRemove, async ({ body: { name, origin } }) => {
-    await refusingAsync('claude_mcp_failed', () => host.claudeMcp.remove(origin, name));
-    return { ok: true };
-  });
+  kit.cliRoute(
+    app,
+    claudeMcpRemove,
+    async ({ body: { name, origin } }) => {
+      await refusingAsync('claude_mcp_failed', () => host.claudeMcp.remove(origin, name));
+      return { ok: true };
+    },
+    hostOnly,
+  );
 
   kit.cliRoute(app, backends, () => ({
     backends: host.backends.list(),

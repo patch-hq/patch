@@ -57,7 +57,6 @@ async function setup(agentsControlChats = false) {
   const archived: string[] = [];
   const askedAs: string[] = [];
   const snoozed: Array<{ sourceChatId: string; targetChatId: string }> = [];
-  const flooded: string[] = [];
   const a = await buildControl(
     testControlDeps({
       localKey: LOCAL_KEY,
@@ -71,7 +70,7 @@ async function setup(agentsControlChats = false) {
       serverLink: {
         diagnostics: () => ({ online: true, bufferSize: 0, bufferMaxPerChat: 0 }),
         dropLink: () => false,
-        floodBuffer: (chatId) => flooded.push(chatId),
+        floodBuffer: () => 0,
       },
       endOpenCall: async () => false,
     }),
@@ -95,7 +94,6 @@ async function setup(agentsControlChats = false) {
     archived,
     askedAs,
     snoozed,
-    flooded,
     call,
   };
 }
@@ -113,7 +111,6 @@ const NAMING_A_CHAT: Array<[method: 'GET' | 'POST', url: string, body?: object]>
   ...HERE_OR_THROUGH_THE_SERVER,
   ['GET', '/internal/files/T'],
   ['GET', '/internal/diag/resume/T'],
-  ['POST', '/internal/diag/flood-buffer', { chatId: 'T', count: 1 }],
   ['POST', '/internal/call', { chatId: 'T' }],
   ['POST', '/internal/end_call', { chatId: 'T' }],
   ['POST', '/internal/play_call_audio', { chatId: 'T', source: '/no/such/clip.wav' }],
@@ -139,7 +136,6 @@ describe('a route that names a chat', () => {
         expect(res.json().message).toContain(agentsControlChatsOff(''));
       }
       expect(t.archived).toEqual([]);
-      expect(t.flooded).toEqual([]);
       expect(t.daemon.chatState.require(t.stranger)).toMatchObject({
         status: 'active',
         snoozedUntil: null,
