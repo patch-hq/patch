@@ -5,7 +5,6 @@
 // Discard, and the recording stays. Neither holds up another recording: each read is its own entry, and screens
 // only draw the entries.
 
-import { createSignal } from '../connection/signal.js';
 import { createAccountStore } from '../stores/accountStore.js';
 import { TryLater } from '@patch/outbox';
 import { errorCopy } from '@patch/wire';
@@ -54,6 +53,13 @@ export function readFailure(e: unknown): UnreadState {
   return { kind: 'refused', sentence: human.title.text, detail: human.detail };
 }
 
+/** A kept recording in one line, for a list of them: what it waits for, or why it was refused. */
+export function unreadLine({ label, state }: UnreadRead): string {
+  if (state.kind === 'waiting') return `Waiting for a host to read your recording into ${label}`;
+  const why = state.detail === '' ? state.sentence : `${state.sentence}: ${state.detail}`;
+  return `Your recording into ${label} is kept. ${why}`;
+}
+
 export const useUnreadReads = createAccountStore<{ reads: Record<string, UnreadRead> }>(() => ({
   reads: {},
 }));
@@ -61,19 +67,38 @@ export const useUnreadReads = createAccountStore<{ reads: Record<string, UnreadR
 const anyHostOnline = (): boolean =>
   Object.values(usePresenceStore.getState().hosts).some((h) => h.online === true);
 
-/** Entries already read again at the moment they were kept: not again until something real changes. */
+/** What waits for a host: one wait for each recording, however often it was tried. */
+const waits = new Map<string, () => void>();
+/** Recordings already read again at the moment their wait began: not again until something real changes. */
 const rechecked = new Set<string>();
 
 /**
- * Keep a recording that could not be read, for the screens to draw. A host that came back while the read was on its
- * way was not seen by anything waiting yet, so it is looked at now: once, since a server that keeps saying no host
- * would otherwise be asked again for ever.
+ * Read a recording again once a host is there to ask: the one wait, for a kept entry and for a composer's own read.
+ * A host that came back while the read was on its way was not seen by anything waiting yet, so it is looked at now:
+ * once, since a server that keeps saying no host would otherwise be asked again for ever.
  */
+export function waitForHost(id: string, again: () => void): void {
+  waits.set(id, again);
+  if (rechecked.has(id) || !anyHostOnline()) return;
+  rechecked.add(id);
+  queueMicrotask(() => {
+    if (waits.get(id) !== again) return;
+    waits.delete(id);
+    again();
+  });
+}
+
+/** The recording is being read, or is gone: a host's return is nothing to it. */
+export function stopWaiting(id: string): void {
+  waits.delete(id);
+}
+
+/** Keep a recording that could not be read, for the screens to draw. */
 export function keepUnread(read: UnreadRead): void {
   useUnreadReads.setState((s) => ({ reads: { ...s.reads, [read.id]: read } }));
-  if (read.state.kind !== 'waiting' || rechecked.has(read.id) || !anyHostOnline()) return;
-  rechecked.add(read.id);
-  queueMicrotask(() => {
+  if (read.state.kind !== 'waiting') return;
+  waitForHost(read.id, () => {
+    // Gone when another account signed in.
     if (useUnreadReads.getState().reads[read.id] !== read) return;
     dropUnread(read.id);
     read.retry();
@@ -82,28 +107,22 @@ export function keepUnread(read: UnreadRead): void {
 
 /** Let go of the entry: it was read, discarded, or is being read again. */
 export function dropUnread(id: string): void {
+  stopWaiting(id);
   useUnreadReads.setState((s) => {
     const { [id]: _gone, ...reads } = s.reads;
     return { reads };
   });
 }
 
-const there = createSignal<void>();
-/** Something real changed and a host is there to ask: what waited for a host (an entry, or a composer's own read) goes again. */
-export const hostThere: Pick<typeof there, 'subscribe'> = there;
-
 function wake(): void {
-  if (anyHostOnline()) there.emit();
-}
-
-there.subscribe(() => {
-  for (const read of Object.values(useUnreadReads.getState().reads)) {
-    if (read.state.kind !== 'waiting') continue;
-    rechecked.delete(read.id);
-    dropUnread(read.id);
-    read.retry();
+  if (!anyHostOnline()) return;
+  const due = [...waits];
+  waits.clear();
+  for (const [id, again] of due) {
+    rechecked.delete(id);
+    again();
   }
-});
+}
 
 // A host returning is the client's one statement of it (`hostBack`: the greeting's roster counts, as the device
 // may have been away when the host came back); so is the device coming back on the link.

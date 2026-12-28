@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { hostThere, joinWords, readFailure } from '@patch/client';
+import { joinWords, readFailure, stopWaiting, waitForHost } from '@patch/client';
 import { errorCopy, liveWordsNotice, type VoiceFailure } from '@patch/wire';
 import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
@@ -425,6 +425,8 @@ export function useDictation({
   async function readAndLand(reading: Reading, prefix = ''): Promise<void> {
     keptRef.current = reading;
     const token = sessionTokenRef.current;
+    const waitId = `composer:${token}`;
+    stopWaiting(waitId);
     setMicState('transcribing');
     if (token !== null) {
       const st = useDictationSessionStore.getState();
@@ -457,8 +459,7 @@ export function useDictation({
       const failure = readFailure(e);
       if (failure.kind === 'waiting') {
         keep('Waiting for a host to read it', true);
-        const off = hostThere.subscribe(() => {
-          off();
+        waitForHost(waitId, () => {
           if (keptRef.current === reading) void readAndLand(reading, prefix);
         });
       } else keep(failure.detail || failure.sentence);

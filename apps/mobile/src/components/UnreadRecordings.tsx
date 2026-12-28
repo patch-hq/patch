@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useUnreadReads } from '@patch/client';
+import { unreadLine, useUnreadReads } from '@patch/client';
 import { useDictationSessionStore } from '../lib/dictationSession';
 import { space, textMin, useTheme } from '../lib/theme';
 
@@ -36,14 +36,7 @@ export function UnreadRecordings(): React.ReactElement | null {
           style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
         >
           <Text style={{ color: colors.ink2, fontSize: textMin, flexShrink: 1 }}>
-            {r.state.kind === 'waiting'
-              ? `Waiting for a host to read your recording into ${r.label}`
-              : `${r.state.sentence}. Your recording into ${r.label} is kept`}
-            {r.state.kind === 'refused' && r.state.detail !== '' ? (
-              <Text testID="unread-reason" style={{ color: colors.ink3 }}>
-                {` ${r.state.detail}`}
-              </Text>
-            ) : null}
+            {unreadLine(r)}
           </Text>
           {r.state.kind === 'refused' ? (
             <Pressable

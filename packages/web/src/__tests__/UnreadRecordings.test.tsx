@@ -46,9 +46,8 @@ describe('UnreadRecordings', () => {
       discard: vi.fn(),
     });
     render(<UnreadRecordings />);
-    expect(screen.getByTestId('unread-recording').textContent).toContain('Recording not read');
-    expect(screen.getByTestId('unread-reason').textContent).toContain(
-      'the transcriber is not answering',
+    expect(screen.getByTestId('unread-recording').textContent).toContain(
+      'Your recording into Chat is kept. Recording not read: the transcriber is not answering',
     );
     fireEvent.click(screen.getByText('Retry'));
     expect(retry).toHaveBeenCalled();

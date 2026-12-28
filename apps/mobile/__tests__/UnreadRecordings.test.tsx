@@ -62,8 +62,9 @@ describe('UnreadRecordings', () => {
       ),
     );
     const text = textOf(findHost(r.root, byTestId('unread-recording')));
-    expect(text).toContain('Recording not read');
-    expect(text).toContain('the transcriber is not answering');
+    expect(text).toContain(
+      'Your recording into Puppy Care is kept. Recording not read: the transcriber is not answering',
+    );
     actSync(() => findHost(r.root, byTestId('unread-retry')).props['onPress']());
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -147,7 +148,7 @@ describe('the Send row under a message', () => {
       ),
     );
     expect(textOf(findHost(r.root, byTestId('transcribing-not-sent')))).toBe(
-      'Not sent: Recording not read the transcriber is not answering',
+      'Not sent: the transcriber is not answering',
     );
   });
 

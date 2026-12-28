@@ -874,6 +874,3 @@ button.cb-chat:focus-visible {
 .unread-recordings .ur-row[data-state='refused'] .ur-text {
   color: var(--call-danger-strong);
 }
-.unread-recordings .ur-reason {
-  opacity: 0.75;
-}

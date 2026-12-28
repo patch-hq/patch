@@ -198,7 +198,7 @@ describe('web dictation is kept on the device', () => {
     await waitFor(async () => expect(await kept()).toEqual([]));
   });
 
-  it('a read whose host is away waits, says no raw code, and reads again by itself when a host returns', async () => {
+  const whisper = () =>
     usePreferencesStore.setState({
       preferences: {
         ...usePreferencesStore.getState().preferences!,
@@ -208,11 +208,50 @@ describe('web dictation is kept on the device', () => {
         },
       },
     });
+  const away = () =>
+    new ApiError(503, 'host_offline: The host is offline', { error: 'host_offline' });
+
+  it('Retry while the host is still away leaves one wait: its return reads the recording once', async () => {
+    whisper();
     const read = vi
       .fn<(clip: Blob) => Promise<{ transcript: string }>>()
-      .mockRejectedValueOnce(
-        new ApiError(503, 'host_offline: The host is offline', { error: 'host_offline' }),
-      )
+      .mockRejectedValueOnce(away())
+      .mockRejectedValueOnce(away())
+      .mockResolvedValue({ transcript: 'all of it' });
+    const d = dictate(async () => 'unused', read);
+    await listening(d);
+    d.speak(2);
+    usePresenceStore.getState().setHostOnline('d1', false);
+    watchHostReturns();
+    fireEvent.mouseDown(d.mic);
+    await waitFor(() => expect(session()?.phase).toBe('error'));
+    act(() => session()!.controls!.retry!());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(session()?.phase).toBe('error'));
+    act(() => usePresenceStore.getState().setHostOnline('d1', true));
+    await waitFor(() => expect(input().value).toBe('all of it'));
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('a host that came back while the read was on its way is not missed', async () => {
+    whisper();
+    const read = vi
+      .fn<(clip: Blob) => Promise<{ transcript: string }>>()
+      .mockRejectedValueOnce(away())
+      .mockResolvedValue({ transcript: 'all of it' });
+    const d = dictate(async () => 'unused', read);
+    await listening(d);
+    d.speak(2);
+    fireEvent.mouseDown(d.mic);
+    await waitFor(() => expect(input().value).toBe('all of it'));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('a read whose host is away waits, says no raw code, and reads again by itself when a host returns', async () => {
+    whisper();
+    const read = vi
+      .fn<(clip: Blob) => Promise<{ transcript: string }>>()
+      .mockRejectedValueOnce(away())
       .mockResolvedValue({ transcript: 'all of it' });
     const d = dictate(async () => 'unused', read);
     await listening(d);

@@ -3,7 +3,7 @@
 // one is there; a refused one says why in a plain sentence, with Retry and Discard.
 
 import type { JSX } from 'react';
-import { useUnreadReads } from '@patch/client';
+import { unreadLine, useUnreadReads } from '@patch/client';
 
 export function UnreadRecordings(): JSX.Element | null {
   const reads = Object.values(useUnreadReads((s) => s.reads));
@@ -18,16 +18,7 @@ export function UnreadRecordings(): JSX.Element | null {
             data-testid="unread-recording"
             data-state={r.state.kind}
           >
-            <span className="ur-text">
-              {r.state.kind === 'waiting'
-                ? `Waiting for a host to read your recording into ${r.label}`
-                : `${r.state.sentence}. Your recording into ${r.label} is kept`}
-              {r.state.kind === 'refused' && r.state.detail !== '' ? (
-                <span className="ur-reason" data-testid="unread-reason">
-                  {` ${r.state.detail}`}
-                </span>
-              ) : null}
-            </span>
+            <span className="ur-text">{unreadLine(r)}</span>
             {r.state.kind === 'refused' ? (
               <button type="button" className="btn btn-sm" onClick={() => r.retry()}>
                 Retry
