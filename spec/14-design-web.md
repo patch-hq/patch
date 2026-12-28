@@ -667,8 +667,9 @@ alone.
 An `http(s)` link in a message is the plain link and nothing more: no button, preview or summary sits beside it. It follows the normal link-click rules above.
 
 A link to the app itself — `/chats/<id>`, `patch://<route>` for any app route
-(`chats`, `pads`, `jobs`, `settings`, `lifecycle`), or an absolute URL on the
-app's own origin — is an in-app link, and bare `patch://<route>` text in a
+(`chats`, `pads`, `jobs`, `settings`, `lifecycle`), or the page's address on
+this app's server (`https://<server>/app/chats/<id>`) — is an in-app link wherever content
+carries it (a message, a decision card's ref, a notification's link), and bare `patch://<route>` text in a
 message becomes one too (not inside code). A plain click opens that page in the current pane without a
 page load. A modified or middle click
 keeps the browser's new-tab meaning. On mobile a tap on such a link opens that

@@ -3,17 +3,10 @@
 // the chat's row, so a card goes the moment it is settled anywhere.
 
 import React from 'react';
-import {
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { createAccountStore } from '@patch/client';
 import { useRouter, type Href } from 'expo-router';
+import { openLink } from '../../lib/openLink';
 import { padRoute } from '../../lib/pads';
 import { Check, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react-native';
 import {
@@ -98,7 +91,7 @@ export function refOpener(
 ): (() => void) | null {
   if (r.url !== undefined) {
     const url = r.url;
-    return /^https?:\/\//i.test(url) ? () => void Linking.openURL(url) : null;
+    return /^(?:https?|patch):\/\//i.test(url) ? () => openLink(url) : null;
   }
   if (r.pad !== undefined) {
     const href = padRoute(r.pad) as Href;

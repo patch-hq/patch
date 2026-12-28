@@ -11,10 +11,10 @@ import { PathRef } from '../files/PathRef.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
-import { openLink } from '../lib/open.js';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
 import { Check, Copy, X } from 'lucide-react';
+import { appLinkPath, ContentLink } from './ContentLink.js';
 import { SkillRef, SKILL_HREF_PREFIX } from './SkillRef.js';
 import { ServerFile } from './ServerFile.js';
 
@@ -72,42 +72,6 @@ function highlightCached(text: string, lang: string | undefined): string {
   return html;
 }
 
-// A link to another chat: `/chats/<id>` (same-origin path) or `patch://chats/<id>`
-// (the scheme the mobile app also opens). Normalised to the in-app path.
-const CHAT_LINK = /^(?:patch:\/\/|\/)chats\/([^/?#\s]+)$/;
-function chatLinkPath(href: string | undefined): string | null {
-  const m = href ? CHAT_LINK.exec(href) : null;
-  if (!m || m[1] === 'new') return null;
-  return `/chats/${m[1]}`;
-}
-
-// Root-relative paths that are real routes of the SPA.
-const APP_ROUTE = /^\/(?:chats|pads|jobs|settings|lifecycle)(?:[/?#]|$)/;
-
-// Any link that points at the app itself, in the forms an agent writes them:
-// `patch://<route>` (the scheme the mobile app also opens) or an absolute URL
-// on this app's own origin. Normalised to the in-app path; null for anything
-// that is not a real route of the SPA.
-function appLinkPath(href: string | undefined): string | null {
-  if (!href) return null;
-  if (href.startsWith('patch://')) {
-    const path = `/${href.slice('patch://'.length)}`;
-    return APP_ROUTE.test(path) ? path : null;
-  }
-  if (/^https?:\/\//i.test(href)) {
-    let url: URL;
-    try {
-      url = new URL(href);
-    } catch {
-      return null;
-    }
-    if (url.origin !== window.location.origin) return null;
-    const path = `${url.pathname}${url.search}${url.hash}`;
-    return APP_ROUTE.test(path) ? path : null;
-  }
-  return null;
-}
-
 const BARE_PATCH_LINK = /patch:\/\/[^\s<>()[\]]+/g;
 const TRAILING_PUNCT = /[.,;:!?'"]+$/;
 
@@ -146,24 +110,6 @@ function remarkPatchLinks() {
     node.children = out;
   };
   return (tree: MdNode) => visit(tree);
-}
-
-// A plain click opens the link (openLink); a modified
-// click or middle click keeps the browser's own new-tab meaning.
-function ChatLink({ path, children }: { path: string; children: unknown }): JSX.Element {
-  return (
-    <a
-      href={path}
-      data-chat-link=""
-      onClick={(e) => {
-        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        openLink(path);
-      }}
-    >
-      {children as JSX.Element}
-    </a>
-  );
 }
 
 const components = {
@@ -219,21 +165,12 @@ const components = {
   }) {
     if (href?.startsWith(SKILL_HREF_PREFIX))
       return <SkillRef name={href.slice(SKILL_HREF_PREFIX.length)} />;
-    const chatPath = chatLinkPath(href);
-    if (chatPath) return <ChatLink path={chatPath}>{children}</ChatLink>;
-    const appPath = appLinkPath(href);
-    if (appPath) return <ChatLink path={appPath}>{children}</ChatLink>;
-    if (href && href.startsWith('/') && !href.startsWith('//')) {
-      return APP_ROUTE.test(href) ? (
-        <ChatLink path={href}>{children}</ChatLink>
-      ) : (
-        <PathRef path={href}>{children as JSX.Element}</PathRef>
-      );
-    }
+    if (href?.startsWith('/') && !href.startsWith('//') && !appLinkPath(href))
+      return <PathRef path={href}>{children as JSX.Element}</PathRef>;
     return (
-      <a href={href} {...props}>
+      <ContentLink href={href} {...props}>
         {children as JSX.Element}
-      </a>
+      </ContentLink>
     );
   },
   // An image may name a file this server keeps, which needs a link to load.
@@ -329,9 +266,7 @@ export function Markdown({
     remarkPlugins: [remarkGfm, remarkPatchLinks],
     components,
     urlTransform: (url) =>
-      chatLinkPath(url) || appLinkPath(url) || url.startsWith(SKILL_HREF_PREFIX)
-        ? url
-        : defaultUrlTransform(url),
+      appLinkPath(url) || url.startsWith(SKILL_HREF_PREFIX) ? url : defaultUrlTransform(url),
     children: content,
   }) as JSX.Element;
   lastParseMs = performance.now() - started;
