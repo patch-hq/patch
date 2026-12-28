@@ -23,10 +23,10 @@ import {
 } from '../src/index.js';
 import { SETTINGS, type ChoiceEntry } from '../src/settings/index.js';
 
-const card = cardOf(
-  { action: 'chat.stop', subject: { chat: 'c1' } },
-  { chat: () => 'T', computer: () => 'H' },
-);
+const card = cardOf([{ action: 'chat.stop', subject: { chat: 'c1' } }], {
+  chat: () => 'T',
+  computer: () => 'H',
+});
 
 describe('the Sensitive actions setting', () => {
   it('is Ask for a new account', () => {

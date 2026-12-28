@@ -50,6 +50,6 @@ export function action<S extends z.ZodTypeAny>(spec: Spec<S>): ActionDef {
   };
 }
 
-export const str = z.string().min(1).max(4000);
-export const optStr = z.string().max(4000).optional();
+export const str = z.string().min(1);
+export const optStr = z.string().optional();
 export const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();

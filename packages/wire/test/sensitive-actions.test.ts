@@ -4,7 +4,7 @@ import {
   ACTION_IDS,
   AREAS,
   MAX_DETAILS,
-  MAX_QUOTE_LINES,
+  MAX_QUOTE_CHARS,
   MAX_VALUE_CHARS,
   cardOf,
   chatsOf,
@@ -98,7 +98,7 @@ describe('the list of sensitive actions', () => {
 
   it('builds a card from every sample, with the title fixed and no area allowance for a mint', () => {
     for (const id of ACTION_IDS) {
-      const card = cardOf({ action: id, subject: SAMPLES[id] }, names);
+      const card = cardOf([{ action: id, subject: SAMPLES[id] }], names);
       expect(card).toMatchObject({
         actionId: id,
         area: ACTIONS[id].area,
@@ -115,7 +115,7 @@ describe('the list of sensitive actions', () => {
       for (const key of Object.keys(SAMPLES[id])) {
         const subject = { ...SAMPLES[id], [key]: hostile(SAMPLES[id][key], mark) };
         if (!ACTIONS[id].subject.safeParse(subject).success) continue;
-        const card = cardOf({ action: id, subject }, names);
+        const card = cardOf([{ action: id, subject }], names);
         expect(card.title).toBe(ACTIONS[id].title);
         expect(card.details.length).toBeLessThanOrEqual(MAX_DETAILS);
         if (JSON.stringify(card.details).includes(mark)) shown += 1;
@@ -133,19 +133,19 @@ describe('the list of sensitive actions', () => {
   });
 
   it('says a chat by its title and a computer by its name, and falls back to the id', () => {
-    const card = cardOf({ action: 'chat.send', subject: { chat: 'c1', text: 'hi' } }, names);
+    const card = cardOf([{ action: 'chat.send', subject: { chat: 'c1', text: 'hi' } }], names);
     expect(card.details[0]).toEqual({ label: 'Chat', value: 'Nightly sweep', kind: 'text' });
-    const unknown = cardOf({ action: 'chat.stop', subject: { chat: 'c9' } }, names);
+    const unknown = cardOf([{ action: 'chat.stop', subject: { chat: 'c9' } }], names);
     expect(unknown.details[0]?.value).toBe('c9');
-    const there = cardOf({ action: 'computer.stop', subject: { computer: 'h1' } }, names);
+    const there = cardOf([{ action: 'computer.stop', subject: { computer: 'h1' } }], names);
     expect(there.details[0]?.value).toBe('Studio Mac');
   });
 
   it('shows a message as a quote and a folder as a path', () => {
-    const send = cardOf({ action: 'chat.send', subject: { chat: 'c1', text: 'hi' } }, names);
+    const send = cardOf([{ action: 'chat.send', subject: { chat: 'c1', text: 'hi' } }], names);
     expect(send.details.find((d) => d.label === 'Message')?.kind).toBe('quote');
     const folder = cardOf(
-      { action: 'computer.folders', subject: { computer: 'h1', folder: '/f', op: 'add' } },
+      [{ action: 'computer.folders', subject: { computer: 'h1', folder: '/f', op: 'add' } }],
       names,
     );
     expect(folder.details.find((d) => d.label === 'Folder')?.kind).toBe('path');
@@ -153,7 +153,7 @@ describe('the list of sensitive actions', () => {
 
   it('names the subagent that asked, cleaned', () => {
     const card = cardOf(
-      { action: 'chat.stop', subject: { chat: 'c1' }, askedBy: 'Helper\u202e evil' },
+      [{ action: 'chat.stop', subject: { chat: 'c1' }, askedBy: 'Helper\u202e evil' }],
       names,
     );
     expect(card.askedBy).toBe('Helper evil');
@@ -161,9 +161,49 @@ describe('the list of sensitive actions', () => {
 
   it('refuses a subject the action does not define', () => {
     expect(() =>
-      cardOf({ action: 'chat.stop', subject: { chat: 'c1', extra: 1 } }, names),
+      cardOf([{ action: 'chat.stop', subject: { chat: 'c1', extra: 1 } }], names),
     ).toThrow();
-    expect(() => cardOf({ action: 'chat.stop', subject: {} }, names)).toThrow(/chat.stop/);
+    expect(() => cardOf([{ action: 'chat.stop', subject: {} }], names)).toThrow(/chat.stop/);
+  });
+
+  it('puts one request that needs several actions on one card, each fact once', () => {
+    const start = { kind: 'chat', folder: '/srv/x', prompt: 'p' };
+    const card = cardOf(
+      [
+        { action: 'start.hidden', subject: start },
+        { action: 'start.outside-folder', subject: start },
+      ],
+      names,
+    );
+    expect(card.title).toBe(ACTIONS['start.hidden'].title);
+    expect(card.details.map((d) => d.label)).toEqual(['Also', 'Starting', 'Folder', 'Prompt']);
+    expect(card.details[0]?.value).toBe(ACTIONS['start.outside-folder'].title);
+  });
+
+  it('refuses one card across two areas', () => {
+    expect(() =>
+      cardOf(
+        [
+          { action: 'chat.stop', subject: { chat: 'c1' } },
+          { action: 'computer.stop', subject: { computer: 'h1' } },
+        ],
+        names,
+      ),
+    ).toThrow(/across areas/);
+  });
+
+  it('refuses a settings write too long to show whole', () => {
+    const changes = Array.from({ length: 13 }, (_, i) => ({ path: `p${i}`, value: 'v' }));
+    expect(() => cardOf([{ action: 'account.settings', subject: { changes } }], names)).toThrow(
+      /account.settings/,
+    );
+  });
+
+  it('takes a prompt of any length', () => {
+    const subject = { kind: 'chat', prompt: 'x'.repeat(100_000) };
+    expect(cardOf([{ action: 'start.hidden', subject }], names).details.at(-1)?.value).toContain(
+      `${100_000 - MAX_QUOTE_CHARS} more characters`,
+    );
   });
 
   it('names the chats an action reaches', () => {
@@ -197,11 +237,8 @@ describe('cleanValue', () => {
     expect(cleanValue(long, 'text')).toBe(`${'x'.repeat(MAX_VALUE_CHARS)}… (50 more characters)`);
   });
 
-  it('cuts a quote to its first lines', () => {
-    const lines = Array.from({ length: MAX_QUOTE_LINES + 5 }, (_, i) => `l${i}`).join('\n');
-    const shown = cleanValue(lines, 'quote');
-    expect(shown.split('\n').slice(0, MAX_QUOTE_LINES)).toHaveLength(MAX_QUOTE_LINES);
-    expect(shown).toContain('more characters');
-    expect(shown).not.toContain(`l${MAX_QUOTE_LINES + 4}`);
+  it('keeps every line of a quote a person can still read', () => {
+    const lines = Array.from({ length: 200 }, (_, i) => `l${i}`).join('\n');
+    expect(cleanValue(lines, 'quote')).toBe(lines);
   });
 });

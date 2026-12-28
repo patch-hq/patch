@@ -25,18 +25,20 @@ export const AREA_LABELS: Record<Area, string> = {
 
 /** `quote` is text an agent wrote, shown set apart; `path` is a file or folder; `text` is anything else. */
 export const DETAIL_KINDS = ['text', 'path', 'quote'] as const;
+export const MAX_VALUE_CHARS = 300;
+/** A quote is shown whole up to here, in a box that scrolls: a person must be able to read all they approve. */
+export const MAX_QUOTE_CHARS = 4000;
+
 export const Detail = z
   .object({
     label: z.string().min(1).max(40),
-    value: z.string().max(400),
+    value: z.string().max(MAX_QUOTE_CHARS + 40),
     kind: z.enum(DETAIL_KINDS),
   })
   .strict();
 export type Detail = z.infer<typeof Detail>;
 
-export const MAX_DETAILS = 12;
-export const MAX_VALUE_CHARS = 300;
-export const MAX_QUOTE_LINES = 10;
+export const MAX_DETAILS = 40;
 
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
@@ -45,10 +47,12 @@ export function cleanValue(raw: string, kind: Detail['kind']): string {
   const lines = (kind === 'quote' ? raw.split(/\r?\n/) : [raw.replace(/\s+/g, ' ')]).map((l) =>
     l.replace(/\t/g, ' ').replace(INVISIBLE, ''),
   );
-  const kept = lines.slice(0, MAX_QUOTE_LINES).join('\n');
-  const shown = [...kept].slice(0, MAX_VALUE_CHARS).join('');
-  const total = lines.join('\n').length;
-  return shown.length < total ? `${shown}… (${total - shown.length} more characters)` : shown;
+  const whole = lines.join('\n');
+  const shown = whole
+    .slice(0, kind === 'quote' ? MAX_QUOTE_CHARS : MAX_VALUE_CHARS)
+    .replace(/[\uD800-\uDBFF]$/, '');
+  const cut = whole.length - shown.length;
+  return cut > 0 ? `${shown}… (${cut} more characters)` : shown;
 }
 
 export const SensitiveCard = z
@@ -56,7 +60,7 @@ export const SensitiveCard = z
     actionId: z.string().min(1),
     area: Area,
     title: z.string().min(1).max(120),
-    details: z.array(Detail).max(MAX_DETAILS + 1),
+    details: z.array(Detail).max(MAX_DETAILS),
     /** Whether the person may answer "Always allow <area> in this chat". False for minting a credential. */
     canAlways: z.boolean(),
     /** The subagent that asked, when the card is shown on its parent's chat. */

@@ -41,6 +41,8 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - Listings stay limited to a chat's lineage unless the setting is Always allow or the chat is always allowed Other chats. They never raise a card.
 - An older app that writes `agentsControlChats` is refused with a message to update.
 - Identical requests waiting at once share one card. One runs; the others are told it ran once.
+- One request is one card, whatever number of actions it needs (a hidden chat in another folder, in a wider mode). The first gives the title, the rest are named under it, and they share an area. An approval covers all of them or none.
+- A card shows the whole of what is approved. A command or message is shown in a box that scrolls, up to 4,000 characters, and says how much is past that. A settings write of more than 12 changes is refused.
 
 ## Judged on
 

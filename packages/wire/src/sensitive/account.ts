@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { MAX_DETAILS } from './card.js';
 import { action, optStr, quote, str, strict, text } from './define.js';
 
-const Change = strict({ path: str, value: z.string().max(4000) });
+const Change = strict({ path: str, value: z.string() });
+/** Every change is on the card, so a write of more than a person would read is refused. */
+const MAX_CHANGES = 12;
 
 export const ACCOUNT_ACTIONS = {
   'account.accounts': action({
@@ -20,7 +21,7 @@ export const ACCOUNT_ACTIONS = {
   'account.settings': action({
     area: 'account',
     title: "Change Patch's settings",
-    subject: strict({ changes: z.array(Change).min(1).max(MAX_DETAILS) }),
+    subject: strict({ changes: z.array(Change).min(1).max(MAX_CHANGES) }),
     details: (s) => s.changes.flatMap((c) => text(c.path, c.value)),
   }),
   'account.hooks': action({

@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { ACCOUNT_ACTIONS } from './account.js';
-import { Area, MAX_DETAILS, SensitiveCard, cleanValue, type Detail } from './card.js';
+import { Area, SensitiveCard, cleanValue, type Detail } from './card.js';
 import { CHAT_ACTIONS } from './chats.js';
 import { COMPUTER_ACTIONS } from './computers.js';
 import type { ActionDef, Names } from './define.js';
@@ -53,19 +53,30 @@ export function checkedSubject(use: SensitiveUse): unknown {
 export const chatsOf = (use: SensitiveUse): string[] =>
   ACTIONS[use.action].chats(checkedSubject(use) as never);
 
-/** What the person is shown for `use`. Every value is cleaned here, whichever action wrote it. */
-export function cardOf(use: SensitiveUse, names: Names): SensitiveCard {
-  const def = ACTIONS[use.action];
-  const details: Detail[] = def
-    .details(checkedSubject(use) as never, names)
-    .slice(0, MAX_DETAILS)
-    .map((d) => ({ ...d, value: cleanValue(d.value, d.kind) }));
-  return {
-    actionId: use.action,
-    area: def.area,
-    title: def.title,
-    details,
-    canAlways: !def.mints,
-    ...(use.askedBy !== undefined ? { askedBy: cleanValue(use.askedBy, 'text') } : {}),
-  };
+/**
+ * The one card for a request, which may need several actions at once: the first gives the title and the rest
+ * are named under it. They share an area, so "Always allow" covers all of them or none.
+ */
+export function cardOf(
+  uses: readonly [SensitiveUse, ...SensitiveUse[]],
+  names: Names,
+): SensitiveCard {
+  const [first, ...rest] = uses;
+  const area = areaOf(first.action);
+  if (rest.some((u) => areaOf(u.action) !== area)) {
+    throw new Error(`one request asks across areas: ${uses.map((u) => u.action).join(', ')}`);
+  }
+  const details: Detail[] = [
+    ...rest.map((u): Detail => ({ label: 'Also', value: ACTIONS[u.action].title, kind: 'text' })),
+    ...uses.flatMap((u) => ACTIONS[u.action].details(checkedSubject(u) as never, names)),
+  ].map((d) => ({ ...d, value: cleanValue(d.value, d.kind) }));
+  const seen = new Map(details.map((d) => [JSON.stringify([d.label, d.value]), d]));
+  return SensitiveCard.parse({
+    actionId: first.action,
+    area,
+    title: ACTIONS[first.action].title,
+    details: [...seen.values()],
+    canAlways: !uses.some((u) => mintsOf(u.action)),
+    ...(first.askedBy !== undefined ? { askedBy: cleanValue(first.askedBy, 'text') } : {}),
+  });
 }
