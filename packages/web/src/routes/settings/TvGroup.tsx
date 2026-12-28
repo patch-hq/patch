@@ -88,7 +88,8 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
           <p className="set-sub">
             Turn on network debugging on the TV, download the Patch TV app from{' '}
             <code>{`${server}/api/download/patch-tv.apk`}</code>, then run these on a computer on
-            the same network (swap in the TV&apos;s address). The token is shown only now.
+            the same network (swap in the TV&apos;s address) and choose Connect on the TV. The token
+            is shown only now.
           </p>
           <code
             className="set-code"
