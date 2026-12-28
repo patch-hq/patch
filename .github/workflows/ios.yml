@@ -3,7 +3,7 @@
 # Tom enrols (docs/ios.md). Missing secrets fail the run on purpose, naming the
 # first one absent; nothing falls back.
 #
-# Secrets:
+# Secrets, in the `ios` environment, which only main may use:
 #   APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER   App Store Connect API key
 #   PATCH_IOS_CERT_P12_B64, PATCH_IOS_CERT_PASSWORD        Apple Distribution certificate, base64 .p12
 #   PATCH_IOS_PROFILE_B64                                   App Store provisioning profile, base64
@@ -20,6 +20,9 @@ jobs:
     if: github.repository == 'patch-hq/patch'
     runs-on: macos-26
     timeout-minutes: 90
+    environment:
+      name: ios
+      deployment: false
     env:
       APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}

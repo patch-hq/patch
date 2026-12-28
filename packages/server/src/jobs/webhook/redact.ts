@@ -17,8 +17,8 @@ interface Kept {
 type Holder = Pick<WebhookAddressView, 'secret' | 'previousSecret' | 'handshake'>;
 
 /**
- * `record` with no signature (a rejected one says what a valid one would be) and no secret of the
- * address. A handshake that hands a secret over, taken or refused, keeps no body at all.
+ * `record` with no signature and no secret of the address. A handshake that hands a secret over,
+ * taken or refused, keeps no body at all.
  */
 export function withoutSecrets<R extends Kept>(record: R, address: Holder | null): R {
   const { signature: _signature, ...kept } = record;

@@ -61,11 +61,18 @@ fi
 sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
   -exec grep -lE 'packages\.microsoft\.com' {} + | xargs -r sudo rm -f
 # Refresh the index from the new mirror; a failure here is the failure.
-sudo apt-get update -qq
-# And the index must now carry Playwright's fonts, or fail here with the reason.
+# And the index must now carry Playwright's fonts: a refresh can exit 0 yet miss an index
+# (2026-12-28), so retry it, then fail with the reason.
 # (Not a pipe into grep -q: it stops reading at the match, and pipefail can read that as a failure.)
-grep -q 'Candidate: [0-9]' <<<"$(apt-cache policy fonts-unifont)" \
-  || { echo "::error::apt has no fonts-unifont candidate after refresh"; apt-cache policy | head -20; exit 1; }
+for attempt in 1 2 3; do
+  sudo apt-get update -qq || true
+  grep -q 'Candidate: [0-9]' <<<"$(apt-cache policy fonts-unifont)" && break
+  if [ "$attempt" = 3 ]; then
+    echo "::error::apt has no fonts-unifont candidate after refresh"; apt-cache policy | head -20; exit 1
+  fi
+  echo "::warning::apt refresh: no fonts-unifont candidate, attempt $attempt; retrying"
+  sleep $((15 + RANDOM % 16))
+done
 
 # The host's browser tests drive a headed Chromium on Xvfb, and its Codex
 # tests keep credentials in the native keyring (Secret Service over D-Bus).
