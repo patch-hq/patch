@@ -269,6 +269,8 @@ export interface SdkRunOptions {
    * a settings file another chat might be reading. Absent: the provider's own.
    */
   memoryEnabled?: boolean;
+  /** Where this chat's branch, and nothing else, remembers (`memorySync.ts`), and whether its latest turn is a restricted one. */
+  memory?: { dir: string; restricted: () => boolean };
   /**
    * SDK `options.settingSources` — which filesystem settings layers to load
    * (user/project/local). Omitted ⇒ the SDK default, so every existing call
@@ -294,11 +296,6 @@ export interface SdkRunOptions {
    * goes in. Only meaningful alongside `mcpServer`.
    */
   patchMcpOff?: boolean | undefined;
-  /**
-   * Whether what the process does now is a restricted run's (spec/08 § Outside content). Asked as it
-   * works, since one process takes restricted messages and a person's.
-   */
-  restricted?: (() => boolean) | undefined;
   /** The built-in tools the run may use; absent means all of them. */
   tools?: string[] | undefined;
   /** Tools that run without asking, whatever the permission mode. */

@@ -51,10 +51,10 @@ export interface TurnSdkInputs {
 export interface OptionsSubject {
   chatId: string;
   track: string | undefined;
-  /** The branch the options are for, when it is not named by `track` (a session's process outlives which branch is active). */
-  branchId?: string;
-  /** What the durable runner's directory is named, when the chat has several. */
-  dirName?: string;
+  /** The branch the options are for: a session's process outlives which branch is active. */
+  branchId: string;
+  /** What the branch's own directories are named. */
+  dirName: string;
   fork: TurnRun['fork'];
   prompt: string;
   abort: AbortController;
@@ -124,7 +124,7 @@ export async function buildSdkOptions(
         ask.tool,
         ask.args,
         ask.description,
-        subject.branchId ?? subject.track,
+        subject.branchId,
         ask.decisionReason,
       ),
     onReapRefused: (message: string) => host.chatEvents.reapRefused(chatId, message),
@@ -138,6 +138,14 @@ export async function buildSdkOptions(
     ...(carried !== undefined ? { repoPlugin: carried.repoPlugin } : {}),
     ...(harness.skills !== undefined ? { skills: harness.skills } : {}),
     ...(harness.memoryEnabled !== undefined ? { memoryEnabled: harness.memoryEnabled } : {}),
+    ...(i.session.configDir !== undefined && harness.memoryEnabled !== false
+      ? {
+          memory: {
+            dir: join(i.session.configDir, 'memory', subject.dirName),
+            restricted: () => host.permissionMode.inRestrictedTurn(chatId, subject.branchId),
+          },
+        }
+      : {}),
     // A judge reads the record and nothing else: no tool of the user's own servers reaches it.
     extraMcpServers: state.subagent?.judge
       ? []
