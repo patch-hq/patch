@@ -105,9 +105,18 @@ export default function JobRuns(): React.ReactElement {
       setFailure(e instanceof Error ? e.message : String(e));
     }
   }, [id]);
+  // The runs are re-read while the page is in front: every few seconds, and every second for a
+  // little while after Run now, so the new run shows up without leaving.
+  const burstUntil = React.useRef(0);
   useFocusEffect(
     React.useCallback(() => {
       void load();
+      let tick = 0;
+      const t = setInterval(() => {
+        tick += 1;
+        if (Date.now() < burstUntil.current || tick % 4 === 0) void load();
+      }, 1000);
+      return () => clearInterval(t);
     }, [load]),
   );
 
@@ -115,6 +124,7 @@ export default function JobRuns(): React.ReactElement {
     setRunning(true);
     try {
       await api.runJob(id);
+      burstUntil.current = Date.now() + 15_000;
       await load();
     } catch (e) {
       // The server's own words: a run that was refused says why.

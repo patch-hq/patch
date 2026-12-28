@@ -241,6 +241,15 @@ describe('the check', () => {
     expect(strip).toContain('Exited 1 without printing why');
   });
 
+  it('with no check written, Test check names it on the check and runs nothing', async () => {
+    const r = await openNew();
+    await press(r, 'job-run-check');
+    await press(r, 'job-gate-test');
+    expect(api.testGate).not.toHaveBeenCalled();
+    expect(present(r, 'job-gate-result')).toBe(false);
+    expect(hasText(r.root, 'Add the check')).toBe(true);
+  });
+
   it('a refused test shows the server’s words, not just that it was refused', async () => {
     vi.mocked(api.testGate).mockRejectedValue(new Error('Host Mac is offline'));
     const r = await withCheck();

@@ -42,6 +42,8 @@ export interface JobEditor {
   ctx: FormContext;
   /** What is wrong with the form, once a save has been tried; each names its own field. */
   problems: Problems;
+  /** Called by Test check: names a missing check or folder on its field, or says the check can be tested. */
+  tryCheck: () => 'gate' | 'folder' | null;
   /** Why the last save was refused, in the server's words; null when it was not. */
   saveError: string | null;
   /** The last request the job's address received, for a webhook job that has one. */
@@ -117,16 +119,30 @@ export function useJobEditor(id: string | undefined): JobEditor {
 
   const [attempted, setAttempted] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
-  const problems = React.useMemo<Problems>(
-    () =>
-      attempted
-        ? validateDraft(draft, (jobs as Job[] | undefined) ?? [], {
-            ...ctx,
-            ...(last ? { last } : {}),
-          })
-        : {},
-    [attempted, draft, jobs, ctx, last],
-  );
+  // Testing the check before it can run names what it lacks on its own field, and only those fields.
+  const [checkTried, setCheckTried] = React.useState(false);
+  const problems = React.useMemo<Problems>(() => {
+    if (!attempted && !checkTried) return {};
+    const all = validateDraft(draft, (jobs as Job[] | undefined) ?? [], {
+      ...ctx,
+      ...(last ? { last } : {}),
+    });
+    if (attempted) return all;
+    return {
+      ...(all.gate !== undefined ? { gate: all.gate } : {}),
+      ...(all.folder !== undefined ? { folder: all.folder } : {}),
+    };
+  }, [attempted, checkTried, draft, jobs, ctx, last]);
+
+  /** The field the check lacks something on, or null when it can be tested. */
+  const tryCheck = (): 'gate' | 'folder' | null => {
+    setCheckTried(true);
+    const all = validateDraft(draft, (jobs as Job[] | undefined) ?? [], {
+      ...ctx,
+      ...(last ? { last } : {}),
+    });
+    return all.gate !== undefined ? 'gate' : all.folder !== undefined ? 'folder' : null;
+  };
 
   const save = async (all: readonly Job[]): Promise<boolean> => {
     setAttempted(true);
@@ -160,6 +176,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
     where,
     ctx,
     problems,
+    tryCheck,
     saveError,
     last,
     save,

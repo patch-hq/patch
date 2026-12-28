@@ -35,7 +35,12 @@ function Inline({
   const colors = useTheme();
   return (
     <View
-      style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.md }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.md,
+        marginVertical: space.md,
+      }}
     >
       {before ? <Text style={{ ...typography.body, color: colors.ink2 }}>{before}</Text> : null}
       {children}

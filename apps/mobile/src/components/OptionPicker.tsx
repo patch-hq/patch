@@ -2,7 +2,7 @@
 import React from 'react';
 import { Pressable, ScrollView, Text } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
-import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { fieldHeight, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { Popover, PopoverNote, SEARCH_LIST_WIDTH, usePopover } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 import { SearchField } from './ui/SearchField';
@@ -55,6 +55,7 @@ export function OptionPicker(props: Props): React.ReactElement {
           justifyContent: 'space-between',
           paddingHorizontal: space.md,
           paddingVertical: space.sm,
+          ...(props.block ? { minHeight: fieldHeight } : {}),
           borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,

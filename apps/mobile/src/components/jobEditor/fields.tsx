@@ -4,7 +4,7 @@
 import React from 'react';
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import type { FieldKey } from '@patch/client';
-import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { fieldHeight, fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { useForm } from './formContext';
 
 /** The page's section headings: When, What, Instructions. */
@@ -100,7 +100,8 @@ export function Input(props: React.ComponentProps<typeof TextInput>): React.Reac
           borderWidth: 1,
           borderColor: colors.divider,
           paddingHorizontal: space.md,
-          paddingVertical: space.sm + 2,
+          minHeight: fieldHeight,
+          paddingVertical: space.sm,
           color: colors.ink,
           ...typography.body,
         },

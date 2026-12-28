@@ -9,7 +9,7 @@ import { folderName } from '@patch/wire';
 import { useRosterRows } from '../../stores/rosterIndex';
 import { useFolderStore } from '../../stores/folderStore';
 import { buildRecentFolders } from '../../lib/folderPicker';
-import { radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { fieldHeight, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { FolderPickerSheet } from '../FolderPickerSheet';
 
 export function FolderButton({
@@ -52,7 +52,8 @@ export function FolderButton({
           justifyContent: 'space-between',
           gap: space.xs,
           paddingHorizontal: space.md,
-          paddingVertical: space.sm + 2,
+          minHeight: fieldHeight,
+          paddingVertical: space.sm,
           borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,

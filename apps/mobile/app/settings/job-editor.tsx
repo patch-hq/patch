@@ -59,7 +59,7 @@ export default function JobEditor(): React.ReactElement {
       ? { hostId: recipient?.hostId ?? '', folder: recipient?.folder ?? '' }
       : { hostId: action.hostId, folder: action.folder };
   const lookups = useJobLookups(skillScope);
-  const test = useGateTest(draft);
+  const rawTest = useGateTest(draft);
 
   const [saving, setSaving] = React.useState(false);
   const [moreOpen, setMoreOpen] = React.useState(false);
@@ -91,6 +91,19 @@ export default function JobEditor(): React.ReactElement {
       setSaving(false);
     }
   };
+  // Test check with something missing shows it on the field that lacks it and runs nothing.
+  const test = {
+    ...rawTest,
+    run: (): void => {
+      const lacking = editor.tryCheck();
+      if (lacking === null) {
+        rawTest.run();
+        return;
+      }
+      setTimeout(() => setReveal((r) => ({ key: lacking, n: (r?.n ?? 0) + 1 })), 50);
+    },
+  };
+
   // After a refused save the first problem on the page is brought into view, opening More options for one inside it.
   const [tried, setTried] = React.useState(0);
   const first = orderedProblems(problems).find(([k]) => !LOOSE.includes(k))?.[0];

@@ -131,6 +131,37 @@ describe('Job runs', () => {
     expect(routerMock.push).not.toHaveBeenCalled();
   });
 
+  it('re-reads the runs while in front, so a run started now appears without leaving', async () => {
+    const ticks: Array<() => void> = [];
+    const real = globalThis.setInterval;
+    const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) => {
+      if (ms === 1000) {
+        ticks.push(fn);
+        return 0 as never;
+      }
+      return real(fn, ms);
+    }) as never);
+    const r = renderRN(<JobRuns />);
+    await flush();
+    spy.mockRestore();
+    const reread = ticks.find((t) => t.toString().includes('tick'));
+    expect(reread).toBeDefined();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('job-run-now')).props.onPress();
+      await flush();
+    });
+    const after = vi.mocked(api.jobRuns).mock.calls.length;
+    await actAsync(async () => {
+      reread?.();
+      await flush();
+    });
+    // Within the seconds after Run now every tick reads the runs again.
+    expect(vi.mocked(api.jobRuns).mock.calls.length).toBe(after + 1);
+  });
+
   it('a refused Run now says why in the server’s words', async () => {
     vi.mocked(api.runJob).mockRejectedValue(new Error('Host Mac is offline'));
     const r = renderRN(<JobRuns />);
