@@ -18,6 +18,8 @@ export interface BrowserServiceOptions {
   /** Injected by tests that need a fake Chromium. */
   manager?: BrowserManager;
   root: string;
+  /** `<patchHome>/run`. */
+  runDir: string;
   webBotAuth?: WebBotAuthConfig;
   appBrowser?: AppBrowserLink;
   /** A standing "Always allow" stored for the whole host. Omitted: no grant can be stored, every chat asks. */
@@ -56,6 +58,7 @@ export class BrowserService {
       opts.manager ??
       new BrowserManager({
         root: opts.root,
+        runDir: opts.runDir,
         logger: host.logger.child({ component: 'browser' }),
         ...(opts.webBotAuth ? { webBotAuth: opts.webBotAuth } : {}),
         ...(opts.appBrowser ? { appBrowser: opts.appBrowser } : {}),

@@ -18,7 +18,7 @@
 // userDataDir, nothing written to disk, so it leaves no cookies behind.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -48,6 +48,7 @@ import {
   snapshotScript,
   textScript,
 } from './browserScripts.js';
+import { startVirtualDisplay, type VirtualDisplay } from './virtualDisplay.js';
 
 export class BrowserNotInstalledError extends Error {
   readonly code = 'browser_not_installed' as const;
@@ -357,13 +358,8 @@ export interface BrowserManagerOptions {
   logger: Logger;
   /** Injectable for tests: swap the real `playwright` module for a fake one. */
   loadPlaywright?: () => Promise<typeof import('playwright')>;
-  /**
-   * The virtual display this manager's own Xvfb opens, when the host has
-   * none already. Defaults to `:95` — fine for production (one host, one
-   * BrowserManager); tests give each manager instance its own so two can run
-   * without racing over the same X socket.
-   */
-  virtualDisplay?: string;
+  /** `<patchHome>/run`, private to the host's user: holds the cookie of this manager's own Xvfb. */
+  runDir: string;
   /**
    * Web Bot Auth: when set, every http(s) request either profile makes is signed
    * (RFC 9421, tag `web-bot-auth`) so sites that verify agents can recognise
@@ -589,8 +585,8 @@ export class BrowserManager {
   private readonly tabsById = new Map<string, Tab>();
   private loggedInContext: BrowserContext | null = null;
   private ephemeralBrowser: Browser | null = null;
-  private xvfb: ChildProcess | null = null;
-  private display: string | undefined;
+  /** This manager's own Xvfb, starting or up. Both profiles share it. */
+  private virtualDisplay: Promise<VirtualDisplay> | null = null;
   private playwrightMod: typeof import('playwright') | null = null;
   /** The Patch app's browser, while connected (`appBrowser`). */
   private appConnection: Browser | null = null;
@@ -854,10 +850,14 @@ export class BrowserManager {
    * and refuses clearly if Xvfb isn't installed, rather than falling back to
    * `headless: true`, which is the one thing "honest by design" forbids.
    */
-  private async ensureDisplay(): Promise<string | undefined> {
-    if (process.env['DISPLAY']) return process.env['DISPLAY'];
-    if (this.display) return this.display;
-    if (process.platform !== 'linux') return undefined;
+  private async launchEnv(): Promise<Record<string, string> | undefined> {
+    if (process.env['DISPLAY'] || process.platform !== 'linux') return undefined;
+    this.virtualDisplay ??= this.openVirtualDisplay();
+    const { env } = await this.virtualDisplay;
+    return { ...(process.env as Record<string, string>), ...env };
+  }
+
+  private openVirtualDisplay(): Promise<VirtualDisplay> {
     const probe = spawnSync('which', ['Xvfb']);
     if (probe.status !== 0) {
       throw new BrowserNotInstalledError(
@@ -865,34 +865,17 @@ export class BrowserManager {
           'Install it (e.g. `apt install xvfb`) and try again.',
       );
     }
-    const display = this.opts.virtualDisplay ?? ':95';
-    this.xvfb = spawn('Xvfb', [display, '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], {
-      stdio: 'ignore',
-    });
-    this.xvfb.on('exit', (code) => {
-      this.opts.logger.warn({ code }, 'browser: Xvfb exited');
-      this.display = undefined;
-      this.xvfb = null;
-    });
-    // The socket file alone races Chromium's own connect — Xvfb can create it
-    // a beat before it actually accepts X11 protocol connections, which reads
-    // to a launched browser as "Missing X server". `xdpyinfo` round-trips a
-    // real protocol request, so it only succeeds once the server truly will.
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      if (spawnSync('xdpyinfo', ['-display', display]).status === 0) break;
-      if (Date.now() > deadline) {
-        throw new Error(`browser: Xvfb on ${display} never answered xdpyinfo in time`);
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    this.display = display;
-    return display;
-  }
-
-  private async launchEnv(): Promise<Record<string, string> | undefined> {
-    const display = await this.ensureDisplay();
-    return display ? { ...process.env, DISPLAY: display } : undefined;
+    const opening = startVirtualDisplay({ runDir: this.opts.runDir });
+    const forget = (): void => {
+      if (this.virtualDisplay === opening) this.virtualDisplay = null;
+    };
+    opening.then(({ process: xvfb }) => {
+      xvfb.on('exit', (code) => {
+        this.opts.logger.warn({ code }, 'browser: Xvfb exited');
+        forget();
+      });
+    }, forget);
+    return opening;
   }
 
   /**
@@ -3042,9 +3025,8 @@ export class BrowserManager {
       await this.ephemeralBrowser.close().catch(() => undefined);
       this.ephemeralBrowser = null;
     }
-    if (this.xvfb) {
-      this.xvfb.kill();
-      this.xvfb = null;
-    }
+    const display = await this.virtualDisplay?.catch(() => undefined);
+    this.virtualDisplay = null;
+    display?.process.kill();
   }
 }
