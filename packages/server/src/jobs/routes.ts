@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { NOT_FOUND_CODE, needsPerson } from '@patch/wire';
 import rrulePkg from 'rrule';
 import { describeRecurrence } from '@patch/wire';
-import { jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
+import { JOB_ID_REGEX, jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
@@ -28,7 +28,7 @@ import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './typ
 import type { OutsideAccess } from '@patch/wire/jobs';
 import { lastShownTo, PERSONS_APP, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
-import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
+import { JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
 import { JobValidationError } from './validate.js';
 import type { JobDispatcher } from './dispatcher.js';

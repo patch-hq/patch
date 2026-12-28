@@ -85,14 +85,14 @@ export function useTurnActions(
         pushError(errorCopy.failed('upload'), { detail: err as Error });
         return false;
       }
-      const disabledTools = useToolsStore.getState().disabledFor(chatId);
+      const disabledTools = useToolsStore.getState().takeEdit(chatId);
       forkEdit({
         type: 'chat.fork_request',
         chatId,
         seq,
         message,
         ...(refs.length > 0 ? { attachments: refs } : {}),
-        ...(disabledTools.length > 0 ? { disabledTools } : {}),
+        ...(disabledTools !== undefined ? { disabledTools } : {}),
       });
       awaitForkAck(chatId, seq, (branchId) => {
         editedToBranchRef.current = branchId;

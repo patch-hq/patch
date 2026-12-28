@@ -174,7 +174,7 @@ A new browser signs in by asking a device that is already signed in, as on an Ap
 
 1. The new surface asks the server to sign in (unauthenticated, rate-limited), naming itself ("Chrome on Mac"). It keeps the private `secret` the server returns with the request id.
 2. The server tells every signed-in surface (`signin.requested`) and wakes the phone with a push. Each shows Allow / Deny. A surface that connects later reads what is waiting from `GET /api/auth/signin/pending`.
-3. Allow (`POST /api/auth/signin/:id/approve`, authenticated) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`GET /api/auth/signin/:id/state`, with the `secret` in the `x-signin-secret` header, so it is in no address a log keeps; `approved`) and only then asks for the code.
+3. Allow (`POST /api/auth/signin/:id/approve`, authenticated, ten a minute from one caller) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`GET /api/auth/signin/:id/state`, with the `secret` in the `x-signin-secret` header, so it is in no address a log keeps; `approved`) and only then asks for the code.
 4. The person types the code on the new surface, which redeems it with its `secret` for a credential. The server mints a web credential, records the surface and sends `signin.resolved` again, so the approving surface closes the code saying the device signed in.
 
 A CLI below protocol 21 polls with `?secret=` instead. The server accepts that form while `MIN_HOST_PROTOCOL` is below 21, and it goes when the minimum reaches 21. A CLI that sends the header cannot finish signing in against a server that reads only the query.
@@ -272,7 +272,7 @@ A host or its agent reading the shared settings over the API (`GET /api/settings
 
 A surface credential lasts 90 days. When one has run out the server closes its `hello` with 4401 `credential expired`, after an `auth.expired` frame that states the server's protocol, and the surface (phone, web or desktop) keeps its pairing: it renews the credential with `POST /api/auth/renew` and connects with the new one. The request carries the credential, the time in unix seconds and the device key's signature over both (`renewalProofMessage` in `@patch/wire`); no bearer is needed, since the credential has run out. The server checks its own signature on the credential (its expiry aside), that the device signature is by the key the credential is bound to (`surface_pubkey`), that the time is within five minutes of its own, and that the surface is still on the account and not revoked. It answers a fresh credential for the same surface, bound to the same key. The request is one try with its own ceiling of 30 seconds and never waits for the link: the socket's redial waits on it, so a renewal that gets no answer fails at once and the redial's backoff tries it again. A copied credential alone renews nothing. A REST call that meets an expired credential is answered 401 `credential expired`, which does not sign the surface out either.
 
-**Binding the device key.** QR pairing binds the credential to the new device's key. Every other way in does not: an account's first device (`patch-server pair`, `patch auth bootstrap`), a credential link, sign-in by approval, a local credential, and a desktop join, whose key the app does not keep. So on every greeting from a server that renews, a surface whose credential is not bound to its own key binds it: `POST /api/auth/device-key`, authenticated with the live credential, carrying the device's public key, the time and the key's signature over the credential, key and time (`deviceKeyProofMessage`). The server checks the proof and the time window as for renewal and answers the same credential, with the same expiry, bound to that key.
+**Binding the device key.** QR pairing binds the credential to the new device's key. Every other way in does not: an account's first device (`patch-server pair`, `patch auth bootstrap`), a test build's credential link, sign-in by approval, a local credential, and a desktop join, whose key the app does not keep. So on every greeting from a server that renews, a surface whose credential is not bound to its own key binds it: `POST /api/auth/device-key`, authenticated with the live credential, carrying the device's public key, the time and the key's signature over the credential, key and time (`deviceKeyProofMessage`). The server checks the proof and the time window as for renewal and answers the same credential, with the same expiry, bound to that key.
 
 **Which key may be bound** (§ The record behind a credential). The key on the surface's record always may. A surface with none takes one only from a credential issued in the last 24 hours, so an old copy of a credential cannot make itself renewable with a key of its holder's. For 30 days from the upgrade to this rule, sign-ins from before it may bind whatever their age (the grace's end is kept in `key-binding-grace` in the data folder; when a surface's sign-ins count from, and the key it proved, are kept beside it in `surface-credentials.json`). A phone or browser that was paired before this binds its key on its next connection and renews from then on, with no new pairing. Each surface keeps its key with its credential (the phone in its app storage, web and desktop in the page's storage); only the public half leaves the device.
 
@@ -311,7 +311,7 @@ The hosts of one account are one network, and within it everything is allowed. A
 
 An agent has its host's authority and no more. An account-level action an agent starts needs a person on a surface, and is refused with `403 needs_person` and a message that names the action: `<action> needs a person on a surface: a host or an agent cannot do this`. The CLI on a host and every MCP tool answer with that message.
 
-The host vouches for which of its chats is asking. A request it relays to the server for a chat's agent names that chat (`chatId` on `patch.api.request`, `sourceChatId` on the cross-chat frames), and the server counts it only for a chat its record puts on that host. The server then applies the same rules to the agent whichever host the target is on: what it may reach (`03-wire-protocol.md` § Cross-chat tools: its lineage, or any chat with Let agents reach other chats, folders and computers on), and what needs a person. A restricted chat stays restricted on every host (`08-triggers-and-jobs.md` § Outside content). What a person may do at a host's command line and an agent may not (add or remove a project folder, install or remove a component, update the host) a person may do from any host's command line to any host, and an agent is refused it (`403 host_only`) on every host.
+The host vouches for which of its chats is asking. A request it relays to the server for a chat's agent names that chat (`chatId` on `patch.api.request`, `sourceChatId` on the cross-chat frames), and the server counts it only for a chat its record puts on that host. The server then applies the same rules to the agent whichever host the target is on: what it may reach (`03-wire-protocol.md` § Cross-chat tools: its lineage, or any chat with Let agents reach other chats, folders and computers on), and what needs a person. A restricted chat stays restricted on every host (`08-triggers-and-jobs.md` § Outside content). What a person may do at a host's command line and an agent may not (add or remove a project folder, install or remove a component, update the host) a person may do from any host's command line to any host, and an agent is refused it (`403 host_only`) on every host. Changing or removing one of Claude Code's MCP servers is refused to an agent the same way: every chat in that server's scope starts the command it names.
 
 ### The authority of a turn
 
@@ -328,10 +328,65 @@ follow:
 Within the host, a turn calls Patch as its own chat and no other. Each chat's
 agent holds a token for that chat alone, and the control socket reads the caller
 from it (`02-host.md` § Control IPC), so a Patch tool cannot act as a different
-chat. This is a boundary only as far as the provider's sandbox reaches: the
-host's local key and the secret the tokens derive from are `0600` files of the
-same user, and an agent whose shell can read them can call as anyone. For a chat
-with no sandbox the token stops tool-level impersonation only.
+chat. The host's local key and the secret the tokens derive from are `0600`
+files of the same user the agent runs as, and whoever reads them can call as
+anyone. Two things stand in the way: the provider's sandbox, where one is on and
+denies the read, and the refusal below.
+
+**The host's keys are refused to a chat.** Before a tool runs, in every
+permission mode, bypass included, the call is read and refused when it names one
+of these files in the Patch home, or would read a folder that holds them
+(`packages/host/src/keyGuard.ts`):
+
+- `local.key`, `chat-token.secret`, `host.key` (`daemon.key` before it) and
+  `daemon-identity.json`: calling as the host, as any chat, or to the server;
+- `identity.key` and `credential.jwt`: a person's own sign-in for the CLI, which
+  gives more than a host has. They are refused in `~/.patch` and
+  `PATCH_CONFIG_DIR` too, where the CLI keeps them apart from the host;
+- `claude-oauth.json`, `daemon-secrets.env`, `machine.json`, `shared-mcp.json`,
+  `openai/**/auth.json` and `turns/*/mcp-servers.json`: files that hold, or held
+  before a host was upgraded, provider and MCP credentials.
+
+Writing one is refused as reading it is, since a secret the agent chose is as
+good as one it read. A path is followed through `~`, `$HOME`, `$PATCH_HOME`,
+symlinks, `..`, wildcards and an earlier `cd`. A command that names the Patch
+home and one of these files is refused even when it only mentions them.
+
+A restricted run (`08-triggers-and-jobs.md` § Outside content) may name nothing
+in the Patch home but its attachments, its own agent's folder, and its chat's
+folder where that is in there. This is asked at each call, so it ends when the
+restriction does.
+
+Where it is asked:
+
+- Claude Code: a `PreToolUse` hook on every tool, MCP servers' included.
+- Codex: a `PreToolUse` hook given on its command line, with the user's own hooks
+  left as they are. A chat does not start unless Codex says it trusts the hook.
+  The hook is not told of a restriction, so a restricted turn on Codex is held to
+  the key files only. Nor is it told when a command runs in a folder other than
+  the chat's: a key file's bare name is refused unless the chat's folder has a
+  file of that name.
+- ACP agents: when the agent asks permission. One that runs a tool without
+  asking is not seen.
+- `patch_watch`, and the command of a job or gate a chat writes: by the host, as
+  it is started or saved, whichever agent asks.
+
+**What this does not stop.** It reads the call, not what the call does. A shell
+that sets out to reach a key still can: a path assembled at run time (from
+variables, encoded text or a program's own string handling), a script written to
+disk and then run, a program that walks the home folder, an MCP server that opens
+files by some other name, or the memory and environment of the user's other
+processes. A turn also holds the credential it runs on and its chat's own token.
+So this stops the plain read an agent is talked into, and is not a boundary
+against one that is trying. Closing it takes keys the agent's user cannot read:
+
+- the host's keys, and the processes that use them, under an operating system
+  user of their own, with agents run as another; or
+- the keys in the platform's key store, released only to the signed host program.
+  Linux's usual key stores answer any process of the same user, so this serves
+  macOS only; or
+- every agent in a sandbox that denies the Patch home, which not every provider
+  has.
 
 ## Provider keys
 

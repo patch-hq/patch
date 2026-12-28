@@ -82,6 +82,11 @@ function end(status) {
 createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') return say({ id: m.id, result: {} });
+  if (m.method === 'hooks/list') {
+    const key = '/<session-flags>/config.toml:pre_tool_use:0:0';
+    const hooks = [{ key, enabled: true, trustStatus: 'trusted' }];
+    return say({ id: m.id, result: { data: [{ hooks }] } });
+  }
   if (m.method === 'thread/start' || m.method === 'thread/resume') {
     const id = m.params.threadId ?? THREAD;
     return say({ id: m.id, result: { thread: { id, path: `/fake/${id}` } } });

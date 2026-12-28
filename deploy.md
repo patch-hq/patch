@@ -7,8 +7,11 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
    cheap layers plus the unit, contract and integration suites of the packages
    its diff can reach (all of them if it touches anything outside the packages
-   but docs), and the browser layer if the diff can reach the web app, and is
-   merged, rebased onto main, as soon as that is green: no other run is needed.
+   but docs), and is merged, rebased onto main, as soon as that is green: no
+   other run is needed. To run the browser layer on a branch before it merges,
+   `gh workflow run test.yml --ref <branch>` runs that layer alone (`-f
+scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
+   first run the same way, once GitHub has a Mac free.
    There is no merge queue. Every push to `main` runs the whole gate, inside
    its release run (step 1): every package, the browser layer, and the desktop
    app's first run on a Mac. Main's runs queue, and only the newest waiting
@@ -26,13 +29,20 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    a release does not wait for the tests to finish before building, and is never
    signed, published or deployed until they pass; releases are one at a time,
    and those that queue meanwhile collapse into one for the newest commit: the
-   server and web release, the Linux and macOS hosts, the signed and notarised
-   desktop app, the APK and the phone's over-the-air update. When all of it
+   server and web release, the Linux and macOS hosts, the Linux desktop app, the
+   APK and the phone's over-the-air update. When all of it
    builds, one job signs the lot with the project release key and publishes it
    as the prerelease `dev-<version>` (spec/11 § Release verification), onto
    the tag `.github/workflows/tag.yml` pushed as the commit landed. That job
    is the only one that can write to the repository or see the release keys,
    and it installs no dependencies.
+   The Mac app follows. When something inside it changed, the release goes out
+   carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
+   notarises and checks the new one, waits for the release to be out, and puts the
+   app into the newest release (spec/11 § Release verification). One runs at a time
+   and only the newest waiting is kept. Its publishing job is the one other that can
+   write to the repository. If it fails, the release stands and the app stays on the
+   last build: `gh run rerun <run> --failed`, or the next merge that touches the app.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with
    `PATCH_GITHUB_TOKEN` (a token with read access to public repositories;
@@ -64,7 +74,9 @@ The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`
 only; delete it to go back. The jobs install Patch and a login service, so that
 runner must be a throwaway VM, and while the variable is set a release waits for
-it: nothing falls back to GitHub's. A pull request can edit its own copy of a
+it: nothing falls back to GitHub's. A release has Mac jobs to run side by side
+(the host beside the tests' first run, then the app beside the host's check), so
+give the label two runners. A pull request can edit its own copy of a
 workflow to ask for that label, so the runner itself must refuse any job whose
 ref is not `main` before its first step (`ACTIONS_RUNNER_HOOK_JOB_STARTED`).
 
@@ -82,6 +94,8 @@ To mark a dev build stable — the same files, re-published, no rebuild:
 node scripts/promote.mjs 1.1.42    # or no argument for the newest dev build
 ```
 
+A build whose own Mac app has not landed yet is not promoted.
+
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:
 `Patch-mac-arm64.zip`, `Patch-mac-arm64.dmg`, `Patch-linux-x86_64.AppImage`,
@@ -91,7 +105,8 @@ the dev build covers the stable release too, because the files are the same.
 
 To rehearse a change to the release itself: `gh workflow run release.yml --ref <branch> -f rehearsal=true`.
 It builds, signs with the real keys and verifies as a release does, keeps the signed manifests as the run's `rehearsal-signed` artifact, and publishes and deploys nothing.
-Adding `-f without_mac=true` skips the Mac job in a rehearsal; a release cannot skip it.
+It takes the Mac app through mac-app.yml as well, up to a signed release it does not publish.
+Adding `-f without_mac=true` skips the Mac jobs in a rehearsal; a release cannot skip them.
 
 Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 `version` in the root `package.json` for a new headline number.

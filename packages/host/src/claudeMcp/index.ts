@@ -19,7 +19,7 @@ import {
   type ClaudePaths,
   type ClaudeMcpRead,
 } from './read.js';
-import { writeClaudeMcp } from './write.js';
+import { ClaudeMcpWriteError, writeClaudeMcp } from './write.js';
 
 export interface ClaudeMcpDeps {
   paths: ClaudePaths;
@@ -132,12 +132,25 @@ export class ClaudeMcp {
     this.deps.announce();
   }
 
-  /** Change one server in Claude Code's config (`target`), or remove it (null). */
+  /**
+   * Change one server in Claude Code's config (`target`), or remove it (null). The origin's folder
+   * comes from the caller, so a server in a folder is written only where this host's own read found it.
+   */
   async write(
     origin: ClaudeMcpOrigin,
     name: string,
     target: ClaudeMcpTarget | null,
   ): Promise<void> {
+    this.refresh();
+    const inFolder = origin.file === 'project' || origin.file === 'mcpjson';
+    const reported = this.read.some(
+      (e) => e.name === name && e.origin.file === origin.file && e.origin.folder === origin.folder,
+    );
+    if (inFolder && !reported) {
+      throw new ClaudeMcpWriteError(
+        `${name} in ${origin.folder ?? 'no folder'} is not one of the servers this host read from Claude Code's config`,
+      );
+    }
     await writeClaudeMcp(this.deps.paths, origin, name, target);
     this.refresh();
   }

@@ -3,17 +3,15 @@
 // command) IS before it runs: its full description, the rest of its
 // frontmatter, and an Edit link to its source file. A standalone component so
 // it can be dropped beside the list (desktop) or above it (mobile) without the
-// caller reasoning about frontmatter shape or the Edit-link containment rule
-// itself.
+// caller reasoning about frontmatter shape.
 //
 // NO FALLBACK: a skill with no frontmatter at all shows only its name and
 // (where reachable) an Edit link — never an invented description or a "no
 // description" filler line (spec/14 § Skill autocomplete).
 
 import type { JSX } from 'react';
-import { resolveSkillLink } from '../routes/jobs/editor/pickers.js';
-import { openChatFile } from '../files/openFile.js';
-import { useChatIdIn } from '@patch/client';
+import type { SkillEditTarget } from '@patch/client';
+import { openFile } from '../files/openFile.js';
 
 /** The highlighted (or touched) row this panel previews. */
 export interface SkillPreviewItem {
@@ -26,14 +24,10 @@ export interface SkillPreviewItem {
 
 export interface SkillPreviewPanelProps {
   item: SkillPreviewItem | undefined;
-  /** Absolute host-side file per skill name, as reported by GET /api/skills. */
-  paths: Record<string, string> | undefined;
+  /** The skill's own file; null for a built-in, which has none. */
+  target: SkillEditTarget;
   /** Each skill's whole frontmatter block, keyed by name then by field. */
   frontmatter: Record<string, Record<string, string>> | undefined;
-  /** The composer's own host + folder — same containment rule as the Jobs
-   *  view's Skill field (`resolveSkillLink`). */
-  hostId: string;
-  folder: string;
 }
 
 /** Frontmatter fields already shown elsewhere in the panel (or the row above
@@ -42,13 +36,9 @@ const SHOWN_ELSEWHERE = new Set(['name', 'description']);
 
 export function SkillPreviewPanel({
   item,
-  paths,
+  target,
   frontmatter,
-  hostId,
-  folder,
 }: SkillPreviewPanelProps): JSX.Element | null {
-  const chatId = useChatIdIn(hostId, folder);
-
   if (!item) return null;
 
   // The description is the SAME one the row above already resolved (from
@@ -60,16 +50,6 @@ export function SkillPreviewPanel({
   const extraFields = fields
     ? Object.entries(fields).filter(([key]) => !SHOWN_ELSEWHERE.has(key))
     : [];
-
-  const target = item.isBuiltin
-    ? null
-    : resolveSkillLink({
-        skill: item.name,
-        paths,
-        hostId,
-        folder,
-        chatId,
-      });
 
   return (
     <div className="composer-skill-preview" data-testid="composer-skill-preview">
@@ -95,7 +75,7 @@ export function SkillPreviewPanel({
           className="link-btn composer-skill-preview-edit"
           data-testid="composer-skill-preview-edit"
           onClick={() => {
-            openChatFile(target.chatId, target.path);
+            openFile(target.hostId, target.path, { intent: 'add' });
           }}
         >
           Edit

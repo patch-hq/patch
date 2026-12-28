@@ -500,12 +500,17 @@ interface Boot {
 function geminiHarness(): {
   ctor: NonNullable<MainTestHooks['geminiWsCtor']>;
   userSays: (words: string) => void;
+  voiceSays: (words: string) => void;
+  /** How many times the voice has been given `text` to speak about. */
+  toldOf: (text: string) => number;
   handOff: (request: string) => void;
 } {
   const sockets: EventEmitter[] = [];
+  const sent: string[] = [];
   const ctor = function (): EventEmitter {
     const ws = Object.assign(new EventEmitter(), {
       send(data: string): void {
+        sent.push(data);
         if ((JSON.parse(data) as { setup?: unknown }).setup) {
           queueMicrotask(() => ws.emit('message', JSON.stringify({ setupComplete: {} }), false));
         }
@@ -523,6 +528,18 @@ function geminiHarness(): {
     ctor,
     userSays: (words) => {
       say({ serverContent: { inputTranscription: { text: words } } });
+      say({ serverContent: { turnComplete: true } });
+    },
+    toldOf: (text) =>
+      sent.filter((d) => 'clientContent' in (JSON.parse(d) as object) && d.includes(text)).length,
+    voiceSays: (words) => {
+      const data = Buffer.alloc(480).toString('base64');
+      say({
+        serverContent: {
+          outputTranscription: { text: words },
+          modelTurn: { parts: [{ inlineData: { data, mimeType: 'audio/pcm;rate=24000' } }] },
+        },
+      });
       say({ serverContent: { turnComplete: true } });
     },
     handOff: (request) => {
@@ -551,7 +568,8 @@ async function giveAccountKeys(
     type: 'settings.snapshot',
     hostId: 'd1',
     version,
-    settings: DEFAULT_SHARED_SETTINGS,
+    // A live call tells times in the account's zone, and does not open without one.
+    settings: { ...DEFAULT_SHARED_SETTINGS, timezone: 'Europe/London' },
     secrets: { claude: [], codex: [], providerKeys },
   } as unknown as WireEvent);
   await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === version);
@@ -1674,7 +1692,16 @@ describe('src/index.ts main() — full host boot', () => {
       boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a command');
       gemini.userSays('no');
       await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
-      boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run another command');
+      const second = boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run another command');
+      // A yes before the voice has said the request, or inside a sentence, is not an answer to it.
+      await waitFor(() => gemini.toldOf('run another command') === 1, 10_000);
+      gemini.userSays('Yes.');
+      await waitFor(() => gemini.toldOf('run another command') === 2, 10_000);
+      gemini.voiceSays('It wants to run another command. Yes or no?');
+      gemini.userSays('okay, and also add a summary');
+      await waitFor(() => gemini.toldOf('run another command') === 3, 10_000);
+      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(second);
+      gemini.voiceSays('It wants to run another command. Yes or no?');
       gemini.userSays('Yes.');
       await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
       // Words that are not an answer leave a waiting permission alone.
@@ -1751,7 +1778,13 @@ describe('src/index.ts main() — full host boot', () => {
       });
       await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
 
+      // The yes counts once the request has been said: wait for the device to be asked.
+      let asked = false;
+      ws.on('message', (data: Buffer, isBinary: boolean) => {
+        if (!isBinary && data.toString('utf8').includes('"audio.tts_end"')) asked = true;
+      });
       boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a third command');
+      await waitFor(() => asked, 10_000);
       boot.fakeServer.send({
         type: 'patch.diag.voice_inject',
         surfaceId: 'surface-mobile-1',
@@ -3133,7 +3166,11 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       });
       const res = await pending;
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ host: 'host-b', chatId: 'chat-created-on-b' });
+      expect(res.json()).toEqual({
+        host: 'host-b',
+        chatId: 'chat-created-on-b',
+        link: 'patch://chats/chat-created-on-b',
+      });
     } finally {
       await boot.cleanup();
     }

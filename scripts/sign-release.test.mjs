@@ -14,11 +14,11 @@ import {
   generateKeyPairSync,
   verify,
 } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkReleaseFile, verifyRelease } from '../packages/auth/dist/release.js';
-import { signRelease } from './sign-release.mjs';
+import { replaceMacApp, signRelease } from './sign-release.mjs';
 
 const VERSION = '1.1.42';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -336,4 +336,71 @@ test('a version that is not a release version is refused', async () => {
   const r = built();
   await refuses(r, { ...r.args, version: 'dev-1.1.42' }, /not a release version/);
   await refuses(r, { ...r.args, gitSha: '' }, /no commit given/);
+});
+
+/** A Mac app of `version` in `dir`, complete for `release`. */
+function macApp(dir, version, release) {
+  mkdirSync(dir, { recursive: true });
+  const file = `Patch-${version}-arm64-mac.zip`;
+  const dmg = `Patch-${version}-arm64.dmg`;
+  writeFileSync(join(dir, file), `zip ${version}`);
+  writeFileSync(join(dir, `${file}.blockmap`), 'map');
+  writeFileSync(join(dir, dmg), `dmg ${version}`);
+  writeFileSync(join(dir, 'latest-mac.yml'), `path: ${file}\n`);
+  writeFileSync(join(dir, 'desktop-latest.json'), JSON.stringify({ version, file, dmg, release }));
+}
+
+test('a Mac app that lands later replaces the carried one, and nothing else said of the release changes', async () => {
+  const r = built();
+  macApp(r.dir, '1.1.40', '1.1.40');
+  await signRelease(r.args);
+  const before = JSON.parse(read(r, 'release.json'));
+  const appDir = join(r.root, 'app');
+  macApp(appDir, VERSION, VERSION);
+  const args = { dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
+  await replaceMacApp(args);
+
+  const after = verifyRelease(
+    read(r, 'release.json'),
+    read(r, 'release.json.sig').toString(),
+    r.keys.releasePublic,
+  );
+  const names = Object.keys(after.files);
+  assert.deepEqual(names, names.toSorted());
+  assert.deepEqual(
+    readdirSync(r.dir).sort(),
+    [...names, 'release.json', 'release.json.sig'].sort(),
+  );
+  assert.ok(names.includes(`Patch-${VERSION}-arm64-mac.zip.blockmap`));
+  assert.ok(!names.some((n) => n.includes('1.1.40')));
+  for (const name of names) checkReleaseFile(after, name, sha256(read(r, name)));
+  const isApp = (n) => /^Patch-|^latest-mac|^desktop-latest/.test(n);
+  const others = (m) => Object.entries(m.files).filter(([n]) => !isApp(n));
+  assert.deepEqual(others(after), others(before));
+  assert.deepEqual({ ...after, files: 0 }, { ...before, files: 0 });
+});
+
+test('a Mac app is refused when it is not whole, or brings anything else', async () => {
+  const r = built();
+  await signRelease(r.args);
+  const appDir = join(r.root, 'app');
+  macApp(appDir, VERSION, VERSION);
+  const args = { dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
+  writeFileSync(join(appDir, 'install.sh'), 'x');
+  await assert.rejects(replaceMacApp(args), /not part of a Mac app: install.sh/);
+  rmSync(join(appDir, 'install.sh'));
+  rmSync(join(appDir, `Patch-${VERSION}-arm64.dmg`));
+  await assert.rejects(replaceMacApp(args), /the Mac app has no Patch-1\.1\.42-arm64\.dmg/);
+});
+
+test('a release whose other files changed since it was signed is not signed again', async () => {
+  const r = built();
+  await signRelease(r.args);
+  const appDir = join(r.root, 'app');
+  macApp(appDir, VERSION, VERSION);
+  writeFileSync(join(r.dir, 'install.sh'), 'something else');
+  await assert.rejects(
+    replaceMacApp({ dir: r.dir, appDir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root }),
+    /install\.sh is not the file the release was signed over/,
+  );
 });

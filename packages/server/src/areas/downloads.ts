@@ -13,7 +13,7 @@ import { RELEASE_REPO } from '../release-channel.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import { UpdateControl } from '../update-control.js';
 import { GIT_SHA, VERSION } from '../version.js';
-import { desktopBuild, type ReleaseRun, releaseRunFor } from '../version-report.js';
+import { desktopBuild, type ReleaseRun, desktopRunFor } from '../version-report.js';
 import type { CoreArea } from './core.js';
 import type { NotificationsArea } from './notifications.js';
 
@@ -148,7 +148,7 @@ export function buildDownloadsArea(
   let runLookup: { at: number; run: Promise<ReleaseRun | null> } | null = null;
   const releaseRun = (): Promise<ReleaseRun | null> => {
     if (!runLookup || Date.now() - runLookup.at > RELEASE_RUN_TTL_MS) {
-      runLookup = { at: Date.now(), run: releaseRunFor(RELEASE_REPO, GIT_SHA) };
+      runLookup = { at: Date.now(), run: desktopRunFor(RELEASE_REPO, GIT_SHA) };
     }
     return runLookup.run.catch((err: unknown) => {
       runLookup = null;

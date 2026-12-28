@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 // Build the release APK HERE, with gradle, instead of on EAS.
 //
-//   node scripts/build-apk-local.mjs --version <v> --sha <gitSha> --built-at <iso> [--flavor main|voice] [--box]
+//   node scripts/build-apk-local.mjs --version <v> --sha <gitSha> --built-at <iso> [--flavor main|voice|main,voice] [--test-links] [--box]
 //
 // `--flavor` picks the app (default main): `main` is Patch (dev.patchhq.app), `voice` is Patch Voice
 // (dev.patchhq.voice, spec/07 § Voice-only app). They are two Gradle product flavours of one project
-// (plugins/withVoiceFlavor.js) built from one JavaScript bundle, so each build is its own gradle run.
+// (plugins/withVoiceFlavor.js); naming both builds them in one gradle run, which configures the
+// project and compiles everything the two share once.
+//
+// `--test-links` makes a build for a test rig, which takes a `patch://pair` credential link
+// (apps/mobile/src/lib/testLinks.ts). A release never does: a build without it that still holds the
+// flag's value, from a stale cached transform, fails.
 //
 // Run by the GitHub release workflow (.github/workflows/release.yml).
 //
@@ -29,7 +34,7 @@
 //   * the workspace libs' dist, which Metro resolves @patch/wire through and a
 //     fresh worktree does not have.
 //
-// Prints `##apk <absolute path>` as its last line; the box copies that file back
+// Prints `##apk <flavor> <absolute path>` for each app as its last lines; the box copies that file back
 // It publishes nothing itself.
 
 import { execFileSync } from 'node:child_process';
@@ -37,7 +42,11 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './lib/is-main.mjs';
+import { bundleText } from './verify-apk-bundle.mjs';
 import { apkVersionCode } from './version.mjs';
+
+/** What EXPO_PUBLIC_PATCH_TEST_LINKS is set to in a test build: a literal its bundle can be searched for. */
+export const TEST_LINKS_VALUE = 'patch-test-links-on';
 
 export const FLAVORS = ['main', 'voice'];
 
@@ -79,7 +88,7 @@ export function signingFromCredentials(json) {
  * properties, which android/app/build.gradle's release signingConfig looks up,
  * and unlike `-P` on the command line they are not in `ps` for the whole build.
  */
-export function gradleEnv({ base, info, signing, home, platform }) {
+export function gradleEnv({ base, info, signing, home, platform, testLinks = false }) {
   const mac = platform === 'darwin';
   const androidHome =
     base.ANDROID_HOME ?? (mac ? `${home}/Library/Android/sdk` : `${home}/Android/sdk`);
@@ -95,6 +104,8 @@ export function gradleEnv({ base, info, signing, home, platform }) {
     EXPO_PUBLIC_PATCH_VERSION: info.version,
     EXPO_PUBLIC_PATCH_GIT_SHA: info.gitSha,
     EXPO_PUBLIC_PATCH_BUILT_AT: info.builtAt,
+    // Set either way, so a value in the caller's environment never reaches a release.
+    EXPO_PUBLIC_PATCH_TEST_LINKS: testLinks ? TEST_LINKS_VALUE : '',
     ORG_GRADLE_PROJECT_PATCH_RELEASE_STORE_PASSWORD: signing.storePassword,
     ORG_GRADLE_PROJECT_PATCH_RELEASE_KEY_ALIAS: signing.keyAlias,
     ORG_GRADLE_PROJECT_PATCH_RELEASE_KEY_PASSWORD: signing.keyPassword,
@@ -123,7 +134,7 @@ export const BOX_CAPS = {
  * scope is named so the caller can stop it afterwards, taking with it anything
  * the build left running (a Kotlin host idles for hours otherwise).
  */
-export function boxBuildCommand({ node, script, info, unit, baseGradleOpts, flavor = 'main' }) {
+export function boxBuildCommand({ node, script, info, unit, baseGradleOpts, flavors = ['main'] }) {
   return {
     cmd: 'systemd-run',
     args: [
@@ -149,7 +160,7 @@ export function boxBuildCommand({ node, script, info, unit, baseGradleOpts, flav
       '--built-at',
       info.builtAt,
       '--flavor',
-      flavor,
+      flavors.join(','),
       '--box',
     ],
     env: { GRADLE_OPTS: [baseGradleOpts, BOX_CAPS.gradleOpts].filter(Boolean).join(' ') },
@@ -162,11 +173,14 @@ export function boxBuildCommand({ node, script, info, unit, baseGradleOpts, flav
  * scope — and Kotlin compiles inside that single-use host for the same reason.
  * On the Mac a warm host is the point.
  */
-export function gradleArgs({ box, flavor = 'main' }) {
-  const g = GRADLE_FLAVOR[flavor];
-  if (g === undefined)
-    throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
-  const args = [`assemble${g[0].toUpperCase()}${g.slice(1)}Release`, '--console=plain'];
+export function gradleArgs({ box, flavors = ['main'] }) {
+  const tasks = flavors.map((flavor) => {
+    const g = GRADLE_FLAVOR[flavor];
+    if (g === undefined)
+      throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
+    return `assemble${g[0].toUpperCase()}${g.slice(1)}Release`;
+  });
+  const args = [...tasks, '--build-cache', '--console=plain'];
   if (!box) return [...args, '-q'];
   return [...args, '--no-daemon', '-Pkotlin.compiler.execution.strategy=in-process'];
 }
@@ -194,18 +208,26 @@ export function parseArgs(argv) {
   return info;
 }
 
-/** `--flavor main|voice`, main when absent. */
-export function parseFlavor(argv) {
+/** `--flavor main`, `voice` or `main,voice`; main when absent. */
+export function parseFlavors(argv) {
   const i = argv.indexOf('--flavor');
-  if (i < 0) return 'main';
-  const flavor = argv[i + 1];
-  if (!FLAVORS.includes(flavor)) {
-    throw new Error(`build-apk-local: --flavor must be main or voice, got '${flavor ?? ''}'`);
+  if (i < 0) return ['main'];
+  const flavors = (argv[i + 1] ?? '').split(',');
+  if (!flavors.every((flavor) => FLAVORS.includes(flavor))) {
+    throw new Error(`build-apk-local: --flavor takes main and voice, got '${argv[i + 1] ?? ''}'`);
   }
-  return flavor;
+  return flavors;
 }
 
-function build(info, { box, flavor }) {
+/** Why a bundle does not match the build asked for, or null: the test-link flag is in it exactly when asked. */
+export function testLinksMismatch(bundle, testLinks) {
+  if (bundle.includes(TEST_LINKS_VALUE) === testLinks) return null;
+  return testLinks
+    ? '--test-links was asked for but the bundle does not carry it: a stale cached bundle was reused'
+    : 'a release bundle takes test pairing links: a stale bundle from a --test-links build was reused';
+}
+
+function build(info, { box, flavors, testLinks }) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const home = process.env.HOME;
   const creds = `${home}/.patch-mobile-credentials`;
@@ -249,18 +271,25 @@ function build(info, { box, flavor }) {
     'build',
   ]);
 
-  const env = gradleEnv({ base: process.env, info, signing, home, platform: process.platform });
+  const env = gradleEnv({
+    base: process.env,
+    info,
+    signing,
+    home,
+    platform: process.platform,
+    testLinks,
+  });
   if (!existsSync(`${env.JAVA_HOME}/bin/java`)) throw new Error(`no JDK at ${env.JAVA_HOME}`);
   if (!existsSync(`${env.ANDROID_HOME}/platform-tools`))
     throw new Error(`no Android SDK at ${env.ANDROID_HOME}`);
-  console.log(`==> gradle ${gradleArgs({ box, flavor })[0]} (${info.version} / ${info.gitSha})`);
+  console.log(`==> gradle for ${flavors.join(' and ')} (${info.version} / ${info.gitSha})`);
   if (box && !String(env.GRADLE_OPTS ?? '').includes(BOX_CAPS.gradleOpts)) {
     throw new Error(
       '--box without the gradle caps in GRADLE_OPTS — run it through boxBuildCommand',
     );
   }
   try {
-    run('./gradlew', gradleArgs({ box, flavor }), {
+    run('./gradlew', gradleArgs({ box, flavors }), {
       cwd: `${repo}/apps/mobile/android`,
       env,
     });
@@ -278,15 +307,23 @@ function build(info, { box, flavor }) {
       }
     }
   }
-  const apk = `${repo}/${apkOutput(flavor)}`;
-  if (!existsSync(apk)) throw new Error(`gradle finished but there is no ${apk}`);
-  console.log(`##apk ${apk}`);
+  for (const flavor of flavors) {
+    const apk = `${repo}/${apkOutput(flavor)}`;
+    if (!existsSync(apk)) throw new Error(`gradle finished but there is no ${apk}`);
+    const mismatch = testLinksMismatch(bundleText(apk), testLinks);
+    if (mismatch !== null) throw new Error(`${flavor}: ${mismatch}`);
+    console.log(`##apk ${flavor} ${apk}`);
+  }
 }
 
 if (isMain(import.meta.url)) {
   try {
     const argv = process.argv.slice(2);
-    build(parseArgs(argv), { box: argv.includes('--box'), flavor: parseFlavor(argv) });
+    build(parseArgs(argv), {
+      box: argv.includes('--box'),
+      flavors: parseFlavors(argv),
+      testLinks: argv.includes('--test-links'),
+    });
   } catch (err) {
     console.error(`build-apk-local FAILED: ${err.message}`);
     process.exit(1);

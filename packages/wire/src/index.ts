@@ -20,12 +20,15 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host restricts a webhook's run
  * unless its `job` source says `access`, and what a restricted chat sends or schedules says `restricted`;
  * a host holds no credential and asks the server for each one as it uses it (`credential.request`)
- * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22); a search takes `folders`, `first` and `outsideProjects` (23). A peer below the minimum is
+ * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22); a search takes `folders`, `first` and `outsideProjects` (23);
+ * a host keeps a chat's switched-off tools and starts a spawned chat with its parent's (`disabledTools`, 24). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 23;
+export const WIRE_PROTOCOL_VERSION = 24;
 export const MIN_HOST_PROTOCOL = 20;
 export const MIN_SERVER_PROTOCOL = 21;
+/** The host protocol from which a spawned chat is started with `disabledTools` off. An older host would drop them. */
+export const DISABLED_TOOLS_PROTOCOL = 24;
 /**
  * The server protocol from which a surface may send `folders`, `first` and `outsideProjects` on a search. A server below it
  * either drops them (it reads with `decodeCompat`) or refuses the whole request (one that still decodes strictly),
@@ -294,6 +297,7 @@ export * from './account-timezone.js';
 export * from './telemetry.js';
 export * from './tv-bedtime.js';
 export * from './spokenTime.js';
+export * from './chatLink.js';
 // The one natural-language renderer for a cron expression, shared by every
 // surface that shows a schedule (spec/08 § Cron).
 export * from './cron-describe.js';

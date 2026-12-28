@@ -2160,7 +2160,9 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
     try {
       const def = await app.inject({ method: 'GET', url: '/internal/chats', headers: AUTH });
       expect(def.statusCode).toBe(200);
-      expect(def.json()).toEqual({ chats: serverChats });
+      expect(def.json()).toEqual({
+        chats: serverChats.map((c) => ({ ...c, link: 'patch://chats/remote' })),
+      });
       await app.inject({
         method: 'GET',
         url: '/internal/chats?scope=all',

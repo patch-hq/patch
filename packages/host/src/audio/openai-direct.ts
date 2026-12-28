@@ -178,6 +178,10 @@ class OpenAIDirectAdapter implements EngineAdapter {
     return this.host.getState() === 'listening';
   }
 
+  awaitingWords(): boolean {
+    return this.userPending;
+  }
+
   reloadTools(): string {
     return 'the voice keeps the tools it started the call with; the next call has the new ones';
   }
@@ -206,6 +210,12 @@ class OpenAIDirectAdapter implements EngineAdapter {
 
   /** The surface says where the conversation stands: the session is set up, or someone is talking. */
   private onState(next: SessionState): void {
+    // The surface goes from speaking to listening when a reply has played out, and to
+    // anything else when the user cut it off.
+    if (this.host.getState() === 'speaking' && next !== 'speaking') {
+      if (next === 'listening') this.host.call.approval.replyEnded();
+      else this.host.call.approval.replyCut({ finished: false, leftMs: 0 });
+    }
     this.host.noteState(next);
     if (next === 'transcribing') this.userPending = true;
     if (next !== 'connecting' && !this.host.live) this.host.attachCall();
@@ -250,6 +260,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
 
   private releaseHeldReplies(): void {
     this.userPending = false;
+    this.host.wordsSettled();
     for (const held of this.heldReplies.values()) this.onReplyWords(held);
     this.heldReplies.clear();
   }

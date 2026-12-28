@@ -100,6 +100,7 @@ export * from './lib/hooksEditor.js';
 export * from './lib/chatRows.js';
 export * from './lib/chatQuery.js';
 export * from './lib/chatQuerySelection.js';
+export * from './lib/skillEditTarget.js';
 export * from './lib/skillMatch.js';
 export * from './lib/skillToken.js';
 export * from './lib/sideThreadActions.js';

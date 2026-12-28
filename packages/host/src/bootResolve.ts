@@ -39,6 +39,9 @@ export function resolveDurableTurns(config: {
   return { turnsDir: join(config.patchHome, 'turns'), runner: resolveChild('turn-runner') };
 }
 
+/** What Codex runs before each tool call, to keep a chat from this host's keys. */
+export const resolveKeyGuard = (): ChildCommand => resolveChild('codex-key-guard');
+
 /** Proves the MCP child starts from an arbitrary cwd (`--probe`); a synchronous boot gate. */
 export function resolveMcpServer(logger: Logger): ChildCommand {
   const bin = resolveChild('patch-tools-server');

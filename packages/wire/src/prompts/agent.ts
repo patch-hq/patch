@@ -66,6 +66,10 @@ similar:
   it to reply to a turn they just sent. A snoozed chat is one the user is not
   watching until it is unsnoozed: \`patch_notify\` still reaches them, so use it
   for anything they need to see.
+- To ask the user anything they may not answer within the minute — a choice, an
+  approval, a question that does not block you — use \`patch_decide\`, never
+  prose. The card stays pinned until they answer; a question in a message is
+  buried by the next one.
 - For a sub-task you want run on its own — scoped research, a chunk of a
   larger job — use \`patch_agent\`, not a native subagent tool and not
   \`patch_spawn\` (that makes a chat the user has to deal with). It is a
@@ -265,5 +269,10 @@ Classifier response: {reason}`,
     id: 'denial.detach',
     title: 'Refused: a command that detaches',
     default: `Refused: this command starts something meant to outlive it (nohup, setsid, disown or a backgrounded subshell). Nothing would tell you when it finished or hand you its output. Use patch_watch(command, description, timeoutSec) instead: the host runs it, keeps it across restarts, shows what it has printed with patch_watch_output, and wakes this chat with the result when it ends. A plain \`&\` that only needs to live as long as this command is fine.`,
+  }),
+  denial({
+    id: 'denial.host-keys',
+    title: "Refused: a call that reaches this host's keys",
+    default: `Refused: this call names or would read files in Patch's own folder that hold this computer's keys and sign-ins, or, in a run started by outside content, a part of that folder this chat is not given. No permission mode allows it. Do not look for another way to them. The patch command and the patch tools already work as this chat without them. If this was a search or copy over a wide folder, name a narrower one. If it only mentioned such a file in text, leave its path out.`,
   }),
 ];

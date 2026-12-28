@@ -13,13 +13,6 @@ export function useChatRowsOf(chatIds: readonly string[]): Array<ChatRow | undef
   return useChatStore(useShallow((s) => chatIds.map((id) => s.chats[id])));
 }
 
-/** The first chat open in this folder on this host; the caller renders again only when that answer changes. */
-export function useChatIdIn(hostId: string, folder: string): string | undefined {
-  return useChatStore(
-    (s) => listedRows(s.chats).find((c) => c.hostId === hostId && c.folder === folder)?.chatId,
-  );
-}
-
 /** Every listed row, taken again when any row moves. For views that list the whole roster. */
 export function useChatList(): ChatRow[] {
   const version = useChatStore((s) => s.rowsVersion);

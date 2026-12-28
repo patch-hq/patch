@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buckets, forcesAll, slices } from './ci-plan.mjs';
+import { allSlices, browserSlices, buckets, forcesAll, prSlices } from './ci-plan.mjs';
 
 test('a change inside one package is left to turbo', () => {
   assert.equal(forcesAll(['packages/web/src/App.tsx', 'apps/mobile/app/index.tsx']), false);
@@ -47,32 +47,37 @@ test('nothing affected is no buckets', () => {
 });
 
 test('a PR runs the cheap layers and its unit buckets, no browser layer', () => {
-  const s = slices(['@patch/auth'], { browser: false });
+  const s = prSlices(['@patch/auth']);
   assert.deepEqual(
     s.map((x) => [x.name, x.layers, x.packages]),
     [
-      ['checks', 'lint,types,mock,personal,scripts', ''],
       ['unit rest', 'unit', '@patch/auth'],
+      ['checks', 'lint,types,mock,personal,scripts', ''],
     ],
   );
 });
 
 test('a docs-only PR still runs the cheap layers', () => {
   assert.deepEqual(
-    slices([], { browser: false }).map((x) => x.name),
+    prSlices([]).map((x) => x.name),
     ['checks'],
   );
 });
 
-test('the browser shards come first, so they take the first free runners', () => {
-  const s = slices(['@patch/auth'], { browser: true });
-  const firstOther = s.findIndex((x) => x.layers !== 'browser');
-  assert.ok(firstOther > 0);
-  assert.ok(s.slice(firstOther).every((x) => x.layers !== 'browser'));
+test('the suites on the longest runners take the first free ones', () => {
+  const names = allSlices(['@patch/auth', '@patch/host', '@patch/server']).map((x) => x.name);
+  assert.match(names[0], /^unit host/);
+  assert.equal(names.at(-1), 'checks');
+});
+
+test('a browser run and a PR run together are the whole gate', () => {
+  const packages = ['@patch/host', '@patch/web', '@patch/wire'];
+  const names = (slices) => slices.map((x) => x.name).sort();
+  assert.deepEqual(names([...prSlices(packages), ...browserSlices()]), names(allSlices(packages)));
 });
 
 test('main covers every verify layer, the browser layer in shards', () => {
-  const s = slices(['@patch/host', '@patch/web', '@patch/wire'], { browser: true });
+  const s = allSlices(['@patch/host', '@patch/web', '@patch/wire']);
   const layers = new Set(s.flatMap((x) => x.layers.split(',')));
   assert.deepEqual([...layers].sort(), [
     'browser',
@@ -86,7 +91,7 @@ test('main covers every verify layer, the browser layer in shards', () => {
 });
 
 test('a split suite covers every shard once, and nothing else in the slice', () => {
-  const server = slices(['@patch/server', '@patch/auth'], { browser: false }).filter(
+  const server = prSlices(['@patch/server', '@patch/auth']).filter(
     (x) => x.packages === '@patch/server',
   );
   const n = server.length;

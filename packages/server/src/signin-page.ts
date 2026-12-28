@@ -16,11 +16,15 @@ export function wantsHtml(accept: string | undefined): boolean {
   return typeof accept === 'string' && accept.includes('text/html');
 }
 
-/** `shareUrl` is the POST endpoint that mints a signed link for this resource;
+/** A value as a literal in an inline script. `<` is escaped so none can close the script. */
+const inScript = (value: string): string => JSON.stringify(value).replace(/</g, '\\u003c');
+
+/** `path` is the resource's own address, and `<path>/view` the POST that mints a signed link to it.
+ * The page sends the credential there and goes nowhere but `path`;
  * `appUrl` is the resource's page in the app;
  * `reason` is why the link the browser came with did not open. */
 export function signInPage(
-  shareUrl: string,
+  path: string,
   appUrl: string,
   reason = 'This link needs you to be signed in.',
 ): string {
@@ -43,15 +47,17 @@ a{color:#111;font-weight:600}
 </main>
 <script>
 (async()=>{
-const jwt=localStorage.getItem(${JSON.stringify(CREDENTIAL_KEY)});
+const jwt=localStorage.getItem(${inScript(CREDENTIAL_KEY)});
 if(!jwt)return;
 const t=document.getElementById('title'),m=document.getElementById('msg');
 t.textContent='Signing you in';m.textContent='';
 try{
-const r=await fetch(${JSON.stringify(shareUrl)},{method:'POST',headers:{authorization:'Bearer '+jwt}});
+const r=await fetch(${inScript(`${path}/view`)},{method:'POST',headers:{authorization:'Bearer '+jwt}});
 if(!r.ok)throw new Error('HTTP '+r.status);
 const j=await r.json();
-location.replace(j.url);
+const u=new URL(j.url,location.origin);
+if(u.origin!==location.origin||u.pathname!==${inScript(path)})throw new Error('The server answered with an unexpected address');
+location.replace(u.href);
 }catch(e){t.textContent='Could not sign you in';m.textContent=String(e.message||e);}
 })();
 </script></body></html>`;

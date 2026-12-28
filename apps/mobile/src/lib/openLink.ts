@@ -27,7 +27,7 @@ export function carryOut(decision: Exclude<LinkDecision, { kind: 'screen' }>): v
       return;
     case 'pair':
       confirmPairing(
-        decision.server,
+        decision.server === null ? null : { kind: 'direct', url: decision.server },
         () => void openCredentialLink(decision.link, startOnNewPairing),
       );
       return;

@@ -76,7 +76,7 @@ pins the id so it cannot change again by accident.
 
 The id moved from `io.github.tomchambers2.patch` to the product id `dev.patchhq.app`
 everywhere it is derived: electron-builder `appId`, the Mac bundle check in
-`release.yml`, the Android `applicationId`/namespace/Kotlin package, the iOS bundle id
+`mac-app.yml`, the Android `applicationId`/namespace/Kotlin package, the iOS bundle id
 and the Maestro flows. Neither the host (`dev.patch.host`, launchd
 `io.github.patch-hq.host`) nor keychain/service names carried the old id, so they are
 unchanged. The update feeds are unchanged; they are keyed by repository and channel, not by id.

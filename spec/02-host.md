@@ -191,7 +191,8 @@ A process's tools server speaks the control-socket contract of the build that st
 when it starts the process; a directory with none is contract 1. It is part of what the
 process was started with (§ Chat sessions), so a reattached process whose contract is not
 the host's finishes the turn it is in and is replaced before its next message. Until then
-its Patch tool calls are refused.
+a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
+agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
@@ -908,6 +909,15 @@ with no `DISPLAY`, that `Xvfb` is on the `PATH` to open one. A host that
 already has a real display (a desktop Mac, a Linux box someone is logged
 into) uses that one directly and never starts its own Xvfb.
 
+The host's own Xvfb is private to the host's user, since whoever can open a
+display can watch the signed-in browser and type into it. It admits only a
+client holding a random cookie made each time it starts, kept in
+`run/browser.xauth`, readable by its owner alone (§ Local listeners), and handed
+to Chromium through `XAUTHORITY`. Xvfb picks a free display number itself and
+reports it to the host, so nobody can take a known number first. Xvfb exiting
+before it is ready, or a socket folder (`/tmp/.X11-unix`) another user could
+replace sockets in, fails the launch with the reason.
+
 Computer use is off by default. `patch_browser_mouse` and
 `patch_browser_key` (acting by screen position) refuse to run until the user
 has answered a permission card — Approve, Always allow, or Deny — the first
@@ -1376,7 +1386,13 @@ installation), and two parts of it belong to the account, not to one host:
   (`memory.changes`), updating each folder's `MEMORY.md` once per batch. The
   last write to reach the server wins; a new file whose name collides is kept
   as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
-  the server announces a change.
+  the server announces a change. A name that is not a plain markdown file name
+  is refused by the server and by the host. What changes in any folder during a
+  restricted turn (`08-triggers-and-jobs.md` § Outside content), or in its own
+  folder until the restriction lifts, is withheld: it stays on that host, is
+  recorded in the manifest and is never reported, whether written, edited or
+  deleted. Files do not say who wrote them, so another chat's memory written at
+  the same moment is withheld too; the host's log names each one.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
@@ -1714,6 +1730,14 @@ Patch writes Claude Code's config only when the user edits or removes one of Cla
 
 No tool-surface scoping. Every chat gets every tool. A coding chat can in principle call `patch_spawn` or `patch_job_create`; nothing in its prompt will steer it there.
 
+### Tools switched off
+
+A person can switch tools off for a chat (`14-design-web.md` § Tools panel). The host keeps the list with the chat (`disabledTools` in its `meta.json`), so it survives a restart and holds for every turn, whoever starts it: a wake, a watch, a job, another chat, a subagent's report or a message from another device.
+
+Only a list on a person's own message changes it, and an empty list turns every tool back on. A message that carries no list leaves it as it is, and a list on anything else is ignored. The host reports the list on `chat.state`.
+
+What a chat starts has the chat's list off too: a subagent, and a chat started with `patch_spawn` on this host or another (`disabledTools` on `patch.spawn`). A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
+
 ### What else a chat gets, beside `patch`
 
 A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.
@@ -1740,7 +1764,7 @@ A server is switched on or off per host and name (`claudeMcpOff` in `host.json`,
 
 A remote server needs sign-in when the host's read of it was refused (HTTP 401) and Patch holds no credential for its address (`mcpOAuth` or `mcpTokens`). Such a server is not handed to a chat; signing in (a click, never automatic) makes the credential appear in the snapshot and the server joins the next message with no further step. The host reads a remote server's tools with a plain HTTP request; nothing opens a browser.
 
-Editing. The user can change or remove one of these servers. `host.claude_mcp_save` and `host.claude_mcp_remove` name the server, its origin and, for a save, the new command or address. The host reads the file, changes only that server's entry (every other key, and any key of the entry the editor does not own, is kept as it was), and writes it back the way Claude Code does: under Claude Code's own lock (`<file>.lock`, taken with `proper-lockfile`, which Claude Code uses around its writes), to a temporary file in the same directory renamed over it, with the same mode. A file that does not parse is refused and left as it is. A save of an entry that is a bridge keeps the bridge's shape. A failed write is refused to the surface that asked, with why. Adding a server to Claude Code's config is not done from Patch. A chat that is running takes the change with its next message, since its servers are handed to it then.
+Editing. The user can change or remove one of these servers. `host.claude_mcp_save` and `host.claude_mcp_remove` name the server, its origin and, for a save, the new command or address. The host reads the file, changes only that server's entry (every other key, and any key of the entry the editor does not own, is kept as it was), and writes it back the way Claude Code does: under Claude Code's own lock (`<file>.lock`, taken with `proper-lockfile`, which Claude Code uses around its writes), to a temporary file in the same directory renamed over it, with the same mode. A file that does not parse is refused and left as it is. A save of an entry that is a bridge keeps the bridge's shape. A server in a project (its entry in the global config, or the folder's `.mcp.json`) is written only when the host's own read reports that server at that origin, so a request cannot name a folder of its choosing. A failed write is refused to the surface that asked, with why. Adding a server to Claude Code's config is not done from Patch. A chat that is running takes the change with its next message, since its servers are handed to it then.
 
 ## Control IPC (local CLI ↔ host)
 
@@ -1784,13 +1808,13 @@ Every request carries a `Bearer`, and the bearer says who is calling. There are 
 - **The host caller** presents the local key. It is the CLI a person runs in a terminal on that host.
 - **A chat caller** presents that chat's token. It is the chat's agent: its MCP child, and the `patch` CLI run from its shell.
 
-A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). A route that names a different chat as its target (peek, send to, stop, the `/chats/*` routes) is open to both kinds of caller. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). A route that names a different chat as its target (peek, send to, stop, the `/chats/*` routes) is open to both kinds of caller. A route that changes the host for every chat on it is the host caller's alone, and a chat is refused it (`403 host_only`): stopping, updating or cleaning the host, its project folders and components, Claude Code's MCP servers, and the diagnostics that drop the link or flood its buffer. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
 The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
 
 A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
 
-The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. The token confines a chat exactly where the provider's sandbox stops the agent's shell reading those files. For a chat with no sandbox it stops a tool call impersonating another chat, and nothing more (`10-auth.md` § The authority of a turn).
+The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. A tool call that names them is refused in every permission mode, but a shell that hides what it opens is not seen, so the token confines a determined agent only where the provider's sandbox stops it reading those files (`10-auth.md` § The authority of a turn, which says what is refused and what is not).
 
 ## Terminal sessions
 

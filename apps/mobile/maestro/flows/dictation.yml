@@ -11,7 +11,7 @@
 # with a screenshot at each so a visual regression is visible even when
 # nothing throws.
 #
-# Pre-req: same as smoke.yml — device has the dev/preview build installed, the
+# Pre-req: same as smoke.yml — device has a --test-links build installed, the
 # test stack is running, and a valid pairing JWT is supplied via CRED.
 # `permissions` grants the mic up front so the OS consent dialog (which this
 # flow has no step to dismiss) never blocks the walk — the app itself still

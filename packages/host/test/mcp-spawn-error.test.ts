@@ -106,7 +106,11 @@ describe('patch_spawn as the agent sees it', () => {
       arguments: { folder, host: 'host-b' },
     })) as ToolResult;
     expect(res.isError).toBeFalsy();
-    expect(JSON.parse(res.content[0]!.text)).toEqual({ host: 'host-b', chatId: 'chat-on-b' });
+    expect(JSON.parse(res.content[0]!.text)).toEqual({
+      host: 'host-b',
+      chatId: 'chat-on-b',
+      link: 'patch://chats/chat-on-b',
+    });
   });
 
   it('a spawn naming no host returns the new chatId on this host', async () => {

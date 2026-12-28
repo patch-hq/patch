@@ -14,7 +14,11 @@ interface FakePage {
 }
 
 function manager(): { m: BrowserManager; addTab: (id: string) => FakePage } {
-  const m = new BrowserManager({ root: '/tmp/unused', logger: pino({ level: 'silent' }) });
+  const m = new BrowserManager({
+    root: '/tmp/unused',
+    runDir: '/tmp/unused/run',
+    logger: pino({ level: 'silent' }),
+  });
   const addTab = (id: string): FakePage => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

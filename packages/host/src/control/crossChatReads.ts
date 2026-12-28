@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { withSpokenTimes } from '@patch/wire';
+import { chatLink, withSpokenTimes } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from '../audio/chatLookup.js';
 import type { CrossChatDeps } from './crossChat.js';
@@ -13,6 +13,12 @@ const PAGE_CAP = 200;
 
 /** Each moment of a cross-chat tool's answer also told in the account's zone. */
 const spoken = <T>(payload: T): T => withSpokenTimes(payload, Date.now(), accountTimeZone());
+
+/** A chat as an agent is told of it, with the link that opens it from a message. */
+const linked = <T extends { chatId: string }>(chat: T): T & { link: string } => ({
+  ...chat,
+  link: chatLink(chat.chatId),
+});
 
 /** A call the server answers; its failure is `fail`'s refusal. */
 async function asked<T>(call: () => Promise<T>, fail: (err: unknown) => Refusal): Promise<T> {
@@ -104,10 +110,11 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   // patch_list_chats: every host's chats, each carrying the server's status.
   kit.route(app, listChats, async ({ query, req }) => {
     const q = parse(listChats.query, query);
-    const chats = await asked(
+    const listed = await asked(
       () => deps.listAccountChats(callerId(req), q.scope),
       unavailable('server_unreachable'),
     );
+    const chats = listed.map(linked);
     if (q.scope !== 'open') return spoken({ chats });
     const wanted = (v: 'true' | 'false' | undefined): boolean | undefined =>
       v === undefined ? undefined : v === 'true';
@@ -129,8 +136,8 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
       callerChatId,
       spoken({
         ...answer,
-        results: (answer.results as Array<Record<string, unknown>>).map(
-          ({ hostId: _hostId, ...rest }) => rest,
+        results: (answer.results as Array<{ chatId: string } & Record<string, unknown>>).map(
+          ({ hostId: _hostId, ...rest }) => linked(rest),
         ),
       }),
     );

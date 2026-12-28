@@ -11,6 +11,7 @@ import {
   useOutboxVersion,
   type JobDraft,
 } from '@patch/client';
+import { jobIdFromUuid } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { useRefreshOnDrain } from './useRefreshOnDrain.js';
 import { useRefreshWhenUp } from './useRefreshWhenUp.js';
@@ -68,7 +69,7 @@ export async function saveJobChange(draft: JobDraft): Promise<string> {
     await submitChange('job.patch', { id: out.id, body: out.body });
     return out.id;
   }
-  const id = crypto.randomUUID();
+  const id = jobIdFromUuid(crypto.randomUUID());
   await submitChange('job.create', { id, body: out.body });
   return id;
 }

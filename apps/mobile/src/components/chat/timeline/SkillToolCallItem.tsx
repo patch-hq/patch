@@ -1,11 +1,10 @@
 import React from 'react';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { type ChatEventEntry, resolveSkillEditTarget, useChatStore } from '@patch/client';
 import { ExternalLink } from 'lucide-react-native';
 import { Pressable, Text } from 'react-native';
 import { ToolBox, boxTime } from '../../ToolBox';
 import { api } from '../../../api/rest';
 import { useOpenFile } from '../../../lib/workspace';
-import { resolveSkillEditTarget } from '../../../lib/skillEditTarget';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { toolCallSummary } from '@patch/wire/rows';
 

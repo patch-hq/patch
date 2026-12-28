@@ -138,6 +138,8 @@ release we hand the resulting URI to the server's voice-note endpoint.
 
 Test rigs pair with a credential link instead,
 `patch://pair?credential=<jwt>&server=<origin>` (`src/lib/credentialLink.ts`).
+Only a test build takes one: `scripts/build-apk-local.mjs --test-links`, or Metro
+started with `EXPO_PUBLIC_PATCH_TEST_LINKS=on`. The maestro flows need such a build.
 
 ## ConnectionService (Manager incoming-call)
 

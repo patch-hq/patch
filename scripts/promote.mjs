@@ -18,7 +18,7 @@
 // (STABLE_ALIAS_ASSETS in packages/server/src/release-mirror.ts skips them by name).
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isMain } from './lib/is-main.mjs';
@@ -74,6 +74,15 @@ export function stableAliases(names) {
   return out;
 }
 
+/** A dev release carries the last Mac app until its own lands (mac-app.yml); stable must not. */
+export function checkMacApp(version, feed) {
+  if (feed.release !== version) {
+    throw new Error(
+      `the Mac app in dev-${version} is the one for ${feed.release}: wait for mac-app.yml to finish`,
+    );
+  }
+}
+
 function main() {
   const releases = JSON.parse(
     gh(['release', 'list', '--limit', '100', '--json', 'tagName,isDraft,createdAt']),
@@ -89,6 +98,7 @@ function main() {
     gh(['release', 'download', devTag, '--dir', work], { stdio: ['ignore', 'pipe', 'inherit'] });
     const names = readdirSync(work);
     if (names.length === 0) throw new Error(`${devTag} has no assets`);
+    checkMacApp(version, JSON.parse(readFileSync(join(work, 'desktop-latest.json'), 'utf8')));
     // Fixed names alongside the versioned files (see the top of this file).
     for (const { from, to } of stableAliases(names)) {
       if (from !== to) copyFileSync(join(work, from), join(work, to));

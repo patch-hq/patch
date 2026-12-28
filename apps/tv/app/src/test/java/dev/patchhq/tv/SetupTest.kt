@@ -19,10 +19,10 @@ class SetupTest {
     @Test fun theSameSetupAgainChangesNothing() =
         assertEquals(SetupStep.Unchanged, onSetUpTv("https://patch.example/"))
 
-    @Test fun aFirstSetupOverTlsNeedsNoOne() =
-        assertEquals(SetupStep.Apply, setupStep(null, null, "https://patch.example", "t1"))
+    @Test fun aFirstSetupIsAskedAboutToo() =
+        assertEquals(SetupStep.Confirm("https://patch.example", false), setupStep(null, null, "https://patch.example", "t1"))
 
-    @Test fun anUnencryptedAddressIsAskedAboutEvenTheFirstTime() =
+    @Test fun aFirstSetupOverAnUnencryptedAddressSaysSo() =
         assertEquals(SetupStep.Confirm("http://192.168.1.20:8787", true), setupStep(null, null, "http://192.168.1.20:8787", "t1"))
 
     @Test fun whatIsNotAnAddressIsRefused() {

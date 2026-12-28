@@ -61,6 +61,18 @@ describe('artifact sign-in page (browser)', () => {
       await signed.waitForURL(/\?link=w\./);
       expect(await signed.locator('#hi').innerText()).toBe('hello artifact');
 
+      // A link whose chat id a browser reads as a path: the credential goes nowhere.
+      const posts: string[] = [];
+      signed.on('request', (r) => {
+        if (r.method() === 'POST') posts.push(r.url());
+      });
+      const crafted = await signed.goto(
+        `${base}/api/chats/%252e%252e%5C%252e%252e%5Capi%5Cauth%5Csignin%5CREQ%5Capprove%3F/artifact/ab`,
+      );
+      expect(crafted?.status()).toBe(404);
+      await signed.waitForLoadState('networkidle');
+      expect(posts).toEqual([]);
+
       const bad = await browser.newContext();
       await bad.addInitScript(() => localStorage.setItem('patch.credential.v1', 'a.b.c'));
       const failed = await bad.newPage();

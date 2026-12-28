@@ -68,7 +68,11 @@ describe('/internal/spawn — cross-host', () => {
         payload: { folder, host: 'host-b', prompt: 'go' },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ host: 'host-b', chatId: 'chat-on-b' });
+      expect(res.json()).toEqual({
+        host: 'host-b',
+        chatId: 'chat-on-b',
+        link: 'patch://chats/chat-on-b',
+      });
       expect(calls[0]).toMatchObject({
         host: 'host-b',
         sourceChatId: 'mgr',

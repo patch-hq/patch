@@ -39,7 +39,7 @@ import { MANIFEST, pruneDownloads } from './release-prune.js';
 import { VERSION } from './version.js';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -397,7 +397,13 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
 
   // Streamed to disk and hashed on the way: a release file is never held whole
   // in memory, and never kept unless it is the file the signed manifest names.
-  const download = async (name: string, to: string): Promise<void> => {
+  // One already served that is that very file is linked, not fetched again: a release
+  // is published a second time when its Mac app lands, with everything else unchanged.
+  const download = async (name: string, to: string, have: string): Promise<void> => {
+    if (existsSync(have) && (await sha256File(have)) === manifest.files[name]?.sha256) {
+      await link(have, to);
+      return;
+    }
     const body = (await assetResponse(name)).body;
     if (!body) throw new Error(`release ${release.tag_name}: ${name} has no body`);
     const hash = createHash('sha256');
@@ -424,13 +430,19 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
 
   try {
     for (const name of plan.serverRelease) {
-      await download(name, join(staging, 'server-release', name));
+      await download(
+        name,
+        join(staging, 'server-release', name),
+        join(opts.downloadsDir, 'server-release', name),
+      );
     }
     for (const name of plan.files) {
-      await download(name, join(staging, name));
+      await download(name, join(staging, name), join(opts.downloadsDir, name));
     }
     if (plan.hostManifests.length > 0) {
-      for (const name of plan.hostManifests) await download(name, join(stagedHosts, name));
+      // Served merged, so there is never one of these to reuse.
+      for (const name of plan.hostManifests)
+        await download(name, join(stagedHosts, name), join(opts.downloadsDir, name));
       const merged = mergeHostManifests(
         await Promise.all(
           plan.hostManifests.map(

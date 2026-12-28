@@ -548,6 +548,23 @@ describe('CascadeSession — tools and hand-offs', () => {
     expect(last).toEqual({ role: 'user', content: expect.stringContaining('table booked for 7') });
   });
 
+  test('a waiting permission is said, and the yes to it is used up: no reply, no hand-off', async () => {
+    const s = setup([[text('It wants to delete the build folder. Yes or no?')]], {}, ['yes']);
+    const waiting = [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+    s.link.waitingApprovals = () => waiting;
+    s.link.answerApproval = vi.fn(() => void waiting.pop());
+    await open(s);
+    await vi.waitFor(() => expect(s.tts.said).toHaveLength(2));
+    expect(String(s.model.requests[0]!.messages.at(-1)!.content)).toContain('rm -rf build');
+    await vi.waitFor(() => expect(s.session.replies.leftMs()).toBe(0));
+    await speak(s.session);
+    await vi.waitFor(() => expect(s.link.answerApproval).toHaveBeenCalledWith('r1', true));
+    expect(s.session.getState()).toBe('listening');
+    expect(s.timeline.log).toContain('user:yes');
+    // The model was never asked to answer it.
+    expect(s.model.requests).toHaveLength(1);
+  });
+
   test('a push that arrives while the user is speaking waits for them', async () => {
     const s = setup([[text('Heard you.')]], {}, ['hello']);
     await open(s);
