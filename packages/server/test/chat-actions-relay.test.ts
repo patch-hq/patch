@@ -16,6 +16,7 @@ import { registerChatActionRelay } from '../src/chat-actions-relay.js';
 import type { ChatState } from '../src/chat-state.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
+import { SentMessages } from '../src/sent-messages.js';
 import { permissionsRig } from './helpers/permissions-rig.js';
 
 interface Sent {
@@ -78,6 +79,7 @@ function harness(
     registry,
     permissions: rig.permissions,
     refuseAway: makeRefuseAway(registry, { hostAwayKind: () => 'offline' }),
+    sentMessages: new SentMessages(),
   });
   return {
     ...rig,

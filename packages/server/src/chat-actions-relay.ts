@@ -7,6 +7,7 @@
 // it is archived, and whether its host is away. The owning host owns execution.
 
 import type { RefuseAway } from './host-away-refusal.js';
+import type { SentMessage, SentMessages } from './sent-messages.js';
 import type { Logger } from 'pino';
 import {
   DISABLED_TOOLS_PROTOCOL,
@@ -43,10 +44,14 @@ export interface ChatActionRelayDeps {
   registry: Registry;
   permissions: Pick<Permissions, 'permit' | 'isItself' | 'isRestricted' | 'refusal'>;
   refuseAway: RefuseAway;
+  /** Told of each message a chat's host took from another chat. */
+  sentMessages: SentMessages;
 }
 
 interface Route {
   fromHostId: string;
+  /** The message a send carries. */
+  message?: SentMessage | undefined;
   /** Set on a send that woke an archived chat; stated back to the caller by the server. */
   targetWasArchived: boolean;
   timer: NodeJS.Timeout;
@@ -77,15 +82,15 @@ const startElsewhere = (event: PatchSpawnEvent) =>
   });
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
-  const { logger, hostLink, chatState, registry, permissions, refuseAway } = deps;
+  const { logger, hostLink, chatState, registry, permissions, refuseAway, sentMessages } = deps;
 
   /** requestId → who is waiting. Request ids are minted per tool by each host, with their own prefix. */
   const routes = new Map<string, Route>();
 
-  const track = (requestId: string, fromHostId: string, targetWasArchived = false): void => {
+  const track = (requestId: string, route: Omit<Route, 'timer'>): void => {
     const timer = setTimeout(() => routes.delete(requestId), RELAY_ROUTE_TTL_MS);
     timer.unref();
-    routes.set(requestId, { fromHostId, targetWasArchived, timer });
+    routes.set(requestId, { ...route, timer });
   };
 
   const take = (requestId: string): Route | undefined => {
@@ -177,13 +182,13 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     { approvalId: _spent, ...event }: Asking,
     fromHostId: string,
     toHostId: string,
-    targetWasArchived = false,
+    sent: Pick<Route, 'targetWasArchived' | 'message'> = { targetWasArchived: false },
   ): void => {
     logger.info(
       { type: event.type, from: fromHostId, to: toHostId },
       'relaying to the owning host',
     );
-    track(event.requestId, fromHostId, targetWasArchived);
+    track(event.requestId, { fromHostId, ...sent });
     answer(toHostId, event);
   };
 
@@ -265,6 +270,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       refuse(refusal);
       return;
     }
+    const sent = { sourceChatId: event.sourceChatId, targetChatId: chat, localId: event.localId };
     if (!online) {
       // Held on disk and delivered in order when the host returns, as a surface's message is
       // (spec/12 § Host-offline UX): a send never refuses for an absent host.
@@ -280,6 +286,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ...(event.goal !== undefined ? { goal: event.goal } : {}),
         ...(restricted ? { restricted: true as const } : {}),
       });
+      sentMessages.add(sent);
       respond({ queued: true, targetWasArchived, held: { hostName: registry.hostLabel(ownerId) } });
       return;
     }
@@ -287,7 +294,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       { ...event, source, ...(restricted ? { restricted: true as const } : {}) },
       fromHostId,
       ownerId,
-      targetWasArchived,
+      { targetWasArchived, message: sent },
     );
   };
 
@@ -400,6 +407,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       );
       return;
     }
+    if (event.ok && route.message) sentMessages.add(route.message);
     answer(
       route.fromHostId,
       event.type === 'patch.send_to.response' && route.targetWasArchived

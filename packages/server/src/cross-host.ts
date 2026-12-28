@@ -40,6 +40,7 @@ import { wordsFor } from './permissions/answer.js';
 import type { Asker, Permissions } from './permissions/permit.js';
 import { use } from './permissions/stance.js';
 import { askedAt, replyAfter } from './reply-from-record.js';
+import { SentMessages } from './sent-messages.js';
 import type { TimerService } from './timers.js';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
@@ -80,6 +81,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     refuseAway,
   } = deps;
 
+  const sentMessages = new SentMessages();
   const unrelay = registerChatActionRelay({
     logger,
     hostLink,
@@ -87,6 +89,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     registry,
     permissions,
     refuseAway,
+    sentMessages,
   });
 
   /** Why an agent may not read this now, as its answer says it. The host's own person reads any chat. */
@@ -131,6 +134,8 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       sourceChatId: string;
       targetChatId: string;
       localId: string;
+      /** The chat the message must be from: set when the wait was let through as its sender. */
+      from?: string | undefined;
       /** Where the message sits in the record, once it is there. */
       at?: number;
     }
@@ -140,7 +145,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
   const settleReply = async (requestId: string): Promise<void> => {
     const wait = replyWaits.get(requestId);
     if (!wait) return;
-    wait.at ??= await askedAt(records, wait.targetChatId, wait.localId);
+    wait.at ??= await askedAt(records, wait.targetChatId, wait.localId, wait.from);
     if (wait.at === undefined) return;
     const outcome = await replyAfter(records, wait.targetChatId, wait.at);
     if (outcome.state === 'waiting' || !replyWaits.delete(requestId)) return;
@@ -170,6 +175,19 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     );
   };
 
+  /** Whether the asking chat sent the message itself: sending it was asked about, and its reply comes with it. */
+  const sentIt = async (
+    event: Extract<WireEvent, { type: 'patch.reply.request' }>,
+    hostId: string,
+  ): Promise<boolean> => {
+    const { sourceChatId, targetChatId, localId } = event;
+    if (!(await permissions.isItself({ hostId, chatId: sourceChatId }))) return false;
+    return (
+      sentMessages.has({ sourceChatId, targetChatId, localId }) ||
+      (await askedAt(records, targetChatId, localId, sourceChatId)) !== undefined
+    );
+  };
+
   const waitForReply = async (
     event: Extract<WireEvent, { type: 'patch.reply.request' }>,
     fromHostId: string,
@@ -191,13 +209,17 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       const message = `no such chat: ${event.targetChatId}`;
       return refuse({ ok: false, error: { code: 'chat_not_found', message } });
     }
-    const denied = await unreadable(event, fromHostId, 'reply', { localId: event.localId });
-    if (denied) return refuse(denied);
+    const own = await sentIt(event, fromHostId);
+    if (!own) {
+      const denied = await unreadable(event, fromHostId, 'reply', { localId: event.localId });
+      if (denied) return refuse(denied);
+    }
     replyWaits.set(event.requestId, {
       fromHostId,
       sourceChatId: event.sourceChatId,
       targetChatId: event.targetChatId,
       localId: event.localId,
+      from: own ? event.sourceChatId : undefined,
     });
     await settleReply(event.requestId);
   };
