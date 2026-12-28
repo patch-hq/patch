@@ -362,7 +362,7 @@ jobs:
         run: >-
           ./gradlew --no-daemon --build-cache :app:testPatchDebugUnitTest
           :app:lintVitalPatchRelease :app:lintVitalVoiceRelease
-          -x :app:createBundlePatchReleaseJsAndAssets -x :app:createBundleVoiceReleaseJsAndAssets
+          --init-script "$GITHUB_WORKSPACE/scripts/apk-no-bundle.gradle"
 
   # The one check branch protection looks at: green only when the plan and every
   # slice are. Reports on forks too, where the plan is skipped, so it is failed
