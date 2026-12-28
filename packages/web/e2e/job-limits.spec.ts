@@ -66,32 +66,19 @@ test.describe('queueing', () => {
 });
 
 test.describe('lifecycle', () => {
-  test('one-off is for any trigger; wake host only appears for cron', async ({ page }) => {
+  test('one-off is for any trigger', async ({ page }) => {
     await open(page);
     await expect(page.getByTestId('job-one-off')).toBeAttached();
-    await expect(page.getByTestId('job-wake-host')).toBeAttached();
     await page.getByTestId('job-when-webhook').click();
     await expect(page.getByTestId('job-one-off')).toBeAttached();
-    await expect(page.getByTestId('job-wake-host')).toHaveCount(0);
   });
 
-  test('both write only when changed, and the closed header says so', async ({ page }) => {
+  test('one-off writes only when changed, and the closed header says so', async ({ page }) => {
     const writes = await open(page);
     await page.getByTestId('job-one-off').evaluate((el) => (el as HTMLInputElement).click());
-    await page.getByTestId('job-wake-host').evaluate((el) => (el as HTMLInputElement).click());
     await expect(page.getByTestId('job-more-toggle')).toContainText('One-off');
-    await expect(page.getByTestId('job-more-toggle')).toContainText('Wake host');
     await page.getByTestId('job-save').click();
-    await expect.poll(() => writes.patches).toEqual([{ oneOff: true, wakeHost: true }]);
-  });
-
-  test('a stored wake host on a webhook is shown as the problem it is', async ({ page }) => {
-    await stubEditor(page, {
-      jobs: [cronJob({ trigger: { type: 'webhook', address: 'a_hook' }, wakeHost: true })],
-    });
-    await page.goto(editJob('j_cron'));
-    // The closed section opens itself to show it.
-    await expect(page.getByText('Wake host needs a cron schedule')).toBeVisible();
+    await expect.poll(() => writes.patches).toEqual([{ oneOff: true }]);
   });
 });
 

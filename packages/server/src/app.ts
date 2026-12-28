@@ -264,7 +264,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     downloadsDir: downloads.dir,
     rehome,
   });
-  const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications });
+  const scheduling = buildJobsArea(app, opts, core, { jobs, settings });
 
   return {
     app,

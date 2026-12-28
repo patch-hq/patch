@@ -29,7 +29,6 @@ export type FieldKey =
   | 'queueing'
   | 'loop'
   | 'goals'
-  | 'wakeHost'
   | 'form';
 
 /** The part of a schema issue this file reads. */
@@ -61,7 +60,6 @@ const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['concurrency', 'concurrency'],
   ['timeoutMinutes', 'timeout'],
   ['queueing', 'queueing'],
-  ['wakeHost', 'wakeHost'],
   ['action.hostId', 'folder'],
   ['action.folder', 'folder'],
   ['action.chatId', 'chat'],
@@ -113,9 +111,6 @@ function extraProblems(draft: JobDraft, jobs: ReadonlyArray<TriggerOf>): Problem
     out.queueing = 'Append needs a chat that is kept between runs';
   }
   const { trigger } = draft;
-  if (draft.wakeHost && trigger.type !== 'cron') {
-    out.wakeHost = 'Wake host needs a cron schedule';
-  }
   if (trigger.type === 'webhook') {
     const a = draft.address;
     if (trigger.address === '' && !a) out.address = 'Name this address';

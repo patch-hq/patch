@@ -25,6 +25,7 @@ const KEEPS_GRANT: ReadonlySet<string> = new Set([
   'fireBudget',
   'window',
   'oneOff',
+  // Retired; a job saved with it keeps its grant.
   'wakeHost',
   'ownerChatId',
   'expiresAt',

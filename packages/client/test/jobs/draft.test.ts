@@ -64,12 +64,12 @@ describe('isDirty', () => {
 describe('duplicateDraft', () => {
   it('is a new job that keeps the fields the editor never shows', () => {
     const d = duplicateDraft(
-      makeJob({ id: 'a', name: 'Nightly', autonomyPrompt: 'be bold', wakeHost: true }),
+      makeJob({ id: 'a', name: 'Nightly', autonomyPrompt: 'be bold', oneOff: true }),
     );
     expect(d.base).toBeNull();
     expect(d.name).toBe('Nightly copy');
     expect(d.carry).toEqual({ autonomyPrompt: 'be bold' });
-    expect(d.wakeHost).toBe(true);
+    expect(d.oneOff).toBe(true);
   });
 });
 

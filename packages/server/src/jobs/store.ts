@@ -338,7 +338,6 @@ export class JobStore implements JobsInterface {
       ...(body.fireBudget !== undefined ? { fireBudget: body.fireBudget } : {}),
       ...(body.window !== undefined && body.window !== null ? { window: body.window } : {}),
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
-      ...(body.wakeHost !== undefined ? { wakeHost: body.wakeHost } : {}),
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
       // `null` means "use the default" same as omitted, since a brand-new
@@ -876,7 +875,6 @@ export class JobStore implements JobsInterface {
       ...(body.filter !== undefined ? { filter: body.filter } : {}),
       ...(body.action !== undefined ? { action: body.action } : {}),
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
-      ...(body.wakeHost !== undefined ? { wakeHost: body.wakeHost } : {}),
       // Put away / brought back (spec/08 § Archived jobs). Written on its own
       // — it never touches `enabled`, so un-archiving restores the job exactly
       // as it was rather than guessing whether it should now run.

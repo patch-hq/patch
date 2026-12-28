@@ -3,7 +3,6 @@ import { type SdkBackend } from '../sdkBackend.js';
 import { checkAwsProfile } from '../bedrockAccounts.js';
 import { ClaudeAccounts } from '../accounts/claudeAccounts.js';
 import type { AccountService } from '../providerAdapters.js';
-import { handleHostWake } from '../hostWake.js';
 import { handleHookCheck } from '../hookCheck.js';
 import { FolderRegistry } from '../folders.js';
 import { ModelCatalog } from '../modelCatalog.js';
@@ -152,7 +151,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
       'patch.mcp_app.request': (event, sender) => void mcpApps.handle(event, sender, selfHostId),
       'patch.blob.request': (event, sender) =>
         handleBlobRequest(event, daemon, sender, logger, selfHostId),
-      'host.wake_request': (event, sender) => void handleHostWake(event, sender, logger),
       'hook.check_request': (event, sender) =>
         void handleHookCheck(event, sender, {
           sdkBackend: routedBackend,
