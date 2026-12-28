@@ -1,5 +1,6 @@
 // Run: node --test scripts/release-workflow.test.mjs
-// What release.yml must hold for a release to be whole and for the keys to stay in one job.
+// What release.yml and mac-app.yml must hold for a release to be whole and for the keys to
+// stay in the jobs that sign.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -17,16 +18,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const workflow = read('.github/workflows/release.yml');
+const macApp = read('.github/workflows/mac-app.yml');
 
 /** Each job's text, by name. */
-const jobs = Object.fromEntries(
-  workflow
-    .slice(workflow.indexOf('\njobs:\n'))
-    .split(/\n(?=  [a-z-]+:\n)/)
-    .slice(1)
-    .map((text) => [/^  ([a-z-]+):/.exec(text)[1], text]),
-);
+const jobsOf = (text) =>
+  Object.fromEntries(
+    text
+      .slice(text.indexOf('\njobs:\n'))
+      .split(/\n(?=  [a-z-]+:\n)/)
+      .slice(1)
+      .map((job) => [/^  ([a-z-]+):/.exec(job)[1], job]),
+  );
+const jobs = jobsOf(workflow);
+const macJobs = jobsOf(macApp);
+const needsOf = (job) => /\n    needs:\s+\[([^\]]*)\]/.exec(job)?.[1].match(/[\w-]+/g) ?? [];
 const condition = (job) =>
   /\n    if: (>-\n(?:      .*\n)+|.*\n)/.exec(jobs[job])[1].replace(/\s+/g, ' ');
 
@@ -34,20 +41,128 @@ test('only the sign job holds the project keys and a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
     const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
     const writes = /contents: write/.test(text);
+    // The rehearsal grants what mac-app.yml's own jobs ask for, and runs nothing itself.
+    const calls = name === 'mac-app-rehearsal';
     assert.equal(holdsKeys, name === 'sign', `${name} and the project keys`);
-    assert.equal(writes, name === 'sign', `${name} and contents: write`);
+    assert.equal(writes, name === 'sign' || calls, `${name} and contents: write`);
   }
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
 });
 
-test('only the mac-sign job holds the Apple certificate and key', () => {
-  for (const [name, text] of Object.entries(jobs)) {
+test('only the two Mac signing jobs hold the Apple certificate, and they install nothing', () => {
+  for (const [name, text] of Object.entries(jobs))
     assert.equal(/secrets\.(PATCH_MAC|APPLE)_/.test(text), name === 'mac-sign', name);
+  for (const [name, text] of Object.entries(macJobs))
+    assert.equal(/secrets\.(PATCH_MAC|APPLE)_/.test(text), name === 'sign', `mac-app ${name}`);
+  // Only what is notarised needs Apple's key.
+  assert.doesNotMatch(jobs['mac-sign'], /APPLE_/);
+  for (const job of [jobs['mac-sign'], macJobs.sign]) {
+    assert.doesNotMatch(job, /pnpm|npm |corepack|setup-node/);
+    assert.deepEqual(job.match(/node scripts\/[\w-]+\.mjs/g), ['node scripts/mac-sign.mjs']);
+    assert.deepEqual(job.match(/bash scripts\/[\w-]+\.sh/g), ['bash scripts/mac-keychain.sh']);
+    for (const uses of job.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
   }
-  const job = jobs['mac-sign'];
-  assert.doesNotMatch(job, /pnpm|npm |corepack|setup-node/);
-  assert.deepEqual(job.match(/node scripts\/[\w-]+\.mjs/g), ['node scripts/mac-sign.mjs']);
-  for (const uses of job.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+});
+
+test('the Mac app is published by one job that installs nothing, with the release key alone', () => {
+  for (const [name, text] of Object.entries(macJobs)) {
+    const publishes = name === 'publish';
+    assert.equal(/contents: write/.test(text), publishes, `${name} and contents: write`);
+    assert.equal(/secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text), publishes, name);
+  }
+  assert.match(macApp, /\npermissions:\n  contents: read\n/);
+  assert.deepEqual(macJobs.publish.match(/secrets\.\w+/g), ['secrets.PATCH_RELEASE_SIGNING_KEY']);
+  assert.doesNotMatch(macJobs.publish, /pnpm|npm |corepack|setup-node/);
+  assert.deepEqual(macJobs.publish.match(/node scripts\/[\w-]+\.mjs/g), [
+    'node scripts/sign-release.mjs',
+  ]);
+  for (const uses of macJobs.publish.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+});
+
+test('the Mac app is published only once checked, and only after its own commit was released', () => {
+  assert.deepEqual(needsOf(macJobs.publish), ['verify', 'released']);
+  assert.match(
+    macJobs.publish,
+    /\n    if: \$\{\{ !cancelled\(\) && needs\.verify\.result == 'success' && \(inputs\.rehearsal \|\| needs\.released\.outputs\.published == 'true'\) \}\}\n/,
+  );
+  assert.match(
+    macJobs.publish,
+    /- name: Replace the release\n        if: \$\{\{ !inputs\.rehearsal \}\}\n/,
+  );
+  // The new release is whole and checked before the old one goes.
+  const steps = [
+    'check-release.sh assets "${TAG#dev-}" "$NAMESPACE"',
+    '--draft',
+    '.assets | length',
+  ];
+  const at = [...steps, '-X DELETE "$api/$old"', 'draft=false'].map((x) =>
+    macJobs.publish.indexOf(x),
+  );
+  assert.ok(at[0] > 0);
+  assert.deepEqual(
+    at,
+    at.toSorted((a, b) => a - b),
+  );
+});
+
+test('mac-app.yml runs only a commit on main, or the branch a rehearsal is of', () => {
+  assert.deepEqual(needsOf(macJobs.build), ['commit']);
+  assert.deepEqual(needsOf(macJobs.sign), ['build']);
+  assert.deepEqual(needsOf(macJobs.verify), ['sign']);
+  const script = /\n        run: \|\n([\s\S]*)$/.exec(macJobs.commit)[1];
+  const sha = 'a'.repeat(40);
+  const check = ({
+    run,
+    where = 'ahead',
+    rehearsal = 'false',
+    head = 'b'.repeat(40),
+    SHA = sha,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-commit-'));
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/sh\ncase "$2" in */actions/runs/*) echo "${run}" ;; *) echo ${where} ;; esac\n`,
+    );
+    chmodSync(join(dir, 'gh'), 0o755);
+    const { status } = spawnSync('bash', ['-c', script], {
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        RUN: '7',
+        SHA,
+        REHEARSAL: rehearsal,
+        GITHUB_SHA: head,
+        GITHUB_REPOSITORY: 'o/r',
+      },
+    });
+    rmSync(dir, { recursive: true });
+    return status;
+  };
+  const release = `.github/workflows/release.yml ${sha}`;
+  assert.equal(check({ run: release }), 0);
+  assert.equal(check({ run: release, where: 'identical' }), 0);
+  assert.notEqual(check({ run: release, where: 'diverged' }), 0);
+  assert.notEqual(check({ run: release, where: 'behind' }), 0);
+  assert.notEqual(check({ run: `.github/workflows/test.yml ${sha}` }), 0);
+  assert.notEqual(check({ run: `.github/workflows/release.yml ${'c'.repeat(40)}` }), 0);
+  assert.notEqual(check({ run: release, SHA: 'main' }), 0);
+  assert.equal(check({ run: release, where: 'diverged', rehearsal: 'true', head: sha }), 0);
+  assert.notEqual(check({ run: release, where: 'diverged', rehearsal: 'true' }), 0);
+});
+
+test('the two workflows that publish never do so at once, and neither gives up its place', () => {
+  const lock =
+    /\n    concurrency:\n      group: publish\$\{\{ inputs\.rehearsal && format\('-\{0\}', github\.run_id\) \|\| '' \}\}\n      cancel-in-progress: false\n/;
+  assert.match(jobs.sign, lock);
+  assert.match(macJobs.publish, lock);
+  // Waiting for the release while holding the lock would keep it from being published.
+  assert.doesNotMatch(macJobs.released, /concurrency/);
+});
+
+test("release.yml starts the Mac app's run from main only, and waits for none of it", () => {
+  assert.match(condition('mac-app'), /!inputs\.rehearsal && github\.ref == 'refs\/heads\/main'/);
+  assert.match(jobs['mac-app'], /gh workflow run mac-app\.yml .*--ref main/);
+  assert.ok(!needsOf(jobs.sign).some((need) => need.startsWith('mac-app')));
+  assert.match(condition('mac-app-rehearsal'), /inputs\.rehearsal && !inputs\.without_mac/);
 });
 
 test('each push to main is tagged as it lands, by a job that does nothing else with its write token', () => {
@@ -62,11 +177,11 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
 });
 
 test('the tests job grants every permission a job in the workflows it calls asks for', () => {
-  const read = (name) =>
-    readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
   const granted = /\n    permissions:\n((?:      .*\n)+)/.exec(jobs.tests)[1];
   for (const called of ['test.yml', 'desktop-first-run.yml']) {
-    for (const [, block] of read(called).matchAll(/\n    permissions:\n((?:      .*\n)+)/g)) {
+    for (const [, block] of read(`.github/workflows/${called}`).matchAll(
+      /\n    permissions:\n((?:      .*\n)+)/g,
+    )) {
       for (const line of block.split('\n').filter(Boolean))
         assert.ok(granted.includes(line), `${called}: ${line.trim()}`);
     }
@@ -131,7 +246,6 @@ test('signing needs the tests, every build and the update proof to have succeede
     'host',
     'mac',
     'mac-sign',
-    'mac-host-verify',
     'mac-verify',
     'linux-desktop',
     'android',
@@ -143,7 +257,7 @@ test('signing needs the tests, every build and the update proof to have succeede
   }
   assert.ok(
     sign.includes(
-      "((needs.mac.result == 'success' && needs.mac-sign.result == 'success' && needs.mac-host-verify.result == 'success' && needs.mac-verify.result == 'success') || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
+      "((needs.mac.result == 'success' && needs.mac-sign.result == 'success' && needs.mac-verify.result == 'success') || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
     ),
   );
   assert.equal(sign.match(/skipped/g).length, 1);
@@ -156,13 +270,14 @@ test('the update proof gates signing, and what is signed is what it ran', () => 
   assert.match(jobs.relay, /\n    needs: \[tests, proof\]\n/);
 });
 
-test("the builds start with the commit's tests, and nothing that signs or deploys runs before they pass", () => {
+test("the builds start with the commit's tests, and only the Mac host is signed before they pass", () => {
   assert.match(workflow, /\non:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n/);
   assert.match(jobs.tests, /\n    uses: \.\/\.github\/workflows\/test\.yml\n/);
   for (const [name, text] of Object.entries(jobs)) {
-    const needs = /\n    needs:\s+\[([^\]]*)\]/.exec(text)?.[1].match(/[\w-]+/g) ?? [];
-    const signsOrDeploys = /\$\{\{ secrets\./.test(text);
-    assert.equal(needs.includes('tests'), signsOrDeploys, `${name} and the tests`);
+    // The Mac host is signed while they run; nothing takes it from there but `sign` and
+    // mac-app.yml, which waits for this commit's release.
+    const signsOrDeploys = /\$\{\{ secrets\./.test(text) && name !== 'mac-sign';
+    assert.equal(needsOf(text).includes('tests'), signsOrDeploys, `${name} and the tests`);
   }
 });
 
@@ -202,7 +317,7 @@ const loadAddons = (addons) => {
   tool('file', 'cat "$2"');
   // Like dlopen: anything but a Mach-O fails.
   tool('node', 'grep -q Mach-O "$3"');
-  const loop = /\n( +loaded=0\n[\s\S]*?test "\$loaded" -gt 0\n)/.exec(jobs['mac-verify'])[1];
+  const loop = /\n( +loaded=0\n[\s\S]*?test "\$loaded" -gt 0\n)/.exec(macJobs.verify)[1];
   const run = spawnSync('bash', ['-euo', 'pipefail', '-c', loop], {
     env: { APP: app, NODE: join(dir, 'node'), PATH: `${dir}:${process.env.PATH}` },
     encoding: 'utf8',

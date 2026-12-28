@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pickDevTag, STABLE_ALIASES, stableAliases } from './promote.mjs';
+import { checkMacApp, pickDevTag, STABLE_ALIASES, stableAliases } from './promote.mjs';
 
 const releases = [
   { tagName: 'v1.1.10', isDraft: false, createdAt: '2026-10-16T10:00:00Z' },
@@ -18,6 +18,11 @@ test('a named version must exist as a published dev release', () => {
   assert.equal(pickDevTag(releases, '1.1.11'), 'dev-1.1.11');
   assert.throws(() => pickDevTag(releases, '1.1.13'), /no release dev-1.1.13/);
   assert.throws(() => pickDevTag(releases, '1.1.10'), /no release dev-1.1.10/);
+});
+
+test('a build whose own Mac app has not landed is not promoted', () => {
+  checkMacApp('1.1.42', { version: '1.1.40', release: '1.1.42' });
+  assert.throws(() => checkMacApp('1.1.42', { release: '1.1.41' }), /wait for mac-app\.yml/);
 });
 
 test('nothing to promote is an error', () => {
