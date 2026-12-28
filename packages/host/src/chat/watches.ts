@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { privateDir } from '@patch/wire/private-dir';
 import type { PermissionMode, RunningItem } from '@patch/wire';
 import { CodexRuntime } from '../codexRuntime.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
 import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
 import { reachesHostKeys } from '../keyGuard.js';
-import { unmoved } from '../permission/folder.js';
+import { escapesFolder } from '../pathEscape.js';
+import { pinFolder, unmoved } from '../permission/folder.js';
 import type { Work } from '../permission/work.js';
 import { prompts } from '../promptStore.js';
-import { startUnder } from './confinement.js';
+import { assertShellOn, startUnder } from './confinement.js';
 import { restrictedPatchHome } from './restriction.js';
 import {
   WatchRefusedError,
@@ -39,16 +40,21 @@ export class ChatWatches {
     this.checkIn = cfg;
   }
 
-  /** What a watch in this chat runs as; throws `WatchRefusedError` when it may not run at all. */
+  /** What a watch in this chat runs as, and where; throws when it may not run at all. */
   confine(
     chatId: string,
     command: string,
-    cwd: string,
+    within: string,
     approvedMode?: PermissionMode,
   ): WatchLaunch {
     const { host } = this;
-    // The harness and mode of a chat that is not in memory would read as the defaults.
-    if (!host.startup.ensureLoaded(chatId)) throw new WatchRefusedError('the chat is gone.');
+    const chat = host.chatState.require(chatId);
+    assertShellOn(chat);
+    const { folder } = chat;
+    const cwd = pinFolder(within).path;
+    if (cwd !== within && escapesFolder(relative(pinFolder(folder).path, cwd))) {
+      throw new WatchRefusedError(`${within} now leads to ${cwd}, outside the chat's folder.`);
+    }
     const guard = {
       patchHome: patchHomeOf(host.metaStore),
       cwd,
@@ -58,7 +64,6 @@ export class ChatWatches {
       throw new WatchRefusedError(prompts.text('denial.host-keys'));
     }
     const harness = host.chatState.harnessOf(chatId);
-    const folder = host.chatState.get(chatId)!.folder;
     return watchLaunch(
       {
         sandbox: HARNESS_TRAITS[harness].watchSandbox,

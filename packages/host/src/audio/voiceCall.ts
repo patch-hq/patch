@@ -430,12 +430,16 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   }
 
   /**
-   * The user's finished words, from every engine; empty when there were none. They are
-   * written in the chat (`turn`: the message their first words began; `written`: how they
-   * read there), and a yes or no to the permission this call asked about answers it. True
-   * when they were that and nothing more, and so are not to be answered or passed on.
+   * The user's words, from every engine; empty when there were none. `finished`: the engine
+   * knows no more of the utterance follows. They are written in the chat (`turn`: the message
+   * their first words began; `written`: how they read there), and a yes or no to the permission
+   * this call asked about answers it. True when they were that and nothing more, and so are not
+   * to be answered or passed on.
    */
-  userSaid(words: string, as: { turn?: VoiceTurnWriter; written?: string } = {}): boolean {
+  userSaid(
+    words: string,
+    as: { finished: boolean; turn?: VoiceTurnWriter | undefined; written?: string },
+  ): boolean {
     // On a direct call the surface is where the words came from.
     if (!this.takesDirect()) {
       this.deps.sendAudio({
@@ -450,7 +454,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       const turn = as.turn ?? this.deps.timeline.beginTurn(this.call.chatId, 'user');
       turn.set(as.written ?? words);
       turn.finish();
-      this.wordsUsed = this.call.approval.answer(words, this.replies.leftMs());
+      this.wordsUsed = this.call.approval.answer(words, {
+        finished: as.finished,
+        leftMs: this.replies.leftMs(),
+      });
     }
     this.settleWords();
     return this.wordsUsed;

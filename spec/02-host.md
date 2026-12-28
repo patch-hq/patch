@@ -1381,26 +1381,35 @@ installation), and two parts of it belong to the account, not to one host:
   has not named, so a host's own keys survive. The text a host gets has no `env`
   block: Patch asks for that as it starts a run (`10-auth.md` § Credentials on
   a host).
-- Memory entries: Claude Code's persistent-memory files, one per topic, under
-  each project's `~/.claude/projects/<project>/memory/` with a `MEMORY.md`
-  index. The server holds the account's memories (`memories.jsonl`, append-only,
-  deletions kept as tombstones, a sequence cursor) and every host mirrors them.
-  A memory belongs to a project (the normalised git origin of the folder,
-  else the folder name) or, for `user` and `feedback` types, to the account.
-  A host keeps a manifest (`memory-manifest.json`: cursor, folders, and each
-  file's id, revision and hash). It enrols a folder at connect and on a chat's
-  first turn, sends only files whose hash changed (`host.memory_up`), asks for
-  what is new since its cursor (`host.memory_sync`) and writes what arrives
-  (`memory.changes`), updating each folder's `MEMORY.md` once per batch. The
-  last write to reach the server wins; a new file whose name collides is kept
-  as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
-  the server announces a change. A name that is not a plain markdown file name
-  is refused by the server and by the host. What changes in any folder during a
-  restricted turn (`08-triggers-and-jobs.md` § Outside content), or in its own
-  folder until the restriction lifts, is withheld: it stays on that host, is
-  recorded in the manifest and is never reported, whether written, edited or
-  deleted. Files do not say who wrote them, so another chat's memory written at
-  the same moment is withheld too; the host's log names each one.
+- Memory entries: Claude Code's persistent-memory files, one per topic, with a
+  `MEMORY.md` index. The server holds the account's memories (`memories.jsonl`,
+  append-only, deletions kept as tombstones, a sequence cursor) and every host
+  keeps a copy. A memory belongs to a project (the normalised git origin of the
+  folder, else the folder name) or, for `user` and `feedback` types, to the
+  account. A host asks for what is new since its cursor (`host.memory_sync`) and
+  keeps what arrives (`memory.changes`) in a manifest (`memory-manifest.json`:
+  cursor, memories, folders, and each file's id and hash).
+  - Each branch of a chat remembers in a folder of its own
+    (`~/.patch/chats/<id>/claude/memory/<branch>/`), which its Claude process is
+    told to use. It is filled with the account's and its project's memories
+    before the process starts and removed when the process ends. After a turn the
+    host sends only the files whose hash changed (`host.memory_up`). The last
+    write to reach the server wins; a new file whose name collides is kept as
+    `name-2.md`.
+  - A folder a restricted turn has had (`08-triggers-and-jobs.md` § Outside
+    content) is not reported from, whether files were written, edited or deleted,
+    and is made afresh as the next unrestricted turn begins.
+  - Every project's `~/.claude/projects/<project>/memory/` is given the memories
+    too, for Claude Code run outside Patch. Nothing is reported from there, since
+    a file does not say who wrote it: a memory made outside Patch stays on its
+    host. A file changed there is never overwritten.
+  - Nothing polls: sync runs on connect, after a turn, and when the server
+    announces a change. A name that is not a plain markdown file name is refused
+    by the server and by the host.
+  - All chats run as the host's user, so a process that sets out to can write into
+    another chat's folder, and that chat then reports it. The refusal of
+    `10-auth.md` § The authority of a turn stops the plain attempt on Claude Code
+    and not on Codex; closing it takes a separate user or a sandbox per chat.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
@@ -1612,6 +1621,7 @@ A task with no such process is reported as unmeasured, not as zero: a background
 | Chat                                                                    | What a watch does                                                                                                                                                                 |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Plan mode                                                               | Refused.                                                                                                                                                                          |
+| The shell tool switched off (§ Tools switched off)                      | Refused.                                                                                                                                                                          |
 | Claude, default or accept edits                                         | The user is asked first, on a Bash permission card showing the command, even if a standing rule allows the tool.                                                                  |
 | Claude, auto                                                            | The classifier rules on the call.                                                                                                                                                 |
 | Claude, with `sandbox.enabled` in its managed, project or user settings | Refused in every mode: the host cannot run a command inside Claude's sandbox.                                                                                                     |
@@ -1748,6 +1758,8 @@ What a chat starts has the chat's list off too: a subagent, and a chat its agent
 
 A job a chat creates or edits keeps the chat's list with it (`disabledTools` on the job, put there by the host), and every chat the job starts has those tools off. Each such write adds to the job's list and nothing takes from it. A job only a person wrote has none. A chat that continues another (`04-chats-and-folders.md` § Provider switches, § Moving to another host) starts with that chat's list, and the Manager takes its list to the host it moves to; the server sends both from its record of the chat. A host below protocol 25 would start these chats with every tool on, so it is not asked to: the job's run, the new chat or the move fails, saying to update it.
 
+A chat whose shell tool (`Bash`) is off cannot start a command another way: the host refuses it a watch, a `script` job action and a job gate (`403 start_exceeds_parent`). A watch already running when the tool is switched off carries on, but a reboot does not run it again. Jobs already written, and any a person writes, are unaffected.
+
 ### What else a chat gets, beside `patch`
 
 A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.
@@ -1783,7 +1795,6 @@ Editing. The user can change or remove one of these servers. `host.claude_mcp_sa
 | Endpoint                         | Verb | Purpose                                                                        |
 | -------------------------------- | ---- | ------------------------------------------------------------------------------ |
 | `/list`                          | GET  | Active chats                                                                   |
-| `/spawn-chat`                    | POST | Spawn a new chat in a folder                                                   |
 | `/stop-chat`                     | POST | SIGTERM a tracked chat                                                         |
 | `/stop`                          | POST | Shut the host down                                                             |
 | `/host`                          | GET  | This host's self-description — the same content as its `host.host` report      |
@@ -1818,11 +1829,11 @@ Every request carries a `Bearer`, and the bearer says who is calling. There are 
 - **The host caller** presents the local key. It is the CLI a person runs in a terminal on that host.
 - **A chat caller** presents that chat's token. It is the chat's agent: its MCP child, and the `patch` CLI run from its shell.
 
-A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). The host caller is asked nothing. For a chat caller every route states one of three things, and a route that does not is a type error and stops the host from starting: it is open (it reads, or acts on the calling chat alone); the server decides, because the server runs it; or it says what a person must allow, and the host checks with the server before it runs (`10-auth.md` § Callers, `03-wire-protocol.md` § Sensitive actions). A route that asks first settles exactly what it would do, and that is what runs. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). The host caller is asked nothing. For a chat caller every route states one of three things, and a route that does not is a type error and stops the host from starting: it is open (it reads, or acts on the calling chat alone); the server decides, because the server runs it; or it says what a person must allow, and the host checks with the server before it runs (`10-auth.md` § Callers, `03-wire-protocol.md` § Sensitive actions). A route that asks first settles exactly what it would do, and that is what runs. A subagent is refused the routes behind the tools it is not given (`403 forbidden`) before anything is asked, so no approval lifts that. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
 The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
 
-A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
+A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId, epoch)>`. It is derived, so the host keeps no table of tokens. The epoch is the chat's `tokenEpoch` in its `meta.json`, moved on each time the chat is archived or deleted; at 0 the chat id alone is signed. So a leaked token dies with its chat: it is refused while the chat is archived, deleted or not on this host, and an old one stays refused if the chat comes back. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
 
 The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. A tool call that names them is refused in every permission mode, but a shell that hides what it opens is not seen, so the token confines a determined agent only where the provider's sandbox stops it reading those files (`10-auth.md` § The authority of a turn, which says what is refused and what is not).
 

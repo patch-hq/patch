@@ -3,6 +3,7 @@
 // A job the person created or edited that has not reached the server yet shows as they left it.
 import { useMemo } from 'react';
 import {
+  isApplied,
   jobsCopy,
   outbox,
   submitChange,
@@ -10,7 +11,6 @@ import {
   useOutboxVersion,
   type JobDraft,
 } from '@patch/client';
-import { phaseOf } from '@patch/outbox';
 import { jobIdFromUuid } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { useRefreshOnDrain } from './useRefreshOnDrain.js';
@@ -41,9 +41,7 @@ function withChanges<T extends JobRow>(jobs: T[]): T[] {
   };
   for (const e of outbox.list()) {
     if (e.kind !== 'change') continue;
-    // A refused edit is not applied: the row shows the server's copy, with the refusal beside it.
-    // A refused create stays, since there is no server copy to fall back to.
-    if (e.name !== 'job.create' && phaseOf(e) === 'notSent') continue;
+    if (!isApplied(e)) continue;
     if (e.name === 'job.patch') {
       const { id, body } = e.body as { id: string; body: object };
       patch(id, body);

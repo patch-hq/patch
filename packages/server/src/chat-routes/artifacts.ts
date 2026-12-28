@@ -76,8 +76,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
     called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
       async (req, reply) => {
         const withState = req.query.saved === 'true';
-        const row = await knownChat(deps, reply, req.params.id);
-        if (!row) return reply;
+        if (!(await knownChat(deps, reply, req.params.id))) return reply;
         const wantArchived = req.query.archived === 'true';
         const archivedState = readArchived(deps.artifactsDir, req.params.id);
         const artifacts = [...(await latestArtifacts(deps.records, req.params.id)).values()]

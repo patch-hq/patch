@@ -236,6 +236,62 @@ export class Outcomes {
     });
   }
 
+  /** A job's check could not be asked, or was never answered: the fire did not run, and the row says so. */
+  gateUnasked(
+    job: Job,
+    gate: { hostId: string; folder: string },
+    trigger: RunTrigger,
+    payloadDigest: string,
+    error: string,
+  ): void {
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: 'gate-error',
+      trigger,
+      payloadDigest,
+      error,
+      action: { type: job.action.type, hostId: gate.hostId, folder: gate.folder },
+    });
+  }
+
+  /** A fire the job's check did not get to decide, or whose job changed under it: skipped, with the reason. */
+  gateSkipped(job: Job, trigger: RunTrigger, payload: unknown, reason: string): void {
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: 'gate-held',
+      trigger,
+      payloadDigest: digestPayload(payload),
+      action: { type: job.action.type, output: reason },
+    });
+  }
+
+  /** A job's check answered and did not let the fire through: a hold with its reason, or a fault. */
+  gateStopped(
+    job: Job,
+    trigger: RunTrigger,
+    payloadDigest: string,
+    stop: { verdict: 'hold' | 'fault'; exitCode: number | null; output: string; error?: string },
+  ): void {
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: stop.verdict === 'hold' ? 'gate-held' : 'gate-error',
+      trigger,
+      payloadDigest,
+      ...(stop.error !== undefined ? { error: stop.error } : {}),
+      action: {
+        type: job.action.type,
+        exitCode: stop.exitCode,
+        ...(stop.output.length > 0 ? { output: stop.output } : {}),
+        ...(job.gate !== undefined && job.gate !== null
+          ? { hostId: job.gate.hostId, folder: job.gate.folder }
+          : {}),
+      },
+    });
+  }
+
   /** A fire that could not be made, or released, or read: said where the user looks, and logged. */
   failed(
     jobId: string,

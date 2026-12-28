@@ -4,6 +4,7 @@
 import type { SensitiveUse } from '@patch/wire';
 import { startUnder, type StartRequest } from '../chat/confinement.js';
 import type { Daemon } from '../chatRunner.js';
+import type { SpawnAction } from '@patch/wire/jobs';
 import type { Job, JobAction, JobCreateBody, JobPatchBody } from '../jobs-interface.js';
 import { refuse } from '../control/errors.js';
 import { reachesHostKeys } from '../keyGuard.js';
@@ -12,7 +13,7 @@ import { prompts } from '../promptStore.js';
 import type { PinnedFolder } from './folder.js';
 import { saidWords } from './words.js';
 
-type Body = Pick<JobPatchBody, 'name' | 'trigger' | 'filter' | 'action' | 'gate'>;
+type Body = Omit<JobPatchBody, 'archived'> & Pick<JobCreateBody, 'ownerChatId'>;
 
 export interface HeldJob<B> {
   /** The body with its folders and modes resolved: what is written. */
@@ -23,17 +24,50 @@ export interface HeldJob<B> {
 
 export const jobLabel = (job: Pick<Job, 'id' | 'name'>): string => `${job.name} (${job.id})`;
 
+/** The first turn an action sends. */
+const told = ({ skill, prompt }: { skill?: string; prompt?: string }): string =>
+  [skill && `/${skill}`, prompt].filter(Boolean).join('\n');
+
+const goalWords = (set: SpawnAction['goals']): string | undefined =>
+  set?.goals
+    .map(({ title, instructions, items }) =>
+      [title, instructions, ...items.map((item) => `- ${item.text}`)].filter(Boolean).join('\n'),
+    )
+    .join('\n\n');
+
+/** Said by the card for what the job starts or sends, or set by this host. */
+const SAID_OF_JOB = ['name', 'action', 'ownerChatId', 'restricted', 'disabledTools'];
+const SAID_OF_ACTION = [
+  ...['type', 'hostId', 'folder', 'chatId', 'prompt', 'skill', 'command', 'goals'],
+  ...['model', 'preferredAccountId', 'permissionMode'],
+];
+const without = (value: object, names: readonly string[]): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name)));
+
+/** The rest of a job, for that card: when it runs, and what else its chats are told. */
+function restOf(body: Body): string | undefined {
+  const action = without(body.action ?? {}, SAID_OF_ACTION);
+  const rest = {
+    ...without(body, SAID_OF_JOB),
+    ...(Object.keys(action).length > 0 ? { action } : {}),
+  };
+  return Object.keys(rest).length > 0 ? saidWords(rest) : undefined;
+}
+
 export function heldJob<B extends Body>(
   daemon: Pick<Daemon, 'chatState' | 'hostId' | 'metaStore' | 'permissionMode'>,
   chatId: string,
   body: B,
   /** The job's name when the body does not change it. */
   name: string | undefined = body.name,
+  /** The person is already shown all of the body. */
+  shownWhole = false,
 ): HeldJob<B> {
   const parent = daemon.chatState.require(chatId);
   const { action, gate, trigger } = body;
   const needs: SensitiveUse[] = [];
   const pins: PinnedFolder[] = [];
+  const job = shownWhole ? undefined : restOf(body);
   const about = (folder: string) => ({
     ...(name !== undefined ? { name } : {}),
     ...(trigger !== undefined ? { trigger: saidWords(trigger) } : {}),
@@ -43,6 +77,8 @@ export function heldJob<B extends Body>(
   const start = (at: { hostId: string }, request: StartRequest) => {
     const started = startUnder(parent, {
       ...request,
+      name,
+      job,
       ...(at.hostId !== daemon.hostId ? { computer: at.hostId } : {}),
     });
     needs.push(...started.needs);
@@ -74,7 +110,7 @@ export function heldJob<B extends Body>(
       if (asked.chatId !== chatId) {
         needs.push({
           action: 'chat.send',
-          subject: { chat: asked.chatId, text: asked.prompt ?? `/${asked.skill}` },
+          subject: { chat: asked.chatId, text: told(asked), ...(job !== undefined ? { job } : {}) },
         });
       }
       return asked;
@@ -83,8 +119,8 @@ export function heldJob<B extends Body>(
       kind: 'chat',
       folder: asked.folder,
       permissionMode: asked.permissionMode,
-      prompt: [asked.skill && `/${asked.skill}`, asked.prompt].filter(Boolean).join('\n'),
-      name,
+      prompt: told(asked),
+      goal: goalWords(asked.goals),
       model: asked.model,
       preferredAccountId: asked.preferredAccountId,
     });
@@ -97,7 +133,7 @@ export function heldJob<B extends Body>(
     if (asked.type === 'continue' && asked.shareKey) {
       needs.push({
         action: 'job.join-chats',
-        subject: { ...about(folder), key: asked.key ?? '(none)' },
+        subject: { ...about(folder), key: asked.key ?? '(none)', does: saidWords(asked) },
       });
     }
     return { ...asked, folder, permissionMode };
@@ -132,7 +168,7 @@ export function heldNewJob(
   chatId: string,
   body: JobCreateBody,
 ): HeldJob<JobCreateBody> {
-  const held = heldJob(daemon, chatId, body);
+  const held = heldJob(daemon, chatId, body, body.name, body.ownerChatId === undefined);
   if (body.ownerChatId !== undefined) {
     return { ...held, body: { ...held.body, ownerChatId: chatId } };
   }

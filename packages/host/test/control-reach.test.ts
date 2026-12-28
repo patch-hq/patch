@@ -321,7 +321,8 @@ describe('a listing this host serves itself', () => {
   });
 });
 
-describe.each(['/internal/spawn', '/spawn-chat'])('a chat starting a chat through %s', (url) => {
+describe('a chat starting a chat', () => {
+  const url = '/internal/spawn';
   const spawn = (t: Awaited<ReturnType<typeof setup>>, as: string, payload: object) =>
     t.call(chatAuth(as), 'POST', url, payload);
 
@@ -411,4 +412,34 @@ describe('a start on the sub-agent and watch routes', () => {
     expect(watch.statusCode).toBe(403);
     expect(t.asked()).toEqual([['start.outside-folder'], ['start.wider-mode']]);
   });
+});
+
+it('a chat asks before listing folders by path; a person does not', async () => {
+  const url = (t: { folder: string }) =>
+    `/chats/folders?path=${encodeURIComponent(`${t.folder}/`)}`;
+  const t = await setup('deny');
+  expect((await t.call(chatAuth(t.me), 'GET', url(t))).statusCode).toBe(403);
+  expect(t.asked()).toEqual([['computer.files']]);
+  expect((await t.call(HOST, 'GET', url(t))).json().completions).toEqual([t.beneath]);
+  expect(t.asked()).toHaveLength(1);
+  await app?.close();
+  daemon?.shutdown();
+  const yes = await setup('approve');
+  const listed = await yes.call(chatAuth(yes.me), 'GET', url(yes));
+  expect(listed.json().completions).toEqual([yes.beneath]);
+});
+
+it.each([
+  ['/internal/send-to', { chatId: 'x', message: 'm' }],
+  ['/internal/notify', { channel: 'push', message: 'm' }],
+  ['/internal/call', { message: 'm' }],
+])('%s is refused to a sub-agent, whose tool for it is only hidden', async (url, body) => {
+  const t = await setup('approve');
+  const agent = await t.daemon.spawner.spawn({
+    folder: t.folder,
+    subagent: { parentChatId: t.me, label: 'helper' },
+  });
+  const res = await t.call(chatAuth(agent), 'POST', url, body);
+  expect([res.statusCode, res.json().error]).toEqual([403, 'forbidden']);
+  expect(t.asked()).toEqual([]);
 });

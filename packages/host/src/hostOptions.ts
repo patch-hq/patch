@@ -207,7 +207,7 @@ export interface HostOptions {
   /** MCP child the SDK should launch per-query (real backend only). */
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
   /** A chat's control-socket token, for its agent process (`control/caller.ts`). */
-  chatToken?: (chatId: string) => string;
+  chatToken?: (chatId: string, epoch: number) => string;
   /** Test hook: clock. */
   now?: () => number;
   /** Whether this host's link to the server is up. Absent: no link, so a provider that cannot be reached is no network. */

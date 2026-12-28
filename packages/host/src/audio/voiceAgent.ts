@@ -434,6 +434,11 @@ export function permissionAsk(request: string, store: PromptStore = prompts): st
   return store.render('voice.permission-ask', { request });
 }
 
+/** The same, on a call whose engine cannot say when the user's words are finished. */
+export function permissionOnCard(request: string, store: PromptStore = prompts): string {
+  return store.render('voice.permission-on-card', { request });
+}
+
 /** What the voice is told when the call has moved to another chat. */
 export function switchedMessage(
   name: string,

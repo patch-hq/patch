@@ -28,14 +28,6 @@ function chat(over: Partial<WatchChat> = {}): WatchChat {
 }
 
 describe('watchLaunch', () => {
-  it('refuses a plan-mode chat, whichever agent it runs', () => {
-    for (const sandbox of ['refused-when-on', 'codex', 'none'] as const) {
-      expect(() => watchLaunch(chat({ sandbox, mode: 'plan' }), 'ls', '/work')).toThrow(
-        WatchRefusedError,
-      );
-    }
-  });
-
   it('puts a Codex chat that is not on bypass inside the Codex sandbox on its folder', () => {
     const run = watchLaunch(chat({ sandbox: 'codex' }), 'make test', '/work/sub');
     expect(run.argv.slice(0, 9)).toEqual([

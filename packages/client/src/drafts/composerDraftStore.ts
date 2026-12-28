@@ -3,9 +3,10 @@
 // per chat on the device so a reload while offline keeps what was typed.
 
 import { createAccountStore } from '../stores/accountStore.js';
-import { errorCopy, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { chatRemoved } from '../chat/store.js';
 import { platform, whenConfigured } from '../platform.js';
+import { draftRefused, storageWorked } from '../lib/storageRefused.js';
 import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
@@ -25,8 +26,9 @@ function persist(chatId: string, text: string | undefined): void {
   try {
     if (text !== undefined) platform().storage.set(COMPOSER_DRAFT_PREFIX + chatId, text);
     else platform().storage.remove(COMPOSER_DRAFT_PREFIX + chatId);
+    storageWorked();
   } catch (err) {
-    platform().toast.error(errorCopy.title('draftNotSaved'), { detail: err as Error });
+    draftRefused(err, 'draftNotSaved');
   }
 }
 

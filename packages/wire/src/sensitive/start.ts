@@ -23,10 +23,15 @@ const kind = z.enum(['chat', 'subagent', 'watch', 'job']);
 
 const start = {
   kind,
+  name: optStr,
   folder: optStr,
   computer: optStr,
   mode: optStr,
   prompt: optStr,
+  /** What it is held to until it is done. */
+  goal: optStr,
+  /** The rest of a job that starts it: when, and what else its chats are told. */
+  job: optStr,
   /** The model and the signed-in account asked for by id; absent when the request leaves them to the computer. */
   model: optStr,
   account: optStr,
@@ -34,20 +39,26 @@ const start = {
 const startDetails = (
   s: {
     kind: keyof typeof KINDS;
+    name?: string | undefined;
     folder?: string | undefined;
     mode?: string | undefined;
     prompt?: string | undefined;
+    goal?: string | undefined;
+    job?: string | undefined;
     model?: string | undefined;
     account?: string | undefined;
   },
   n: Names,
 ) => [
   ...text('Starting', KINDS[s.kind]),
+  ...text('Name', s.name),
   ...path('Folder', s.folder),
   ...text('Mode', s.mode),
   ...text('Model', s.model && compactModelLabel(s.model)),
   ...text('Account', s.account && accountName(n, s.account)),
   ...quote('Prompt', s.prompt),
+  ...quote('Goal', s.goal),
+  ...quote('Job', s.job),
 ];
 
 export const START_ACTIONS = {
@@ -90,10 +101,9 @@ export const START_ACTIONS = {
   'start.chat': action({
     area: 'starting-work',
     title: 'Start a chat',
-    subject: strict({ ...start, name: optStr }),
+    subject: strict(start),
     details: (s, n) => [
       ...text('Computer', s.computer === undefined ? undefined : computerName(n, s.computer)),
-      ...text('Name', s.name),
       ...startDetails(s, n),
     ],
   }),

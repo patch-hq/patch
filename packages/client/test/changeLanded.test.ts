@@ -47,7 +47,9 @@ describe('a change the server takes', () => {
   });
 
   it('removes the chat when the server says it no longer exists, and does not keep the change', async () => {
-    vi.spyOn(api, 'pinChat').mockRejectedValue(new ApiError(404, 'chat not found: c1', null));
+    vi.spyOn(api, 'pinChat').mockRejectedValue(
+      new ApiError(404, 'chat not found: c1', { error: 'chat not found: c1', code: 'not_found' }),
+    );
     const landed = vi.fn();
     const off = changeLanded.subscribe(landed);
     await submitChange('chat.pin', { chatId: 'c1', pinned: true });
@@ -57,6 +59,30 @@ describe('a change the server takes', () => {
       expect(outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.pin')).toEqual([]),
     );
     off();
+  });
+
+  it('a bare 404, which a proxy can send, keeps the chat and says not sent', async () => {
+    useChatStore
+      .getState()
+      .hydrate([{ chatId: 'c1', hostId: 'h', name: 'x', folder: '/f' } as never]);
+    vi.spyOn(api, 'pinChat').mockRejectedValue(new ApiError(404, 'HTTP 404', null));
+    await submitChange('chat.pin', { chatId: 'c1', pinned: true });
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.stage).toBe('send'));
+    expect(useChatStore.getState().chats['c1']).toBeDefined();
+  });
+
+  it('a delete whose first answer was lost is done when the repeat finds nothing there', async () => {
+    vi.spyOn(api, 'deleteJob').mockRejectedValue(
+      new ApiError(404, 'job not found', { error: 'job not found', code: 'not_found' }),
+    );
+    await submitChange('job.delete', { id: 'j1' });
+    await vi.waitFor(() => expect(outbox.list()).toEqual([]));
+  });
+
+  it('a delete refused with a bare 404 is not done', async () => {
+    vi.spyOn(api, 'deleteJob').mockRejectedValue(new ApiError(404, 'HTTP 404', null));
+    await submitChange('job.delete', { id: 'j1' });
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.stage).toBe('send'));
   });
 
   it('keeps any other refusal as not sent, with a plain reason', async () => {

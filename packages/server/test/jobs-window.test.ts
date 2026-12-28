@@ -47,6 +47,14 @@ describe('inRunWindow', () => {
     expect(inRunWindow(w('07:00', '09:00'), at(9, 0))).toBe(false);
     expect(inRunWindow(w('07:00', '09:00'), at(6, 59))).toBe(false);
   });
+  it('an end of 23:59 runs to the end of the day, the last minute included', async () => {
+    expect(inRunWindow(w('00:00', '23:59'), at(23, 59))).toBe(true);
+    expect(inRunWindow(w('00:00', '23:59'), at(0, 0))).toBe(true);
+    expect(inRunWindow(w('09:00', '23:59'), at(8, 59))).toBe(false);
+    // A day later nothing has changed: the window is the same one.
+    expect(inRunWindow({ ...w('00:00', '23:59'), days: [3] }, at(23, 59))).toBe(true);
+    expect(inRunWindow({ ...w('00:00', '23:59'), days: [1] }, at(23, 59))).toBe(false);
+  });
   it('an end before the start wraps midnight', async () => {
     const night = w('22:00', '06:00');
     expect(inRunWindow(night, at(23, 0))).toBe(true);

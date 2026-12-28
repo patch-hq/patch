@@ -18,7 +18,7 @@ export const COMPUTER_ACTIONS = {
   }),
   'computer.files': action({
     area: 'computers',
-    title: "Reach another computer's files",
+    title: 'Reach files on a computer',
     subject: strict({
       ...on,
       op: z.enum(['read', 'write', 'delete']),

@@ -18,7 +18,7 @@
 // what the person is asked. A route that admits a host must say.
 
 import type { Scope } from './caller.js';
-import { asItself, type AgentStance } from '../permissions/stance.js';
+import { asItself, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -130,7 +130,7 @@ export const ROUTES = {
   // Chats
   'POST /api/chats/:chatId/attachment': agent(
     ['account'],
-    changeChat('Add a file to its next message'),
+    tells(changeChat('Add a file to its next message')),
   ),
   'GET /api/chats/:chatId/attachment/:id': 'public',
   'DELETE /api/chats/:chatId/attachment/:id': agent(
@@ -144,7 +144,7 @@ export const ROUTES = {
   'POST /api/new-chat-drafts/:draftId/attachment': ['account'],
   'GET /api/new-chat-drafts/:draftId/attachment/:id': 'public',
   'DELETE /api/new-chat-drafts/:draftId/attachment/:id': ['account'],
-  'POST /api/new-chat-drafts/:draftId/promote': agent(['account'], startDraft),
+  'POST /api/new-chat-drafts/:draftId/promote': agent(['account'], tells(startDraft)),
   'DELETE /api/cards/:id': ['account'],
   'GET /api/batch': ['account'],
   'POST /api/batch/start': ['account'],
@@ -152,9 +152,9 @@ export const ROUTES = {
   'DELETE /api/batch/members/:chatId': ['account'],
   'POST /api/batch/check-in-now': ['account'],
   'POST /api/batch/opened': ['account'],
-  'POST /api/calls/command': agent(['account'], useCall),
+  'POST /api/calls/command': agent(['account'], tells(parentsOnly(useCall))),
   'POST /api/chats/:chatId/tts': ['account'],
-  'POST /api/chats': agent(['account'], startChat),
+  'POST /api/chats': agent(['account'], tells(startChat)),
   'GET /api/chats/folders': ['account'],
   'GET /api/chats/:id': agent(['account', 'voice', 'host'], readChat('recent')),
   'GET /api/chats/:id/history': agent(['account'], readChat('history')),
@@ -180,18 +180,15 @@ export const ROUTES = {
   'POST /api/chats/:id/snooze': agent(['account'], snoozeChat),
   'POST /api/chats/:id/snooze/back-clear': agent(['account'], changeChat('Clear its Back mark')),
   'POST /api/chats/:id/pin': agent(['account', 'host'], changeChat('Pin it')),
-  'POST /api/chats/:id/goal': agent(['account'], changeChat('Set its goal', 'unless-restricted')),
-  'POST /api/chats/:id/todos': agent(['account'], changeChat('Set its tasks', 'unless-restricted')),
+  'POST /api/chats/:id/goal': agent(['account'], tells(changeChat('Set its goal'))),
+  'POST /api/chats/:id/todos': agent(['account'], tells(changeChat('Set its tasks'))),
   'POST /api/chats/:id/rename': agent(['account', 'host'], changeChat('Rename it')),
   'POST /api/chats/:id/trust-folder': agent(['account'], trustFolder),
   'POST /api/chats/:id/untrust-folder': agent(['account'], changeChat('Stop trusting its folder')),
-  'POST /api/chats/:id/reminder': agent(
-    ['account'],
-    changeChat('Set its reminder', 'unless-restricted'),
-  ),
-  'POST /api/chats/:id/loop': agent(['account'], changeChat('Set its loop', 'unless-restricted')),
-  'POST /api/chats/:id/send-to': agent(['account'], sendToChat),
-  'POST /api/threads/:thread/send-to': agent(['account'], sendToThread),
+  'POST /api/chats/:id/reminder': agent(['account'], tells(changeChat('Set its reminder'))),
+  'POST /api/chats/:id/loop': agent(['account'], tells(changeChat('Set its loop'))),
+  'POST /api/chats/:id/send-to': agent(['account'], tells(parentsOnly(sendToChat))),
+  'POST /api/threads/:thread/send-to': agent(['account'], tells(parentsOnly(sendToThread))),
   'POST /api/chats/:id/continue-turn': agent(
     ['account', 'host'],
     changeChat('Carry on its failed turn', 'unless-restricted'),
@@ -215,11 +212,11 @@ export const ROUTES = {
   'GET /api/chats/:chatId/context/blob/:sha': agent(['account'], readChat('files')),
   'POST /api/chats/:id/continue': agent(
     ['account'],
-    changeChat('Draft a new chat that carries it on'),
+    tells(changeChat('Draft a new chat that carries it on')),
   ),
   'POST /api/chats/:id/move': agent(
     ['account', 'host'],
-    changeChat('Draft moving it to another folder or computer'),
+    tells(changeChat('Draft moving it to another folder or computer')),
   ),
   'GET /api/chats/:chatId/jobs': agent(['account'], readChat('diagnostics')),
 
@@ -235,7 +232,7 @@ export const ROUTES = {
   ),
   'POST /api/chats/:chatId/artifact/:artifactId/action': agent(
     ['account'],
-    changeChat('Send what was done on an artifact', 'unless-restricted'),
+    tells(changeChat('Send what was done on an artifact')),
   ),
   'GET /api/chats/:chatId/artifact/:artifactId/share': agent(['account'], readChat('files')),
   'PUT /api/chats/:chatId/artifact/:artifactId/share': agent(
@@ -305,7 +302,7 @@ export const ROUTES = {
   'OPTIONS /api/chats/:chatId/artifact/:artifactId/ui': 'public',
   'PUT /api/chats/:id/artifacts/:artifactId/data': agent(
     ['account', 'host'],
-    changeChat("Change an artifact's data"),
+    tells(changeChat("Change an artifact's data")),
   ),
 
   // Voice, timers and hardware
@@ -393,22 +390,22 @@ export const ROUTES = {
   'POST /api/server-move': agent(['mint'], changeServer('Move it to another computer')),
   'POST /api/server-move/cancel': agent(['account'], changeServer('Cancel its move')),
   'POST /api/server-move/confirm': agent(['mint'], changeServer('Confirm its move')),
-  'POST /api/server-move/freeze': agent(['host'], changeServer('Freeze it for a move')),
-  'GET /api/server-move/manifest': agent(['host'], changeServer('List its files for a move')),
-  'GET /api/server-move/keys': agent(['host'], changeServer('Copy its keys for a move')),
-  'GET /api/server-move/file': agent(['host'], changeServer('Copy one of its files for a move')),
-  'POST /api/server-move/progress': agent(['host'], changeServer('Report on its move')),
-  'POST /api/server-move/commit': agent(['host'], changeServer('Finish its move')),
-  'POST /api/server-move/release': agent(['host'], changeServer('Release it after a move')),
-  'POST /api/server-move/abort': agent(['host'], changeServer('Abandon its move')),
+  'POST /api/server-move/freeze': agent(['host'], 'never'),
+  'GET /api/server-move/manifest': agent(['host'], 'never'),
+  'GET /api/server-move/keys': agent(['host'], 'never'),
+  'GET /api/server-move/file': agent(['host'], 'never'),
+  'POST /api/server-move/progress': agent(['host'], 'never'),
+  'POST /api/server-move/commit': agent(['host'], 'never'),
+  'POST /api/server-move/release': agent(['host'], 'never'),
+  'POST /api/server-move/abort': agent(['host'], 'never'),
 
   // Settings, accounts and provider keys
   'GET /api/memories': agent(['account', 'host'], askInterface),
   'GET /api/memories/:id': agent(['account', 'host'], askInterface),
-  'PUT /api/memories/:id': agent(['account'], changeMemory('Rewrite it')),
+  'PUT /api/memories/:id': agent(['account'], tells(changeMemory('Rewrite it'))),
   'DELETE /api/memories/:id': agent(['account'], changeMemory('Delete it')),
   'GET /api/settings/shared': agent(['account', 'voice', 'host'], 'open'),
-  'PATCH /api/settings/shared': agent(['account'], changeSettings),
+  'PATCH /api/settings/shared': agent(['account'], tells(changeSettings)),
   'GET /api/accounts/:backendId': agent(['account'], changeAccounts('List the accounts')),
   'POST /api/accounts/:backendId': agent(['account'], changeAccounts('Add an account')),
   // A sign-in's id is known only from a start a person allowed, so following or stopping it asks nothing more.
@@ -485,7 +482,7 @@ export const ROUTES = {
   'DELETE /api/mcp-token': agent(['account'], changeKey('Remove the token')),
   'GET /api/web-bot-auth': ['account'],
   'GET /api/settings': ['account', 'voice'],
-  'PATCH /api/settings': agent(['account'], changeSettings),
+  'PATCH /api/settings': agent(['account'], tells(changeSettings)),
   'GET /api/relay': ['account'],
 
   // Jobs, webhooks and hooks
@@ -496,12 +493,14 @@ export const ROUTES = {
   'PATCH /api/addresses/:id': agent(['account'], changeWebhook('Change its settings')),
   'GET /api/jobs': ['account'],
   'GET /api/jobs/:id': agent(['account'], readJob('What it does and when')),
-  'POST /api/jobs': agent(['account'], createJob),
-  'PATCH /api/jobs/:id': agent(['account'], editJob),
+  'POST /api/jobs': agent(['account'], tells(createJob)),
+  'PATCH /api/jobs/:id': agent(['account'], tells(editJob)),
   'DELETE /api/jobs/:id': agent(['account'], changeJob('Delete it')),
   'POST /api/jobs/:id/enable': agent(['account'], changeJob('Turn it on')),
   'POST /api/jobs/:id/disable': agent(['account'], changeJob('Turn it off')),
-  'POST /api/jobs/:id/run': agent(['account'], runJob),
+  'POST /api/jobs/:id/run': agent(['account'], tells(runJob)),
+  // A command, which an agent runs only as its own host lets it (`patch jobs test-gate`).
+  'POST /api/jobs/gate-test': agent(['account'], 'never'),
   'PUT /api/jobs/:id/outside-access': agent(['person'], jobOutsideAccess),
   'GET /api/jobs/:id/runs': agent(['account'], readJob('Its past runs')),
   'GET /api/jobs/:id/webhooks': agent(['account'], readJobRequests),
@@ -544,8 +543,8 @@ export const ROUTES = {
   'DELETE /api/permissions/allowances/:chatId/:area': agent(['account'], 'never'),
   'GET /api/hooks': agent(['account', 'host'], askInterface),
   'GET /api/hooks/:id': agent(['account', 'host'], askInterface),
-  'POST /api/hooks': agent(['person'], changeHook('Create a hook')),
-  'PATCH /api/hooks/:id': agent(['person'], changeHook('Change it')),
+  'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook'))),
+  'PATCH /api/hooks/:id': agent(['person'], tells(changeHook('Change it'))),
   'DELETE /api/hooks/:id': agent(['person'], changeHook('Delete it')),
   'POST /api/hooks/:id/enable': agent(['person'], changeHook('Turn it on')),
   'POST /api/hooks/:id/disable': agent(['person'], changeHook('Turn it off')),

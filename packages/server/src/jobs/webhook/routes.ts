@@ -3,7 +3,7 @@
 // subscriptions. The user's own surfaces call these; a chat's tools reach the same
 // service through the host.
 
-import { hasPersonsWord, isPersonsApp, isPerson, type AuthedCaller } from '../../caller/caller.js';
+import { isPerson, type AuthedCaller } from '../../caller/caller.js';
 import { shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -64,7 +64,7 @@ function invalid(reply: FastifyReply, error: z.ZodError): unknown {
 
 /** Whether a person in the app is asking: anyone else who widens what reaches a job drops its full access. */
 const by = (auth: AuthedCaller): { person: boolean } => ({
-  person: isPersonsApp(auth),
+  person: isPerson(auth),
 });
 
 /** Who reads the log: a person sees the secrets in it, whoever the answer is really for. */

@@ -1,4 +1,5 @@
 import { useRef, useState, type JSX } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useProjects } from '../../../lib/projects.js';
 import { folderName, shortHomePath } from '@patch/wire';
 import { FolderPicker } from '../../../components/FolderPicker.js';
@@ -12,23 +13,16 @@ interface Props {
   folder: string;
   /** A folder means nothing without its host, so they change together. */
   onChange(hostId: string, folder: string): void;
-  label?: string;
   testid: string;
-  error?: string | undefined;
 }
 
 /**
  * Where a job runs (spec/14 § Jobs view): the host, when there is more than
- * one, then the folder on it, chosen with the same picker as a new chat.
+ * one, then the folder on it, chosen with the same picker as a new chat. With
+ * exactly one host there is nothing to choose between, so the folder is chosen
+ * on it even before the job names a host.
  */
-export function HostFolderPicker({
-  hostId,
-  folder,
-  onChange,
-  label = 'Folder',
-  testid,
-  error,
-}: Props): JSX.Element {
+export function HostFolderPicker({ hostId, folder, onChange, testid }: Props): JSX.Element {
   const chats = useChatList();
   const hostNames = useHostNames();
   const data = useProjects();
@@ -38,15 +32,16 @@ export function HostFolderPicker({
     hostNames,
     includeHostId: hostId,
   });
-  const projects = groups.find((g) => g.hostId === hostId)?.folders ?? [];
+  const only = groups.length === 1 ? (groups[0]?.hostId ?? '') : '';
+  const host = hostId || only;
+  const projects = groups.find((g) => g.hostId === host)?.folders ?? [];
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement | null>(null);
   useDismissOnClickOff(open, [anchor], () => setOpen(false));
 
   return (
-    <div className="je-field" ref={anchor}>
-      <span>{label}</span>
-      <div className="je-folder-row">
+    <div className="jf-folder" ref={anchor}>
+      <div className="jf-folder-row">
         {groups.length > 1 ? (
           <Select
             aria-label="Host"
@@ -72,42 +67,42 @@ export function HostFolderPicker({
         ) : null}
         <button
           type="button"
-          className="je-folder-pill"
+          className="jf-pick"
           data-testid={testid}
-          data-host-id={hostId}
+          data-host-id={host}
           data-folder={folder}
           aria-haspopup="dialog"
           aria-expanded={open}
-          disabled={hostId === ''}
+          disabled={host === ''}
           title={folder || undefined}
           onClick={() => setOpen(!open)}
         >
           {folder ? (
             <>
-              <span className="je-folder-name">{folderName(folder)}</span>
-              <span className="je-folder-path">{shortHomePath(folder)}</span>
+              <span className="jf-pick-name">{folderName(folder)}</span>
+              <span className="jf-pick-path">{shortHomePath(folder)}</span>
             </>
           ) : (
-            <span className="je-folder-name">
+            <span className="jf-pick-name">
               {groups.length === 0 ? 'No hosts connected' : 'Choose a folder…'}
             </span>
           )}
+          <ChevronDown size={16} aria-hidden />
         </button>
       </div>
-      {open && hostId !== '' ? (
+      {open && host !== '' ? (
         <FolderPicker
-          key={hostId}
-          hostId={hostId}
+          key={host}
+          hostId={host}
           projects={projects}
           selected={folder}
           onChoose={(path) => {
-            onChange(hostId, path);
+            onChange(host, path);
             setOpen(false);
           }}
           onClose={() => setOpen(false)}
         />
       ) : null}
-      {error ? <p className="je-error">{error}</p> : null}
     </div>
   );
 }

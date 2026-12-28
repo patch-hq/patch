@@ -11,7 +11,7 @@
 import { create } from 'zustand';
 import { errorCopy } from '@patch/wire';
 import { useUiStore } from './uiStore.js';
-import { type JobDraft } from '@patch/client';
+import { blankForm, type JobDraft } from '@patch/client';
 
 const STORAGE_KEY = 'patch.job-drafts.v2';
 
@@ -23,7 +23,13 @@ function loadCache(): Record<string, JobEdits> {
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    return parsed as Record<string, JobEdits>;
+    // A draft kept before the form remembered its choices has none to remember.
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, JobEdits>).map(([id, d]) => [
+        id,
+        { ...d, form: d.form ?? blankForm() },
+      ]),
+    );
   } catch {
     return {};
   }

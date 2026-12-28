@@ -16,8 +16,6 @@ export interface AgentRequest {
   /** The chat whose agent asks, and the computer it is on. */
   chatId: string;
   hostId: string;
-  /** Its turn was started by outside content. */
-  restricted: boolean;
 }
 
 /** What the server calls the things a request names by id. Undefined: there is no such thing. */
@@ -39,6 +37,11 @@ export interface Lookups {
 }
 
 export type Need = Pick<Request, 'uses' | 'lineage'> & {
+  /**
+   * It says something a chat will read. A turn outside content started may not: its host's own tools mark
+   * what they send, start and write as that content's, and this way would lose the mark.
+   */
+  tells?: true;
   /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
   shows?: readonly string[] | 'all';
   /** What the handler is given instead, when the request names what it acts on indirectly. */
@@ -50,14 +53,9 @@ export type Subject = (
 ) => Need | 'open' | 'never' | Promise<Need | 'open' | 'never'>;
 export type AgentStance = 'open' | 'never' | Subject;
 
-export const agentRequest = (
-  req: FastifyRequest,
-  { chatId, hostId }: Asker,
-  restricted: boolean,
-): AgentRequest => ({
+export const agentRequest = (req: FastifyRequest, { chatId, hostId }: Asker): AgentRequest => ({
   chatId,
   hostId,
-  restricted,
   method: req.method,
   url: req.url,
   params: req.params as Record<string, string>,
@@ -66,10 +64,22 @@ export const agentRequest = (
 });
 
 export const use = (action: ActionId, subject: unknown): SensitiveUse => ({ action, subject });
+/** The subject, for a route by which a chat is told something. */
+export const tells =
+  (subject: Subject): Subject =>
+  async (req, look) => {
+    const wants = await subject(req, look);
+    return typeof wants === 'string' ? wants : { ...wants, tells: true };
+  };
+/** The subject, for what a subagent leaves to the chat that started it, whoever would allow it. */
+export const parentsOnly =
+  (subject: Subject): Subject =>
+  async (req, look) =>
+    (await look.chat(req.chatId))?.subagentOf === undefined ? subject(req, look) : 'never';
 export const need = (
   action: ActionId,
   subject: unknown,
-  how: Pick<Need, 'shows' | 'lineage'> = {},
+  how: Pick<Need, 'shows' | 'lineage' | 'tells'> = {},
 ): Need => ({ uses: [use(action, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */

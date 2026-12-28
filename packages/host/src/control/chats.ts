@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ServerApiRpc } from '../accountsClient.js';
-import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
+import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
@@ -12,9 +12,9 @@ import { shownChats } from '../permission/reach.js';
 import { chatChange, chatRead, diagnostics, onChat, startsTurnIn } from '../permission/uses.js';
 import { unmoved } from '../permission/folder.js';
 import { freely, type Work } from '../permission/work.js';
-import { askingChat, callerId } from './caller.js';
+import { askingChat, callerId, callerOf } from './caller.js';
 import { askServer, linkFailure, refuse, relayFailure } from './errors.js';
-import { chatFiles, chatGet, chatSpawnHere, chatStopHere, chatsHere } from './hostRoutes.js';
+import { chatFiles, chatGet, chatStopHere, chatsHere } from './hostRoutes.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
   chatArchive,
@@ -28,12 +28,11 @@ import {
   chatsUnreadable,
   hostClean,
 } from '@patch/wire/control';
-import { spawnAccount, spawnOptions, spawnStart } from './spawn.js';
 import { asks, open, serverDecides, type Attempt, type RouteKit } from './kit.js';
 
 export interface ChatsDeps extends Pick<
   CrossChatDeps,
-  'peekFromServer' | 'stopViaServer' | 'snoozeViaServer' | 'heldAccounts'
+  'peekFromServer' | 'stopViaServer' | 'snoozeViaServer'
 > {
   daemon: Daemon;
   /** One REST call to the server over the link; an archive of a chat on another machine goes through it. */
@@ -106,10 +105,25 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   kit.cliRoute(
     app,
     chatsFolders,
-    open(({ query, req }) => ({
-      recents: recentFolders(shownChats(req, daemon)),
-      completions: query.path ? folderCompletions(query.path) : [],
-    })),
+    asks(({ query, req }) => {
+      const at = query.path && resolve(expandHome(query.path));
+      return {
+        uses:
+          at && callerOf(req).kind === 'chat'
+            ? [
+                {
+                  action: 'computer.files',
+                  subject: { computer: daemon.hostId, op: 'read', path: at },
+                },
+              ]
+            : [],
+        value: { folders: query.path },
+        run: () => ({
+          recents: recentFolders(shownChats(req, daemon)),
+          completions: query.path ? folderCompletions(query.path) : [],
+        }),
+      };
+    }),
   );
 
   // `patch chats get`: the chat's entry and status as the server holds them, for a chat on any
@@ -325,39 +339,6 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     app,
     chatsHere,
     open(({ req }) => ({ chats: shownChats(req, daemon).filter((c) => !c.subagent) })),
-  );
-
-  kit.cliRoute(
-    app,
-    chatSpawnHere,
-    asks(({ body, req }) => {
-      const failure = (err: unknown): unknown => {
-        if (err instanceof FolderNotFoundError) return refuse(400, 'folder_not_found', err);
-        // A host that has never read a model catalogue has no model to take: said with the
-        // wire contract's code, never a 500 and never a guessed model.
-        if (err instanceof NoModelCatalogueError) return refuse(409, err.code, err);
-        return err;
-      };
-      try {
-        const account = spawnAccount(deps.heldAccounts, body);
-        const { start, needs, pinned } = spawnStart(daemon, req, body, account);
-        const chat = spawnOptions(body, account, start);
-        return {
-          uses: needs,
-          value: { chat, pinned },
-          run: async () => {
-            try {
-              const folder = pinned !== undefined ? unmoved(pinned) : chat.folder;
-              return { chatId: await daemon.spawner.spawn({ ...chat, folder }) };
-            } catch (err) {
-              throw failure(err);
-            }
-          },
-        };
-      } catch (err) {
-        throw failure(err);
-      }
-    }),
   );
 
   kit.cliRoute(

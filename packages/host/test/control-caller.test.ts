@@ -24,7 +24,7 @@ const HOST = { authorization: `Bearer ${LOCAL_KEY}` };
 
 describe('callerFromBearer', () => {
   const secret = Buffer.alloc(32, 3);
-  const keys = { localKey: LOCAL_KEY, secret };
+  const keys = { localKey: LOCAL_KEY, chatTokenFor: (id: string) => chatToken(secret, id) };
 
   it('reads the local key as the host and a chat token as its chat', () => {
     expect(callerFromBearer(LOCAL_KEY, keys)).toEqual({ kind: 'host' });
@@ -54,6 +54,54 @@ describe('callerFromBearer', () => {
       expect(callerFromBearer(bearer, keys)).toBeUndefined();
     }
   });
+});
+
+describe('a chat token’s life', () => {
+  it.each(['archive', 'delete'] as const)(
+    'ends with an %s: a leaked token is refused then and after the chat comes back',
+    async (end) => {
+      const daemon = new Daemon({
+        hostId: 'd1',
+        metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-token-'))),
+        sdkBackend: withSessions(createMockSdkBackend()),
+        ...withAvailability(fakeAccountService()),
+        emit: () => undefined,
+        logger: pino({ level: 'silent' }),
+        chatToken: testChatToken,
+      });
+      const app = await buildControl(
+        testControlDeps({ daemon, chatTokenFor: (id) => daemon.chatTokenFor(id) }),
+      );
+      const status = async (token: string) =>
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/list',
+            headers: { authorization: `Bearer ${token}` },
+          })
+        ).statusCode;
+      const move = (gone: boolean) =>
+        end === 'archive'
+          ? daemon.lifecycle.setArchived(chatId, gone)
+          : daemon.lifecycle.setDeleted(chatId, gone);
+      const chatId = await daemon.spawner.spawn({
+        folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-token-folder-'))),
+      });
+      try {
+        const leaked = daemon.chatTokenFor(chatId)!;
+        expect(await status(leaked)).toBe(200);
+        await move(true);
+        expect(await status(leaked)).toBe(401);
+        await move(false);
+        expect(await status(leaked)).toBe(401);
+        expect(await status(daemon.chatTokenFor(chatId)!)).toBe(200);
+        expect(await status(testChatToken('gone'))).toBe(401);
+      } finally {
+        await app.close();
+        daemon.shutdown();
+      }
+    },
+  );
 });
 
 describe('the control socket', () => {

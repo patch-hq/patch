@@ -58,6 +58,8 @@ export interface ChatState {
   }): Promise<ChatStateEvent>;
   recordSpawnLocalId(chatId: string, localId: string): Promise<void>;
   markHeldExpired(chatId: string, message: string): Promise<ChatStateEvent | null>;
+  /** A host refused a spawn held for it: the chat reads Not sent with `message`, once. Null when no spawn was held. */
+  refuseHeldSpawn(chatId: string, message: string): Promise<ChatStateEvent | null>;
 
   /** Re-derives status after something it reads changed. */
   recompute(chatId: string): Promise<void>;

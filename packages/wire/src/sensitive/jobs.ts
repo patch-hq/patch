@@ -46,8 +46,8 @@ export const JOB_ACTIONS = {
   'job.join-chats': action({
     area: 'jobs',
     title: "Create a job that joins another job's chats",
-    subject: strict({ ...job, key: str }),
-    details: (s) => [...jobDetails(s), ...text('Shared key', s.key)],
+    subject: strict({ ...job, key: str, does: optStr }),
+    details: (s) => [...jobDetails(s), ...text('Shared key', s.key), ...quote('Does', s.does)],
   }),
   'job.run-draft': action({
     area: 'jobs',

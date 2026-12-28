@@ -12,6 +12,7 @@
 
 import { useHostModels } from '@patch/client';
 import type { ReactNode, RefObject, JSX } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Popover } from './Popover.js';
 import { compactModelLabel } from '@patch/wire';
 import { ModelPopup } from './ModelPopup.js';
@@ -30,8 +31,11 @@ export interface ModelPickerProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   /** `data-testid` for the pill; the pop-up's ids are shared between callers. */
   testId: string;
-  /** `crumb` renders the pill as a header breadcrumb segment (spec/14 § Chat panel header). */
-  variant?: 'pill' | 'crumb';
+  /**
+   * `crumb` renders the pill as a header breadcrumb segment (spec/14 § Chat panel header);
+   * `field` as a form row's control, the same box and arrow as `Select`.
+   */
+  variant?: 'pill' | 'crumb' | 'field';
   disabled?: boolean;
   placeholder?: string;
   /** A line printed above the list, e.g. which turn a change will affect while a turn is running. */
@@ -83,10 +87,10 @@ export function ModelPicker({
   const rawId = selected !== null && label === selected;
 
   return (
-    <div className={`model-picker ${variant === 'crumb' ? 'as-crumb' : ''}`} ref={anchorRef}>
+    <div className={`model-picker ${variant === 'pill' ? '' : `as-${variant}`}`} ref={anchorRef}>
       <button
         type="button"
-        className={`model-pill ${variant === 'crumb' ? 'as-crumb' : 'chip'} ${pending ? 'is-pending' : ''} ${active ? 'selected' : ''}`}
+        className={`model-pill ${variant === 'pill' ? 'chip' : `as-${variant}`} ${pending ? 'is-pending' : ''} ${active ? 'selected' : ''}`}
         data-testid={testId}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -98,9 +102,13 @@ export function ModelPicker({
         <span className={`model-pill-label ${triggerLabel || compact || !rawId ? '' : 'mono'}`}>
           {triggerLabel ?? label}
         </span>
-        <span className="model-pill-caret" aria-hidden>
-          ▾
-        </span>
+        {variant === 'field' ? (
+          <ChevronDown size={16} aria-hidden />
+        ) : (
+          <span className="model-pill-caret" aria-hidden>
+            ▾
+          </span>
+        )}
       </button>
       {open ? (
         <Popover

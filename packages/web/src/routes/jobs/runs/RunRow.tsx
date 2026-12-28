@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { scriptVerdictLine } from '@patch/wire/jobs';
 import { OpenableLink } from '../../../components/OpenableLink.js';
-import { useChatStore } from '@patch/client';
+import { runWords, useChatStore } from '@patch/client';
 import { formatWhen } from '../../../lib/formatDateTime.js';
 import { STATUS_LABEL, runDot } from '../model/status.js';
 import type { JobRun } from '../model/runs.js';
@@ -18,6 +18,7 @@ export function RunLine({
   state,
   when,
   what,
+  wrap,
   detail,
   chatId,
   chip,
@@ -29,6 +30,8 @@ export function RunLine({
   state: string;
   when: number;
   what: string;
+  /** The line is a reason: all of it is shown, however long. */
+  wrap?: boolean;
   /** Why, when the main line is not the reason. */
   detail?: string | undefined;
   chatId?: string | undefined;
@@ -42,7 +45,9 @@ export function RunLine({
       <span className={`dot ${state}`} title={title} />
       <span className="run-when">{formatWhen(when)}</span>
       <span className="run-what">
-        <span data-testid={testId}>{what}</span>
+        <span className={wrap ? 'run-wrap' : undefined} data-testid={testId}>
+          {what}
+        </span>
         {detail ? <span className="run-error">{detail}</span> : null}
       </span>
       {chip ? (
@@ -91,6 +96,15 @@ export function RunRow({
   const chip =
     code === undefined || code === 0 ? undefined : code === null ? 'killed' : `exit ${code}`;
   const { state, tooltip } = runDot(run.status);
+  // A check that turned the fire away, or broke, says so in its own words and gives its reason whole.
+  const check = run.status === 'gate-held' || run.status === 'gate-error' ? runWords(run) : null;
+  const detail = check
+    ? run.status === 'gate-error'
+      ? (check.reason ?? undefined)
+      : undefined
+    : verdict !== null
+      ? run.error
+      : undefined;
   const chatId = run.action?.chatId;
   const chatName = useChatStore((st) => (chatId ? st.chats[chatId]?.name : undefined));
   return (
@@ -99,13 +113,14 @@ export function RunRow({
         title={tooltip}
         state={state}
         when={run.ts}
-        what={headline(run, verdict, chatName ?? undefined)}
-        detail={verdict !== null ? run.error : undefined}
+        what={check ? check.line : headline(run, verdict, chatName ?? undefined)}
+        wrap={run.status === 'gate-held'}
+        detail={detail}
         chatId={chatId}
         chip={chip}
         marked={marked}
         rowKey={rowKey}
-        testId={verdict !== null ? 'run-verdict' : undefined}
+        testId={verdict !== null && !check ? 'run-verdict' : undefined}
       />
       {output.trim() !== '' && output.trim() !== verdict ? (
         <button

@@ -165,15 +165,12 @@ describe('startUnder: switched-off tools', () => {
     expect(startUnder(chat(), { kind: 'subagent' }).disallowedTools).toEqual([]);
   });
 
-  it("joins the chat's own, what was withheld from it, and what the request adds, once each", () => {
-    const parent = chat({
-      disabledTools: ['Bash', 'mcp__patch__patch_notify'],
-      subagent: { parentChatId: 'grandparent', label: 'a', disallowedTools: ['WebFetch', 'Bash'] },
-    });
+  it("joins the chat's own and what the request adds, once each", () => {
+    const parent = chat({ disabledTools: ['Bash', 'WebFetch'] });
     expect(
       startUnder(parent, { kind: 'subagent', disallowedTools: ['Edit', 'WebFetch'] })
         .disallowedTools,
-    ).toEqual(['Bash', 'mcp__patch__patch_notify', 'WebFetch', 'Edit']);
+    ).toEqual(['Bash', 'WebFetch', 'Edit']);
   });
 });
 

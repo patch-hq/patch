@@ -80,6 +80,7 @@ export default defineConfig({
       'expo-linking': path.resolve(__dirname, '__tests__/stubs/expo-linking.ts'),
       'expo-constants': path.resolve(__dirname, '__tests__/stubs/expo-constants.ts'),
       'expo-crypto': path.resolve(__dirname, '__tests__/stubs/expo-crypto.ts'),
+      'expo-secure-store': path.resolve(__dirname, '__tests__/stubs/expo-secure-store.ts'),
       'expo-application': path.resolve(__dirname, '__tests__/stubs/expo-application.ts'),
       'expo-device': path.resolve(__dirname, '__tests__/stubs/expo-device.ts'),
       'expo-network': path.resolve(__dirname, '__tests__/stubs/expo-network.ts'),

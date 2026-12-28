@@ -18,7 +18,8 @@ import { MEMORIES_CHANGED_EVENT } from '../../connection/accountEvents.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
-import { Group, Note } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { Group, LoadNote, Note } from './ui.js';
 import { Tag } from '../../components/Tag.js';
 import { Select } from '../../components/Select.js';
 
@@ -61,6 +62,7 @@ export function MemoryBrowser(): JSX.Element {
     },
   });
 
+  const load = useQueryView(list);
   const pages = list.data?.pages ?? [];
   const entries = pages.flatMap((p) => p.entries);
   const total = pages[0]?.total ?? 0;
@@ -69,10 +71,15 @@ export function MemoryBrowser(): JSX.Element {
   const groups = new Map<string, MemorySummary[]>();
   for (const m of entries) groups.set(m.scope, [...(groups.get(m.scope) ?? []), m]);
 
-  if (list.error) {
+  if (list.data === undefined && load.view !== 'loading') {
     return (
       <Group>
-        <Note testid="memory-error">Could not read the memories: {problemText(list.error)}</Note>
+        <LoadNote
+          view={load.view}
+          failed={`Could not read the memories: ${problemText(list.error)}`}
+          onRetry={load.retry}
+          testid="memory-error"
+        />
       </Group>
     );
   }
@@ -115,7 +122,9 @@ export function MemoryBrowser(): JSX.Element {
           ))}
         </div>
       </div>
-      {list.isPending ? null : total === 0 ? (
+      {list.isPending ? (
+        <LoadNote view={load.view} failed="" onRetry={load.retry} />
+      ) : total === 0 ? (
         <Group>
           <Note testid="memory-empty">
             {q === '' && filter === 'All' && scope === ALL_PROJECTS

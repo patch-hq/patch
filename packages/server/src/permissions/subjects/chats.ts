@@ -47,17 +47,17 @@ const message = ({ body }: AgentRequest): string =>
 
 /** The message goes to the chat with no mark of who asked for it. */
 export const sendToChat: Subject = (req) =>
-  need(
-    'chat.send',
-    { chat: chatOf(req), text: message(req) },
-    { shows: MESSAGE, lineage: 'unless-restricted' },
-  );
+  need('chat.send', { chat: chatOf(req), text: message(req) }, { shows: MESSAGE });
 
 /** The thread starts by being written to, so one the server has no row for yet is still something to reach. */
 export const sendToThread: Subject = async (req, look) => {
   const chat = `thread_${req.params['thread']}`;
-  const lineage = (await look.chat(chat)) ? 'unless-restricted' : 'not-enough';
-  return need('chat.send', { chat, text: message(req) }, { shows: MESSAGE, lineage });
+  const known = await look.chat(chat);
+  return need(
+    'chat.send',
+    { chat, text: message(req) },
+    { shows: MESSAGE, ...(known ? {} : { lineage: 'not-enough' }) },
+  );
 };
 
 const DELEGATE_CHANGES: Record<string, string> = {
@@ -106,6 +106,7 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
   const mode = PermissionMode.safeParse(field(body, 'permissionMode')).data;
   const start = {
     kind: 'chat',
+    name: textField(body, 'name'),
     computer: textField(body, 'hostId'),
     folder: textField(body, 'folder'),
     mode,
@@ -117,7 +118,6 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
     use('start.chat', {
       ...start,
       mode: mode ?? 'The usual one for new chats',
-      name: textField(body, 'name'),
     }),
   ];
   const ownMode = (await look.chat(chatId))?.permissionMode;
@@ -181,4 +181,8 @@ export const trustFolder: Subject = async (req, look) => {
 
 /** A part of Patch made for a person, named by the request itself. */
 export const askInterface: Subject = ({ method, url, body }) =>
-  need('account.interface', { method, path: url, body: wordsOf(body) }, { shows: 'all' });
+  need(
+    'account.interface',
+    { method, path: url, body: wordsOf(body) },
+    { shows: 'all', ...(method === 'GET' ? {} : { tells: true }) },
+  );

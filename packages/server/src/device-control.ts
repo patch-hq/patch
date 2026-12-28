@@ -617,12 +617,8 @@ export function registerDeviceControlRoute(
         });
       } catch (err) {
         if (err instanceof DiagError) {
-          const status = {
-            device_offline: 409,
-            device_timeout: 504,
-            device_answer_too_large: 502,
-          }[err.code];
-          return reply.code(status).send({ error: err.code, message: err.message });
+          const status = { device_offline: 409, device_timeout: 504, device_answer_too_large: 502 };
+          return reply.code(status[err.code]).send({ error: err.code, message: err.message });
         }
         throw err;
       }

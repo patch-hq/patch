@@ -20,6 +20,7 @@ import {
 } from '@patch/wire';
 import { TryLater } from '@patch/outbox';
 import { platform } from '../platform.js';
+import { ApiError } from '../rest/request.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
 import { changeFrames, HostBack } from './frames.js';
 
@@ -34,6 +35,8 @@ interface Kind<B> {
   replaces?: true;
   /** The id the change goes by on the server, when the device chose one. */
   idOf?(body: B): string;
+  /** Removes something: the thing already being gone is the change done, not a refusal. */
+  deletes?: true;
   /** Kept in step for the person, not something they did: not counted among what waits or is not sent. */
   background?: true;
 }
@@ -257,6 +260,7 @@ export const changeKinds = {
   }),
   'job.delete': kind<{ id: string }>({
     lane: (b) => b.id,
+    deletes: true,
     send: (b, signal) => api.deleteJob(b.id, signal),
   }),
   /** A sequence's re-pointed steps, head outwards, then its removed ones: one change, so the order holds across jobs. */
@@ -272,7 +276,7 @@ export const changeKinds = {
         try {
           await api.deleteJob(id, signal);
         } catch (e) {
-          if ((e as { status?: number }).status !== 404) throw e;
+          if (!(e instanceof ApiError && e.isNotFound)) throw e;
         }
       }
     },

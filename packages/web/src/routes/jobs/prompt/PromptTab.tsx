@@ -6,9 +6,9 @@ import { LoadState } from '../../../components/LoadState.js';
 import { PromptEditor } from '../../../components/PromptEditor.js';
 import { openRef } from '../../../lib/open.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
-import { PromptToolbar } from '../editor/PromptToolbar.js';
 import { useJobDraft } from '../editor/useJobDraft.js';
-import { withAction } from '@patch/client';
+import { useValueContext } from '../editor/useValueContext.js';
+import { usePreference, withAction } from '@patch/client';
 
 export function PromptTab({ jobId }: { jobId: string }): JSX.Element {
   return (
@@ -24,8 +24,20 @@ function Prompt({ jobId }: { jobId: string }): JSX.Element {
     return <LoadState view={state.view} failed={{ text: state.message }} onRetry={state.retry} />;
   }
   if (state.status === 'missing') return <p className="je-note">This job no longer exists.</p>;
-  const { draft, update } = state;
+  return <Loaded jobId={jobId} state={state} />;
+}
+
+function Loaded({
+  jobId,
+  state,
+}: {
+  jobId: string;
+  state: Extract<ReturnType<typeof useJobDraft>, { status: 'ready' }>;
+}): JSX.Element {
+  const { draft, update, last } = state;
   const { action } = draft;
+  const zone = usePreference((p) => p.timezone);
+  const values = useValueContext(draft, last, zone);
   const done = (): void => {
     openRef({ kind: 'job', jobId });
     void useLayoutStore.getState().closeWhere((r) => r.kind === 'jobPrompt' && r.jobId === jobId);
@@ -51,7 +63,7 @@ function Prompt({ jobId }: { jobId: string }): JSX.Element {
           onChange={(prompt) => update((d) => withAction(d, { prompt }))}
           testid="job-prompt"
           rows={30}
-          toolbar={(run) => <PromptToolbar run={run} />}
+          values={values}
         />
       )}
     </>

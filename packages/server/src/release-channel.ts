@@ -6,8 +6,8 @@
 // a one-word file in the data directory, set with `patch-server channel`. It is
 // read on every check, so changing it needs no restart.
 //
-//   stable   the newest ordinary release (the default)
-//   dev      the newest build of anything, prereleases included
+//   stable   the newest build signed as stable (the default)
+//   dev      the newest build of main
 //   off      follow nothing; the server is updated some other way
 //
 // NO FALLBACK: a file that says something else is an error, not "stable".

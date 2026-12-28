@@ -304,7 +304,7 @@ Classifier response: {reason}`,
   denial({
     id: 'denial.sensitive-never',
     title: 'Refused: no agent may do this',
-    default: `Refused: no agent may change the Sensitive actions setting or the chats always allowed, answer an approval, or act as another chat. Nothing a person approves changes that. Do not retry.`,
+    default: `Refused: no agent may do this. That covers changing the Sensitive actions setting or the chats always allowed, answering an approval and acting as another chat. A job's command, and in a restricted chat anything another chat will read, may be sent with your patch tools but not with a request to the server. Nothing a person approves changes that. Do not retry.`,
   }),
   agent({
     id: 'agent.sensitive-answered-late',

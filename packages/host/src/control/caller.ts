@@ -17,12 +17,10 @@ declare module 'fastify' {
 
 const PREFIX = 'chat.';
 
-const mac = (secret: Buffer, chatId: string): Buffer =>
-  createHmac('sha256', secret).update(chatId).digest();
-
-/** One chat's bearer. Derived from the host's secret, so nothing is kept per chat. */
-export function chatToken(secret: Buffer, chatId: string): string {
-  return `${PREFIX}${chatId}.${mac(secret, chatId).toString('base64url')}`;
+/** One chat's bearer. Epoch 0 signs the id alone, as running agents' tokens from before epochs do. */
+export function chatToken(secret: Buffer, chatId: string, epoch = 0): string {
+  const signed = epoch === 0 ? chatId : `${chatId}\u0000${epoch}`;
+  return `${PREFIX}${chatId}.${createHmac('sha256', secret).update(signed).digest('base64url')}`;
 }
 
 const sameText = (a: string, b: string): boolean =>
@@ -31,19 +29,14 @@ const sameText = (a: string, b: string): boolean =>
 /** The caller a bearer proves, or undefined for one that proves nothing. */
 export function callerFromBearer(
   bearer: string,
-  keys: { localKey: string; secret: Buffer },
+  known: { localKey: string; chatTokenFor: (chatId: string) => string | undefined },
 ): ControlCaller | undefined {
   if (!bearer.startsWith(PREFIX)) {
-    return sameText(bearer, keys.localKey) ? { kind: 'host' } : undefined;
+    return sameText(bearer, known.localKey) ? { kind: 'host' } : undefined;
   }
-  const end = bearer.lastIndexOf('.');
-  const chatId = bearer.slice(PREFIX.length, end);
-  if (chatId.length === 0) return undefined;
-  const given = Buffer.from(bearer.slice(end + 1), 'base64url');
-  const expected = mac(keys.secret, chatId);
-  return given.length === expected.length && timingSafeEqual(given, expected)
-    ? { kind: 'chat', chatId }
-    : undefined;
+  const chatId = bearer.slice(PREFIX.length, bearer.lastIndexOf('.'));
+  const token = known.chatTokenFor(chatId);
+  return token !== undefined && sameText(bearer, token) ? { kind: 'chat', chatId } : undefined;
 }
 
 export function callerOf(req: FastifyRequest): ControlCaller {

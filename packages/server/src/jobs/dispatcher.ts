@@ -8,6 +8,7 @@
 import { join } from 'node:path';
 import { monotonicFactory } from 'ulid';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
+import { ensureChatId, type JobGate, type JobGateTestResult } from '@patch/wire/jobs';
 import { isFinished } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
@@ -22,14 +23,15 @@ import type {
 } from './dispatch-types.js';
 import { scopeOf, type LiveFire } from './fire.js';
 import { FireStore, type Group } from './fire-store.js';
-import { Gate, type GatePassed } from './gate.js';
+import { FireDir } from './fire-dir.js';
+import { Gate, type GatePassed, type GateRecord } from './gate.js';
 import { HeldFires } from './held.js';
 import { HostOutage } from './host-outage.js';
 import { readLegacyFires } from './legacy-import.js';
 import { planFire, type PlanContext } from './plan.js';
 import { Outcomes, type RunTrigger } from './outcomes.js';
 import { queueView } from './queue-view.js';
-import { heldByWindow, limitOf, nextState } from './rules.js';
+import { heldByWindow, limitOf, nextState, scheduledTrigger, whyNotAfterCheck } from './rules.js';
 import type { Job } from './types.js';
 
 export type {
@@ -122,20 +124,19 @@ export class JobDispatcher {
     };
     this.budget = new FireBudget(o.logs, this.nowMs);
     this.gate = new Gate({
-      logs: o.logs,
+      outcomes: this.outcomes,
       logger: o.logger,
       nowMs: this.nowMs,
       newId: this.newId,
       deadlines: this.deadlines,
+      ledger: new FireDir<GateRecord>(join(o.dataDir, 'gates'), o.logger, 'check in flight'),
       answerSlackMs: o.ackTimeoutMs ?? ACK_TIMEOUT_MS,
       hostOnline: (hostId) => o.hostLink.isOnline(hostId),
+      hostName: o.hostName ?? ((hostId) => hostId),
       sendToHost: (event) => o.hostLink.send(SURFACE, event),
-      passed: (job, payload, trigger, gated) => {
-        void this.fire(job, payload, trigger, gated).catch((err) =>
-          o.logger.error({ jobId: job.id, err: (err as Error).message }, 'jobs: could not fire'),
-        );
-      },
+      passed: (job, payload, trigger, gated) => void this.afterCheck(job, payload, trigger, gated),
     });
+    this.gate.recover((jobId) => o.jobs?.get(jobId) ?? null);
     this.outage = new HostOutage({
       logger: o.logger,
       nowMs: this.nowMs,
@@ -670,12 +671,90 @@ export class JobDispatcher {
    * fire is kept against it) and `queued`. `ok` and `dispatch-error` are written when the host answers.
    */
   async dispatch(job: Job, payload: unknown, trigger: RunTrigger): Promise<DispatchResult> {
-    // The run window comes before even the gate: a fire outside it costs nothing but a file.
-    if (heldByWindow(job, trigger, this.nowMs())) return this.held.hold(job, payload, trigger);
+    // The run window comes before even the gate: a fire outside it costs nothing but a file. The clock's
+    // own fires are not kept: another comes at the next tick, and a night's worth released together at
+    // dawn would trip the fire budget and switch the job off.
+    if (heldByWindow(job, trigger, this.nowMs())) {
+      if (scheduledTrigger(trigger)) return { status: 'rejected', id: this.newId() };
+      return this.held.hold(job, payload, trigger);
+    }
+    // A scheduled fire of a job with a check, when the job is already at its limit: asking the check
+    // would only end in a queued fire for a tick that comes again anyway.
+    if (job.gate && scheduledTrigger(trigger) && this.atRunLimit(job, payload)) {
+      this.outcomes.gateSkipped(job, trigger, payload, 'Already running');
+      return { status: 'rejected', id: this.newId() };
+    }
     const over = this.budget.spend(job);
     if (over !== null) return this.switchOff(job, payload, trigger, over);
     if (job.gate) return this.gate.ask(job.gate, job, payload, trigger);
     return this.fire(job, payload, trigger);
+  }
+
+  /**
+   * Would a fire of this job queue behind its limit right now, going by the payload alone? A queue or
+   * chat key that needs the check's own answer cannot be known before asking, so it is not skipped.
+   */
+  private atRunLimit(job: Job, payload: unknown): boolean {
+    const limit = limitOf(job);
+    if (limit === undefined) return false;
+    const q = job.queueing;
+    const key =
+      q?.mode === 'queue'
+        ? q.key
+        : q === undefined && job.action.type === 'continue'
+          ? job.action.key
+          : undefined;
+    let slug: string | undefined;
+    if (key !== undefined) {
+      if (/\bgate\./.test(key)) return false;
+      const rendered = keySlug(key, payload, undefined);
+      if (rendered === null) return false;
+      slug = rendered;
+    }
+    const scope = slug === undefined ? job.id : `${job.id}#${slug}`;
+    const { queued, slots } = this.store.scope(scope);
+    if (queued === 0 && slots < limit) return false;
+    // A fire into the chat the job already holds a slot on opens no new one, so the limit does not stop it.
+    if (job.action.type === 'continue') {
+      const chatId = ensureChatId(job.id, slug, this.append.generation(job, slug));
+      if (this.store.slots.take(chatId).some(([, i]) => i.jobId === job.id)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The check let a fire through. It may have taken a minute, so the job is read again: one deleted,
+   * switched off or edited meanwhile is not started, and says why. A fire that then throws is a failed
+   * run, never a silent one.
+   */
+  private async afterCheck(
+    job: Job,
+    payload: unknown,
+    trigger: RunTrigger,
+    gated: GatePassed,
+  ): Promise<void> {
+    try {
+      // No store, nothing to read it from.
+      const stop = this.o.jobs ? whyNotAfterCheck(job, this.o.jobs.get(job.id), trigger) : null;
+      if (stop !== null) {
+        if ('deleted' in stop) {
+          this.o.logger.warn(
+            { jobId: job.id },
+            'jobs: the job was deleted while its check was running, the fire did not start',
+          );
+        } else this.outcomes.gateSkipped(job, trigger, payload, stop.reason);
+        return;
+      }
+      await this.fire(job, payload, trigger, gated);
+    } catch (err) {
+      this.outcomes.failed(
+        job.id,
+        trigger,
+        `The check passed, but the run could not start: ${(err as Error).message}`,
+        payload,
+        job.action.type,
+      );
+    }
   }
 
   /** A fire past the job's budget is refused and the job switched off, so its triggers stop. */
@@ -685,6 +764,14 @@ export class JobDispatcher {
     if (this.o.jobs.get(job.id)?.enabled === true) this.o.jobs.disable(job.id);
     this.outcomes.failed(job.id, trigger, why, payload, job.action.type);
     return { status: 'rejected', id: this.newId() };
+  }
+
+  /**
+   * Asks a check once for a person trying it, as a real fire would be asked. No run row, no action, and
+   * no fire budget: nothing here is a fire.
+   */
+  testGate(gate: JobGate): Promise<JobGateTestResult> {
+    return this.gate.test(gate, { payload: { firedAt: new Date(this.nowMs()).toISOString() } });
   }
 
   heldCount(jobId: string): number {

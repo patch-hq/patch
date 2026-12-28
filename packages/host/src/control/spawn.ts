@@ -45,7 +45,10 @@ export interface SpawnStart {
 export function spawnStart(
   daemon: Pick<Daemon, 'chatState' | 'hostId'>,
   req: FastifyRequest,
-  body: Pick<SpawnInput, 'folder' | 'permissionMode' | 'hidden' | 'name' | 'prompt' | 'model'>,
+  body: Pick<
+    SpawnInput,
+    'folder' | 'permissionMode' | 'hidden' | 'name' | 'prompt' | 'goal' | 'model'
+  >,
   preferredAccountId: string | undefined,
   hostId: string = daemon.hostId,
 ): SpawnStart {
@@ -75,23 +78,6 @@ export function spawnStart(
     },
     needs,
     ...(pinned !== undefined ? { pinned } : {}),
-  };
-}
-
-/** What a spawn request asks of the spawner; `extra` carries what only some callers pass. */
-export function spawnOptions(
-  body: SpawnInput,
-  preferredAccountId: string | undefined,
-  extra: Partial<SpawnChatOptions> = {},
-): SpawnChatOptions {
-  return {
-    folder: body.folder,
-    ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-    ...(body.name !== undefined ? { name: body.name } : {}),
-    ...(body.prompt !== undefined ? { prompt: body.prompt } : {}),
-    ...(body.model !== undefined ? { model: body.model } : {}),
-    ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
-    ...extra,
   };
 }
 

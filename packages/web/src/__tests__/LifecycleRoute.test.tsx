@@ -251,6 +251,32 @@ describe('LifecycleRoute', () => {
   it('a failed load says so', async () => {
     vi.mocked(api.queryChats).mockRejectedValue(new Error('offline'));
     renderAt('archived');
-    expect(await screen.findByTestId('lifecycle-load-error')).toHaveTextContent('offline');
+    expect(await screen.findByTestId('load-failed')).toHaveTextContent('offline');
+    // A refusal is not also an empty list.
+    expect(screen.queryByTestId('lifecycle-route-empty')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('a page that fails says so after the rows held, asks again only on Retry, and then for that page', async () => {
+    vi.mocked(api.queryChats)
+      .mockResolvedValueOnce(answer([chat('a1'), chat('a2')], 4, 'next'))
+      .mockRejectedValueOnce(new Error('page refused'));
+    renderAt('archived');
+    expect(await screen.findByTestId('load-failed')).toHaveTextContent('page refused');
+    expect(screen.getByTestId('chat-row-a1')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.queryChats).toHaveBeenCalledTimes(2);
+    vi.mocked(api.queryChats).mockResolvedValueOnce(answer([chat('a3'), chat('a4')], 4, null));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('chat-row-a4')).toBeInTheDocument();
+    expect(lastQuery()).toMatchObject({ cursor: 'next' });
+    expect(screen.queryByTestId('load-failed')).toBeNull();
+  });
+
+  it('is loading, not empty, until the first answer', async () => {
+    vi.mocked(api.queryChats).mockReturnValue(new Promise(() => {}));
+    renderAt('archived');
+    expect(await screen.findByTestId('load-loading')).toBeTruthy();
+    expect(screen.queryByTestId('lifecycle-route-empty')).toBeNull();
   });
 });
