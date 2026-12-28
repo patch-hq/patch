@@ -1,14 +1,9 @@
 /**
- * Where the Edit link beside the Skill picker should point, or why there is
- * none (spec/15 § Job editor). Mobile addresses a skill's file through the
- * host files API — hostId + absolute path, no chat in between (spec/03 §
- * Host files) — so unlike web's chat-scoped file browser it reaches a skill
- * anywhere on the host, including a host-wide one under `~/.claude/skills`
- * that sits outside every project folder. NO FALLBACK: a path is never
- * guessed, and a link that would fail is never rendered — the caller shows
- * `reason` instead.
+ * Where a skill's name links to: its own file, by host and absolute path, so a
+ * host-wide skill under `~/.claude/skills` opens like any other. `reason` says
+ * why there is no file to open; null means there is nothing to say yet.
  */
-type SkillEditTarget = { hostId: string; path: string } | { reason: string } | null;
+export type SkillEditTarget = { hostId: string; path: string } | { reason: string } | null;
 
 export function resolveSkillEditTarget(input: {
   /** The selected skill's name — empty when none is chosen. */

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { fakeHost, HOME } from './support/hostFiles.js';
 
 // spec/14 § Skill autocomplete — a completed `/<skill>` becomes a chip
 // anywhere in the message, with the same preview the `/` list shows (Patch
@@ -7,14 +8,20 @@ import { test, expect } from '@playwright/test';
 
 const CHAT = '/app/dev-harness.html?chat=chat_skill';
 
-async function stubSkillsApi(page: import('@playwright/test').Page): Promise<void> {
+const IN_PROJECT = '/home/tom/projects/bus/.claude/skills/plant/SKILL.md';
+const HOST_WIDE = `${HOME}/.claude/skills/plant/SKILL.md`;
+
+async function stubSkillsApi(
+  page: import('@playwright/test').Page,
+  file = IN_PROJECT,
+): Promise<void> {
   await page.route('**/api/skills**', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         skills: ['plant'],
-        paths: { plant: '/home/tom/projects/bus/.claude/skills/plant/SKILL.md' },
+        paths: { plant: file },
         descriptions: { plant: 'Sow what is in season.' },
         frontmatter: {
           plant: { name: 'plant', description: 'Sow what is in season.', 'user-invocable': 'true' },
@@ -70,5 +77,24 @@ test.describe('composer skill chip', () => {
     await page.reload();
     await expect(page.getByTestId('composer-input')).toHaveValue('remember to /plant later');
     await expect(page.getByTestId('composer-chip')).toBeVisible();
+  });
+
+  test('clicking a chip opens a host-wide skill as an editable file', async ({ page }) => {
+    const host = await fakeHost(page, { [HOST_WIDE]: '# Plant\n' });
+    await stubSkillsApi(page, HOST_WIDE);
+    await page.goto(CHAT);
+
+    await page.getByTestId('composer-input').fill('run /plant now');
+    await page.getByTestId('composer-chip').click();
+
+    const editor = page.locator('.cm-content');
+    await expect(editor).toContainText('Plant');
+    await expect(page.getByTestId('composer-chip-preview-popover')).toHaveCount(0);
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('Sow the beans.');
+    await expect
+      .poll(() => host.writes.at(-1))
+      .toEqual({ path: HOST_WIDE, content: '# Plant\nSow the beans.' });
   });
 });

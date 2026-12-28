@@ -2,9 +2,8 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { api } from '../../../api/rest.js';
-import { useChatIdIn } from '@patch/client';
-import { openChatFile } from '../../../files/openFile.js';
-import { resolveSkillLink } from './pickers.js';
+import { resolveSkillEditTarget } from '@patch/client';
+import { openFile } from '../../../files/openFile.js';
 
 interface SkillFieldProps {
   value: string;
@@ -23,7 +22,6 @@ export function SkillField({
   folder,
   hostId,
 }: SkillFieldProps): JSX.Element {
-  const chatId = useChatIdIn(hostId, folder);
   const { data: skillsData } = useQuery({
     queryKey: ['skills', folder, hostId],
     queryFn: () => api.skills(folder, hostId),
@@ -32,13 +30,7 @@ export function SkillField({
   const availableSkills = skillsData?.skills ?? [];
   const opts =
     value && !availableSkills.includes(value) ? [value, ...availableSkills] : availableSkills;
-  const target = resolveSkillLink({
-    skill: value,
-    paths: skillsData?.paths,
-    hostId,
-    folder,
-    chatId,
-  });
+  const target = resolveSkillEditTarget({ skill: value, paths: skillsData?.paths, hostId });
   return (
     <div className="je-field">
       <label>
@@ -60,7 +52,7 @@ export function SkillField({
               disabled={'reason' in target}
               title={'reason' in target ? target.reason : undefined}
               onClick={() => {
-                if (!('reason' in target)) openChatFile(target.chatId, target.path);
+                if (!('reason' in target)) openFile(target.hostId, target.path, { intent: 'add' });
               }}
             >
               <ExternalLink size={15} aria-hidden /> Open

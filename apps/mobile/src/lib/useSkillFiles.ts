@@ -12,10 +12,9 @@
 // loaded and reports the error alongside it.
 
 import React from 'react';
-import { useChatStore } from '@patch/client';
+import { resolveSkillEditTarget, useChatStore } from '@patch/client';
 import { api } from '../api/rest';
 import { useOpenFile } from './workspace';
-import { resolveSkillEditTarget } from './skillEditTarget';
 
 export interface SkillFiles {
   names: ReadonlySet<string>;

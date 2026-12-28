@@ -188,7 +188,7 @@ describe('Composer — skill list and chip preview', () => {
     expect(option.querySelector('.composer-skill-desc')?.textContent).toBeTruthy();
   });
 
-  it('the Edit link opens the skill file through the chat on its folder', async () => {
+  it('the Edit link opens the skill file', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue(
       skillsAnswer(['plant'], {
         paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
@@ -210,6 +210,25 @@ describe('Composer — skill list and chip preview', () => {
         }),
       ).toBeDefined();
     });
+  });
+
+  it('clicking a chip opens the skill, wherever on the host it lives', async () => {
+    const path = '/home/tom/.claude/skills/plant/SKILL.md';
+    vi.spyOn(api, 'skills').mockResolvedValue(skillsAnswer(['plant'], { paths: { plant: path } }));
+    renderComposer();
+    await hoverChip('plant');
+    fireEvent.click(screen.getByTestId('composer-chip'));
+
+    expect(findTab(useLayoutStore.getState(), { kind: 'file', hostId: 'd1', path })).toBeDefined();
+    expect(screen.queryByTestId('composer-skill-preview')).toBeNull();
+  });
+
+  it('clicking a built-in command, which has no file, keeps its preview up', async () => {
+    vi.spyOn(api, 'skills').mockResolvedValue(skillsAnswer([]));
+    renderComposer();
+    await hoverChip('clear');
+    fireEvent.click(screen.getByTestId('composer-chip'));
+    expect(screen.getByTestId('composer-skill-preview')).toBeInTheDocument();
   });
 
   it('older host answering with only descriptions (no frontmatter field) still shows the description', async () => {
