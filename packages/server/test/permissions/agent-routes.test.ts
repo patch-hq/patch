@@ -1,0 +1,134 @@
+// What every route in the table answers a chat's agent, asked for real through its host's link.
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ApprovalRequired, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { ROUTES, type RouteAccess } from '../../src/caller/routes.js';
+import { callerRig } from '../helpers/caller-rig.js';
+
+const AGENT = 'chat-a';
+const OTHER = 'chat-b';
+
+describe('every route, asked for by an agent', () => {
+  let rig: Awaited<ReturnType<typeof callerRig>>;
+  let hostKey: { authorization: string };
+  let web: { authorization: string };
+  beforeAll(async () => {
+    rig = await callerRig({ hostAnswerWaitMs: 10 });
+    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    hostKey = await rig.host('host-a');
+    rig.hostLink.addOnlineHost('host-a');
+    web = await rig.surface('web');
+    for (const chatId of [AGENT, OTHER]) {
+      await rig.hostLink.emit(
+        { type: 'chat.spawned', hostId: 'host-a', chatId, folder: '/work' } as WireEvent,
+        'host-a',
+      );
+    }
+  });
+  afterAll(() => rig.close());
+
+  const asked = Object.entries<RouteAccess>(ROUTES).filter(([, access]) => access !== 'public');
+  const setMode = async (sensitiveActions: 'ask' | 'off') => {
+    const res = await rig.app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      headers: web,
+      payload: { sensitiveActions },
+    });
+    expect(res.statusCode).toBe(200);
+  };
+  /** The route with another chat, or a made-up id, wherever it names a thing. */
+  const pathOf = (route: string) =>
+    route
+      .replace(/^(\/api\/chats\/):\w+/, `$1${OTHER}`)
+      .replace(/:hostId/g, 'host-away')
+      .replace(/:\w+/g, 'thing-1')
+      .replace(/\*$/, 'thing-1');
+  const ask = (key: string) => {
+    const [method, route] = key.split(' ') as [string, string];
+    return rig.bridge('host-a', method, pathOf(route), method === 'GET' ? undefined : {}, AGENT);
+  };
+
+  it('is a card a person can read, a plain refusal, or open: never an error', async () => {
+    await setMode('ask');
+    const cards: string[] = [];
+    for (const [key] of asked) {
+      const { status, body } = await ask(key);
+      expect(status, `${key}: ${JSON.stringify(body)}`).toBeLessThan(500);
+      if ((body as { error?: string } | null)?.error !== 'approval_required') continue;
+      const { approvalId, card } = ApprovalRequired.parse(body);
+      cards.push(key);
+      expect(card.title, key).not.toMatch(/undefined|\[object/);
+      expect(JSON.stringify(card), key).not.toMatch(/undefined|\[object/);
+      // Ten may wait in one chat.
+      const cancelled = await rig.app.inject({
+        method: 'POST',
+        url: '/api/permissions/cancel',
+        headers: hostKey,
+        payload: { approvalId },
+      });
+      expect(cancelled.json(), key).toEqual({ ok: true, cancelled: true });
+    }
+    expect(cards.length).toBeGreaterThan(asked.length / 2);
+  }, 120_000);
+
+  it('raises no card when sensitive actions are off', async () => {
+    await setMode('off');
+    for (const [key] of asked) {
+      const { body } = await ask(key);
+      expect((body as { error?: string } | null)?.error, key).not.toBe('approval_required');
+    }
+  }, 120_000);
+
+  it('never: what decides who is allowed, and answering for a person', async () => {
+    await setMode('ask');
+    for (const [method, path, body] of [
+      ['PATCH', '/api/settings', { sensitiveActions: 'always' }],
+      ['PATCH', '/api/settings/shared', { sensitiveActions: 'always' }],
+      ['PATCH', '/api/settings/shared', { agentsControlChats: true }],
+      ['DELETE', `/api/permissions/allowances/${AGENT}/chats`, undefined],
+      ['POST', '/api/views/agent', { chatId: OTHER }],
+      ['POST', '/api/reports/agent', { chatId: OTHER, title: 'a', body: 'b' }],
+    ] as const) {
+      const res = await rig.bridge('host-a', method, path, body, AGENT);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.body, `${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
+    }
+  });
+
+  it('lists only the chats of its own lineage, with no card', async () => {
+    await rig.hostLink.emit(
+      {
+        type: 'chat.spawned',
+        hostId: 'host-a',
+        chatId: 'chat-child',
+        folder: '/work',
+        parentChatId: AGENT,
+      } as WireEvent,
+      'host-a',
+    );
+    const ids = async (chatId?: string) => {
+      const res = await rig.bridge('host-a', 'GET', '/api/chats', undefined, chatId);
+      expect(res.status).toBe(200);
+      return (res.body as { chats: { chatId: string }[] }).chats.map((c) => c.chatId).sort();
+    };
+    expect(await ids(AGENT)).toEqual([AGENT, 'chat-child']);
+    expect(await ids()).toEqual([AGENT, OTHER, 'chat-child']);
+  });
+
+  it('an agent that may read the settings is not handed the secrets in them', async () => {
+    const patch = (payload: object) =>
+      rig.app.inject({ method: 'PATCH', url: '/api/settings', headers: web, payload });
+    const env = JSON.stringify({ env: { TOKEN: 'secret-in-env' } });
+    expect((await patch({ sensitiveActions: 'always', claudeSettingsJson: env })).statusCode).toBe(
+      200,
+    );
+    for (const path of ['/api/settings', '/api/settings/shared']) {
+      const res = await rig.bridge('host-a', 'GET', path, undefined, AGENT);
+      expect(res.status, path).toBe(200);
+      expect(JSON.stringify(res.body), path).not.toContain('secret-in-env');
+    }
+    const own = await rig.app.inject({ url: '/api/settings/shared', headers: web });
+    expect(own.body).toContain('secret-in-env');
+  });
+});

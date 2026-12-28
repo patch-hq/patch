@@ -44,7 +44,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
     hooksWatch: false,
     webDistDir,
     internalToken: 'i'.repeat(32),
-    moves: { attach() {}, hostConnected() {} } as unknown as MoveService,
+    moves: { attach() {}, hostConnected() {}, record: () => null } as unknown as MoveService,
     ...opts,
   });
   let n = 0;
@@ -103,6 +103,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
   return {
     ...built,
     hostLink,
+    dataDir,
     user,
     surface,
     host,

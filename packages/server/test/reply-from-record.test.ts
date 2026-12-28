@@ -178,7 +178,7 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
         event: {
           type: 'patch.reply.response',
           requestId: 'r1',
-          sourceChatId: 'thread_manager',
+          sourceChatId: 'cli',
           targetChatId: 'c-laptop',
           ok: true,
           result: { text: 'All 212 pass.' },

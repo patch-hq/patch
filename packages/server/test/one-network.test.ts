@@ -204,12 +204,12 @@ describe('one network: the same answer for a thing on the asking host and on ano
   });
   afterAll(() => rig.close());
 
-  const setSwitch = async (on: boolean) => {
+  const setMode = async (sensitiveActions: 'always' | 'off') => {
     const res = await rig.app.inject({
       method: 'PATCH',
       url: '/api/settings',
       headers: person,
-      payload: { sensitiveActions: on ? 'always' : 'off' },
+      payload: { sensitiveActions },
     });
     expect(res.statusCode).toBe(200);
   };
@@ -240,21 +240,17 @@ describe('one network: the same answer for a thing on the asking host and on ano
     }
   });
 
-  it('an agent with the switch on: allowed alike, and what needs a person refused alike', async () => {
-    await setSwitch(true);
+  it('an agent when sensitive actions are always allowed: allowed alike', async () => {
+    await setMode('always');
     for (const [name, action] of Object.entries({ ...CHAT_ACTIONS, ...HOST_ACTIONS })) {
       const answers = await both(action, asAgent, (host) => `unrelated-${host}`);
       expectSame(answers, name);
-      if (name === 'add a project folder') {
-        expect(answers[0].body, name).toMatchObject({ error: 'host_only' });
-      } else {
-        expectAllowed(answers[0], name);
-      }
+      expectAllowed(answers[0], name);
     }
   });
 
-  it('an agent with the switch off: reaches the chats it started, on any host, and no others', async () => {
-    await setSwitch(false);
+  it('an agent when sensitive actions are off: reaches the chats it started, on any host, and no others', async () => {
+    await setMode('off');
     for (const [name, action] of Object.entries(CHAT_ACTIONS)) {
       const started = await both(action, asAgent, (host) => `child-${host}`);
       expectSame(started, `${name} on a chat it started`);
@@ -262,12 +258,12 @@ describe('one network: the same answer for a thing on the asking host and on ano
       const unrelated = await both(action, asAgent, (host) => `unrelated-${host}`);
       expectSame(unrelated, `${name} on a chat it did not start`);
       expect(unrelated[0].status, name).toBe(403);
-      expect(unrelated[1].body, name).toMatchObject({ error: 'forbidden' });
+      expect(unrelated[1].body, name).toMatchObject({ error: 'sensitive_off' });
     }
   });
 
   it('a host speaks for its own chats only', async () => {
-    await setSwitch(false);
+    await setMode('off');
     const pin = (from: string) =>
       rig.bridge(from, 'POST', '/api/chats/child-host-a/pin', { pinned: true }, AGENT);
     expect((await pin(ASKING)).status).toBe(200);
