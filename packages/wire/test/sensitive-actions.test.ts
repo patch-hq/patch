@@ -72,6 +72,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   },
   'computer.mcp-call': { computer: 'h1', server: 's', tool: 't', arguments: '{}' },
   'computer.screen': { computer: 'h1', change: 'c' },
+  'computer.browser-site': { computer: 'h1', site: 'https://a.example', turn: 't1' },
   'computer.browser': {
     computer: 'h1',
     op: 'save',
@@ -133,7 +134,7 @@ describe('the list of sensitive actions', () => {
         area: ACTIONS[id].area,
         title: ACTIONS[id].title,
       });
-      expect(card.canAlways).toBe(!ACTIONS[id].mints);
+      expect(card.canAlways).toBe(!ACTIONS[id].mints && !ACTIONS[id].lasts);
     }
   });
 

@@ -24,6 +24,8 @@ const Approval = z
     chatId: z.string(),
     /** The chat the card is shown on: the asking chat, or the one its subagent belongs to. */
     cardChatId: z.string(),
+    /** Good until its hour ends, for the chat its card is on and that chat's subagents, not for one use. */
+    lasts: z.literal(true).optional(),
     /** Of exactly what would run. */
     digest: z.string(),
     uses: z.array(SensitiveUse).nonempty(),
@@ -40,13 +42,15 @@ export type Approval = z.infer<typeof Approval>;
 
 export type Asked = Pick<
   Approval,
-  'hostId' | 'chatId' | 'cardChatId' | 'digest' | 'uses' | 'scopes' | 'card'
+  'hostId' | 'chatId' | 'cardChatId' | 'lasts' | 'digest' | 'uses' | 'scopes' | 'card'
 >;
 /** What a request must match to use an approval. */
-export type Use = Pick<Approval, 'hostId' | 'chatId' | 'digest'>;
+export type Use = Pick<Approval, 'hostId' | 'chatId' | 'cardChatId' | 'digest'>;
 
 const matches = (a: Approval, use: Use): boolean =>
-  a.hostId === use.hostId && a.chatId === use.chatId && a.digest === use.digest;
+  a.hostId === use.hostId &&
+  a.digest === use.digest &&
+  (a.lasts ? a.cardChatId === use.cardChatId : a.chatId === use.chatId);
 
 export class Approvals {
   /** Oldest first, which is also the order they expire in. */
@@ -117,15 +121,22 @@ export class Approvals {
     if (found.state === 'denied') return 'approval_denied';
     if (this.expired(found)) return 'approval_expired';
     if (found.state === 'waiting') return 'approval_not_given';
-    return this.save({ ...found, state: 'used' });
+    return this.spent(found);
   }
 
-  /** Uses up an approval given after the request that asked for it had ended. */
-  useGiven(use: Use): Approval | undefined {
+  /** Uses an approval given before, after the request that asked for it had ended or one that lasts, if it still `counts`. */
+  useGiven(use: Use, counts: (a: Approval) => boolean = () => true): Approval | undefined {
     const found = [...this.byId.values()].find(
-      (a) => a.state === 'approved' && !this.expired(a) && matches(a, use),
+      (a) => a.state === 'approved' && !this.expired(a) && matches(a, use) && counts(a),
     );
-    return found && this.save({ ...found, state: 'used' });
+    return found && this.spent(found);
+  }
+
+  /** Nothing the chat was given for longer than one use counts any more. */
+  endLasting(cardChatId: string): void {
+    for (const a of [...this.byId.values()]) {
+      if (a.lasts && a.cardChatId === cardChatId) this.drop(a.id);
+    }
   }
 
   /** The card went away on the computer that asked: nothing given to it, or later answered on it, counts. */
@@ -136,6 +147,10 @@ export class Approvals {
     }
     this.drop(id);
     return true;
+  }
+
+  private spent(a: Approval): Approval {
+    return a.lasts ? a : this.save({ ...a, state: 'used' });
   }
 
   private expired(a: Approval): boolean {

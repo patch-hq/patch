@@ -103,6 +103,13 @@ export const COMPUTER_ACTIONS = {
     subject: strict({ ...on, change: str }),
     details: (s, n) => [...onComputer(s, n), ...text('Change', s.change)],
   }),
+  'computer.browser-site': action({
+    area: 'computers',
+    lasts: true,
+    title: "Use a computer's signed-in browser on a site",
+    subject: strict({ ...on, site: str, turn: str }),
+    details: (s, n) => [...onComputer(s, n), ...quote('Site', s.site)],
+  }),
   'computer.browser': action({
     area: 'computers',
     title: "Use the sign-ins in a computer's browser",

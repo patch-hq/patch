@@ -111,6 +111,43 @@ describe('a sensitive action, asked about and answered', () => {
   const stateOnDisk = (id: string): string =>
     JSON.parse(readFileSync(join(approvals(), `${id}.json`), 'utf8')).state;
 
+  it('that lasts is good again and again, until the chat is archived', async () => {
+    const check = async (chatId = AGENT, approvalId?: string) =>
+      (
+        await call(hostA, 'POST', '/api/permissions/check', {
+          chatId,
+          uses: [
+            {
+              action: 'computer.browser-site',
+              subject: { computer: 'host-a', site: 'https://a.example', turn: 't1' },
+            },
+          ],
+          digest: 'a'.repeat(64),
+          restricted: true,
+          ...(approvalId ? { approvalId } : {}),
+        })
+      ).json() as { ok?: true; error?: string; approvalId: string };
+    const { approvalId } = await check();
+    const phone = await answerFrom('mobile', approvalId, 'approve');
+    await vi.waitFor(() => expect(relayed(approvalId)).toBe(true));
+    phone.close();
+    expect(await check(AGENT, approvalId)).toEqual({ ok: true });
+    expect(await check()).toEqual({ ok: true });
+    const archive = (archived: boolean) =>
+      rig.hostLink.emit(
+        {
+          type: 'chat.state',
+          chatId: AGENT,
+          status: archived ? 'archived' : 'active',
+          lastUpdated: Date.now(),
+        } as WireEvent,
+        'host-a',
+      );
+    await archive(true);
+    await archive(false);
+    expect(await check()).toMatchObject({ error: 'approval_required' });
+  });
+
   it('runs once, for exactly what was approved, recorded before the host hears of it', async () => {
     const id = await cardFor();
     let whenRelayed: string | undefined;

@@ -45,6 +45,7 @@ export function buildPermissionsArea(
   });
   const unwatch = chatState.onSectionsMoved((moved) => {
     for (const { chatId, status } of moved) {
+      if (status !== 'active') approvals.endLasting(chatId);
       if (status !== 'deleted') continue;
       allowances.forget(chatId);
       restrictedTurns.forget(chatId);

@@ -71,7 +71,7 @@ export const sensitiveAnswerField = {
 
 /**
  * `POST /api/permissions/check`, host callers only: may this chat have the host do this? Answers 200, a
- * `SensitiveRefusal` or an `ApprovalRequired`. A 200 under an approval uses it up.
+ * `SensitiveRefusal` or an `ApprovalRequired`. A 200 under an approval uses it up, unless it is one that lasts.
  */
 export const PermissionCheckBody = z
   .object({

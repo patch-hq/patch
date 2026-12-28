@@ -20,6 +20,11 @@ export type { Names } from './define.js';
 
 export const areaOf = (id: ActionId): Area => ACTIONS[id].area;
 export const mintsOf = (id: ActionId): boolean => ACTIONS[id].mints;
+/** Whether one approval of these is good for more than one request: only when it is for every one of them. */
+export const lastsOf = (uses: readonly SensitiveUse[]): boolean =>
+  uses.every((u) => ACTIONS[u.action].lasts);
+
+const LASTS_WORDS = 'Every use until this turn ends, for an hour at most';
 
 /** The subject as the action defines it, or a thrown error naming what is wrong with it. */
 export function checkedSubject(use: SensitiveUse): unknown {
@@ -49,6 +54,7 @@ export function cardOf(
   const listed = [
     ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
     ...uses.flatMap((u) => ACTIONS[u.action].details(checkedSubject(u) as never, names)),
+    ...(lastsOf(uses) ? [{ label: 'Covers', value: LASTS_WORDS, kind: 'text' } as const] : []),
   ].map((d) => ({ ...d, value: cleanValue(d) }));
   const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
   if (once.size > MAX_DETAILS) {
@@ -59,7 +65,7 @@ export function cardOf(
     area,
     title,
     details: [...once.values()],
-    canAlways: uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
+    canAlways: !lastsOf(uses) && uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
     ...(askedBy !== undefined
       ? { askedBy: cleanValue({ label: 'Asked by', value: askedBy, kind: 'text' }).slice(0, 200) }
       : {}),

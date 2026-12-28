@@ -8,6 +8,7 @@ import {
   chatsOf,
   HOST_CALLER_ID,
   inLineage,
+  lastsOf,
   lineageOf,
   mintsOf,
   SENSITIVE_ACTIONS_PROTOCOL,
@@ -110,7 +111,7 @@ export class Permissions {
     const chatIds = new Set(uses.flatMap(chatsOf));
     const reached = await this.rows(chatIds);
     const digest = digestOf({ uses, runs: request.runs, restricted });
-    const use = { hostId: asker.hostId, chatId: asker.chatId, digest };
+    const use = { hostId: asker.hostId, chatId: asker.chatId, cardChatId, digest };
 
     const lineageCounts =
       request.lineage !== 'not-enough' && !(restricted && request.lineage === 'unless-restricted');
@@ -141,7 +142,7 @@ export class Permissions {
       }
     }
     if (verdict === 'allow') return { ok: true };
-    const given = approvals.useGiven(use);
+    const given = approvals.useGiven(use, (a) => this.approver(a) !== undefined);
     if (given) return this.approved(given, uses);
 
     if ((this.deps.protocolOf(asker.hostId) ?? 0) < SENSITIVE_ACTIONS_PROTOCOL) {
@@ -149,7 +150,7 @@ export class Permissions {
     }
     return this.ask(
       request,
-      { ...use, cardChatId },
+      use,
       source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
       {
         chat: (id) => {
@@ -229,6 +230,7 @@ export class Permissions {
       ...asked,
       uses,
       card,
+      ...(lastsOf(uses) ? { lasts: true } : {}),
       ...(scopes === undefined ? {} : { scopes: [...scopes] }),
     });
     if (typeof open === 'string') return this.refuse(open, uses);
@@ -245,10 +247,13 @@ export class Permissions {
 
   /** The request runs as the person who approved it, so long as they could still approve it. */
   private approved(approval: Approval, uses: Uses): Permission {
-    const approver = this.deps.personsApp(approval.approvedBy ?? '');
-    return approver && mayApprove(approver, approval)
-      ? { ok: true, approver }
-      : this.refuse('approval_not_given', uses);
+    const approver = this.approver(approval);
+    return approver ? { ok: true, approver } : this.refuse('approval_not_given', uses);
+  }
+
+  private approver(approval: Approval): SurfaceCaller | undefined {
+    const app = this.deps.personsApp(approval.approvedBy ?? '');
+    return app && mayApprove(app, approval) ? app : undefined;
   }
 
   private async rows(chatIds: ReadonlySet<string>): Promise<Map<string, ChatSummary>> {

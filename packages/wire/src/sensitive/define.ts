@@ -12,6 +12,11 @@ export interface ActionDef {
   area: Area;
   /** Creating a credential: asks every time, offers no "always", and ignores the setting's Always allow. */
   mints: boolean;
+  /**
+   * One approval is good for every such request until its hour ends, from the chat its card is on and that chat's
+   * subagents. The subject names the turn, so another turn's request is another request.
+   */
+  lasts: boolean;
   /** Fixed wording. Never built from a request. */
   title: string;
   subject: z.ZodTypeAny;
@@ -40,6 +45,7 @@ export const accountName = (names: Names, accountId: string): string =>
 interface Spec<S extends z.ZodTypeAny> {
   area: Area;
   mints?: true;
+  lasts?: true;
   title: string;
   subject: S;
   details: (subject: z.infer<S>, names: Names) => Detail[];
@@ -50,6 +56,7 @@ export function action<S extends z.ZodTypeAny>(spec: Spec<S>): ActionDef {
   return {
     area: spec.area,
     mints: spec.mints === true,
+    lasts: spec.lasts === true,
     title: spec.title,
     subject: spec.subject,
     details: spec.details as ActionDef['details'],

@@ -118,6 +118,38 @@ describe('one approval', () => {
   });
 });
 
+describe('one that lasts', () => {
+  const lasting = { lasts: true } as const;
+
+  it("is good for every such request of its chat and that chat's subagents until its hour ends", () => {
+    const l = load();
+    const a = opened(l, lasting);
+    l.answer(a.id, yes);
+    expect(l.use(a.id, a)).toMatchObject({ state: 'approved' });
+    for (const chatId of ['c1', 'sub', 'c1']) {
+      expect(l.useGiven(asked({ chatId }))?.id).toBe(a.id);
+    }
+    for (const over of [{ hostId: 'h2' }, { digest: 'd2' }, { chatId: 'c2', cardChatId: 'c2' }]) {
+      expect(l.useGiven(asked(over))).toBeUndefined();
+    }
+    now += APPROVAL_LIFE_MS;
+    expect(l.useGiven(asked())).toBeUndefined();
+  });
+
+  it('ends for its chat when told to, after a restart too, and takes nothing else with it', () => {
+    const l = load();
+    const a = opened(l, lasting);
+    const other = opened(l, { ...lasting, cardChatId: 'c2', chatId: 'c2' });
+    const once = opened(l, { digest: 'd2' });
+    for (const { id } of [a, other, once]) l.answer(id, yes);
+    l.endLasting('c1');
+    const after = load();
+    expect(after.useGiven(a)).toBeUndefined();
+    expect(after.useGiven(other)?.id).toBe(other.id);
+    expect(after.useGiven(once)?.id).toBe(once.id);
+  });
+});
+
 describe('many', () => {
   it('share one card while the identical request waits, and only then', () => {
     const l = load();

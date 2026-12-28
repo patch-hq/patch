@@ -988,6 +988,19 @@ restricted chat or turn (`08-triggers-and-jobs.md` § Outside content). The card
 the sites, the file, and the cookies and stored items set, never their values. A file
 is read once, before the question. A person's own terminal has the whole profile.
 
+Restricted runs. A restricted chat or turn asks a person before it uses a signed-in
+tab (`10-auth.md` § Callers): to open one, to send one to an address, or to do anything
+with one already open, its own included. The approval lasts: it covers every such call on
+that site by the chat and its subagents until the turn ends. The turn is the one running
+in the outermost chat above the caller; with none running, each call asks by itself. The
+site is where the tab is when the call runs. If the tab has gone elsewhere the call does
+not run, and if it goes elsewhere meanwhile, even to come back, nothing it returned is
+given (`tab_moved`); the next call asks about the new site. A call gives back only what
+its site holds: frames of other sites are left out of a read and blanked in a
+screenshot, and console, network, dialog and download entries of other sites are left
+out. The list of tabs shows a signed-in tab's site without its title. A throwaway tab,
+and closing any tab, is free. `patch_browser_state` asks apart, once a call.
+
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
 network requests, readable through `_console` and `_network`; a response body is

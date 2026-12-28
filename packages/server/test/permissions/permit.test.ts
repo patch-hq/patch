@@ -357,3 +357,69 @@ describe('what a listing shows', () => {
     expect(await shown(r)).toEqual(['me', 'child', 'helper']);
   });
 });
+
+describe('an approval that lasts', () => {
+  const onSite = (chatId: string, over: { site?: string; turn?: string } = {}): Request => ({
+    asker: { hostId: 'h1', chatId, restricted: true },
+    uses: [
+      use('computer.browser-site', {
+        computer: 'h1',
+        site: 'https://a.example',
+        turn: 't1',
+        ...over,
+      }),
+    ],
+    runs: null,
+    lineage: 'unless-restricted',
+  });
+  const given = async (r: ReturnType<typeof rig>, request = onSite('me')) => {
+    const { approvalId, card } = cardFrom(await r.permissions.permit(request));
+    r.answer(approvalId);
+    return card;
+  };
+
+  it('covers the turn on that site, for the chat and its subagents, and nothing further, Always allow or not', async () => {
+    for (const mode of ['ask', 'always'] as const) {
+      const r = rig();
+      r.state.mode = mode;
+      r.allowances.allow('me', 'computers');
+      const card = await given(r);
+      expect(card.canAlways).toBe(false);
+      expect(card.details.at(-1)).toMatchObject({
+        label: 'Covers',
+        value: 'Every use until this turn ends, for an hour at most',
+      });
+      for (const chat of ['me', 'helper', 'me']) {
+        expect(await r.permissions.permit(onSite(chat))).toMatchObject({ ok: true });
+      }
+      for (const request of [
+        onSite('me', { turn: 't2' }),
+        onSite('me', { site: 'https://b.example' }),
+        onSite('other'),
+        onSite('child'),
+      ]) {
+        expect(why(await r.permissions.permit(request))).toBe('approval_required');
+      }
+    }
+  });
+
+  it('is worth nothing once the setting is off, and is asked for again once the app that gave it is signed out', async () => {
+    const r = rig();
+    await given(r);
+    r.state.mode = 'off';
+    expect(why(await r.permissions.permit(onSite('me')))).toBe('sensitive_off');
+    r.state.mode = 'ask';
+    r.apps.clear();
+    expect(why(await r.permissions.permit(onSite('me')))).toBe('approval_required');
+  });
+
+  it('is used up by one request when something else is asked for with it', async () => {
+    const r = rig();
+    const both = onSite('me');
+    both.uses.push(use('chat.change', { chat: 'other', change: 'c' }));
+    const card = await given(r, both);
+    expect(card.details.map((d) => d.label)).not.toContain('Covers');
+    expect(await r.permissions.permit(both)).toMatchObject({ ok: true });
+    expect(why(await r.permissions.permit(both))).toBe('approval_required');
+  });
+});

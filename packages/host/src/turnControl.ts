@@ -182,6 +182,13 @@ export class TurnControl<Run = unknown> {
     return this.running.get(turnKey(chatId, branchId))?.run;
   }
 
+  /** The turn running in the chat, its main track's before a side branch's. */
+  turnIdOf(chatId: string): string | undefined {
+    const main = this.running.get(chatId);
+    if (main) return main.turnId;
+    return [...this.running.values()].find((t) => t.chatId === chatId)?.turnId;
+  }
+
   /** Aborted when the turn running now is ended. */
   signalOf(chatId: string): AbortSignal | undefined {
     return this.running.get(chatId)?.abort.signal;
