@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveSkillEditTarget } from '../src/lib/skillEditTarget';
+import { resolveSkillEditTarget } from '../src/index.js';
 
 describe('resolveSkillEditTarget', () => {
   it('is null when no skill is chosen — nothing to link to or explain', () => {

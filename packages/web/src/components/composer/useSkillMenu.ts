@@ -152,7 +152,6 @@ export function useSkillMenu({
       paths: data?.paths ?? {},
       frontmatter: data?.frontmatter ?? {},
       hostId: hostId ?? '',
-      folder: trimmedFolder,
     },
   };
 }

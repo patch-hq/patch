@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
-import type { findChipTokens } from '@patch/client';
+import { type findChipTokens, resolveSkillEditTarget, type SkillEditTarget } from '@patch/client';
+import { openFile } from '../../files/openFile.js';
 import { computeTooltipPosition, type TooltipPosition } from '../../lib/tooltipPosition.js';
 import { SkillPreviewPanel } from '../SkillPreviewPanel.js';
 import { BUILTIN_COMMANDS, type useSkillMenu } from './useSkillMenu.js';
@@ -9,6 +10,7 @@ import { BUILTIN_COMMANDS, type useSkillMenu } from './useSkillMenu.js';
 interface PreviewState {
   name: string;
   isBuiltin: boolean;
+  target: SkillEditTarget;
   rect: DOMRect;
 }
 
@@ -56,11 +58,17 @@ export function ChipMirror({ body, chips, providerCommands, skillData }: Props):
   }
   useEffect(() => cancelClose, []);
 
-  const stateFor = (name: string, target: HTMLElement): PreviewState => ({
-    name,
-    isBuiltin: BUILTIN_COMMANDS.some((c) => c.name === name),
-    rect: target.getBoundingClientRect(),
-  });
+  const stateFor = (name: string, chip: HTMLElement): PreviewState => {
+    const isBuiltin = BUILTIN_COMMANDS.some((c) => c.name === name);
+    return {
+      name,
+      isBuiltin,
+      target: isBuiltin
+        ? null
+        : resolveSkillEditTarget({ skill: name, paths: skillData.paths, hostId: skillData.hostId }),
+      rect: chip.getBoundingClientRect(),
+    };
+  };
 
   const nodes: JSX.Element[] = [];
   let cursor = 0;
@@ -81,8 +89,11 @@ export function ChipMirror({ body, chips, providerCommands, skillData }: Props):
         onMouseLeave={() => scheduleClose(chip.name)}
         onClick={(e) => {
           e.preventDefault();
-          const target = e.currentTarget;
-          setPreview((cur) => (cur?.name === chip.name ? null : stateFor(chip.name, target)));
+          const next = stateFor(chip.name, e.currentTarget);
+          if (next.target && 'path' in next.target) {
+            setPreview(null);
+            openFile(next.target.hostId, next.target.path, { intent: 'add' });
+          } else setPreview(next);
         }}
       >
         /{chip.name}
@@ -122,10 +133,8 @@ export function ChipMirror({ body, chips, providerCommands, skillData }: Props):
                     ? BUILTIN_COMMANDS.find((c) => c.name === preview.name)?.description
                     : skillData.descriptions[preview.name],
                 }}
-                paths={skillData.paths}
+                target={preview.target}
                 frontmatter={skillData.frontmatter}
-                hostId={skillData.hostId}
-                folder={skillData.folder}
               />
             </div>,
             document.body,

@@ -300,11 +300,11 @@ describe('ChatRoute — Skill tool call', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows the reason instead of a link when the skill lives outside the chat folder', async () => {
+  it('shows the reason when the host does not have the skill', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plant'],
-      paths: { plant: '/home/tom/.claude/skills/plant.md' },
-      descriptions: { plant: 'Sow what is in season.' },
+      skills: [],
+      paths: {},
+      descriptions: {},
       frontmatter: {},
     });
     seedDeployChat('/home/tom/projects/bus');
@@ -320,14 +320,14 @@ describe('ChatRoute — Skill tool call', () => {
 
     screen.getByTestId('tool-call-summary').click();
     const reason = await screen.findByTestId('tool-call-skill-unavailable');
-    expect(reason.textContent).toContain('outside this folder');
-    expect(screen.queryByTestId('tool-call-skill-link')).toBeNull();
+    expect(reason.textContent).toContain('not found on this host');
   });
 
-  it('draws a skill it cannot open as an inert chip whose tooltip says why', async () => {
+  it('opens a skill from outside the chat folder when its chip is clicked', async () => {
+    const path = '/home/tom/.claude/skills/process-bits/SKILL.md';
     vi.spyOn(api, 'skills').mockResolvedValue({
       skills: ['process-bits'],
-      paths: { 'process-bits': '/home/tom/.claude/skills/process-bits/SKILL.md' },
+      paths: { 'process-bits': path },
       descriptions: {},
       frontmatter: {},
     });
@@ -341,10 +341,11 @@ describe('ChatRoute — Skill tool call', () => {
     } as never);
     renderChat('c1');
 
-    const chip = await screen.findByTestId('msg-skill-chip-inert');
+    const chip = await screen.findByTestId('msg-skill-link');
     expect(chip.textContent).toBe('Process bits');
-    expect(chip.getAttribute('title')).toContain('outside this folder');
-    expect(screen.queryByTestId('msg-skill-link')).toBeNull();
+    fireEvent.click(chip);
+    const { hostId } = useChatStore.getState().chats['c1']!;
+    expect(findTab(useLayoutStore.getState(), { kind: 'file', hostId, path })).toBeDefined();
   });
 });
 

@@ -1,9 +1,13 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
-import { withAction, withChatMode, permissionModeLabel } from '@patch/client';
+import {
+  withAction,
+  withChatMode,
+  permissionModeLabel,
+  resolveSkillEditTarget,
+} from '@patch/client';
 import { resolvePermissionModeForModel, type PermissionMode } from '@patch/wire';
 import { useOpenFile } from '../../lib/workspace';
-import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
 import { PERMISSION_MODE_ORDER, offeredPermissionModes } from '../../lib/permissionModes';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
