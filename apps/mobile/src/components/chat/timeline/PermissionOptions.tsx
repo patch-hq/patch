@@ -54,7 +54,7 @@ export function PermissionOptions({
           multiline
           value={denyReason}
           onChangeText={setDenyReason}
-          placeholder="Tell Claude why (optional)"
+          placeholder="Reason (optional)"
           placeholderTextColor={colors.ink3}
           style={{
             ...typography.body,
@@ -87,7 +87,7 @@ export function PermissionOptions({
         : `Yes, allow all ${entry.tool ?? 'tools'} during this session`,
       decision: 'approve_with_session_allow',
     },
-    { key: 'deny', label: 'No, tell Claude what to do differently', decision: 'deny' },
+    { key: 'deny', label: 'No, tell the agent what to do differently', decision: 'deny' },
   ] as const;
   return (
     <>

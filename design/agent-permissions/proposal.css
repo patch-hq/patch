@@ -1,0 +1,6 @@
+.ap-detail{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0;font-size:14px}
+.ap-detail dt{color:var(--ink-3,#645c50)}.ap-detail dd{margin:0}
+.ap-back{position:fixed;inset:0;background:rgba(20,16,10,.4);display:grid;place-items:center;z-index:99}
+.dev-source-badge{display:none!important}
+@media(max-width:760px){.sb,.sidebar-backdrop,.set-nav{display:none!important}}
+.permission-buttons{margin-top:12px;flex-wrap:wrap}.permission-buttons button{display:inline-flex;align-items:center}

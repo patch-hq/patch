@@ -1,0 +1,49 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Desktop: a chat asks",
+   "path": "index.html"
+  },
+  {
+   "id": "desktop-approved",
+   "name": "Desktop: approved",
+   "path": "desktop-approved.html"
+  },
+  {
+   "id": "desktop-ask",
+   "name": "Desktop: setting on Ask",
+   "path": "desktop-ask.html"
+  },
+  {
+   "id": "desktop-warning",
+   "name": "Desktop: warning before Always allow",
+   "path": "desktop-warning.html"
+  },
+  {
+   "id": "desktop-always",
+   "name": "Desktop: setting on Always allow",
+   "path": "desktop-always.html"
+  },
+  {
+   "id": "phone-ask",
+   "name": "Phone: a chat asks",
+   "path": "phone-ask.html"
+  },
+  {
+   "id": "phone-setting",
+   "name": "Phone: setting on Ask",
+   "path": "phone-setting.html"
+  },
+  {
+   "id": "phone-warning",
+   "name": "Phone: warning before Always allow",
+   "path": "phone-warning.html"
+  },
+  {
+   "id": "phone-always",
+   "name": "Phone: setting on Always allow",
+   "path": "phone-always.html"
+  }
+ ]
+}
