@@ -109,10 +109,10 @@ export function FileSearchResults({
         </Section>
       ) : null}
       {search.truncated ? (
-        <Text style={note}>More matches than shown. Narrow the search.</Text>
+        <Text style={note}>Some matches are not shown. Narrow the search.</Text>
       ) : null}
       {search.error ? <Text style={{ ...note, color: colors.red }}>{search.error}</Text> : null}
-      {!search.searching && !search.error && nothing ? (
+      {!search.searching && !search.error && !search.truncated && nothing ? (
         <Text style={note}>Nothing found</Text>
       ) : null}
     </>
