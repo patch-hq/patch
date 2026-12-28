@@ -36,8 +36,8 @@ describeRealBrowser('BrowserManager — tab ids survive a host restart', () => {
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   }
 
-  function manager(display: string): BrowserManager {
-    const m = new BrowserManager({ root: root!, logger: silent, virtualDisplay: display });
+  function manager(): BrowserManager {
+    const m = new BrowserManager({ root: root!, logger: silent, runDir: join(root!, 'run') });
     managers.push(m);
     return m;
   }
@@ -45,13 +45,13 @@ describeRealBrowser('BrowserManager — tab ids survive a host restart', () => {
   it('reopens a logged-in tab at its last address under the same id', async () => {
     const base = await start();
     root = mkdtempSync(join(tmpdir(), 'patch-browser-restart-'));
-    const before = manager(':61');
+    const before = manager();
     const { tabId } = await before.open({ url: `${base}/one` });
     const page = await before.read(tabId, { mode: 'text' });
     expect(page.text).toContain('page /one');
     await before.dispose();
 
-    const after = manager(':62');
+    const after = manager();
     const again = await after.read(tabId, { mode: 'text' });
     expect(again.text).toContain('page /one');
     expect(again.notices?.join(' ')).toContain('restart');
@@ -61,12 +61,12 @@ describeRealBrowser('BrowserManager — tab ids survive a host restart', () => {
   it('does not bring back a tab that was closed on purpose', async () => {
     const base = await start();
     root = mkdtempSync(join(tmpdir(), 'patch-browser-restart-'));
-    const before = manager(':63');
+    const before = manager();
     const { tabId } = await before.open({ url: `${base}/two` });
     await before.close(tabId);
     await before.dispose();
 
-    const after = manager(':64');
+    const after = manager();
     await expect(after.read(tabId)).rejects.toBeInstanceOf(TabNotFoundError);
   }, 60_000);
 });

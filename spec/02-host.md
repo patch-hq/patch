@@ -908,6 +908,15 @@ with no `DISPLAY`, that `Xvfb` is on the `PATH` to open one. A host that
 already has a real display (a desktop Mac, a Linux box someone is logged
 into) uses that one directly and never starts its own Xvfb.
 
+The host's own Xvfb is private to the host's user, since whoever can open a
+display can watch the signed-in browser and type into it. It admits only a
+client holding a random cookie made each time it starts, kept in
+`run/browser.xauth`, readable by its owner alone (§ Local listeners), and handed
+to Chromium through `XAUTHORITY`. Xvfb picks a free display number itself and
+reports it to the host, so nobody can take a known number first. Xvfb exiting
+before it is ready, or a socket folder (`/tmp/.X11-unix`) another user could
+replace sockets in, fails the launch with the reason.
+
 Computer use is off by default. `patch_browser_mouse` and
 `patch_browser_key` (acting by screen position) refuse to run until the user
 has answered a permission card — Approve, Always allow, or Deny — the first

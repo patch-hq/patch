@@ -116,11 +116,11 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
     tmpDirs = [];
   });
 
-  async function setup(display: string, checkIntervalMs = 100) {
+  async function setup(checkIntervalMs = 100) {
     fixture = await startFixture();
     const root = mkdtempSync(join(tmpdir(), 'patch-handoff-'));
     tmpDirs.push(root);
-    const browser = new BrowserManager({ root, logger: silent, virtualDisplay: display });
+    const browser = new BrowserManager({ root, logger: silent, runDir: join(root, 'run') });
     managers.push(browser);
     const events: WireEvent[] = [];
     const handoff = new BrowserHandoff({
@@ -161,7 +161,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
     );
 
   it('streams the tab, lets the user type a password, and returns nothing they typed', async () => {
-    const { browser, handoff, events, tab, fixture } = await setup(':96');
+    const { browser, handoff, events, tab, fixture } = await setup();
     const result = handoff.request({
       chatId: 'c1',
       tabId: tab.tabId,
@@ -221,7 +221,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it("redacts what the user typed from the agent's read of the tab after the hand-off", async () => {
-    const { browser, handoff, events, tab } = await setup(':95');
+    const { browser, handoff, events, tab } = await setup();
     const result = handoff.request({ chatId: 'c1', tabId: tab.tabId, reason: 'Sign in' });
     await until(() => stateOf(events).length > 0, 'prompt');
     const id = stateOf(events)[0]!.handoffId;
@@ -244,7 +244,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it('ends as cancelled, and as timeout, and refuses input for a hand-off that is not live', async () => {
-    const { handoff, events, tab, browser } = await setup(':95');
+    const { handoff, events, tab, browser } = await setup();
     const first = handoff.request({ chatId: 'c1', tabId: tab.tabId, reason: 'x' });
     await until(() => stateOf(events).length > 0, 'prompt');
     handoff.control('c1', 'cancel', stateOf(events)[0]!.handoffId);
@@ -264,7 +264,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it('ends as tab_closed when the tab goes away under the user', async () => {
-    const { handoff, events, tab, browser } = await setup(':94');
+    const { handoff, events, tab, browser } = await setup();
     const run = handoff.request({ chatId: 'c1', tabId: tab.tabId, reason: 'x' });
     await until(() => framesOf(events).length > 0, 'a frame');
     await browser.close(tab.tabId);
@@ -272,7 +272,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it('streams read-only frames to a watcher with no hand-off, and stops when the watch lapses', async () => {
-    const { handoff, events, tab, browser } = await setup(':93');
+    const { handoff, events, tab, browser } = await setup();
     handoff.watch('c1', undefined, true, { viewerId: 'v1' }); // the chat's own latest tab
     // A still page paints once, so it sends one frame until something changes.
     await until(() => framesOf(events).length >= 1, 'a frame');
@@ -288,7 +288,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it('relays the OAuth loopback callback to the waiting process without exposing the code', async () => {
-    const { handoff, events, tab, browser } = await setup(':92');
+    const { handoff, events, tab, browser } = await setup();
     const received: string[] = [];
     const listener = createServer((req, res) => {
       received.push(req.url ?? '');
@@ -327,7 +327,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it('fails loudly, and gives the tab back, when nothing is listening on the callback port', async () => {
-    const { handoff, events, tab, browser } = await setup(':91');
+    const { handoff, events, tab, browser } = await setup();
     const dead = createServer();
     await new Promise<void>((r) => dead.listen(0, '127.0.0.1', r));
     const port = (dead.address() as AddressInfo).port;
@@ -388,7 +388,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   }
 
   it('pauses the agent while the user drives, and tells it to look again when handed back', async () => {
-    const { browser, handoff, tab } = await setup(':51');
+    const { browser, handoff, tab } = await setup();
     keepWatching(handoff, tab.tabId, { viewerId: 'v1' });
     // Just using the page takes it over: no button needed.
     await handoff.viewInput('c1', tab.tabId, { kind: 'pointer', action: 'click', x: 60, y: 180 });
@@ -411,7 +411,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it("lays the page out at a large view's size and pixel ratio, then puts the agent's size back", async () => {
-    const { browser, handoff, events, tab } = await setup(':52');
+    const { browser, handoff, events, tab } = await setup();
     const closeLarge = keepWatching(handoff, tab.tabId, {
       viewerId: 'v1',
       viewport: { width: 700, height: 500, scale: 2 },
@@ -448,7 +448,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it('drags to select text and copies it to the user', async () => {
-    const { handoff, events, tab, fixture } = await setup(':53');
+    const { handoff, events, tab, fixture } = await setup();
     keepWatching(handoff, tab.tabId, { viewerId: 'v1' });
     await handoff.viewInput('c1', tab.tabId, {
       kind: 'nav',
@@ -473,7 +473,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
   });
 
   it('shows the sign-in form to the surface during a hand-off and fills it from its own fields', async () => {
-    const { browser, handoff, events, tab, fixture } = await setup(':54');
+    const { browser, handoff, events, tab, fixture } = await setup();
     await browser.navigate(tab.tabId, 'goto', `${fixture.baseUrl}/login`);
     const result = handoff.request({ chatId: 'c1', tabId: tab.tabId, reason: 'Sign in' });
     await until(
