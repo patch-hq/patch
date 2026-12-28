@@ -5,48 +5,13 @@ import React from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import type { SensitiveCard as Card } from '@patch/wire';
 import { sensitiveCardView, type PermissionAnswer } from '@patch/client';
-import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
+import { fonts, space, useTheme } from '../../lib/theme';
 import { Group } from '../ui/Group';
 import { Row } from '../ui/Row';
-import { ScrollBox } from '../ui/ScrollBox';
+import { SensitiveDetails } from './SensitiveDetails';
 
 /** Everything on screen with the values: the chat's header and message box, the system bars, the title and the answers. */
 const REST_OF_SCREEN = 460;
-
-type Detail = ReturnType<typeof sensitiveCardView>['details'][number];
-
-function DetailRow({ detail }: { detail: Detail }): React.ReactElement {
-  const colors = useTheme();
-  const { height } = useWindowDimensions();
-  const value = <Text style={{ ...typography.meta, color: colors.ink }}>{detail.value}</Text>;
-  const label = { ...typography.meta, color: colors.ink3 };
-  if (detail.kind === 'quote') {
-    return (
-      <View style={{ gap: space.xs }}>
-        <Text style={label}>{detail.label}</Text>
-        <View
-          style={{
-            overflow: 'hidden',
-            borderRadius: radii.radius,
-            borderWidth: 1,
-            borderColor: colors.divider,
-            backgroundColor: colors.bgSoft,
-          }}
-        >
-          <ScrollBox maxHeight={height * 0.25} label={detail.label} testID="sensitive-quote">
-            <View style={{ padding: space.md }}>{value}</View>
-          </ScrollBox>
-        </View>
-      </View>
-    );
-  }
-  return (
-    <View style={{ flexDirection: 'row', gap: space.md, overflow: 'hidden' }}>
-      <Text style={{ ...label, minWidth: 64, maxWidth: '40%' }}>{detail.label}</Text>
-      <View style={{ flex: 1 }}>{value}</View>
-    </View>
-  );
-}
 
 export function SensitiveCard({
   card,
@@ -59,7 +24,7 @@ export function SensitiveCard({
   onAnswer?: ((answer: PermissionAnswer) => void) | undefined;
 }): React.ReactElement {
   const colors = useTheme();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const { title, details, answers } = sensitiveCardView(card);
   return (
     <Group
@@ -80,17 +45,11 @@ export function SensitiveCard({
           {title}
         </Text>
         {details.length > 0 ? (
-          <ScrollBox
+          <SensitiveDetails
+            key={width}
+            details={details}
             maxHeight={Math.max(96, Math.min(height * 0.42, height - REST_OF_SCREEN))}
-            label="Details"
-            testID="sensitive-details"
-          >
-            <View style={{ paddingHorizontal: space.md + 2, gap: space.xs }}>
-              {details.map((d, i) => (
-                <DetailRow key={i} detail={d} />
-              ))}
-            </View>
-          </ScrollBox>
+          />
         ) : null}
         {outcome ? <View style={{ paddingHorizontal: space.md + 2 }}>{outcome}</View> : null}
       </View>

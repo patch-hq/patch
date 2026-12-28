@@ -7,6 +7,7 @@ import { answerPermission, useChatStore, type ChatEventEntry } from '@patch/clie
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
 import { __setWindowDimensions } from './stubs/react-native';
 import {
+  actSync,
   byTestId,
   findAllHost,
   findHost,
@@ -98,15 +99,43 @@ describe('a sensitive action’s card (phone)', () => {
     },
   );
 
-  it('shows a way down while there is more to read, and none at the end', () => {
+  it('shows one way down while anything is unread: the quote on screen, else the card', () => {
     const root = show();
-    const quote = findHost(root, byTestId('sensitive-quote'));
-    expect(queryHost(root, byTestId('sensitive-quote-more'))).toBeNull();
-    quote.props['onLayout']({ nativeEvent: { layout: { height: 200 } } });
-    quote.props['onContentSizeChange'](300, 5000);
-    expect(queryHost(root, byTestId('sensitive-quote-more'))).not.toBeNull();
-    quote.props['onScroll']({ nativeEvent: { contentOffset: { y: 4800 } } });
-    expect(queryHost(root, byTestId('sensitive-quote-more'))).toBeNull();
+    const arrows = () =>
+      ['sensitive-quote-more', 'sensitive-details-more'].filter((id) =>
+        queryHost(root, byTestId(id)),
+      );
+    const fire = (id: string, event: string, ...args: unknown[]) =>
+      actSync(() => findHost(root, byTestId(id)).props[event](...args));
+    const layout = (l: object) => ({ nativeEvent: { layout: l } });
+    const scrolledTo = (y: number) => ({ nativeEvent: { contentOffset: { y } } });
+    expect(arrows()).toEqual([]);
+
+    fire('sensitive-details', 'onLayout', layout({ height: 300 }));
+    fire('sensitive-details', 'onContentSizeChange', 300, 900);
+    fire('sensitive-quote-row', 'onLayout', layout({ y: 40, height: 220 }));
+    fire('sensitive-quote', 'onLayout', layout({ height: 200 }));
+    fire('sensitive-quote', 'onContentSizeChange', 300, 5000);
+    expect(arrows()).toEqual(['sensitive-quote-more']);
+
+    fire('sensitive-details', 'onScroll', scrolledTo(400));
+    expect(arrows()).toEqual(['sensitive-details-more']);
+
+    fire('sensitive-details', 'onScroll', scrolledTo(0));
+    fire('sensitive-quote', 'onScroll', scrolledTo(4800));
+    expect(arrows()).toEqual(['sensitive-details-more']);
+
+    fire('sensitive-details', 'onScroll', scrolledTo(600));
+    expect(arrows()).toEqual([]);
+  });
+
+  it('gives every label the width of the widest', () => {
+    const root = show();
+    const labels = () => findAllHost(root, byTestId('sensitive-label'));
+    [30, 64].forEach((width, i) =>
+      actSync(() => labels()[i]!.props['onLayout']({ nativeEvent: { layout: { width } } })),
+    );
+    expect(labels().map((l) => l.props['style'].minWidth)).toEqual([64, 64]);
   });
 
   it('shows how it ended, with no answers left', () => {
