@@ -23,6 +23,7 @@ import { platform } from '../platform.js';
 import { ApiError } from '../rest/request.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
 import { changeFrames, HostBack } from './frames.js';
+import { awaitSpawnAnswer } from './spawnAnswer.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
 
@@ -138,7 +139,12 @@ export const changeKinds = {
   'chat.spawn': kind<Spawn>({
     lane: (b) => b.chatId,
     idOf: (b) => b.chatId,
-    send: (b, signal) => api.createChat({ ...b, localId: b.chatId }, signal),
+    send: async (b, signal) => {
+      const made = await api.createChat({ ...b, localId: b.chatId }, signal);
+      // Held for a host that is away: it is the host's to take or refuse, and that is this change's outcome.
+      if (made.status === 'held') await awaitSpawnAnswer(b.chatId, signal);
+      return made;
+    },
   }),
   'chat.effort': kind<{ chatId: string; effort: ChatEffortRequestEvent['effort'] }>({
     lane: (b) => b.chatId,

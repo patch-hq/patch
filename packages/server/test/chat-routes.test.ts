@@ -139,7 +139,12 @@ describe('chat REST routes', () => {
       const started = Date.now();
       const first = await spawn();
       expect(first.statusCode).toBe(202);
-      expect(first.json()).toMatchObject({ chatId: 'device-chosen-id', folder: '/tmp/x' });
+      // `held` tells the device the host's own answer is still to come, so it waits for it.
+      expect(first.json()).toMatchObject({
+        chatId: 'device-chosen-id',
+        folder: '/tmp/x',
+        status: 'held',
+      });
       expect(Date.now() - started).toBeLessThan(2_000);
       const frames = () => hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request');
       expect(frames()).toHaveLength(1);
@@ -3212,7 +3217,10 @@ describe('chat REST routes', () => {
         payload: { message: 'misrouted' },
       });
       expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_xyz' });
+      expect(res.json()).toEqual({
+        error: 'chat not found: chat_does_not_exist_xyz',
+        code: 'not_found',
+      });
       // NO SILENT FALLBACK: the turn must NOT have been forwarded.
       expect(hostLink.sent.find((s) => s.event.type === 'chat.input')).toBeUndefined();
     });
@@ -3243,7 +3251,10 @@ describe('chat REST routes', () => {
         payload: { archived: true },
       });
       expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_zzz999' });
+      expect(res.json()).toEqual({
+        error: 'chat not found: chat_does_not_exist_zzz999',
+        code: 'not_found',
+      });
       // No-op: nothing forwarded to the host for a missing chat.
       expect(hostLink.sent.find((s) => s.event.type === 'chat.archive_request')).toBeUndefined();
     });
@@ -3256,7 +3267,10 @@ describe('chat REST routes', () => {
         payload: { pinned: true },
       });
       expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_zzz999' });
+      expect(res.json()).toEqual({
+        error: 'chat not found: chat_does_not_exist_zzz999',
+        code: 'not_found',
+      });
       expect(hostLink.sent.find((s) => s.event.type === 'chat.pin_request')).toBeUndefined();
     });
 

@@ -160,7 +160,7 @@ export function registerSpawnRoutes(
           await deps.chatState.holdSpawn({ chatId, hostId, folder, localId }),
         );
         deps.logger.info({ chatId, hostId, folder }, 'spawn held for an offline host');
-        return reply.code(202).send({ chatId, folder, status: 'pending' });
+        return reply.code(202).send({ chatId, folder, status: 'held' });
       }
 
       // The waiter is registered before the frame goes out so a fast reply is never missed.

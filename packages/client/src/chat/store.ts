@@ -49,7 +49,7 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   branchGraphs: Record<string, { activeBranchId: string; branches: ChatBranch[] }>;
   /** A side thread's own permission request, keyed `${chatId}::${branchId}`; the main transcript draws only the active track. */
   sideThreadPermissions: Record<string, PendingPermission[]>;
-  /** Chat ids the reducer remembers across batches (retracted spawns, rostered chats). */
+  /** Chat ids the reducer remembers across batches (rostered chats). */
   ledger: Ledger;
   /** Per-chat event timeline, for the chats this surface holds in memory. */
   timelines: Record<string, ChatEventEntry[]>;
@@ -80,7 +80,6 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   removeChat(chatId: string): ChatSnapshot | null;
   restoreChat(snapshot: ChatSnapshot): void;
   /** Drop a chat that never came into existence (a refused spawn) and ignore later events naming it. */
-  retractChat(chatId: string): void;
   _reset(): void;
 }
 
@@ -357,13 +356,6 @@ export const useChatStore = createAccountStore<ChatState>((set, get) => {
         branchGraphs: put(s.branchGraphs, snap.branchGraph),
         sideThreadPermissions: { ...s.sideThreadPermissions, ...snap.sideThreadPermissions },
       });
-    },
-
-    retractChat(chatId) {
-      const draft = createDraft(get());
-      ledgerAdd(draft, 'retracted', chatId);
-      set({ ledger: draft.ledger });
-      get().removeChat(chatId);
     },
 
     _reset() {
