@@ -1192,7 +1192,7 @@ describe('artifacts', () => {
       }
     });
 
-    it('shows new data at once, and gives the agent a burst of taps as one message, sent by the page for a surface below protocol 24', async () => {
+    it('shows new data at once, and gives the agent a burst of taps as one message, sent by the page for a surface below protocol 25', async () => {
       const { built, hostLink, registry } = await makeApp();
       speaks(built, registry, PAGE_ACTIONS_PROTOCOL - 1);
       try {

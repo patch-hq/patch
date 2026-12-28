@@ -50,7 +50,7 @@ export interface LiveSide {
   base: string;
   /**
    * How an action reaches the chat: `surface` asks the app showing the page, which sends it when
-   * the user says so; `self` posts it by the page's own link (surfaces below protocol 24); `none`
+   * the user says so; `self` posts it by the page's own link (surfaces below protocol 25); `none`
    * is for whoever only holds a share link.
    */
   acts: 'surface' | 'self' | 'none';
