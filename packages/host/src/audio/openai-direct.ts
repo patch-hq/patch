@@ -244,7 +244,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
     turn?.set(frame.text);
     if (!frame.final) return;
     this.userTurns.delete(frame.itemId);
-    this.host.userSaid(frame.text, turn && { turn });
+    this.host.userSaid(frame.text, { finished: true, turn });
     this.releaseHeldReplies();
   }
 
