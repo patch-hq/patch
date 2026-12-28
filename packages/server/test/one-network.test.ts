@@ -4,7 +4,7 @@
 // thing on another, and the two answers must match.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import type { WireEvent } from '@patch/wire';
+import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -15,8 +15,12 @@ const OTHER = 'host-b';
 /** The agent asking, on host-a, and the chats it started on each host. */
 const AGENT = 'agent-a';
 
-/** Each action, aimed at `host`: what it would do there to a chat (`chat`) or to the host itself. */
-type Action = (rig: Rig, ask: Asker, target: { host: string; chat: string }) => Promise<Answer>;
+/** Each action, aimed at `host`: what `by` (an agent, or a person at a host) does there to a chat (`chat`) or to the host itself. */
+type Action = (
+  rig: Rig,
+  ask: Asker,
+  target: { host: string; chat: string; by: string },
+) => Promise<Answer>;
 type Asker = (method: string, path: string, body?: unknown) => Promise<Answer>;
 
 const post =
@@ -73,11 +77,11 @@ const HOST_ACTIONS: Record<string, Action> = {
   'add a project folder': (_rig, ask, { host }) =>
     ask('POST', '/api/folders/add', { hostId: host, path: '/tmp/project' }),
   'read the log': (_rig, ask, { host }) => ask('GET', `/api/hosts/${host}/log?lines=5`),
-  'read the log over the link': (rig, _ask, { host }) =>
+  'read the log over the link': (rig, _ask, { host, by }) =>
     frame(rig, 'patch.host_log.response', (requestId) => ({
       type: 'patch.host_log.request',
       requestId,
-      sourceChatId: AGENT,
+      sourceChatId: by,
       host,
     })),
   'create a job': (rig, _ask, { host, chat }) =>
@@ -218,7 +222,8 @@ describe('one network: the same answer for a thing on the asking host and on ano
   const both = async (action: Action, ask: Asker, chat: (host: string) => string) => {
     const answers: Answer[] = [];
     for (const host of [ASKING, OTHER]) {
-      answers.push(await action(rig, ask, { host, chat: chat(host) }));
+      const by = ask === asAgent ? AGENT : HOST_CALLER_ID;
+      answers.push(await action(rig, ask, { host, chat: chat(host), by }));
     }
     return answers as [Answer, Answer];
   };
