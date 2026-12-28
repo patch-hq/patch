@@ -1,6 +1,6 @@
 // What `patch_browser_state` gives a chat of the one browser profile every chat signs in through
-// (spec/02 § State): the whole of it only where agents may reach other chats, and none of it to a
-// run started by outside content. The browser is a fake; the real one is in browser-agent.test.ts.
+// (spec/02 § State): its own open sites freely, any other once a person has said yes. The browser is a
+// fake; the real one is in browser-agent.test.ts.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -21,6 +21,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
 const LOCAL_KEY = 'local-secret';
@@ -48,7 +49,12 @@ afterEach(async () => {
 });
 
 /** `mine` has a tab on app.mine.example and `theirs` one on bank.example, in one signed-in profile. */
-async function setup({ agentsControlChats = false, restricted = false } = {}) {
+async function setup({
+  answer = 'deny' as 'approve' | 'deny',
+  restricted = false,
+  /** What happens between the question and the work. */
+  meanwhile = () => {},
+} = {}) {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-browser-state-')));
   let id = 0;
   const d = new Daemon({
@@ -59,7 +65,6 @@ async function setup({ agentsControlChats = false, restricted = false } = {}) {
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     generateChatId: () => `chat-${++id}`,
-    agentsControlChats: () => agentsControlChats,
   });
   daemon = d;
   const mine = await d.spawner.spawn({
@@ -93,13 +98,15 @@ async function setup({ agentsControlChats = false, restricted = false } = {}) {
     },
   };
   const tabs = (d.browser.manager as unknown as { tabsById: Map<string, unknown> }).tabsById;
-  const tab = (tabId: string, ownerChatId: string, url: string) =>
+  const at = new Map<string, string>();
+  const tab = (tabId: string, ownerChatId: string, url: string) => {
+    at.set(tabId, url);
     tabs.set(tabId, {
       tabId,
       ownerChatId,
       page: {
         context: () => context,
-        url: () => url,
+        url: () => at.get(tabId)!,
         isClosed: () => false,
         evaluate: async () => undefined,
         close: async () => undefined,
@@ -112,10 +119,22 @@ async function setup({ agentsControlChats = false, restricted = false } = {}) {
       driver: 'agent',
       driverWaiters: [],
     });
+  };
   tab('mine', mine, 'https://app.mine.example/inbox');
   tab('theirs', theirs, 'https://bank.example/');
 
-  const a = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon: d }));
+  const gate = testGate(answer);
+  const a = await buildControl(
+    testControlDeps({
+      localKey: LOCAL_KEY,
+      daemon: d,
+      gate: {
+        withApproval: gate.withApproval.bind(gate),
+        run: (chatId, work, options) =>
+          gate.run(chatId, { ...work, run: () => (meanwhile(), work.run()) }, options),
+      },
+    }),
+  );
   app = a;
   const state = async (body: object, headers: Record<string, string> = chatAuth(mine)) => {
     const res = await a.inject({
@@ -126,101 +145,187 @@ async function setup({ agentsControlChats = false, restricted = false } = {}) {
     });
     return { status: res.statusCode, body: res.json() };
   };
-  return { state, profile, added, file: join(root, 'state.json') };
+  /** What the person was asked, each as the card's subject without the computer's id. */
+  const asked = () =>
+    gate.asked.flatMap(({ uses }) =>
+      uses.map(({ action, subject }) => {
+        const { computer, ...rest } = subject as { computer?: string };
+        return { action, ...rest };
+      }),
+    );
+  return { state, profile, added, asked, at, file: join(root, 'state.json') };
 }
 
 const names = (state: { cookies: Array<{ name: string }> }) => state.cookies.map((c) => c.name);
 
-describe('patch_browser_state while agents may not reach other chats', () => {
-  it('gets only the sign-ins of the sites the chat has open', async () => {
+const BANK = 'https://bank.example';
+const MINE = 'https://app.mine.example';
+const browserUse = (rest: object) => ({ action: 'computer.browser', ...rest });
+
+describe("a chat's own open sites", () => {
+  it('are read, and the answer says what was left out and how to ask for it', async () => {
     const t = await setup();
     const got = await t.state({ action: 'get' });
     expect(got.status).toBe(200);
     expect(names(got.body.state)).toEqual(['own', 'shared']);
-    expect(got.body.state.origins).toEqual([origin('https://app.mine.example')]);
-    expect(got.body.covers).toContain('only the sites');
-    const asked = await t.state({ action: 'get', domain: 'bank.example' });
-    expect(asked.body.state).toEqual({ cookies: [], origins: [] });
+    expect(got.body.state.origins).toEqual([origin(MINE)]);
+    expect(got.body.covers).toContain('`sites`');
+    const byName = await t.state({ action: 'get', sites: ['app.mine.example'] });
+    expect(names(byName.body.state)).toEqual(['own', 'shared']);
+    expect(byName.body.covers).toBeUndefined();
+    expect(t.asked()).toEqual([]);
   });
 
-  it('saves only those too', async () => {
+  it('are saved, set and cleared, and nothing else is', async () => {
     const t = await setup();
     expect((await t.state({ action: 'save', path: t.file })).status).toBe(200);
     expect(names(JSON.parse(readFileSync(t.file, 'utf8')))).toEqual(['own', 'shared']);
+    const set = await t.state({
+      action: 'set',
+      cookies: [cookie('a', '.mine.example'), { name: 'b', value: 'v', url: `${MINE}/` }],
+      localStorage: { k: 'v' },
+    });
+    expect(set.status).toBe(200);
+    expect(t.added).toEqual(['a', 'b']);
+    expect((await t.state({ action: 'clear', cookies: true, localStorage: true })).status).toBe(
+      200,
+    );
+    expect(names(t.profile)).toEqual(['sibling', 'bank', 'lookalike']);
+    expect(t.asked()).toEqual([]);
+  });
+});
+
+describe('any other site', () => {
+  it('is given when a person says yes, exactly as named', async () => {
+    const t = await setup({ answer: 'approve' });
+    const got = await t.state({ action: 'get', sites: ['bank.example'] });
+    expect(names(got.body.state)).toEqual(['bank']);
+    expect(got.body.state.origins).toEqual([origin(BANK)]);
+    const all = await t.state({ action: 'get', sites: 'all' });
+    expect(names(all.body.state)).toHaveLength(5);
+    expect((await t.state({ action: 'save', path: t.file, sites: [MINE, BANK] })).status).toBe(200);
+    expect(names(JSON.parse(readFileSync(t.file, 'utf8')))).toEqual(['own', 'shared', 'bank']);
+    expect((await t.state({ action: 'clear', cookies: true, sites: [BANK] })).status).toBe(200);
+    expect(names(t.profile)).toEqual(['own', 'shared', 'sibling', 'lookalike']);
+    expect(t.asked()).toEqual([
+      browserUse({ op: 'get', sites: [BANK] }),
+      browserUse({ op: 'get', sites: 'all' }),
+      browserUse({ op: 'save', sites: [MINE, BANK], file: t.file }),
+      browserUse({ op: 'clear', sites: [BANK] }),
+    ]);
   });
 
   it.each([
-    ['a cookie by domain', { cookies: [cookie('x', 'bank.example')] }],
-    ['a cookie by url', { cookies: [{ name: 'x', value: 'y', url: 'https://bank.example/' }] }],
-    ['a cookie naming no site', { cookies: [{ name: 'x', value: 'y' }] }],
-    ['an origin', { origins: [origin('https://bank.example')] }],
-    ['one of each', { cookies: [cookie('x', 'app.mine.example'), cookie('y', 'bank.example')] }],
-  ])('refuses to set or load %s of a site it has no tab on', async (_what, given) => {
+    ['a cookie by domain', { cookies: [cookie('x', 'bank.example')] }, ['bank.example']],
+    [
+      'a cookie its subdomains are sent',
+      { cookies: [cookie('x', '.bank.example')] },
+      ['bank.example and its subdomains'],
+    ],
+    [
+      'a cookie by url',
+      { cookies: [{ name: 'x', value: 'x-secret', url: `${BANK}/` }] },
+      ['bank.example'],
+    ],
+    ['an origin', { origins: [origin(BANK)] }, [BANK]],
+    [
+      'one of its own and one of another',
+      { cookies: [cookie('x', 'app.mine.example'), cookie('y', 'bank.example')] },
+      ['app.mine.example', 'bank.example'],
+    ],
+  ])('is asked about for %s, naming no value', async (_what, given, sites) => {
     const t = await setup();
     writeFileSync(t.file, JSON.stringify(given));
     for (const body of [
       { action: 'set', ...given },
       { action: 'load', path: t.file },
     ]) {
-      const res = await t.state(body);
-      expect(res).toMatchObject({ status: 403, body: { error: 'agents_control_chats_off' } });
-    }
-    expect(t.added).toEqual([]);
-  });
-
-  it('sets the sign-in of a site it has open', async () => {
-    const t = await setup();
-    const res = await t.state({
-      action: 'set',
-      cookies: [
-        cookie('a', '.mine.example'),
-        { name: 'b', value: 'v', url: 'https://app.mine.example/' },
-      ],
-      localStorage: { k: 'v' },
-    });
-    expect(res.status).toBe(200);
-    expect(t.added).toEqual(['a', 'b']);
-  });
-
-  it('clears only the cookies of the sites it has open', async () => {
-    const t = await setup();
-    expect((await t.state({ action: 'clear', cookies: true })).status).toBe(200);
-    expect(names(t.profile)).toEqual(['sibling', 'bank', 'lookalike']);
-  });
-
-  it('gives a person’s own terminal the whole profile', async () => {
-    const t = await setup();
-    const got = await t.state({ action: 'get' }, PERSON);
-    expect(names(got.body.state)).toHaveLength(5);
-    expect(got.body.covers).toBeUndefined();
-  });
-});
-
-it('patch_browser_state covers the whole profile once agents may reach other chats', async () => {
-  const t = await setup({ agentsControlChats: true });
-  expect(names((await t.state({ action: 'get' })).body.state)).toHaveLength(5);
-  const set = await t.state({ action: 'set', cookies: [cookie('x', 'bank.example')] });
-  expect(set.status).toBe(200);
-});
-
-it.each([false, true])(
-  'patch_browser_state is refused to a restricted run (agents may reach other chats: %s)',
-  async (agentsControlChats) => {
-    const t = await setup({ restricted: true, agentsControlChats });
-    for (const body of [
-      { action: 'get' },
-      { action: 'set', cookies: [cookie('x', 'app.mine.example')] },
-      { action: 'save', path: t.file },
-      { action: 'load', path: t.file },
-      { action: 'clear', cookies: true },
-    ]) {
       expect(await t.state(body)).toMatchObject({
         status: 403,
-        body: { error: 'restricted_run' },
+        body: { error: 'approval_denied' },
       });
     }
-    expect(existsSync(t.file)).toBe(false);
+    expect(t.asked()).toMatchObject([
+      { op: 'set', sites },
+      { op: 'load', sites, file: t.file },
+    ]);
+    expect(JSON.stringify(t.asked())).not.toContain('secret');
     expect(t.added).toEqual([]);
-    expect(names(t.profile)).toHaveLength(5);
-  },
-);
+  });
+
+  it('is the page a tab is on, when its localStorage is cleared or written', async () => {
+    const t = await setup();
+    for (const body of [
+      { action: 'clear', localStorage: true },
+      { action: 'set', localStorage: { k: 'v' } },
+    ]) {
+      expect((await t.state({ tabId: 'theirs', ...body })).status).toBe(403);
+    }
+    expect(t.asked().filter((a) => a.action === 'computer.browser')).toMatchObject([
+      { op: 'clear', sites: [BANK] },
+      { op: 'set', sites: [BANK], names: `${BANK}: k` },
+    ]);
+  });
+
+  it('is not asked about when what was said is not a site, or a cookie names none', async () => {
+    const t = await setup();
+    for (const body of [
+      { action: 'get', sites: ['not a site'] },
+      { action: 'set', cookies: [{ name: 'x', value: 'y' }] },
+    ]) {
+      expect((await t.state(body)).status).toBe(400);
+    }
+    expect(t.asked()).toEqual([]);
+  });
+});
+
+describe('what was approved is what runs', () => {
+  it('a file changed after the question is not what is loaded', async () => {
+    let file = '';
+    const t = await setup({
+      answer: 'approve',
+      meanwhile: () =>
+        writeFileSync(file, JSON.stringify({ cookies: [cookie('swapped', 'x.example')] })),
+    });
+    file = t.file;
+    writeFileSync(file, JSON.stringify({ cookies: [cookie('asked', 'bank.example')] }));
+    expect((await t.state({ action: 'load', path: file })).status).toBe(200);
+    expect(t.added).toEqual(['asked']);
+  });
+
+  it("a tab that moved to another site keeps that site's localStorage", async () => {
+    let move = () => {};
+    const t = await setup({ restricted: true, answer: 'approve', meanwhile: () => move() });
+    move = () => t.at.set('mine', `${BANK}/`);
+    const res = await t.state({ action: 'set', localStorage: { k: 'v' } });
+    expect(res).toMatchObject({ status: 400, body: { message: expect.stringMatching(/moved/) } });
+  });
+});
+
+it('gives a person’s own terminal the whole profile, asking nobody', async () => {
+  const t = await setup();
+  const got = await t.state({ action: 'get' }, PERSON);
+  expect(names(got.body.state)).toHaveLength(5);
+  expect(got.body.covers).toBeUndefined();
+  const set = { action: 'set', cookies: [cookie('x', 'bank.example')] };
+  expect((await t.state(set, PERSON)).status).toBe(200);
+  expect(t.asked()).toEqual([]);
+});
+
+it('a run started by outside content is asked about even its own open sites', async () => {
+  const t = await setup({ restricted: true });
+  writeFileSync(t.file, JSON.stringify({ cookies: [cookie('x', 'app.mine.example')] }));
+  for (const body of [
+    { action: 'get' },
+    { action: 'set', cookies: [cookie('x', 'app.mine.example')] },
+    { action: 'save', path: join(root!, 'saved.json') },
+    { action: 'load', path: t.file },
+    { action: 'clear', cookies: true },
+  ]) {
+    expect((await t.state(body)).status).toBe(403);
+  }
+  expect(t.asked().map((a) => a.action)).toEqual(Array(5).fill('computer.browser'));
+  expect(existsSync(join(root!, 'saved.json'))).toBe(false);
+  expect(t.added).toEqual([]);
+  expect(names(t.profile)).toHaveLength(5);
+});

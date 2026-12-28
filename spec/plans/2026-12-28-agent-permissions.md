@@ -60,7 +60,8 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 
 - `spec/10-auth.md` § Callers describes the system and what it does not protect against. Every other spec points to it.
 - `needs_person` is left for what a host's own command line, or a credential in a file, may not do. `host_only`, `start_exceeds_parent` and the words of the old switch are gone.
-- `agentsControlChats` stays on the wire, worked out from the setting, until the minimum protocols pass 26.
+- A chat has the browser sign-ins of the sites its own tabs are on. Any other site, or the whole profile, is a Computers action whose card names the sites and what is done, never a value. A restricted run asks for its own sites too.
+- `agentsControlChats` stays on the wire, worked out from the setting, until the minimum protocols reach 27.
 - End-to-end tests run a real server and a real host with a connected app (`packages/server/test/e2e/`).
 
 ## Judged on

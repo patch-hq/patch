@@ -206,7 +206,7 @@ A run started by webhook text (a webhook job, a chat watch or a subscription: a 
 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - On Claude Code, its tool calls may name nothing in the Patch home but its own attachments and folders (`10-auth.md` § The authority of a turn, with what that cannot see).
-- It cannot use `patch_browser_state`: the browser profile holds every chat's sign-ins (`02-host.md`).
+- `patch_browser_state` asks a person every time, for its own open sites too (`02-host.md` § State).
 - A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded (the folder's own only where it is trusted, `04-chats-and-folders.md` § Folder trust). Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
 - A delivery into an existing chat changes only that turn's mode. It waits for the running turn instead of joining it, and the process is not restarted, so what the chat already loaded stays loaded.
 - The restriction outlasts the restricted turn: it holds on that branch until the next prompted turn that is not restricted begins. A turn the agent opens by itself (a background task of its own finished) inherits it, as does a process it left running. A message that arrives during such a turn waits for its end instead of joining it, unless it is sent now. After a host restart this is read from the branch's ledger.

@@ -103,6 +103,35 @@ export const COMPUTER_ACTIONS = {
     subject: strict({ ...on, change: str }),
     details: (s, n) => [...onComputer(s, n), ...text('Change', s.change)],
   }),
+  'computer.browser': action({
+    area: 'computers',
+    title: "Use the sign-ins in a computer's browser",
+    subject: strict({
+      ...on,
+      op: z.enum(['get', 'save', 'set', 'load', 'clear']),
+      sites: z.union([z.literal('all'), z.array(str)]),
+      names: optStr,
+      file: optStr,
+    }),
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text(
+        'Does',
+        {
+          get: 'Gives them to the agent',
+          save: 'Saves them to a file',
+          set: 'Changes them',
+          load: 'Changes them to what a file holds',
+          clear: 'Clears them',
+        }[s.op],
+      ),
+      ...(s.sites === 'all'
+        ? text('Sites', 'Every site in the browser')
+        : quote('Sites', s.sites.join('\n') || 'None')),
+      ...quote('Names', s.names),
+      ...path('File', s.file),
+    ],
+  }),
   'computer.diagnostics': action({
     area: 'computers',
     title: 'Run diagnostics on a computer',

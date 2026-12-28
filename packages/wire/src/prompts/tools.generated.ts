@@ -358,13 +358,17 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_browser_state",
-      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set.",
+      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set. You have the sites your own tabs are on. For any other site, name it in `sites`, or in what you set or load, and a person is asked first.",
       "blurb": "Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.",
-      "signature": "tabId: string, action: string, domain?: string, path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean",
+      "signature": "tabId: string, action: string, sites?: literal | string[], path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean",
       "params": [
         {
           "path": "tabId",
           "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        },
+        {
+          "path": "sites",
+          "description": "get/save/clear: whose sign-ins, as addresses ([\"https://example.com\"]) or \"all\". Default: the sites your own tabs are on."
         },
         {
           "path": "path",

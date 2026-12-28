@@ -17,8 +17,10 @@ import {
   BrowserStoppedError,
   RefNotFoundError,
   TabNotFoundError,
+  readStateFile,
   type SnapshotNode,
 } from '../src/browser.js';
+import { Sites } from '../src/browserSites.js';
 import { describeRealBrowser } from './helpers/realBrowser.js';
 
 const silent = pino({ level: 'silent' });
@@ -573,13 +575,13 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
       expect(await textOf(m, t, '#ls')).toBe('ls-secret');
       expect(await textOf(m, t, '#cookies')).toContain('cs=tok123');
 
-      const got = await m.stateGet(t, 'localhost');
+      const got = await m.stateGet(t, new Sites([fx.base]));
       expect(got.cookies.map((c) => [c['name'], c['value']])).toContainEqual(['cs', 'tok123']);
       expect(got.origins.find((o) => o.origin === fx.base)?.localStorage).toContainEqual({
         name: 'token',
         value: 'ls-secret',
       });
-      expect((await m.stateGet(t, 'nowhere.example')).cookies).toEqual([]);
+      expect((await m.stateGet(t, new Sites(['https://nowhere.example']))).cookies).toEqual([]);
 
       // localStorage for the page's own origin, set directly.
       await m.stateSet(t, { localStorage: { extra: 'v' } });
@@ -599,12 +601,13 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
           { name: 'other', value: 'theirs', url: 'https://bank.example/' },
         ],
       });
-      const held = await m.stateGet(t, undefined, 'held');
+      const { own } = await m.sitesFrom(t, 'held');
+      const held = await m.stateGet(t, own);
       expect(held.cookies.map((c) => c['name'])).toContain('cs');
       expect(held.cookies.map((c) => c['name'])).not.toContain('other');
-      expect((await m.stateGet(t, undefined, 'another chat')).cookies).toEqual([]);
+      expect((await m.sitesFrom(t, 'another chat')).own.list()).toEqual([]);
 
-      await m.stateClear(t, { cookies: true }, 'held');
+      await m.stateClear(t, { cookies: true }, own);
       const left = (await m.stateGet(t)).cookies.map((c) => c['name']);
       expect(left).toContain('other');
       expect(left).not.toContain('cs');
@@ -623,10 +626,10 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
 
       const other = (await m.open({ url: `${fx.base}/account`, profile: 'logged-out' })).tabId;
       expect(await textOf(m, other, '[role=status]')).toBe('signed out');
-      expect(await m.stateLoad(other, file)).toMatchObject({ cookies: 1 });
+      expect(await m.stateSet(other, readStateFile(file))).toMatchObject({ cookies: 1 });
       await m.navigate(other, 'reload');
       expect(await textOf(m, other, '[role=status]')).toBe('Signed in as cadence');
-      await expect(m.stateLoad(other, join(root, 'missing.json'))).rejects.toThrow(
+      expect(() => readStateFile(join(root, 'missing.json'))).toThrow(
         /could not read a storage state/,
       );
     }, 30_000);

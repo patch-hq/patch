@@ -1,23 +1,11 @@
-// The sites a chat has open, and what of the shared browser profile belongs to them: what
-// `patch_browser_state` covers for a chat that may not reach other chats (spec/02 § State).
+// Sites, and what of a browser profile belongs to them: a site is given exactly what a tab on it would be
+// sent (spec/02 § State).
 
-import { agentsControlChatsOff } from '@patch/wire';
 import type { StorageState } from './browser.js';
 
-/** The state names a site the calling chat has no tab on. */
-export class SiteNotOpenError extends Error {
-  readonly code = 'agents_control_chats_off';
-  constructor(sites: string[]) {
-    super(
-      agentsControlChatsOff(
-        `patch_browser_state for ${sites.join(', ')}, where this chat has no tab open,`,
-      ),
-    );
-    this.name = 'SiteNotOpenError';
-  }
-}
-
 type Cookie = Record<string, unknown>;
+/** A state to put into a profile, which may have either part. */
+export type SomeState = Partial<StorageState>;
 
 const webUrl = (text: string): URL | undefined => {
   const url = URL.canParse(text) ? new URL(text) : undefined;
@@ -43,7 +31,12 @@ function cookieScope(c: Cookie): { host: string; subdomains: boolean; secure: bo
   };
 }
 
-export class OpenSites {
+/** The site an address or a bare host name is on, or undefined when it is neither. */
+export const siteOf = (text: string): string | undefined =>
+  (webUrl(text) ?? (/^[^\s/?#@:]+(:\d+)?$/.test(text) ? webUrl(`https://${text}`) : undefined))
+    ?.origin;
+
+export class Sites {
   private readonly urls: URL[];
 
   constructor(addresses: string[]) {
@@ -75,14 +68,35 @@ export class OpenSites {
     };
   }
 
-  /** Refuses the whole state when any of it is for a site that is not open. */
-  assertCover(state: { cookies: Cookie[]; origins: string[] }): void {
-    const outside = [
-      ...state.cookies.filter((c) => !this.hasCookie(c)).map((c) => cookieScope(c).host),
-      ...state.origins.filter((o) => !this.hasOrigin(o)).map((o) => webUrl(o)?.origin ?? o),
-    ];
-    if (outside.length > 0) {
-      throw new SiteNotOpenError([...new Set(outside.map((site) => site || 'an unnamed site'))]);
-    }
+  /** Each site once. */
+  list(): string[] {
+    return [...new Set(this.urls.map((u) => u.origin))];
   }
+
+  /** Whether all of the state is for these sites. */
+  cover({ cookies = [], origins = [] }: SomeState): boolean {
+    return (
+      cookies.every((c) => this.hasCookie(c)) && origins.every((o) => this.hasOrigin(o.origin))
+    );
+  }
+}
+
+/** What a state gives each site: the names of its cookies and stored items, never their values. */
+export function namesBySite({ cookies = [], origins = [] }: SomeState): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  const add = (site: string, names: string[]) =>
+    found.set(site, [...(found.get(site) ?? []), ...names]);
+  for (const c of cookies) {
+    const { host, subdomains } = cookieScope(c);
+    const name = String(c['name']);
+    if (host === '') {
+      throw new Error(`the cookie ${name} names no site: give it a domain and path, or a url`);
+    }
+    add(subdomains ? `${host} and its subdomains` : host, [name]);
+  }
+  for (const { origin, localStorage } of origins) {
+    const names = localStorage.map((item) => item.name);
+    add(siteOf(origin) ?? origin, names);
+  }
+  return found;
 }

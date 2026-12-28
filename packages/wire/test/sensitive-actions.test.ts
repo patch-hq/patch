@@ -72,6 +72,13 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   },
   'computer.mcp-call': { computer: 'h1', server: 's', tool: 't', arguments: '{}' },
   'computer.screen': { computer: 'h1', change: 'c' },
+  'computer.browser': {
+    computer: 'h1',
+    op: 'save',
+    sites: ['https://a.example'],
+    names: 'https://a.example: k',
+    file: '/f/state.json',
+  },
   'computer.diagnostics': { computer: 'h1', what: 'w' },
   'computer.clean': { computer: 'h1' },
   'account.accounts': { backend: 'claude', change: 'c' },
