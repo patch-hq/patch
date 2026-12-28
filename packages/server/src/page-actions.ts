@@ -3,7 +3,6 @@
 // that wake the agent are read from the page as it was published.
 
 /** Characters that break a line or hide text: one action is one line, as the user was shown it. */
-// eslint-disable-next-line no-control-regex
 const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/;
 const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const ACTIONS_ID = /(?:^|\s)id\s*=\s*(?:"patch-actions"|'patch-actions'|patch-actions(?=\s|$))/i;
