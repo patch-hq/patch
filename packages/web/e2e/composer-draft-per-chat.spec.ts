@@ -91,8 +91,19 @@ declare global {
   interface Window {
     __composerDraftStore?: {
       getState(): {
-        applyDraftUpdated(chatId: string, text: string, updatedAt: number): void;
-        applyDraftCleared(chatId: string, updatedAt: number): void;
+        applyDraftUpdated(
+          chatId: string,
+          text: string,
+          updatedAt: number,
+          from?: string,
+          instead?: boolean,
+        ): void;
+        applyDraftCleared(
+          chatId: string,
+          updatedAt: number,
+          from?: string,
+          instead?: boolean,
+        ): void;
       };
     };
   }
@@ -107,11 +118,15 @@ test.describe('a focused composer is never clobbered under the cursor', () => {
     const composer = page.getByTestId('composer-input');
     await composer.fill('still typing this');
     await expect(composer).toBeFocused();
+    // The edit has been sent (debounced), so the update is the server's answer to it, not an edit still owed.
+    await page.waitForTimeout(800);
 
     // A newer draft arrives from another surface while this one is focused.
     await page.evaluate(
       ([id, text]) => {
-        window.__composerDraftStore!.getState().applyDraftUpdated(id, text, Date.now() + 60_000);
+        window
+          .__composerDraftStore!.getState()
+          .applyDraftUpdated(id, text, Date.now() + 60_000, undefined, true);
       },
       [chatId, 'typed on the other surface'] as const,
     );
@@ -133,10 +148,14 @@ test.describe('a focused composer is never clobbered under the cursor', () => {
     const composer = page.getByTestId('composer-input');
     await composer.fill('about to be cleared elsewhere');
     await expect(composer).toBeFocused();
+    // The edit has been sent (debounced), so the update is the server's answer to it, not an edit still owed.
+    await page.waitForTimeout(800);
 
     await page.evaluate(
       ([id]) => {
-        window.__composerDraftStore!.getState().applyDraftCleared(id, Date.now() + 60_000);
+        window
+          .__composerDraftStore!.getState()
+          .applyDraftCleared(id, Date.now() + 60_000, undefined, true);
       },
       [chatId] as const,
     );
@@ -156,10 +175,14 @@ test.describe('a focused composer is never clobbered under the cursor', () => {
 
     const composer = page.getByTestId('composer-input');
     await composer.fill('typing in the first chat');
+    // The edit has been sent (debounced), so the update is the server's answer to it, not an edit still owed.
+    await page.waitForTimeout(800);
 
     await page.evaluate(
       ([id, text]) => {
-        window.__composerDraftStore!.getState().applyDraftUpdated(id, text, Date.now() + 60_000);
+        window
+          .__composerDraftStore!.getState()
+          .applyDraftUpdated(id, text, Date.now() + 60_000, undefined, true);
       },
       [first, 'newer text while away'] as const,
     );
