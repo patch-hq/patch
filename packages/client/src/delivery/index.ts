@@ -35,8 +35,13 @@ export function registerDelivery(conn: Connection): void {
       changeFrames.ordersDrafts(ok.draftEditTimes === true);
       outbox.reconnected();
     },
-    // A change waiting on an answer will not get one from a socket that has closed; it goes again with the next.
-    closed: () => changeFrames.dropped(),
+    // A change waiting on an answer will not get one from a socket that has closed, or that another has taken the place
+    // of; it goes again with the next. The close of one already replaced can come long after, on a dead link, and says
+    // nothing of what its successor is waiting for.
+    opened: () => changeFrames.dropped(),
+    closed: ({ current }) => {
+      if (current) changeFrames.dropped();
+    },
   });
   // Only what is held for that host goes; what is in flight is waiting for its answer.
   conn.listen(hostReturned, (hostId) => {
