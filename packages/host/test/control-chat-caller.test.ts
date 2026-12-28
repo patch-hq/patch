@@ -367,6 +367,36 @@ describe('jobs, called by a chat', () => {
     expect(t.jobs.list()).toHaveLength(4);
   });
 
+  const joining = (t: World) => ({
+    action: {
+      type: 'continue',
+      hostId: 'd1',
+      folder: t.folder,
+      key: 'task-1',
+      shareKey: true,
+      prompt: 'p',
+    },
+  });
+
+  it('refuses a chat’s job that joins other jobs’ chats while the switch is off, on create and on edit', async () => {
+    const t = await setup();
+    const made = await create(t, chatAuth(t.me), { ...joining(t), ownerChatId: t.me });
+    expect(made.statusCode).toBe(403);
+    expect(made.json().error).toBe(SWITCH_OFF);
+    const edit = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.mine}`, joining(t));
+    expect(edit.statusCode).toBe(403);
+    expect(edit.json().error).toBe(SWITCH_OFF);
+    expect(t.jobs.get(t.mine)?.action.type).toBe('message');
+    const person = await create(t, HOST, joining(t));
+    expect(person.json().job.action.shareKey).toBe(true);
+  });
+
+  it('takes a chat’s job that joins other jobs’ chats once the switch is on', async () => {
+    const t = await setup(true);
+    const made = await create(t, chatAuth(t.me), joining(t));
+    expect(made.json().job.action.shareKey).toBe(true);
+  });
+
   it('holds what its job starts to its own mode and folder, the switch on', async () => {
     const t = await setup(true);
     const spawn = (extra: object) =>

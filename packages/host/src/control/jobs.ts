@@ -124,6 +124,14 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       return { ...action, chatId: reaching(req, action.chatId, daemon) };
     }
     if (action.type === 'script') return { ...action, folder: commandFolder(chatId, action) };
+    // Another job's chat is outside the caller's lineage, and runs under its own mode.
+    if (
+      action.type === 'continue' &&
+      action.shareKey === true &&
+      !daemon.opts.agentsControlChats()
+    ) {
+      throw switchOff(req, 'a job that joins other jobs’ chats (shareKey)');
+    }
     const { folder, permissionMode } = {
       ...action,
       ...spawnStart(daemon, req, { ...action, hidden: action.startHidden }, action.hostId),
