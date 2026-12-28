@@ -981,7 +981,7 @@ so state set in it is visible to every chat on the host. While agents may not re
 other chats (`03-wire-protocol.md` § Cross-chat tools), a chat's call covers only
 the sites its own open tabs are on in that profile: get, save and clear leave the
 rest out, and set or load naming any other site is refused whole
-(`agents_control_chats_off`). A restricted chat or turn (`08-triggers-and-jobs.md`
+(`agents_control_chats_off`); the answer says it was held (`covers`). A restricted chat or turn (`08-triggers-and-jobs.md`
 § Outside content) is refused every action (`restricted_run`), whatever that switch
 says. A person's own terminal has the whole profile.
 
