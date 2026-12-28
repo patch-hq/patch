@@ -412,7 +412,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     {
       _meta: { blurb: 'Lists every open browser tab on this computer.' },
       description:
-        'List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across every chat. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.',
+        'List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across this chat, the one that started it and those it started. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.',
       inputSchema: {},
     },
     async () => run(contract.browserTabs, {}),
