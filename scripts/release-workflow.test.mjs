@@ -119,11 +119,13 @@ test('the Mac app is published only once checked, and only after its own commit 
   assert.deepEqual(needsOf(macJobs.publish), ['released']);
   assert.deepEqual(needsOf(macJobs.released), ['verify']);
   assert.match(macJobs.publish, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
-  // The new release is whole and checked before the old one goes.
-  const steps = ['check-release.sh assets "${TAG#dev-}"', '--draft', '.assets | length'];
-  const at = [...steps, '-X DELETE "$api/$old"', 'draft=false'].map((x) =>
-    macJobs.publish.indexOf(x),
-  );
+  // The release is checked as it is to be before any of it goes up (swap-mac-app.test.mjs).
+  const steps = [
+    '--mac-app app',
+    'check-release.sh assets "${TAG#dev-}"',
+    'swap-mac-app.sh "$TAG"',
+  ];
+  const at = steps.map((x) => macJobs.publish.indexOf(x));
   assert.ok(at[0] > 0);
   assert.deepEqual(
     at,

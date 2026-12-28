@@ -457,6 +457,7 @@ jobs:
           sparse-checkout: |
             /scripts/sign-release.mjs
             /scripts/check-release.sh
+            /scripts/swap-mac-app.sh
             /scripts/gh-retry.sh
             /release/
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -476,7 +477,10 @@ jobs:
           tag=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
             --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
           bash scripts/gh-retry.sh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
+          # What a run that failed before its swap left waiting; the swap replaces it.
+          rm -f assets/Patch-mac-arm64.dmg assets/Patch-mac-arm64.zip
           bash scripts/check-release.sh assets "${tag#dev-}"
+          cp assets/release.json before.json
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - name: Put the app in it and sign its manifest again
         env:
@@ -492,31 +496,7 @@ jobs:
             node scripts/sign-release.mjs assets --mac-app app
       - name: Verify the signature and every file against the committed key
         run: bash scripts/check-release.sh assets "${TAG#dev-}"
-      - name: Replace the release
+      - name: Put the changed files in the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/releases"
-          old=$(gh api "$api/tags/$TAG" --jq .id)
-          drafts() { gh api "$api?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"; }
-          for attempt in 1 2 3 4 5; do
-            # A draft an earlier attempt left half uploaded.
-            for id in $(drafts); do gh api -X DELETE "$api/$id"; done
-            if gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --draft --prerelease \
-              --title "Patch ${TAG#dev-}" --notes "$(gh api "$api/$old" --jq .body)"; then
-              break
-            fi
-            [ "$attempt" = 5 ] && exit 1
-            sleep $((attempt * 30))
-          done
-          new=$(drafts)
-          [ "$(gh api "$api/$new" --jq '.assets | length')" -eq "$(ls assets | wc -l)" ] || { echo "the draft is missing files" >&2; exit 1; }
-          # One tag holds one published release, so the old one goes first; the tag stays.
-          gh api -X DELETE "$api/$old"
-          for attempt in 1 2 3 4 5 6 7 8; do
-            if gh api -X PATCH "$api/$new" -F draft=false -F prerelease=true --jq .html_url; then exit 0; fi
-            sleep "$attempt"
-          done
-          echo "::error::$TAG is a draft and no longer published. Publish it: gh api -X PATCH $api/$new -F draft=false"
-          exit 1
+        run: bash scripts/swap-mac-app.sh "$TAG" before.json assets

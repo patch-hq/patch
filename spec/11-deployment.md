@@ -612,11 +612,12 @@ the new one. Once the app is
 signed, notarised and run, and the commit's own release is out, that workflow's
 `publish` job takes the newest dev release, checks its signature and every file,
 swaps the Mac app's files, signs `release.json` again with the same release key and
-puts the result in place of the old release on the same tag. The version, the
-commit and every other file stay as they were. It is built as a draft, so a
-release is never seen half-changed; between the old one going and the new one
-showing there is a moment when the newest release is the one before, which a server
-that is ahead of it refuses. The two publishing jobs share a lock, and an
+puts the changed files in that release (`scripts/swap-mac-app.sh`). The version, the
+commit and every other file stay as they were. The two large files go up first, under
+names servers do not take, and the release is a draft for the few seconds in which they
+are renamed and the small ones replaced, so it is never seen half-changed; in those
+seconds the newest release is the one before, which a server that is ahead of it
+refuses. The two publishing jobs share a lock, and an
 app older than the one the release has is refused. An app that
 fails leaves the release as it was, with the last app in it. A server that already
 serves the release fetches only the files that changed.
