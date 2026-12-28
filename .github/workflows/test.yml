@@ -347,12 +347,22 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/*
+            !~/.gradle/caches/build-cache-1
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-
-      - name: Unit tests
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-build-
+      # With the lint a release build would run itself, had the APK's build not left it to this
+      # job. It reads code, not the JavaScript bundle.
+      - name: Unit tests and lint
         working-directory: apps/mobile/android
-        run: ./gradlew --no-daemon :app:testPatchDebugUnitTest
+        run: >-
+          ./gradlew --no-daemon --build-cache :app:testPatchDebugUnitTest
+          :app:lintVitalPatchRelease :app:lintVitalVoiceRelease
+          -x :app:createBundlePatchReleaseJsAndAssets -x :app:createBundleVoiceReleaseJsAndAssets
 
   # The one check branch protection looks at: green only when the plan and every
   # slice are. Reports on forks too, where the plan is skipped, so it is failed

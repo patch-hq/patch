@@ -58,6 +58,8 @@ export function apkOutput(flavor = 'main') {
 
 export const APK_OUTPUT = apkOutput('main');
 
+const ONE_BUNDLE = resolve(dirname(fileURLToPath(import.meta.url)), 'apk-one-bundle.gradle');
+
 /**
  * The keystore's passwords and alias out of credentials.json (EAS's format —
  * the same file `eas build` signs with). Throws on anything missing: a release
@@ -170,7 +172,18 @@ export function gradleArgs({ box, flavors = ['main'] }) {
       throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
     return `assemble${g[0].toUpperCase()}${g.slice(1)}Release`;
   });
-  const args = [...tasks, '--build-cache', '--console=plain'];
+  // Not for the APK: Android's lint, which test.yml's phone job runs, and native debug symbols
+  // packed for the Play store.
+  const skipped = flavors.flatMap((flavor) => {
+    const release = `${GRADLE_FLAVOR[flavor][0].toUpperCase()}${GRADLE_FLAVOR[flavor].slice(1)}Release`;
+    return [
+      `lintVital${release}`,
+      `extract${release}NativeSymbolTables`,
+      `merge${release}NativeDebugMetadata`,
+    ].flatMap((task) => ['-x', `:app:${task}`]);
+  });
+  const oneBundle = flavors.length > 1 ? ['--init-script', ONE_BUNDLE] : [];
+  const args = [...tasks, ...skipped, ...oneBundle, '--build-cache', '--console=plain'];
   if (!box) return [...args, '-q'];
   return [...args, '--no-daemon', '-Pkotlin.compiler.execution.strategy=in-process'];
 }
