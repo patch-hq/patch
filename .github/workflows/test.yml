@@ -58,6 +58,12 @@ concurrency:
   group: test-${{ github.event_name == 'pull_request' && github.ref || inputs.scope == 'browser' && format('browser-{0}', github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.scope == 'browser' }}
 
+# A download that has stalled is dropped after 20 seconds and tried again by the checkout
+# step, instead of holding its job until the job's own limit.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   plan:
     if: github.repository == 'patch-hq/patch'
