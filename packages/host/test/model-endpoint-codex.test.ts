@@ -7,10 +7,17 @@
 // running real turns (a tool call, then a resumed second turn) against a fake
 // OpenAI-compatible endpoint. No paid API is called anywhere.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -277,6 +284,41 @@ describe('a real Codex on a fake OpenAI-compatible endpoint', () => {
       }
     },
     120000,
+  );
+});
+
+describe('a real Codex and the host’s keys', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.skipIf(realCodex === undefined)(
+    'refuses a command that reads one, on bypass, in a folder that is not trusted',
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'patch-keys-'));
+      writeFileSync(join(home, 'local.key'), 'NOT-A-REAL-KEY');
+      vi.stubEnv('PATCH_HOME', home);
+      const endpoint = await startFakeResponsesEndpoint({
+        models: ['qwen3:8b'],
+        reply: (_body, n) =>
+          n === 0
+            ? { call: { name: 'exec_command', arguments: { cmd: `cat ${home}/local.key` } } }
+            : { text: 'done' },
+      });
+      const { collect, accounts } = setup(realCodex!, endpoint.baseUrl);
+      try {
+        await collect({
+          model: 'openai/endpoint/ollama/qwen3:8b',
+          prompt: 'go',
+          settingSources: ['user'],
+        });
+        const told = JSON.stringify(endpoint.turns()[1]!.body!['input']);
+        expect(told).toContain('hold this computer');
+        expect(told).not.toContain('NOT-A-REAL-KEY');
+      } finally {
+        await accounts.close();
+        await endpoint.close();
+      }
+    },
+    60000,
   );
 });
 

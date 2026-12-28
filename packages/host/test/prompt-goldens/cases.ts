@@ -564,6 +564,7 @@ export function buildPromptGoldens(): Goldens {
   g['denial.permission-stopped'] = PERMISSION_STOPPED_MESSAGE;
   g['denial.question-cancelled'] = QUESTION_CANCELLED_MESSAGE;
   g['denial.detach'] = detachDenyMessage();
+  g['denial.host-keys'] = promptStore.text('denial.host-keys');
 
   for (const [key, text] of Object.entries(g)) {
     if (typeof text !== 'string') throw new Error(`golden ${key} did not render to a string`);

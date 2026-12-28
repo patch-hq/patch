@@ -191,7 +191,8 @@ A process's tools server speaks the control-socket contract of the build that st
 when it starts the process; a directory with none is contract 1. It is part of what the
 process was started with (§ Chat sessions), so a reattached process whose contract is not
 the host's finishes the turn it is in and is replaced before its next message. Until then
-its Patch tool calls are refused.
+a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
+agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
@@ -1799,7 +1800,7 @@ The host is the only party that mints that key: it generates one on first start 
 
 A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
 
-The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. The token confines a chat exactly where the provider's sandbox stops the agent's shell reading those files. For a chat with no sandbox it stops a tool call impersonating another chat, and nothing more (`10-auth.md` § The authority of a turn).
+The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. A tool call that names them is refused in every permission mode, but a shell that hides what it opens is not seen, so the token confines a determined agent only where the provider's sandbox stops it reading those files (`10-auth.md` § The authority of a turn, which says what is refused and what is not).
 
 ## Terminal sessions
 

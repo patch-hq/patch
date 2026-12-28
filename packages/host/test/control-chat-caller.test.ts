@@ -12,7 +12,7 @@ import type { BrowserManager } from '../src/browser.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { MemoryJobsStore, type JobCreateBody } from '../src/jobs-interface.js';
-import { createMetaStore } from '../src/meta.js';
+import { createMetaStore, patchHomeOf } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -406,6 +406,20 @@ describe('jobs, called by a chat', () => {
     });
     expect(patched.statusCode).toBe(403);
     expect(patched.json().error).toBe('start_exceeds_parent');
+  });
+
+  it('refuses a chat’s job or gate whose command reads the host’s keys, and takes a person’s', async () => {
+    const t = await setup(true);
+    const command = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
+    const at = { hostId: 'd1', folder: t.folder, command };
+    const script = await create(t, chatAuth(t.me), { action: { type: 'script', ...at } });
+    expect([script.statusCode, script.json().error]).toEqual([403, 'host_keys']);
+    const gate = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.ordinary}`, {
+      gate: at,
+    });
+    expect([gate.statusCode, gate.json().error]).toEqual([403, 'host_keys']);
+    const person = await create(t, HOST, { action: { type: 'script', ...at } });
+    expect(person.statusCode).toBe(200);
   });
 
   it('takes a person’s job as written', async () => {

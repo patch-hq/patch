@@ -702,6 +702,11 @@ async function buildTarget(t, ctx) {
     join(DAEMON, 'src', 'bin', 'turn-runner.ts'),
     join(outDir, 'bin', 'turn-runner.js'),
   );
+  await bundle(
+    esb,
+    join(DAEMON, 'src', 'bin', 'codex-key-guard.ts'),
+    join(outDir, 'bin', 'codex-key-guard.js'),
+  );
   await bundle(esb, join(DAEMON, 'src', 'installer', 'entry.ts'), join(outDir, 'install.mjs'));
 
   // 2. the pinned Node runtime

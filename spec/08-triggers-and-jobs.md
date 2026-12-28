@@ -205,6 +205,7 @@ The delivery says what it is, so no surface reads the message's text to find out
 A run started by webhook text (a webhook job, a chat watch or a subscription: a `job` source with a `mark`) is **restricted** unless a person has given that job or subscription full access. The host has one definition of restricted (`packages/host/src/chat/restriction.ts`):
 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
+- On Claude Code, its tool calls may name nothing in the Patch home but its own attachments and folders (`10-auth.md` § The authority of a turn, with what that cannot see).
 - A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded (the folder's own only where it is trusted, `04-chats-and-folders.md` § Folder trust). Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
 - A delivery into an existing chat changes only that turn's mode. It waits for the running turn instead of joining it, and the process is not restarted, so what the chat already loaded stays loaded.
 - The restriction outlasts the restricted turn: it holds on that branch until the next prompted turn that is not restricted begins. A turn the agent opens by itself (a background task of its own finished) inherits it, as does a process it left running. A message that arrives during such a turn waits for its end instead of joining it, unless it is sent now. After a host restart this is read from the branch's ledger.
@@ -230,7 +231,7 @@ The restriction follows the work. A chat created restricted, or a restricted tur
 
 A host below wire protocol 21 does not read the mark, so it is never handed marked work: the send or run fails with an error saying to update it.
 
-Not marked: a person's own new messages; what the `patch` CLI does with a person's sign-in to the server. In a chat the CLI calls the host socket as that chat, so an agent gets there only by using the person's credential, which an unsandboxed agent can read (`10-auth.md` § The authority of a turn).
+Not marked: a person's own new messages; what the `patch` CLI does with a person's sign-in to the server. In a chat the CLI calls the host socket as that chat, so an agent gets there only by using the person's credential, which is refused to a tool call that names it but which an unsandboxed agent can still reach by hiding the path (`10-auth.md` § The authority of a turn).
 
 ## Chat access
 
