@@ -5,8 +5,9 @@
 #
 #   commit    refuses a commit that is not on main, or is not the one that run is for:
 #             everything below runs its code, some of it beside the keys
-#   build     the app, unsigned, around that run's signed host. Runs dependency code,
-#             so it holds no secret
+#   build     the app, unsigned, around that run's signed host, and its first run
+#             through both answers to "where should your agents run?". Runs dependency
+#             code, so it holds no secret
 #   sign      the Developer ID signature and Apple's notarisation. With release.yml's
 #             `mac-sign`, the only job that holds the certificate; it installs nothing
 #   verify    a stranger's first run of the result, with no secret
@@ -143,6 +144,24 @@ jobs:
           # The disk image is compressed already.
           compression-level: 0
           path: ${{ runner.temp }}/unsigned
+      # What desktop-first-run.yml does on a branch, on the app just built. After the
+      # upload, so nothing it does to this machine is in what is signed.
+      - name: First run, both paths
+        env:
+          PATCH_E2E_THIS_COMPUTER: '1'
+          PATCH_E2E_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          mkdir -p "$PATCH_E2E_SHOTS"
+          codesign --force --deep --sign - packages/desktop/release/mac-arm64/Patch.app
+          pnpm --filter @patch/desktop e2e:first-run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-app-first-run-screens
+          path: |
+            ${{ runner.temp }}/shots
+            packages/desktop/test-results
+          if-no-files-found: ignore
 
   sign:
     needs: [build]

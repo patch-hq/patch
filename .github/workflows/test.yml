@@ -7,15 +7,15 @@
 #                 the same length. The `tests` check a PR needs to merge, and all
 #                 it needs: no other run has to pass first
 #   push to main  the release gate: everything above for every package, plus
-#                 the slow layers no PR waits on: the browser layer in shards
-#                 and the desktop app's first run on a Mac (desktop-first-run.yml).
+#                 the slow layer no PR waits on: the browser layer in shards.
 #                 release.yml calls this workflow for each push to main and
 #                 builds alongside it, and publishes only when this run is
 #                 green, so a failure here stops the release, not the merges.
 #
 # Run by hand on a branch it runs the browser layer, which the branch's PR leaves
-# out (`scope: all` runs the whole gate). The desktop first run has a workflow of
-# its own: off main it waits for one of GitHub's Macs, often for an hour.
+# out (`scope: all` runs the whole gate). The desktop app's first run is part of
+# the Mac app's own run (mac-app.yml), and has a workflow to try on a branch
+# (desktop-first-run.yml): off main it waits for one of GitHub's Macs, often for an hour.
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
@@ -251,11 +251,6 @@ jobs:
       - name: Unit tests
         working-directory: apps/tv
         run: ./gradlew --no-daemon :app:testDebugUnitTest
-
-  # The packaged desktop app's first run on a fresh Mac. Release gate only.
-  first-run:
-    if: github.repository == 'patch-hq/patch' && inputs.scope == 'all'
-    uses: ./.github/workflows/desktop-first-run.yml
 
   # The one check branch protection looks at: green only when the plan and every
   # slice are. Reports on forks too, where the plan is skipped, so it is failed
