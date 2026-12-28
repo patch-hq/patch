@@ -50,13 +50,22 @@ export function attachApiRpcBridge(opts: AttachApiBridgeOptions): () => void {
         const caller =
           req.chatId === undefined
             ? hostCaller(account.accountId, fromHostId)
-            : agentCaller(account.accountId, fromHostId, req.chatId);
+            : agentCaller(account.accountId, {
+                hostId: fromHostId,
+                chatId: req.chatId,
+                approvalId: req.approvalId,
+                restricted: req.restricted,
+              });
         const res = await internalCallers.as(caller, (authorization) =>
           app.inject({
             method: req.method,
             url: req.path,
-            headers: { authorization },
-            ...(req.body !== undefined ? { payload: req.body as object } : {}),
+            // JSON whatever it holds, so the server reads the one body it judges.
+            headers: {
+              authorization,
+              ...(req.body !== undefined ? { 'content-type': 'application/json' } : {}),
+            },
+            ...(req.body !== undefined ? { payload: JSON.stringify(req.body) } : {}),
           }),
         );
         let body: unknown = res.body;

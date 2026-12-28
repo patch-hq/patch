@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { authed, called } from '../http/authed.js';
-import { replyAgentRefused } from '../caller/authority.js';
 import { senderOf } from '../caller/caller.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
@@ -13,8 +12,8 @@ import { removalRefusal } from '../host-addressing.js';
 import { attachHostLogRelay } from '../host-log.js';
 import { registerMcpAppRoutes } from '../mcp-app-routes.js';
 import { configuredPublicUrl } from '../public-url.js';
-import type { ReachGate } from '../reach-gate.js';
 import { UNREPORTED_HOST_TTL_MS } from '../registry.js';
+import type { Permissions } from '../permissions/permit.js';
 import type { ServerQueue } from '../server-queue.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
@@ -36,10 +35,10 @@ export function buildHostsArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { hub: WsHub; serverQueue: ServerQueue; gate: ReachGate; downloadsDir: string },
+  deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string; permissions: Permissions },
 ): HostsArea {
   const { log, registry, idGenerator, connections, hostLink, refuseAway } = core;
-  const { hub, serverQueue, gate, downloadsDir } = deps;
+  const { hub, serverQueue, downloadsDir } = deps;
 
   // A host whose record was made but which never reported in is not a host.
   const expireUnreported = (): void => {
@@ -192,8 +191,6 @@ export function buildHostsArea(
     '/api/hosts/update',
     called<{ Body: { hostId?: string; force?: boolean } | undefined }>(
       async (req, reply, caller) => {
-        // A person, on a surface or at any host's command line; an agent is refused as its own host refuses it.
-        if (caller.kind === 'agent') return replyAgentRefused(req, reply);
         const hostId = req.body?.hostId;
         if (typeof hostId !== 'string' || hostId.length === 0) return hostIdRequired(reply);
         if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
@@ -247,10 +244,8 @@ export function buildHostsArea(
     folderRegistry,
     hostLink,
     idGenerator,
-    gate,
   });
   const hostFiles = registerHostFilesRoutes(app, {
-    gate,
     refuseAway,
     logger: log.child({ component: 'host-files-routes' }),
     registry,
@@ -265,6 +260,7 @@ export function buildHostsArea(
     hostLink,
     hostFiles,
     roster: core.store.roster,
+    permissions: deps.permissions,
   });
   app.addHook('onClose', async () => detachHostLog());
   registerMcpAppRoutes(app, {

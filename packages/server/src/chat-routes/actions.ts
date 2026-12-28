@@ -14,7 +14,7 @@ import { isHostSide, senderOf } from '../caller/caller.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from '../chat-lifecycle.js';
 import { authed, called } from '../http/authed.js';
 import { archiveCancelled } from '../pending-work.js';
-import { chatToChange, knownChat, sendUnknownChat } from './shared.js';
+import { knownChat, sendUnknownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const ArchiveBody = z.object({ archived: z.boolean() }).strict();
@@ -83,7 +83,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   app.post(
     '/api/chats/:id/continue-turn',
     called<{ Params: { id: string } }>(async (req, reply, caller) => {
-      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
       return reply
         .code(200)
         .send({ ok: true, continued: await deps.continueChat(req.params.id, senderOf(caller)) });
@@ -148,7 +148,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const row = await chatToChange(deps, req, reply, caller, req.params.id);
+      const row = await knownChat(deps, reply, req.params.id);
       if (!row) return reply;
       const cancelled = parsed.data.archived ? archiveCancelled(row) : null;
       const refusal = await archiveChat(
@@ -170,7 +170,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const refusal = await hideChat(deps, senderOf(caller), req.params.id, parsed.data.hidden);
       if (refusal?.reason === 'unknown_chat') return sendUnknownChat(reply, req.params.id);
       if (refusal?.reason === 'reserved_special_thread') {
@@ -198,7 +198,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
           .code(403)
           .send({ error: `not a special thread, use archive instead: ${req.params.id}` });
       }
-      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
       deps.hostLink.send(senderOf(caller), {
         type: 'chat.disable_request',
         chatId: req.params.id,

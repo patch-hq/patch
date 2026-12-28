@@ -5,8 +5,9 @@
 // approving it from another device. The proof asked of them is what the server
 // itself needs to sign for the account: opening the sealed store, which takes
 // the data folder and this user's key store. The server asks for the secret on
-// two routes: `POST /api/auth/local/credential`, and `POST /api/auth/account`,
-// so only the person who installed a server can make its account.
+// three routes: `POST /api/auth/local/credential`; `POST /api/auth/account`, so
+// only the person who installed a server can make its account; and
+// `POST /api/auth/local/recover`, for that person when no app is left to them.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { SealedStore } from './sealed-store.js';

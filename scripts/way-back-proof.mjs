@@ -268,7 +268,7 @@ async function makeChats(auth, credential) {
   await api('/api/settings/shared', {
     method: 'PATCH',
     headers: auth,
-    body: { experimentalViews: true, agentsControlChats: true },
+    body: { experimentalViews: true, sensitiveActions: 'always' },
   });
   const { nonce } = await api('/api/auth/daemon/pair/start', { method: 'POST', headers: auth });
   await startHost(newTree, 'new', nonce);

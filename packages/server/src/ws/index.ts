@@ -1,6 +1,5 @@
 import { makeRefuseAway } from '../host-away-refusal.js';
 import { RESTRICTING_PROTOCOL } from '../jobs/outside-access.js';
-import { reachGate } from '../reach-gate.js';
 import type { Peer } from '../edge/index.js';
 import type WebSocket from 'ws';
 import type { SurfaceConnections } from '../areas/connections.js';
@@ -76,7 +75,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     isOnline: (hostId) => hostLink.isOnline(hostId),
     callMoves: (hostId) => reports.callMoves(hostId),
     restricts: (hostId) => (hostLink.protocolOf(hostId) ?? 0) >= RESTRICTING_PROTOCOL,
-    gate: reachGate(chatState, deps.agentsControlChats),
+    permissions: deps.permissions.permissions,
     hostDescribed: (hostId) => reports.hostDescribed(hostId),
     hostLabel: (hostId) => registry.hostLabel(hostId),
     refuseAway,
@@ -141,6 +140,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     onUserInput: deps.onUserInput,
     onChatOpened: deps.onChatOpened,
     voiceTrustedDevices: deps.voiceTrustedDevices ?? (() => []),
+    sensitiveAnswers: deps.permissions.answers,
     serverQueue: deps.serverQueue,
     connections,
     hostPresence,

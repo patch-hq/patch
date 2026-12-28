@@ -91,7 +91,7 @@ describe('cross-host bridge: listing and search', () => {
     expect(b.sent[0]!.hostId).toBe('host-a');
     expect(event).toMatchObject({
       type: 'patch.search_chats.response',
-      sourceChatId: 'x',
+      sourceChatId: 'cli',
       query: 'greenhouse',
       results: [{ chatId: 'c-remote', hostId: 'host-b' }],
     });

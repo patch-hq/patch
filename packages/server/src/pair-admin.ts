@@ -38,7 +38,18 @@ export interface PairAdminResult {
   createdAccount: boolean;
 }
 
+interface Opened {
+  nonce?: string;
+  expiresAt?: number;
+  uri?: string;
+  error?: string;
+  message?: string;
+}
+
 const CREDENTIAL_FILE = 'admin.credential';
+
+const NO_APP_LEFT =
+  'If you have no app left to use, run this again with --recover: it signs every app out, then pairs one.';
 
 async function call<T>(
   baseUrl: string,
@@ -96,7 +107,8 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
     );
     if (made.status === 409) {
       throw new Error(
-        'This server already has an owner, and it is not this host. Pair a new device from one that is already linked (Settings → Devices → Link a device).',
+        'This server already has an owner, and it is not this host. Pair a new device from one that is already linked (Settings → Devices → Link a device). ' +
+          NO_APP_LEFT,
       );
     }
     if (made.status !== 200 || !made.json.credential) {
@@ -109,7 +121,7 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
     chmodSync(file, 0o600);
     createdAccount = true;
   }
-  const started = await call<{ nonce?: string; expiresAt?: number; uri?: string; error?: string }>(
+  const started = await call<Opened>(
     opts.baseUrl,
     '/api/auth/pair/start',
     {},
@@ -117,26 +129,45 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
   );
   if (started.status === 401) {
     throw new Error(
-      `The credential in ${file} is no longer accepted by the server (revoked, or from another server). Delete it and pair from a device that is already linked.`,
+      `The credential in ${file} is no longer accepted by the server (revoked, or from another server). Delete it and pair from a device that is already linked. ${NO_APP_LEFT}`,
     );
   }
-  if (started.status !== 200 || !started.json.nonce || started.json.expiresAt === undefined) {
-    throw new Error(
-      `opening a pairing window failed: ${started.status} ${JSON.stringify(started.json)}`,
-    );
+  if (started.json.error === 'needs_app') {
+    throw new Error(`${started.json.message} ${NO_APP_LEFT}`);
   }
-  const uri = opts.publicUrl
-    ? encodePairingUri({ nonce: started.json.nonce, server: opts.publicUrl })
-    : started.json.uri;
+  return { ...codeFrom(started, opts.publicUrl), createdAccount };
+}
+
+/** Signs every app out, then opens a pairing window for one: for a person who can use none of them. */
+export async function recoverPairing(
+  opts: PairAdminOptions,
+): Promise<PairAdminResult & { signedOut: number }> {
+  const started = await call<Opened & { signedOut: number }>(
+    opts.baseUrl,
+    '/api/auth/local/recover',
+    {},
+    { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
+  );
+  return {
+    ...codeFrom(started, opts.publicUrl),
+    createdAccount: false,
+    signedOut: started.json.signedOut,
+  };
+}
+
+/** The code to show for a window the server opened. */
+function codeFrom(
+  { status, json }: { status: number; json: Opened },
+  publicUrl: string | undefined,
+): Pick<PairAdminResult, 'uri' | 'nonce' | 'expiresAt'> {
+  if (status !== 200 || !json.nonce || json.expiresAt === undefined) {
+    throw new Error(`opening a pairing window failed: ${status} ${JSON.stringify(json)}`);
+  }
+  const uri = publicUrl ? encodePairingUri({ nonce: json.nonce, server: publicUrl }) : json.uri;
   if (!uri) {
     throw new Error(
       'This server has no address to put in a pairing code: set PATCH_PUBLIC_URL (or PATCH_RELAY_URL) in server.env, or pass --url.',
     );
   }
-  return {
-    uri,
-    nonce: started.json.nonce,
-    expiresAt: started.json.expiresAt,
-    createdAccount,
-  };
+  return { uri, nonce: json.nonce, expiresAt: json.expiresAt };
 }

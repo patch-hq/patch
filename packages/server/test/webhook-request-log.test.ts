@@ -1,21 +1,12 @@
 // The request log's files: retention, the size cuts, and the stores that sit
-// beside it (groups, chat access), which must stop the boot rather than read
+// beside it (groups), which must stop the boot rather than read
 // as empty.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { AccessStore } from '../src/jobs/webhook/access.js';
 import { SIGNATURE_DETAIL_KEEP, verifyCheck } from '../src/jobs/webhook/check.js';
 import { GroupStore } from '../src/jobs/webhook/groups.js';
 import {
@@ -220,19 +211,5 @@ describe('groups and access files', () => {
     expect(() => new GroupStore(dir, logger, () => 1)).toThrow(/not a groups file/);
     writeFileSync(join(dir, 'webhook-groups.json'), 'nope');
     expect(() => new GroupStore(dir, logger, () => 1)).toThrow();
-  });
-
-  it('access defaults to Chats I allow with no chats, and an unreadable file stops the boot', () => {
-    const a = new AccessStore(dir);
-    expect(a.get()).toEqual({ mode: 'list', chatIds: [] });
-    expect(a.allows('c1')).toBe(false);
-    a.allow('c1');
-    a.allow('c1');
-    expect(new AccessStore(dir).get()).toEqual({ mode: 'list', chatIds: ['c1'] });
-    a.set({ mode: 'any', chatIds: [] });
-    expect(new AccessStore(dir).allows('whoever')).toBe(true);
-    mkdirSync(join(dir, 'x'));
-    writeFileSync(join(dir, 'webhook-access.json'), '{"mode":"some"}');
-    expect(() => new AccessStore(dir)).toThrow(/not an access file/);
   });
 });

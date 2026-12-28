@@ -12,6 +12,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { applyPatch } from '../src/views/jsonpatch.js';
+import { admitsHost } from '../src/caller/authority.js';
 import { ROUTES } from '../src/caller/routes.js';
 
 const DOC = {
@@ -86,8 +87,8 @@ describe('views', () => {
   }
 
   it('opens the agent route to a host, and no other view route', () => {
-    expect(ROUTES['POST /api/views/agent']).toContain('host');
-    expect(ROUTES['GET /api/views']).not.toContain('host');
+    expect(admitsHost(ROUTES['POST /api/views/agent'])).toBe(true);
+    expect(admitsHost(ROUTES['GET /api/views'])).toBe(false);
   });
 
   it('refuses unauthenticated calls', async () => {

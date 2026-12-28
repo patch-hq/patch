@@ -2,7 +2,11 @@
 // device, and say when it stops working. The first run on a fresh server also
 // makes the account (spec/11 § Pairing the first device).
 //
-//   patch-server pair [--url https://patch.example.com] [--json]
+//   patch-server pair [--url https://patch.example.com] [--recover] [--json]
+//
+// It pairs the account's first app; after that a new device is approved from an
+// app that is signed in. `--recover` is for a person who can use none of theirs:
+// it signs every app out, then pairs one.
 //
 // Run through the launcher (`<home>/current/patch-server pair`), which loads
 // server.env first, so PORT, PATCH_PUBLIC_URL and the data directory are the
@@ -11,7 +15,7 @@
 import { join } from 'node:path';
 import qrcode from 'qrcode-terminal';
 import { defaultServerHome } from '../config.js';
-import { pairNewSurface } from '../pair-admin.js';
+import { pairNewSurface, recoverPairing } from '../pair-admin.js';
 
 function fail(message: string): never {
   process.stderr.write(`patch-server pair: ${message}\n`);
@@ -29,7 +33,13 @@ async function main(): Promise<void> {
   const port = process.env['PORT'] ?? '3970';
   const dataDir = process.env['PATCH_DATA_DIR'] ?? join(defaultServerHome(), 'data');
 
-  const out = await pairNewSurface({
+  const recover = args.includes('--recover');
+  if (recover) {
+    process.stderr.write(
+      'Signing every app out of this account, then pairing one. Each app has to be paired again; computers and jobs carry on.\n\n',
+    );
+  }
+  const out = await (recover ? recoverPairing : pairNewSurface)({
     baseUrl: process.env['PATCH_SOCKET']
       ? `unix:${process.env['PATCH_SOCKET']}`
       : `http://127.0.0.1:${port}`,
@@ -41,6 +51,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return;
   }
+  if ('signedOut' in out) process.stdout.write(`Apps signed out: ${out.signedOut}.\n\n`);
   if (out.createdAccount) process.stdout.write('Made this server’s account.\n\n');
   process.stdout.write('Scan this with Patch on the device you want to add:\n\n');
   await new Promise<void>((resolve) =>

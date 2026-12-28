@@ -16,6 +16,8 @@
 // Manager call and End — then it revokes the surface it paired, pass or fail.
 // For it `--sha` is whatever the Settings page stamps for the build under test
 // (the bundle version, e.g. 1.1.3724, or a git sha when the build stamps one).
+// It pairs another app, so PATCH_SMOKE_CREDENTIAL must then be a signed-in app's:
+// a terminal's, or one from `patch-server credential`, pairs only a first app.
 //
 // Why this exists.
 //
@@ -459,6 +461,15 @@ export function pairingUriFor(server, nonce) {
   const q = new URLSearchParams({ nonce });
   if (url.protocol === 'http:') q.set('s', 'http');
   return `patch-pair://${url.host}?${q.toString()}`;
+}
+
+/** Why this credential could not pair another app, or null: only an app a person signed in to may (spec/10 § Surface linking). */
+export function whyCannotPair(credential) {
+  const claims = Buffer.from(credential.trim().split('.')[1] ?? '', 'base64url').toString();
+  const { surface_kind: kind, surface_id: id } = JSON.parse(claims || '{}');
+  if (['web', 'desktop', 'mobile'].includes(kind) && !String(id).startsWith('local-')) return null;
+  const is = kind === undefined ? 'not a credential' : `a ${kind} credential (${id})`;
+  return `PATCH_SMOKE_CREDENTIAL is ${is}: pairing Patch Voice takes a signed-in app's`;
 }
 
 /** `patch-voice://pair?code=<patch-pair:// code, URL-encoded>` — apps/mobile/src/lib/voiceLink.ts. */
@@ -1603,6 +1614,11 @@ if (isMain(import.meta.url)) {
     process.stderr.write(
       'usage: PATCH_SMOKE_CREDENTIAL=<surface jwt> mobile-surface-smoke.mjs [--apk <path|url>] [--voice-apk <path|url>] --sha <gitSha> [--avd <name>] [--server <origin>]\n',
     );
+    process.exit(2);
+  }
+  const cannotPair = voiceApk ? whyCannotPair(credential) : null;
+  if (cannotPair !== null) {
+    process.stderr.write(`mobile-surface-smoke: ${cannotPair}\n`);
     process.exit(2);
   }
   const chosen = pickAvd(arg('avd') ?? process.env['PATCH_SMOKE_AVD'], listAvds());

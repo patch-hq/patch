@@ -17,6 +17,8 @@ export interface ConnectedSurface {
   accountId: string;
   surfaceId: string;
   surfaceKind: SurfaceKind;
+  /** The wire protocol the app said in its hello. */
+  protocol: number;
   /** When its credential runs out (unix seconds) and the socket is closed; null for a screen's, which does not. */
   expiresAt: number | null;
   /**

@@ -1,13 +1,13 @@
-// Webhook groups, the request log, secret rotation, subscriptions, chat access
+// Webhook groups, the request log, secret rotation, subscriptions, what a chat must ask for
 // and the chat's webhook tools (spec/08), through the real server: REST for the
 // user, the host-link bridge for a chat.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { needsPerson, type WireEvent } from '@patch/wire';
+import { SENSITIVE_ACTIONS_PROTOCOL, type SensitiveActionsMode, type WireEvent } from '@patch/wire';
 import { DEFAULT_FIRE_BUDGET } from '@patch/wire/jobs';
 import type { WebhookRequestPage } from '@patch/wire/jobs';
 import { buildAll } from '../src/app.js';
@@ -19,7 +19,7 @@ import { chatRow } from './helpers/roster-rows.js';
 const ACTION = { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' } as const;
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
-describe('webhook groups, log, rotation, subscriptions and access', () => {
+describe('webhook groups, log, rotation, subscriptions and what a chat asks for', () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-webhook-groups-'));
@@ -28,7 +28,8 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function setup() {
+  /** `allowed` are the chats always allowed webhooks; every other chat asks. */
+  async function setup(opts: { allowed?: string[]; mode?: SensitiveActionsMode } = {}) {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(21));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -50,6 +51,11 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       label: 'cli',
     });
     const link = new InProcessHostLink();
+    link.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    if (opts.allowed) {
+      const allowed = Object.fromEntries(opts.allowed.map((id) => [id, ['webhooks']]));
+      writeFileSync(join(dir, 'always-allowed.json'), JSON.stringify(allowed));
+    }
     const made = await buildAll({ logger: false, registry, hostLink: link });
     // The job store the app was built with, which is the file-backed one.
     const built = made as typeof made & { jobs: JobStore };
@@ -74,6 +80,10 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         headers,
         payload: typeof body === 'string' ? body : JSON.stringify(body),
       });
+    if (opts.mode) {
+      const set = await api('PATCH', '/api/settings', { sensitiveActions: opts.mode });
+      expect(set.status).toBe(200);
+    }
     let n = 0;
     /** A chat's tool call, as the host relays it. */
     const rpc = async (chatId: string, op: string, body: unknown = {}, fromHostId = 'd1') => {
@@ -119,10 +129,9 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
   }
 
   it('ends a subscription that passes the fire budget, and tells its chat once', async () => {
-    const { built, link, api, send, makeAddress, bearer } = await setup();
+    const { built, link, send, makeAddress, bearer } = await setup({ mode: 'always' });
     try {
       const { address, secret } = await makeAddress('Flood');
-      await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
       const sub = built.jobs.subscribe(
         'c1',
         { type: 'webhook', address: address.id },
@@ -373,9 +382,8 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     });
 
     it('a subscription on one address is told the sender, and its delivery says who sent it', async () => {
-      const { built, link, api, send, makeAddress, bearer } = await setup();
+      const { built, link, send, makeAddress, bearer } = await setup({ allowed: ['c1'] });
       try {
-        await api('PUT', '/api/webhook-access', { mode: 'list', chatIds: ['c1'] });
         const a = await makeAddress('Phone');
         const sub = built.jobs.subscribe(
           'c1',
@@ -718,30 +726,30 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       const { built, rpc, makeAddress } = await setup();
       try {
         await makeAddress('Phone');
-        const refusal = {
-          code: 'forbidden',
-          message: needsPerson('use webhooks as a chat on another host').message,
-        };
         expect((await rpc('c1', 'list')).ok).toBe(true);
-        expect((await rpc('c1', 'list', {}, 'd2')).error).toEqual(refusal);
-        expect((await rpc('no-such-chat', 'list')).error).toEqual(refusal);
+        for (const refused of [
+          await rpc('c1', 'list', {}, 'd2'),
+          await rpc('no-such-chat', 'list'),
+        ]) {
+          expect(refused).toMatchObject({
+            ok: false,
+            error: { code: 'forbidden' },
+            sensitive: { error: 'never_for_agents' },
+          });
+        }
       } finally {
         await built.app.close();
       }
     });
 
-    it('lists are open to every chat; secrets, the log and changes need access', async () => {
-      const { built, api, rpc, makeAddress } = await setup();
+    it('lists are open to every chat; secrets, the log and changes ask a person', async () => {
+      const { built, rpc, makeAddress } = await setup({ allowed: ['c1'] });
       try {
         const { address } = await makeAddress('Phone');
-        expect((await api('GET', '/api/webhook-access')).body).toEqual({
-          mode: 'list',
-          chatIds: [],
-        });
-        const list = await rpc('c1', 'list');
+        const list = await rpc('c2', 'list');
         expect(list.ok).toBe(true);
         expect((list.result as { webhooks: { name: string }[] }).webhooks[0]?.name).toBe('Phone');
-        const got = await rpc('c1', 'get', { webhook: 'phone' });
+        const got = await rpc('c2', 'get', { webhook: 'phone' });
         expect(got.ok).toBe(true);
         expect((got.result as { secret?: string }).secret).toBeUndefined();
         for (const [op, body] of [
@@ -751,39 +759,40 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           ['delete', { webhook: 'Phone' }],
           ['group_create', { name: 'G' }],
           ['requests', { webhook: 'Phone' }],
-          ['request', { id: 'r_x' }],
+          ['get', { webhook: 'Phone', showSecret: true }],
+          ['subscribe', { webhook: 'Phone', filter: 'true', description: 'Any' }],
         ] as const) {
-          const r = await rpc('c1', op, body);
+          const r = await rpc('c2', op, body);
           expect(r.ok, op).toBe(false);
           expect(r.error?.code, op).toBe('forbidden');
-          expect(r.error?.message, op).toMatch(/Jobs → Webhooks → Chat access/);
+          expect(r.sensitive, op).toMatchObject({ error: 'approval_required' });
         }
         expect(built.jobs.getAddress(address.id)?.name).toBe('Phone');
-        // Allow the chat: the tools work, and an existing secret still does not show.
-        const put = await api('PUT', '/api/webhook-access', { mode: 'list', chatIds: ['c1'] });
-        expect(put.status).toBe(200);
-        expect(JSON.parse(readFileSync(join(dir, 'webhook-access.json'), 'utf8'))).toEqual({
-          mode: 'list',
-          chatIds: ['c1'],
-        });
-        const again = await rpc('c1', 'get', { webhook: 'Phone', showSecret: true });
-        expect(again.error?.code).toBe('forbidden');
-        // Another chat is still refused; Any chat lets it in.
-        expect((await rpc('c2', 'rotate', { webhook: 'Phone' })).ok).toBe(false);
-        await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
-        expect((await rpc('c2', 'rotate', { webhook: 'Phone', keepOldFor: '1h' })).ok).toBe(true);
-        expect(
-          (await api('PUT', '/api/webhook-access', { mode: 'nobody', chatIds: [] })).status,
-        ).toBe(400);
+        expect(built.jobs.listGroups()).toEqual([]);
+        expect(built.jobs.subscriptions.list()).toEqual([]);
+        // A chat always allowed webhooks is not asked about.
+        expect((await rpc('c1', 'rotate', { webhook: 'Phone', keepOldFor: '1h' })).ok).toBe(true);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('a new secret is on no card', async () => {
+      const { built, rpc, makeAddress } = await setup();
+      try {
+        await makeAddress('Phone');
+        const asked = await rpc('c1', 'update', { webhook: 'Phone', secret: 'very-private' });
+        expect(asked.sensitive).toMatchObject({ error: 'approval_required' });
+        expect(JSON.stringify(asked.sensitive)).toContain('not shown');
+        expect(JSON.stringify(asked)).not.toContain('very-private');
       } finally {
         await built.app.close();
       }
     });
 
     it('create, update, rotate, groups and requests work for an allowed chat, naming things by name', async () => {
-      const { built, api, rpc, send, bearer } = await setup();
+      const { built, rpc, send, bearer } = await setup({ mode: 'always' });
       try {
-        await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
         const made = await rpc('c1', 'create', { name: 'Phone', sender: 'bearer' });
         expect(made.ok).toBe(true);
         const m = made.result as { secret: string; path: string; webhook: { id: string } };
@@ -882,9 +891,8 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     const TOKEN = { type: 'token', from: { in: 'header', name: 'x-key' } } as const;
 
     it('other needs a check, and a check or handshake needs other; none has no secret', async () => {
-      const { built, api, rpc } = await setup();
+      const { built, rpc } = await setup({ mode: 'always' });
       try {
-        await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
         const bare = await rpc('c1', 'create', { name: 'A', sender: 'other' });
         expect(bare.error?.code).toBe('invalid_input');
         expect(bare.error?.message).toMatch(/check/);
@@ -938,18 +946,17 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       }
     });
 
-    it('a chat is given a secret only when it rotates one, never an existing one', async () => {
-      const { built, api, rpc, makeAddress } = await setup();
+    it('a chat is given an existing secret only when it is allowed webhooks and asks for it', async () => {
+      const { built, api, rpc, makeAddress } = await setup({ allowed: ['c1'] });
       try {
         await makeAddress('Phone');
-        // Anyone sees the check; no chat sees an existing secret.
-        const open = await rpc('c1', 'get', { webhook: 'Phone' });
+        // Any chat sees the check, and no secret unless it asks for it.
+        const open = await rpc('c2', 'get', { webhook: 'Phone' });
         expect(open.result).toMatchObject({ sender: 'bearer', check: { type: 'token' } });
         expect(JSON.stringify(open.result)).not.toMatch(/secret/i);
-        expect((await rpc('c1', 'get', { webhook: 'Phone', showSecret: true })).error?.code).toBe(
+        expect((await rpc('c2', 'get', { webhook: 'Phone', showSecret: true })).error?.code).toBe(
           'forbidden',
         );
-        await api('PUT', '/api/webhook-access', { mode: 'list', chatIds: ['c1'] });
         expect(JSON.stringify((await rpc('c1', 'get', { webhook: 'Phone' })).result)).not.toMatch(
           /secret/i,
         );
@@ -958,9 +965,8 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect(fresh).toMatch(/\S/);
         expect(rot.result).not.toHaveProperty('webhook.secret');
         expect(rot.result).not.toHaveProperty('webhook.previousSecret');
-        expect((await rpc('c1', 'get', { webhook: 'Phone', showSecret: true })).error?.code).toBe(
-          'forbidden',
-        );
+        const shown = await rpc('c1', 'get', { webhook: 'Phone', showSecret: true });
+        expect(shown.result).toMatchObject({ secret: fresh });
         // Ending the old secret now.
         expect((await rpc('c2', 'end_previous_secret', { webhook: 'Phone' })).error?.code).toBe(
           'forbidden',
@@ -974,9 +980,8 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     });
 
     it('says why the last request was turned away, with the signatures only to a person', async () => {
-      const { built, api, rpc, send, makeAddress, bearer } = await setup();
+      const { built, api, rpc, send, makeAddress, bearer } = await setup({ mode: 'always' });
       try {
-        await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
         const sig = await rpc('c1', 'create', {
           name: 'Signed',
           sender: 'other',
@@ -1018,9 +1023,8 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
 
   describe('telling the chat', () => {
     it('deleting a group tells each chat that listened to it which subscription ended and why', async () => {
-      const { built, api, rpc, makeAddress, notices } = await setup();
+      const { built, api, rpc, makeAddress, notices } = await setup({ mode: 'always' });
       try {
-        await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
         const { address } = await makeAddress('Phone');
         const group = (
           await api('POST', '/api/webhook-groups', { name: 'Mine', addresses: [address.id] })
@@ -1042,9 +1046,10 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
 
   describe('subscriptions', () => {
     it('with access: made on, delivers into the chat, listed, updated, ended', async () => {
-      const { built, api, rpc, send, spawns, makeAddress, bearer } = await setup();
+      const { built, api, rpc, send, spawns, makeAddress, bearer } = await setup({
+        allowed: ['c1'],
+      });
       try {
-        await api('PUT', '/api/webhook-access', { mode: 'list', chatIds: ['c1'] });
         const { address, secret } = await makeAddress('Royal Mail');
         const r = await rpc('c1', 'subscribe', {
           webhook: 'Royal Mail',
@@ -1110,86 +1115,6 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           (await rpc('c1', 'subscribe', { webhook: 'Royal Mail', filter: '(((', description: 'x' }))
             .error?.code,
         ).toBe('invalid_input');
-      } finally {
-        await built.app.close();
-      }
-    });
-
-    it('without access: made switched off; Allow turns it on and lists the chat; Deny deletes it', async () => {
-      const { built, api, rpc, send, makeAddress, bearer, notices } = await setup();
-      try {
-        const { address, secret } = await makeAddress('Royal Mail');
-        const group = (
-          await api('POST', '/api/webhook-groups', { name: 'Deliveries', addresses: [address.id] })
-        ).body;
-        const r = await rpc('c1', 'subscribe', {
-          group: 'Deliveries',
-          filter: 'true',
-          description: 'Deliveries',
-        });
-        expect(r.ok).toBe(true);
-        const res = r.result as {
-          pending: boolean;
-          targetKind: string;
-          target: { name: string };
-          message: string;
-          subscription: { id: string };
-        };
-        expect(res).toMatchObject({
-          pending: true,
-          targetKind: 'group',
-          target: { name: 'Deliveries' },
-        });
-        expect(res.message).toMatch(/asked/);
-        const id = res.subscription.id;
-        expect((await api('GET', `/api/webhook-subscriptions/${id}`)).body).toEqual({
-          state: 'pending',
-          chatId: 'c1',
-        });
-        // Not delivering while it waits.
-        expect((await send(`/api/webhooks/${address.id}`, {}, bearer(secret))).json()).toEqual({
-          results: [],
-        });
-        // Allow.
-        const allowed = await api('POST', `/api/webhook-subscriptions/${id}/allow`);
-        expect(allowed.status).toBe(200);
-        expect(allowed.body).toMatchObject({
-          state: 'allowed',
-          chatId: 'c1',
-          access: { mode: 'list', chatIds: ['c1'] },
-        });
-        expect((await api('GET', `/api/webhook-subscriptions/${id}`)).body.state).toBe('allowed');
-        expect(notices('c1')).toEqual([
-          'Your subscription "Deliveries" to the group "Deliveries" is now on: the user allowed this chat to use webhooks.',
-        ]);
-        expect(
-          (await send(`/api/webhooks/${address.id}`, {}, bearer(secret))).json().results,
-        ).toHaveLength(1);
-        // The chat now has access: its next subscription is on at once.
-        const second = await rpc('c1', 'subscribe', {
-          group: 'Deliveries',
-          filter: 'true',
-          description: 'Again',
-        });
-        expect((second.result as { pending: boolean }).pending).toBe(false);
-        // Deny: another chat asks and is refused.
-        const asked = await rpc('c2', 'subscribe', {
-          webhook: 'Royal Mail',
-          filter: 'true',
-          description: 'Me too',
-        });
-        const id2 = (asked.result as { subscription: { id: string } }).subscription.id;
-        expect((await api('POST', `/api/webhook-subscriptions/${id2}/deny`)).body).toEqual({
-          state: 'gone',
-        });
-        expect(built.jobs.subscriptions.get(id2)).toBeUndefined();
-        expect(notices('c2')).toEqual([
-          'Your subscription "Me too" to the webhook "Royal Mail" was removed: the user did not allow this chat to subscribe.',
-        ]);
-        expect((await api('GET', `/api/webhook-subscriptions/${id2}`)).body.state).toBe('gone');
-        expect((await api('POST', `/api/webhook-subscriptions/${id2}/allow`)).status).toBe(404);
-        // The group's own jobs are listed against it.
-        expect(built.jobs.getGroup(group.id)?.jobCount).toBe(2);
       } finally {
         await built.app.close();
       }

@@ -11,7 +11,6 @@ import { digestPayload, type JobLogs } from '../logs.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './addresses.js';
 import { ingressRateLimit } from '../ingress-rate-limit.js';
 import type { JobDispatcher } from '../dispatcher.js';
-import type { AccessStore } from './access.js';
 import type { SubscriptionDelivery } from './delivery.js';
 import type { Subscription } from './subscriptions.js';
 import { jobFires } from '../types.js';
@@ -36,7 +35,6 @@ export interface WebhookIngressDeps {
   /** Delivers a matching request to the chat that subscribed to it. */
   delivery: SubscriptionDelivery;
   /** A chat's subscriptions are delivered only while it is on this list. */
-  access: AccessStore;
   logs: JobLogs;
   /** Every request is written here, accepted or not. */
   requests: RequestLog;
@@ -394,9 +392,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           log('handshake');
           return sendHandshake(reply, handshake);
         }
-        const subs = deps.jobs.subscriptions
-          .onAddress(addressId, address.groups)
-          .filter((s) => deps.access.allows(s.chatId));
+        const subs = deps.jobs.subscriptions.onAddress(addressId, address.groups);
         const results: Outcome[] = [];
         const handled: Handled[] = [];
         for (const job of jobs) {
