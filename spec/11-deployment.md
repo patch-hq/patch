@@ -559,16 +559,33 @@ puts the Android release key's signature on them and refuses to publish one whos
 certificate is not `release/android-certificate.sha256`, the certificate installed
 apps have.
 
-The Mac host and app are built unsigned, too. The `mac-sign` job alone holds the
-Developer ID certificate and the Apple notarisation key; it installs nothing and
-runs `scripts/mac-sign.mjs`, which signs the host, puts it in the app, signs and
-notarises the disk image with the app in it (one submission, stapled to both)
-and writes `latest-mac.yml`. Entitlements and identifiers come from the
+The Mac host and app are built unsigned, too. Two jobs hold the Developer ID
+certificate: `mac-sign` in release.yml signs the host, and `sign` in mac-app.yml
+puts that host in the app, signs it and, alone holding the Apple notarisation
+key, notarises the disk image with the app in it (one submission, stapled to
+both) and writes `latest-mac.yml`. Both install nothing and run
+`scripts/mac-sign.mjs`. Entitlements and identifiers come from the
 checkout, and the signed code must satisfy the
 requirements in `release/mac-requirements.json`, which installed copies check
-before they accept an update or keep a macOS permission. `mac-verify`, which has
-no secrets, runs the result before anything is published. This keeps a build
+before they accept an update or keep a macOS permission. A job with
+no secrets runs each result before it is published. This keeps a build
 dependency from reading the keys, not from putting code into what is signed.
+Both sign while the commit's tests are still running; neither result is published
+unless they pass.
+
+The Mac app follows its release. `release.yml` publishes without waiting for the
+app: the release carries the last Mac app published, checked against that
+release's signature, and starts `mac-app.yml` to build the new one. Once the app is
+signed, notarised and run, and the commit's own release is out, that workflow's
+`publish` job takes the newest dev release, checks its signature and every file,
+swaps the Mac app's files, signs `release.json` again with the same release key and
+puts the result in place of the old release on the same tag. The version, the
+commit and every other file stay as they were. It is built as a draft, so a
+release is never seen half-changed; between the old one going and the new one
+showing there is a moment when the newest release is the one before, which a server
+that is ahead of it refuses. The two publishing jobs share a lock. An app that
+fails leaves the release as it was, with the last app in it. A server that already
+serves the release fetches only the files that changed.
 
 ## Desktop web bundle
 
@@ -826,8 +843,9 @@ provider to `<public-url>/api/desktop/`; the release puts
 provenance sidecar into the box's downloads dir, served by the server's public
 `/api/desktop/:name` route. The sidecar's `release` names the release the app
 is complete for, whether built for it or carried forward unchanged;
-`GET /api/desktop/status` answers `{ pending }`, true while that release is older
-than the one the server runs. A publisher that omits `release` asserts nothing.
+`GET /api/desktop/status` answers `{ build, pending }`: `pending` while that
+release is older than the one the server runs and the app's own run is going,
+`failed` once that run ended without success. A publisher that omits `release` asserts nothing.
 
 ## Desktop code signing
 

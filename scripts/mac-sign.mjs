@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Sign and notarise the Mac host builds and the Mac app from unsigned builds
-// (spec/11 § Release verification). It runs in the one release job that holds the
-// Developer ID certificate and the Apple key, so it uses Node's own modules and
+// (spec/11 § Release verification). It runs in the two jobs that hold the Developer
+// ID certificate (release.yml `mac-sign`, mac-app.yml `sign`), so it uses Node's own modules and
 // Apple's tools only: nothing a build installed runs beside them. Entitlements,
 // identifiers and the requirements installed copies check come from the
 // checkout, never from what was built.
 //
-//   node scripts/mac-sign.mjs --in=<unsigned> --out=<release files>
+//   node scripts/mac-sign.mjs --in=<unsigned host> --out=<release files>
+//   node scripts/mac-sign.mjs --in=<unsigned app> --host=<signed host> --out=<release files>
 //
-// <unsigned>/host holds the host and voice tarballs and host-latest-darwin-arm64.json;
-// <unsigned>/app, when the app was built, holds the unsigned disk image (the app
-// travels inside it) and desktop-latest.json.
+// A host is its tarball, the voice tarball and host-latest-darwin-arm64.json. An
+// unsigned app is its disk image (the app travels inside it) and desktop-latest.json;
+// the signed host is what goes inside it.
 //
-// Env: IDENTITY, APPLE_API_KEY (path), APPLE_API_KEY_ID, APPLE_API_ISSUER.
+// Env: IDENTITY; for the app also APPLE_API_KEY (path), APPLE_API_KEY_ID, APPLE_API_ISSUER.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -38,6 +39,8 @@ const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const APP_ENTITLEMENTS = join(REPO_ROOT, 'packages/desktop/build/entitlements.mac.plist');
 const NODE_ENTITLEMENTS = join(REPO_ROOT, 'packages/desktop/build/entitlements.node.plist');
 const HOST_ENTITLEMENTS = join(REPO_ROOT, 'packages/host/installer/host-entitlements.plist');
+
+const HOST_MANIFEST = 'host-latest-darwin-arm64.json';
 
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
 const read = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8' }).trim();
@@ -160,16 +163,8 @@ function signHost(from, out) {
       .filter((name) => name.endsWith('.tar.gz'))
       .map((name) => [name, signTarball(join(from, name), out)]),
   );
-  const manifest = signedManifest(
-    json(join(from, 'host-latest-darwin-arm64.json')),
-    packed,
-    process.env.IDENTITY,
-  );
-  writeFileSync(
-    join(out, 'host-latest-darwin-arm64.json'),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-  );
-  return manifest;
+  const manifest = signedManifest(json(join(from, HOST_MANIFEST)), packed, process.env.IDENTITY);
+  writeFileSync(join(out, HOST_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 /** The feed electron-updater reads. */
@@ -231,7 +226,7 @@ function signApp(from, out, hostOut, manifest) {
       copyFileSync(join(hostOut, file), join(carried, file));
     }
   }
-  copyFileSync(join(hostOut, 'host-latest-darwin-arm64.json'), join(carried, 'host-latest.json'));
+  copyFileSync(join(hostOut, HOST_MANIFEST), join(carried, 'host-latest.json'));
 
   for (const path of signTargets(app)) codesign(path, appSigning(app, path));
   codesign(app, { entitlements: APP_ENTITLEMENTS });
@@ -263,15 +258,14 @@ function signApp(from, out, hostOut, manifest) {
 if (isMain(import.meta.url)) {
   const arg = (name) => {
     const value = process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-    if (!value) throw new Error(`--${name}= is required`);
-    return resolve(value);
+    return value ? resolve(value) : undefined;
   };
-  for (const name of ['IDENTITY', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']) {
-    if (!process.env[name]) throw new Error(`${name} is not set`);
-  }
   const from = arg('in');
   const out = arg('out');
+  const host = arg('host');
+  if (!from || !out) throw new Error('--in= and --out= are required');
+  if (!process.env.IDENTITY) throw new Error('IDENTITY is not set');
   mkdirSync(out, { recursive: true });
-  const manifest = signHost(join(from, 'host'), out);
-  if (existsSync(join(from, 'app'))) signApp(join(from, 'app'), out, out, manifest);
+  if (host) signApp(from, out, host, json(join(host, HOST_MANIFEST)));
+  else signHost(from, out);
 }

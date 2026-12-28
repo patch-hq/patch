@@ -266,6 +266,37 @@ describe('mirrorOnce', () => {
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
   });
 
+  it('takes the Mac app that lands in a release already served, and fetches nothing else again', async () => {
+    const app = (version: string) => ({
+      [`Patch-${version}-arm64-mac.zip`]: `ZIP ${version}`,
+      'desktop-latest.json': `{"file":"Patch-${version}-arm64-mac.zip"}`,
+      'patch-1.2.3.apk': 'APK',
+    });
+    await mirrorOnce(opts(github(published(await signed('1.2.3', app('1.2.2')))).fetchImpl));
+    resetReleaseListCache();
+    const { fetchImpl, downloaded } = github(published(await signed('1.2.3', app('1.2.3'))));
+    expect(await mirrorOnce(opts(fetchImpl, '1.2.3'))).toBe('v1.2.3');
+    expect(readFileSync(join(dir, 'Patch-1.2.3-arm64-mac.zip'), 'utf8')).toBe('ZIP 1.2.3');
+    expect(readFileSync(join(dir, 'desktop-latest.json'), 'utf8')).toContain('Patch-1.2.3');
+    expect(readFileSync(join(dir, 'patch-1.2.3.apk'), 'utf8')).toBe('APK');
+    expect(downloaded.filter((n) => !n.startsWith('host-latest-')).sort()).toEqual([
+      'Patch-1.2.3-arm64-mac.zip',
+      'desktop-latest.json',
+      'release.json',
+      'release.json.sig',
+    ]);
+  });
+
+  it('a served file that is not what the release was signed over is fetched again', async () => {
+    const files = await signed('1.2.3', { 'patch-1.2.3.apk': 'APK', 'tv-latest.json': '{}' });
+    const { fetchImpl } = github(published(files));
+    await mirrorOnce(opts(fetchImpl));
+    writeFileSync(join(dir, 'patch-1.2.3.apk'), 'damaged');
+    rmSync(join(dir, 'tv-latest.json'));
+    await mirrorOnce(opts(fetchImpl));
+    expect(readFileSync(join(dir, 'patch-1.2.3.apk'), 'utf8')).toBe('APK');
+  });
+
   it('serves a release that carries Patch Voice, and one that does not', async () => {
     await mirrorOnce(opts(github(published(await signed('1.2.3'))).fetchImpl));
     expect(existsSync(join(dir, 'android-voice-latest.json'))).toBe(false);
@@ -407,7 +438,9 @@ describe('a release that must not be served', () => {
       const before = folder();
       resetReleaseListCache();
 
-      const bad = await breakIt(await signed('1.2.4'));
+      // Its own server, not the bytes already served: those would not be fetched at all.
+      const good = signer.sign(builtRelease('1.2.4', 'SERVER 1.2.4'), '1.2.4');
+      const bad = await breakIt(await good);
       await expect(
         mirrorOnce(opts(github(published(bad, 'v1.2.4')).fetchImpl, '1.2.3')),
       ).rejects.toThrow(why);
@@ -750,10 +783,9 @@ describe('planMirror against the release workflow', () => {
   // upload-artifact paths and release steps, and the wildcard ones with a
   // sample filled in. Directory-wide uploads (`out/*`) are covered by the
   // manifest names the workflow writes into them.
-  const workflow = readFileSync(
-    join(import.meta.dirname, '../../../.github/workflows/release.yml'),
-    'utf8',
-  );
+  const workflow = ['release.yml', 'mac-app.yml']
+    .map((f) => readFileSync(join(import.meta.dirname, '../../../.github/workflows', f), 'utf8'))
+    .join('\n');
   const published = new Set<string>();
   for (const m of workflow.matchAll(
     /^\s+(?:\$\{\{ runner\.temp \}\}\/\w[\w-]*|dist\/\w+)\/([^\s*/]*\*?[^\s/]*)\s*$/gm,
@@ -785,8 +817,8 @@ describe('planMirror against the release workflow', () => {
     expect(planMirror(['desktop-latest.json', 'latest-mac.yml']).files).toContain(
       'desktop-latest.json',
     );
-    // The build step and the carry-forward step each stamp `release`.
-    expect(workflow.match(/\.release=|"release":"%s"/g)?.length).toBe(2);
+    // Building an app and carrying one forward each stamp `release`, once per platform's own way.
+    expect(workflow.match(/\.release ?=|"release":"%s"/g)?.length).toBe(2);
   });
 
   it('mirrors every manifest and artifact the workflow publishes', () => {

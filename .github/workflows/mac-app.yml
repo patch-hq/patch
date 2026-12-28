@@ -1,0 +1,446 @@
+# The Mac app of a release, and its place in that release. release.yml starts this
+# once the host the app carries is signed, and publishes without waiting for it;
+# until the app lands the release carries the last one, which the server reports as
+# pending (packages/server/src/version-report.ts).
+#
+#   commit    refuses a commit that is not on main, or is not the one that run is for:
+#             everything below runs its code, some of it beside the keys
+#   build     the app, unsigned, around that run's signed host. Runs dependency code,
+#             so it holds no secret
+#   sign      the Developer ID signature and Apple's notarisation. With release.yml's
+#             `mac-sign`, the only job that holds the certificate; it installs nothing
+#   verify    a stranger's first run of the result, with no secret
+#   released  waits for the commit's own release. That exists only once its tests
+#             passed, so an app whose tests failed goes no further
+#   publish   puts the app into the newest release and signs that release's manifest
+#             again. Holds the release key and a write token, and installs nothing
+#
+# The release is replaced whole, never edited in place: the completed one is uploaded
+# as a draft, which nobody can see, and takes the old one's place on the same tag. A
+# server sees the same version with a new Mac app and takes it, checking the signature
+# and every file as it does for any release.
+#
+# One runs at a time and the newest waits, so on a busy day some releases never get an
+# app of their own: the next one built covers them.
+
+name: mac app
+run-name: mac app ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs: &inputs
+      run:
+        description: The release.yml run whose signed host the app carries
+        type: string
+        required: true
+      sha:
+        description: The full commit that run released
+        type: string
+        required: true
+      rehearsal:
+        description: Do everything with the real keys, and publish nothing
+        type: boolean
+        default: false
+  workflow_call:
+    inputs: *inputs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-app${{ inputs.rehearsal && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          SHA: ${{ inputs.sha }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$RUN" =~ ^[0-9]+$ ]] || { echo "not a commit and a run" >&2; exit 1; }
+          read -r path of < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.path) \(.head_sha)"')
+          if [ "$path" != .github/workflows/release.yml ] || [ "$of" != "$SHA" ]; then
+            echo "run $RUN is $path for $of, not a release of $SHA" >&2
+            exit 1
+          fi
+          # A branch's rehearsal takes its own commit, on GitHub's machines.
+          if [ "$REHEARSAL" = true ] && [ "$SHA" = "$GITHUB_SHA" ]; then exit 0; fi
+          where=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)
+          case "$where" in
+            ahead | identical) ;;
+            *) echo "$SHA is not on main ($where)" >&2; exit 1 ;;
+          esac
+
+  build:
+    needs: [commit]
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # Where the desktop build picks the host up, laid out as build:host leaves it.
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-host
+          path: dist/host
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - run: |
+          mv dist/host/host-latest-darwin-arm64.json dist/host/host-latest.json
+          cp packages/host/installer/curl-install.sh dist/host/install.sh
+      - name: Build the desktop app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          PATCH_SKIP_NOTARIZE: '1'
+        run: |
+          set -euo pipefail
+          pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
+          pnpm --filter @patch/desktop dist --skip-sign-check
+      - name: Collect the unsigned app
+        run: |
+          set -euo pipefail
+          read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
+          REL=packages/desktop/release
+          ZIP="Patch-$VERSION-arm64-mac.zip"
+          DMG="Patch-$VERSION-arm64.dmg"
+          OUT="$RUNNER_TEMP/unsigned"
+          mkdir -p "$OUT"
+          # The app travels inside the disk image; mac-sign takes it out from there.
+          cp "$REL/$DMG" "$OUT/"
+          # electron-builder's yml has a version but no git sha; this traces the binary to a commit.
+          # `release` says which release this build completes: the server holds its Restart prompt until it matches.
+          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","dmg":"%s","release":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$ZIP" "$DMG" "$VERSION" > "$OUT/desktop-latest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-unsigned
+          if-no-files-found: error
+          retention-days: 1
+          # The disk image is compressed already.
+          compression-level: 0
+          path: ${{ runner.temp }}/unsigned
+
+  sign:
+    needs: [build]
+    # A job of its own, in its own throwaway VM on main, so no dependency code runs
+    # where the certificate is.
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/mac-sign.mjs
+            /scripts/build-host.mjs
+            /scripts/version.mjs
+            /scripts/lib/
+            /packages/host/src/installer/service/ops.ts
+            /packages/host/installer/host-entitlements.plist
+            /packages/desktop/build/entitlements.mac.plist
+            /packages/desktop/build/entitlements.node.plist
+            /packages/desktop/scripts/notarize.cjs
+            /release/
+            /.nvmrc
+            /scripts/mac-keychain.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-app-unsigned
+          path: ${{ runner.temp }}/unsigned
+      # The signed host straight from the job that signed it, not from the app's build.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-host
+          path: ${{ runner.temp }}/host
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Signing keychain
+        env:
+          P12_B64: ${{ secrets.PATCH_MAC_CERT_P12_B64 }}
+          P12_PASSWORD: ${{ secrets.PATCH_MAC_CERT_PASSWORD }}
+        run: bash scripts/mac-keychain.sh
+      - name: Sign and notarise
+        env:
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          [ -n "$API_KEY_P8" ] || { echo "APPLE_API_KEY_P8 must be set" >&2; exit 1; }
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/AuthKey.p8"' EXIT
+          printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          unset API_KEY_P8
+          APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8" \
+            node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --host="$RUNNER_TEMP/host" --out="$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-app
+          if-no-files-found: error
+          compression-level: 0
+          path: ${{ runner.temp }}/out/*
+
+  verify:
+    needs: [sign]
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-app
+          path: ${{ runner.temp }}/out
+      - name: Check the app is what it claims to be
+        run: |
+          set -euo pipefail
+          ditto -x -k "$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)" "$RUNNER_TEMP/app"
+          APP="$RUNNER_TEMP/app/Patch.app"
+          codesign --verify --deep --strict "$APP"
+          codesign -dv "$APP" 2>&1 | grep -q 'Identifier=dev.patchhq.app'
+          # The app no longer disables library validation, so every native addon it (and its
+          # server's Node) loads must carry the same Team ID: load each one to prove it.
+          NODE="$APP/Contents/Resources/node/bin/node"
+          codesign --verify --strict "$NODE"
+          # The server's modules carry other platforms' addons too, which no Mac loads.
+          loaded=0
+          while IFS= read -r -d '' addon; do
+            kind=$(file -b "$addon")
+            case "$kind" in
+              Mach-O*arm64*) ;;
+              *) echo "not an Apple silicon addon, not loaded: $addon"; continue ;;
+            esac
+            echo "loading $addon"
+            "$NODE" -e 'process.dlopen({ exports: {} }, require("node:path").resolve(process.argv[1]))' "$addon"
+            loaded=$((loaded + 1))
+          done < <(find "$APP/Contents/Resources" -name '*.node' -type f -print0)
+          echo "loaded $loaded addons"
+          test "$loaded" -gt 0
+          # Notarised and stapled: Gatekeeper accepts it as a download.
+          ASSESS=$(spctl --assess --type execute -vv "$APP" 2>&1)
+          echo "$ASSESS"
+          grep -q 'source=Notarized Developer ID' <<<"$ASSESS"
+          xcrun stapler validate "$APP"
+          # The host build "On this computer" installs rides inside, notarised with it.
+          ls "$APP/Contents/Resources/host/"patch-host-*-darwin-arm64.tar.gz
+          PATCH_REAL_DESKTOP=1 PATCH_TEST_DESKTOP_BINARY="$APP/Contents/MacOS/Patch" \
+            node --test packages/desktop/scripts/single-instance.test.cjs
+      - name: Size budget
+        # Installed ~950 MB once (the host carried twice, every platform's native
+        # modules). The budget is a ceiling above the measured size; lower it when
+        # the app shrinks, never raise it to get a release through.
+        run: node scripts/check-app-size.mjs "$RUNNER_TEMP/app/Patch.app" 720
+      - name: The disk image opens as the install window
+        run: |
+          set -euo pipefail
+          DMG=$(ls "$RUNNER_TEMP"/out/Patch-*-arm64.dmg)
+          # It opens as the install window: Patch, an Applications shortcut, the background.
+          # Mounted where a double-click mounts it (/Volumes/<name>): the window's
+          # background is found by that path, so a mount elsewhere shows none.
+          mkdir -p "$RUNNER_TEMP/first-run"
+          MNT=$(hdiutil attach -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)
+          echo "mounted at $MNT"
+          case "$MNT" in /Volumes/*) ;; *) echo "the disk image did not mount under /Volumes" >&2; exit 1 ;; esac
+          test -d "$MNT/Patch.app"
+          # The app inside was notarised in the disk image's submission.
+          ASSESS=$(spctl --assess --type execute -vv "$MNT/Patch.app" 2>&1)
+          echo "$ASSESS"
+          grep -q 'source=Notarized Developer ID' <<<"$ASSESS"
+          [ "$(readlink "$MNT/Applications")" = /Applications ]
+          ls "$MNT"/.background/*.tiff
+          # A picture of that window, for a person to look at; not a gate (the
+          # runner's screen may not be capturable).
+          open "$MNT" && sleep 5 && screencapture -x "$RUNNER_TEMP/first-run/dmg-window.png" \
+            || echo "::warning::could not capture the disk image's window"
+          hdiutil detach "$MNT"
+      # A stranger's first run, on the app as it is published: the zip, downloaded
+      # (quarantined) and unpacked the way Safari does, accepted by Gatekeeper.
+      # Opened from Downloads it offers to move itself to Applications, and does.
+      # Then "On this computer" — the server starts, the host this app carries is
+      # installed as a login service and comes online, and a chat opens — and
+      # the login item macOS holds opens the app where it now is, following it
+      # when it is moved again. The runner is disposable, so installing a host
+      # or a login item here replaces nothing.
+      - name: First run of the notarised app, "On this computer"
+        env:
+          PATCH_SMOKE_SHOTS: ${{ runner.temp }}/first-run
+        run: |
+          set -euo pipefail
+          ZIP=$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)
+          DL="$RUNNER_TEMP/download"
+          mkdir -p "$DL"
+          cp "$ZIP" "$DL/"
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$DL/$(basename "$ZIP")"
+          ditto -x -k "$DL/$(basename "$ZIP")" "$DL"
+          xattr -p com.apple.quarantine "$DL/Patch.app"
+          spctl -a -vvv -t exec "$DL/Patch.app"
+          node packages/desktop/scripts/smoke-app-location.mjs move "$DL/Patch.app"
+          node packages/desktop/scripts/smoke-first-run.mjs /Applications/Patch.app/Contents/MacOS/Patch --first-run
+          node packages/desktop/scripts/smoke-app-location.mjs login-item /Applications/Patch.app
+          mkdir -p "$HOME/Applications"
+          mv /Applications/Patch.app "$HOME/Applications/Patch.app"
+          node packages/desktop/scripts/smoke-app-location.mjs login-item "$HOME/Applications/Patch.app" /Applications/Patch.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-first-run
+          path: ${{ runner.temp }}/first-run
+          if-no-files-found: ignore
+      # electron-updater downloads only what changed, using this map of the zip.
+      - name: Block map
+        run: |
+          set -euo pipefail
+          TOOL=$(node -e 'const {createRequire}=require("module");const from=(r,id)=>createRequire(r.resolve(id+"/package.json"));const desktop=createRequire(require("path").resolve("packages/desktop/package.json"));console.log(from(from(desktop,"electron-builder"),"app-builder-lib")("app-builder-bin").appBuilderPath)')
+          ZIP=$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)
+          mkdir -p "$RUNNER_TEMP/blockmap"
+          "$TOOL" blockmap --input "$ZIP" --output "$RUNNER_TEMP/blockmap/$(basename "$ZIP").blockmap"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-blockmap
+          if-no-files-found: error
+          path: ${{ runner.temp }}/blockmap/*
+
+  released:
+    needs: [verify]
+    if: ${{ !inputs.rehearsal }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 90
+    outputs:
+      published: ${{ steps.release.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0 # the patch component of the version is the commit count
+          filter: blob:none
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          set -euo pipefail
+          until [ "$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 15; done
+          tag="dev-$(node scripts/version.mjs)"
+          tags=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName')
+          if grep -qxF "$tag" <<<"$tags"; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::$tag was not released, so its Mac app is not published either"
+          fi
+
+  publish:
+    needs: [verify, released]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (inputs.rehearsal || needs.released.outputs.published == 'true') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Never while release.yml is publishing: the newest release must stay the newest.
+    concurrency:
+      group: publish${{ inputs.rehearsal && format('-{0}', github.run_id) || '' }}
+      cancel-in-progress: false
+    env:
+      NAMESPACE: ${{ inputs.rehearsal && 'patch-release-rehearsal' || 'patch-release' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/sign-release.mjs
+            /scripts/check-release.sh
+            /scripts/gh-retry.sh
+            /release/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: mac-app{,-blockmap}
+          merge-multiple: true
+          path: app
+      - name: The newest release, checked against its signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
+          bash scripts/gh-retry.sh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
+          bash scripts/check-release.sh assets "${tag#dev-}" patch-release
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Put the app in it and sign its manifest again
+        env:
+          RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/keys.XXXXXX")
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$RELEASE_KEY" > "$keys/release.key"
+          unset RELEASE_KEY
+          PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
+            node scripts/sign-release.mjs assets --mac-app app ${{ inputs.rehearsal && '--rehearsal' || '' }}
+      - name: Verify the signature and every file against the committed key
+        run: bash scripts/check-release.sh assets "${TAG#dev-}" "$NAMESPACE"
+      - name: Replace the release
+        if: ${{ !inputs.rehearsal }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          old=$(gh api "$api/tags/$TAG" --jq .id)
+          drafts() { gh api "$api?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"; }
+          for attempt in 1 2 3 4 5; do
+            # A draft an earlier attempt left half uploaded.
+            for id in $(drafts); do gh api -X DELETE "$api/$id"; done
+            if gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --draft --prerelease \
+              --title "Patch ${TAG#dev-}" --notes "$(gh api "$api/$old" --jq .body)"; then
+              break
+            fi
+            [ "$attempt" = 5 ] && exit 1
+            sleep $((attempt * 30))
+          done
+          new=$(drafts)
+          [ "$(gh api "$api/$new" --jq '.assets | length')" = "$(ls assets | wc -l)" ] || { echo "the draft is missing files" >&2; exit 1; }
+          # One tag holds one published release, so the old one goes first; the tag stays.
+          gh api -X DELETE "$api/$old"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            if gh api -X PATCH "$api/$new" -F draft=false -F prerelease=true --jq .html_url; then exit 0; fi
+            sleep "$attempt"
+          done
+          echo "::error::$TAG is a draft and no longer published. Publish it: gh api -X PATCH $api/$new -F draft=false"
+          exit 1

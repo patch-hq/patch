@@ -12,7 +12,7 @@ test('the shell, server, web UI and host are all in the Mac app', () => {
     'pnpm-lock.yaml',
     'package.json',
     'scripts/build-server.mjs',
-    '.github/workflows/release.yml',
+    '.github/workflows/mac-app.yml',
   ]) {
     assert.equal(inMacApp(p), true, p);
   }
@@ -31,6 +31,7 @@ test('the phone app, specs, docs, tests and other workflows are not', () => {
     'packages/desktop/src/updater.test.ts',
     'scripts/desktop-scope.test.mjs',
     '.github/workflows/test.yml',
+    '.github/workflows/release.yml',
   ]) {
     assert.equal(inMacApp(p), false, p);
   }
