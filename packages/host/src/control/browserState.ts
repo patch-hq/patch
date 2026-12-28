@@ -4,6 +4,7 @@
 import type { SensitiveUse } from '@patch/wire';
 import type { browserState, RouteParts } from '@patch/wire/control';
 import { readStateFile } from '../browser.js';
+import { placeOf } from '../browserHold.js';
 import { namesBySite, siteOf, Sites } from '../browserSites.js';
 import type { Daemon } from '../chatRunner.js';
 import type { Work } from '../permission/work.js';
@@ -67,6 +68,10 @@ export async function stateWork(
           },
         ];
 
+  /** localStorage is the page's own, so it is touched only while the tab is still on it. */
+  const onPage = <T>(local: unknown, call: () => Promise<T>): Promise<T> =>
+    local && chat ? manager.heldTo(tabId, placeOf(chat.page), call) : call();
+
   const put = (given: Puts): Work<object> => {
     const file = given.action === 'load' ? given.path : undefined;
     const state = given.action === 'load' ? readStateFile(given.path) : given;
@@ -90,8 +95,7 @@ export async function stateWork(
     return {
       uses: uses((own) => own.cover(all), [...bySite.keys()], { names, ...(file && { file }) }),
       value: { tabId, all, file },
-      run: () =>
-        manager.stateSet(tabId, { ...state, ...(local && { localStorage: local }) }, chat?.page),
+      run: () => onPage(local, () => manager.stateSet(tabId, state)),
     };
   };
 
@@ -123,7 +127,7 @@ export async function stateWork(
         case 'save':
           return manager.stateSave(tabId, given.path, sites);
         case 'clear':
-          await manager.stateClear(tabId, given, sites, page);
+          await onPage(page, () => manager.stateClear(tabId, given, sites));
           return {};
       }
     };

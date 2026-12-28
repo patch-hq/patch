@@ -20,6 +20,7 @@ it('runs inputs in order, one at a time, and drops moves a newer move replaced',
     screencast: async () => ({ stop: async () => undefined, refresh: async () => undefined }),
     viewerOf: () => undefined,
     ownerOf: () => 'c1',
+    isOpen: () => true,
     driverOf: () => 'agent',
     setViewerViewport: async () => undefined,
     userInput: async (_tab: string, input: BrowserHandoffInput) => {
@@ -64,6 +65,7 @@ it('takes the tab over on a press or a key, not on a move or a scroll, and drive
   const fake = {
     isHandedOff: () => false,
     ownerOf: (tab: string) => (tab === 't1' ? 'c1' : undefined),
+    isOpen: (tab: string) => tab === 't1',
     driverOf: () => driver,
     setDriver: (_tab: string, d: 'agent' | 'user') => {
       driver = d;

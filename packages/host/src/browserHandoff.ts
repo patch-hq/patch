@@ -507,7 +507,7 @@ export class BrowserHandoff {
     this.inputs.delete(`tab:${tabId}`);
     void s.cast?.stop();
     const { browser } = this.opts;
-    if (browser.ownerOf(tabId) === undefined) return;
+    if (!browser.isOpen(tabId)) return;
     void browser.setViewerViewport(tabId, null).catch((err: unknown) => {
       this.opts.logger.warn({ err, tabId }, 'browser view: could not put the agent size back');
     });
