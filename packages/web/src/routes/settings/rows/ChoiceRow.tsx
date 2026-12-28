@@ -22,7 +22,8 @@ export function ChoiceRow(state: EntryState<ChoiceEntry>): JSX.Element {
     void chooseOption(
       option,
       value,
-      ({ title, message, action }) => ask({ title, message, confirmLabel: action, danger: true }),
+      ({ title, message, action }) =>
+        ask({ title, message, confirmLabel: action, danger: true, startOn: 'cancel' }),
       save,
     );
   };

@@ -371,6 +371,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
       expect(await screen.findByTestId('confirm-modal')).toHaveTextContent(
         'Let agents do anything in Patch?',
       );
+      expect(screen.getByTestId('confirm-cancel')).toHaveFocus();
       fireEvent.click(screen.getByTestId('confirm-cancel'));
       await waitFor(() => expect(screen.queryByTestId('confirm-modal')).toBeNull());
       expect(select.value).toBe('ask');
