@@ -37,6 +37,8 @@ describe('device identity', () => {
 
   type Harness = Awaited<ReturnType<typeof setup>>;
 
+  const phoneKey = generateUserKeypair().publicKey;
+
   async function pair(h: Harness, deviceId: string, label: string): Promise<string> {
     const start = await h.app.inject({
       method: 'POST',
@@ -50,7 +52,7 @@ describe('device identity', () => {
       url: '/api/auth/pair/complete',
       payload: {
         nonce,
-        devicePublicKey: generateUserKeypair().publicKey,
+        devicePublicKey: phoneKey,
         clientType: 'surface-mobile',
         deviceId,
         label,
@@ -85,7 +87,7 @@ describe('device identity', () => {
     }
   });
 
-  it('signing in again in the same browser lands on its entry', async () => {
+  it('signing out and in again in the same browser leaves it listed once, under its id', async () => {
     const h = await setup();
     try {
       const signIn = async (): Promise<string> => {
@@ -108,11 +110,12 @@ describe('device identity', () => {
         });
         return (redeem.json() as { surfaceId: string }).surfaceId;
       };
-      const first = await signIn();
-      expect(await signIn()).toBe(first);
-      expect(
-        h.registry.listSurfaces().filter((s) => s.label === 'Chrome on Mac' && !s.revoked),
-      ).toHaveLength(1);
+      h.registry.revokeSurface(await signIn());
+      const again = await signIn();
+      const live = h.registry
+        .listSurfaces()
+        .filter((s) => s.label === 'Chrome on Mac' && !s.revoked);
+      expect(live).toMatchObject([{ surfaceId: again, deviceId: 'browser-1' }]);
     } finally {
       await h.app.close();
     }
