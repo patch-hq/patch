@@ -8,7 +8,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../src/http/create-server.js';
-import { peerIsHere, peerOf, RELAY_MARKER, type TrustedProxy } from '../src/edge/index.js';
+import {
+  peerIsHere,
+  peerOf,
+  RELAY_DEVICE_HEADER,
+  RELAY_MARKER,
+  RELAYED_TOTAL_FACTOR,
+  type TrustedProxy,
+} from '../src/edge/index.js';
 import { loadTrustedProxy } from '../src/edge/trusted-proxy.js';
 import { DeviceNetworks } from '../src/device-networks.js';
 
@@ -140,7 +147,36 @@ describe('the edge on a server', () => {
     expect(res.json()).toEqual({ peer: { address: '203.0.113.5', kind: 'direct' }, marker: null });
   });
 
-  it('all relayed callers share one key, so limits still bind them', async () => {
+  const relayed = (server: FastifyInstance, device: string): Promise<number> =>
+    server
+      .inject({
+        url: '/who',
+        remoteAddress: '127.0.0.1',
+        headers: { [RELAY_MARKER.name]: RELAY_MARKER.value, [RELAY_DEVICE_HEADER]: device },
+      })
+      .then((res) => res.statusCode);
+
+  it('one relayed device using up a limit leaves another its own', async () => {
+    const server = await serverWith();
+    const codes: number[] = [];
+    // Far past the total for the relay: what a device is refused does not count towards it.
+    for (let i = 0; i < 2 * RELAYED_TOTAL_FACTOR + 3; i++) codes.push(await relayed(server, 'a'));
+    expect(codes.slice(0, 3)).toEqual([200, 200, 429]);
+    expect(codes.slice(2).every((c) => c === 429)).toBe(true);
+    expect(await relayed(server, 'b')).toBe(200);
+  });
+
+  it('a relayed device that reconnects for a new id each time meets the total, and nobody else does', async () => {
+    const server = await serverWith();
+    const total = 2 * RELAYED_TOTAL_FACTOR;
+    for (let i = 0; i < total; i++) expect(await relayed(server, `id-${i}`)).toBe(200);
+    expect(await relayed(server, 'one-more')).toBe(429);
+    expect((await server.inject({ url: '/who', remoteAddress: '203.0.113.5' })).statusCode).toBe(
+      200,
+    );
+  });
+
+  it('relayed callers the tunnel did not name share one key, so limits still bind them', async () => {
     const server = await serverWith('cf-connecting-ip');
     const codes: number[] = [];
     for (let i = 0; i < 3; i++) {

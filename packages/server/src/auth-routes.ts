@@ -48,7 +48,6 @@ import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
-import { limitKey } from './edge/index.js';
 import { replyForbidden } from './caller/authority.js';
 import { isHostSide, isVoiceOnly } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
@@ -883,7 +882,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           label,
           parsed.data.deviceId,
           context,
-          signInCaller(limitKey(req.peer)),
+          signInCaller(callerKey(req.peer)),
           now(),
         ));
       } catch (e) {

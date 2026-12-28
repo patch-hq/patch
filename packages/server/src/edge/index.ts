@@ -6,6 +6,7 @@
 import type { FastifyInstance } from 'fastify';
 import rateLimitPlugin from '@fastify/rate-limit';
 import {
+  callerKey,
   limitKey,
   peerOf,
   RELAY_DEVICE_HEADER,
@@ -14,7 +15,12 @@ import {
   type TrustedProxy,
 } from './peer.js';
 import { refuseOversizedFrames } from './frames.js';
-import { RATE_LIMIT_KEYS, SOCKETS_PER_ADDRESS, UPGRADES_PER_MINUTE } from './limits.js';
+import {
+  RATE_LIMIT_KEYS,
+  RELAYED_TOTAL_FACTOR,
+  SOCKETS_PER_ADDRESS,
+  UPGRADES_PER_MINUTE,
+} from './limits.js';
 import type { TrustedProxySetting } from './trusted-proxy.js';
 
 export * from './limits.js';
@@ -69,19 +75,35 @@ export async function registerEdge(
       );
     }
     if (!req.ws) return;
-    const key = limitKey(peer);
-    const open = sockets.get(key) ?? 0;
-    if (open >= SOCKETS_PER_ADDRESS) {
-      req.log.warn({ address: peer.address, open }, 'edge: refused a socket, address at its cap');
-      return reply.code(429).send({
-        error: `too many connections: ${peer.address} already holds ${SOCKETS_PER_ADDRESS} open sockets`,
-      });
+    const counts =
+      peer.device === undefined
+        ? [{ key: limitKey(peer), who: peer.address, max: SOCKETS_PER_ADDRESS }]
+        : [
+            { key: callerKey(peer), who: 'this relayed device', max: SOCKETS_PER_ADDRESS },
+            {
+              key: limitKey(peer),
+              who: 'the relay',
+              max: SOCKETS_PER_ADDRESS * RELAYED_TOTAL_FACTOR,
+            },
+          ];
+    for (const { key, who, max } of counts) {
+      const open = sockets.get(key) ?? 0;
+      if (open < max) continue;
+      req.log.warn(
+        { address: peer.address, who, open },
+        'edge: refused a socket, caller at its cap',
+      );
+      return reply
+        .code(429)
+        .send({ error: `too many connections: ${who} already holds ${max} open sockets` });
     }
-    sockets.set(key, open + 1);
+    for (const { key } of counts) sockets.set(key, (sockets.get(key) ?? 0) + 1);
     req.raw.socket.once('close', () => {
-      const left = (sockets.get(key) ?? 1) - 1;
-      if (left === 0) sockets.delete(key);
-      else sockets.set(key, left);
+      for (const { key } of counts) {
+        const left = (sockets.get(key) ?? 1) - 1;
+        if (left === 0) sockets.delete(key);
+        else sockets.set(key, left);
+      }
     });
   });
 
@@ -98,6 +120,38 @@ export async function registerEdge(
   await app.register(rateLimitPlugin, {
     global: false,
     cache: RATE_LIMIT_KEYS,
-    keyGenerator: (req) => limitKey(req.peer),
+    keyGenerator: (req) => callerKey(req.peer),
+  });
+
+  // After the limiter's own onRoute hook, so its check runs first and what one
+  // device is refused does not count towards the total. A route with a key of
+  // its own bounds its total itself.
+  app.addHook('onRoute', (route) => {
+    const limit = route.config?.rateLimit;
+    if (!limit || limit.keyGenerator) return;
+    if (typeof limit.max !== 'number') {
+      throw new Error(`${route.url}: a route's rate limit must name its max as a number`);
+    }
+    const total = app.createRateLimit({
+      max: limit.max * RELAYED_TOTAL_FACTOR,
+      ...(limit.timeWindow === undefined ? {} : { timeWindow: limit.timeWindow }),
+      keyGenerator: (req) => limitKey(req.peer),
+    });
+    const first = route.onRequest ?? [];
+    route.onRequest = [
+      ...(Array.isArray(first) ? first : [first]),
+      async (req, reply) => {
+        if (req.peer.device === undefined) return;
+        const used = await total(req);
+        if (used.isAllowed || !used.isExceeded) return;
+        reply.header('retry-after', used.ttlInSeconds);
+        throw Object.assign(
+          new Error(
+            `Rate limit exceeded for all relayed devices, retry in ${used.ttlInSeconds} seconds`,
+          ),
+          { statusCode: 429 },
+        );
+      },
+    ];
   });
 }
