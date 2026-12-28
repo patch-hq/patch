@@ -1,5 +1,6 @@
 /* A sensitive action's card (components/SensitiveCard.tsx). The values are an agent's: they stay in their own scrolling
-   box, clipped to it, so none can cover or push away the title or the answers. */
+   box, clipped to it, so none can cover or push away the title or the answers. The box gives up height first: the
+   lengths taken off the window are everything else on screen with the card. */
 .sensitive-title {
   margin: 0;
   font-weight: 600;
@@ -9,7 +10,7 @@
   font-size: var(--text-sm);
 }
 .sensitive-details > .scroll-box-view {
-  max-height: 45vh;
+  max-height: max(96px, min(45dvh, 100dvh - 400px));
 }
 .sensitive-details dl {
   display: grid;
@@ -42,7 +43,7 @@
   background: var(--bg-panel);
 }
 .sensitive-quote > .scroll-box-view {
-  max-height: 25vh;
+  max-height: 25dvh;
   padding: var(--space-sm) 10px;
 }
 .permission-sensitive:focus,
@@ -52,4 +53,12 @@
 }
 .sensitive-card .kbd-hint {
   margin-left: var(--space-sm);
+}
+@media (max-width: 760px) {
+  .sensitive-details > .scroll-box-view {
+    max-height: max(96px, min(45dvh, 100dvh - 520px));
+  }
+  .sensitive-quote > .scroll-box-view {
+    max-height: 20dvh;
+  }
 }

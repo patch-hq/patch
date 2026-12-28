@@ -99,6 +99,7 @@ async function ask(page: Page, card: SensitiveCard): Promise<void> {
 const VIEWS = {
   wide: { width: 1280, height: 800 },
   narrow: { width: 390, height: 800 },
+  short: { width: 1280, height: 600 },
 } as const;
 
 for (const [size, viewport] of Object.entries(VIEWS)) {
@@ -175,7 +176,8 @@ async function openSettings(page: Page, allowances = ALLOWANCES, preferences = {
     return r.fulfill({ json: { allowances } });
   });
   await page.goto(settingsUrl('agent'));
-  await page.getByTestId('sensitive-actions-row').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('allowance-row')).toHaveCount(allowances.length);
+  await page.getByTestId('sensitive-allowances').scrollIntoViewIfNeeded();
   return { server, removed };
 }
 
@@ -187,7 +189,6 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
         const { server } = await openSettings(page);
         const select = page.getByTestId('sensitive-actions');
         await expect(select).toHaveValue('ask');
-        await expect(page.getByTestId('allowance-row')).toHaveCount(2);
         await shot(page, `web-settings-ask-${size}-${colorScheme}`);
         await select.selectOption('always');
         await expect(page.getByTestId('confirm-modal')).toContainText(
