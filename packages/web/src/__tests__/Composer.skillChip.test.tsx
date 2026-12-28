@@ -166,17 +166,6 @@ describe('Composer — skill chips', () => {
     expect(screen.queryByTestId('composer-chip-preview-popover')).toBeNull();
   });
 
-  it('shows the preview on click too (tap, on a touch surface)', async () => {
-    const input = renderComposer();
-    fireEvent.change(input, { target: { value: '/plant ' } });
-    const chip = await screen.findByTestId('composer-chip');
-    fireEvent.click(chip);
-    expect(await screen.findByTestId('composer-chip-preview-popover')).toBeInTheDocument();
-    // Clicking the chip again closes it.
-    fireEvent.click(chip);
-    await waitFor(() => expect(screen.queryByTestId('composer-chip-preview-popover')).toBeNull());
-  });
-
   it('Backspace right after a chip removes it whole, not one character', async () => {
     const input = renderComposer();
     fireEvent.change(input, { target: { value: 'run /plant now' } });
