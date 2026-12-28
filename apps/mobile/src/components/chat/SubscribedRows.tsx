@@ -84,7 +84,6 @@ function Row({ sub }: { sub: ChatSubscription }): React.ReactElement {
 }
 
 export function SubscribedRows({ chatId }: { chatId: string }): React.ReactElement | null {
-  // One waiting to be allowed is not listening yet.
   const subs = useChatSubscriptions(chatId);
   if (subs.length === 0) return null;
   return (
