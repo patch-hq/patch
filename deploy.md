@@ -39,15 +39,18 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    builds, one job signs the lot with the project release key and publishes it
    as the prerelease `dev-<version>` (spec/11 § Release verification), onto
    the tag `.github/workflows/tag.yml` pushed as the commit landed. That job
-   is the only one that can write to the repository or see the release keys,
-   and it installs no dependencies.
+   is the only one that sees the release keys, and it installs no dependencies.
+   While the tests run, another job, which holds no key, uploads the large files to a
+   draft release; the signing job compares each with what it signed before making the
+   draft visible. The draft of a release that fails stays hidden until the next release
+   removes it.
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
    notarises and checks the new one, waits for the release to be out, gives way
    to any release about to publish, and puts the
    app into the newest release (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
-   being signed and checked. Its publishing job is the one other that can
+   being signed and checked. Its publishing job can also
    write to the repository. If it fails, the release stands and the app stays on the
    last build: `gh run rerun <run> --failed`, or the next merge that touches the app.
 2. **Each server** follows a channel and checks GitHub every two minutes

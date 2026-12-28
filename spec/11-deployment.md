@@ -564,6 +564,14 @@ other half. The job then checks the result with the runner's own `ssh-keygen`
 and `sha256sum` — the signature against the committed public key, every file
 against the manifest — and publishes that folder with nothing added.
 
+The large files are uploaded while the tests run, by a job that holds no key and
+installs nothing, to a draft release (`scripts/publish-release.sh`). Only people who
+can write to the repository see a draft, and no updater takes one. The `sign` job
+trusts nothing in it: it compares the size and sha256 GitHub gives for each file with
+the folder it signed, uploads what is missing or differs, removes what does not belong,
+and only then makes the release visible. The draft of a release that fails is removed
+by the next.
+
 A release also carries what updaters from before `release.json` read:
 `signingPublicKey` and a `sig` per tarball in `host-latest-<target>.json`, a
 `.sig` beside each host tarball (made with `PATCH_ARTIFACT_SIGNING_KEY`, in the
