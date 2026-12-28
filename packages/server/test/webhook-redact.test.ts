@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { SURFACE_SCOPES } from '../src/caller/caller.js';
 import { lastShownTo } from '../src/jobs/outside-access.js';
 import { MASK } from '../src/jobs/webhook/requests.js';
 import { surfaceCaller } from './helpers/permissions-rig.js';

@@ -14,6 +14,8 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     // A handler the table gives no host takes a surface.
     if (wants === 'open') return { caller: scopes.includes('host') ? agent : allowedAgent(agent) };
 
+    if (wants.tells && permissions.isRestricted(agent)) return never;
+
     const { lineage } = wants;
     const rest = unshown(request.body, wants.shows);
     const uses: Uses =

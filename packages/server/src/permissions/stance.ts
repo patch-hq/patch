@@ -37,6 +37,11 @@ export interface Lookups {
 }
 
 export type Need = Pick<Request, 'uses' | 'lineage'> & {
+  /**
+   * It says something a chat will read. A turn outside content started may not: its host's own tools mark
+   * what they send, start and write as that content's, and this way would lose the mark.
+   */
+  tells?: true;
   /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
   shows?: readonly string[] | 'all';
   /** What the handler is given instead, when the request names what it acts on indirectly. */
@@ -59,10 +64,17 @@ export const agentRequest = (req: FastifyRequest, { chatId, hostId }: Asker): Ag
 });
 
 export const use = (action: ActionId, subject: unknown): SensitiveUse => ({ action, subject });
+/** The subject, for a route by which a chat is told something. */
+export const tells =
+  (subject: Subject): Subject =>
+  async (req, look) => {
+    const wants = await subject(req, look);
+    return typeof wants === 'string' ? wants : { ...wants, tells: true };
+  };
 export const need = (
   action: ActionId,
   subject: unknown,
-  how: Pick<Need, 'shows' | 'lineage'> = {},
+  how: Pick<Need, 'shows' | 'lineage' | 'tells'> = {},
 ): Need => ({ uses: [use(action, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */

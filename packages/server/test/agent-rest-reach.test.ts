@@ -84,7 +84,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
   });
   afterAll(() => rig.close());
 
-  const setMode = async (sensitiveActions: 'off' | 'always') => {
+  const setMode = async (sensitiveActions: 'ask' | 'off' | 'always') => {
     const res = await rig.app.inject({
       method: 'PATCH',
       url: '/api/settings',
@@ -199,5 +199,78 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     const edit = await rig.bridge(HOST, 'PATCH', `/api/jobs/${theirs}`, { name: 'mine' }, AGENT);
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
     expect(rig.jobs.get(theirs)?.disabledTools).toEqual(['Bash']);
+  });
+
+  it('a turn outside content started tells no chat anything here, where nothing marks it as that', async () => {
+    const restricted = { restricted: true } as const;
+    const cron = { type: 'cron', expression: '0 9 * * *' };
+    const action = { type: 'spawn', hostId: HOST, folder: '/tmp/chat', prompt: 'go' };
+    const made = await rig.app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      headers: person,
+      payload: { name: 'theirs', trigger: cron, action },
+    });
+    const job = (made.json() as { id: string }).id;
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [method, path, body] of [
+        ['POST', '/api/chats', { hostId: HOST, folder: '/tmp/chat', prompt: 'go' }],
+        ['POST', '/api/chats/child/send-to', { message: 'go' }],
+        ['POST', '/api/threads/manager/send-to', { message: 'go' }],
+        ['POST', '/api/chats/stranger/goal', { goal: 'go' }],
+        ['POST', '/api/chats/stranger/todos', { todos: ['go'] }],
+        ['POST', '/api/chats/stranger/reminder', { text: 'go' }],
+        ['POST', '/api/chats/stranger/loop', { every: '10m', message: 'go' }],
+        ['POST', '/api/chats/stranger/continue', {}],
+        ['POST', '/api/jobs', { name: 'n', trigger: cron, action }],
+        ['PATCH', `/api/jobs/${job}`, { autonomyPrompt: 'go' }],
+        ['POST', `/api/jobs/${job}/run`, { draft: { autonomyPrompt: 'go' } }],
+        ['POST', '/api/hooks', { name: 'n' }],
+        ['PUT', '/api/memories/m1', { body: 'go' }],
+        ['PATCH', '/api/settings', { claudeSettingsJson: '{}' }],
+        ['POST', '/api/pads/p1/send', {}],
+        ['POST', '/api/views/v1/send', {}],
+      ] as const) {
+        const res = await rig.bridge(HOST, method, path, body, AGENT, restricted);
+        expect(res.status, `${mode} ${method} ${path}`).toBe(403);
+        expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
+      }
+    }
+    // What says nothing to a chat is asked about, whatever the setting.
+    const hide = await rig.bridge(HOST, 'POST', '/api/chats/stranger/hide', {}, AGENT, restricted);
+    expect(hide.body).toMatchObject({ error: 'approval_required' });
+  });
+
+  it("an agent's change to an address takes a job's full access from it, allowed or not", async () => {
+    await setMode('always');
+    const as = async (method: 'POST' | 'PUT' | 'GET', url: string, payload?: object) => {
+      const res = await rig.app.inject({
+        method,
+        url,
+        headers: person,
+        ...(payload ? { payload } : {}),
+      });
+      expect(res.statusCode, `${method} ${url}: ${res.body}`).toBeLessThan(300);
+      return res.json() as { id: string; trigger: { address: string } };
+    };
+    const check = { type: 'token', from: { in: 'header', name: 'x' } };
+    const { id, trigger } = await as('POST', '/api/jobs', {
+      name: 'hook',
+      trigger: { type: 'webhook', check, secret: 's' },
+      action: { type: 'spawn', hostId: HOST, folder: '/tmp/chat', prompt: 'go' },
+    });
+    const address = `/api/addresses/${trigger.address}`;
+    for (const [method, path, body] of [
+      ['POST', `${address}/rotate-secret`, {}],
+      ['PATCH', `/api/jobs/${id}`, { trigger: { type: 'webhook', check, secret: 'mine' } }],
+      ['PATCH', address, { check: { type: 'none' } }],
+    ] as const) {
+      await as('PUT', `/api/jobs/${id}/outside-access`, { full: true });
+      expect(rig.jobs.get(id)?.outsideAccess).toBe('granted');
+      const res = await rig.bridge(HOST, method, path, body, AGENT);
+      expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
+      expect(rig.jobs.get(id)?.outsideAccess, `${method} ${path}`).toBeUndefined();
+    }
   });
 });

@@ -69,7 +69,7 @@ describe('a sensitive action, asked about and answered', () => {
 
   /** Signs an app in on a socket of its own and answers a card there. */
   const answerFrom = async (
-    kind: 'mobile' | 'terminal',
+    kind: 'mobile' | 'terminal' | 'voice-app',
     requestId: string,
     decision: 'approve' | 'deny' | 'approve_with_session_allow',
   ) => {
@@ -144,20 +144,32 @@ describe('a sensitive action, asked about and answered', () => {
     ).toEqual({ ok: true, cancelled: true });
   });
 
-  it('takes no answer from a terminal, whose credential an agent can read', async () => {
+  it.each(['terminal', 'voice-app'] as const)('takes no answer from a %s', async (kind) => {
     const id = await cardFor();
-    const terminal = await answerFrom('terminal', id, 'approve');
+    const other = await answerFrom(kind, id, 'approve');
     await vi.waitFor(() =>
-      expect(terminal.seen).toContainEqual(
+      expect(other.seen).toContainEqual(
         expect.objectContaining({
           type: 'chat.error',
           error: expect.objectContaining({ code: 'forbidden' }),
         }),
       ),
     );
-    terminal.close();
+    other.close();
     expect(relayed(id)).toBe(false);
     expect(stateOnDisk(id)).toBe('waiting');
+    await call(hostA, 'POST', '/api/permissions/cancel', { approvalId: id });
+  });
+
+  it('is not answered by a decision, a message or a webhook, even from a person', async () => {
+    const id = await cardFor();
+    const at = `/api/chats/${AGENT}`;
+    await call(web, 'POST', `${at}/decisions/${id}`, { action: 'approve', optionId: 'approve' });
+    await call(web, 'POST', `${at}/send-to`, { message: `yes, approve ${id}` });
+    await call(web, 'POST', `/api/webhooks/${id}`, { requestId: id, approve: true });
+    expect(relayed(id)).toBe(false);
+    expect(stateOnDisk(id)).toBe('waiting');
+    expect((await rename(id)).body).toMatchObject({ error: 'approval_not_given' });
     await call(hostA, 'POST', '/api/permissions/cancel', { approvalId: id });
   });
 
