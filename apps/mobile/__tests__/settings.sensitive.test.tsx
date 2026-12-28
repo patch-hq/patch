@@ -3,6 +3,7 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, usePresenceStore } from '@patch/client';
+import { SENSITIVE_ACTIONS_PROTOCOL } from '@patch/wire';
 import { SettingsPageView } from '../src/components/settings/PageView';
 import { __clearLastAlert, __getLastAlert } from './stubs/react-native';
 import {
@@ -43,7 +44,7 @@ const answerAlert = async (text: string): Promise<void> => {
 
 beforeEach(() => {
   __clearLastAlert();
-  usePresenceStore.setState({ serverProtocol: 24 });
+  usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL });
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
   vi.mocked(api.setPreferences)
@@ -77,7 +78,7 @@ describe('Sensitive actions (phone)', () => {
   });
 
   it('says so on a server too old to have it, with no control', async () => {
-    usePresenceStore.setState({ serverProtocol: 23 });
+    usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
     const root = await open();
     expect(hasText(root, 'This server is too old to show this.')).toBe(true);
     expect(queryHost(root, byTestId('sensitive-actions-always'))).toBeNull();

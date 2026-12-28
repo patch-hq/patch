@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { needsPerson } from '@patch/wire';
 import rrulePkg from 'rrule';
 import { describeRecurrence } from '@patch/wire';
-import { jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
+import { JOB_ID_REGEX, jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
@@ -28,7 +28,7 @@ import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './typ
 import type { OutsideAccess } from '@patch/wire/jobs';
 import { lastShownTo, PERSONS_APP, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
-import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
+import { JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
 import { JobValidationError } from './validate.js';
 import type { JobDispatcher } from './dispatcher.js';
@@ -92,9 +92,12 @@ export interface JobRoutesDeps {
  * Attach the gate's live counts to a job as it goes out. These are runtime
  * state, not part of the stored job — `JobPatchBody` is strict and would
  * refuse them coming back, so clients build explicit patch bodies.
+ *
+ * `disabledTools` stays here: an installed phone app reads a job strictly, and one key it does not
+ * know would stop its editor opening the job.
  */
 function withCounts(
-  job: import('./types.js').Job,
+  { disabledTools: _kept, ...job }: import('./types.js').Job,
   counts: JobRoutesDeps['jobCounts'],
 ): import('./types.js').JobWithCounts {
   if (!counts) return job;

@@ -173,7 +173,10 @@ export function TvSection(): React.ReactElement {
         />
         {commands ? (
           <>
-            <Muted>Run these on a computer on the TV's network. The token is shown only now.</Muted>
+            <Muted>
+              Run these on a computer on the TV's network, then choose Connect on the TV. The token
+              is shown only now.
+            </Muted>
             <Muted testID="tv-setup-commands">{commands}</Muted>
             <SettingsButton
               testID="tv-setup-copy"

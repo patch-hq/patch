@@ -198,8 +198,9 @@ export async function sendTurn(
   localId?: string,
 ): Promise<string | null> {
   try {
+    const edit = useToolsStore.getState().takeEdit(turn.chatId);
     return await outbox.enqueue(
-      { disabledTools: useToolsStore.getState().disabledFor(turn.chatId), ...turn },
+      { disabledTools: edit ?? [], ...(edit ? { toolsChanged: true as const } : {}), ...turn },
       localId,
     );
   } catch (err) {

@@ -9,7 +9,11 @@
 import { usePresenceStore, usePreferencesStore, requirePreferences, api } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { screen, waitFor, fireEvent, act, within, render } from '@testing-library/react';
-import { DEFAULT_MANAGER_PROMPT, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import {
+  DEFAULT_MANAGER_PROMPT,
+  DEFAULT_SHARED_SETTINGS,
+  SENSITIVE_ACTIONS_PROTOCOL,
+} from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { SETTINGS_PAGES } from '@patch/wire/settings';
 import { reportHost } from './presenceHelpers.js';
@@ -379,7 +383,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     it('says so on a server too old to have it, with no control', async () => {
       vi.stubGlobal('fetch', makeFetch({}));
       loadShared({});
-      usePresenceStore.setState({ serverProtocol: 23 });
+      usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
       renderSettings('/settings/agent');
       expect(await screen.findByTestId(`${SELECT}-row`)).toHaveTextContent(
         'This server is too old to show this.',

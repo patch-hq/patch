@@ -9,6 +9,12 @@ const jobDetails = (s: {
 }) => [...text('Job', s.name), ...text('Runs', s.trigger), ...path('Folder', s.folder)];
 
 export const JOB_ACTIONS = {
+  'job.read': action({
+    area: 'jobs',
+    title: "Read a job that isn't this chat's",
+    subject: strict({ job: str, what: str }),
+    details: (s) => [...text('Job', s.job), ...text('Reads', s.what)],
+  }),
   'job.change': action({
     area: 'jobs',
     title: "Change a job that isn't this chat's",

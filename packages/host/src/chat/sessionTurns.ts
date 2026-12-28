@@ -139,8 +139,10 @@ export class SessionTurns {
     if (working && req.deliverDrawn === undefined) this.queued(chatId, turns, req, mode);
     host.liveChats.add(chatId);
     this.hold(chatId, turns, side);
-    if (side) host.events.emit({ type: 'chat.input_ack', chatId, localId: req.localId });
-    else host.admission.accepted(req, state);
+    if (side) {
+      host.admission.takeDisabledTools(req, state);
+      host.events.emit({ type: 'chat.input_ack', chatId, localId: req.localId });
+    } else host.admission.accepted(req, state);
     const settled = new Promise<void>((resolve) => turns.waiting.push(resolve));
     await session.deliverOwed();
     if (!working) await settled;

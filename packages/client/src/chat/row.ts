@@ -138,6 +138,8 @@ export interface ChatRow {
   folderUntrusted?: boolean;
   /** Untrusting the folder would take effect; absent is not offered. */
   folderCanUntrust?: boolean;
+  /** The tools switched off for the chat, as its host keeps them; absent until a host has said. */
+  disabledTools?: string[];
   /** ms epoch the chat's current run began; `null`/absent when it is not running. */
   runningSince?: number | null;
   /**

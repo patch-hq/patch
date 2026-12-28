@@ -6,6 +6,7 @@ import { Pressable, Text } from 'react-native';
 import { space, typography, useTheme } from '../../lib/theme';
 import { baseName, childPath, tilde } from '../../lib/filePaths';
 import type { FileSearch } from '../../lib/useFileSearch';
+import { Spinner } from '../ui/Spinner';
 import { FileRow } from './FileRow';
 import { Section } from './Section';
 
@@ -108,8 +109,20 @@ export function FileSearchResults({
           ))}
         </Section>
       ) : null}
-      {search.truncated ? (
-        <Text style={note}>Some matches are not shown. Narrow the search.</Text>
+      {search.searching ? (
+        <Spinner
+          size={20}
+          color={colors.ink3}
+          testID="search-running"
+          style={{ alignSelf: 'center', marginTop: space.xl }}
+        />
+      ) : null}
+      {search.truncated && !search.searching ? (
+        <Text style={note}>
+          {nothing
+            ? 'Nothing found, but not everything could be searched'
+            : 'Some matches are not shown. Narrow the search.'}
+        </Text>
       ) : null}
       {search.error ? <Text style={{ ...note, color: colors.red }}>{search.error}</Text> : null}
       {!search.searching && !search.error && !search.truncated && nothing ? (

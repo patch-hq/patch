@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import type { SensitiveCard } from '@patch/wire';
+import { SENSITIVE_ACTIONS_PROTOCOL, type SensitiveCard } from '@patch/wire';
 import {
   answerPermission,
   api,
@@ -26,7 +26,7 @@ const CARD: SensitiveCard = {
 
 beforeEach(() => {
   useChatStore.getState()._reset();
-  usePresenceStore.setState({ serverProtocol: 24 });
+  usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -157,7 +157,7 @@ describe('the Always allowed list', () => {
 
   it('asks nothing of a server without the setting', async () => {
     const read = list();
-    usePresenceStore.setState({ serverProtocol: 23 });
+    usePresenceStore.setState({ serverProtocol: SENSITIVE_ACTIONS_PROTOCOL - 1 });
     await mount();
     expect(lacks).toBe(true);
     expect(read).not.toHaveBeenCalled();

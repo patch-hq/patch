@@ -15,7 +15,15 @@ import React from 'react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { OpenFile } from '../src/components/files/OpenFile';
 import { FILES_SUBJECT, openFiles, resetTabs } from './testUtils/tabs';
-import { actSync, byTestId, findAllHost, findHost, flush, renderRN } from './testUtils/render';
+import {
+  actSync,
+  byTestId,
+  findAllHost,
+  findHost,
+  flush,
+  queryHost,
+  renderRN,
+} from './testUtils/render';
 import { __pressBack } from './stubs/react-native';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 
@@ -196,6 +204,7 @@ describe('typing', () => {
       } as never);
     });
     const t = text(r);
+    expect(queryHost(r.root, byTestId('search-running'))).not.toBeNull();
     expect(t.indexOf('In bus-watch')).toBeLessThan(t.indexOf('Other projects'));
     expect(t.indexOf('Other projects')).toBeLessThan(t.indexOf('Inside files'));
     actSync(() => findHost(r.root, byTestId('search-hit')).props.onPress());
@@ -207,6 +216,53 @@ describe('typing', () => {
       findHost(r.root, (n) => n.props.accessibilityLabel === 'stops.json').props.onPress(),
     );
     expect(openFiles(CHAT).at(-1)!.path).toBe('/srv/maps/stops.json');
+  });
+
+  it('shows it is looking until both searches are done, then that nothing was found', async () => {
+    const { r } = await render();
+    await typeQuery(r, 'zzz');
+    const running = () => queryHost(r.root, byTestId('search-running'));
+    expect(running()).not.toBeNull();
+    expect(text(r)).not.toContain('Nothing found');
+    actSync(() => {
+      for (const e of sent.filter((s) => s.type === 'patch.host_search.request'))
+        useSearchStore
+          .getState()
+          .ingest({ type: 'patch.host_search.done', searchId: e['searchId'], ok: true } as never);
+    });
+    expect(running()).toBeNull();
+    expect(text(r)).toContain('Nothing found');
+  });
+
+  it('says some of it was not searched only once both searches are done', async () => {
+    const { r } = await render();
+    await typeQuery(r, 'zzz');
+    const finish = (kind: string) =>
+      actSync(() =>
+        useSearchStore.getState().ingest({
+          type: 'patch.host_search.done',
+          searchId: sent.find((e) => e['kind'] === kind)!['searchId'],
+          ok: true,
+          truncated: true,
+        } as never),
+      );
+    finish('names');
+    expect(text(r)).not.toContain('not everything could be searched');
+    finish('content');
+    expect(text(r)).toContain('Nothing found, but not everything could be searched');
+  });
+
+  it('says why a typed path cannot be opened, until it is changed', async () => {
+    vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('nothing at /nope'));
+    const { r } = await render();
+    const type = (q: string) =>
+      actSync(() => findHost(r.root, byTestId('open-file-search')).props.onChangeText(q));
+    type('/nope');
+    actSync(() => findHost(r.root, byTestId('go-typed')).props.onPress());
+    await flush();
+    expect(text(r)).toContain('nothing at /nope');
+    type('/nop');
+    expect(text(r)).not.toContain('nothing at /nope');
   });
 
   it('takes a typed path to the folder or file it is', async () => {

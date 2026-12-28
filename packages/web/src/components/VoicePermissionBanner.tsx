@@ -1,5 +1,5 @@
 // The approval shown while a voice note or call is under way (spec/07 § Permission prompts during voice). Saying
-// yes or no answers an ordinary one, through the host; a sensitive action is answered only by its buttons.
+// yes or no in a call answers an ordinary one, through the host; a sensitive action is answered only by its buttons.
 
 import { useCallback, useEffect, type JSX } from 'react';
 import { Check, X } from 'lucide-react';
@@ -11,6 +11,8 @@ import { SensitiveCard } from './SensitiveCard.js';
 export function VoicePermissionBanner(): JSX.Element | null {
   const permission = useVoiceStore((s) => s.permission);
   const inVoice = useVoiceStore((s) => s.note !== null || s.call !== null);
+  // Only a call says the request aloud and takes a spoken yes; a note is not asked anything.
+  const inCall = useVoiceStore((s) => s.call !== null);
   const clear = useVoiceStore((s) => s.setPermission);
   const respond = useCallback(
     (answer: PermissionAnswer): void => {
@@ -54,9 +56,11 @@ export function VoicePermissionBanner(): JSX.Element | null {
           <div className="vp-summary" data-testid="voice-permission-summary">
             {permission.summary}
           </div>
-          <div className="vp-voicehint" data-testid="voice-permission-voicehint">
-            say <strong>yes</strong> / <strong>no</strong>
-          </div>
+          {inCall ? (
+            <div className="vp-voicehint" data-testid="voice-permission-voicehint">
+              say <strong>yes</strong> / <strong>no</strong>
+            </div>
+          ) : null}
           <CardActions>
             <button
               type="button"

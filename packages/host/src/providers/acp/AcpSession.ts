@@ -463,6 +463,8 @@ export class AcpSession implements ProviderSession {
       req,
       label: this.ctx.agent.label,
       mode: this.mode,
+      cwd: this.opts.cwd,
+      patchHomeOnly: this.opts.patchHomeOnly,
       translator: prompt?.translator,
       push: (envelopes) => prompt !== undefined && this.say(prompt, envelopes),
       ask: this.opts.onPermissionRequest,

@@ -191,7 +191,8 @@ A process's tools server speaks the control-socket contract of the build that st
 when it starts the process; a directory with none is contract 1. It is part of what the
 process was started with (§ Chat sessions), so a reattached process whose contract is not
 the host's finishes the turn it is in and is replaced before its next message. Until then
-its Patch tool calls are refused.
+a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
+agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
@@ -1385,7 +1386,13 @@ installation), and two parts of it belong to the account, not to one host:
   (`memory.changes`), updating each folder's `MEMORY.md` once per batch. The
   last write to reach the server wins; a new file whose name collides is kept
   as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
-  the server announces a change.
+  the server announces a change. A name that is not a plain markdown file name
+  is refused by the server and by the host. What changes in any folder during a
+  restricted turn (`08-triggers-and-jobs.md` § Outside content), or in its own
+  folder until the restriction lifts, is withheld: it stays on that host, is
+  recorded in the manifest and is never reported, whether written, edited or
+  deleted. Files do not say who wrote them, so another chat's memory written at
+  the same moment is withheld too; the host's log names each one.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
@@ -1723,6 +1730,16 @@ Patch writes Claude Code's config only when the user edits or removes one of Cla
 
 No tool-surface scoping. Every chat gets every tool. A coding chat can in principle call `patch_spawn` or `patch_job_create`; nothing in its prompt will steer it there.
 
+### Tools switched off
+
+A person can switch tools off for a chat (`14-design-web.md` § Tools panel). The host keeps the list with the chat (`disabledTools` in its `meta.json`), so it survives a restart and holds for every turn, whoever starts it: a wake, a watch, a job, another chat, a subagent's report or a message from another device.
+
+Only a list on a person's own message changes it, and an empty list turns every tool back on. A message that carries no list leaves it as it is, and a list on anything else is ignored. The host reports the list on `chat.state`.
+
+What a chat starts has the chat's list off too: a subagent, and a chat started with `patch_spawn` on this host or another (`disabledTools` on `patch.spawn`). A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
+
+A job a chat creates or edits keeps the chat's list with it (`disabledTools` on the job, put there by the host), and every chat the job starts has those tools off. Each such write adds to the job's list and nothing takes from it. A job only a person wrote has none. A chat that continues another (`04-chats-and-folders.md` § Provider switches, § Moving to another host) starts with that chat's list, and the Manager takes its list to the host it moves to; the server sends both from its record of the chat. A host below protocol 25 would start these chats with every tool on, so it is not asked to: the job's run, the new chat or the move fails, saying to update it.
+
 ### What else a chat gets, beside `patch`
 
 A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.
@@ -1799,7 +1816,7 @@ The host is the only party that mints that key: it generates one on first start 
 
 A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
 
-The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. The token confines a chat exactly where the provider's sandbox stops the agent's shell reading those files. For a chat with no sandbox it stops a tool call impersonating another chat, and nothing more (`10-auth.md` § The authority of a turn).
+The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. A tool call that names them is refused in every permission mode, but a shell that hides what it opens is not seen, so the token confines a determined agent only where the provider's sandbox stops it reading those files (`10-auth.md` § The authority of a turn, which says what is refused and what is not).
 
 ## Terminal sessions
 

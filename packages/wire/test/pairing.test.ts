@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodePairingUri, parsePairingUri } from '../src/pairing.js';
+import { addressOrigin, encodePairingUri, parsePairingUri, serverOrigin } from '../src/pairing.js';
 
 describe('pairing URI (spec/05 § Canonical QR payload)', () => {
   it('direct: the host, no scheme, defaults to https', () => {
@@ -53,8 +53,39 @@ describe('pairing URI (spec/05 § Canonical QR payload)', () => {
     ['patch-pair://?nonce=n&relay=wss://r&ch=c', /server key/],
     ['patch-pair://?nonce=n&relay=https://r&ch=c&pk=k', /wss/],
     ['patch-pair://h.example?nonce=n&relay=wss://r&ch=c&pk=k', /both/],
+    ['patch-pair://real.example@evil.example?nonce=n', /plain address/],
+    ['patch-pair://evil.example/real.example?nonce=n', /plain address/],
+    ['patch-pair://evil.example\\@real.example?nonce=n', /plain address/],
+    ['patch-pair://?nonce=n&relay=wss://real.example@evil.example&ch=c&pk=k', /plain address/],
   ])('rejects %s', (raw, why) => {
     expect(() => parsePairingUri(raw)).toThrow(why);
+  });
+});
+
+describe('the address a person is shown before pairing', () => {
+  it.each([
+    ['https://Patch.Example/', 'https://patch.example'],
+    ['https://patch.example:443', 'https://patch.example'],
+    ['http://10.0.2.2:23000', 'http://10.0.2.2:23000'],
+    ['http://[::1]:3000', 'http://[::1]:3000'],
+  ])('%s is %s', (raw, origin) => expect(serverOrigin(raw)).toBe(origin));
+
+  it.each([
+    'https://real.example@evil.example',
+    'https://real.example:pw@evil.example',
+    'https://evil.example\\@real.example',
+    'https://evil.example?real.example',
+    'https://evil.example#real.example',
+    'https://evil.example/real.example',
+    'https://re\u0430l.example',
+    'wss://relay.example',
+    'ftp://a.example',
+    'real.example',
+    '',
+  ])('%s is no server address', (raw) => expect(serverOrigin(raw)).toBeNull());
+
+  it('a relay may sit under a path, which is not part of its origin', () => {
+    expect(addressOrigin('wss://relay.example:443/patch')).toBe('wss://relay.example');
   });
 });
 

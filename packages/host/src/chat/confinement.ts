@@ -1,8 +1,6 @@
 // What a chat may start: a spawned chat, a sub-agent or a watch runs within the starting chat's
-// permission mode and folder, and a request narrows them and never widens them. A sub-agent also
-// inherits the starting chat's switched-off tools. A spawned chat cannot yet: a spawn carries no
-// tool list to the host that runs it, so `spawnStart` (control/spawn.ts) passes on only the
-// folder and the mode.
+// permission mode and folder, and a request narrows them and never widens them. A sub-agent and a
+// spawned chat also inherit the starting chat's switched-off tools.
 // A person's own terminal starts things without a starting chat and is not subject to this.
 
 import { realpathSync } from 'node:fs';
@@ -55,6 +53,11 @@ export type StartingChat = Pick<
   'chatId' | 'folder' | 'permissionMode' | 'disabledTools' | 'subagent'
 >;
 
+/** Every tool that is off in a chat: what a person switched off, and what a sub-agent was made without. */
+export const toolsOffIn = (chat: Pick<ChatState, 'disabledTools' | 'subagent'>): string[] => [
+  ...new Set([...(chat.disabledTools ?? []), ...(chat.subagent?.disallowedTools ?? [])]),
+];
+
 export interface StartRequest {
   permissionMode?: SdkPermissionMode | undefined;
   /** Absent: the starting chat's folder. Relative: beneath it. */
@@ -92,13 +95,7 @@ export function startUnder(
     folder: request.onAnotherHost
       ? folderThere(action, request.folder)
       : folderUnder(action, parent, request.folder, agentsControlChats),
-    disallowedTools: [
-      ...new Set([
-        ...(parent.disabledTools ?? []),
-        ...(parent.subagent?.disallowedTools ?? []),
-        ...(request.disallowedTools ?? []),
-      ]),
-    ],
+    disallowedTools: [...new Set([...toolsOffIn(parent), ...(request.disallowedTools ?? [])])],
   };
 }
 

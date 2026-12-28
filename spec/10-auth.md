@@ -166,7 +166,7 @@ A pairing nonce is single-use and expires after five minutes. The credential is 
 
 **A voice-only app.** Patch Voice pairs by this flow and declares `surface-voice-app`; its credential has the kind `voice-app`, expires and renews like a phone's, and the server limits it to calls (`07-voice-app.md` § Voice-only app).
 
-**A device has a fixed identity.** Pairing, signing in, creating the account and every WebSocket `hello` carry the device's own `deviceId` and its device name, and the server keeps them on the surface: the app-scoped Android id (stable across app updates and pairing again), the desktop app's operating-system machine id (hashed with an app-specific prefix), a terminal's identity key, and a browser's stored id. The name is the device's own ("Fairphone 4", the Mac's computer name, "Chrome on Mac"). Pairing or signing in again on a device that is already listed updates its entry (its name and credential) instead of adding another. The `hello` is the one path for a device paired before it had an identity as well as a new one: the server updates the surface's record in place, and if another live surface already holds that `deviceId` it is the same device listed twice. The newer sign-in wins: an older row is revoked (and disconnected) when a newer one connects, and an older credential connecting never signs out the newer one (both stay, and the server logs a warning). A local credential (§ Local credentials) is not a device — it runs wherever its tool does, which may be inside the desktop app on a computer that has its own sign-in — so it takes no device id, never revokes a device and is never revoked as one, and a sign-in for that device never reuses its row. A surface that is not a host or hardware (voice device, screen, TV) and sends a `hello` without both fields is refused. Apps released before devices had an identity (desktop and Android up to 1.1.2049) are still served: pairing and creating the account accept a body with no `deviceId` and give the device a fresh entry, and a desktop app that cannot state the computer's id says who it is the way a browser does (a stored id) until its own updater moves it to the server's release. Once, when the server first starts with this model, the rows made before it are merged: the newest of each name and kind is kept and the others are revoked. The server also keeps when a device last connected (to the hour); a device not used for 30 days is offered for removal in Settings → Dictation (`Remove N not used for 30 days`).
+**A device has a fixed identity.** Pairing, signing in, creating the account and every WebSocket `hello` carry the device's own `deviceId` and its device name, and the server keeps them on the surface: the app-scoped Android id (stable across app updates and pairing again), the desktop app's operating-system machine id (hashed with an app-specific prefix), a terminal's identity key, and a browser's stored id. The name is the device's own ("Fairphone 4", the Mac's computer name, "Chrome on Mac"). Pairing or signing in again on a device that is already listed updates its entry (its name and credential) instead of adding another. The `hello` is the one path for a device paired before it had an identity as well as a new one: the server updates the surface's record in place. A `hello` is only the surface's word, though, so it never takes a `deviceId` another live surface holds, and claiming one signs nobody out: both stay, and the server logs a warning. Where two surfaces already hold the same `deviceId` (servers before this rule could leave them so) they are the same device listed twice, and the newer sign-in wins: the older row is revoked (and disconnected) when the newer one connects, unless the older may do more than the newer (a calls-only app never signs out a full one). An older credential connecting never signs out the newer one. A local credential (§ Local credentials) is not a device — it runs wherever its tool does, which may be inside the desktop app on a computer that has its own sign-in — so it takes no device id, never revokes a device and is never revoked as one, and a sign-in for that device never reuses its row. A surface that is not a host or hardware (voice device, screen, TV) and sends a `hello` without both fields is refused. Apps released before devices had an identity (desktop and Android up to 1.1.2049) are still served: pairing and creating the account accept a body with no `deviceId` and give the device a fresh entry, and a desktop app that cannot state the computer's id says who it is the way a browser does (a stored id) until its own updater moves it to the server's release. Once, when the server first starts with this model, the rows made before it are merged: the newest of each name and kind is kept and the others are revoked. The server also keeps when a device last connected (to the hour); a device not used for 30 days is offered for removal in Settings → Dictation (`Remove N not used for 30 days`).
 
 ## Sign-in by approval
 
@@ -174,7 +174,7 @@ A new browser signs in by asking a device that is already signed in, as on an Ap
 
 1. The new surface asks the server to sign in (unauthenticated, rate-limited), naming itself ("Chrome on Mac"). It keeps the private `secret` the server returns with the request id.
 2. The server tells every signed-in surface (`signin.requested`) and wakes the phone with a push. Each shows Allow / Deny. A surface that connects later reads what is waiting from `GET /api/auth/signin/pending`.
-3. Allow (`POST /api/auth/signin/:id/approve`, authenticated) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`GET /api/auth/signin/:id/state`, with the `secret` in the `x-signin-secret` header, so it is in no address a log keeps; `approved`) and only then asks for the code.
+3. Allow (`POST /api/auth/signin/:id/approve`, authenticated, ten a minute from one caller) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`GET /api/auth/signin/:id/state`, with the `secret` in the `x-signin-secret` header, so it is in no address a log keeps; `approved`) and only then asks for the code.
 4. The person types the code on the new surface, which redeems it with its `secret` for a credential. The server mints a web credential, records the surface and sends `signin.resolved` again, so the approving surface closes the code saying the device signed in.
 
 A CLI below protocol 21 polls with `?secret=` instead. The server accepts that form while `MIN_HOST_PROTOCOL` is below 21, and it goes when the minimum reaches 21. A CLI that sends the header cannot finish signing in against a server that reads only the query.
@@ -270,9 +270,9 @@ A host or its agent reading the shared settings over the API (`GET /api/settings
 
 ## Renewal
 
-A surface credential lasts 90 days. When one has run out the server closes its `hello` with 4401 `credential expired`, after an `auth.expired` frame that states the server's protocol, and the surface (phone, web or desktop) keeps its pairing: it renews the credential with `POST /api/auth/renew` and connects with the new one. The request carries the credential, the time in unix seconds and the device key's signature over both (`renewalProofMessage` in `@patch/wire`); no bearer is needed, since the credential has run out. The server checks its own signature on the credential (its expiry aside), that the device signature is by the key the credential is bound to (`surface_pubkey`), that the time is within five minutes of its own, and that the surface is still on the account and not revoked. It answers a fresh credential for the same surface, bound to the same key. The request is one try with its own ceiling of 30 seconds and never waits for the link: the socket's redial waits on it, so a renewal that gets no answer fails at once and the redial's backoff tries it again. A copied credential alone renews nothing. A REST call that meets an expired credential is answered 401 `credential expired`, which does not sign the surface out either.
+A surface credential lasts 90 days. When one has run out the server closes its `hello` with 4401 `credential expired`, after an `auth.expired` frame that states the server's protocol, and the surface (phone, web or desktop) keeps its pairing. A socket already open when its credential runs out is closed the same way, within one keepalive ping (15 seconds). The surface renews the credential with `POST /api/auth/renew` and connects with the new one. The request carries the credential, the time in unix seconds and the device key's signature over both (`renewalProofMessage` in `@patch/wire`); no bearer is needed, since the credential has run out. The server checks its own signature on the credential (its expiry aside), that the device signature is by the key the credential is bound to (`surface_pubkey`), that the time is within five minutes of its own, and that the surface is still on the account and not revoked. It answers a fresh credential for the same surface, bound to the same key. The request is one try with its own ceiling of 30 seconds and never waits for the link: the socket's redial waits on it, so a renewal that gets no answer fails at once and the redial's backoff tries it again. A copied credential alone renews nothing. A REST call that meets an expired credential is answered 401 `credential expired`, which does not sign the surface out either.
 
-**Binding the device key.** QR pairing binds the credential to the new device's key. Every other way in does not: an account's first device (`patch-server pair`, `patch auth bootstrap`), a credential link, sign-in by approval, a local credential, and a desktop join, whose key the app does not keep. So on every greeting from a server that renews, a surface whose credential is not bound to its own key binds it: `POST /api/auth/device-key`, authenticated with the live credential, carrying the device's public key, the time and the key's signature over the credential, key and time (`deviceKeyProofMessage`). The server checks the proof and the time window as for renewal and answers the same credential, with the same expiry, bound to that key.
+**Binding the device key.** QR pairing binds the credential to the new device's key. Every other way in does not: an account's first device (`patch-server pair`, `patch auth bootstrap`), a test build's credential link, sign-in by approval, a local credential, and a desktop join, whose key the app does not keep. So on every greeting from a server that renews, a surface whose credential is not bound to its own key binds it: `POST /api/auth/device-key`, authenticated with the live credential, carrying the device's public key, the time and the key's signature over the credential, key and time (`deviceKeyProofMessage`). The server checks the proof and the time window as for renewal and answers the same credential, with the same expiry, bound to that key.
 
 **Which key may be bound** (§ The record behind a credential). The key on the surface's record always may. A surface with none takes one only from a credential issued in the last 24 hours, so an old copy of a credential cannot make itself renewable with a key of its holder's. For 30 days from the upgrade to this rule, sign-ins from before it may bind whatever their age (the grace's end is kept in `key-binding-grace` in the data folder; when a surface's sign-ins count from, and the key it proved, are kept beside it in `surface-credentials.json`). A phone or browser that was paired before this binds its key on its next connection and renews from then on, with no new pairing. Each surface keeps its key with its credential (the phone in its app storage, web and desktop in the page's storage); only the public half leaves the device.
 
@@ -280,7 +280,7 @@ A surface credential lasts 90 days. When one has run out the server closes its `
 
 **Signed out, in words.** The sign-in or pairing screen a surface lands on says why in a short title, never a sentence, from `signedOutTitle` in `@patch/wire` (phone and web alike): `This device was removed` (`This phone was removed`), `Replaced by a newer sign-in`, `Sign-in expired`, `Patch was reset`, `Sign-in not recognised`, and `Signed out` for anything else. A device that was never signed in shows none of them.
 
-**Screens, TVs and voice devices.** Their tokens do not expire (`16-voice-device.md`), so there is nothing to renew: a stolen device works until it is removed, which ends it at once. The control socket follows the same rule otherwise: `/device/control` closes 4401 `auth error` when the server failed while checking the token, and the device dials again; any other 4401 is a refusal and the device drops its token. The display page reads it with `verdictOfClose`. Its account socket is web's, so it already follows the rule above.
+**Screens, TVs and voice devices.** Their tokens do not expire (`16-voice-device.md`), so there is nothing to renew: a stolen device works until it is removed, which ends it at once. The account socket `/ws` takes a screen's token and refuses a TV's or a voice device's by its kind, whether or not it carries an expiry. The control socket follows the same rule otherwise: `/device/control` closes 4401 `auth error` when the server failed while checking the token, and the device dials again; any other 4401 is a refusal and the device drops its token. The display page reads it with `verdictOfClose`. Its account socket is web's, so it already follows the rule above.
 
 ## The record behind a credential
 
@@ -328,10 +328,65 @@ follow:
 Within the host, a turn calls Patch as its own chat and no other. Each chat's
 agent holds a token for that chat alone, and the control socket reads the caller
 from it (`02-host.md` § Control IPC), so a Patch tool cannot act as a different
-chat. This is a boundary only as far as the provider's sandbox reaches: the
-host's local key and the secret the tokens derive from are `0600` files of the
-same user, and an agent whose shell can read them can call as anyone. For a chat
-with no sandbox the token stops tool-level impersonation only.
+chat. The host's local key and the secret the tokens derive from are `0600`
+files of the same user the agent runs as, and whoever reads them can call as
+anyone. Two things stand in the way: the provider's sandbox, where one is on and
+denies the read, and the refusal below.
+
+**The host's keys are refused to a chat.** Before a tool runs, in every
+permission mode, bypass included, the call is read and refused when it names one
+of these files in the Patch home, or would read a folder that holds them
+(`packages/host/src/keyGuard.ts`):
+
+- `local.key`, `chat-token.secret`, `host.key` (`daemon.key` before it) and
+  `daemon-identity.json`: calling as the host, as any chat, or to the server;
+- `identity.key` and `credential.jwt`: a person's own sign-in for the CLI, which
+  gives more than a host has. They are refused in `~/.patch` and
+  `PATCH_CONFIG_DIR` too, where the CLI keeps them apart from the host;
+- `claude-oauth.json`, `daemon-secrets.env`, `machine.json`, `shared-mcp.json`,
+  `openai/**/auth.json` and `turns/*/mcp-servers.json`: files that hold, or held
+  before a host was upgraded, provider and MCP credentials.
+
+Writing one is refused as reading it is, since a secret the agent chose is as
+good as one it read. A path is followed through `~`, `$HOME`, `$PATCH_HOME`,
+symlinks, `..`, wildcards and an earlier `cd`. A command that names the Patch
+home and one of these files is refused even when it only mentions them.
+
+A restricted run (`08-triggers-and-jobs.md` § Outside content) may name nothing
+in the Patch home but its attachments, its own agent's folder, and its chat's
+folder where that is in there. This is asked at each call, so it ends when the
+restriction does.
+
+Where it is asked:
+
+- Claude Code: a `PreToolUse` hook on every tool, MCP servers' included.
+- Codex: a `PreToolUse` hook given on its command line, with the user's own hooks
+  left as they are. A chat does not start unless Codex says it trusts the hook.
+  The hook is not told of a restriction, so a restricted turn on Codex is held to
+  the key files only. Nor is it told when a command runs in a folder other than
+  the chat's: a key file's bare name is refused unless the chat's folder has a
+  file of that name.
+- ACP agents: when the agent asks permission. One that runs a tool without
+  asking is not seen.
+- `patch_watch`, and the command of a job or gate a chat writes: by the host, as
+  it is started or saved, whichever agent asks.
+
+**What this does not stop.** It reads the call, not what the call does. A shell
+that sets out to reach a key still can: a path assembled at run time (from
+variables, encoded text or a program's own string handling), a script written to
+disk and then run, a program that walks the home folder, an MCP server that opens
+files by some other name, or the memory and environment of the user's other
+processes. A turn also holds the credential it runs on and its chat's own token.
+So this stops the plain read an agent is talked into, and is not a boundary
+against one that is trying. Closing it takes keys the agent's user cannot read:
+
+- the host's keys, and the processes that use them, under an operating system
+  user of their own, with agents run as another; or
+- the keys in the platform's key store, released only to the signed host program.
+  Linux's usual key stores answer any process of the same user, so this serves
+  macOS only; or
+- every agent in a sandbox that denies the Patch home, which not every provider
+  has.
 
 ## Provider keys
 

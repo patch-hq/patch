@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { MAX_QUOTE_CHARS, type SensitiveCard } from '@patch/wire';
+import { MAX_QUOTE_CHARS, SENSITIVE_ACTIONS_PROTOCOL, type SensitiveCard } from '@patch/wire';
 import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 // Sensitive actions (spec/10 § Callers) in a real browser: the card's answers stay on screen whatever an agent wrote
@@ -224,10 +224,12 @@ test('removing every allowed chat takes the list away', async ({ page }) => {
 
 test('an older server says it has no such setting', async ({ page }) => {
   await openSettings(page);
-  await page.evaluate(() =>
-    (
-      window as unknown as { __presenceStore: { setState(s: unknown): void } }
-    ).__presenceStore.setState({ serverProtocol: 23 }),
+  await page.evaluate(
+    (serverProtocol) =>
+      (
+        window as unknown as { __presenceStore: { setState(s: unknown): void } }
+      ).__presenceStore.setState({ serverProtocol }),
+    SENSITIVE_ACTIONS_PROTOCOL - 1,
   );
   await expect(page.getByTestId('sensitive-actions-row')).toContainText(
     'This server is too old to show this.',

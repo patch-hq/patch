@@ -306,6 +306,10 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     );
   }
 
+  awaitingWords(): boolean {
+    return this.awaitingUserWords;
+  }
+
   // `session.update` replaces the session's tools; the next response uses them.
   reloadTools(): null {
     this.updateSession();
@@ -368,6 +372,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       case 'conversation.item.input_audio_transcription.failed':
         this.partialByItem.delete(ev.item_id ?? '');
         this.settleTurn(ev.item_id ?? '');
+        this.host.wordsSettled();
         this.host.failure.report(
           `OpenAI Realtime could not transcribe what was said: ${ev.error?.message ?? 'unknown'}`,
         );
@@ -521,6 +526,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   /** The user's words are settled (written, or dropped): release any held reply. */
   private releaseHeldReply(): void {
     this.awaitingUserWords = false;
+    this.host.wordsSettled();
     const held = this.heldReply;
     this.heldReply = '';
     if (held) this.onReplyText(held);

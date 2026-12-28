@@ -12,6 +12,7 @@ import {
   cleanValue,
   type ActionId,
   type Names,
+  type SensitiveUse,
 } from '../src/index.js';
 
 /** A valid subject for every action: a new action cannot be added without one. */
@@ -35,6 +36,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'chat.change': { chat: 'c1', change: 'Rename', value: 'v' },
   'chat.voice': { chat: 'c1', what: 'Speak' },
   'chat.call': { fromChat: 'c1', toChat: 'c2', text: 't' },
+  'job.read': { job: 'j', what: 'Its runs' },
   'job.change': { job: 'j', change: 'Disable', value: 'v' },
   'job.create-lasting': { name: 'n', trigger: 'daily', folder: '/f', does: 'd' },
   'job.create-hidden': { name: 'n', trigger: 'daily', folder: '/f', does: 'd' },
@@ -201,6 +203,17 @@ describe('the list of sensitive actions', () => {
       names,
     );
     expect(card.canAlways).toBe(false);
+  });
+
+  it('lists every chat of a bulk change, or refuses to ask', () => {
+    const remove = (chat: string): SensitiveUse => ({
+      action: 'chat.change',
+      subject: { chat, change: 'Delete it' },
+    });
+    const bulk = (n: number) =>
+      cardOf([remove('first'), ...Array.from({ length: n }, (_, i) => remove(`x${i}`))], names);
+    expect(bulk(2).details.map((d) => d.value)).toEqual(['first', 'Delete it', 'x0', 'x1']);
+    expect(() => bulk(60)).toThrow(/It has 62 details/);
   });
 
   it('refuses a settings write too long to show whole', () => {

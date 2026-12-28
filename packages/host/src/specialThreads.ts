@@ -173,7 +173,7 @@ export function ensureSpecialThread(
       // existing one keeps what it was stamped with; a brand-new one takes
       // the host default now and keeps it (spec/02 § Permission mode).
       permissionMode: meta.permissionMode ?? permissionModeDefault,
-      disabledTools: undefined,
+      disabledTools: meta.disabledTools,
       nextSeq: meta.nextSeq,
       pinned: meta.pinned ?? id === 'thread_manager',
       pinnedAt: meta.pinnedAt ?? (id === 'thread_manager' ? ts : null),

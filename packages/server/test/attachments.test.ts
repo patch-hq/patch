@@ -580,7 +580,7 @@ describe('composer attachments', () => {
       expect((res.json() as { error: string }).error).toBe('not found');
     });
 
-    it('rejects an empty chatId (double-slash URL) with 400', async () => {
+    it('refuses an empty chatId (double-slash URL) as not a chat id', async () => {
       const { built, credential } = shared;
       const res = await built.app.inject({
         method: 'POST',
@@ -591,8 +591,8 @@ describe('composer attachments', () => {
         },
         payload: Buffer.from(''),
       });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('chatId is required');
+      expect(res.statusCode).toBe(404);
+      expect((res.json() as { error: string }).error).toBe('chat_not_found');
     });
 
     it('ignores a patch.attachment.store_response frame with an unmatched requestId', async () => {
@@ -620,7 +620,7 @@ describe('composer attachments', () => {
         headers: { authorization: `Bearer ${credential}` },
       });
       expect(slash.statusCode).toBe(404);
-      expect((slash.json() as { error: string }).error).toBe('not found');
+      expect((slash.json() as { error: string }).error).toBe('chat_not_found');
 
       const dots = await built.app.inject({
         method: 'GET',
@@ -628,7 +628,7 @@ describe('composer attachments', () => {
         headers: { authorization: `Bearer ${credential}` },
       });
       expect(dots.statusCode).toBe(404);
-      expect((dots.json() as { error: string }).error).toBe('not found');
+      expect((dots.json() as { error: string }).error).toBe('chat_not_found');
     });
   });
 

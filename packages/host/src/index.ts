@@ -58,7 +58,7 @@ import { createSessions } from './link/sessions.js';
 import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
-import { createMemorySync, withMemorySync } from './memorySync.js';
+import { createMemorySync, withMemorySync, withRestrictedMemories } from './memorySync.js';
 import { ClaudeAccountEnv, withAccountEnv } from './claudeAccountEnv.js';
 import { createHostSettings } from './hostSettings.js';
 import { hostPromptSource, prompts } from './promptStore.js';
@@ -563,7 +563,8 @@ async function startHost(
     sleepGuard,
     darkWake,
     userEnv: hostEnv,
-    routedBackend,
+    // Outermost, so a restricted run is held to it whichever provider runs it.
+    routedBackend: withRestrictedMemories(routedBackend, memories),
     codexSessions,
     modelCatalog,
     claudeAccounts,

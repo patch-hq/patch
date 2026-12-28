@@ -31,7 +31,7 @@ describe('VoicePermissionBanner', () => {
     expect(screen.queryByTestId('voice-permission')).toBeNull();
   });
 
-  it('renders Approve/Deny + the say-yes/no hint while a voice note is active', () => {
+  it('renders Approve/Deny without the say-yes/no hint while a voice note is active', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
       useVoiceStore
@@ -41,8 +41,17 @@ describe('VoicePermissionBanner', () => {
     render(<VoicePermissionBanner />);
     expect(screen.getByTestId('voice-permission')).toBeInTheDocument();
     expect(screen.getByTestId('voice-permission-summary')).toHaveTextContent('rm -rf build');
-    expect(screen.getByTestId('voice-permission-voicehint')).toHaveTextContent('yes');
-    expect(screen.getByTestId('voice-permission-voicehint')).toHaveTextContent('no');
+    // A note is asked nothing aloud, so a spoken yes in it approves nothing.
+    expect(screen.queryByTestId('voice-permission-voicehint')).toBeNull();
+  });
+
+  it('says a call can be answered yes or no', () => {
+    act(() => {
+      seedCall('c1');
+      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'go?' });
+    });
+    render(<VoicePermissionBanner />);
+    expect(screen.getByTestId('voice-permission-voicehint')).toHaveTextContent('say yes / no');
   });
 
   it('Approve tap emits approve and clears the banner', () => {
