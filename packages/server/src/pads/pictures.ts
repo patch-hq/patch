@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Change } from './store.js';
 import type { Browser, BrowserContext } from 'playwright';
+import { chromiumSandboxRefusal } from '@patch/wire/user-namespaces';
 import type { Screen } from './screens.js';
 
 const DEFAULT_VIEWPORT = { w: 1280, h: 800 };
@@ -40,7 +41,13 @@ export interface Picture {
  */
 async function launch(): Promise<Browser> {
   const { chromium } = await import('playwright');
-  return chromium.launch({ chromiumSandbox: true });
+  try {
+    return await chromium.launch({ chromiumSandbox: true });
+  } catch (err) {
+    const refusal = chromiumSandboxRefusal(err, chromium.executablePath());
+    if (refusal !== undefined) throw new Error(refusal, { cause: err });
+    throw err;
+  }
 }
 
 /** A browser context that can reach `filesUrl` (one Pad's files, ending in `/`) and nothing else. */
