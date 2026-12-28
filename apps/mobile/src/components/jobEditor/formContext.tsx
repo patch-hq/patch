@@ -75,6 +75,17 @@ export function useGateTest(draft: JobDraft): GateTest {
   const run = React.useCallback((): void => {
     if (gate === null) return;
     const key = keyOf(draft);
+    // The server would only say "invalid body"; say what is missing.
+    const missing =
+      gate.command.trim() === ''
+        ? 'Write the check first.'
+        : gate.folder.trim() === ''
+          ? 'Choose a folder first.'
+          : null;
+    if (missing !== null) {
+      setDone({ key, result: null, failure: missing });
+      return;
+    }
     setBusy(true);
     api
       .testGate({ gate })

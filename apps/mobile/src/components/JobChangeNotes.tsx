@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { laneOf, notSentText, phaseOf } from '@patch/outbox';
+import { laneOf, notSentDetail, notSentText, phaseOf } from '@patch/outbox';
 import {
   CHANGE_LABELS,
   discardChange,
@@ -41,6 +41,14 @@ export function JobChangeNotes(): React.ReactElement | null {
             {e.kind === 'change' ? `${CHANGE_LABELS[e.name] ?? 'Job'} · ` : ''}
             {notSentText(e) ?? 'Not sent'}
           </Text>
+          {notSentDetail(e) !== null ? (
+            <Text
+              testID={`job-change-detail-${e.localId}`}
+              style={{ ...typography.meta, color: colors.red, flexBasis: '100%' }}
+            >
+              {notSentDetail(e)}
+            </Text>
+          ) : null}
           <Pressable
             testID={`job-change-send-again-${e.localId}`}
             accessibilityRole="button"

@@ -48,6 +48,8 @@ function Queue(): React.ReactElement | null {
   const { draft, update } = useForm();
   const q = queueSettings(draft);
   if (q === null) return null;
+  // A job that skips a fire still running has no value to be "for each" of.
+  const skips = runningOptions(draft).some((o) => o.id === 'queue' && o.label === 'Skip');
   return (
     <>
       <Inline before="Run" after="at a time">
@@ -59,23 +61,25 @@ function Queue(): React.ReactElement | null {
           }}
         />
       </Inline>
-      <Field label="for each" field={['queueKey', 'concurrency']}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Input
-            value={q.key}
-            onChangeText={(v) => update((d) => setQueueKey(d, v))}
-            autoCapitalize="none"
-            autoCorrect={false}
-            testID="job-queue-key"
-            style={{ flex: 1 }}
-          />
-          <InsertValueButton
-            testID="job-queue-key-insert"
-            text={q.key}
-            onChange={(v) => update((d) => setQueueKey(d, v))}
-          />
-        </View>
-      </Field>
+      {skips ? null : (
+        <Field label="for each" field={['queueKey', 'concurrency']}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Input
+              value={q.key}
+              onChangeText={(v) => update((d) => setQueueKey(d, v))}
+              autoCapitalize="none"
+              autoCorrect={false}
+              testID="job-queue-key"
+              style={{ flex: 1 }}
+            />
+            <InsertValueButton
+              testID="job-queue-key-insert"
+              text={q.key}
+              onChange={(v) => update((d) => setQueueKey(d, v))}
+            />
+          </View>
+        </Field>
+      )}
     </>
   );
 }

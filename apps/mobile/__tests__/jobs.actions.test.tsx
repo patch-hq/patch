@@ -397,12 +397,24 @@ describe('Jobs tab — delete', () => {
 
   it('a delete the server refuses brings the row back with the refusal and Send again / Discard', async () => {
     listJobsSpy.mockResolvedValue({ jobs: [JOB] });
-    mockClientApi({ deleteJob: vi.fn().mockRejectedValue(new ApiError(403, 'forbidden', null)) });
+    mockClientApi({
+      deleteJob: vi.fn().mockRejectedValue(
+        new ApiError(403, 'forbidden', {
+          error: 'forbidden',
+          message: 'only the owner may delete',
+        }),
+      ),
+    });
     const r = renderRN(<Jobs />);
     await flush();
     await confirmDelete(r);
     await actAsync(flush);
     expect(visibleRowIds(r)).toEqual(['j1']);
+    // The server's own reason is read beside the title, not left in a log.
+    const reason = findAllHost(r.root, (i) =>
+      String(i.props['testID'] ?? '').startsWith('job-change-detail-'),
+    );
+    expect(reason.map(textOf).join(' ')).toContain('only the owner may delete');
     const note = findAllHost(r.root, (i) =>
       String(i.props['testID'] ?? '').startsWith('job-change-note-'),
     );
