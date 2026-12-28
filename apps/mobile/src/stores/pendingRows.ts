@@ -70,16 +70,37 @@ function lay(ids: Iterable<string>): void {
   }
 }
 
+let expiry: ReturnType<typeof setTimeout> | undefined;
+
+/** A change whose hour runs out is not sent without any event, so the server's row comes back at that moment, once. */
+function watchExpiry(): void {
+  clearTimeout(expiry);
+  const next = outbox.stats(true).nextExpiry;
+  if (next === null) return;
+  expiry = setTimeout(
+    () => {
+      index();
+      if (outbox.list().some((e) => e.kind === 'change' && phaseOf(e) === 'notSent')) {
+        void refreshRoster();
+      }
+      for (const fn of listeners) fn();
+      watchExpiry();
+    },
+    Math.max(0, next - Date.now()) + 1,
+  );
+}
+
 outbox.subscribe((change) => {
   index();
   if (change.type === 'remove') {
     if (!change.delivered) void refreshRoster();
   } else if (change.type === 'failed') {
     // The row was laid over while the change was held; a refusal is not applied, so the server's own row comes back.
-    void refreshRoster();
+    if (change.entry.kind === 'change') void refreshRoster();
   } else if (change.entry.kind === 'change') {
     lay([change.entry.lane]);
   }
+  watchExpiry();
   for (const fn of listeners) fn();
 });
 

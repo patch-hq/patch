@@ -241,8 +241,8 @@ export function useNewChatSend({
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
     useLayoutStore.getState().promote(tabId, { kind: 'chat', chatId });
 
-    // A host that refuses the chat after the server took it makes the spawn change not sent: the message stays
-    // queued behind it, in this chat, with the line and Send again / Discard above the composer.
+    // The server owns the chat from here. A host that refuses it later is recorded on the chat as Not sent, and what
+    // was written is in a new-chat draft on every device (spec/12).
     return true;
   }
 
