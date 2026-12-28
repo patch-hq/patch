@@ -20,6 +20,7 @@ import { attachmentLine, ATTACHMENT_BLOCK_HEADER } from '../../src/chatAttachmen
 import { MANAGER_QUICK_TOOLS, managerHostedInstruction } from '../../src/audio/managerVoice.js';
 import {
   callOpening,
+  permissionAsk,
   continuedMessage,
   hostBackMessage,
   relayPush,
@@ -395,6 +396,7 @@ export function buildPromptGoldens(): Goldens {
     NOW,
   );
   g['voice.call-opening'] = callOpening('The build finished.');
+  g['voice.permission-ask'] = permissionAsk('use Bash: npm test: Run the tests');
   g['voice.switched'] = switchedMessage('Release', 'THE CHAT AS IT STANDS');
   g['voice.continued'] = continuedMessage('and that is the gist.');
   g['voice.host-back'] = hostBackMessage();

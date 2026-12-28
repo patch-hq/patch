@@ -19,8 +19,10 @@ export class ReplyLine {
 
   constructor(
     private readonly begin: () => VoiceTurnWriter,
-    private readonly onCut: (cut: { heardMs: number; audioMs: number }) => void,
+    private readonly onCut: (cut: ReplyCut) => void,
     private readonly now?: () => number,
+    /** A reply with audio in it is complete; it may still be playing. */
+    private readonly onEnd?: () => void,
   ) {}
 
   /** The reply being generated now, begun on its first words or audio. */
@@ -35,6 +37,7 @@ export class ReplyLine {
     this.reply.end();
     this.previous = this.reply;
     this.reply = undefined;
+    if (this.previous.audioMs() > 0) this.onEnd?.();
     return true;
   }
 
@@ -69,9 +72,9 @@ export class ReplyLine {
     this.previous = undefined;
     const heardMs = target?.cut() ?? null;
     if (target === undefined || heardMs === null) return null;
-    const cut = { heardMs, audioMs: target.audioMs() };
+    const cut = { heardMs, audioMs: target.audioMs(), wasCurrent };
     this.onCut(cut);
-    return { ...cut, wasCurrent };
+    return cut;
   }
 
   /**
@@ -80,12 +83,13 @@ export class ReplyLine {
    * when nothing was left to cut.
    */
   stop(): SpokenReply | null {
+    const wasCurrent = this.reply !== undefined;
     const target = this.reply ?? this.previous;
     this.reply = undefined;
     this.previous = undefined;
     const heardMs = target?.stop() ?? null;
     if (target === undefined || heardMs === null) return null;
-    this.onCut({ heardMs, audioMs: target.audioMs() });
+    this.onCut({ heardMs, audioMs: target.audioMs(), wasCurrent });
     return target;
   }
 
