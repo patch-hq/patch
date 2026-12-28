@@ -29,7 +29,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { PassThrough, type Readable } from 'node:stream';
+import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
@@ -54,12 +54,11 @@ import {
   type ArtifactLive,
   type LiveEvent,
 } from './artifact-live.js';
-import { serveContent } from './http/content.js';
+import { serveContent, type Content } from './http/content.js';
 import { injectIntoHead, liveShim, storageShim } from './http/content-shim.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { createMediaLinks } from './media-links.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
-import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
 const BRIDGE_SURFACE_ID = 'artifact-bridge';
 /** Ids are daemon-minted hex digests; charset-validate before touching the fs. */
@@ -275,31 +274,17 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as RawArtifactSidecar;
-      const raw = (body: Buffer | Readable, status?: number): FastifyReply =>
+      const raw = (content: Pick<Content, 'body' | 'status' | 'width'>) =>
         serveContent(reply, {
-          body,
+          ...content,
           type: meta.contentType,
           cacheControl: 'private, no-cache',
-          ...(meta.filename !== undefined ? { filename: meta.filename } : {}),
-          ...(status !== undefined ? { status } : {}),
+          filename: meta.filename,
         });
-      // `?w=` — a display-size copy of a still image (see image-thumb.ts).
-      const thumb = parseThumbWidth(req.query.w);
-      if (!thumb.ok) return reply.code(400).send({ error: 'bad_width', message: thumb.message });
-      if (thumb.width !== undefined && isResizable(meta.contentType)) {
-        const resized = await resizeImage(
-          () => readFileSync(binFile),
-          meta.contentType,
-          thumb.width,
-        );
-        return raw(resized);
-      }
-      // Stream from disk: a video can be 50 MB and a <video> issues many Range
-      // requests, so never load the whole file on the event loop.
-      const size = statSync(binFile).size;
       // A <video> seeks with byte-range requests; without a 206 it can only
       // play from the start.
       if (meta.contentType.startsWith('video/')) {
+        const { size } = statSync(binFile);
         reply.header('accept-ranges', 'bytes');
         const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
         // `bytes=-` (no numbers) is malformed: ignore it and serve the whole file.
@@ -312,11 +297,10 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
           reply
             .header('content-range', `bytes ${start}-${end}/${size}`)
             .header('content-length', end - start + 1);
-          return raw(createReadStream(binFile, { start, end }), 206);
+          return raw({ body: createReadStream(binFile, { start, end }), status: 206 });
         }
       }
-      reply.header('content-length', size);
-      return raw(createReadStream(binFile));
+      return raw({ body: { file: binFile }, width: req.query.w });
     }
     const file = join(dir, `${artifactId}.html`);
     if (!existsSync(file)) {
