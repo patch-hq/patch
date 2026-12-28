@@ -5,9 +5,9 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
 
 0. **Tests** (`.github/workflows/test.yml`) split the gate (`scripts/verify.mjs`)
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
-   cheap layers plus the unit, contract and integration suites of the packages
-   its diff can reach (all of them if it touches anything outside the packages
-   but docs), and is merged, rebased onto main, as soon as that is green: no
+   cheap layers plus the unit, contract and integration tests its diff can
+   affect (`scripts/affected-tests.mjs` follows the imports; a change to what
+   every test runs on, such as the lockfile, runs them all), and is merged, rebased onto main, as soon as that is green: no
    other run is needed. Pull requests share 12 of the account's 20 runners and
    take turns on them (`PR_LANES`), so a release never waits behind them all.
    To run the browser layer on a branch before it merges,
