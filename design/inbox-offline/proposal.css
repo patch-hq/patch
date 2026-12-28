@@ -1,0 +1,7 @@
+/* The Pad's phone width shows the page, not the sidebar over it (design/_kit/README.md). */
+@media (max-width: 760px) {
+  .sb,
+  .sidebar-backdrop {
+    display: none !important;
+  }
+}
