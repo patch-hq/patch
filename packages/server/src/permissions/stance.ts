@@ -13,8 +13,9 @@ export interface AgentRequest {
   params: Readonly<Record<string, string>>;
   query: Readonly<Record<string, unknown>>;
   body: unknown;
-  /** The chat whose agent asks. */
+  /** The chat whose agent asks, and the computer it is on. */
   chatId: string;
+  hostId: string;
   /** Its turn was started by outside content. */
   restricted: boolean;
 }
@@ -38,6 +39,8 @@ export interface Lookups {
 }
 
 export type Need = Pick<Request, 'uses' | 'lineage'> & {
+  /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
+  shows?: readonly string[] | 'all';
   /** What the handler is given instead, when the request names what it acts on indirectly. */
   body?: unknown;
 };
@@ -47,9 +50,14 @@ export type Subject = (
 ) => Need | 'open' | 'never' | Promise<Need | 'open' | 'never'>;
 export type AgentStance = 'open' | 'never' | Subject;
 
-export const agentRequest = (req: FastifyRequest, asker: Asker): AgentRequest => ({
-  chatId: asker.chatId,
-  restricted: asker.restricted === true,
+export const agentRequest = (
+  req: FastifyRequest,
+  { chatId, hostId }: Asker,
+  restricted: boolean,
+): AgentRequest => ({
+  chatId,
+  hostId,
+  restricted,
   method: req.method,
   url: req.url,
   params: req.params as Record<string, string>,
@@ -58,10 +66,11 @@ export const agentRequest = (req: FastifyRequest, asker: Asker): AgentRequest =>
 });
 
 export const use = (action: ActionId, subject: unknown): SensitiveUse => ({ action, subject });
-export const need = (action: ActionId, subject: unknown, lineage?: Request['lineage']): Need => ({
-  uses: [use(action, subject)],
-  ...(lineage === undefined ? {} : { lineage }),
-});
+export const need = (
+  action: ActionId,
+  subject: unknown,
+  how: Pick<Need, 'shows' | 'lineage'> = {},
+): Need => ({ uses: [use(action, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */
 export const field = (body: unknown, name: string): unknown =>
@@ -71,16 +80,39 @@ export const textField = (body: unknown, name: string): string | undefined => {
   return typeof value === 'string' && value !== '' ? value : undefined;
 };
 
-/** Everything a body says, as a person reads it: a lone value as itself, anything more as its JSON. */
+const isRecord = (body: unknown): body is Record<string, unknown> =>
+  body !== null && typeof body === 'object' && !Array.isArray(body);
+
+/** A text as a card shows it: a card has no line for an empty one, and emptying something is a change. */
+export const orEmpty = (value: string): string => (value === '' ? '(empty)' : value);
+
+/** Everything a body says, as a person reads it: a lone field on one line, anything more as its JSON. */
 export function wordsOf(body: unknown): string | undefined {
   if (body === undefined || body === null) return undefined;
-  const values = typeof body === 'object' && !Array.isArray(body) ? Object.values(body) : [body];
-  if (values.length === 0) return undefined;
-  if (values.length === 1 && (values[0] === null || typeof values[0] !== 'object')) {
-    return String(values[0]);
-  }
-  return JSON.stringify(body, null, 2);
+  if (typeof body !== 'object') return orEmpty(String(body));
+  if (!isRecord(body)) return JSON.stringify(body, null, 2);
+  const [first, ...more] = Object.entries(body);
+  if (first === undefined) return undefined;
+  const [name, value] = first;
+  return more.length > 0 || (value !== null && typeof value === 'object')
+    ? JSON.stringify(body, null, 2)
+    : `${name}: ${orEmpty(String(value))}`;
 }
+
+/** What only ties a request to its answer or to a repeat of it, and changes nothing about what it does. */
+const PLUMBING = ['localId', 'requestId'];
+
+const omit = (body: unknown, names: readonly string[]): unknown =>
+  isRecord(body)
+    ? Object.fromEntries(Object.entries(body).filter(([name]) => !names.includes(name)))
+    : body;
+
+/** What decides what a body does. */
+export const meaningOf = (body: unknown): unknown => omit(body, PLUMBING);
+
+/** What a body holds that the card does not already show. */
+export const unshown = (body: unknown, shows: Need['shows'] = []): string | undefined =>
+  shows === 'all' ? undefined : wordsOf(omit(meaningOf(body), shows));
 
 /** The body with the values of these fields left out of sight, wherever they are: a secret is hashed, never shown or kept. */
 export function without(body: unknown, secrets: readonly string[]): unknown {
@@ -93,6 +125,13 @@ export function without(body: unknown, secrets: readonly string[]): unknown {
     ]),
   );
 }
+
+/** A time in epoch milliseconds as a card shows it, or whatever was sent in its place. */
+export const timeOf = (ms: unknown): string | undefined => {
+  if (ms === undefined) return undefined;
+  const date = new Date(typeof ms === 'number' ? ms : NaN);
+  return Number.isNaN(date.getTime()) ? String(ms) : date.toISOString();
+};
 
 /** A thing by the name it goes by and its id, since two may share a name. */
 export const named = (name: string | undefined, id: string): string =>

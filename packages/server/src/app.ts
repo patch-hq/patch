@@ -247,6 +247,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     serverQueue,
     downloadsDir: downloads.dir,
+    permissions: permissions.permissions,
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });

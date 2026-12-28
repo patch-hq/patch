@@ -43,6 +43,33 @@ describe('letting another app in', () => {
     for (const headers of onDisk) expect((await pair(headers)).statusCode).toBe(403);
   });
 
+  it('recovery, for whoever holds the local secret, ends every app and leaves the terminals', async () => {
+    rig = await callerRig();
+    const apps = [
+      await rig.surface('mobile'),
+      await rig.surface('web'),
+      await rig.surface('voice-app'),
+    ];
+    const kept = [await rig.surface('terminal'), await local()];
+    const me = async (headers: Headers) =>
+      (await rig.app.inject({ url: '/api/auth/me', headers })).statusCode;
+    const recover = (headers: Record<string, string>) => post(headers, '/api/auth/local/recover');
+    for (const headers of [{ [LOCAL_ADMIN_HEADER]: 'wrong' }, kept[0]!]) {
+      expect((await recover(headers)).statusCode).toBe(401);
+    }
+    for (const headers of apps) expect(await me(headers)).toBe(200);
+
+    const secret = openServerSecrets(rig.dataDir).get(LOCAL_ADMIN_TOKEN)!;
+    const done = await recover({ [LOCAL_ADMIN_HEADER]: secret });
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json()).toMatchObject({ signedOut: 3, nonce: expect.any(String) });
+    for (const headers of apps) expect(await me(headers)).toBe(401);
+    for (const headers of kept) expect(await me(headers)).toBe(200);
+
+    // One window, for one app: a terminal still pairs no other.
+    expect((await pair(kept[0]!)).statusCode).toBe(403);
+  });
+
   it('a sign-in is approved from an app, not from a terminal or a local credential', async () => {
     rig = await callerRig();
     const asked = await post({}, '/api/auth/signin/request', {

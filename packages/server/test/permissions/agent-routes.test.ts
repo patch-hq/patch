@@ -44,9 +44,19 @@ describe('every route, asked for by an agent', () => {
       .replace(/:hostId/g, 'host-away')
       .replace(/:\w+/g, 'thing-1')
       .replace(/\*$/, 'thing-1');
-  const ask = (key: string) => {
+  const ask = (key: string, body = {}) => {
     const [method, route] = key.split(' ') as [string, string];
-    return rig.bridge('host-a', method, pathOf(route), method === 'GET' ? undefined : {}, AGENT);
+    return rig.bridge('host-a', method, pathOf(route), method === 'GET' ? undefined : body, AGENT);
+  };
+  // Ten may wait in one chat.
+  const cancel = async (approvalId: string) => {
+    const cancelled = await rig.app.inject({
+      method: 'POST',
+      url: '/api/permissions/cancel',
+      headers: hostKey,
+      payload: { approvalId },
+    });
+    expect(cancelled.json()).toEqual({ ok: true, cancelled: true });
   };
 
   it('is a card a person can read, a plain refusal, or open: never an error', async () => {
@@ -60,16 +70,38 @@ describe('every route, asked for by an agent', () => {
       cards.push(key);
       expect(card.title, key).not.toMatch(/undefined|\[object/);
       expect(JSON.stringify(card), key).not.toMatch(/undefined|\[object/);
-      // Ten may wait in one chat.
-      const cancelled = await rig.app.inject({
-        method: 'POST',
-        url: '/api/permissions/cancel',
-        headers: hostKey,
-        payload: { approvalId },
-      });
-      expect(cancelled.json(), key).toEqual({ ok: true, cancelled: true });
+      await cancel(approvalId);
     }
     expect(cards.length).toBeGreaterThan(asked.length / 2);
+  }, 120_000);
+
+  it('names on the card whatever a request holds that its subject does not know', async () => {
+    await setMode('ask');
+    // Something of every field a subject cannot do without, so that most routes reach a card.
+    const body = {
+      ...{ hostId: 'host-a', folder: '/work', path: '/work/a', content: 'b', to: '/work/c' },
+      ...{
+        message: 'hello',
+        chatId: OTHER,
+        op: 'start',
+        name: 'n',
+        label: 'l',
+        url: 'https://a.b',
+      },
+      ...{ id: 'thing-1', componentId: 'c', hostName: 'h', server: 's', tool: 't', device: 'd' },
+      ...{ snoozedUntil: null, full: true, action: 'archive', target: { ids: [OTHER] } },
+      unheardOf: true,
+    };
+    let cards = 0;
+    for (const [key] of asked.filter(([key]) => !key.startsWith('GET '))) {
+      const res = await ask(key, body);
+      if ((res.body as { error?: string } | null)?.error !== 'approval_required') continue;
+      const { approvalId, card } = ApprovalRequired.parse(res.body);
+      expect(JSON.stringify(card), key).toContain('unheardOf');
+      cards++;
+      await cancel(approvalId);
+    }
+    expect(cards).toBeGreaterThan(80);
   }, 120_000);
 
   it('raises no card when sensitive actions are off', async () => {

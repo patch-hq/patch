@@ -43,24 +43,36 @@ export const readRequest: Subject = ({ params }, look) => {
 const SECRETS = ['secret'];
 
 export const createWebhook: Subject = ({ body }) =>
-  need('webhook.change', {
-    webhook: textField(body, 'name'),
-    change: 'Create a webhook',
-    value: wordsOf(without(body, SECRETS)),
-  });
+  need(
+    'webhook.change',
+    {
+      webhook: textField(body, 'name'),
+      change: 'Create a webhook',
+      value: wordsOf(without(body, SECRETS)),
+    },
+    { shows: 'all' },
+  );
 
 export const createGroup: Subject = ({ body }) =>
-  need('webhook.change', {
-    webhook: textField(body, 'name'),
-    change: 'Create a group',
-    value: wordsOf(field(body, 'addresses')),
-  });
+  need(
+    'webhook.change',
+    {
+      webhook: textField(body, 'name'),
+      change: 'Create a group',
+      value: wordsOf(field(body, 'addresses')),
+    },
+    { shows: ['name', 'addresses'] },
+  );
 
 export const changeWebhook =
   (change: string, kind: Kind = 'webhook'): Subject =>
   (req, look) =>
-    need('webhook.change', {
-      webhook: ofRoute(kind, req, look),
-      change,
-      value: wordsOf(without(req.body, SECRETS)),
-    });
+    need(
+      'webhook.change',
+      {
+        webhook: ofRoute(kind, req, look),
+        change,
+        value: wordsOf(without(req.body, SECRETS)),
+      },
+      { shows: 'all' },
+    );

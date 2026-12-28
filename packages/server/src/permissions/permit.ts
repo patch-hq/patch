@@ -29,6 +29,7 @@ import type { Approval, Approvals } from './approvals.js';
 import { decideAll, type Facts } from './decide.js';
 import { digestOf } from './digest.js';
 import type { RestrictedTurns } from './restricted-turns.js';
+import { named } from './stance.js';
 
 export type Uses = [SensitiveUse, ...SensitiveUse[]];
 
@@ -105,7 +106,8 @@ export class Permissions {
 
     const cardChatId = source.subagentOf ?? source.chatId;
     const restricted = this.isRestricted(asker);
-    const reached = await this.rows(uses.flatMap(chatsOf));
+    const chatIds = new Set(uses.flatMap(chatsOf));
+    const reached = await this.rows(chatIds);
     const digest = digestOf({ uses, runs: request.runs, restricted });
     const use = { hostId: asker.hostId, chatId: asker.chatId, digest };
 
@@ -148,7 +150,10 @@ export class Permissions {
       request,
       { ...use, cardChatId },
       {
-        chat: (id) => reached.get(id)?.name ?? undefined,
+        chat: (id) => {
+          const name = reached.get(id)?.name ?? undefined;
+          return chatIds.size > 1 ? toldApart(name, id) : name;
+        },
         computer: this.deps.computerName,
       },
     );
@@ -229,11 +234,18 @@ export class Permissions {
       : this.refuse('approval_not_given', uses);
   }
 
-  private async rows(chatIds: string[]): Promise<Map<string, ChatSummary>> {
-    const rows = await Promise.all([...new Set(chatIds)].map((id) => this.deps.chats.open(id)));
+  private async rows(chatIds: ReadonlySet<string>): Promise<Map<string, ChatSummary>> {
+    const rows = await Promise.all([...chatIds].map((id) => this.deps.chats.open(id)));
     return new Map(rows.flatMap((row) => (row ? [[row.chatId, row] as const] : [])));
   }
 }
+
+/** The longest name a card shows whole. */
+const MAX_NAME_CHARS = 120;
+
+/** Two chats may share a title, and a card shows equal lines once. The id tells them apart, so the title is what is cut. */
+const toldApart = (name: string | undefined, id: string): string =>
+  named(name?.slice(0, Math.max(0, MAX_NAME_CHARS - id.length - ' ()'.length)), id);
 
 /** The refusals whose words name no action. */
 const WORDED_WITHOUT_ACTION: ReadonlySet<SensitiveRefusalCode> = new Set([

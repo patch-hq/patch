@@ -2,8 +2,10 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { Request, Uses } from '../permit.js';
 import {
   field,
+  meaningOf,
   need,
   textField,
+  timeOf,
   use,
   wordsOf,
   type AgentRequest,
@@ -25,30 +27,41 @@ export const readChatRow: Subject = (req, look) =>
 export const changeChat =
   (change: string, lineage?: Request['lineage']): Subject =>
   (req) =>
-    need('chat.change', { chat: chatOf(req), change, value: wordsOf(req.body) }, lineage);
+    need(
+      'chat.change',
+      { chat: chatOf(req), change, value: wordsOf(req.body) },
+      { shows: 'all', ...(lineage === undefined ? {} : { lineage }) },
+    );
 
 export const stopChat: Subject = (req) => need('chat.stop', { chat: chatOf(req) });
 
+/** `setId` only groups the chats snoozed by one action. */
 export const snoozeChat: Subject = (req) => {
   const until = field(req.body, 'snoozedUntil');
-  return need('chat.snooze', {
-    chat: chatOf(req),
-    until: typeof until === 'number' ? new Date(until).toISOString() : 'Not snoozed',
-  });
+  return need(
+    'chat.snooze',
+    { chat: chatOf(req), until: until === null ? 'Not snoozed' : timeOf(until) },
+    { shows: ['snoozedUntil', 'setId'] },
+  );
 };
 
+const MESSAGE = ['message', 'voicePrefix'];
 const message = ({ body }: AgentRequest): string =>
   `${textField(body, 'voicePrefix') ?? ''}${textField(body, 'message') ?? ''}`;
 
 /** The message goes to the chat with no mark of who asked for it. */
 export const sendToChat: Subject = (req) =>
-  need('chat.send', { chat: chatOf(req), text: message(req) }, 'unless-restricted');
+  need(
+    'chat.send',
+    { chat: chatOf(req), text: message(req) },
+    { shows: MESSAGE, lineage: 'unless-restricted' },
+  );
 
 /** The thread starts by being written to, so one the server has no row for yet is still something to reach. */
 export const sendToThread: Subject = async (req, look) => {
   const chat = `thread_${req.params['thread']}`;
   const lineage = (await look.chat(chat)) ? 'unless-restricted' : 'not-enough';
-  return need('chat.send', { chat, text: message(req) }, lineage);
+  return need('chat.send', { chat, text: message(req) }, { shows: MESSAGE, lineage });
 };
 
 const DELEGATE_CHANGES: Record<string, string> = {
@@ -79,31 +92,59 @@ export const changeChats: Subject = async (req, look) => {
   if (ids === undefined || ids.length === 0 || change === undefined) return askInterface(req, look);
   return {
     uses: ids.map((chat) => use('chat.change', { chat, change })) as Uses,
+    shows: ['action', 'target'],
     body: { action: field(req.body, 'action'), target: { ids } },
   };
 };
 
 /** A call named by its own id may be any chat's, whatever chat is named beside it, so it is never taken as the caller's. */
-export const useCall: Subject = (req, look) =>
-  field(req.body, 'callId') === undefined
-    ? need('chat.voice', { chat: textField(req.body, 'chatId'), what: textField(req.body, 'op') })
-    : askInterface(req, look);
+export const useCall: Subject = (req, look) => {
+  if (field(req.body, 'callId') !== undefined) return askInterface(req, look);
+  const { op, chatId, ...rest } = (meaningOf(req.body) ?? {}) as Record<string, unknown>;
+  const what = typeof op === 'string' ? [op, wordsOf(rest)].filter(Boolean).join(', ') : op;
+  return need('chat.voice', { chat: chatId, what }, { shows: 'all' });
+};
 
-export const startChat: Subject = ({ body }) => {
+/** Most confined first, as a host ranks them. */
+const MODES_BY_CONFINEMENT = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
+const isWider = (mode: string, own: string | undefined): boolean =>
+  own === undefined || MODES_BY_CONFINEMENT.indexOf(mode) > MODES_BY_CONFINEMENT.indexOf(own);
+
+export const startChat: Subject = async ({ body, chatId }, look) => {
+  const mode = textField(body, 'permissionMode');
+  const start = {
+    kind: 'chat',
+    computer: textField(body, 'hostId'),
+    folder: textField(body, 'folder'),
+    mode,
+    prompt: textField(body, 'prompt'),
+  };
+  const uses: Uses = [
+    use('start.chat', {
+      ...start,
+      mode: mode ?? 'The usual one for new chats',
+      name: textField(body, 'name'),
+    }),
+  ];
+  const ownMode = (await look.chat(chatId))?.permissionMode;
+  if (mode !== undefined && isWider(mode, ownMode)) {
+    uses.push(use('start.wider-mode', { ...start, ownMode: ownMode ?? 'Not known' }));
+  }
+  const hidden = field(body, 'hidden') === true;
+  if (hidden) uses.push(use('start.hidden', start));
   const continued = textField(body, 'continuedFrom');
+  if (continued !== undefined) {
+    uses.push(use('chat.change', { chat: continued, change: 'Carry it on in the new chat' }));
+  }
+  const parent = textField(body, 'parentChatId');
+  if (parent !== undefined && parent !== chatId) {
+    uses.push(use('chat.change', { chat: parent, change: 'Start the new chat as one of its own' }));
+  }
   return {
-    uses: [
-      use('start.chat', {
-        kind: 'chat',
-        computer: textField(body, 'hostId'),
-        folder: textField(body, 'folder'),
-        mode: textField(body, 'permissionMode'),
-        name: textField(body, 'name'),
-        prompt: textField(body, 'prompt'),
-      }),
-      ...(continued === undefined
-        ? []
-        : [use('chat.change', { chat: continued, change: 'Carry it on in the new chat' })]),
+    uses,
+    shows: [
+      ...['hostId', 'folder', 'permissionMode', 'prompt', 'name', 'continuedFrom', 'parentChatId'],
+      ...(hidden ? ['hidden'] : []),
     ],
   };
 };
@@ -112,6 +153,7 @@ export const startChat: Subject = ({ body }) => {
 export const startDraft: Subject = ({ params, body }, look) => {
   const draft = look.draft(params['draftId']!);
   return {
+    shows: ['chatId'],
     uses: [
       use('start.chat', {
         kind: 'chat',
@@ -134,4 +176,4 @@ export const trustFolder: Subject = async (req, look) => {
 
 /** A part of Patch made for a person, named by the request itself. */
 export const askInterface: Subject = ({ method, url, body }) =>
-  need('account.interface', { method, path: url, body: wordsOf(body) });
+  need('account.interface', { method, path: url, body: wordsOf(body) }, { shows: 'all' });

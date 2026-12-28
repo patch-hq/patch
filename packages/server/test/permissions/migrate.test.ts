@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,15 +10,22 @@ describe('moving the webhook access list', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-migrate-'));
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    vi.clearAllMocks();
+  });
 
+  const error = vi.fn();
   const file = () => join(dir, 'webhook-access.json');
   const allowances = () => new Allowances(join(dir, 'always-allowed.json'), { error: vi.fn() });
   /** Runs it over chats c1 and c2, and says which had their waiting subscriptions ended. */
   const move = (allowed = allowances()) => {
     const ended: string[] = [];
-    moveWebhookAccess(dir, allowed, (running) =>
-      ended.push(...['c1', 'c2'].filter((id) => !running(id))),
+    moveWebhookAccess(
+      dir,
+      allowed,
+      (running) => ended.push(...['c1', 'c2'].filter((id) => !running(id))),
+      { error },
     );
     return ended;
   };
@@ -51,10 +58,18 @@ describe('moving the webhook access list', () => {
     expect(allowances().list()).toEqual([]);
   });
 
-  it('a file it cannot read stops the start and is kept', () => {
-    writeFileSync(file(), '{"mode":"some"}');
-    expect(() => move()).toThrow();
-    expect(existsSync(file())).toBe(true);
-    expect(existsSync(join(dir, 'webhook-access-upgrade'))).toBe(false);
-  });
+  it.each(['{"mode":"some"}', '{"mode":"li'])(
+    'a file it cannot read (%s) is reported and kept, and changes nothing',
+    (content) => {
+      writeFileSync(file(), content);
+      expect(move()).toEqual([]);
+      expect(allowances().list()).toEqual([]);
+      expect(error).toHaveBeenCalledOnce();
+      expect(existsSync(file())).toBe(false);
+      expect(readFileSync(`${file()}.unreadable`, 'utf8')).toBe(content);
+      // The next start does not take the missing file for an empty list.
+      expect(move()).toEqual([]);
+      expect(error).toHaveBeenCalledOnce();
+    },
+  );
 });

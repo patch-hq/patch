@@ -3,6 +3,7 @@ import {
   field,
   named,
   need,
+  orEmpty,
   textField,
   wordsOf,
   type AgentRequest,
@@ -15,7 +16,11 @@ export const approveSignIn: Subject = ({ params }, look) =>
   need('account.pair-device', { device: look.signIn(params['id']!) ?? params['id'] });
 export const joinCode: Subject = () => need('account.join-code', {});
 export const deviceToken: Subject = ({ body }) =>
-  need('account.device-token', { label: textField(body, 'label') });
+  need(
+    'account.device-token',
+    { label: [textField(body, 'label'), textField(body, 'kind')].filter(Boolean).join(', ') },
+    { shows: ['label', 'kind'] },
+  );
 
 /** Unnamed, it is the device of that id when there is one, else the computer: as the route reads it. */
 export const revoke: Subject = ({ body }, look) => {
@@ -23,9 +28,10 @@ export const revoke: Subject = ({ body }, look) => {
   const kind = field(body, 'kind');
   const device = id === undefined ? undefined : look.device(id);
   const isDevice = kind === undefined ? device !== undefined : kind === 'surface';
+  const shows = ['id', 'kind'];
   return isDevice || id === undefined
-    ? need('account.remove-device', { device: id && named(device, id) })
-    : need('computer.remove', { computer: id });
+    ? need('account.remove-device', { device: id && named(device, id) }, { shows })
+    : need('computer.remove', { computer: id }, { shows });
 };
 
 /** What may be shown of a body that can hold a credential. Anything else it says is named, not shown. */
@@ -48,7 +54,7 @@ function openly(body: unknown, look: Lookups): string | undefined {
     key === 'accountIds' && Array.isArray(value)
       ? value.map((id) => named(look.account(String(id)), String(id))).join(', ')
       : SHOWN.has(key)
-        ? `${key} ${typeof value === 'string' ? value : JSON.stringify(value)}`
+        ? `${key} ${typeof value === 'string' ? orEmpty(value) : JSON.stringify(value)}`
         : `a new ${key}`,
   );
   return parts.length === 0 ? undefined : parts.join(', ');
@@ -58,12 +64,16 @@ export const changeAccounts =
   (change: string, backend?: string): Subject =>
   ({ params, body }, look) => {
     const id = params['accountId'];
-    return need('account.accounts', {
-      backend: backend ?? params['backendId'] ?? params['agentId'],
-      change: [change, id && named(look.account(id), id), openly(body, look)]
-        .filter(Boolean)
-        .join(': '),
-    });
+    return need(
+      'account.accounts',
+      {
+        backend: backend ?? params['backendId'] ?? params['agentId'],
+        change: [change, id && named(look.account(id), id), openly(body, look)]
+          .filter(Boolean)
+          .join(': '),
+      },
+      { shows: 'all' },
+    );
   };
 
 const keyOf = ({ params, query }: AgentRequest): string | undefined =>
@@ -73,44 +83,68 @@ const keyOf = ({ params, query }: AgentRequest): string | undefined =>
 
 export const changeKey =
   (change: string, key?: string): Subject =>
-  (req) =>
-    need('account.keys', { key: key ?? keyOf(req) ?? textField(req.body, 'url'), change });
+  (req, look) => {
+    const known = key ?? keyOf(req);
+    const { url, ...rest } = (req.body ?? {}) as Record<string, unknown>;
+    const says = openly(known === undefined ? rest : req.body, look);
+    return need(
+      'account.keys',
+      { key: known ?? url, change: [change, says].filter(Boolean).join(': ') },
+      { shows: 'all' },
+    );
+  };
 
 /** An agent never writes the setting that decides what it may do, inside a larger write either. */
 export const changeSettings: Subject = ({ body }) => {
   const changes = body !== null && typeof body === 'object' ? Object.entries(body) : [];
   const kept = [...PROTECTED_SETTING_PATHS, ...RETIRED_SETTING_PATHS];
   if (changes.some(([path]) => kept.includes(path))) return 'never';
-  return need('account.settings', {
-    changes: changes.map(([path, value]) => ({
-      path,
-      value: typeof value === 'string' ? value : JSON.stringify(value, null, 2),
-    })),
-  });
+  return need(
+    'account.settings',
+    {
+      changes: changes.map(([path, value]) => ({
+        path,
+        value: typeof value === 'string' ? orEmpty(value) : JSON.stringify(value, null, 2),
+      })),
+    },
+    { shows: 'all' },
+  );
 };
 
 export const changeHook =
   (change: string): Subject =>
   ({ params, body }, look) => {
     const id = params['id'];
-    return need('account.hooks', {
-      hook: id === undefined ? textField(body, 'name') : named(look.hook(id), id),
-      change,
-      command: wordsOf(body),
-    });
+    return need(
+      'account.hooks',
+      {
+        hook: id === undefined ? textField(body, 'name') : named(look.hook(id), id),
+        change,
+        command: wordsOf(body),
+      },
+      { shows: 'all' },
+    );
   };
 
 export const changeMemory =
   (change: string): Subject =>
   ({ params, body }, look) => {
     const id = params['id']!;
-    return need('account.memory', {
-      memory: named(look.memory(id), id),
-      change: [change, wordsOf(body)].filter(Boolean).join(': '),
-    });
+    return need(
+      'account.memory',
+      {
+        memory: named(look.memory(id), id),
+        change: [change, wordsOf(body)].filter(Boolean).join(': '),
+      },
+      { shows: 'all' },
+    );
   };
 
 export const changeServer =
   (change: string): Subject =>
   ({ body }) =>
-    need('account.server', { change: [change, wordsOf(body)].filter(Boolean).join(': ') });
+    need(
+      'account.server',
+      { change: [change, wordsOf(body)].filter(Boolean).join(': ') },
+      { shows: 'all' },
+    );

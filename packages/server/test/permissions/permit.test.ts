@@ -35,6 +35,34 @@ const send = (chat: string, text = 'hello', over: Partial<Request> = {}): Reques
 const as = (chatId: string, over: object = {}) => ({ asker: { hostId: 'h1', chatId, ...over } });
 const why = (p: Permission): string => (p.ok ? 'ok' : p.refusal.error);
 
+describe('naming the chats a request reaches', () => {
+  const title = 'A long title shared by both chats '.repeat(5).trim();
+  const twin = (chatId: string) => row(chatId, { name: title });
+  const reaching = (chats: string[]) =>
+    permissionsRig((id) => rows[id] ?? twin(id)).permissions.permit({
+      asker: { hostId: 'h1', chatId: 'me' },
+      uses: chats.map((chat) =>
+        use('chat.change', { chat, change: 'Delete it' }),
+      ) as Request['uses'],
+      runs: chats,
+    });
+  const chatLines = (p: Permission) =>
+    cardFrom(p)
+      .card.details.filter((d) => d.label === 'Chat')
+      .map((d) => d.value);
+
+  it('tells two chats of one title apart by their ids, whole however long the title', async () => {
+    const lines = chatLines(await reaching(['01TWINA', '01TWINB']));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^A long title.* \(01TWINA\)$/);
+    expect(lines[1]).toMatch(/^A long title.* \(01TWINB\)$/);
+  });
+
+  it('names a chat on its own by its title alone', async () => {
+    expect(chatLines(await reaching(['other']))).toEqual(['The other chat']);
+  });
+});
+
 describe('who may ask, and what is asked about', () => {
   it('refuses a chat that is not on the computer that speaks for it, whatever the setting', async () => {
     const { permissions, state } = rig();

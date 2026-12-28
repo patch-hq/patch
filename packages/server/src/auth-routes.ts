@@ -54,6 +54,7 @@ import {
   hasPersonsWord,
   isHostSide,
   isPerson,
+  isApp,
   isPersonsApp,
   isVoiceOnly,
   readsForAgent,
@@ -530,6 +531,31 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     message: 'Sign in on the new device, and approve it from an app that is already signed in.',
   };
 
+  /** Opens a pairing window, and says what the new device is shown. */
+  const openPairing = ({ nonce, expiresAt }: ReturnType<typeof createPairingNonce>) => {
+    nonceStore.put({ nonce, expiresAt });
+    deps.logger.info({ nonce: nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
+    // The whole `patch-pair://` code, when the server knows how a new device
+    // should reach it: its public address, else its relay. A surface that
+    // draws the QR uses this instead of working an address out for itself.
+    const publicUrl = serverPublicUrl();
+    const uri = publicUrl
+      ? encodePairingUri({ nonce, server: publicUrl })
+      : deps.relay
+        ? encodePairingUri({ nonce, relay: deps.relay.info() })
+        : undefined;
+    return { nonce, expiresAt, ...(uri ? { uri } : {}) };
+  };
+
+  /** Ends a surface's credential and its live connections. Undefined: there is no such surface. */
+  const signOut = (surfaceId: string): { terminated: boolean } | undefined => {
+    if (!deps.registry.revokeSurface(surfaceId)) return undefined;
+    // The credential is dead above; its live socket goes too, so it stops now
+    // and not at its next reconnect.
+    deps.endDeviceSessions?.(surfaceId);
+    return { terminated: deps.terminateSurface?.(surfaceId) ?? false };
+  };
+
   // ---- POST /api/auth/pair/start ----
   // Open a pairing window (spec/10 § Surface linking). Authenticated with the
   // opener's own surface credential: any app may link another. The
@@ -582,24 +608,34 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           }
         }
       }
-      nonceStore.put({ nonce: created.nonce, expiresAt: created.expiresAt });
-      deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
-      // The whole `patch-pair://` code, when the server knows how a new device
-      // should reach it: its public address, else its relay. A surface that
-      // draws the QR uses this instead of working an address out for itself.
-      const publicUrl = serverPublicUrl();
-      const uri = publicUrl
-        ? encodePairingUri({ nonce: created.nonce, server: publicUrl })
-        : deps.relay
-          ? encodePairingUri({ nonce: created.nonce, relay: deps.relay.info() })
-          : undefined;
-      return reply.code(200).send({
-        nonce: created.nonce,
-        expiresAt: created.expiresAt,
-        ...(uri ? { uri } : {}),
-        ...(shortCode ? { code: shortCode } : {}),
-      });
+      return reply
+        .code(200)
+        .send({ ...openPairing(created), ...(shortCode ? { code: shortCode } : {}) });
     }),
+  );
+
+  // ---- POST /api/auth/local/recover ----
+  // For a person who can use none of their apps, from the server's own machine
+  // (spec/10 § Local credentials). Every app is signed out and one is paired, so
+  // whoever still had one is bound to notice.
+  app.post(
+    '/api/auth/local/recover',
+    { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      if (!deps.localAdminToken) return reply.code(404).send({ error: 'not available' });
+      if (!localAdminTokenMatches(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
+        return reply.code(401).send({ error: 'local-admin secret missing or wrong' });
+      }
+      if (!deps.registry.getAccount()) {
+        return reply.code(409).send({ error: 'this server has no account yet' });
+      }
+      const apps = deps.registry.listSurfaces().filter((s) => s.revoked !== true && isApp(s));
+      for (const { surfaceId } of apps) signOut(surfaceId);
+      deps.logger.warn({ signedOut: apps.length }, 'every app signed out from the server itself');
+      return reply
+        .code(200)
+        .send({ ...openPairing(createPairingNonce({ nowMs: now() })), signedOut: apps.length });
+    },
   );
 
   // The pairing both routes below end in: the nonce (typed as a short code or
@@ -1163,21 +1199,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           .code(409)
           .send({ error: 'manager_home', message: refusal, hostId: parsed.data.id });
       }
-      const revoked = isSurface
-        ? deps.registry.revokeSurface(parsed.data.id)
-        : deps.registry.revokeHost(parsed.data.id);
-      if (!revoked) {
-        return reply.code(404).send({ error: `no surface or host with id=${parsed.data.id}` });
+      const { id } = parsed.data;
+      const revokeHost = () =>
+        deps.registry.revokeHost(id)
+          ? { terminated: deps.terminateHost?.(id) ?? false }
+          : undefined;
+      const ended = isSurface ? signOut(id) : revokeHost();
+      if (!ended) {
+        return reply.code(404).send({ error: `no surface or host with id=${id}` });
       }
-      // The credential is dead above; its live socket goes too, so it stops now
-      // and not at its next reconnect.
-      if (isSurface) deps.endDeviceSessions?.(parsed.data.id);
-      const terminated =
-        (isSurface
-          ? deps.terminateSurface?.(parsed.data.id)
-          : deps.terminateHost?.(parsed.data.id)) ?? false;
       deps.logger.info(
-        { revokedBy: auth.surfaceId, target: parsed.data.id, terminated },
+        { revokedBy: auth.surfaceId, target: id, ...ended },
         'surface/daemon revoked',
       );
       return reply.code(200).send({ ok: true });

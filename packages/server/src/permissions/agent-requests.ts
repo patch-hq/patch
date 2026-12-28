@@ -2,18 +2,27 @@
 
 import { allowedAgent, type AgentJudge } from '../caller/caller.js';
 import { routeOf } from '../logging.js';
-import { invalidUse, type Permissions } from './permit.js';
-import { agentRequest, type Lookups } from './stance.js';
+import { invalidUse, type Permissions, type Uses } from './permit.js';
+import { agentRequest, meaningOf, unshown, use, type Lookups } from './stance.js';
 
 export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge {
   return async (req, agent, { scopes, agent: stance }) => {
     const never = { status: 403, refusal: permissions.refusal('never_for_agents') };
-    const request = agentRequest(req, agent);
+    const request = agentRequest(req, agent, permissions.isRestricted(agent));
     const wants = typeof stance === 'string' ? stance : await stance(request, look);
     if (wants === 'never' || !(await permissions.isItself(agent))) return never;
-    if (wants === 'open') return { caller: agent };
+    // A handler the table gives no host takes a surface.
+    if (wants === 'open') return { caller: scopes.includes('host') ? agent : allowedAgent(agent) };
 
-    const { uses, lineage } = wants;
+    const { lineage } = wants;
+    const rest = unshown(request.body, wants.shows);
+    const uses: Uses =
+      rest === undefined
+        ? wants.uses
+        : [
+            ...wants.uses,
+            use('account.interface', { method: req.method, path: req.url, body: rest }),
+          ];
     const invalid = invalidUse(uses);
     if (invalid !== undefined) {
       return { status: 400, refusal: { error: 'invalid_input', message: invalid } };
@@ -28,7 +37,7 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
         route: `${req.method} ${routeOf(req)}`,
         params: request.params,
         query: request.query,
-        body: body ?? null,
+        body: meaningOf(body) ?? null,
       },
       ...(lineage === undefined ? {} : { lineage }),
       ...(forApps.length === 0 ? {} : { scopes: forApps }),

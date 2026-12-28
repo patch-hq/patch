@@ -288,8 +288,11 @@ export function buildJobsArea(
       });
     },
   });
-  moveWebhookAccess(accountDir, permissions.allowances, (running) =>
-    webhookService.endPending(running),
+  moveWebhookAccess(
+    accountDir,
+    permissions.allowances,
+    (running) => webhookService.endPending(running),
+    log,
   );
   importWebhookOutbox(accountDir, log, (hostId, event) =>
     hostLink.sendTo(hostId, 'webhook-delivery', event),

@@ -118,6 +118,10 @@ const PERSONS_APPS: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', '
 export const isPersonsApp = (s: { surfaceKind: string; surfaceId: string }): boolean =>
   PERSONS_APPS.has(s.surfaceKind) && !isLocalSurfaceId(s.surfaceId);
 
+/** Whether this surface is an app someone signed in to, Patch Voice included: no terminal, file or piece of hardware. */
+export const isApp = (s: { surfaceKind: string; surfaceId: string }): boolean =>
+  isPersonsApp(s) || s.surfaceKind === 'voice-app';
+
 /** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */
 export const hasPersonsWord = (caller: AuthedCaller): boolean =>
   isPersonsApp(caller) || onBehalfOf(caller) !== undefined;

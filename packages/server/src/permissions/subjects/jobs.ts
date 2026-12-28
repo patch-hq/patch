@@ -37,6 +37,7 @@ export const createJob: Subject = ({ body, restricted }) => {
   };
   const command = runsCommand(body);
   return {
+    shows: 'all',
     uses: [
       use('job.create-lasting', { ...about, does: wordsOf(rest) }),
       ...(field(field(body, 'action'), 'startHidden') === true
@@ -50,21 +51,22 @@ export const createJob: Subject = ({ body, restricted }) => {
 export const changeJob =
   (change: string): Subject =>
   (req, look) =>
-    need('job.change', {
-      job: jobOf(req, look),
-      change,
-      value: wordsOf(without(req.body, SECRETS)),
-    });
+    need(
+      'job.change',
+      { job: jobOf(req, look), change, value: wordsOf(without(req.body, SECRETS)) },
+      { shows: 'all' },
+    );
 
 export const runJob: Subject = (req, look) => {
   const draft = field(req.body, 'draft');
   return draft === undefined
     ? changeJob('Run it now')(req, look)
-    : need('job.run-draft', { job: jobOf(req, look), change: wordsOf(req.body) });
+    : need('job.run-draft', { job: jobOf(req, look), change: wordsOf(req.body) }, { shows: 'all' });
 };
 
 export const jobOutsideAccess: Subject = (req, look) =>
-  need('job.outside-access', {
-    job: jobOf(req, look),
-    full: field(req.body, 'full') === true,
-  });
+  need(
+    'job.outside-access',
+    { job: jobOf(req, look), full: field(req.body, 'full') === true },
+    { shows: ['full'] },
+  );
