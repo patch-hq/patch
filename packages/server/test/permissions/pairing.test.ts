@@ -110,6 +110,9 @@ describe('letting another app in', () => {
       for (const headers of [
         await rig.surface('terminal'),
         await rig.surface('screen'),
+        await rig.surface('tv'),
+        await rig.surface('voice-device'),
+        await rig.surface('voice-app'),
         await local(),
       ]) {
         const refused = await patch(headers, url, { sensitiveActions: 'always' });
