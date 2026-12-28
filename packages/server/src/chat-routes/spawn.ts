@@ -16,8 +16,6 @@ import {
 } from '@patch/wire';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
 import { authed } from '../http/authed.js';
-import type { HostCalls } from './host-call.js';
-import { requestModels } from './catalog.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const SpawnBody = z
@@ -56,11 +54,7 @@ interface Waiter {
   timer: NodeJS.Timeout;
 }
 
-export function registerSpawnRoutes(
-  app: FastifyInstance,
-  deps: ChatRoutesDeps,
-  calls: HostCalls,
-): void {
+export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   const waiting = new Map<string, Waiter>();
 
   const settle = (chatId: string, result: SpawnFailure | 'spawned'): void => {
@@ -131,7 +125,7 @@ export function registerSpawnRoutes(
           .send({ chatId: existing.chatId, folder: existing.folder, status: 'pending' });
       }
 
-      const model = parsed.data.model ?? (await availableDefault(auth.surfaceId, hostId));
+      const model = parsed.data.model ?? (await availableDefault(hostId));
       const chatId = parsed.data.chatId ?? deps.idGenerator();
       const frame: ChatSpawnRequestEvent = {
         type: 'chat.spawn_request',
@@ -220,13 +214,13 @@ export function registerSpawnRoutes(
   );
 
   /** The account default, moved to the first model with an account that can run it on this host. */
-  async function availableDefault(surfaceId: string, hostId: string): Promise<string | undefined> {
+  async function availableDefault(hostId: string): Promise<string | undefined> {
     const preferred = deps.defaultModel?.();
     if (preferred === undefined || !deps.accountReport) return preferred;
     const reportFor = (backendId: string) => deps.accountReport!(hostId, backendId);
     if (backendUsable(reportFor(backendIdForModel(preferred)))) return preferred;
-    const catalogue = await requestModels(calls, surfaceId, hostId);
-    if (catalogue === 'timeout') {
+    const catalogue = await deps.modelCatalogues.read(hostId);
+    if (catalogue === 'unanswered') {
       deps.logger.warn(
         { hostId, preferred },
         'catalogue did not answer; keeping the default model',
