@@ -857,11 +857,11 @@ so `patch.acts` is false there. Actions are gathered until three seconds pass wi
 another (fifteen at most) and arrive as one message with the latest state, marked as coming
 from the page.
 
-A surface below protocol 25 does not send for its page. While `MIN_SURFACE_PROTOCOL` allows
+A surface below protocol 26 does not send for its page. While `MIN_SURFACE_PROTOCOL` allows
 one, `…/view` gives a surface that last connected with such a protocol a link with write
 scope, by which the page posts its actions to `…/ui` (`ui/message`) itself. The server holds
 them to the same declaration, but cannot tell the user's tap from the page's script. This
-goes when the minimum reaches 25.
+goes when the minimum reaches 26.
 
 The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
 and a search. Artifacts lists every chat's, newest first, without archived ones and
