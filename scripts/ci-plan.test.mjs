@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allSlices, browserSlices, buckets, forcesAll, prSlices } from './ci-plan.mjs';
+import {
+  PR_LANES,
+  allSlices,
+  browserSlices,
+  buckets,
+  forcesAll,
+  inLanes,
+  prSlices,
+} from './ci-plan.mjs';
 
 test('a change inside one package is left to turbo', () => {
   assert.equal(forcesAll(['packages/web/src/App.tsx', 'apps/mobile/app/index.tsx']), false);
@@ -55,6 +63,13 @@ test('a PR runs the cheap layers and its unit buckets, no browser layer', () => 
       ['checks', 'lint,types,mock,personal,scripts', ''],
     ],
   );
+});
+
+test('two PR runs in a row share no lane, and every lane is a real one', () => {
+  const slices = Array.from({ length: 6 }, (_, i) => ({ name: `s${i}` }));
+  const lanes = (run) => inLanes(slices, run).map((s) => s.lane);
+  assert.equal(new Set([...lanes(41), ...lanes(42)]).size, PR_LANES);
+  for (const lane of [...lanes(41), ...lanes(42)]) assert.ok(lane >= 0 && lane < PR_LANES);
 });
 
 test('a docs-only PR still runs the cheap layers', () => {

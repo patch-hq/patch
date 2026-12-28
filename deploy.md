@@ -8,7 +8,9 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    cheap layers plus the unit, contract and integration suites of the packages
    its diff can reach (all of them if it touches anything outside the packages
    but docs), and is merged, rebased onto main, as soon as that is green: no
-   other run is needed. To run the browser layer on a branch before it merges,
+   other run is needed. Pull requests share 12 of the account's 20 runners and
+   take turns on them (`PR_LANES`), so a release never waits behind them all.
+   To run the browser layer on a branch before it merges,
    `gh workflow run test.yml --ref <branch>` runs that layer alone (`-f
 scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    first run the same way, once GitHub has a Mac free.
