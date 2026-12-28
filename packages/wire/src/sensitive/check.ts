@@ -12,6 +12,8 @@ export const SENSITIVE_REFUSALS = [
   'approval_expired',
   'approval_not_given',
   'approval_used',
+  'approval_too_long',
+  'approval_too_many',
   'host_too_old',
   'never_for_agents',
 ] as const;
@@ -23,6 +25,8 @@ export const SENSITIVE_DENIAL_PROMPTS: Record<SensitiveRefusalCode, string> = {
   approval_expired: 'denial.approval-expired',
   approval_not_given: 'denial.sensitive-not-given',
   approval_used: 'denial.sensitive-used',
+  approval_too_long: 'denial.sensitive-too-long',
+  approval_too_many: 'denial.sensitive-too-many',
   host_too_old: 'denial.sensitive-host-too-old',
   never_for_agents: 'denial.sensitive-never',
 };
@@ -52,6 +56,19 @@ export const ApprovalRequired = z
   .strict();
 export type ApprovalRequired = z.infer<typeof ApprovalRequired>;
 
+/** On every request a host makes for a chat's agent. The server drops `approvalId` before relaying one to another host. */
+export const askingFields = {
+  /** The approval a person gave for this exact request, when the server answered the first try with a card. */
+  approvalId: z.string().min(1).optional(),
+  /** The asking chat's turn was started by outside content (spec/08 § Outside content), so what this starts is too. */
+  restricted: z.literal(true).optional(),
+};
+
+/** On every answer to such a request: why `ok` is false, when it is about a sensitive action. */
+export const sensitiveAnswerField = {
+  sensitive: z.union([ApprovalRequired, SensitiveRefusal]).optional(),
+};
+
 /**
  * `POST /api/permissions/check`, host callers only: may this chat have the host do this? Answers 200, a
  * `SensitiveRefusal` or an `ApprovalRequired`. A 200 under an approval uses it up.
@@ -68,7 +85,7 @@ export const PermissionCheckBody = z
   .strict();
 export type PermissionCheckBody = z.infer<typeof PermissionCheckBody>;
 
-/** `POST /api/permissions/cancel`, host callers only: the card went away unanswered (Stop, a deleted chat). */
+/** `POST /api/permissions/cancel`, host callers only: the card went away (Stop, a deleted chat, a restart). It also voids an approval given but not used. */
 export const PermissionCancelBody = z.object({ approvalId: z.string().min(1) }).strict();
 export type PermissionCancelBody = z.infer<typeof PermissionCancelBody>;
 

@@ -37,6 +37,12 @@ export const JOB_ACTIONS = {
       ...quote('Command', s.command),
     ],
   }),
+  'job.join-chats': action({
+    area: 'jobs',
+    title: "Create a job that joins another job's chats",
+    subject: strict({ ...job, key: str }),
+    details: (s) => [...jobDetails(s), ...text('Shared key', s.key)],
+  }),
   'job.run-draft': action({
     area: 'jobs',
     title: "Run a job with changes that aren't saved",

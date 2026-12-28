@@ -6,6 +6,7 @@ import {
   MAX_DETAILS,
   MAX_QUOTE_CHARS,
   MAX_VALUE_CHARS,
+  SensitiveTooLong,
   cardOf,
   chatsOf,
   cleanValue,
@@ -25,6 +26,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'start.other-computer': { kind: 'chat', computer: 'h1', folder: '/srv/x', prompt: 'p' },
   'start.wider-mode': { kind: 'watch', ownMode: 'plan', mode: 'auto' },
   'start.hidden': { kind: 'subagent', prompt: 'p' },
+  'start.trust-folder': { folder: '/srv/x', computer: 'h1' },
   'start.chat': { kind: 'chat', folder: '/srv/x', name: 'n', prompt: 'p' },
   'chat.send': { chat: 'c1', text: 't' },
   'chat.stop': { chat: 'c1' },
@@ -37,6 +39,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'job.create-lasting': { name: 'n', trigger: 'daily', folder: '/f', does: 'd' },
   'job.create-hidden': { name: 'n', trigger: 'daily', folder: '/f', does: 'd' },
   'job.restricted-command': { name: 'n', kind: 'script', command: 'ls' },
+  'job.join-chats': { name: 'n', trigger: 'daily', key: 'k' },
   'job.run-draft': { job: 'j', change: 'c' },
   'job.outside-access': { job: 'j', full: true },
   'webhook.read': { webhook: 'w', what: 'w' },
@@ -44,12 +47,20 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'webhook.subscribe': { target: 'w', filter: 'f', description: 'd' },
   'webhook.secret': { webhook: 'w' },
   'computer.folders': { computer: 'h1', folder: '/f', op: 'add' },
+  'computer.files': { computer: 'h1', op: 'write', path: '/f/a', content: 'c' },
   'computer.components': { computer: 'h1', component: 'voice', op: 'install' },
   'computer.update': { computer: 'h1', force: true },
   'computer.stop': { computer: 'h1' },
   'computer.remove': { computer: 'h1' },
   'computer.rename': { computer: 'h1', name: 'n' },
-  'computer.mcp': { computer: 'h1', server: 's', op: 'save', command: 'npx x' },
+  'computer.mcp': {
+    computer: 'h1',
+    server: 's',
+    op: 'save',
+    folder: '/f',
+    command: 'npx x',
+    environment: 'A=1',
+  },
   'computer.mcp-call': { computer: 'h1', server: 's', tool: 't', arguments: '{}' },
   'computer.screen': { computer: 'h1', change: 'c' },
   'computer.diagnostics': { computer: 'h1', what: 'w' },
@@ -64,7 +75,8 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.pair-device': { device: 'd' },
   'account.join-code': {},
   'account.device-token': { label: 'l' },
-  'account.interface': { method: 'POST', path: '/api/x' },
+  'account.remove-device': { device: 'd' },
+  'account.interface': { method: 'POST', path: '/api/x', body: '{}' },
 };
 
 const names: Names = {
@@ -156,7 +168,7 @@ describe('the list of sensitive actions', () => {
       [{ action: 'chat.stop', subject: { chat: 'c1' }, askedBy: 'Helper\u202e evil' }],
       names,
     );
-    expect(card.askedBy).toBe('Helper evil');
+    expect(card.askedBy).toBe('Helper‹U+202E› evil');
   });
 
   it('refuses a subject the action does not define', () => {
@@ -180,16 +192,15 @@ describe('the list of sensitive actions', () => {
     expect(card.details[0]?.value).toBe(ACTIONS['start.outside-folder'].title);
   });
 
-  it('refuses one card across two areas', () => {
-    expect(() =>
-      cardOf(
-        [
-          { action: 'chat.stop', subject: { chat: 'c1' } },
-          { action: 'computer.stop', subject: { computer: 'h1' } },
-        ],
-        names,
-      ),
-    ).toThrow(/across areas/);
+  it('offers no "Always allow" when a request crosses areas', () => {
+    const card = cardOf(
+      [
+        { action: 'job.create-lasting', subject: { name: 'n' } },
+        { action: 'start.outside-folder', subject: { kind: 'job', folder: '/f' } },
+      ],
+      names,
+    );
+    expect(card.canAlways).toBe(false);
   });
 
   it('refuses a settings write too long to show whole', () => {
@@ -199,11 +210,17 @@ describe('the list of sensitive actions', () => {
     );
   });
 
-  it('takes a prompt of any length', () => {
-    const subject = { kind: 'chat', prompt: 'x'.repeat(100_000) };
-    expect(cardOf([{ action: 'start.hidden', subject }], names).details.at(-1)?.value).toContain(
-      `${100_000 - MAX_QUOTE_CHARS} more characters`,
-    );
+  it('shows a prompt whole or refuses to ask', () => {
+    const card = (n: number) =>
+      cardOf([{ action: 'start.hidden', subject: { kind: 'chat', prompt: 'x'.repeat(n) } }], names);
+    expect(card(MAX_QUOTE_CHARS).details.at(-1)?.value).toHaveLength(MAX_QUOTE_CHARS);
+    expect(() => card(MAX_QUOTE_CHARS + 1)).toThrow(SensitiveTooLong);
+  });
+
+  it('still asks about a chat whose title is very long', () => {
+    const long = { chat: () => 'T'.repeat(5000), computer: () => undefined };
+    const card = cardOf([{ action: 'chat.stop', subject: { chat: 'c1' } }], long);
+    expect(card.details[0]?.value).toHaveLength(121);
   });
 
   it('names the chats an action reaches', () => {
@@ -223,22 +240,24 @@ describe('the list of sensitive actions', () => {
 });
 
 describe('cleanValue', () => {
-  it('removes control and direction-changing characters', () => {
-    expect(cleanValue('a\u202eb\u200bc\u0007d', 'text')).toBe('abcd');
+  const clean = (value: string, kind: 'text' | 'path' | 'quote') =>
+    cleanValue({ label: 'L', value, kind });
+
+  it('makes hidden and direction-changing characters visible', () => {
+    expect(clean('a\u202eb\u200bc\u0007d', 'text')).toBe('a‹U+202E›b‹U+200B›c‹U+0007›d');
+    expect(clean('/a\n/b', 'path')).toBe('/a‹U+000A›/b');
+  });
+
+  it('leaves joined emoji as they are', () => {
+    expect(clean('👨‍👩‍👧', 'quote')).toBe('👨‍👩‍👧');
   });
 
   it('folds a text value to one line and keeps a quote’s lines', () => {
-    expect(cleanValue('a\n\n  b\tc', 'text')).toBe('a b c');
-    expect(cleanValue('a\nb', 'quote')).toBe('a\nb');
+    expect(clean('a\n\n  b\tc', 'text')).toBe('a b c');
+    expect(clean('a\nb', 'quote')).toBe('a\nb');
   });
 
-  it('cuts a long value and says how much is missing', () => {
-    const long = 'x'.repeat(MAX_VALUE_CHARS + 50);
-    expect(cleanValue(long, 'text')).toBe(`${'x'.repeat(MAX_VALUE_CHARS)}… (50 more characters)`);
-  });
-
-  it('keeps every line of a quote a person can still read', () => {
-    const lines = Array.from({ length: 200 }, (_, i) => `l${i}`).join('\n');
-    expect(cleanValue(lines, 'quote')).toBe(lines);
+  it('never cuts: too long is refused, naming what was', () => {
+    expect(() => clean('x'.repeat(MAX_VALUE_CHARS + 1), 'text')).toThrow(/"L" is 1001 characters/);
   });
 });

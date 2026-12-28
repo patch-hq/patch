@@ -105,6 +105,20 @@ describe('the protocol', () => {
     });
   });
 
+  it('carries a card or a refusal on the answer to a request between chats', () => {
+    const answer = {
+      type: 'patch.stop.response' as const,
+      requestId: 'q',
+      sourceChatId: 'c2',
+      targetChatId: 'c1',
+      ok: false,
+    };
+    const asks = { error: 'approval_required' as const, approvalId: 'a1', expiresAt: 1, card };
+    const refuses = { error: 'sensitive_off' as const, message: 'no' };
+    expect(decode(encode({ ...answer, sensitive: asks }))).toMatchObject({ sensitive: asks });
+    expect(decode(encode({ ...answer, sensitive: refuses }))).toMatchObject({ sensitive: refuses });
+  });
+
   it('carries an approval and the restricted mark on an api request, both optional', () => {
     const base = {
       type: 'patch.api.request' as const,

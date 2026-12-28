@@ -16,6 +16,22 @@ export const COMPUTER_ACTIONS = {
       ...path('Folder', s.folder),
     ],
   }),
+  'computer.files': action({
+    area: 'computers',
+    title: "Reach another computer's files",
+    subject: strict({
+      ...on,
+      op: z.enum(['read', 'write', 'delete']),
+      path: str,
+      content: optStr,
+    }),
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text('Does', { read: 'Reads', write: 'Writes', delete: 'Deletes' }[s.op]),
+      ...path('File', s.path),
+      ...quote('Content', s.content),
+    ],
+  }),
   'computer.components': action({
     area: 'computers',
     title: 'Change what is installed on a computer',
@@ -53,12 +69,21 @@ export const COMPUTER_ACTIONS = {
   'computer.mcp': action({
     area: 'computers',
     title: "Change a computer's Claude MCP servers",
-    subject: strict({ ...on, server: str, op: z.enum(['save', 'remove']), command: optStr }),
+    subject: strict({
+      ...on,
+      server: str,
+      op: z.enum(['save', 'remove']),
+      folder: optStr,
+      command: optStr,
+      environment: optStr,
+    }),
     details: (s, n) => [
       ...onComputer(s, n),
       ...text('Change', s.op === 'save' ? 'Add or change a server' : 'Remove a server'),
       ...text('Server', s.server),
+      ...path('Folder', s.folder),
       ...quote('Runs', s.command),
+      ...quote('Environment', s.environment),
     ],
   }),
   'computer.mcp-call': action({
