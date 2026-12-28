@@ -237,7 +237,7 @@ describe('the relay of a REST call to the server', () => {
     expect(t.askedAs).toEqual([t.me, 'host']);
   });
 
-  it('leaves which chat asks, and whether outside content is behind it, to this host', async () => {
+  it('takes neither who asks nor an approval from the agent', async () => {
     const t = await setup();
     const res = await t.call(chatAuth(t.me), 'POST', '/server-api', {
       method: 'GET',
@@ -245,8 +245,8 @@ describe('the relay of a REST call to the server', () => {
       chatId: t.stranger,
       approvalId: 'mine',
     });
-    if (res.statusCode === 200) expect(t.askedAs).toEqual([t.me]);
-    else expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(400);
+    expect(t.askedAs).toEqual([]);
   });
 });
 
