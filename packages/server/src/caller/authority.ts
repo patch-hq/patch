@@ -7,14 +7,25 @@ import {
   AUTH_CLOSE_REASONS,
   NEEDS_PERSON_ERROR,
   VOICE_APP_FORBIDDEN,
+  agentsControlChatsOff,
   hostOnlyRefusal,
   needsPerson,
 } from '@patch/wire';
+import { chatInAddress } from '../chat-id.js';
 import { signedIn } from '../edge/index.js';
 import { handlerTakesHost } from '../http/authed.js';
 import { routeOf } from '../logging.js';
+import type { ReachGate } from '../reach-gate.js';
 import type { Registry } from '../registry.js';
-import { deriveCaller, InternalCallers, isHostSide, isVoiceOnly, type Caller } from './caller.js';
+import {
+  deriveCaller,
+  InternalCallers,
+  isHostSide,
+  isVoiceOnly,
+  type AgentCaller,
+  type Caller,
+  type Scope,
+} from './caller.js';
 import { ROUTES, type RouteAccess } from './routes.js';
 
 declare module 'fastify' {
@@ -73,9 +84,26 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   return reply.code(403).send({ error: 'forbidden' });
 }
 
-/** The refusal of an agent, on a route a person may use from any host's command line. */
-export function replyAgentRefused(req: FastifyRequest, reply: FastifyReply): FastifyReply {
-  return reply.code(403).send(hostOnlyRefusal(routeKey(req.method, routeOf(req))));
+/** Why an agent may not use a route its scopes open: what it acts on is out of the agent's reach. */
+async function outOfReach(
+  req: FastifyRequest,
+  caller: AgentCaller,
+  access: readonly Scope[],
+  gate: ReachGate | undefined,
+): Promise<string | null> {
+  if (!gate) throw new Error('an agent called before the server knew what agents may reach');
+  const action = routeKey(req.method, routeOf(req));
+  if (access.includes('agent:account') && !gate.switchOn()) {
+    return agentsControlChatsOff(`${action}, which acts on the whole account,`);
+  }
+  if (access.includes('agent:chat')) {
+    const chatId = chatInAddress(req);
+    if (chatId === undefined) throw new Error(`${action} names no chat for an agent to reach`);
+    if (!(await gate.mayReach(caller.chatId, caller.hostId, chatId))) {
+      return agentsControlChatsOff(`${action} on chat ${chatId}`);
+    }
+  }
+  return null;
 }
 
 /**
@@ -137,8 +165,14 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
         .send({ error: caller.expired ? AUTH_CLOSE_REASONS.expired : 'unauthenticated' });
     }
     if (!allowed?.some((scope) => caller.scopes.includes(scope))) {
-      return replyForbidden(req, reply);
+      // What a person may do from any host's command line is refused to an agent by saying so.
+      return caller.kind === 'agent' && allowed?.includes('host')
+        ? reply.code(403).send(hostOnlyRefusal(routeKey(req.method, route)))
+        : replyForbidden(req, reply);
     }
+    if (caller.kind !== 'agent') return;
+    const message = await outOfReach(req, caller, allowed, internal.gate);
+    if (message !== null) return reply.code(403).send({ error: 'forbidden', message });
   });
   return internal;
 }

@@ -3,7 +3,8 @@
 // the chat access list and a chat's pending subscription. The user's own
 // surfaces call these; a chat's tools reach the same service through the host.
 
-import { PERSONS_APP, shownTo } from '../outside-access.js';
+import { isPerson, type Caller } from '../../caller/caller.js';
+import { shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -63,8 +64,8 @@ function invalid(reply: FastifyReply, error: z.ZodError): unknown {
 }
 
 /** Whether a person in the app is asking: anyone else who widens what reaches a job drops its full access. */
-const by = (auth: { surfaceKind: string }): { person: boolean } => ({
-  person: PERSONS_APP.has(auth.surfaceKind),
+const by = (auth: Pick<Caller, 'scopes'>): { person: boolean } => ({
+  person: isPerson(auth),
 });
 
 export function registerWebhookManagementRoutes(

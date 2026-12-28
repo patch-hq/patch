@@ -6,6 +6,7 @@ import { api } from '../../../api/rest.js';
 import { OpenableButton } from '../../../components/OpenableLink.js';
 import { Toggle } from '../../../components/Toggle.js';
 import { useUiStore } from '../../../stores/uiStore.js';
+import { describeApiError } from '../editor/describeApiError.js';
 
 export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
   const qc = useQueryClient();
@@ -22,7 +23,8 @@ export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
         qc.invalidateQueries({ queryKey: ['job-queue', job.id] }),
         qc.invalidateQueries({ queryKey: ['job-runs', job.id] }),
       ]),
-    onError: (e) => pushError(errorCopy.failed('run'), { detail: e as Error }),
+    // The server's own words for a refusal, not only that it was refused.
+    onError: (e) => pushError(errorCopy.failed('run'), { detail: describeApiError(e) }),
   });
   return (
     <header className="runs-head">
@@ -41,8 +43,13 @@ export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
         disabled={run.isPending}
         onClick={() => run.mutate()}
       >
-        Run now
+        {run.isPending ? 'Starting…' : 'Run now'}
       </button>
+      {run.isSuccess && !run.isPending ? (
+        <span className="runs-started" role="status" data-testid="runs-started">
+          Started
+        </span>
+      ) : null}
       <OpenableButton
         opens={{ kind: 'job', jobId: job.id }}
         className="btn btn-lg"

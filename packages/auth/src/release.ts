@@ -37,6 +37,8 @@ export interface ReleaseHost {
 
 export interface ReleaseManifest {
   version: string;
+  /** Signed when a build is promoted (scripts/sign-release.mjs `--stable`); a development build has none. */
+  channel?: 'stable';
   gitSha: string;
   builtAt: string;
   files: Record<string, ReleaseFile>;

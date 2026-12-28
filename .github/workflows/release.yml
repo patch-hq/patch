@@ -6,8 +6,8 @@
 # Each push to main is tested and built in the same run: the builds start with
 # the tests rather than after them, and nothing is signed, published or deployed
 # until that commit's tests have passed.
-#   stable   `node scripts/promote.mjs <version>` re-publishes a dev release,
-#            unchanged, as v<version>
+#   stable   promote.yml publishes a dev release's files again as v<version>,
+#            signed as stable
 #
 # Servers follow a channel (`patch-server channel dev|stable`), mirror its
 # newest release and update themselves; hosts, the desktop app and the phone
@@ -555,7 +555,7 @@ jobs:
         env:
           P12_B64: ${{ secrets.PATCH_MAC_CERT_P12_B64 }}
           P12_PASSWORD: ${{ secrets.PATCH_MAC_CERT_PASSWORD }}
-        run: bash scripts/mac-keychain.sh
+        run: bash scripts/mac-keychain.sh "Developer ID Application"
       - name: Sign
         run: node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --out="$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

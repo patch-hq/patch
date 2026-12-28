@@ -127,6 +127,15 @@ if (UNIT_FILES !== null && (UNIT_FILES.length === 0 || UNIT_SHARD === undefined)
   console.error('verify: --unit-files needs --unit-shard and at least one file');
   process.exit(1);
 }
+// PATCH_UNIT_TESTS={"@patch/web":["src/a.test.ts"]} runs those files of each package named, after
+// any in --packages: a PR's slice, over the tests its diff can affect (scripts/ci-plan.mjs).
+const UNIT_TESTS = Object.entries(JSON.parse(process.env['PATCH_UNIT_TESTS'] || '{}'));
+for (const [name, files] of UNIT_TESTS) {
+  if (!/^@patch\/[a-z0-9-]+$/.test(name) || files.length === 0 || files.some((f) => f[0] === '-')) {
+    console.error(`verify: PATCH_UNIT_TESTS must list test files by package, got "${name}"`);
+    process.exit(1);
+  }
+}
 // With PATCH_UNIT_REPORT the slice also writes vitest's own report there, which names them.
 const UNIT_REPORT = process.env['PATCH_UNIT_REPORT'];
 const UNIT_ARGS = [
@@ -136,29 +145,34 @@ const UNIT_ARGS = [
     : []),
 ];
 
+/** `pnpm run test` for some packages. A CI runner has nothing else to do and takes four at once. */
+function turboTest(packages, args) {
+  return [
+    ...['pnpm', 'exec', 'turbo', 'run', 'test'],
+    `--concurrency=${process.env['CI'] ? 4 : 1}`,
+    '--env-mode=loose',
+    ...packages.map((p) => `--filter=${p}`),
+    ...(args.length === 0 ? [] : ['--', ...args]),
+  ];
+}
+
 const ALL_STEPS = [
   { id: 'lint', label: 'lint', argv: ['pnpm', 'run', 'lint'] },
   { id: 'types', label: 'types', argv: ['pnpm', 'run', 'typecheck'] },
-  {
+  ...(PACKAGES === null && UNIT_TESTS.length > 0
+    ? []
+    : [
+        {
+          id: 'unit',
+          label: 'unit + contract + integration',
+          argv: PACKAGES === null ? ['pnpm', 'run', 'test'] : turboTest(PACKAGES, UNIT_ARGS),
+        },
+      ]),
+  ...UNIT_TESTS.map(([name, files]) => ({
     id: 'unit',
-    label: 'unit + contract + integration',
-    argv:
-      PACKAGES === null
-        ? ['pnpm', 'run', 'test']
-        : [
-            // `pnpm run test`, but a CI runner has nothing else to do and takes four
-            // packages at once.
-            'pnpm',
-            'exec',
-            'turbo',
-            'run',
-            'test',
-            `--concurrency=${process.env['CI'] ? 4 : 1}`,
-            '--env-mode=loose',
-            ...PACKAGES.map((p) => `--filter=${p}`),
-            ...(UNIT_ARGS.length === 0 ? [] : ['--', ...UNIT_ARGS]),
-          ],
-  },
+    label: `${files.length} test files of ${name}`,
+    argv: turboTest([name], files),
+  })),
   {
     id: 'browser',
     label: 'browser',

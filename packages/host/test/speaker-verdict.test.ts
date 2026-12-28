@@ -139,7 +139,7 @@ describe('every voice agent engine', () => {
       expect(out.result).toContain('Refused');
     }
     expect(passed).toHaveLength(0);
-    session.userSaid('no');
+    session.userSaid('no', { finished: true });
     expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
@@ -162,14 +162,14 @@ describe('every voice agent engine', () => {
         }),
       }),
     );
-    session.userSaid('no');
+    session.userSaid('no', { finished: true });
     expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
   test('a trusted device acts for the owner', async () => {
     const { session, link } = call(sharedGate());
     expect(session.instructions(await session.readChat())).toContain('bank balance');
-    session.userSaid('no');
+    session.userSaid('no', { finished: true });
     expect(link.answerApproval).toHaveBeenCalledWith('perm-1', false);
   });
 });

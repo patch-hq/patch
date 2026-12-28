@@ -120,9 +120,9 @@ describe('SpokenApproval', () => {
 
   test('a yes before the request was said approves nothing', () => {
     const { s, answers } = setup();
-    expect(s.answer('yes', 0)).toBe(false);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     s.ask();
-    expect(s.answer('yes', 0)).toBe(false);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([]);
   });
 
@@ -130,7 +130,7 @@ describe('SpokenApproval', () => {
     const { s, answers } = setup();
     expect(s.ask()?.requestId).toBe('r1');
     s.replyEnded();
-    expect(s.answer('yes', 0)).toBe(true);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
   });
 
@@ -139,7 +139,7 @@ describe('SpokenApproval', () => {
     s.ask();
     s.replyEnded();
     s.replyEnded();
-    expect(s.answer('yes', 0)).toBe(false);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([]);
   });
 
@@ -147,11 +147,11 @@ describe('SpokenApproval', () => {
     const { s, answers } = setup();
     s.ask();
     s.replyEnded();
-    expect(s.answer('what does it do', 0)).toBe(false);
-    expect(s.answer('yes', 0)).toBe(false);
+    expect(s.answer('what does it do', { finished: true, leftMs: 0 })).toBe(false);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(s.ask()?.requestId).toBe('r1');
     s.replyEnded();
-    expect(s.answer('yes', 0)).toBe(true);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
   });
 
@@ -159,16 +159,16 @@ describe('SpokenApproval', () => {
     const { s, answers } = setup();
     s.ask();
     s.replyEnded();
-    expect(s.answer('yes', 3_000)).toBe(false);
+    expect(s.answer('yes', { finished: true, leftMs: 3_000 })).toBe(false);
     s.ask();
     s.replyEnded();
     s.replyCut({ finished: true, leftMs: 3_000 });
-    expect(s.answer('yes', 0)).toBe(false);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([]);
     s.ask();
     s.replyEnded();
     s.replyCut({ finished: true, leftMs: 400 });
-    expect(s.answer('yes', 0)).toBe(true);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(true);
   });
 
   test('a yes approves the request that was said, never a newer one', () => {
@@ -176,7 +176,7 @@ describe('SpokenApproval', () => {
     s.ask();
     s.replyEnded();
     waiting.push({ requestId: 'r2', request: 'do r2' });
-    expect(s.answer('yes', 0)).toBe(true);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
     expect(s.ask()?.requestId).toBe('r2');
   });
@@ -186,14 +186,14 @@ describe('SpokenApproval', () => {
     s.ask();
     s.replyEnded();
     waiting.splice(0, 1, { requestId: 'r2', request: 'do r2' });
-    expect(s.answer('yes', 0)).toBe(false);
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([]);
   });
 
   test('a no needs no question first, and a no with more in it is passed on too', () => {
     const { s, answers } = setup(['r1', 'r2']);
-    expect(s.answer('no', 0)).toBe(true);
-    expect(s.answer('no, use the other file', 0)).toBe(false);
+    expect(s.answer('no', { finished: true, leftMs: 0 })).toBe(true);
+    expect(s.answer('no, use the other file', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([
       ['r2', false],
       ['r1', false],
@@ -205,7 +205,7 @@ describe('SpokenApproval', () => {
     for (let i = 0; i < 3; i++) {
       expect(s.ask()).not.toBeNull();
       s.replyEnded();
-      s.answer('tell me about the weather', 0);
+      s.answer('tell me about the weather', { finished: true, leftMs: 0 });
     }
     expect(s.ask()).toBeNull();
   });
@@ -268,22 +268,22 @@ describe('every voice agent engine', () => {
     // The request is on its way to being said, and the voice is still reading the agent's question.
     expect(told).toHaveLength(1);
     expect(told[0]).toContain('rm -rf build');
-    expect(call.userSaid('okay, and also add a summary')).toBe(false);
+    expect(call.userSaid('okay, and also add a summary', { finished: true })).toBe(false);
     voiceSays('Shall I carry on with the summary?');
-    expect(call.userSaid('yes')).toBe(false);
+    expect(call.userSaid('yes', { finished: true })).toBe(false);
     expect(answers).toEqual([]);
   });
 
   test('a yes to the request the call said approves it, and is not handed to the agent', async () => {
     const { call, answers, passed, voiceSays } = setup(bash());
     voiceSays('It wants to delete the build folder. Yes or no?');
-    expect(call.userSaid('yes')).toBe(true);
+    expect(call.userSaid('yes', { finished: true })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
     const out = await call.callTool('pass_to_agent', { request: 'yes' });
     expect(out.result).toContain('Not passed on');
     expect(passed).toHaveLength(0);
     // The next thing said is an ordinary request again.
-    call.userSaid('now run the tests');
+    call.userSaid('now run the tests', { finished: true });
     await call.callTool('pass_to_agent', { request: 'run the tests' });
     expect(passed).toHaveLength(1);
   });
@@ -293,7 +293,7 @@ describe('every voice agent engine', () => {
     voiceSays('It wants to delete the build folder. Yes or no?');
     call.userSpeaking();
     const out = call.callTool('pass_to_agent', { request: 'yes' });
-    call.userSaid('yes');
+    call.userSaid('yes', { finished: true });
     expect((await out).result).toContain('Not passed on');
     expect(passed).toHaveLength(0);
   });

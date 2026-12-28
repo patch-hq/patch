@@ -217,6 +217,18 @@ describe('next run', () => {
     const friday = { zone: ZONE, now: Date.UTC(2027, 0, 1, 18, 30) };
     expect(nextRun(d, friday)).toBe(Date.UTC(2027, 0, 4, 9, 0));
   });
+  it('says nothing, quickly, when no fire ever lands in the active time', () => {
+    // 07:00 on Mondays, but only 09:00 to 17:00 is allowed: there is no next run.
+    const d = setHoursBetween(
+      setScheduleText(fresh(), 'every monday at 7am'),
+      '09:00',
+      '17:00',
+      ZONE,
+    );
+    const started = Date.now();
+    expect(nextRun(d, ctx)).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
   it('says at once that a schedule never meets its active time, and finds one that rarely does', () => {
     const weekend = { start: '00:00', end: '23:59', timezone: ZONE, days: [6, 7] };
     const monday = { ...setScheduleText(fresh(), '* * * * 1'), window: weekend };
