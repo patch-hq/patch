@@ -22,7 +22,7 @@ export const ACCOUNT_ACTIONS = {
     area: 'account',
     title: "Change Patch's settings",
     subject: strict({ changes: z.array(Change).min(1).max(MAX_CHANGES) }),
-    details: (s) => s.changes.flatMap((c) => text(c.path, c.value)),
+    details: (s) => s.changes.flatMap((c) => quote(c.path, c.value)),
   }),
   'account.hooks': action({
     area: 'account',
@@ -73,10 +73,16 @@ export const ACCOUNT_ACTIONS = {
     subject: strict({ label: optStr }),
     details: (s) => text('Device', s.label),
   }),
+  'account.remove-device': action({
+    area: 'account',
+    title: 'Sign a device out of the account',
+    subject: strict({ device: str }),
+    details: (s) => text('Device', s.device),
+  }),
   'account.interface': action({
     area: 'account',
     title: 'Use a part of Patch made for a person',
-    subject: strict({ method: str, path: str }),
-    details: (s) => text('Request', `${s.method} ${s.path}`),
+    subject: strict({ method: str, path: str, body: optStr }),
+    details: (s) => [...text('Request', `${s.method} ${s.path}`), ...quote('Sends', s.body)],
   }),
 } as const;

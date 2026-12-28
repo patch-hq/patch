@@ -6,6 +6,7 @@
 // and change a call only by sending a `call.command`. Whoever holds the line owns
 // the audio, and reports what it does to the host as commands, never as state.
 
+import { askingFields, sensitiveAnswerField } from './sensitive/check.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 
@@ -147,8 +148,7 @@ export const PatchCallSwitchEvent = z
     message: z.string().min(1).optional(),
     /** The user asked by voice, on the call; set by the host's voice session alone. */
     spoken: z.literal(true).optional(),
-    /** The asking chat is restricted, so what its note starts is too. */
-    restricted: z.literal(true).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchCallSwitchEvent = z.infer<typeof PatchCallSwitchEvent>;
@@ -161,6 +161,7 @@ export const PatchCallSwitchResponseEvent = z
     ok: z.boolean(),
     callId: z.string().min(1).optional(),
     error: Refused.optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchCallSwitchResponseEvent = z.infer<typeof PatchCallSwitchResponseEvent>;
@@ -182,6 +183,7 @@ export const PatchCallActionEvent = z
       /** Into whichever voice agent call the user is on, on any chat. */
       z.object({ kind: z.literal('say'), text: z.string().min(1) }).strict(),
     ]),
+    ...askingFields,
   })
   .strict();
 export type PatchCallActionEvent = z.infer<typeof PatchCallActionEvent>;
@@ -194,6 +196,7 @@ export const PatchCallActionResponseEvent = z
     /** `end`: `ended` or `no_call`. `play`: `played`, `cut_off` or `no_call`. `say`: `said` or `no_call`. */
     outcome: z.string().min(1).optional(),
     error: Refused.optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchCallActionResponseEvent = z.infer<typeof PatchCallActionResponseEvent>;

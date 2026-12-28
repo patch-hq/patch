@@ -1,5 +1,6 @@
 import type { ChatSend } from '../chat-send.js';
 import type { Panel } from '../line.js';
+import type { SensitiveCard } from '../sensitive/card.js';
 import type {
   ArtifactTabRef,
   AttachmentRef,
@@ -56,6 +57,8 @@ export interface Entry {
   startedAt?: number;
   requestId?: string;
   permissionDescription?: string;
+  /** A sensitive action's card, drawn in place of the tool's arguments. */
+  permissionSensitive?: SensitiveCard;
   permissionResolved?: 'approve' | 'deny';
   /** Approved by the user, then resolved as a deny by an interrupt before it landed. */
   permissionCancelled?: boolean;
