@@ -312,7 +312,6 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         );
         return {
           subscription: r.subscription,
-          pending: false,
           target: r.target,
           targetKind: body['webhook'] !== undefined ? 'webhook' : 'group',
         };

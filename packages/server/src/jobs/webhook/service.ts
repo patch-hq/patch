@@ -464,7 +464,6 @@ export class WebhookService {
       description: sub.line,
       filter: sub.filter,
       ...this.targetOf(sub),
-      pending: false,
     };
   }
 

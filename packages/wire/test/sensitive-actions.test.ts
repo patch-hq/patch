@@ -189,8 +189,9 @@ describe('the list of sensitive actions', () => {
 
   it('names the subagent that asked, cleaned', () => {
     const card = cardOf(
-      [{ action: 'chat.stop', subject: { chat: 'c1' }, askedBy: 'Helper\u202e evil' }],
+      [{ action: 'chat.stop', subject: { chat: 'c1' } }],
       names,
+      'Helper\u202e evil',
     );
     expect(card.askedBy).toBe('Helper‹U+202E› evil');
   });

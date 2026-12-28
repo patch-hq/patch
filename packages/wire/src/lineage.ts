@@ -1,4 +1,4 @@
-// Which chats a chat always reaches (spec/03 § Cross-chat tools): itself, the chat that started it and the
+// Which chats a chat always reaches (spec/10 § Callers): itself, the chat that started it and the
 // chats it started. The server and every host read this one rule.
 
 import type { ChatSummary } from './chat-summary.js';
@@ -20,3 +20,6 @@ export const inLineage = (source: Lineage, target: Lineage): boolean =>
   target.chatId === source.chatId ||
   source.startedBy === target.chatId ||
   target.startedBy === source.chatId;
+
+/** The `sourceChatId` a host sends for a person at its command line, who is no chat and has no lineage. */
+export const HOST_CALLER_ID = 'cli';

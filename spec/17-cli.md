@@ -7,7 +7,7 @@ Everything a host reports is readable through it, and every host setting a
 graphical surface can change is settable through it (§ Completeness). Three
 properties:
 
-1. One API per resource owner. On a host with no surface credential the CLI acts as that host, and is refused what a host is refused, with the server's message and a non-zero exit (`10-auth.md` § Callers): changing settings, accounts, provider keys and message hooks, adding or renaming hosts. Anything it may do on its own host it may do on any host of the account, through the server. A host's settings, folders and live work are the host's; chat records, the chat index, settings, accounts, jobs, webhooks, message hooks, runs, surfaces and activity are the server's. Web UI, MCP tools and CLI are all clients of those same APIs — the CLI adds no surface of its own.
+1. One API per resource owner. Who a command acts as is § Auth. Anything it may do on its own host it may do on any host of the account, through the server. A host's settings, folders and live work are the host's; chat records, the chat index, settings, accounts, jobs, webhooks, message hooks, runs, surfaces and activity are the server's. Web UI, MCP tools and CLI are all clients of those same APIs — the CLI adds no surface of its own.
 2. Primitives only for agents. Agent-facing commands are direct CRUD on resources. The agent composes investigations using the primitives. `patch doctor` and the TUI (`13-design-terminal.md`) are user-facing; agents drive the CLI via `--json` subcommands.
 3. Driven by agents. Most CLI usage comes from inside chats — a `patch-cli` skill on the host teaches the agent how to drive the CLI (§ Skill). The skill is the contract; humans use the same surface sparingly.
 
@@ -43,7 +43,7 @@ patch hosts memory remove <project> <file> [--host H]     # delete one Claude Co
 patch hosts remove --host H               # revoke a host (confirmed; names its chat count). The Manager's home is refused while another host remains: move the home first. Not available from a host (revocation is not relayable): it fails with a pointer to Settings → Hosts → Remove
 
 patch settings                            # every shared setting, and each host's applied version (01-server.md § Settings)
-patch settings set <key> <value>          # change a shared setting, e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, hands-free-follow-up (0|10|30|60 seconds, default 30), speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
+patch settings set <key> <value>          # change a shared setting (all but Sensitive actions, 10-auth.md § Callers), e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, hands-free-follow-up (0|10|30|60 seconds, default 30), speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
 patch voice [profiles]                    # the people voice devices recognise (16-voice-device.md § Who is speaking)
 patch voice recent                        # the voices the devices heard lately, newest first, with who each was taken for
 patch voice enrol <name> <recentId>... [--access owner|household|guest] [--prompt T]   # fold heard voices into a person's voiceprint; creates the person if new
@@ -208,7 +208,15 @@ value is an error listing the candidates.
 
 ## Auth
 
-Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat. The `0600` socket carries the same-user boundary; the key is defence in depth over it.
+Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat, and a command that needs a person waits for the answer on its card. A command that finds a chat's process started it but has no such token refuses to run rather than use the key. The `0600` socket carries the same-user boundary; the key is defence in depth over it.
+
+What each may do is `10-auth.md` § Callers:
+
+- As the host, everything on the account's chats, jobs, folders and hosts, with nothing asked, and none of the changes that need a credential: settings, accounts, provider keys, message hooks, adding or renaming hosts. The server's message is printed and the exit is non-zero.
+- With a surface credential of its own (`patch auth bootstrap`, or a sign-in approved from an app), those too. The credential is a file, so it is not an app a person drives: it cannot answer a sensitive action, change Sensitive actions or remove an Always allowed area, or let in another app once the account has had one. `patch auth pair` is then refused, saying to sign in on the new device and approve it from an app.
+- As a chat, what that chat's agent may do.
+
+`patch-server pair` is the server's own command, run on its machine. It pairs the account's first app, with the same limit after that. `patch-server pair --recover` is for a person who can use none of their apps: it signs out every app and Patch Voice, then pairs one (`10-auth.md` § Local credentials).
 
 Remote use goes through the same HTTP API the web app uses, with the same QR-paired token (see `10-auth.md`). The `patch --server <url>` flag flips to HTTP mode. `--server` names the server; `--host` names a host (§ Hosts and the CLI).
 

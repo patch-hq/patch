@@ -71,6 +71,5 @@ export const needs = (approvalId: string, use: SensitiveUse) => ({
     title: 'Restart Patch',
     details: [],
     canAlways: true,
-    ...(use.askedBy !== undefined ? { askedBy: use.askedBy } : {}),
   },
 });

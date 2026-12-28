@@ -135,13 +135,7 @@ export const SystemLine = z.discriminatedUnion('type', [
   z.object({ type: z.literal('note'), label: z.string(), text: z.string() }).strict(),
   /** Patch said something with no further structure; `text` is all there is. */
   z.object({ type: z.literal('notice'), text: z.string() }).strict(),
-  /**
-   * A chat asked to subscribe to a webhook it has no access to (spec/08 § Chat
-   * access). The subscription is `jobId`, made but switched off; the card
-   * answers it with `POST /api/webhook-subscriptions/<jobId>/allow|deny`, and
-   * `GET /api/webhook-subscriptions/<jobId>` says whether it still waits.
-   * Older clients drop a line they do not know and show the message's text.
-   */
+  /** A chat's request to subscribe, as chats were asked before sensitive actions: old transcripts hold it. */
   z
     .object({
       type: z.literal('webhook_subscription'),

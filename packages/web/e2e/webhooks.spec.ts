@@ -132,7 +132,6 @@ const SUB_ROW = {
   description: 'Delivery updates from Royal Mail, Evri and DPD',
   filter: 'payload.app in ["Royal Mail","Evri","DPD"]',
   group: { id: 'g_p', name: 'Personal messages' },
-  pending: false,
   chatId: 'chat_webhook_sub',
 };
 

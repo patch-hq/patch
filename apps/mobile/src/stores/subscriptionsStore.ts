@@ -16,8 +16,6 @@ export interface ChatSubscription {
   /** The one line the chat gave for what it waits for. */
   line: string;
   filter: string | null;
-  /** Waiting for the user to allow the chat. */
-  pending: boolean;
 }
 
 /** The subscriptions of one chat, as the server lists them. */
@@ -38,7 +36,6 @@ export function subscriptionsOf(
         targetWords: targetWords(target, targetKind),
         line: s.description,
         filter: s.filter,
-        pending: s.pending,
       },
     ];
   });

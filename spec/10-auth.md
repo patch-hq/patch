@@ -144,7 +144,7 @@ Settings → Providers shows one card per provider (Claude, ChatGPT and each ACP
 
 ## Surface linking (QR flow)
 
-Any already-linked surface can link a new one.
+Any already-linked app can link a new one. A terminal, or the server's own credential, links only the account's first app: once there has been one, it is refused (`needs_app`), and a new device signs in by approval (§ Sign-in by approval) or from a linked app.
 
 1. On a linked surface, the user opens Link a device, which has a `Phone | Computer` switch. That surface requests a single-use pairing nonce from the server — authenticated with its own credential — and renders it: Phone as a QR to scan; Computer as a six-character code (§ Short pairing code) to type, shown large with `Waiting · expires in m:ss` counting down, and replaced by a new one when it runs out.
 2. The new surface generates its device keypair, takes the nonce from the QR or the short code, and submits the nonce and its device public key to the server.
@@ -176,7 +176,7 @@ A new browser signs in by asking a device that is already signed in, as on an Ap
 
 1. The new surface asks the server to sign in (unauthenticated, rate-limited), naming itself ("Chrome on Mac"). It keeps the private `secret` the server returns with the request id.
 2. The server tells every signed-in surface (`signin.requested`) and wakes the phone with a push. Each shows Allow / Deny. A surface that connects later reads what is waiting from `GET /api/auth/signin/pending`.
-3. Allow (`POST /api/auth/signin/:id/approve`, authenticated, ten a minute from one caller) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`GET /api/auth/signin/:id/state`, with the `secret` in the `x-signin-secret` header, so it is in no address a log keeps; `approved`) and only then asks for the code.
+3. Allow (`POST /api/auth/signin/:id/approve`, from an app a person drives (§ Callers), ten a minute from one caller) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`GET /api/auth/signin/:id/state`, with the `secret` in the `x-signin-secret` header, so it is in no address a log keeps; `approved`) and only then asks for the code.
 4. The person types the code on the new surface, which redeems it with its `secret` for a credential. The server mints a web credential, records the surface and sends `signin.resolved` again, so the approving surface closes the code saying the device signed in.
 
 A CLI below protocol 21 polls with `?secret=` instead. The server accepts that form while `MIN_HOST_PROTOCOL` is below 21, and it goes when the minimum reaches 21. A CLI that sends the header cannot finish signing in against a server that reads only the query.
@@ -188,6 +188,8 @@ A request lasts five minutes. One caller may have five waiting (a caller is a ne
 ## Local credentials
 
 Something running on the server's own machine (a scheduled check, an agent driving the web app headlessly) gets a surface credential without another device approving it: `patch-server credential --label <name> [--out <file>]`. The server keeps a random secret in its sealed store (spec/01 § Starting with no settings), and `POST /api/auth/local/credential` issues a web credential to whoever presents it. `POST /api/auth/account` asks for the same secret (§ Host registration). Opening that store takes the data folder and the server user's key store, which is what signing for the account takes, so the secret asks for no more trust than the server itself holds. One device per label: issuing again renews it, and a label removed from Linked devices is refused rather than restored.
+
+`patch-server pair --recover` asks for the same secret, for a person who can use none of their apps. It signs out every app and Patch Voice and then pairs one, so whoever still had one notices. Terminals, hosts and jobs carry on.
 
 ## Relay
 
@@ -213,7 +215,7 @@ Every host registers its own host, opened from a linked surface. Hosts
 are peers and any number may be registered; a second host follows the same
 flow as the first.
 
-1. On a linked surface, the user opens Add host (or the first-run Add a computer or server); the surface asks the server for a join code (`POST /api/auth/daemon/join/start`). Only a person's app may ask (§ Callers). The server mints a single-use nonce, good for 15 minutes, and answers with the one command that carries it. A server with a public address names it in the command (`curl -fsSL <server>/api/daemon/install.sh | PATCH_JOIN_CODE='<code>' sh`); a server without one, such as a laptop's, names its relay and the release to install instead, and the script it fetches is the release's own `install-host.sh` (`11-deployment.md` § Host installation). The release is the one the server itself serves host builds from (the tag its release mirror recorded, `dev-<version>` or `v<version>` alike); nothing special-cases the dev channel. When the server has no host build, it says why: `release_check_failed` when its last check for releases failed (GitHub's rate limit, no network), naming the failure and retried every few minutes by the server, and `nothing_published` only when the check worked and found nothing; `release_unknown` when it holds a build but not the release it came from. The command is the whole authorisation: nothing is typed or approved on the new machine. The code is in the command's environment, never in a process argument or a URL: other users of the machine can read arguments, and request logs keep URLs. The script and the installer refuse `--join` and `--code`, saying to copy a fresh command.
+1. On a linked surface, the user opens Add host (or the first-run Add a computer or server); the surface asks the server for a join code (`POST /api/auth/daemon/join/start`). Only a person's app may ask, or an agent a person has approved (§ Callers). The server mints a single-use nonce, good for 15 minutes, and answers with the one command that carries it. A server with a public address names it in the command (`curl -fsSL <server>/api/daemon/install.sh | PATCH_JOIN_CODE='<code>' sh`); a server without one, such as a laptop's, names its relay and the release to install instead, and the script it fetches is the release's own `install-host.sh` (`11-deployment.md` § Host installation). The release is the one the server itself serves host builds from (the tag its release mirror recorded, `dev-<version>` or `v<version>` alike); nothing special-cases the dev channel. When the server has no host build, it says why: `release_check_failed` when its last check for releases failed (GitHub's rate limit, no network), naming the failure and retried every few minutes by the server, and `nothing_published` only when the check worked and found nothing; `release_unknown` when it holds a build but not the release it came from. The command is the whole authorisation: nothing is typed or approved on the new machine. The code is in the command's environment, never in a process argument or a URL: other users of the machine can read arguments, and request logs keep URLs. The script and the installer refuse `--join` and `--code`, saying to copy a fresh command.
 2. The new host submits the nonce and its public key, signed with the private key, as the installer's final step. The installer reads the code from `PATCH_JOIN_CODE`, so the person runs one command and the host appears in Settings → Hosts. When the code names a relay, the installer registers through the relay and the host keeps dialling its server through it (§ Relay).
 3. The server registers the host, issues its `daemonKey`, and records the host's self-description (`hostId`, host name, platform, versions). The `daemonKey`'s `sub` is the account's public key, which is all the host needs to verify voice session tokens: they are EdDSA JWTs with `typ` `voice-session`, signed by the server with the account key and checked by the host against the public key in its daemon credential. No secret is shared with a host, so the pairing code is the only thing a person gives the installer. The installer pairs before it registers the service, so a failed pairing leaves nothing registered.
 4. The host stores `~/.patch/daemon.key` and authenticates to the server with it thereafter.
@@ -307,15 +309,73 @@ Revoking a host decommissions that host's install: its `daemonKey` is invalidate
 
 ### Callers
 
-Every request carries a caller: a surface, a host, an agent, a device or the public. The caller, its scopes and its expiry come from the connection the request arrived on (the credential it presented, or the socket a host authenticated), never from a field the request states about itself. One route table lists, for every route, the scopes that may call it, and a route that is not in the table is refused. A credential minted from another carries the same scopes or fewer.
+Every request carries a caller: a surface, a host, an agent, a device or the public. The caller, its scopes and its expiry come from the connection the request arrived on (the credential it presented, or the socket a host authenticated), never from a field the request states about itself. One route table lists, for every route, the scopes that may call it and what an agent may do there; a route that is not in the table stops the server from starting. A credential minted from another carries the same scopes or fewer.
 
-Some actions need a person in the Patch app (web, desktop, phone), and the CLI's own sign-in is refused them: its credential is a file on the machine, which an agent there can read. They are everything that lets something new hold the account (a pairing code, approving a sign-in, a host's join or registration code, a device token, starting or confirming a server move, which hands the account's signing key to the new host) and every write to a message hook, since a hook runs on every host. The refusal is `403 needs_person` with `<action> needs a person in the Patch app: a CLI sign-in cannot do this`. A screen may write hooks but lets nothing new in, a server move included. The CLI keeps the rest of the account's API, removing a device or a host among it.
+The hosts of one account are one network. A person at any host's command line may do to any chat, job, folder, file or log on any host of the account whatever they may do on that one: the server finds the host that has it, so a caller never needs to know where a thing is. Without a surface credential of its own (`17-cli.md` § Auth) that command line may read the account's hosts, chats, jobs, accounts and settings, and may not change account settings, accounts, provider keys, hooks or memories, or mint join codes and device tokens: it is refused `403 needs_person`, naming the action. A host's memory files still sync both ways. The event tail a host relays (`patch logs`) carries every chat of the account and which hosts are online.
 
-The hosts of one account are one network, and within it everything is allowed. A host may do to any chat, job, folder, file or log on any host of the account whatever it may do to its own. The server finds the host that has it and routes the request there, so a caller never needs to know where a thing is, and no request is refused, or answered differently, because of which host it names or which host asks. A host may read the hosts, the chats, the jobs, the shared accounts and the shared settings of the account. It may not change account settings, add, change, reorder or remove accounts and provider keys, mint join codes or device tokens, or write hooks. Deleting a memory through the API needs a person; a host's memory files still sync both ways. The event tail a host relays (`patch logs`) carries every chat of the account and which hosts are online.
+An app a person drives is the web, desktop or phone app or a screen. Some things need one, because the credential of a terminal, or one made on the server's own machine (§ Local credentials), is a file an agent may read: answering a sensitive action, changing Sensitive actions or a chat's Always allowed areas, letting in another app (`needs_app`, § Surface linking), adding a host, a device or a screen, starting or confirming a server move, which hands the account's signing key to the new host, writing a message hook, since a hook runs on every host, giving outside content full access and seeing a stored webhook secret (`08-triggers-and-jobs.md`). A terminal is refused `403 needs_person`, naming the action. A screen may write hooks but lets nothing new in, a server move included. The CLI keeps the rest of the account's API, removing a device or a host among it.
 
-An agent has its host's authority and no more. An account-level action an agent starts needs a person on a surface, and is refused with `403 needs_person` and a message that names the action: `<action> needs a person on a surface: a host or an agent cannot do this`. The CLI on a host and every MCP tool answer with that message.
+A host vouches for which of its chats is asking. A request it relays for a chat's agent names that chat, and the server counts it only for a chat its record puts on that host. The rules for the agent are the same whichever host it is on and whichever host the target is on.
 
-The host vouches for which of its chats is asking. A request it relays to the server for a chat's agent names that chat (`chatId` on `patch.api.request`, `sourceChatId` on the cross-chat frames), and the server counts it only for a chat its record puts on that host. The server then applies the same rules to the agent whichever host the target is on: what it may reach (`03-wire-protocol.md` § Cross-chat tools: its lineage, or any chat with Let agents reach other chats, folders and computers on), and what needs a person. A restricted chat stays restricted on every host (`08-triggers-and-jobs.md` § Outside content). What a person may do at a host's command line and an agent may not (add or remove a project folder, install or remove a component, update the host) a person may do from any host's command line to any host, and an agent is refused it (`403 host_only`) on every host. Changing or removing one of Claude Code's MCP servers is refused to an agent the same way: every chat in that server's scope starts the command it names.
+#### What an agent may do
+
+An agent acts freely on its own chat and that chat's lineage: a chat it started and the chat that started it, a subagent and its parent included, one step each way. The server keeps the step on the started chat's row, so the check reads the rows named and no others. It also starts work in its own chat's folder, on its own host and in its own chat's mode or a stricter one, creates jobs held to the same limits that last as long as the chat, reads the lists of hosts, models, accounts and webhooks, and follows a sign-in it started. What it starts keeps the chat's switched-off tools off, whether made with a tool or over the API (`02-host.md` § Tools switched off).
+
+Anything beyond that is a sensitive action. `packages/wire/src/sensitive/` holds the one list; each has an area, a fixed title, and the values from the request that a person is shown.
+
+| Area          | What it covers                                                                                                                                                                                                                                      |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Starting work | Work outside the chat's folder, on another host, in a wider mode than the chat's or hidden; anything a subagent starts; trusting a folder                                                                                                           |
+| Other chats   | Messaging, stopping, snoozing, reading or changing a chat outside the lineage, the Manager's included, and using or moving its call                                                                                                                 |
+| Jobs          | Reading, changing or running a job that is not the chat's; a job that outlives the chat, starts hidden chats or joins another job's chats; running unsaved changes; a job's full access to outside content; a script or gate from a restricted chat |
+| Webhooks      | Reading what a webhook received, subscribing, changing webhooks and groups, showing a secret                                                                                                                                                        |
+| Computers     | A host's folders, files, components, Claude Code MCP servers, screen rules, diagnostics, name, update, stop and removal                                                                                                                             |
+| Account       | Accounts, provider keys, settings, hooks, memories, the server, the event tail, signing a device out, pairing a device, join codes and device tokens, and any part of the API made for a person                                                     |
+
+Reaching a chat in the lineage is enough for its area, except for what gives the chat more than it has: a wider permission mode, trusting its folder, a public link to its artifact.
+
+#### Sensitive actions
+
+One account setting, `sensitiveActions` (Settings → Agent), decides about all of them:
+
+- Off refuses.
+- Ask, the default, puts a card in the chat.
+- Always allow runs it.
+
+A person can also always allow an area in one chat, from its card. The server keeps these with the account and lists them in Settings, where each can be removed; they go with the chat. A listing (chats, search, activity) never asks: it shows the lineage, or every chat where reading any of them would not be asked about.
+
+Two things still ask under Always allow and in a chat always allowed the area: minting a credential (pairing or approving a device, a join code, a device token), whose card offers no Always allow, and whatever a turn started by outside content asks for (`08-triggers-and-jobs.md` § Outside content), starting a turn in its lineage included.
+
+No setting or approval lets an agent change Sensitive actions or the Always allowed list, inside a larger write included, answer an approval, or act as a chat it is not (`403 never_for_agents`). The files that hold a host's keys are refused too (§ The authority of a turn).
+
+These rules are apart from the chat's permission mode, which governs its own tools: a chat in bypass still asks for a sensitive action.
+
+#### Asking a person
+
+The server decides, for its own routes and for a host's (`03-wire-protocol.md` § Sensitive actions). A host with no link to the server, or on a server too old to ask, refuses and says so.
+
+- The card is an ordinary approval in the chat (`02-host.md` § Questions are not approvals), so it expires, is stopped and brings a hidden chat into view as any other does. A subagent's shows on the first chat above it that is not a subagent, and names the subagent; Always allow counts for that chat.
+- One request is one card, however many actions it needs. The first gives the title and the others are named under it. An approval covers all of them or none. Always allow is offered only when they share an area.
+- It shows everything that would run, the text an agent wrote set apart as plain text with hidden characters marked. A request too long to show whole (a value over 1,000 characters, a command or message over 20,000, more than 12 settings at once) is refused and nobody is asked. A secret is never shown: a card says there is one.
+- Ten cards may wait on one chat and 100 on the account. Past that a request is refused.
+- An answer counts only when the server receives it on the connection of an app a person drives, and that app could do the thing itself. A host's word counts for nothing, so neither a spoken yes nor a notification's button approves one.
+- An approval is for the exact request that was shown, by the agent's chat, and works once within the hour from asking. The request is resolved before it is asked about (a folder to its real directory), and one that has changed by the time it runs is refused. Identical requests waiting at once share a card, and one of them runs.
+- An approved request to the server runs with the authority of the person who approved it, except that stored secrets stay masked.
+- An agent refused or not answered is told which, that nothing ran, and how to carry on. Expiry is not a refusal: it says nobody saw the request. If the call ended before the answer came (a shell command that timed out), the chat is sent a message, and the approval stays good for the same request until its hour ends.
+- An approved update or stop of a host carries through the restart it causes: it runs once, and the chat that asked is told how it went.
+
+A host too old to ask has its agents refused with a message to update it (`host_too_old`).
+
+#### What approvals do not protect against
+
+Approvals hold an agent that works through Patch. They are not a wall between an agent and the computer account it runs under.
+
+- Same-user access. An agent runs as the same user as the host, so it can read any file that user can, including the host's local key. With that key it can call the host as a person would. Patch refuses tool calls and commands that name its key files, but it reads a command as written, and a shell can build a path that the check does not see.
+- Detached processes. The command line refuses the local key when it can see that a chat's process started it. A process that has detached from its chat, or been handed to another parent, is not recognised.
+- Windows. The command line cannot trace which process started it, so that check does not apply. The other checks do.
+- Folder swap. A folder is fixed to the real directory when the person is asked and checked again just before the work starts. A directory swapped between that last check and the start is not caught.
+
+Closing the first three needs agents to run as a separate user or in a sandbox.
 
 ### The authority of a turn
 
@@ -396,8 +456,7 @@ against one that is trying. Closing it takes keys the agent's user cannot read:
 
 Provider keys — the API keys for hosted voice, Groq, Anthropic and the other
 paid services — are the account's: set and revoked from one Settings →
-Connected services page (`02-host.md` § Provider keys). The gate is every other
-shared setting's: a live surface credential, and no host's (§ Callers). They are stored like every other
+Connected services page (`02-host.md` § Provider keys). Who may change them is § Callers. They are stored like every other
 secret (`01-server.md` § Settings): on the server, encrypted, handed to a
 host as it uses one (§ Credentials on a host), and never sent back to a surface, which sees whether each is set and its
 last four characters.

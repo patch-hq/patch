@@ -1083,10 +1083,8 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
         });
         expect(r.ok).toBe(true);
         const res = r.result as {
-          pending: boolean;
-          subscription: { id: string; description: string; pending: boolean };
+          subscription: { id: string; description: string };
         };
-        expect(res.pending).toBe(false);
         const job = built.jobs.subscriptions.get(res.subscription.id)!;
         expect(job).toMatchObject({
           line: 'Parcel delivered',

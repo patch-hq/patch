@@ -234,11 +234,11 @@ describe('webhook tools', () => {
 
   it('tells the chat why a call was refused, in the server’s words', async () => {
     answer = () => {
-      throw new WebhooksError('forbidden', 'This chat is not allowed. Allow it in Chat access.');
+      throw new WebhooksError('forbidden', 'Sensitive actions is off.');
     };
     const r = await call('patch_webhook_create', { name: 'x', sender: 'bearer' });
     expect(r.isError).toBe(true);
-    expect(r.content[0]!.text).toMatch(/Allow it in Chat access/);
+    expect(r.content[0]!.text).toMatch(/Sensitive actions is off/);
     answer = () => {
       throw new WebhooksError('not_found', 'no webhook "Nope"');
     };

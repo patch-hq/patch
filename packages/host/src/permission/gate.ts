@@ -25,8 +25,6 @@ export interface ApprovalGateDeps {
   cards: Pick<OpenCards, 'opened' | 'answered' | 'cancel' | 'settle'>;
   /** Whether outside content started what the chat does now, from this host's own record. */
   isRestricted: (chatId: string) => boolean;
-  /** What a subagent is called, for a card shown on its parent; undefined for any other chat. */
-  subagentLabel: (chatId: string) => string | undefined;
   /** Aborted when the chat's running turn is ended. */
   turnSignal: (chatId: string) => AbortSignal | undefined;
   /** A message to the chat from Patch itself. */
@@ -83,10 +81,7 @@ export class ApprovalGate {
 
   /** Runs `work` once the server says this chat may, unless the turn that asked was ended meanwhile. */
   async run<T>(chatId: string, work: Work<T>, options: GateOptions = {}): Promise<T> {
-    const askedBy = this.d.subagentLabel(chatId);
-    const [first, ...rest] = work.uses.map((use) =>
-      askedBy === undefined ? use : { ...use, askedBy },
-    );
+    const [first, ...rest] = work.uses;
     if (first === undefined) return work.run();
     const turn = this.d.turnSignal(chatId);
     const digest = digestOf(work);

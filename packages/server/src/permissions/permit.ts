@@ -150,6 +150,7 @@ export class Permissions {
     return this.ask(
       request,
       { ...use, cardChatId },
+      source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
       {
         chat: (id) => {
           const name = reached.get(id)?.name ?? undefined;
@@ -213,11 +214,12 @@ export class Permissions {
   private ask(
     { uses, scopes }: Request,
     asked: { hostId: string; chatId: string; cardChatId: string; digest: string },
+    askedBy: string | undefined,
     names: Names,
   ): Permission {
     let card;
     try {
-      card = cardOf(uses, names);
+      card = cardOf(uses, names, askedBy);
     } catch (err) {
       if (err instanceof SensitiveTooLong)
         return this.refuse('approval_too_long', uses, err.message);

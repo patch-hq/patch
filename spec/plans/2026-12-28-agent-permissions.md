@@ -4,10 +4,10 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 
 ## Agreed behaviour
 
-- One account setting, **Sensitive actions**: Off, Ask, Always allow. New and existing accounts are on Ask, whatever the old reach switch said. Choosing Always allow shows a warning first (design: `design/agent-permissions`).
+- One account setting, **Sensitive actions**: Off, Ask, Always allow. New and existing accounts are on Ask, whatever `agentsControlChats` said. Choosing Always allow shows a warning first (design: `design/agent-permissions`).
 - Off refuses. Ask raises an approval card in the chat: Approve, Always allow <area> in this chat, Deny. Always allow runs it.
-- One list of sensitive actions. Each has an id, an area and a function giving the card's title and its detail lines from the actual request. The person sees what will run, not the tool's name. Areas: Starting work, Other chats, Jobs, Webhooks, Computers, Account.
-- A server route an agent may not simply call, and a control-socket route an agent may not simply call, names its action from the list. A route with neither an open scope nor an action stops start-up, as an unlisted server route does today. Changing a computer's Claude MCP servers (`claudeMcpSave`, `claudeMcpRemove`), open to any agent today, is a Computers action.
+- One list of sensitive actions. Each has an id, an area, a fixed title and a function giving the card's detail lines from the actual request. The person sees what will run, not the tool's name. Areas: Starting work, Other chats, Jobs, Webhooks, Computers, Account.
+- Every server route and every control-socket route states what an agent may do there. One that does not stops start-up, as an unlisted server route does. Changing a computer's Claude MCP servers (`claudeMcpSave`, `claudeMcpRemove`) is a Computers action.
 - An agent can never change the Sensitive actions setting or its always-allowed chats, or answer an approval. These are refused in every mode, including inside a larger settings write.
 - Minting a credential (pairing or approving a device, join codes, device tokens) asks every time, in Always allow too, and offers no "always".
 - Work started by outside content (`restricted`, spec/08) is held to Ask under Always allow, and an always-allowed chat still asks during a restricted turn.
@@ -25,10 +25,11 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - An approval is for one exact request (action, target, body), works once, and ends with its hour. What was approved is what runs.
 - An approved server request runs with the approving person's authority, so handlers need no second path for agents.
 - A caller that has gone when the answer comes (a shell command that timed out) is told by a message in the chat, and the approval stays usable for that same request until its hour ends.
+- The host settles what would run before it asks (real folder, mode, tools off, every value) and runs exactly that. The key-file check comes before the card, so nobody is asked about what is refused anyway.
 
 ## Moving over
 
-- Chats on the webhook access list become always allowed Webhooks. The file and its page go. A pending webhook subscription card is replaced by the ordinary one.
+- Chats on the webhook access list become always allowed Webhooks. The file and its page go. A list that cannot be read allows nobody, and is kept under another name.
 - Older hosts and clients read `agentsControlChats`: it is still sent, true only under Always allow. An older host cannot ask, so its agents are refused with a message to update it.
 
 ## Rulings on the code plan
@@ -38,6 +39,9 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - An answer counts only from an app a person drives (web, desktop, phone, screen), the rule `PUT /api/jobs/:id/outside-access` already has. A terminal's does not: its credential is a file an agent on that computer may read. A mint also needs the answering app to hold `mint`.
 - An older app's "allow for this session" on a sensitive card counts as Approve, once: its card never named an area.
 - Webhook access `list` becomes Webhooks allowances for those chats. `any` becomes nothing: an allowance per existing chat does not scale and was never chosen chat by chat. Existing subscriptions keep running; a pending one is removed and its chat told to ask again.
+- MCP headers and environment variables show their names only, and secrets in addresses and commands are hidden where they can be told. A value that is hidden is still part of what was approved.
+- The reply to a message a chat sent comes with the sending, unasked.
+- A call with a message is one request and one card, asked by the server alone. A request about a chat unrelated to the caller, or another device's log, goes to the server alone too.
 - Listings stay limited to a chat's lineage unless the setting is Always allow or the chat is always allowed Other chats. They never raise a card.
 - An older app that writes `agentsControlChats` is refused with a message to update.
 - Identical requests waiting at once share one card. One runs; the others are told it ran once.
@@ -48,12 +52,16 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - The host's own key files stay a flat refusal: they are acting as someone else.
 - Always reaching its own chats does not let a chat widen its own freedom: a wider permission mode or trusting a folder asks, for its own chat too.
 - Where the old switch was the only thing stopping an agent, "open" means what an agent could do with it off.
-- An approved update or stop of a computer carries through the restart it causes: it runs once, and the chat that asked is told how it went.
+- An approved update or stop of a computer carries through the restart it causes: it runs once, and the chat that asked is told how it went. A repeat while an allowed update waits raises no second card.
+- Ten cards may wait on a chat, and 100 on the account. The server owns the limit.
+- Someone who can use none of their apps runs `patch-server pair --recover` on the server's machine: every app is signed out and one is paired.
 
 ## Cutover
 
-- `packages/wire/src/needs-person.ts` goes once nothing answers `host_only`. A `needs_person` that is left covers only what no agent may do.
-- `spec/02-host.md` (routes that change the host for every chat) and `spec/10-auth.md` § Callers are rewritten: an agent asks, for folders, components, Claude's MCP servers, stop, update, clean and diagnostics alike.
+- `spec/10-auth.md` § Callers describes the system and what it does not protect against. Every other spec points to it.
+- `needs_person` is left for what a host's own command line, or a credential in a file, may not do. `host_only`, `start_exceeds_parent` and the words of the old switch are gone.
+- `agentsControlChats` stays on the wire, worked out from the setting, until the minimum protocols pass 26.
+- End-to-end tests run a real server and a real host with a connected app (`packages/server/test/e2e/`).
 
 ## Judged on
 

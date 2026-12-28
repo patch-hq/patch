@@ -361,7 +361,6 @@ describe('ListeningTab', () => {
           description: 'Delivery updates',
           filter: null,
           group: { id: 'g1', name: 'Personal messages' },
-          pending: false,
           chatId: 'c1',
         },
       ],
@@ -436,7 +435,6 @@ describe('a chat’s subscriptions', () => {
     description: 'Delivery updates from Royal Mail',
     filter: 'payload.app = "Royal Mail"' as string | null,
     webhook: { id: 'a1', name: 'Phone' },
-    pending: false,
     chatId: 'c1',
     ...extra,
   });
@@ -449,15 +447,14 @@ describe('a chat’s subscriptions', () => {
       sub('s2', {
         webhook: undefined,
         group: { id: 'g1', name: 'Personal messages' },
-        pending: true,
         filter: null,
       }),
       sub('s3', { chatId: 'other' }),
     ];
     const subs = subscriptionsOf('c1', rows as never);
-    expect(subs.map((s) => [s.jobId, s.targetWords, s.pending, s.filter])).toEqual([
-      ['s1', 'Phone webhook', false, 'payload.app = "Royal Mail"'],
-      ['s2', 'Personal messages webhooks', true, null],
+    expect(subs.map((s) => [s.jobId, s.targetWords, s.filter])).toEqual([
+      ['s1', 'Phone webhook', 'payload.app = "Royal Mail"'],
+      ['s2', 'Personal messages webhooks', null],
     ]);
   });
 
@@ -476,8 +473,8 @@ describe('a chat’s subscriptions', () => {
     );
   });
 
-  it('shows no row for a chat with none, nor for one not allowed yet', async () => {
-    serve(sub('s1', { pending: true }));
+  it('shows no row for a chat with none', async () => {
+    serve();
     const r = renderRN(<SubscribedRows chatId="c1" />);
     await flush();
     expect(findAllHost(r.root, byTestId('subscribed'))).toHaveLength(0);

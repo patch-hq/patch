@@ -15,7 +15,7 @@ export const WEBHOOK_TOOL_TEXT = {
     params: {
       webhook: 'Webhook name.',
       show_secret:
-        'Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret.',
+        'Include the secret. Asks the user first. To get a new one, use patch_webhook_rotate_secret.',
     },
   },
   patch_webhook_create: {
@@ -125,7 +125,7 @@ export const WEBHOOK_TOOL_TEXT = {
   },
   patch_subscribe: {
     description:
-      'Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.',
+      'Wake this chat with each matching request. May ask the user first. Lasts until you unsubscribe.',
     params: {
       webhook: 'Webhook name.',
       group: 'Group name.',

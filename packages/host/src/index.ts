@@ -598,7 +598,6 @@ async function startHost(
     serverApi: serverApiClient.request,
     cards: openCards,
     isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
-    subagentLabel: (chatId) => daemon.chatState.get(chatId)?.subagent?.label,
     turnSignal: (chatId) => daemon.turnControl.signalOf(chatId),
     tell: tellChat,
   });

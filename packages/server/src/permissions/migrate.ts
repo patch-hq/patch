@@ -1,4 +1,4 @@
-// The webhook access list, moved into the always-allowed chats once (spec/08 § Chat access).
+// The webhook access list, moved into the always-allowed chats once (spec/08 § Agents and webhooks).
 
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

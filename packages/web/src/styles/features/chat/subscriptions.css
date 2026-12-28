@@ -33,11 +33,6 @@
   font-weight: 500;
   color: var(--ink-2);
 }
-.sub-pending {
-  flex: none;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
 .sub-ic {
   display: grid;
   place-items: center;
