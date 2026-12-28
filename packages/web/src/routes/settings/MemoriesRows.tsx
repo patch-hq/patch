@@ -20,6 +20,7 @@ import { Markdown } from '../../components/Markdown.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { Group, Note } from './ui.js';
 import { Tag } from '../../components/Tag.js';
+import { Select } from '../../components/Select.js';
 
 const TYPES = ['user', 'feedback', 'project', 'reference'] as const;
 type Filter = 'All' | (typeof TYPES)[number];
@@ -86,7 +87,7 @@ export function MemoryBrowser(): JSX.Element {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <select
+        <Select
           aria-label="Project"
           data-testid="memory-project"
           value={scope}
@@ -98,7 +99,7 @@ export function MemoryBrowser(): JSX.Element {
               {scopeLabel(s.scope)} ({s.count})
             </option>
           ))}
-        </select>
+        </Select>
         <div className="set-pills" role="group" aria-label="Memory type">
           {(['All', ...TYPES] as Filter[]).map((t) => (
             <button

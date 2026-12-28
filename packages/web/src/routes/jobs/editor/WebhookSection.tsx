@@ -19,6 +19,7 @@ import {
   withSecret,
   withSender,
 } from '@patch/client';
+import { Select } from '../../../components/Select.js';
 
 /** The value of the Address drop-down's first option, which makes an address for this job. */
 const NEW_ADDRESS = '';
@@ -60,7 +61,7 @@ export function WebhookSection({
   return (
     <>
       <Field label="Address" error={address === NEW_ADDRESS ? undefined : problems.address}>
-        <select
+        <Select
           value={address}
           data-testid="job-webhook-address"
           onChange={(e) => choose(e.target.value)}
@@ -74,7 +75,7 @@ export function WebhookSection({
           {loaded && address !== NEW_ADDRESS && !chosen ? (
             <option value={address}>Unknown address</option>
           ) : null}
-        </select>
+        </Select>
       </Field>
       {address === NEW_ADDRESS && editing ? (
         <>
@@ -171,7 +172,7 @@ function AddressFields({
   return (
     <>
       <Field label="Sent by">
-        <select
+        <Select
           value={senderOf(address)}
           data-testid="job-webhook-source"
           onChange={(e) => setAddress(withSender(address, e.target.value))}
@@ -182,7 +183,7 @@ function AddressFields({
               {p.label}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
       {address.check.type !== 'none' ? (
         <Field label="Secret" error={problem}>

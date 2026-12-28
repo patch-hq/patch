@@ -9,7 +9,6 @@ describe('toBody for an existing job', () => {
     id: 'a',
     autonomyPrompt: 'custom',
     oneOff: true,
-    wakeHost: true,
     expiresAt: 99,
     filter: 'now >= "2026-01-01T00:00:00.000Z" and payload.foo = "bar"',
   });
@@ -67,21 +66,17 @@ describe('toBody for a new job', () => {
     expect(JobCreateBody.safeParse(out.body).success).toBe(true);
   });
 
-  it('sends one-off and wake host only when on', () => {
+  it('sends one-off only when on', () => {
     const action = makeJob({ id: 'x' }).action;
     expect(toBody(newDraft({ name: 'N', action })).body).not.toHaveProperty('oneOff');
-    expect(
-      toBody(newDraft({ name: 'N', action, oneOff: true, wakeHost: true })).body,
-    ).toMatchObject({
+    expect(toBody(newDraft({ name: 'N', action, oneOff: true })).body).toMatchObject({
       oneOff: true,
-      wakeHost: true,
     });
   });
 
-  it('sends one-off and wake host on an existing job only when changed', () => {
-    const d = draftFromJob(makeJob({ id: 'a', oneOff: true, wakeHost: true }));
+  it('sends one-off on an existing job only when changed', () => {
+    const d = draftFromJob(makeJob({ id: 'a', oneOff: true }));
     expect(toBody({ ...d, oneOff: false }).body).toEqual({ oneOff: false });
-    expect(toBody({ ...d, wakeHost: false }).body).toEqual({ wakeHost: false });
     expect(toBody(draftFromJob(makeJob({ id: 'a' }))).body).toEqual({});
   });
 });

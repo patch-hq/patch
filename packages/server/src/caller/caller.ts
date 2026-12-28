@@ -123,9 +123,15 @@ export const agentCaller = (accountId: string, asker: Asker): AgentCaller => ({
   kind: 'agent',
 });
 
-/** Whether this surface is an app with a person at it. A credential made from the data folder is a file too. */
+/** What a surface may do. A local credential is a file, like a terminal's, so it is not taken as a person whatever its kind. */
+const scopesOf = (s: { surfaceKind: SurfaceKind; surfaceId: string }): readonly Scope[] =>
+  SURFACE_SCOPES[s.surfaceKind].filter(
+    (scope) => scope !== 'person' || !isLocalSurfaceId(s.surfaceId),
+  );
+
+/** Whether this surface is an app with a person at it. */
 export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
-  SURFACE_SCOPES[s.surfaceKind].includes('person') && !isLocalSurfaceId(s.surfaceId);
+  scopesOf(s).includes('person');
 
 /** Whether this surface is an app someone signed in to, Patch Voice included: no terminal, file or piece of hardware. */
 export const isApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
@@ -158,7 +164,7 @@ export function personsApp(
     surfaceKind: surface.surfaceKind as SurfaceCaller['surfaceKind'],
     label: surface.label,
     issuedAt: surface.issuedAt,
-    scopes: SURFACE_SCOPES[surface.surfaceKind],
+    scopes: scopesOf(surface),
     expiresAt: null,
   };
 }
@@ -268,7 +274,7 @@ export async function deriveCaller(
       surfaceKind: claims.surface_kind,
       label: claims.label,
       issuedAt: claims.iat,
-      scopes: SURFACE_SCOPES[claims.surface_kind],
+      scopes: scopesOf({ surfaceKind: claims.surface_kind, surfaceId: claims.surface_id }),
       expiresAt: claims.exp ?? null,
     } as AuthedCaller;
   } catch (err) {

@@ -235,7 +235,6 @@ describe('the body a save sends', () => {
         timeoutMinutes: 30,
         queueing: { mode: 'queue' },
         oneOff: true,
-        wakeHost: true,
         carry: { autonomyPrompt: 'p' },
       }),
     );
@@ -249,7 +248,6 @@ describe('the body a save sends', () => {
         timeoutMinutes: 30,
         queueing: { mode: 'queue' },
         oneOff: true,
-        wakeHost: true,
         autonomyPrompt: 'p',
       },
     });
@@ -274,7 +272,6 @@ describe('the body a save sends', () => {
       timeoutMinutes: 5,
       queueing: { mode: 'queue' },
       oneOff: true,
-      wakeHost: true,
     };
     expect(Object.keys((toBody(changed) as { body: object }).body).sort()).toEqual(
       [
@@ -287,7 +284,6 @@ describe('the body a save sends', () => {
         'queueing',
         'timeoutMinutes',
         'trigger',
-        'wakeHost',
         'window',
       ].sort(),
     );

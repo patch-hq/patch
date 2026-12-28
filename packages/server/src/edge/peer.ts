@@ -95,9 +95,10 @@ export function peerOf(
 }
 
 /**
- * What a peer's limits are counted under. The kind is part of it, so a program
- * on this machine is never counted with the callers a proxy or the tunnel
- * speaks for, whose address can be the same loopback one.
+ * A peer's address as limits count it, which for the relay is every relayed
+ * device together: `callerKey` tells those apart. The kind is part of it, so a
+ * program on this machine is never counted with the callers a proxy or the
+ * tunnel speaks for, whose address can be the same loopback one.
  */
 export function limitKey(peer: Peer): string {
   return `${peer.kind}|${peer.address}`;

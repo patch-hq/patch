@@ -9,7 +9,7 @@
 //   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
 //                                                unit suites this diff reaches
 //
-// Each slice is {name, layers, packages, shard, unitShard, system}: the
+// A PR's slices also have a `lane`. Each slice is {name, layers, packages, shard, unitShard, system}: the
 // verify.mjs --layers, --packages and --unit-shard it runs, its PATCH_BROWSER_SHARD, and whether the
 // runner needs Chromium, Xvfb and the keyring. Together a run's slices cover
 // every layer it is meant to run; no runner repeats another's work.
@@ -20,6 +20,9 @@
 // nothing by its reckoning. So any change outside packages/ and apps/ that is
 // not plain documentation runs every package. Main always runs everything.
 //
+// Runners are what a busy day runs out of (the account has 20 at once), and each one spends
+// a minute setting up. So a suite fills one runner with workers before it is given a second.
+//
 // The big suites come first, then the browser slices: a run is as long as its last
 // slice to finish, so the longest take the first free runners and the short ones fill
 // in around them.
@@ -28,14 +31,14 @@ import { execFileSync } from 'node:child_process';
 import { isMain } from './lib/is-main.mjs';
 
 // The suites big enough to want runners of their own, and how many each is split over by vitest
-// --shard, so that every slice's tests take about four minutes; the rest share one runner.
+// --shard, so that every slice's tests take six to eight minutes; the rest share one runner.
+// How many files a runner tests at once is in each package's vitest config.
 // `system`: the suite drives a real Chromium or the native keyring. Installing them takes a runner
 // half a minute, so only the suites that use them do.
 const OWN_RUNNERS = {
-  '@patch/host': { shards: 4, system: true },
-  '@patch/server': { shards: 3, system: true },
-  '@patch/web': { shards: 2, system: false },
-  '@patch/mobile': { shards: 1, system: false },
+  '@patch/server': { shards: 2, system: true },
+  '@patch/web': { shards: 1, system: false },
+  '@patch/host': { shards: 1, system: true },
 };
 
 /** Root-level paths that cannot change a unit suite's result. */
@@ -58,9 +61,8 @@ export function buckets(packages) {
   ];
 }
 
-// The browser layer is about 28 minutes of tests. Eight shards end level with the longest unit
-// slice.
-export const BROWSER_SHARDS = 8;
+// Four shards end level with the longest unit slice.
+export const BROWSER_SHARDS = 4;
 
 /** One slice; what it does not set is empty. */
 const slice = (fields) => ({ packages: '', shard: '', unitShard: '', system: false, ...fields });
@@ -77,9 +79,15 @@ export function browserSlices() {
 export function unitSlices(packages) {
   return buckets(packages).flatMap((b) => {
     const unit = { layers: 'unit', packages: b.packages, system: b.system };
-    if (b.shards === 1) return [slice({ ...unit, name: `unit ${b.name}` })];
+    if (b.name === 'rest') return [slice({ ...unit, name: 'unit rest' })];
+    // A suite on one runner is shard 1/1: a slice that names its shard can run its failed
+    // files alone the second time.
     return shardsOf(b.shards).map((unitShard) =>
-      slice({ ...unit, name: `unit ${b.name} ${unitShard}`, unitShard }),
+      slice({
+        ...unit,
+        name: b.shards === 1 ? `unit ${b.name}` : `unit ${b.name} ${unitShard}`,
+        unitShard,
+      }),
     );
   });
 }
@@ -88,6 +96,18 @@ export const CHECKS = slice({ name: 'checks', layers: 'lint,types,mock,personal,
 
 /** What a PR waits for: the unit suites its diff reaches and the cheap layers. */
 export const prSlices = (packages) => [...unitSlices(packages), CHECKS];
+
+// How many of the account's 20 runners pull requests may test on at once. GitHub hands out
+// runners in no order of importance, so without a limit a busy hour of pull requests holds up
+// every release; this leaves a release eight.
+export const PR_LANES = 12;
+
+/**
+ * Give each slice of a PR a lane. One job runs in a lane at a time and the others wait their
+ * turn (test.yml § verify). Runs take the lanes in rotation, so two in a row share none.
+ */
+export const inLanes = (slices, runNumber) =>
+  slices.map((s, i) => ({ ...s, lane: ((runNumber % PR_LANES) * 6 + i) % PR_LANES }));
 
 /** The release gate: every layer of every package. */
 export const allSlices = (packages) => [...unitSlices(packages), ...browserSlices(), CHECKS];
@@ -132,7 +152,9 @@ if (isMain(import.meta.url)) {
     print('the browser layer', browserSlices());
   } else if (mode === '--base' && argv[1]) {
     const [why, packages] = affectedBy(argv[1]);
-    print(`${why}: ${packages.join(', ') || 'none'}`, prSlices(packages));
+    const run = Number(process.env['GITHUB_RUN_NUMBER'] || NaN);
+    if (!Number.isInteger(run)) throw new Error('ci-plan: --base needs GITHUB_RUN_NUMBER');
+    print(`${why}: ${packages.join(', ') || 'none'}`, inLanes(prSlices(packages), run));
   } else {
     throw new Error('ci-plan: pass --all, --browser or --base <ref>');
   }

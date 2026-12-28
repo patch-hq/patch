@@ -280,7 +280,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const scheduling = buildJobsArea(app, opts, core, {
     jobs,
     settings,
-    notifications,
     permissions,
   });
   openToAgents(core, permissions, {

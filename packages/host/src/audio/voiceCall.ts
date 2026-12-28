@@ -31,7 +31,7 @@ import { VoiceAgentCall, type DeclaredTool } from './voiceAgentCall.js';
 import type { EngineCosting } from './voiceCost.js';
 import type { CallDeps, EngineAdapter, ToolOutcome } from './engineAdapter.js';
 import type { DirectSurfaceFrame } from './openai-direct.js';
-import type { VoiceSessionLike } from './voice-session-like.js';
+import type { VoiceSessionLike, VoiceTurnWriter } from './voice-session-like.js';
 
 export type { CallDeps, EngineAdapter, ToolOutcome } from './engineAdapter.js';
 
@@ -52,10 +52,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   private micQueue: Array<() => void | Promise<void>> = [];
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private readonly keepalive: Keepalive;
+  /** The user has spoken and their words are not in yet. */
+  private pendingWords: { settled: Promise<void>; settle: () => void } | undefined;
   /** The user's last words were a permission's answer and are used up. */
   private wordsUsed = false;
-  /** Hand-offs waiting to learn whether the words they came from were an answer. */
-  private wordsWaiters: Array<() => void> = [];
   /** Who is speaking and what that lets them have (deviceVoice.ts). */
   readonly gate: SpeakerGate;
 
@@ -165,11 +165,6 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       vadEvents: this.adapter.vadEvents?.() ?? 0,
       turns: this.turns,
     };
-  }
-
-  /** A spoken turn of the user's was written into the chat. */
-  countTurn(): void {
-    this.turns += 1;
   }
 
   /** Tell the surface the state, when it changed. */
@@ -383,9 +378,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     }
     if (name === PASS_TO_AGENT_TOOL_NAME || name === SEND_TO_CHAT_TOOL_NAME) {
       // The provider hears the user itself, and may act on a yes before its words are in.
-      if (this.call.approval.open && this.adapter.awaitingWords?.() === true) {
-        await new Promise<void>((resolve) => this.wordsWaiters.push(resolve));
-      }
+      if (this.call.approval.open) await this.pendingWords?.settled;
       if (this.wordsUsed) {
         this.log('hand-off refused: the words were a permission answer', { tool: name, args });
         return {
@@ -418,23 +411,60 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     }
   }
 
+  // --- the user's words ----------------------------------------------------------------
+
   /**
-   * The user's finished words, from every engine: a yes or no to the permission this
-   * call asked about answers it, from the owner alone. True when they were that and
-   * nothing more, and so are not to be answered or passed on.
+   * The user is speaking, from an engine whose replies can come before their words.
+   * `userSaid` or `wordsLost` follows.
    */
-  answerPermission(words: string): boolean {
-    this.wordsUsed =
-      this.gate.acting === 'owner' && this.call.approval.answer(words, this.replies.leftMs());
-    this.wordsSettled();
+  userSpeaking(): void {
+    if (this.pendingWords) return;
+    let settle!: () => void;
+    const settled = new Promise<void>((resolve) => (settle = resolve));
+    this.pendingWords = { settled, settle };
+    this.wordsUsed = false;
+  }
+
+  get awaitingWords(): boolean {
+    return this.pendingWords !== undefined;
+  }
+
+  /**
+   * The user's finished words, from every engine; empty when there were none. They are
+   * written in the chat (`turn`: the message their first words began; `written`: how they
+   * read there), and a yes or no to the permission this call asked about answers it. True
+   * when they were that and nothing more, and so are not to be answered or passed on.
+   */
+  userSaid(words: string, as: { turn?: VoiceTurnWriter; written?: string } = {}): boolean {
+    // On a direct call the surface is where the words came from.
+    if (!this.takesDirect()) {
+      this.deps.sendAudio({
+        type: 'audio.transcript_final',
+        sessionId: this.sessionId,
+        text: words,
+      });
+    }
+    if (words === '') as.turn?.finish();
+    else {
+      this.turns += 1;
+      const turn = as.turn ?? this.deps.timeline.beginTurn(this.call.chatId, 'user');
+      turn.set(as.written ?? words);
+      turn.finish();
+      this.wordsUsed = this.call.approval.answer(words, this.replies.leftMs());
+    }
+    this.settleWords();
     return this.wordsUsed;
   }
 
-  /** The user's words are in, or are not coming: a hand-off held for them goes on. */
-  wordsSettled(): void {
-    const waiters = this.wordsWaiters;
-    this.wordsWaiters = [];
-    for (const go of waiters) go();
+  /** What the user said could not be read: whatever it was, it put the question behind them. */
+  wordsLost(): void {
+    this.call.approval.drop();
+    this.settleWords();
+  }
+
+  private settleWords(): void {
+    this.pendingWords?.settle();
+    this.pendingWords = undefined;
   }
 
   /** The chat stopped for an approval, or one was settled: ask about what is waiting at the next quiet moment. */
@@ -503,10 +533,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     this.shut = true;
     this.log('closing', { reason });
     this.keepalive.stop();
+    this.settleWords();
     this.adapter.settle?.();
     this.replies.flush();
     this.call.close(reason);
-    this.wordsSettled();
     this.setupFailed(new Error('session closed'));
     await this.adapter.close();
   }

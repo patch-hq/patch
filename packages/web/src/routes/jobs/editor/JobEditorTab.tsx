@@ -107,29 +107,28 @@ function Editor({
           submit();
         }}
       >
-        <div className="je-body">
-          {dirty || base?.oneOff || base?.expiredAt !== undefined ? (
-            <header className="je-head">
-              {dirty ? (
-                <span className="unsaved-chip" data-testid="job-editor-unsaved" role="status">
-                  {UNSAVED_BADGE_LABEL}
-                </span>
-              ) : null}
-              {base?.oneOff ? (
-                <Tag data-testid="job-editor-oneoff" title="Disables after one successful fire">
-                  One-off
-                </Tag>
-              ) : null}
-              {base?.expiredAt !== undefined ? (
-                <Tag
-                  data-testid="job-editor-expired"
-                  title={`Expired ${formatDateTime(base.expiredAt)}; enable to fire once more`}
-                >
-                  Expired
-                </Tag>
-              ) : null}
-            </header>
+        {/* Always there, so the badge comes and goes without moving the form. */}
+        <header className="je-head">
+          {base?.oneOff ? (
+            <Tag data-testid="job-editor-oneoff" title="Disables after one successful fire">
+              One-off
+            </Tag>
           ) : null}
+          {base?.expiredAt !== undefined ? (
+            <Tag
+              data-testid="job-editor-expired"
+              title={`Expired ${formatDateTime(base.expiredAt)}; enable to fire once more`}
+            >
+              Expired
+            </Tag>
+          ) : null}
+          {dirty ? (
+            <span className="unsaved-chip" data-testid="job-editor-unsaved" role="status">
+              {UNSAVED_BADGE_LABEL}
+            </span>
+          ) : null}
+        </header>
+        <div className="je-body">
           {base?.problem ? (
             <p className="je-error" role="alert" data-testid="job-problem">
               {base.problem}

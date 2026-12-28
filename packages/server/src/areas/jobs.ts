@@ -10,7 +10,6 @@ import { describeFailure, JobAlerts } from '../jobs/alerts.js';
 import { CronScheduler } from '../jobs/cron.js';
 import { JobDispatcher } from '../jobs/dispatcher.js';
 import { withSubscriptionJobs } from '../jobs/legacy-subscription-jobs.js';
-import { HostWaker } from '../jobs/host-wake.js';
 import { hostOutageNotices } from '../jobs/host-outage.js';
 import { JobLogs } from '../jobs/logs.js';
 import { nextOccurrence, RecurrenceScheduler } from '../jobs/recurrence.js';
@@ -32,7 +31,6 @@ import { promptTextFrom } from '../prompt-text.js';
 import { moveWebhookAccess } from '../permissions/migrate.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
-import type { NotificationsArea } from './notifications.js';
 import type { PermissionsArea } from './permissions.js';
 
 /**
@@ -80,13 +78,12 @@ export function buildJobsArea(
   deps: {
     jobs: JobsInterface & AddressBook;
     settings: SharedSettingsService;
-    notifications: NotificationsArea;
     permissions: PermissionsArea;
   },
 ): JobsArea {
   const { log, registry, accountDir, secret, idGenerator, notificationLog, chatState, hostLink } =
     core;
-  const { jobs, settings, notifications, permissions } = deps;
+  const { jobs, settings, permissions } = deps;
   // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
   const promptText = promptTextFrom(() => settings.current().promptOverrides);
 
@@ -156,30 +153,6 @@ export function buildJobsArea(
     logger: log.child({ component: 'cron-scheduler' }),
   });
   cronScheduler.start();
-  // Jobs with `wakeHost` get their macOS host woken ahead of each fire; a host that cannot is reported.
-  const hostWaker = new HostWaker({
-    jobs,
-    hostLink,
-    logger: log.child({ component: 'host-waker' }),
-    nextRun: (jobId) => cronScheduler.nextRun(jobId),
-    hostFor: async (job) =>
-      job.action.type === 'message'
-        ? ((await chatState.open(job.action.chatId))?.hostId ?? null)
-        : job.action.hostId,
-    onFailure: ({ job, hostId, error }) => {
-      void notifications.router
-        .route({
-          type: 'notify',
-          chatId: `job_${job.id}`,
-          message: `${job.name}: host ${hostId ?? 'unknown'} could not schedule its wake — ${error}`,
-          priority: 'normal',
-        })
-        .catch((err: unknown) => {
-          log.warn({ err: (err as Error).message }, 'wake-failure notify failed');
-        });
-    },
-  });
-  hostWaker.start();
   // A subscription goes with its chat.
   const unwatchSections = chatState.onSectionsMoved((moved) => {
     for (const row of moved) {
@@ -344,7 +317,6 @@ export function buildJobsArea(
 
   app.addHook('onClose', async () => {
     unwatchSections();
-    hostWaker.stop();
     cronScheduler.stop();
     recurrenceScheduler.stop();
     jobDispatcher.close();

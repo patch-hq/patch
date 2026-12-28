@@ -404,12 +404,22 @@ export class Registry {
   }
 
   /**
-   * The live row a device already has, by its fixed identity; revoked rows and
-   * local credentials (which are not devices) do not count.
+   * The rows a device id belongs to: the live ones holding it. A local credential
+   * (spec/10 § Local credentials) is not a device, so it never counts.
    */
-  surfaceIdForDevice(deviceId: string): string | undefined {
-    return this.state.surfaces.find(
+  private holdersOf(deviceId: string): SurfaceRecord[] {
+    return this.state.surfaces.filter(
       (s) => s.revoked !== true && s.deviceId === deviceId && !isLocalSurfaceId(s.surfaceId),
+    );
+  }
+
+  /**
+   * The row a device pairing again lands on. The id is only its word, so the row
+   * is its own only when it pairs with the key that row has proved.
+   */
+  surfaceIdForDevice(deviceId: string, devicePublicKey: string): string | undefined {
+    return this.holdersOf(deviceId).find(
+      (s) => this.getSurfaceCredentials(s.surfaceId)?.devicePublicKey === devicePublicKey,
     )?.surfaceId;
   }
 
@@ -419,10 +429,8 @@ export class Registry {
    * row holds, and revokes nothing by claiming it. Two rows that both already
    * hold the id are one device listed twice: the older is revoked when the newer
    * connects, unless it may do more than the one connecting. A local credential
-   * (`local-*`, a tool on the server's machine, spec/10 § Local credentials) is
-   * not a device: it runs wherever its tool does, so its row takes no device id,
-   * never revokes a row and is never revoked as a duplicate. Returns the ids
-   * revoked, and the rows with that id left alone.
+   * takes no device id and revokes nothing. Returns the ids revoked, and the rows
+   * with that id left alone.
    */
   recordDevice(
     surfaceId: string,
@@ -437,20 +445,19 @@ export class Registry {
     const kept: string[] = [];
     if (isLocalSurfaceId(surfaceId)) return { merged, kept };
     const holdsId = surface.deviceId === deviceId;
-    this.state.surfaces.forEach((s, i) => {
-      if (s.surfaceId === surfaceId || s.revoked === true || s.deviceId !== deviceId) return;
-      if (isLocalSurfaceId(s.surfaceId)) return;
+    for (const s of this.holdersOf(deviceId)) {
+      if (s.surfaceId === surfaceId) continue;
       if (
         !holdsId ||
         s.issuedAt > surface.issuedAt ||
         !kindCovers(surface.surfaceKind, s.surfaceKind)
       ) {
         kept.push(s.surfaceId);
-        return;
+        continue;
       }
-      this.state.surfaces[i] = { ...s, revoked: true };
+      this.state.surfaces[this.state.surfaces.indexOf(s)] = { ...s, revoked: true };
       merged.push(s.surfaceId);
-    });
+    }
     const takesId = !holdsId && kept.length === 0;
     if (takesId || surface.label !== name || merged.length > 0) {
       this.state.surfaces[idx] = { ...surface, ...(takesId ? { deviceId } : {}), label: name };
@@ -517,18 +524,23 @@ export class Registry {
    * A device has just paired or signed in (`issuedAt` is its new credential's).
    * On a row it already had, every credential from before is dead and the key
    * it proved is forgotten. `devicePublicKey` is the new pairing's, passed only
-   * by a client that keeps it: no other key then binds this surface.
+   * by a client that keeps it: no other key then binds this surface. A device id
+   * another row holds stays with that row, and this one has none.
    */
   pairSurface(
     input: Parameters<Registry['upsertSurface']>[0] & { devicePublicKey?: string },
   ): SurfaceRecord {
-    const { devicePublicKey, ...surface } = input;
+    const { devicePublicKey, deviceId, ...surface } = input;
+    const holders = deviceId === undefined ? [] : this.holdersOf(deviceId);
+    const takesId =
+      deviceId !== undefined &&
+      (holders.length === 0 || holders.some((s) => s.surfaceId === surface.surfaceId));
     // Before the row: stopped between the two, the older sign-ins are already dead.
     this.setSurfaceCredentials(surface.surfaceId, {
       credentialsFrom: surface.issuedAt,
       ...(devicePublicKey !== undefined ? { devicePublicKey } : {}),
     });
-    return this.upsertSurface(surface);
+    return this.upsertSurface({ ...surface, ...(takesId ? { deviceId } : {}) });
   }
 
   /**

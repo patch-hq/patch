@@ -33,4 +33,4 @@ export const RETIRED_SETTING_PATHS: readonly string[] = ['agentsControlChats'];
 export const agentsControlChatsFor = (mode: SensitiveActionsMode): boolean => mode === 'always';
 
 /** The protocol from which a host asks the server about sensitive actions, and a server answers `approval_required`. */
-export const SENSITIVE_ACTIONS_PROTOCOL = 26;
+export const SENSITIVE_ACTIONS_PROTOCOL = 27;

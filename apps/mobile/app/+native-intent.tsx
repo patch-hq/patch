@@ -1,7 +1,7 @@
 // Every link the system hands the app is decided by the link router
 // (src/lib/linkRouter.ts) before a screen is chosen, and expo-router is only
-// ever given a route the router produced. Anything else — a pairing request, a
-// web page, a refusal — is carried out or shown, and the app stays where it is
+// ever given a route the router produced. Anything else — a web
+// page, a refusal — is carried out or shown, and the app stays where it is
 // (or opens its start, when the link launched it). A `patch-voice://pair` link
 // is Patch Voice's: it asks, then pairs with the code it carries (src/voice/pairLink.ts).
 

@@ -2,6 +2,7 @@ import type { AuthOkEvent, CallRecord, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { Daemon } from '../chatRunner.js';
 import type { FolderRegistry } from '../folders.js';
+import type { OpenFiles } from '../hostFiles/openFiles.js';
 import type { HostStateStore } from '../hostState.js';
 import type { MemorySync } from '../memorySync.js';
 import type { RecordImport } from '../recordImport.js';
@@ -20,6 +21,8 @@ export interface GreetingServices {
   recordImports: RecordImport[];
   /** Reads the memory folders and asks the server for what changed. */
   memories: Pick<MemorySync, 'connected'>;
+  /** What is watched for open editors; the server says it again once the link is back. */
+  openFiles: Pick<OpenFiles, 'clear'>;
   /** Everything waiting on the server for an answer, told the link dropped. */
   failPending: () => void;
 }
@@ -91,6 +94,7 @@ export class LinkGreeting {
     const s = this.services;
     this.online = false;
     for (const imp of s.recordImports) imp.stop();
+    s.openFiles.clear();
     s.failPending();
   };
 }

@@ -640,7 +640,7 @@ async function startHost(
   });
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();
-  daemon.startup.hydrate({
+  await daemon.startup.hydrateInSlices({
     deferWorkUntilReconciled: true,
     previousRunStoppedInOrder: previousRunStoppedInOrder(boot.startReason),
   });

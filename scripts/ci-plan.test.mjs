@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allSlices, browserSlices, buckets, forcesAll, prSlices } from './ci-plan.mjs';
+import {
+  PR_LANES,
+  allSlices,
+  browserSlices,
+  buckets,
+  forcesAll,
+  inLanes,
+  prSlices,
+} from './ci-plan.mjs';
 
 test('a change inside one package is left to turbo', () => {
   assert.equal(forcesAll(['packages/web/src/App.tsx', 'apps/mobile/app/index.tsx']), false);
@@ -57,6 +65,13 @@ test('a PR runs the cheap layers and its unit buckets, no browser layer', () => 
   );
 });
 
+test('two PR runs in a row share no lane, and every lane is a real one', () => {
+  const slices = Array.from({ length: 6 }, (_, i) => ({ name: `s${i}` }));
+  const lanes = (run) => inLanes(slices, run).map((s) => s.lane);
+  assert.equal(new Set([...lanes(41), ...lanes(42)]).size, PR_LANES);
+  for (const lane of [...lanes(41), ...lanes(42)]) assert.ok(lane >= 0 && lane < PR_LANES);
+});
+
 test('a docs-only PR still runs the cheap layers', () => {
   assert.deepEqual(
     prSlices([]).map((x) => x.name),
@@ -66,7 +81,7 @@ test('a docs-only PR still runs the cheap layers', () => {
 
 test('the suites on the longest runners take the first free ones', () => {
   const names = allSlices(['@patch/auth', '@patch/host', '@patch/server']).map((x) => x.name);
-  assert.match(names[0], /^unit host/);
+  assert.match(names[0], /^unit server/);
   assert.equal(names.at(-1), 'checks');
 });
 
@@ -88,6 +103,23 @@ test('main covers every verify layer, the browser layer in shards', () => {
     'types',
     'unit',
   ]);
+});
+
+test('a suite on one runner still names its shard, so its failed files can run alone', () => {
+  const s = prSlices(['@patch/host', '@patch/mobile', '@patch/wire']);
+  assert.deepEqual(
+    s.map((x) => [x.name, x.packages, x.unitShard]),
+    [
+      ['unit host', '@patch/host', '1/1'],
+      ['unit rest', '@patch/mobile,@patch/wire', ''],
+      ['checks', '', ''],
+    ],
+  );
+});
+
+test('a PR that reaches every package takes six runners', () => {
+  const all = ['host', 'server', 'web', 'mobile', 'wire', 'auth'].map((p) => `@patch/${p}`);
+  assert.equal(prSlices(all).length, 6);
 });
 
 test('a split suite covers every shard once, and nothing else in the slice', () => {

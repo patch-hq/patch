@@ -233,6 +233,10 @@ export const ROUTES = {
     ['account'],
     changeChat('Open an artifact'),
   ),
+  'POST /api/chats/:chatId/artifact/:artifactId/action': agent(
+    ['account'],
+    changeChat('Send what was done on an artifact', 'unless-restricted'),
+  ),
   'GET /api/chats/:chatId/artifact/:artifactId/share': agent(['account'], readChat('files')),
   'PUT /api/chats/:chatId/artifact/:artifactId/share': agent(
     ['account'],
@@ -498,7 +502,7 @@ export const ROUTES = {
   'POST /api/jobs/:id/enable': agent(['account'], changeJob('Turn it on')),
   'POST /api/jobs/:id/disable': agent(['account'], changeJob('Turn it off')),
   'POST /api/jobs/:id/run': agent(['account'], runJob),
-  'PUT /api/jobs/:id/outside-access': agent(['account'], jobOutsideAccess),
+  'PUT /api/jobs/:id/outside-access': agent(['person'], jobOutsideAccess),
   'GET /api/jobs/:id/runs': agent(['account'], readJob('Its past runs')),
   'GET /api/jobs/:id/webhooks': agent(['account'], readJobRequests),
   'GET /api/jobs/:id/queue': agent(['account'], readJob('The runs waiting')),
@@ -507,7 +511,7 @@ export const ROUTES = {
   'DELETE /api/addresses/:id': agent(['account'], changeWebhook('Delete it')),
   'POST /api/addresses/:id/rotate-secret': agent(['account'], changeWebhook('Make a new secret')),
   'POST /api/addresses/:id/arm-handshake': agent(
-    ['account'],
+    ['person'],
     changeWebhook('Accept its next handshake'),
   ),
   'POST /api/addresses/:id/end-previous-secret': agent(

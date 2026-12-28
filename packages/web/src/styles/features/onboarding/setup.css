@@ -249,15 +249,6 @@
   color: var(--ink-2);
 }
 .fs-voice {
-  display: block;
-  box-sizing: border-box;
   width: 100%;
   margin-top: var(--space-md);
-  padding: 9px 10px;
-  font: inherit;
-  font-size: var(--text-min);
-  color: var(--ink);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
 }

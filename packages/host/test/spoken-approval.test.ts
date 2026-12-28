@@ -101,14 +101,19 @@ describe('SpokenApproval', () => {
     const waiting: WaitingApproval[] = ids.map((id) => ({ requestId: id, request: `do ${id}` }));
     const answers: Array<[string, boolean]> = [];
     const s = new SpokenApproval({
-      waiting: () => waiting,
-      respond: (id, approve) => {
-        answers.push([id, approve]);
-        waiting.splice(
-          waiting.findIndex((w) => w.requestId === id),
-          1,
-        );
+      approvals: {
+        waitingApprovals: () => waiting,
+        answerApproval: (id, approve) => {
+          answers.push([id, approve]);
+          waiting.splice(
+            waiting.findIndex((w) => w.requestId === id),
+            1,
+          );
+        },
       },
+      chatId: () => 'chat-1',
+      gate: { role: 'owner', acting: 'owner' },
+      log: () => {},
     });
     return { s, answers, waiting };
   }
@@ -225,7 +230,6 @@ describe('every voice agent engine', () => {
       waiting.length = 0;
     };
     const told: string[] = [];
-    let awaiting = false;
     const deps: CallDeps = {
       logger: pino({ level: 'silent' }),
       sendAudio: () => {},
@@ -244,7 +248,6 @@ describe('every voice agent engine', () => {
         ({
           speakAbout: (t: string) => told.push(t),
           isIdle: () => true,
-          awaitingWords: () => awaiting,
         }) as unknown as EngineAdapter,
     );
     call.attachCall();
@@ -256,7 +259,7 @@ describe('every voice agent engine', () => {
       clock += 1_000;
       call.setState('listening');
     };
-    return { call, told, answers, passed, voiceSays, hold: (on: boolean) => (awaiting = on) };
+    return { call, told, answers, passed, voiceSays };
   }
   const bash = (): WaitingApproval[] => [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
 
@@ -265,32 +268,32 @@ describe('every voice agent engine', () => {
     // The request is on its way to being said, and the voice is still reading the agent's question.
     expect(told).toHaveLength(1);
     expect(told[0]).toContain('rm -rf build');
-    expect(call.answerPermission('okay, and also add a summary')).toBe(false);
+    expect(call.userSaid('okay, and also add a summary')).toBe(false);
     voiceSays('Shall I carry on with the summary?');
-    expect(call.answerPermission('yes')).toBe(false);
+    expect(call.userSaid('yes')).toBe(false);
     expect(answers).toEqual([]);
   });
 
   test('a yes to the request the call said approves it, and is not handed to the agent', async () => {
     const { call, answers, passed, voiceSays } = setup(bash());
     voiceSays('It wants to delete the build folder. Yes or no?');
-    expect(call.answerPermission('yes')).toBe(true);
+    expect(call.userSaid('yes')).toBe(true);
     expect(answers).toEqual([['r1', true]]);
     const out = await call.callTool('pass_to_agent', { request: 'yes' });
     expect(out.result).toContain('Not passed on');
     expect(passed).toHaveLength(0);
     // The next thing said is an ordinary request again.
-    call.answerPermission('now run the tests');
+    call.userSaid('now run the tests');
     await call.callTool('pass_to_agent', { request: 'run the tests' });
     expect(passed).toHaveLength(1);
   });
 
   test('a hand-off made before the words are in waits to learn whether they were the answer', async () => {
-    const { call, passed, voiceSays, hold } = setup(bash());
+    const { call, passed, voiceSays } = setup(bash());
     voiceSays('It wants to delete the build folder. Yes or no?');
-    hold(true);
+    call.userSpeaking();
     const out = call.callTool('pass_to_agent', { request: 'yes' });
-    call.answerPermission('yes');
+    call.userSaid('yes');
     expect((await out).result).toContain('Not passed on');
     expect(passed).toHaveLength(0);
   });
@@ -329,10 +332,12 @@ describe('a session the chat’s agent answers directly', () => {
       sendAudio: (ev: AudioEvent) => events.push(ev),
       sendBinary: () => {},
       submitUserTurn: submit,
-      waitingApprovals: () => waiting,
-      answerApproval: (id: string, approve: boolean) => {
-        answers.push([id, approve]);
-        waiting.length = 0;
+      approvals: {
+        waitingApprovals: () => waiting,
+        answerApproval: (id: string, approve: boolean) => {
+          answers.push([id, approve]);
+          waiting.length = 0;
+        },
       },
     } as unknown as SessionDeps);
     session.onSessionStart();

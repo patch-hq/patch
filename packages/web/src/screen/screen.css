@@ -2385,6 +2385,28 @@ button:disabled {
   border-radius: 0;
   box-shadow: none;
 }
+.page-ask {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 1.6vmin;
+  padding: 2vmin;
+  background: var(--bg-elevated);
+  border-top: 1.5px solid var(--line-soft);
+}
+.page-ask-text {
+  flex: 1;
+  min-width: 0;
+  max-height: 30vh;
+  overflow-y: auto;
+  font-size: 3.2vmin;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.page-ask .btn:disabled {
+  opacity: 0.5;
+}
 .av .hd .back {
   flex: none;
   border-color: transparent;

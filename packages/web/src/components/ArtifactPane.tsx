@@ -19,6 +19,7 @@ import { openRefInNewWindow } from '../lib/newWindow.js';
 import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
 import { FileError } from './ServerFile.js';
 import { ArtifactFind, isFindChord } from './ArtifactFind.js';
+import { PageActionAsk } from './PageActionAsk.js';
 import { ArtifactShare } from './ArtifactShare.js';
 
 /** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
@@ -162,6 +163,7 @@ function ArtifactFrame({
         </button>
       </div>
       {findOpen && <ArtifactFind frameRef={frameRef} onClose={() => setFindOpen(false)} />}
+      <PageActionAsk address={url} frameRef={frameRef} />
       <FileError error={linkError} />
       {src === null ? null : (
         <SandboxedFrame

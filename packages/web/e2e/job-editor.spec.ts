@@ -91,6 +91,47 @@ test.describe('unsaved changes', () => {
   });
 });
 
+test('the unsaved badge moves nothing when it appears', async ({ page }) => {
+  await stubEditor(page, { jobs: [cronJob()] });
+  await page.goto(editJob('j_cron'));
+  const name = page.getByTestId('job-name');
+  const before = await name.boundingBox();
+  await name.fill('Renamed');
+  const badge = page.getByTestId('job-editor-unsaved');
+  await expect(badge).toBeVisible();
+  expect(await name.boundingBox()).toEqual(before);
+  const [b, body] = [await badge.boundingBox(), await page.locator('.je-body').boundingBox()];
+  expect(b!.y + b!.height).toBeLessThanOrEqual(body!.y);
+});
+
+test('a dropdown keeps its text clear of an arrow set in from the edge', async ({ page }) => {
+  const hosts = ['d1', 'd2'].map((hostId) => ({
+    hostId,
+    roots: ['/home/pat/bus'],
+    recent: [],
+  }));
+  await stubEditor(page, { jobs: [cronJob()], hosts });
+  await page.goto(`${editJob('j_cron')}&hosts=two`);
+  await expect(page.locator('.je-folder-row .select')).toBeVisible();
+  await page.getByTestId('job-more-toggle').click();
+  const gaps = await page.locator('.je .select').evaluateAll((all) =>
+    all.map((el) => {
+      const box = el.querySelector('select')!;
+      const [s, arrow] = [
+        box.getBoundingClientRect(),
+        el.querySelector('svg')!.getBoundingClientRect(),
+      ];
+      const textEnd = s.right - parseFloat(getComputedStyle(box).paddingRight);
+      return { edge: s.right - arrow.right, text: arrow.left - textEnd };
+    }),
+  );
+  expect(gaps.length).toBeGreaterThan(5);
+  for (const g of gaps) {
+    expect(g.edge).toBeGreaterThanOrEqual(10);
+    expect(g.text).toBeGreaterThanOrEqual(6);
+  }
+});
+
 test.describe('group', () => {
   const jobs = [
     cronJob({ id: 'a', name: 'A', group: 'Home' }),

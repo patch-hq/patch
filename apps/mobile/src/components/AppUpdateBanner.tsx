@@ -35,7 +35,7 @@ export function AppUpdateBanner(): React.ReactElement | null {
       tone="info"
       lines={[text]}
       disabled={busy}
-      onPress={() => void installApk(apk.url, apk.version)}
+      onPress={() => void installApk(apk)}
     />
   );
 }

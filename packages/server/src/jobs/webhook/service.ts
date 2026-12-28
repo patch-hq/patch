@@ -21,6 +21,7 @@ import {
   type WebhookRequest,
   type WebhookRequestPage,
   type WebhookRequestQuery,
+  type WebhookSignatureDetail,
   type WebhookSubscription,
 } from '@patch/wire/jobs';
 import type { JobsInterface } from '../types.js';
@@ -89,7 +90,7 @@ export interface WebhookInfo {
     at: number;
     code: string;
     field?: string;
-    signature?: { received: string; expected: string; signedText: string };
+    signature?: WebhookSignatureDetail;
   };
   /** Only when secrets are asked for: the secret, and the one before it while it is still accepted. */
   secret?: string;

@@ -180,7 +180,7 @@ describe('each kind of caller', () => {
     expect(rig.registry.isSurfaceRevoked('srf-other')).toBe(false);
   });
 
-  it('a CLI sign-in: the account, but no hook, code, device or server move', async () => {
+  it('a CLI sign-in: the account, but no hook, webhook grant, code, device or server move', async () => {
     const cli = await rig.surface('terminal');
     await rig.surface('web', 'srf-lost');
     expect((await call(cli, 'GET', '/api/chats')).statusCode).toBe(200);
@@ -191,6 +191,8 @@ describe('each kind of caller', () => {
       ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id'],
       ['POST', '/api/hooks/h1/enable', 'POST /api/hooks/:id/enable'],
       ['POST', '/api/hooks/h1/disable', 'POST /api/hooks/:id/disable'],
+      ['PUT', '/api/jobs/j1/outside-access', 'PUT /api/jobs/:id/outside-access'],
+      ['POST', '/api/addresses/a1/arm-handshake', 'POST /api/addresses/:id/arm-handshake'],
       ['POST', '/api/auth/pair/start', 'POST /api/auth/pair/start'],
       ['POST', '/api/auth/signin/s1/approve', 'POST /api/auth/signin/:id/approve'],
       ['POST', '/api/auth/daemon/pair/start', 'POST /api/auth/daemon/pair/start'],
@@ -209,6 +211,18 @@ describe('each kind of caller', () => {
     // `patch surfaces revoke` and `patch hosts remove` still work.
     const revoked = await call(cli, 'POST', '/api/auth/revoke', { id: 'srf-lost' });
     expect(revoked.statusCode).toBe(200);
+  });
+
+  it("a local credential is a file too: an app's kind, but not taken as a person", async () => {
+    const local = await rig.surface('web', 'local-checks');
+    expect((await call(local, 'GET', '/api/chats')).statusCode).toBe(200);
+    for (const [method, url] of [
+      ['POST', '/api/hooks'],
+      ['PUT', '/api/jobs/j1/outside-access'],
+      ['POST', '/api/addresses/a1/arm-handshake'],
+    ] as const) {
+      expect((await call(local, method, url, {})).statusCode, url).toBe(403);
+    }
   });
 
   it('a server move starts and is confirmed from an app that may mint, not from a screen', async () => {

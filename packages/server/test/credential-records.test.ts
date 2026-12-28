@@ -26,6 +26,7 @@ import {
 import { SERVER_ENTRIES } from '../src/account-data.js';
 import {
   SIGNIN_MAX_PENDING_PER_CALLER,
+  SIGNIN_MAX_PENDING_RELAYED,
   SIGNIN_MAX_STORED,
   SignInRequestStore,
   signInCaller,
@@ -164,7 +165,7 @@ describe('the record behind a credential', () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it('2.8: signing in again ends the credential from before, and not the new one', async () => {
+  it('2.8: pairing again ends the credential from before, and not the new one', async () => {
     const old = await surface('phone-1', nowSec() - 100);
     registry.upsertSurface({
       surfaceId: 'phone-1',
@@ -173,6 +174,8 @@ describe('the record behind a credential', () => {
       issuedAt: nowSec() - 100,
       deviceId: 'android-1',
     });
+    const { publicKey } = generateUserKeypair();
+    registry.recordSurfaceKey('phone-1', publicKey);
     const owner = await surface('owner');
     const { nonce } = (await call('POST', '/api/auth/pair/start', owner, {})).json() as {
       nonce: string;
@@ -180,7 +183,7 @@ describe('the record behind a credential', () => {
     const paired = (
       await call('POST', '/api/auth/pair/complete', undefined, {
         nonce,
-        devicePublicKey: generateUserKeypair().publicKey,
+        devicePublicKey: publicKey,
         clientType: 'surface-mobile',
         deviceId: 'android-1',
       })
@@ -271,12 +274,27 @@ describe('2.10: pending sign-in requests are limited per caller', () => {
     expect(store.create('mine', 'me', CTX, 'direct|198.51.100.1', 2000).request.id).toBeTruthy();
   });
 
-  it('through the relay, where every device is one caller, the oldest gives way', () => {
+  it('one relayed device at its limit does not end another’s request', () => {
     const store = new SignInRequestStore();
-    const [oldest] = fill(store, 'relay|relay');
-    const { superseded } = store.create('mine', 'me', CTX, 'relay|relay', 2000);
+    const mine = store.create('mine', 'me', CTX, 'relay|relay|a', 900).request;
+    fill(store, 'relay|relay|b');
+    expect(() => store.create('x', 'more', CTX, 'relay|relay|b', 2000)).toThrow(
+      TooManySignInRequestsError,
+    );
+    expect(store.pending(2000).map((r) => r.id)).toContain(mine.id);
+  });
+
+  it('relayed devices together hold a bounded number, and the heaviest loses its oldest', () => {
+    const store = new SignInRequestStore();
+    const direct = store.create('d', 'd', CTX, 'direct|203.0.113.9', 800).request;
+    const [oldest] = fill(store, 'relay|relay|heavy');
+    for (let i = SIGNIN_MAX_PENDING_PER_CALLER; i < SIGNIN_MAX_PENDING_RELAYED; i++) {
+      store.create('x', `r${i}`, CTX, `relay|relay|id-${i}`, 1500);
+    }
+    const { superseded } = store.create('mine', 'me', CTX, 'relay|relay|me', 2000);
     expect(superseded).toEqual([oldest]);
-    expect(store.pending(2000)).toHaveLength(SIGNIN_MAX_PENDING_PER_CALLER);
+    expect(store.pending(2000)).toHaveLength(SIGNIN_MAX_PENDING_RELAYED + 1);
+    expect(store.pending(2000).map((r) => r.id)).toContain(direct.id);
   });
 
   it('a full store refuses nobody: the heaviest caller loses its oldest', () => {

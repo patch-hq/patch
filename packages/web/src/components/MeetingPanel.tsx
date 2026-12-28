@@ -569,7 +569,7 @@ export function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: Me
       {held ? (
         <AlertLine
           testid="meeting-audio-held"
-          text={`${Math.max(1, Math.round(held.seconds / 60))} min of audio not sent. ${linked ? 'Sending' : 'Sends when you’re back online'}`}
+          text={`${Math.max(1, Math.round(held.seconds / 60))} min of audio not sent. ${!meeting.audio ? 'Sends when the host updates' : linked ? 'Sending' : 'Sends when you’re back online'}`}
         >
           <button
             type="button"
@@ -1596,6 +1596,7 @@ function ActionRow({
           checked={done}
           onChange={() => decideAction(chatId, action.id, done ? 'reopen' : 'done')}
         />
+        {/* eslint-disable-next-line no-restricted-syntax -- reads as a name to tap, not a field */}
         <select
           className="mm-act-owner"
           data-testid="meeting-action-owner"

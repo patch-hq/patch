@@ -204,7 +204,8 @@ for (const [label, size] of [
       });
       await openAll(page, DEMO);
       const email = page.locator('.inbox-card', { has: page.getByTestId('inbox-report-r-email') });
-      await expect(email.locator('.md li')).toHaveCount(3);
+      // Every chat of the harness unfolds in full on this page: ten seconds of drawing on a CI runner.
+      await expect(email.locator('.md li')).toHaveCount(3, { timeout: 40_000 });
       const decision = page.getByTestId('decision-card').first();
       await expect(decision.getByTestId('inbox-title')).toHaveText('christmas shopping list');
       // A decision lines up with the other cards, and nothing spills out of either.

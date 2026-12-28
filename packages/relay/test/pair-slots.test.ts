@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { channelFor, generateServerIdentity, toBase64Url } from '../src/crypto.js';
 import {
   claimPairSlot,
+  isLoopbackOrigin,
   lookupPairSlot,
   PAIR_SLOT_MAX_SERVERS,
   relayHttpUrl,
@@ -26,6 +27,36 @@ const soon = (): number => Date.now() + 5 * 60 * 1000;
 const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const randomSlot = (): string =>
   Array.from({ length: 3 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
+
+describe('an address on the asking device itself', () => {
+  it('is known however it is written', () => {
+    for (const own of [
+      'http://localhost:3970',
+      'https://localhost',
+      'https://localhost.:8443',
+      'https://app.localhost',
+      'http://127.0.0.1:3970',
+      'https://127.8.9.10',
+      'https://127.1',
+      'https://0x7f000001',
+      'https://0.0.0.0',
+      'http://[::1]:3970',
+      'https://[::]',
+      'https://[::ffff:127.0.0.1]',
+    ]) {
+      expect(isLoopbackOrigin(own), own).toBe(true);
+    }
+    for (const other of [
+      'https://patch.example.test',
+      'https://localhost.example.test',
+      'https://127.example.test',
+      'https://192.168.1.4',
+      'https://[2001:db8::1]',
+    ]) {
+      expect(isLoopbackOrigin(other), other).toBe(false);
+    }
+  });
+});
 
 describe('pairing-slot directory', () => {
   it('tells a device which server holds a slot: its channel and public key, nothing else', async () => {
@@ -161,11 +192,10 @@ describe('pairing-slot directory', () => {
     expect(res.status).toBe(400);
   });
 
-  it('slows someone who keeps asking', async () => {
-    const slot = randomSlot();
+  it('slows someone who keeps asking, though they ask for another slot each time', async () => {
     const asks = [];
     for (let i = 0; i < 70; i++)
-      asks.push(fetch(`${relayHttpUrl(relay.url)}/v1/pair-slot/${slot}`));
+      asks.push(fetch(`${relayHttpUrl(relay.url)}/v1/pair-slot/${randomSlot()}`));
     const statuses = (await Promise.all(asks)).map((r) => r.status);
     expect(statuses).toContain(429);
     expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(external ? 60 : 5);

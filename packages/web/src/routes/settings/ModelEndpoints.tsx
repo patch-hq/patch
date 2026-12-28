@@ -18,6 +18,7 @@ import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Note, Row } from './ui.js';
+import { Select } from '../../components/Select.js';
 
 export const API_LABEL: Record<ModelEndpointApi, string> = {
   openai: 'OpenAI-compatible · runs in ChatGPT',
@@ -236,7 +237,7 @@ export function ModelEndpoints(): JSX.Element {
               onChange={(ev) => setAdding({ ...draft, label: ev.target.value })}
               autoFocus
             />
-            <select
+            <Select
               aria-label="API"
               data-testid="model-endpoint-new-api"
               value={draft.api}
@@ -244,7 +245,7 @@ export function ModelEndpoints(): JSX.Element {
             >
               <option value="openai">{API_LABEL.openai}</option>
               <option value="anthropic">{API_LABEL.anthropic}</option>
-            </select>
+            </Select>
             <input
               type="url"
               aria-label="Base URL"

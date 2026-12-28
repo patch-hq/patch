@@ -7,6 +7,7 @@ import { choiceOptions, type ChoiceEntry } from '@patch/wire/settings';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { Pills, Row } from '../ui.js';
 import type { EntryState } from './useEntry.js';
+import { Select } from '../../../components/Select.js';
 
 const PILLS_UP_TO = 4;
 
@@ -60,7 +61,7 @@ export function ChoiceRow(state: EntryState<ChoiceEntry>): JSX.Element {
           onCommit={(i) => pick(keys[i]!)}
         />
       ) : (
-        <select
+        <Select
           aria-label={entry.label}
           data-testid={id}
           value={current}
@@ -72,7 +73,7 @@ export function ChoiceRow(state: EntryState<ChoiceEntry>): JSX.Element {
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </Row>
   );

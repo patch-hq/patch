@@ -1,5 +1,5 @@
 // Who may let another app in: a person on an app. What an agent can read on disk, a terminal's credential or
-// one issued for the server's own machine, pairs the account's first app and no other (spec/10 § Surface linking).
+// one issued for the server's own machine, lets no other in. The machine's own pairs the first app (spec/10 § Surface linking).
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { LOCAL_ADMIN_HEADER } from '../../src/local-admin.js';
@@ -25,22 +25,22 @@ describe('letting another app in', () => {
     return { authorization: `Bearer ${issued.json().credential}` };
   };
 
-  it('a terminal and a local credential pair the first app, and none once there is one', async () => {
+  it('a local credential pairs the first app, and none once there is one; a terminal pairs none', async () => {
     rig = await callerRig();
-    const onDisk = [await rig.surface('terminal'), await local()];
-    for (const headers of onDisk) expect((await pair(headers)).statusCode).toBe(200);
+    const terminal = await rig.surface('terminal');
+    const script = await local();
+    expect((await pair(terminal)).json()).toMatchObject({ error: 'needs_person' });
+    expect((await pair(script)).statusCode).toBe(200);
 
     const phone = await rig.surface('mobile');
-    for (const headers of onDisk) {
-      const refused = await pair(headers);
-      expect(refused.statusCode).toBe(403);
-      expect(refused.json()).toMatchObject({ error: 'needs_app' });
-    }
+    const refused = await pair(script);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: 'needs_app' });
     expect((await pair(phone)).statusCode).toBe(200);
 
     // Signing the app out does not make the next one the first.
     rig.registry.revokeSurface('srf-mobile');
-    for (const headers of onDisk) expect((await pair(headers)).statusCode).toBe(403);
+    expect((await pair(script)).statusCode).toBe(403);
   });
 
   it('recovery, for whoever holds the local secret, ends every app and leaves the terminals', async () => {
@@ -66,8 +66,8 @@ describe('letting another app in', () => {
     for (const headers of apps) expect(await me(headers)).toBe(401);
     for (const headers of kept) expect(await me(headers)).toBe(200);
 
-    // One window, for one app: a terminal still pairs no other.
-    expect((await pair(kept[0]!)).statusCode).toBe(403);
+    // One window, for one app: the machine still pairs no other.
+    expect((await pair(kept[1]!)).statusCode).toBe(403);
   });
 
   it('a sign-in is approved from an app, not from a terminal or a local credential', async () => {
@@ -78,10 +78,13 @@ describe('letting another app in', () => {
       label: 'Chrome',
     });
     const url = `/api/auth/signin/${asked.json().id}/approve`;
-    for (const headers of [await rig.surface('terminal'), await local()]) {
+    for (const [headers, error] of [
+      [await rig.surface('terminal'), 'needs_person'],
+      [await local(), 'needs_app'],
+    ] as const) {
       const refused = await post(headers, url);
       expect(refused.statusCode).toBe(403);
-      expect(refused.json()).toMatchObject({ error: 'needs_app' });
+      expect(refused.json()).toMatchObject({ error });
     }
     const allowed = await post(await rig.surface('web'), url);
     expect(allowed.statusCode).toBe(200);
@@ -92,17 +95,10 @@ describe('letting another app in', () => {
     rig = await callerRig();
     const add = (headers: Headers, kind: string) =>
       post(headers, '/api/devices', { label: 'Kitchen', kind });
-    const terminal = await rig.surface('terminal');
-    expect((await add(terminal, 'screen')).statusCode).toBe(403);
-    expect((await add(terminal, 'voice-device')).statusCode).toBe(200);
+    const script = await local();
+    expect((await add(script, 'screen')).statusCode).toBe(403);
+    expect((await add(script, 'voice-device')).statusCode).toBe(200);
     expect((await add(await rig.surface('web'), 'screen')).statusCode).toBe(200);
-  });
-
-  it('adding a computer still takes a terminal', async () => {
-    rig = await callerRig();
-    await rig.surface('mobile');
-    const terminal = await rig.surface('terminal');
-    expect((await post(terminal, '/api/auth/daemon/pair/start')).statusCode).toBe(200);
   });
 
   it('the settings that say what agents may do are changed only in an app', async () => {

@@ -17,7 +17,7 @@ Status: the build pipeline and config are prepared; nothing can be uploaded unti
 3. Create an Apple Distribution certificate and an App Store provisioning profile for it; export the certificate as .p12.
 4. Create an App Store Connect API key (Admin or App Manager).
 5. Create an iOS app in the app's Firebase project and download GoogleService-Info.plist; upload the APNs key to Firebase for push.
-6. Add the secrets listed at the top of `ios.yml` to the GitHub repo (base64 the files) and run the workflow. Store them in the Agents vault too.
+6. Add the secrets listed at the top of `ios.yml` to the GitHub repo's `ios` environment (base64 the files) and run the workflow. Store them in the Agents vault too.
 7. Install TestFlight on the phone and accept the invite.
 
 ## Work that remains after enrolment (native, needs a Mac or CI to verify)

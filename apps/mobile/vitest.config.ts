@@ -72,7 +72,6 @@ export default defineConfig({
       'expo-audio': path.resolve(__dirname, '__tests__/stubs/expo-audio.ts'),
       'expo-file-system/legacy': path.resolve(__dirname, '__tests__/stubs/expo-file-system.ts'),
       'expo-file-system': path.resolve(__dirname, '__tests__/stubs/expo-file-system.ts'),
-      'expo-intent-launcher': path.resolve(__dirname, '__tests__/stubs/expo-intent-launcher.ts'),
       'expo-camera': path.resolve(__dirname, '__tests__/stubs/expo-camera.ts'),
       'expo-notifications': path.resolve(__dirname, '__tests__/stubs/expo-notifications.ts'),
       'expo-task-manager': path.resolve(__dirname, '__tests__/stubs/expo-task-manager.ts'),

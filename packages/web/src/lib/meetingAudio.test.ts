@@ -94,12 +94,28 @@ describe('meeting audio held on this device', () => {
     expect(sentFrames).toHaveBeenCalledTimes(1);
   });
 
-  it('sends the old frame to a host that keeps no clips, and keeps nothing for it', async () => {
+  it('keeps a clip for a host whose state does not say it keeps clips, and sends nothing until it does', async () => {
     useMeetingStore.setState({ byChat: { c1: state() } });
     await keepMeetingClip(clip(0));
-    const frame = sentFrames.mock.calls[0]![0];
-    expect(frame).not.toHaveProperty('seq');
-    expect(await meetingClipStore.facts()).toHaveLength(0);
+    expect(sentFrames).not.toHaveBeenCalled();
+    expect(await meetingClipStore.facts()).toHaveLength(1);
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    await flushMeetingAudio();
+    expect(sentFrames).toHaveBeenCalledWith(expect.objectContaining({ seq: 0 }));
+  });
+
+  it("sends a clip again when the host lists later clips of its lane but not it, so lost clips do not fill every chat's places", async () => {
+    useMeetingStore.setState({ byChat: { c1: state({ received: {}, failed: 0 }) } });
+    for (let i = 0; i < 4; i++) await meetingClipStore.put(clip(i));
+    await flushMeetingAudio();
+    expect(sentFrames).toHaveBeenCalledTimes(MAX_CLIPS_IN_FLIGHT);
+    // The host lost clip 0 and holds 1 and 2; the link never dropped.
+    useMeetingStore.setState({
+      byChat: { c1: state({ received: { 'cap/mic': [[1, 2]] }, failed: 0 }) },
+    });
+    await flushMeetingAudio();
+    const seqs = sentFrames.mock.calls.map((c) => c[0].seq);
+    expect(seqs).toEqual([0, 1, 2, 0, 3]);
   });
 
   it('asks once what the host keeps when the meeting is not known yet', async () => {
