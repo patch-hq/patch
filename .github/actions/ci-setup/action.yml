@@ -1,6 +1,6 @@
 # The machine setup every test job shares: Node, swap, dependencies, and the
 # built workspace (some suites run against built output, and the server serves
-# the web build). With system-deps, also Chromium, Xvfb and the keyring the
+# the web build), which test.yml's plan job built once for the run. With system-deps, also Chromium, Xvfb and the keyring the
 # browser layer and the host's suites need, from an apt mirror that answers.
 # The caller checks the repository out first (with fetch-depth: 0).
 
@@ -135,5 +135,11 @@ runs:
         exit 1
     # Some suites run against built output (the server serves the web build).
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
+    # The plan job built this commit; turbo restores a package only when its
+    # inputs hash the same here, and builds it here when they do not.
+    - uses: actions/download-artifact@v4
+      with:
+        name: workspace-build
+        path: .turbo/cache
     - run: pnpm turbo build --filter='!@patch/mobile' --output-logs=errors-only
       shell: bash

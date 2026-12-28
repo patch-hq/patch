@@ -614,13 +614,50 @@ jobs:
           trap 'rm -f "$RUNNER_TEMP/AuthKey.p8"' EXIT
           APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8" \
             node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --out="$RUNNER_TEMP/out"
+      # The host's builds apart from the app's, so each check fetches only what it runs.
+      # All of it is compressed already.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-host
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/out/patch-*.tar.gz
+            ${{ runner.temp }}/out/host-latest-darwin-arm64.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: needs.mac.outputs.build == 'true'
         with:
           name: mac
           if-no-files-found: error
-          path: ${{ runner.temp }}/out/*
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/out/Patch-*-arm64-mac.zip
+            ${{ runner.temp }}/out/Patch-*-arm64.dmg
+            ${{ runner.temp }}/out/latest-mac.yml
+            ${{ runner.temp }}/out/desktop-latest.json
 
-  # Runs what mac-sign made, with no secrets: the release waits for it.
+  # mac-host-verify and mac-verify run what mac-sign made, side by side and with no
+  # secrets: the release waits for both.
+  mac-host-verify:
+    needs: [mac-sign]
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-host
+          path: ${{ runner.temp }}/out
+      - name: Smoke test the host artifact (install, delete staging, boot, stay up)
+        run: node scripts/host-smoke.mjs --artifact "$(ls "$RUNNER_TEMP"/out/patch-host-*.tar.gz)" --seconds 60
+
   mac-verify:
     needs: [mac, mac-sign]
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
@@ -636,13 +673,13 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable
-      - run: pnpm install --frozen-lockfile
+      - if: needs.mac.outputs.build == 'true'
+        run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
+        if: needs.mac.outputs.build == 'true'
         with:
           name: mac
           path: ${{ runner.temp }}/out
-      - name: Smoke test the host artifact (install, delete staging, boot, stay up)
-        run: node scripts/host-smoke.mjs --artifact "$(ls "$RUNNER_TEMP"/out/patch-host-*.tar.gz)" --seconds 60
       - name: Check the app is what it claims to be
         if: needs.mac.outputs.build == 'true'
         run: |
@@ -1004,7 +1041,7 @@ jobs:
       needs.android.result == 'success' && needs.tv.result == 'success' &&
       needs.mobile-update.result == 'success' &&
       ((needs.mac.result == 'success' && needs.mac-sign.result == 'success' &&
-        needs.mac-verify.result == 'success') ||
+        needs.mac-host-verify.result == 'success' && needs.mac-verify.result == 'success') ||
        (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))
     needs:
       [
@@ -1014,6 +1051,7 @@ jobs:
         host,
         mac,
         mac-sign,
+        mac-host-verify,
         mac-verify,
         linux-desktop,
         android,
@@ -1064,7 +1102,7 @@ jobs:
             name=$(basename "$dir")
             case "$name" in
               server | host-linux-x64 | host-linux-arm64 | android | tv | mobile-update | \
-                linux-desktop | mac | mac-carried | mac-blockmap) cp -a "$dir". assets/ ;;
+                linux-desktop | mac | mac-host | mac-carried | mac-blockmap) cp -a "$dir". assets/ ;;
               *) echo "not published: $name" ;;
             esac
           done
