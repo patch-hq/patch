@@ -1,6 +1,6 @@
 // C1: local control IPC (spec/02-host.md "Control IPC" table).
 //
-// Loopback UDS HTTP. Spec-named endpoints: GET /list, POST /spawn-chat,
+// Loopback UDS HTTP. Spec-named endpoints: GET /list,
 // POST /stop-chat, POST /stop (shut host down). Auth-gated by the local
 // key (same host/user/loopback — the key fences the UDS).
 
@@ -38,6 +38,8 @@ import { withSessions } from './support/sessions.js';
  */
 function fakeHost(overrides: Record<string, unknown>): Daemon {
   return {
+    // The callers are ordinary chats, not subagents.
+    delegates: { isDelegate: () => false },
     chatState: new ChatStateMap(),
     // Every provider these fakes stand in for declares every capability.
     refuseUnlessCapable: () => false,
@@ -145,43 +147,6 @@ describe('C1 Control IPC: GET /list', () => {
       expect(res.statusCode).toBe(200);
       const body = res.json() as { chats: { chatId: string }[] };
       expect(body.chats.map((c) => c.chatId)).toContain(chatId);
-    } finally {
-      await app.close();
-    }
-  });
-});
-
-describe('C1 Control IPC: POST /spawn-chat', () => {
-  it('spawns a chat in a valid folder', async () => {
-    const { daemon, jobs, folder } = setup();
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: AUTH,
-        payload: { folder },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as { chatId: string };
-      expect(daemon.chatState.get(body.chatId)?.folder).toBe(folder);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('errors LOUDLY (400 folder_not_found) for a non-existent folder', async () => {
-    const { daemon, jobs } = setup();
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: AUTH,
-        payload: { folder: '/no/such/folder-xyz' },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json().error).toBe('folder_not_found');
     } finally {
       await app.close();
     }
@@ -963,42 +928,16 @@ describe('control.ts error handler', () => {
   });
 
   it('maps an uncaught 500 (statusCode undefined) to internal_error', async () => {
-    // Force the SAME generated chatId twice so the second spawnChat hits
-    // Host's `chatId already exists` throw — a generic Error, not
-    // FolderNotFoundError, so /spawn-chat's handler rethrows it uncaught and
-    // fastify's default error path assigns statusCode 500.
-    const home = mkdtempSync(join(tmpdir(), 'patch-ctl-dup-'));
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-dup-folder-')));
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore: createMetaStore(home),
-      sdkBackend: createMockSdkBackend(),
-      ...withAvailability(fakeAccountService()),
-      emit: () => undefined,
-      logger: silent,
-      now: () => 1_700_000_000_000,
-      generateChatId: () => 'always-the-same-id',
+    const daemon = fakeHost({
+      listAll: () => {
+        throw new Error('boom');
+      },
     });
-    const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
+    const app = await buildControl(testControlDeps({ daemon, localKey: LOCAL_KEY }));
     try {
-      const first = await app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: AUTH,
-        payload: { folder },
-      });
-      expect(first.statusCode).toBe(200);
-      const second = await app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: AUTH,
-        payload: { folder },
-      });
-      expect(second.statusCode).toBe(500);
-      const body = second.json() as Record<string, unknown>;
-      expect(Object.keys(body).sort()).toEqual(['error', 'message']);
-      expect(body['error']).toBe('internal_error');
+      const res = await app.inject({ method: 'GET', url: '/list', headers: AUTH });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toMatchObject({ error: 'internal_error' });
     } finally {
       await app.close();
     }
@@ -1358,27 +1297,7 @@ describe('C1 Control IPC: POST /chats/:id/archive — guards + default body', ()
   });
 });
 
-describe('C1 Control IPC: POST /spawn-chat — guards + full option spread', () => {
-  it('401s unauthenticated; 400s a zod violation', async () => {
-    const { daemon, jobs, folder } = setup();
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
-    try {
-      const unauth = await app.inject({ method: 'POST', url: '/spawn-chat', payload: { folder } });
-      expect(unauth.statusCode).toBe(401);
-
-      const badZod = await app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: AUTH,
-        payload: {},
-      });
-      expect(badZod.statusCode).toBe(400);
-      expect(badZod.json().error).toBe('bad_request');
-    } finally {
-      await app.close();
-    }
-  });
-
+describe('C1 Control IPC: POST /internal/spawn', () => {
   it('spawns with every optional field set (name/prompt/model/permissionMode)', async () => {
     const { daemon, jobs, folder, sdk } = setup();
     sdk.enqueue([{ type: 'assistant', content: 'hi', sessionId: 'S' }]);
@@ -1386,7 +1305,7 @@ describe('C1 Control IPC: POST /spawn-chat — guards + full option spread', () 
     try {
       const res = await app.inject({
         method: 'POST',
-        url: '/spawn-chat',
+        url: '/internal/spawn',
         headers: AUTH,
         payload: {
           folder,

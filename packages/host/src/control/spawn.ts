@@ -69,23 +69,6 @@ export function spawnStart(
   }
 }
 
-/** What a spawn request asks of the spawner; `extra` carries what only some callers pass. */
-export function spawnOptions(
-  body: SpawnInput,
-  preferredAccountId: string | undefined,
-  extra: Partial<SpawnChatOptions> = {},
-): SpawnChatOptions {
-  return {
-    folder: body.folder,
-    ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-    ...(body.name !== undefined ? { name: body.name } : {}),
-    ...(body.prompt !== undefined ? { prompt: body.prompt } : {}),
-    ...(body.model !== undefined ? { model: body.model } : {}),
-    ...(body.permissionMode !== undefined ? { permissionMode: body.permissionMode } : {}),
-    ...extra,
-  };
-}
-
 type SpawnDeps = Pick<CrossChatDeps, 'daemon' | 'heldAccounts' | 'spawnViaServer'>;
 
 /** The status a spawn's refusal is answered with, where it is not `relayedStatus`: a missing folder or catalogue is the caller's to fix, an unreachable host is a conflict. */

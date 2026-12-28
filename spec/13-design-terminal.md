@@ -50,7 +50,7 @@ $ patch --folder ~/code/x --model opus
 $ patch --folder ~/code/x --dangerously-skip-permissions
 ```
 
-The CLI translates these into the host's spawn-chat RPC. Unknown flags are forwarded as SDK options where they map cleanly; otherwise the CLI errors clearly. Reopening an existing chat is `patch chats resume` (`17-cli.md` § Commands), not a flag.
+The CLI translates these into the host's `/internal/spawn`. Unknown flags are forwarded as SDK options where they map cleanly; otherwise the CLI errors clearly. Reopening an existing chat is `patch chats resume` (`17-cli.md` § Commands), not a flag.
 
 ## Subcommands
 
