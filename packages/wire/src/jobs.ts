@@ -771,7 +771,8 @@ export function inRunWindow(window: RunWindow, nowMs: number): boolean {
   const get = (t: string): number => Number(parts.find((p) => p.type === t)?.value);
   const now = get('hour') * 60 + get('minute');
   const start = minutesOf(window.start);
-  const end = minutesOf(window.end);
+  // 23:59 is as late as a time can be written, so it means to the end of the day.
+  const end = window.end === '23:59' ? 24 * 60 : minutesOf(window.end);
   const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(
     parts.find((p) => p.type === 'weekday')?.value ?? '',
   );

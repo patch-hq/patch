@@ -255,7 +255,7 @@ export class Outcomes {
     });
   }
 
-  /** The check let the fire through, but the job changed under it: the fire is skipped, with the reason. */
+  /** A fire the job's check did not get to decide, or whose job changed under it: skipped, with the reason. */
   gateSkipped(job: Job, trigger: RunTrigger, payload: unknown, reason: string): void {
     this.o.logs.appendRun({
       ts: this.o.nowMs(),

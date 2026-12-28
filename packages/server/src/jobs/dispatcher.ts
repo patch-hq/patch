@@ -8,7 +8,7 @@
 import { join } from 'node:path';
 import { monotonicFactory } from 'ulid';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
-import type { JobGate, JobGateTestResult } from '@patch/wire/jobs';
+import { ensureChatId, type JobGate, type JobGateTestResult } from '@patch/wire/jobs';
 import { isFinished } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
@@ -31,7 +31,7 @@ import { readLegacyFires } from './legacy-import.js';
 import { planFire, type PlanContext } from './plan.js';
 import { Outcomes, type RunTrigger } from './outcomes.js';
 import { queueView } from './queue-view.js';
-import { heldByWindow, limitOf, nextState, whyNotAfterCheck } from './rules.js';
+import { heldByWindow, limitOf, nextState, scheduledTrigger, whyNotAfterCheck } from './rules.js';
 import type { Job } from './types.js';
 
 export type {
@@ -670,12 +670,60 @@ export class JobDispatcher {
    * fire is kept against it) and `queued`. `ok` and `dispatch-error` are written when the host answers.
    */
   async dispatch(job: Job, payload: unknown, trigger: RunTrigger): Promise<DispatchResult> {
-    // The run window comes before even the gate: a fire outside it costs nothing but a file.
-    if (heldByWindow(job, trigger, this.nowMs())) return this.held.hold(job, payload, trigger);
+    // The run window comes before even the gate: a fire outside it costs nothing but a file. The clock's
+    // own fires are not kept: another comes at the next tick, and a night's worth released together at
+    // dawn would trip the fire budget and switch the job off.
+    if (heldByWindow(job, trigger, this.nowMs())) {
+      if (scheduledTrigger(trigger)) return { status: 'rejected', id: this.newId() };
+      return this.held.hold(job, payload, trigger);
+    }
+    // A scheduled fire of a job with a check, when the job is already at its limit: asking the check
+    // would only end in a queued fire for a tick that comes again anyway.
+    if (job.gate && scheduledTrigger(trigger) && this.atRunLimit(job, payload)) {
+      this.outcomes.gateSkipped(
+        job,
+        trigger,
+        payload,
+        'the job is already running as many fires as it allows, so this scheduled fire was skipped without asking its check',
+      );
+      return { status: 'rejected', id: this.newId() };
+    }
     const over = this.budget.spend(job);
     if (over !== null) return this.switchOff(job, payload, trigger, over);
     if (job.gate) return this.gate.ask(job.gate, job, payload, trigger);
     return this.fire(job, payload, trigger);
+  }
+
+  /**
+   * Would a fire of this job queue behind its limit right now, going by the payload alone? A queue or
+   * chat key that needs the check's own answer cannot be known before asking, so it is not skipped.
+   */
+  private atRunLimit(job: Job, payload: unknown): boolean {
+    const limit = limitOf(job);
+    if (limit === undefined) return false;
+    const q = job.queueing;
+    const key =
+      q?.mode === 'queue'
+        ? q.key
+        : q === undefined && job.action.type === 'continue'
+          ? job.action.key
+          : undefined;
+    let slug: string | undefined;
+    if (key !== undefined) {
+      if (/\bgate\./.test(key)) return false;
+      const rendered = keySlug(key, payload, undefined);
+      if (rendered === null) return false;
+      slug = rendered;
+    }
+    const scope = slug === undefined ? job.id : `${job.id}#${slug}`;
+    const { queued, slots } = this.store.scope(scope);
+    if (queued === 0 && slots < limit) return false;
+    // A fire into the chat the job already holds a slot on opens no new one, so the limit does not stop it.
+    if (job.action.type === 'continue') {
+      const chatId = ensureChatId(job.id, slug, this.append.generation(job, slug));
+      if (this.store.slots.take(chatId).some(([, i]) => i.jobId === job.id)) return false;
+    }
+    return true;
   }
 
   /**

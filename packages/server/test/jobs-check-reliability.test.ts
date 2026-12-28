@@ -390,6 +390,170 @@ describe('testing a check', () => {
   });
 });
 
+describe('a scheduled job with a check that is at its limit', () => {
+  let rig: Rig;
+  let d: JobDispatcher;
+  beforeEach(() => {
+    rig = new Rig();
+    d = rig.dispatcher();
+  });
+  afterEach(() => rig.close());
+
+  /** Run one fire through its check and into the host, so it holds a slot. */
+  const occupy = async (job: Job, payload: unknown = {}): Promise<void> => {
+    await d.dispatch(job, payload, 'webhook');
+    const ask = rig.execs().at(-1)!;
+    await rig.answer(ask.fireId, job.id, 0, 'go\n');
+    await d.settled();
+  };
+
+  it.each([
+    ['concurrency', { concurrency: 1 }],
+    ['queue mode', { queueing: { mode: 'queue', concurrency: 1 } }],
+  ] as const)(
+    'skips with a plain reason under %s: nothing asked, nothing queued',
+    async (_n, limit) => {
+      const job = rig.create(limit as Partial<Body>);
+      await occupy(job);
+      expect(rig.spawns()).toBe(1);
+      const asked = rig.execs().length;
+      for (const trigger of ['cron', 'recurrence'] as const) {
+        expect((await d.dispatch(job, {}, trigger)).status).toBe('rejected');
+      }
+      expect(rig.execs()).toHaveLength(asked);
+      expect(d.counts(job.id)).toEqual({ inFlight: 1, queued: 0 });
+      const rows = rig.runs(job.id).filter((r) => r.status === 'gate-held');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]?.action.output).toContain('already running as many');
+      expect(rig.runs(job.id).some((r) => r.status === 'queued')).toBe(false);
+    },
+  );
+
+  it('asks the check as normal when there is room', async () => {
+    const job = rig.create({ concurrency: 2 });
+    await occupy(job);
+    expect((await d.dispatch(job, {}, 'cron')).status).toBe('gating');
+  });
+
+  it.each(['webhook', 'follows', 'manual'] as const)(
+    'a %s fire still asks the check and queues, exactly as before',
+    async (trigger) => {
+      const job = rig.create({ concurrency: 1 });
+      await occupy(job);
+      expect((await d.dispatch(job, {}, trigger)).status).toBe('gating');
+      const ask = rig.execs().at(-1)!;
+      await rig.answer(ask.fireId, job.id, 0, 'go\n');
+      await d.settled();
+      expect(d.counts(job.id)).toEqual({ inFlight: 1, queued: 1 });
+    },
+  );
+
+  it('a scheduled job without a check queues as before', async () => {
+    const job = rig.create({ concurrency: 1, gate: null } as Partial<Body>);
+    await d.dispatch(job, {}, 'webhook');
+    expect((await d.dispatch(job, {}, 'cron')).status).toBe('queued');
+    expect(d.counts(job.id)).toEqual({ inFlight: 1, queued: 1 });
+  });
+
+  it('a keyed queue is limited per key: only the busy key is skipped', async () => {
+    const job = rig.create({ queueing: { mode: 'queue', concurrency: 1, key: '{{task}}' } });
+    await occupy(job, { task: 'a' });
+    expect((await d.dispatch(job, { task: 'a' }, 'cron')).status).toBe('rejected');
+    expect((await d.dispatch(job, { task: 'b' }, 'cron')).status).toBe('gating');
+  });
+
+  it('a key that needs the check’s own answer cannot be known, so the check is asked', async () => {
+    const job = rig.create({ queueing: { mode: 'queue', concurrency: 1, key: '{{gate.stdout}}' } });
+    await occupy(job);
+    expect((await d.dispatch(job, {}, 'cron')).status).toBe('gating');
+  });
+
+  it('spends no fire budget on a skip', async () => {
+    const job = rig.create({ concurrency: 1, fireBudget: 2 });
+    await occupy(job);
+    for (let i = 0; i < 10; i++) await d.dispatch(job, {}, 'cron');
+    expect(rig.jobs.get(job.id)?.enabled).toBe(true);
+  });
+});
+
+describe('the run window and the clock’s own fires', () => {
+  let rig: Rig;
+  let d: JobDispatcher;
+  const window = { start: '09:00', end: '17:00', timezone: 'UTC' };
+  beforeEach(() => {
+    rig = new Rig();
+    rig.now = Date.UTC(2026, 0, 5, 22); // a Monday night
+    d = rig.dispatcher();
+  });
+  afterEach(() => rig.close());
+
+  const noGate = { gate: null } as Partial<Body>;
+
+  it.each(['cron', 'recurrence'] as const)(
+    'a %s fire outside the window is skipped: not held, no row, no budget',
+    async (trigger) => {
+      const job = rig.create({ ...noGate, window, fireBudget: 1 });
+      for (let i = 0; i < 20; i++) {
+        expect((await d.dispatch(job, {}, trigger)).status).toBe('rejected');
+      }
+      expect(d.heldCount(job.id)).toBe(0);
+      expect(rig.runs(job.id)).toEqual([]);
+      expect(rig.spawns()).toBe(0);
+      // The night did not use up the morning's budget.
+      rig.now = Date.UTC(2026, 0, 6, 9, 30);
+      expect((await d.dispatch(job, {}, trigger)).status).toBe('sent');
+      expect(rig.jobs.get(job.id)?.enabled).toBe(true);
+    },
+  );
+
+  it.each(['webhook', 'follows'] as const)(
+    'a %s fire outside the window is still held',
+    async (trigger) => {
+      const job = rig.create({ ...noGate, window });
+      expect((await d.dispatch(job, {}, trigger)).status).toBe('queued');
+      expect(d.heldCount(job.id)).toBe(1);
+      rig.now = Date.UTC(2026, 0, 6, 9, 0);
+      expect(await d.releaseHeld()).toEqual({ released: 1 });
+    },
+  );
+
+  it('a scheduled fire an older server was holding is dropped when released, not run', async () => {
+    const job = rig.create({ ...noGate, window });
+    // What an older server would have left behind.
+    d.close();
+    rig.dispatchers.pop();
+    const { FireStore } = await import('../src/jobs/fire-store.js');
+    const store = new FireStore(join(rig.dir, 'fires'), logger, [], () => undefined);
+    store.add({
+      id: 'old1',
+      jobId: job.id,
+      trigger: 'cron',
+      createdAt: rig.now,
+      state: 'held',
+      payload: {},
+    });
+    const again = rig.dispatcher();
+    expect(again.heldCount(job.id)).toBe(1);
+    rig.now = Date.UTC(2026, 0, 6, 9, 0);
+    expect(await again.releaseHeld()).toEqual({ released: 0 });
+    expect(again.heldCount(job.id)).toBe(0);
+    expect(rig.spawns()).toBe(0);
+  });
+
+  it('an end of 23:59 means to the end of the day, with days chosen', async () => {
+    const job = rig.create({
+      ...noGate,
+      window: { start: '00:00', end: '23:59', days: [1, 2, 3, 4, 5], timezone: 'UTC' },
+    });
+    // The last minute of a Monday.
+    rig.now = Date.UTC(2026, 0, 5, 23, 59, 30);
+    expect((await d.dispatch(job, {}, 'cron')).status).toBe('sent');
+    // Saturday is not a chosen day, whatever the time.
+    rig.now = Date.UTC(2026, 0, 10, 12, 0);
+    expect((await d.dispatch(job, {}, 'cron')).status).toBe('rejected');
+  });
+});
+
 describe('a check that passes and then fails to start the fire', () => {
   let rig: Rig;
   beforeEach(() => {
