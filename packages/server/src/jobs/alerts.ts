@@ -117,13 +117,15 @@ export class JobAlerts {
   }
 
   /**
-   * Feed every run-log entry here: a failure raises the alert, an `ok` clears it.
-   * Returns true when a failure raised a NEW alert (none was standing for the job),
-   * so a gate that breaks every few minutes is announced once, not every fire.
+   * Feed every run-log entry here: a failure raises the alert, an `ok` clears it, and so does a
+   * check that answers with a hold (it is working again, which a broken check's alert is about).
+   * Returns true when a failure is NEW news: none was standing for the job, or the one standing
+   * was a different kind of failure. A gate that breaks every few minutes is announced once, not
+   * every fire.
    */
   onRun(entry: RunLogEntry): boolean {
     if (entry.status === 'dispatch-error' || entry.status === 'gate-error') {
-      const fresh = !this.alerts[entry.jobId];
+      const fresh = this.alerts[entry.jobId]?.status !== entry.status;
       this.alerts[entry.jobId] = {
         status: entry.status,
         ts: entry.ts,
@@ -132,7 +134,11 @@ export class JobAlerts {
       this.save();
       return fresh;
     }
-    if (entry.status === 'ok' && this.alerts[entry.jobId]) {
+    const standing = this.alerts[entry.jobId];
+    if (
+      standing &&
+      (entry.status === 'ok' || (entry.status === 'gate-held' && standing.status === 'gate-error'))
+    ) {
       delete this.alerts[entry.jobId];
       this.save();
     }

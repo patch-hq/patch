@@ -126,6 +126,30 @@ describe('JobAlerts', () => {
     expect(a.onRun(run('gate-error', { error: 'x', ts: 4 }))).toBe(true);
   });
 
+  it('a check that holds again clears a broken-check alert, and an announcement is owed after the next break', () => {
+    const a = make();
+    expect(a.onRun(run('gate-error', { error: 'x', ts: 1 }))).toBe(true);
+    expect(a.onRun(run('gate-held', { ts: 2 }))).toBe(false);
+    expect(a.list()).toEqual([]);
+    expect(a.onRun(run('gate-error', { error: 'x', ts: 3 }))).toBe(true);
+  });
+
+  it('a hold does not clear a failure to hand the fire to its host', () => {
+    const a = make();
+    a.onRun(run('dispatch-error', { error: 'x', ts: 1 }));
+    a.onRun(run('gate-held', { ts: 2 }));
+    expect(a.list().map((x) => x.status)).toEqual(['dispatch-error']);
+  });
+
+  it('a different kind of failure is announced again, the same kind is not', () => {
+    const a = make();
+    expect(a.onRun(run('dispatch-error', { error: 'x', ts: 1 }))).toBe(true);
+    expect(a.onRun(run('gate-error', { error: 'y', ts: 2 }))).toBe(true);
+    expect(a.list().map((x) => x.status)).toEqual(['gate-error']);
+    expect(a.onRun(run('gate-error', { error: 'y', ts: 3 }))).toBe(false);
+    expect(a.onRun(run('dispatch-error', { error: 'z', ts: 4 }))).toBe(true);
+  });
+
   it('dismiss removes the alert, once', () => {
     const a = make();
     a.onRun(run('dispatch-error', { error: 'x' }));
