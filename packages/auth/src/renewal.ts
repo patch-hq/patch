@@ -119,7 +119,7 @@ export type BindDeviceKeyResult =
 /**
  * Bind a live credential to the device key its holder proves it has, so the
  * credential can be renewed when it runs out. For a credential minted with no
- * key (an account's first device, a credential link, sign-in by approval) or
+ * key (an account's first device, sign-in by approval) or
  * with one the device does not hold. It adds nothing the holder could not
  * already do: a live credential can pair a new device of its own choosing.
  * The answer is the same credential, with the same expiry, bound to the key.

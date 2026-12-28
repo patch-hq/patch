@@ -136,10 +136,8 @@ release we hand the resulting URI to the server's voice-note endpoint.
 4.  We persist the JWT via MMKV (`saveCredential`) and replace into the
     Chats tab.
 
-Test rigs pair with a credential link instead,
-`patch://pair?credential=<jwt>&server=<origin>` (`src/lib/credentialLink.ts`).
-Only a test build takes one: `scripts/build-apk-local.mjs --test-links`, or Metro
-started with `EXPO_PUBLIC_PATCH_TEST_LINKS=on`. The maestro flows need such a build.
+Test rigs paste a code from `patch-server pair --json --url <origin>` instead
+(`maestro/pair.yml`).
 
 ## ConnectionService (Manager incoming-call)
 
@@ -175,13 +173,13 @@ system call UI) — exercise on a real device every release.
 
 ## Maestro
 
-`maestro/flows/smoke.yml` covers cold launch, deep-link pairing, tab
+`maestro/flows/smoke.yml` covers cold launch, pairing by code, tab
 navigation, opening the first chat, and sending a message.
 `maestro/flows/dictation.yml` covers the composer mic — tap-to-start
 listening, clear-to-cancel, tap-to-commit, transcribing, and settling
 back to idle — with a screenshot at each state. Run from the repo root:
 
 ```bash
-maestro test apps/mobile/maestro/flows/smoke.yml --env CRED=<JWT>
-maestro test apps/mobile/maestro/flows/dictation.yml --env CRED=<JWT>
+maestro test apps/mobile/maestro/flows/smoke.yml --env CODE='<pairing code>'
+maestro test apps/mobile/maestro/flows/dictation.yml --env CODE='<pairing code>'
 ```

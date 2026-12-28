@@ -8,7 +8,7 @@
 // placeholder origin that `lib/relayTransport.ts` recognises and carries through
 // the encrypted session instead of the network; nothing else in the app knows.
 
-import type { PairingRelay } from '@patch/wire';
+import type { PairingPayload, PairingRelay } from '@patch/wire';
 import { store } from './lib/credential';
 
 const ROUTE_KEY = 'patch.route.v1';
@@ -17,6 +17,11 @@ const ROUTE_KEY = 'patch.route.v1';
 export const RELAY_ORIGIN = 'https://relay.patch.invalid';
 
 export type ServerRoute = { kind: 'direct'; url: string } | { kind: 'relay'; relay: PairingRelay };
+
+/** The route to the server a pairing code names. */
+export function routeOf({ server, relay }: PairingPayload): ServerRoute {
+  return relay ? { kind: 'relay', relay } : { kind: 'direct', url: server as string };
+}
 
 export function getRoute(): ServerRoute | null {
   const raw = store().getString(ROUTE_KEY);

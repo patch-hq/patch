@@ -1,19 +1,13 @@
 # Maestro flow for the Chats tab's ⋯ menu and its lifecycle screens (spec/15 ## Lifecycle
 # screens): Archive all's count check, then open each screen from the menu, search, filter
 # and sort it, and come back to the Chats tab. Needs an account with a project.
-# The build must be made with `build-apk-local.mjs --test-links`.
 #
-# Usage (local):
-#   maestro test apps/mobile/maestro/flows/lifecycle.yml \
-#     --env CRED=eyJhbGciOiJFZERTQSJ9... --env SERVER=<origin>
+# Usage (local; ../pair.yml says how to get CODE):
+#   maestro test apps/mobile/maestro/flows/lifecycle.yml --env CODE='<pairing code>'
 
 appId: dev.patchhq.app
 ---
-- launchApp:
-    clearState: true
-- openLink: 'patch://pair?credential=${CRED}&server=${SERVER}'
-- tapOn: 'Pair'
-- assertVisible: 'patch'
+- runFlow: ../pair.yml
 
 # Archive all, in a project's header, asks with the count first; cancelling archives nothing.
 - tapOn:
