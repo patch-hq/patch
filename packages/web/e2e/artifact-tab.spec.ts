@@ -159,7 +159,7 @@ test('what the page asks to send goes only when Send is pressed outside the fram
   expect(sent).toEqual([]);
   await send.click();
   await expect(page.getByTestId('page-ask')).toHaveCount(0);
-  expect(sent).toEqual([{ id: 'x1', at: '2026-01-01T10:00:00+00:00', text }]);
+  expect(sent).toEqual([{ id: 'x1', text }]);
   await expect(
     page.frameLocator('[data-testid="artifact-pane-frame"]').locator('#said'),
   ).toHaveText('Sent');

@@ -1493,5 +1493,5 @@ test('an artifact puts nothing to its agent until Send is pressed on the screen 
   expect(sent).toEqual([]);
   await send.click();
   await expect(ask).toBeHidden();
-  expect(sent).toEqual([{ id: 'x1', at: '2026-01-01T10:00:00+00:00', text: 'Step done' }]);
+  expect(sent).toEqual([{ id: 'x1', text: 'Step done' }]);
 });

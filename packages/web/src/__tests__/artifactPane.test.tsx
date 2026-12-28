@@ -112,7 +112,6 @@ describe('ArtifactPane', () => {
     const said = {
       type: 'patch:artifact-action',
       id: 'x1',
-      at: '2026-01-01T10:00:00+00:00',
       text: 'Step done {"step":"peel"}',
     };
     const say = (source: Window): void =>
@@ -126,8 +125,8 @@ describe('ArtifactPane', () => {
     await waitFor(() => expect(send).toBeEnabled());
     expect(act_).not.toHaveBeenCalled();
     fireEvent.click(send);
-    const { id, at, text } = said;
-    await waitFor(() => expect(act_).toHaveBeenCalledWith(chatId, 'abc', { id, at, text }));
+    const { id, text } = said;
+    await waitFor(() => expect(act_).toHaveBeenCalledWith(chatId, 'abc', { id, text }));
     await waitFor(() => expect(screen.queryByTestId('page-ask')).toBeNull());
   });
 

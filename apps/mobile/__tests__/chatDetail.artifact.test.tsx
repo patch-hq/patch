@@ -22,7 +22,7 @@ import {
   flush,
 } from './testUtils/render';
 import { serveLinks } from './testUtils/mediaLinks';
-import { PAGE_ACTIONS_READ_MS, useChatStore, usePresenceStore } from '@patch/client';
+import { PAGE_ASKS_READ_MS, useChatStore, usePresenceStore } from '@patch/client';
 import { __injected } from './stubs/webview';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
@@ -143,7 +143,7 @@ describe('Artifact card', () => {
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     await flush();
-    const action = { id: 'x1', at: '2026-01-01T10:00:00+00:00', text: 'Step done' };
+    const action = { id: 'x1', text: 'Step done' };
     const data = JSON.stringify({ type: 'patch:artifact-action', ...action });
     actSync(() =>
       findHost(r.root, byTestId('artifact-viewer-webview')).props.onMessage({
@@ -151,7 +151,7 @@ describe('Artifact card', () => {
       }),
     );
     expect(hasText(findHost(r.root, byTestId('page-ask')), 'Step done')).toBe(true);
-    await actAsync(() => new Promise((done) => setTimeout(done, PAGE_ACTIONS_READ_MS + 50)));
+    await actAsync(() => new Promise((done) => setTimeout(done, PAGE_ASKS_READ_MS + 50)));
     expect(sent).not.toHaveBeenCalled();
     actSync(() => findHost(r.root, byTestId('page-ask-send')).props.onPress());
     await flush();

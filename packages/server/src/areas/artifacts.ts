@@ -42,6 +42,7 @@ export function buildArtifactsArea(
     chatId: string,
     artifactId: string,
     message: (page: { title: string; path: string }) => string,
+    localId = idGenerator(),
   ): Promise<boolean> => {
     const page = (await latestArtifacts(core.store.records, chatId)).get(artifactId);
     if (!page) throw new Error(`no published page ${artifactId} in chat ${chatId}`);
@@ -49,13 +50,20 @@ export function buildArtifactsArea(
       type: 'chat.input',
       chatId,
       message: message(page),
-      localId: idGenerator(),
+      localId,
       source: { kind: 'view', viewId: artifactId, name: page.title },
     });
   };
   const live = new ArtifactLive({
     artifactsDir,
-    deliver: (chatId, artifactId, given) => tell(chatId, artifactId, (p) => pageMessage(p, given)),
+    // A Send repeated because its answer was lost is the same message.
+    deliver: (chatId, artifactId, given) =>
+      tell(
+        chatId,
+        artifactId,
+        (p) => pageMessage(p, given),
+        given.action && `page:${artifactId}:${given.action.id}`,
+      ),
     tellBroken: (chatId, artifactId, why) =>
       tell(
         chatId,
@@ -63,19 +71,14 @@ export function buildArtifactsArea(
         (p) => `[Page] "${p.title}" (${p.path}) still shows its last good data: ${why}`,
       ),
     onError: (err, chatId, artifactId) =>
-      liveLog.error({ err, chatId, artifactId }, 'could not hand on what was done on the page'),
+      liveLog.error({ err, chatId, artifactId }, 'could not hand on the state of the page'),
   });
-  app.addHook('onReady', async () => live.resume());
   const library = new ArtifactLibrary(artifactsDir, core.store.records, core.store.roster);
-  app.addHook('onClose', async () => {
-    live.stop();
-    library.stop();
-  });
+  app.addHook('onClose', async () => library.stop());
   registerArtifactRoutes(app, {
     live,
     library,
     roster: core.store.roster,
-    presence: core.presence,
     logger: log.child({ component: 'artifacts' }),
     hostLink,
     artifactsDir,

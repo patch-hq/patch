@@ -42,19 +42,13 @@ export const START_TOOLS_OFF_PROTOCOL = 25;
  */
 export const HOST_SEARCH_FIELDS_PROTOCOL = 23;
 /**
- * The surface protocol from which the surface framing an artifact's page sends the page's actions, once the user
- * presses Send on its own control. A page shown by an older surface sends them itself, by its link; that form goes
- * when `MIN_SURFACE_PROTOCOL` reaches this.
- */
-export const PAGE_ACTIONS_PROTOCOL = 26;
-/**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
  *
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 21;
+export const MIN_SURFACE_PROTOCOL = 26;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types

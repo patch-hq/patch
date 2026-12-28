@@ -226,14 +226,14 @@ describe('pageAskView', () => {
     const send = vi.fn();
     const v = pageAskView(send, vi.fn());
     expect(v.root.hidden).toBe(true);
-    const actions = [{ id: '1', at: '', text: 'Step done <b>1</b>' }];
-    v.show({ actions, ready: false });
+    const asks = [{ id: '1', text: 'Step done <b>1</b>', answer: vi.fn() }];
+    v.show({ asks, ready: false });
     expect(v.root.hidden).toBe(false);
     expect(v.root.querySelector('.page-ask-text')!.textContent).toBe('Step done <b>1</b>');
     const go = [...v.root.querySelectorAll('button')].find((b) => b.textContent === 'Send')!;
     go.click();
     expect(send).not.toHaveBeenCalled();
-    v.show({ actions, ready: true });
+    v.show({ asks, ready: true });
     go.click();
     expect(send).toHaveBeenCalledTimes(1);
     v.away(true);
