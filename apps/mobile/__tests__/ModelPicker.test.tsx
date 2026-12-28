@@ -159,6 +159,17 @@ describe('ModelPicker — the list', () => {
   });
 });
 
+describe('ModelPicker — a host with no models', () => {
+  it('says so', async () => {
+    modelsSpy.mockResolvedValue({ models: [] });
+    const r = await renderPicker();
+    actSync(() => findHost(r.root, byTestId('new-chat-model-pill')).props.onPress());
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-empty')))).toBe(
+      'This host offers no models',
+    );
+  });
+});
+
 describe('ModelPicker — a failed load', () => {
   it('names the failure as a model-list problem, drops the next-message note and offers retry', async () => {
     modelsSpy.mockRejectedValueOnce(new Error('daemon_timeout'));
