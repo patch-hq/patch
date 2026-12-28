@@ -6,9 +6,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   ApiError,
   getComposerDraft,
-  hostReturned,
-  useComposerDraftStore,
   useChatStore,
+  usePresenceStore,
+  watchHostReturns,
+  useComposerDraftStore,
   useUnreadReads,
 } from '@patch/client';
 import { readingOf } from '@patch/wire/recording-pieces';
@@ -128,7 +129,8 @@ describe('a dictation kept on the phone as it is spoken', () => {
     });
     await stopping;
     await flush();
-    expect(session()?.phase).toBe('error');
+    expect(session()).toBeNull();
+    expect(Object.values(useUnreadReads.getState().reads)).toHaveLength(1);
     expect(await recordings.store.list('a1')).toHaveLength(1);
     kill();
     transcribe.mockResolvedValue('the three seconds');
@@ -240,10 +242,14 @@ describe('a dictation kept on the phone as it is spoken', () => {
         void dictationSession.stop();
         end(run);
         await flush();
-        expect(session()).toMatchObject({ phase: 'error', error: 'Host refused' });
+        expect(session()).toBeNull();
+        expect(Object.values(useUnreadReads.getState().reads).map((r) => r.state.kind)).toEqual([
+          'refused',
+        ]);
         expect(await recordings.store.list('a1')).toHaveLength(1);
         transcribe.mockResolvedValue('later');
-        await dictationSession.retry();
+        Object.values(useUnreadReads.getState().reads)[0]!.retry();
+        await flush();
         await flush();
         expect(getComposerDraft('c1')).toBe('later');
         expect(await recordings.store.list('a1')).toHaveLength(0);
@@ -363,30 +369,52 @@ describe('a kept recording whose read fails', () => {
   const offline = () =>
     new ApiError(503, 'host_offline: The host is offline', { error: 'host_offline' });
   const unread = () => Object.values(useUnreadReads.getState().reads);
+  const hostRow = (hostId: string, online: boolean) => ({ hostId, online, accounts: [] }) as never;
   const keepOne = async (key: string): Promise<void> => {
     dictate(3, { key, draft: false, label: key });
     await flush();
     kill();
   };
   beforeEach(() => {
-    useChatStore.setState({ chats: { c1: { hostId: 'h1' }, c2: { hostId: 'h2' } } } as never);
+    watchHostReturns();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHosts([hostRow('h1', false), hostRow('h2', false)]);
   });
 
-  it('waits for its host when the host leaves, says no raw code, and carries on when the host returns', async () => {
+  it('waits for a host when none is left to read it, says no raw code, and carries on when one returns', async () => {
     await keepOne('c1');
     transcribe.mockRejectedValueOnce(offline());
     await resumeRecordings();
     await flush();
-    expect(session()).toMatchObject({ phase: 'error', error: 'Waiting for the host' });
-    expect(JSON.stringify(session())).not.toContain('host_offline');
+    expect(session()).toBeNull();
+    expect(unread().map((r) => r.state.kind)).toEqual(['waiting']);
+    expect(JSON.stringify(unread())).not.toContain('host_offline');
     expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('host_offline');
     expect(await recordings.store.list('a1')).toHaveLength(1);
     transcribe.mockResolvedValue('back again');
-    hostReturned.emit('h1');
+    usePresenceStore.getState().setHostOnline('h2', true);
+    await flush();
     await flush();
     expect(getComposerDraft('c1')).toBe('back again');
     expect(await recordings.store.list('a1')).toHaveLength(0);
-    expect(session()).toBeNull();
+    expect(unread()).toEqual([]);
+  });
+
+  it('the device link is down while a host returns: it carries on when the device is back', async () => {
+    await keepOne('c1');
+    transcribe.mockRejectedValueOnce(offline());
+    await resumeRecordings();
+    await flush();
+    expect(unread().map((r) => r.state.kind)).toEqual(['waiting']);
+    transcribe.mockResolvedValue('after the gap');
+    const presence = usePresenceStore.getState();
+    presence.setConnection('reconnecting');
+    presence.setHosts([hostRow('h1', true), hostRow('h2', false)]);
+    presence.setConnection('connected');
+    await flush();
+    await flush();
+    expect(getComposerDraft('c1')).toBe('after the gap');
+    expect(await recordings.store.list('a1')).toHaveLength(0);
   });
 
   it('a refusal is a plain sentence kept with Retry and Discard, and the recording stays', async () => {
@@ -399,11 +427,13 @@ describe('a kept recording whose read fails', () => {
     );
     await resumeRecordings();
     await flush();
-    expect(session()?.phase).toBe('error');
-    expect(session()?.error).not.toContain('bad_audio');
+    const [read] = unread();
+    expect(read!.state.kind).toBe('refused');
+    expect(JSON.stringify(read!.state)).not.toContain('bad_audio');
     expect(await recordings.store.list('a1')).toHaveLength(1);
     transcribe.mockResolvedValue('second try');
-    await dictationSession.retry();
+    read!.retry();
+    await flush();
     await flush();
     expect(getComposerDraft('c1')).toBe('second try');
     expect(await recordings.store.list('a1')).toHaveLength(0);
@@ -411,34 +441,29 @@ describe('a kept recording whose read fails', () => {
 
   it('Discard throws the kept recording away', async () => {
     await keepOne('c1');
-    await keepOne('c2');
-    transcribe.mockRejectedValue(new Error('disk gone'));
+    transcribe.mockRejectedValueOnce(new Error('disk gone'));
     await resumeRecordings();
     await flush();
-    const [read] = unread();
-    expect(read).toBeDefined();
-    read!.discard();
+    unread()[0]!.discard();
     await flush();
     expect(unread()).toEqual([]);
+    expect(await recordings.store.list('a1')).toHaveLength(0);
   });
 
-  it('two recordings waiting for different hosts: neither holds up the other, and each goes when its own host is back', async () => {
+  it('two recordings waiting: neither holds up the other, and both go when a host is there', async () => {
     await keepOne('c1');
     await keepOne('c2');
     transcribe.mockRejectedValue(offline());
     await resumeRecordings();
     await flush();
-    expect(unread().map((r) => r.hostId)).toEqual(['h1']);
-    expect(session()).toMatchObject({ phase: 'error', error: 'Waiting for the host' });
+    await flush();
+    expect(unread()).toHaveLength(2);
     transcribe.mockReset();
     transcribe.mockResolvedValue('for two');
-    hostReturned.emit('h2');
-    await flush();
-    expect(getComposerDraft('c2')).toBe('for two');
-    expect(getComposerDraft('c1')).toBe('');
-    expect(unread().map((r) => r.hostId)).toEqual(['h1']);
-    hostReturned.emit('h1');
-    await flush();
+    usePresenceStore.getState().setHostOnline('h1', true);
+    for (let i = 0; i < 6; i++) await flush();
     expect(getComposerDraft('c1')).toBe('for two');
+    expect(getComposerDraft('c2')).toBe('for two');
+    expect(unread()).toEqual([]);
   });
 });

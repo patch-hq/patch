@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   ApiError,
-  hostReturned,
+  watchHostReturns,
   usePreferencesStore,
   usePresenceStore,
   useComposerDraftStore,
@@ -217,11 +217,13 @@ describe('web dictation is kept on the device', () => {
     const d = dictate(async () => 'unused', read);
     await listening(d);
     d.speak(2);
+    usePresenceStore.getState().setHostOnline('d1', false);
+    watchHostReturns();
     fireEvent.mouseDown(d.mic);
     await waitFor(() => expect(session()?.phase).toBe('error'));
-    expect(session()?.error).toBe('Waiting for the host to read it');
+    expect(session()?.error).toBe('Waiting for a host to read it');
     expect(await kept()).toHaveLength(1);
-    act(() => hostReturned.emit('h1'));
+    act(() => usePresenceStore.getState().setHostOnline('d1', true));
     await waitFor(() => expect(input().value).toBe('all of it'));
     await waitFor(async () => expect(await kept()).toEqual([]));
   });

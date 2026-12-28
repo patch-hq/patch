@@ -2,8 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
-  hostReturned,
-  useChatStore,
+  watchHostReturns,
   useUnreadReads,
   startRecordingLog,
   usePresenceStore,
@@ -310,6 +309,8 @@ describe('a recording on the device when the page opens', () => {
   });
 });
 
+const hostRow = (hostId: string, online: boolean) => ({ hostId, online, accounts: [] }) as never;
+
 describe('a recording whose read fails', () => {
   const offline = () =>
     new ApiError(503, 'host_offline: The host is offline', { error: 'host_offline' });
@@ -318,23 +319,25 @@ describe('a recording whose read fails', () => {
     usePresenceStore.setState({ accountId: 'a1' });
     useComposerDraftStore.getState().setDraft('c1', '');
     useComposerDraftStore.getState().setDraft('c2', '');
-    useChatStore.setState({ chats: { c1: { hostId: 'h1' }, c2: { hostId: 'h2' } } } as never);
+    watchHostReturns();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHosts([hostRow('h1', false), hostRow('h2', false)]);
     useDictationSessionStore.setState({ session: null });
     useUnreadReads.setState({ reads: {} });
     transcribe.mockReset();
     for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
   });
 
-  it('waits for its host when the host leaves mid-read, says no raw code, and carries on when the host returns', async () => {
+  it('waits for a host when no host is left to read it, says no raw code, and carries on when one returns', async () => {
     await record('r1');
     transcribe.mockRejectedValueOnce(offline());
     await resumeRecordings();
     expect(useDictationSessionStore.getState().session).toBeNull();
-    expect(unread().map((r) => [r.id, r.hostId, r.state.kind])).toEqual([['r1', 'h1', 'waiting']]);
+    expect(unread().map((r) => [r.id, r.state.kind])).toEqual([['r1', 'waiting']]);
     expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('host_offline');
     expect(await recordings.store.list('a1')).toHaveLength(1);
     transcribe.mockResolvedValue({ transcript: 'back again' });
-    hostReturned.emit('h1');
+    usePresenceStore.getState().setHostOnline('h2', true);
     await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('back again'));
     await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
     expect(unread()).toEqual([]);
@@ -368,26 +371,38 @@ describe('a recording whose read fails', () => {
     expect(unread()).toEqual([]);
   });
 
-  it('two recordings waiting for different hosts: neither holds up the other, and each goes when its own host is back', async () => {
+  it('two recordings waiting: neither holds up the other, and both go when a host is there', async () => {
     await record('r1');
     await record('r2', 'a1', { target: { kind: 'composer', id: 'c2', label: 'Other' } });
     transcribe.mockRejectedValue(offline());
     await resumeRecordings();
     expect(
       unread()
-        .map((r) => [r.id, r.hostId])
+        .map((r) => r.id)
         .sort(),
-    ).toEqual([
-      ['r1', 'h1'],
-      ['r2', 'h2'],
-    ]);
+    ).toEqual(['r1', 'r2']);
     transcribe.mockReset();
     transcribe.mockResolvedValue({ transcript: 'for two' });
-    hostReturned.emit('h2');
+    usePresenceStore.getState().setHostOnline('h1', true);
     await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c2')).toBe('for two'));
-    expect(useComposerDraftStore.getState().get('c1')).toBe('');
-    expect(unread().map((r) => r.id)).toEqual(['r1']);
-    hostReturned.emit('h1');
     await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('for two'));
+    await vi.waitFor(() => expect(unread()).toEqual([]));
+  });
+
+  it('the device link is down when the host returns: it carries on once the device is back', async () => {
+    await record('r1');
+    transcribe.mockRejectedValueOnce(offline());
+    await resumeRecordings();
+    expect(unread().map((r) => r.state.kind)).toEqual(['waiting']);
+    transcribe.mockResolvedValue({ transcript: 'after the gap' });
+    const presence = usePresenceStore.getState();
+    // The link drops, the host comes back unseen, and the greeting that follows the reconnect is the first word of it.
+    presence.setConnection('reconnecting');
+    presence.setHosts([hostRow('h1', true), hostRow('h2', false)]);
+    presence.setConnection('connected');
+    await vi.waitFor(() =>
+      expect(useComposerDraftStore.getState().get('c1')).toBe('after the gap'),
+    );
+    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
   });
 });

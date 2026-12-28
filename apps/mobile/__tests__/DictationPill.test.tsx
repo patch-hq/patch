@@ -1,6 +1,7 @@
 // The floating pill for a dictation whose input is not on screen (spec/07 §
 // Dictation into the composer — When the input is off screen).
 
+import { readingOf } from '@patch/wire/recording-pieces';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
@@ -21,7 +22,7 @@ import type { DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
 import { registerReveal, registerWordSink } from '../src/lib/dictationWords';
 import { dictationTargetRoute } from '../src/lib/dictationTarget';
-import { splitLiveWords } from '@patch/client';
+import { splitLiveWords, useUnreadReads } from '@patch/client';
 import { useVoiceStore } from '../src/stores/voiceStore';
 
 const st = () => useDictationSessionStore.getState();
@@ -49,6 +50,7 @@ beforeEach(async () => {
   __clearAllMmkv();
   for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+  useUnreadReads.setState({ reads: {} });
   __resetRouterMock();
 });
 
@@ -66,7 +68,7 @@ describe('DictationPill', () => {
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
   });
 
-  it('shows the live words, then Transcribing, then the failure, with Try again and cancel left', async () => {
+  it('shows the live words, then Transcribing, then the failure, which leaves the pill to the unread list', async () => {
     const r = renderRN(<DictationPill />);
     actSync(() => begin('c1', 'Chat'));
     actSync(() => onPartial('make the heading bigger please'));
@@ -83,17 +85,16 @@ describe('DictationPill', () => {
     await actAsync(async () =>
       fail({
         kind: 'failed',
-        uri: 'file:///c.wav',
+        reading: readingOf(new Int16Array(16_000)),
         reason: 'timeout',
         cause: new Error('timeout'),
       }),
     );
-    expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe(
-      'Not read: Host refused',
-    );
-    expect(queryHost(r.root, byTestId('dictation-pill-retry'))).not.toBeNull();
-    expect(queryHost(r.root, byTestId('dictation-pill-cancel'))).not.toBeNull();
-    expect(queryHost(r.root, byTestId('dictation-pill-send'))).toBeNull();
+    // The recording is kept and said by the one owner (`useUnreadReads`), not by the pill.
+    expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
+    expect(Object.values(useUnreadReads.getState().reads).map((r) => r.state.kind)).toEqual([
+      'refused',
+    ]);
   });
 
   it('its Send ends the dictation and sends once the words have landed, without opening the chat', async () => {

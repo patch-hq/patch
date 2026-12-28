@@ -5,7 +5,6 @@
 
 import {
   dropUnread,
-  hostOfChat,
   keepUnread,
   readFailure,
   samplesToBytes,
@@ -173,7 +172,7 @@ async function takeUp(
     keepUnread({
       id: meta.id,
       label: meta.target.label,
-      hostId: hostOfChat(meta.note?.chatId ?? meta.target.id),
+      target: meta.target.id,
       state,
       retry: () => {
         dropUnread(meta.id);

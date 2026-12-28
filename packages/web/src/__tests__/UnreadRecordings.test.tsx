@@ -14,18 +14,18 @@ describe('UnreadRecordings', () => {
     expect(screen.queryByTestId('unread-recordings')).toBeNull();
   });
 
-  it('a recording waiting for its host says so, with no Retry, and Discard works', () => {
+  it('a recording waiting for a host says so, with no Retry, and Discard works', () => {
     const discard = vi.fn();
     keepUnread({
       id: 'a',
       label: 'Chat',
-      hostId: 'h1',
+      target: 'c1',
       state: { kind: 'waiting' },
       retry: vi.fn(),
       discard,
     });
     render(<UnreadRecordings />);
-    expect(screen.getByTestId('unread-recording').textContent).toContain('Waiting for the host');
+    expect(screen.getByTestId('unread-recording').textContent).toContain('Waiting for a host');
     expect(screen.queryByText('Retry')).toBeNull();
     fireEvent.click(screen.getByText('Discard'));
     expect(discard).toHaveBeenCalled();
@@ -36,7 +36,7 @@ describe('UnreadRecordings', () => {
     keepUnread({
       id: 'b',
       label: 'Chat',
-      hostId: null,
+      target: 'c1',
       state: { kind: 'refused', sentence: 'The recording could not be read' },
       retry,
       discard: vi.fn(),

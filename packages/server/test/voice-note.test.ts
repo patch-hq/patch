@@ -33,33 +33,49 @@ class FakeTranscribeHost extends InProcessHostLink {
   mode: 'ok' | 'unsupported' | 'failed' = 'ok';
   transcript = 'buy oat milk';
 
+  /** Hosts a clip was asked of, in order. */
+  readonly asked: string[] = [];
+  /** Hosts that go the moment they are asked, before they can answer. */
+  readonly leaveWhenAsked = new Set<string>();
+
   override send(surfaceId: string, event: WireEvent): boolean {
     const sent = super.send(surfaceId, event);
-    if (event.type !== 'patch.voice_note.transcribe_request') return sent;
+    const to = this.hostId();
+    if (to !== null) this.answer(event, to);
+    return sent;
+  }
+
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    this.answer(event, hostId);
+    return sent;
+  }
+
+  private answer(event: WireEvent, from: string): void {
+    if (event.type !== 'patch.voice_note.transcribe_request') return;
+    this.asked.push(from);
+    if (this.leaveWhenAsked.has(from)) {
+      this.forget(from);
+      return;
+    }
     this.lastRequest = event;
-    if (this.mode === 'ok') {
-      this.emit({
-        type: 'patch.voice_note.transcribe_response',
-        requestId: event.requestId,
-        ok: true,
-        transcript: this.transcript,
-      });
-    } else if (this.mode === 'unsupported') {
-      this.emit({
-        type: 'patch.voice_note.transcribe_response',
-        requestId: event.requestId,
+    const reply = (
+      body:
+        | { ok: true; transcript: string }
+        | { ok: false; error: { code: string; message: string } },
+    ): void => {
+      void this.emit(
+        { type: 'patch.voice_note.transcribe_response', requestId: event.requestId, ...body },
+        from,
+      );
+    };
+    if (this.mode === 'ok') reply({ ok: true, transcript: this.transcript });
+    else if (this.mode === 'unsupported') {
+      reply({
         ok: false,
         error: { code: 'unsupported_format', message: 'local backend cannot decode m4a' },
       });
-    } else {
-      this.emit({
-        type: 'patch.voice_note.transcribe_response',
-        requestId: event.requestId,
-        ok: false,
-        error: { code: 'transcription_failed', message: 'groq 500' },
-      });
-    }
-    return sent;
+    } else reply({ ok: false, error: { code: 'transcription_failed', message: 'groq 500' } });
   }
 }
 
@@ -194,6 +210,54 @@ describe('POST /api/voice/note', () => {
       expect(ev.message).toBe('buy oat milk');
       expect(ev.source).toEqual({ kind: 'voice-app', surfaceKind: 'mobile' });
       expect(ev.localId.length).toBeGreaterThan(0);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  // A clip has no home: when the host asked leaves, another linked host reads it, once each, with no wait for the device.
+  it('a clip whose host leaves is read by the other linked host, and the turn is sent once', async () => {
+    const host = new FakeTranscribeHost();
+    host.addOnlineHost('d2');
+    host.leaveWhenAsked.add('d1');
+    const { built, hostLink } = await makeApp({ host });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: 'note-9' });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.asked).toEqual(['d1', 'd2']);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      expect(inputs).toHaveLength(1);
+      expect((inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>).localId).toBe(
+        'note-9',
+      );
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('with every linked host gone, says host_offline once each has been tried', async () => {
+    const host = new FakeTranscribeHost();
+    host.addOnlineHost('d2');
+    host.leaveWhenAsked.add('d1');
+    host.leaveWhenAsked.add('d2');
+    const { built, hostLink } = await makeApp({ host });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/transcribe',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error).toBe('host_offline');
+      expect([...hostLink.asked].sort()).toEqual(['d1', 'd2']);
     } finally {
       await built.app.close();
     }

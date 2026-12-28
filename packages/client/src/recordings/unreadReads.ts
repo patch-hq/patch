@@ -1,13 +1,16 @@
 // A recording the device holds that could not be read: the one owner of what that is and what happens next.
-// "Not now" (the host is away) waits for that host and carries on when it returns (the `hostReturned` signal, no
-// timer, no sweep). A refusal is a plain sentence kept with Retry and Discard, and the recording stays. Neither holds
-// up another recording: each read is its own entry, and screens only draw the entries.
+// "Not now" (no host to read it) waits for ANY host, because a clip has no home: the server tries each linked
+// host, so a failure means none was left. It carries on when a host returns or the device is back on the link,
+// by the signals the client already has (no timer, no sweep). A refusal is a plain sentence kept with Retry and
+// Discard, and the recording stays. Neither holds up another recording: each read is its own entry, and screens
+// only draw the entries.
 
+import { createSignal } from '../connection/signal.js';
 import { createAccountStore } from '../stores/accountStore.js';
 import { TryLater } from '@patch/outbox';
-import { useChatStore } from '../chat/store.js';
 import { asOutboxFailure } from '../delivery/outbox.js';
-import { hostReturned } from '../events/presence.js';
+import { hostBack } from '../files/hostAway.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 
 export type UnreadState = { kind: 'waiting' } | { kind: 'refused'; sentence: string };
 
@@ -15,30 +18,49 @@ export interface UnreadRead {
   id: string;
   /** What the words were going into, for the line that says it. */
   label: string;
-  /** The host whose answer this waits for; null when it is not known, and then any host returning carries it on. */
-  hostId: string | null;
+  /** The input the words are going into (a chat's id, or a draft's), for the screen that is that input. */
+  target: string;
+  /** The transcript row standing in for a Send already pressed; a screen that draws that row draws this entry there. */
+  row?: string;
   state: UnreadState;
   /** Read it again. */
   retry(): void;
   /** Throw the recording away. */
   discard(): void;
+  /** Send was pressed: send once the words have landed. */
+  sendWhenRead?(): void;
 }
 
-/** Why a read failed, by the one rule the outbox uses: a host that is away is "not now", anything else a plain refusal. */
+/** Why a read failed, by the one rule the outbox uses: no host to read it is "not now", anything else a plain refusal. */
 export function readFailure(e: unknown): UnreadState {
   const f = asOutboxFailure(e, 'host');
   return f instanceof TryLater ? { kind: 'waiting' } : { kind: 'refused', sentence: f.message };
 }
 
-/** The host a chat lives on, or null when the chat is not known (a new-chat draft has none yet). */
-export const hostOfChat = (chatId: string): string | null =>
-  useChatStore.getState().chats[chatId]?.hostId ?? null;
+export const useUnreadReads = createAccountStore<{ reads: Record<string, UnreadRead> }>(() => ({
+  reads: {},
+}));
 
-export const useUnreadReads = createAccountStore<{ reads: Record<string, UnreadRead> }>(() => ({ reads: {} }));
+const anyHostOnline = (): boolean =>
+  Object.values(usePresenceStore.getState().hosts).some((h) => h.online === true);
 
-/** Keep a recording that could not be read, for the screens to draw. */
+/** Entries already read again at the moment they were kept: not again until something real changes. */
+const rechecked = new Set<string>();
+
+/**
+ * Keep a recording that could not be read, for the screens to draw. A host that came back while the read was on its
+ * way was not seen by anything waiting yet, so it is looked at now: once, since a server that keeps saying no host
+ * would otherwise be asked again for ever.
+ */
 export function keepUnread(read: UnreadRead): void {
   useUnreadReads.setState((s) => ({ reads: { ...s.reads, [read.id]: read } }));
+  if (read.state.kind !== 'waiting' || rechecked.has(read.id) || !anyHostOnline()) return;
+  rechecked.add(read.id);
+  queueMicrotask(() => {
+    if (useUnreadReads.getState().reads[read.id] !== read) return;
+    dropUnread(read.id);
+    read.retry();
+  });
 }
 
 /** Let go of the entry: it was read, discarded, or is being read again. */
@@ -49,11 +71,29 @@ export function dropUnread(id: string): void {
   });
 }
 
-// A host that returns carries on the reads waiting for it, and only those.
-hostReturned.subscribe((hostId) => {
+const there = createSignal<void>();
+/** Something real changed and a host is there to ask: what waited for a host (an entry, or a composer's own read) goes again. */
+export const hostThere: Pick<typeof there, 'subscribe'> = there;
+
+function wake(): void {
+  if (anyHostOnline()) there.emit();
+}
+
+there.subscribe(() => {
   for (const read of Object.values(useUnreadReads.getState().reads)) {
-    if (read.state.kind !== 'waiting' || (read.hostId !== null && read.hostId !== hostId)) continue;
+    if (read.state.kind !== 'waiting') continue;
+    rechecked.delete(read.id);
     dropUnread(read.id);
     read.retry();
   }
+});
+
+// A host returning is the client's one statement of it (`hostBack`: the greeting's roster counts, as the device
+// may have been away when the host came back); so is the device coming back on the link.
+hostBack.subscribe(wake);
+let linked = usePresenceStore.getState().connection === 'connected';
+usePresenceStore.subscribe((s) => {
+  const now = s.connection === 'connected';
+  if (now && !linked) wake();
+  linked = now;
 });

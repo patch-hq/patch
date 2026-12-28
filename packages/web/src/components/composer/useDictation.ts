@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { hostReturned, joinWords, readFailure } from '@patch/client';
+import { hostThere, joinWords, readFailure } from '@patch/client';
 import { errorCopy, liveWordsNotice, type VoiceFailure } from '@patch/wire';
 import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
@@ -456,8 +456,8 @@ export function useDictation({
       // anything else is said as a plain sentence, never the server's raw code.
       const failure = readFailure(e);
       if (failure.kind === 'waiting') {
-        keep('Waiting for the host to read it', true);
-        const off = hostReturned.subscribe(() => {
+        keep('Waiting for a host to read it', true);
+        const off = hostThere.subscribe(() => {
           off();
           if (keptRef.current === reading) void readAndLand(reading, prefix);
         });

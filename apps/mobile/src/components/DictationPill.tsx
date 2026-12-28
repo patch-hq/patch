@@ -12,7 +12,7 @@
 import React from 'react';
 import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Mic, RotateCcw, Send, X, type LucideIcon } from 'lucide-react-native';
+import { Mic, Send, X, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
 import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
@@ -113,11 +113,7 @@ export function DictationPill(): React.ReactElement | null {
               style={{ color: fixed.onShade, fontFamily: fonts.body, fontSize: 16 }}
             >
               {session.phase === 'error' ? (
-                session.unread?.kind === 'waiting' ? (
-                  (session.error ?? '')
-                ) : (
-                  `${session.sendAfter ? 'Not sent' : 'Not read'}: ${session.error ?? ''}`
-                )
+                `${session.sendAfter ? 'Not sent' : 'Not read'}: ${session.error ?? ''}`
               ) : session.partial === '' ? (
                 <Text style={{ color: fixed.onShade2 }}>
                   {session.phase === 'transcribing'
@@ -148,20 +144,12 @@ export function DictationPill(): React.ReactElement | null {
           Icon={X}
           onPress={dictationSession.cancel}
         />
-        {session.unread?.kind === 'refused' ? (
-          <PillButton
-            testID="dictation-pill-retry"
-            label="Try again"
-            Icon={RotateCcw}
-            onPress={() => void dictationSession.retry()}
-          />
-        ) : null}
         {session.target.draft || session.phase === 'error' || session.sendAfter ? null : (
           <PillButton
             testID="dictation-pill-send"
             label={`Send to ${session.target.label}`}
             Icon={Send}
-            onPress={dictationSession.requestSend}
+            onPress={() => dictationSession.requestSend()}
             accent
           />
         )}

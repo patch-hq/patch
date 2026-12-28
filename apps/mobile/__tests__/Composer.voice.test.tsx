@@ -36,6 +36,7 @@ import {
   usePresenceStore,
   useComposerDraftStore,
   usePreferencesStore,
+  useUnreadReads,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { api } from '../src/api/rest';
@@ -95,7 +96,7 @@ interface FakeSession {
   finish: ReturnType<typeof vi.fn>;
 }
 
-function makeDictationFactory(): {
+function makeDictationFactory(kept = false): {
   factory: typeof dictationModule.startDictation;
   sessions: FakeSession[];
 } {
@@ -106,7 +107,10 @@ function makeDictationFactory(): {
       onPartial: (t: string) => void,
       onError: (m: string) => void,
       onPreviewError: (m: string) => void,
+      options?: { onFrame?: (pcm: Int16Array) => void },
     ): DictationHandle => {
+      // What is said is kept on the phone as it is made, so a read that fails can be read again from it.
+      if (kept) options?.onFrame?.(new Int16Array(16_000).fill(3));
       const finish = vi.fn(async (_send: boolean) => ({ kind: 'no-audio' }) as DictationOutcome);
       sessions.push({ onPartial, onError, onPreviewError, finish });
       return { finish };
@@ -124,6 +128,7 @@ beforeEach(() => {
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+  useUnreadReads.setState({ reads: {} });
   usePresenceStore.setState({
     connection: 'connected',
     hostOnline: true,
@@ -297,7 +302,7 @@ describe('Composer — send while dictating', () => {
   });
 
   it('a timed-out transcription keeps the recording and Send pressed; Retry sends it once', async () => {
-    const { factory, sessions } = makeDictationFactory();
+    const { factory, sessions } = makeDictationFactory(true);
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await actAsync(() => {
       findHost(r.root, byLabel('Dictate into message')).props['onPress']();
@@ -313,11 +318,14 @@ describe('Composer — send while dictating', () => {
     });
     await flush();
     expect(submitSpy).not.toHaveBeenCalled();
-    expect(useDictationSessionStore.getState().session?.phase).toBe('error');
+    expect(useDictationSessionStore.getState().session).toBeNull();
+    const [entry] = Object.values(useUnreadReads.getState().reads);
+    expect(entry).toBeDefined();
     vi.mocked(api.voiceTranscribe).mockResolvedValueOnce({ ok: true, transcript: 'my question' });
     await actAsync(async () => {
-      dictationSession.retry();
+      entry!.retry();
     });
+    await flush();
     await flush();
     expect(api.voiceTranscribe).toHaveBeenCalledTimes(1);
     expect(submitSpy).toHaveBeenCalledTimes(1);
