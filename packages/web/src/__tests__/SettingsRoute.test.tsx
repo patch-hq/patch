@@ -356,6 +356,37 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
       fireEvent.change(select, { target: { value: 'off' } });
       await waitFor(() => expect(server.writes).toContainEqual({ sensitiveActions: 'off' }));
     });
+
+    it('Always allow opens the warning, and only confirming it saves', async () => {
+      const server = preferencesServer(() => requirePreferences() as never);
+      vi.stubGlobal('fetch', makeFetch({}, server.handler));
+      loadShared({ settings: { sensitiveActions: 'ask' } });
+      renderSettings('/settings/agent');
+      const select = (await screen.findByTestId(SELECT)) as HTMLSelectElement;
+      fireEvent.change(select, { target: { value: 'always' } });
+      expect(await screen.findByTestId('confirm-modal')).toHaveTextContent(
+        'Let agents do anything in Patch?',
+      );
+      fireEvent.click(screen.getByTestId('confirm-cancel'));
+      await waitFor(() => expect(screen.queryByTestId('confirm-modal')).toBeNull());
+      expect(select.value).toBe('ask');
+      expect(server.writes).toEqual([]);
+      fireEvent.change(select, { target: { value: 'always' } });
+      fireEvent.click(await screen.findByTestId('confirm-ok'));
+      await waitFor(() => expect(server.writes).toEqual([{ sensitiveActions: 'always' }]));
+    });
+
+    it('says so on a server too old to have it, with no control', async () => {
+      vi.stubGlobal('fetch', makeFetch({}));
+      loadShared({});
+      usePresenceStore.setState({ serverProtocol: 23 });
+      renderSettings('/settings/agent');
+      expect(await screen.findByTestId(`${SELECT}-row`)).toHaveTextContent(
+        'This server is too old to show this.',
+      );
+      expect(screen.queryByTestId(SELECT)).toBeNull();
+      usePresenceStore.setState({ serverProtocol: null });
+    });
   });
 
   describe('Chats (account-wide)', () => {

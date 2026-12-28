@@ -11,7 +11,12 @@ export function chatNameOf(chatId: string): string | undefined {
 }
 
 export function isSweepablePermission(e: ChatEventEntry): boolean {
-  return Boolean(e.requestId) && !e.permissionResolved && e.tool !== ASK_USER_QUESTION;
+  return (
+    Boolean(e.requestId) &&
+    !e.permissionResolved &&
+    e.tool !== ASK_USER_QUESTION &&
+    e.permissionSensitive === undefined
+  );
 }
 
 // A fresh `[]` from a Zustand selector re-renders forever, so share one.

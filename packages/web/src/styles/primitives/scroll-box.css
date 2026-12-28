@@ -1,0 +1,29 @@
+/* A box that scrolls once it is full (components/ScrollBox.tsx). While there is more below, the last lines fade and a
+   down arrow sits over them. */
+.scroll-box {
+  position: relative;
+}
+.scroll-box-view {
+  box-sizing: border-box;
+  overflow: hidden auto;
+}
+.scroll-box[data-more] > .scroll-box-view {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+}
+.scroll-box-more {
+  position: absolute;
+  bottom: var(--space-xs);
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}

@@ -1,30 +1,14 @@
 import React from 'react';
 import { TextInput, View } from 'react-native';
-import { type ChatEventEntry, useHostName, changeNow, useChatStore } from '@patch/client';
+import { type ChatEventEntry, answerPermission, useHostName, useChatStore } from '@patch/client';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 
-type Decision = 'approve' | 'approve_with_session_allow' | 'deny';
-
 /** Tools whose session-allow is stored for the host: the browser's Computer use and Screen control. */
 const HOST_STORED_TOOLS = new Set(['Computer use', 'Screen control']);
 
-/** Answer the card locally rather than wait for the host's echo, or the options stay tappable over the round trip. */
-function respond(chatId: string, requestId: string, decision: Decision, reason?: string): void {
-  const approve = decision !== 'deny';
-  changeNow('chat.answer', {
-    type: 'chat.permission_response',
-    chatId,
-    requestId,
-    approve,
-    decision,
-    ...(reason ? { reason } : {}),
-  });
-  useChatStore.getState().resolvePermission(chatId, requestId, approve ? 'approve' : 'deny');
-}
-
-/** The Yes / session-allow / No rows of a pending permission card; No opens a reason box. */
+/** The Approve / session-allow / Deny rows of a pending permission card; Deny opens a reason box. */
 export function PermissionOptions({
   chatId,
   entry,
@@ -69,7 +53,9 @@ export function PermissionOptions({
             testID="permission-deny-confirm"
             title="Deny"
             titleColor={colors.red}
-            onPress={() => requestId && respond(chatId, requestId, 'deny', denyReason.trim())}
+            onPress={() =>
+              requestId && answerPermission({ chatId, requestId }, 'deny', denyReason.trim())
+            }
           />
           <Row testID="permission-deny-cancel" title="Cancel" onPress={() => setDenying(false)} />
         </Group>
@@ -77,17 +63,17 @@ export function PermissionOptions({
     );
   }
   const options = [
-    { key: 'approve', label: 'Yes', decision: 'approve' },
+    { key: 'approve', label: 'Approve', decision: 'approve' },
     {
       key: 'approve_session',
       label: storedForHost
         ? entry.tool === 'Screen control' && hostName
           ? `Always allow on ${hostName}`
           : 'Always allow'
-        : `Yes, allow all ${entry.tool ?? 'tools'} during this session`,
+        : `Allow all ${entry.tool ?? 'tools'} this session`,
       decision: 'approve_with_session_allow',
     },
-    { key: 'deny', label: 'No, tell the agent what to do differently', decision: 'deny' },
+    { key: 'deny', label: 'Deny', decision: 'deny' },
   ] as const;
   return (
     <>
@@ -103,7 +89,7 @@ export function PermissionOptions({
               if (!requestId) return;
               if (opt.key === 'deny') setDenying(true);
               else {
-                respond(chatId, requestId, opt.decision);
+                answerPermission({ chatId, requestId }, opt.decision);
                 onApprove?.();
               }
             }}

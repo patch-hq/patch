@@ -8,7 +8,6 @@ import {
   FolderTree,
   History,
   ListOrdered,
-  ShieldCheck,
   Webhook,
   Globe,
   InboxIcon,
@@ -250,7 +249,6 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
       return head === 'jobs' &&
         sub === 'webhooks' &&
         addressId &&
-        addressId !== 'access' &&
         addressId !== 'group' &&
         rest.length === 0
         ? { kind: 'webhook', addressId }
@@ -278,21 +276,6 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     Content: content(
       () => import('../routes/webhooks/GroupTab.js').then((m) => m.GroupTab),
       (Tab, { ref }) => <Tab groupId={ref.groupId} />,
-    ),
-  },
-  webhookAccess: {
-    title: () => 'Chat access',
-    icon: ShieldCheck,
-    path: () => '/jobs/webhooks/access',
-    parse: (url) => {
-      const [head, sub, access, ...rest] = segments(url);
-      return head === 'jobs' && sub === 'webhooks' && access === 'access' && rest.length === 0
-        ? { kind: 'webhookAccess' }
-        : null;
-    },
-    Content: content(
-      () => import('../routes/webhooks/AccessTab.js').then((m) => m.AccessTab),
-      (Tab) => <Tab />,
     ),
   },
   settings: {

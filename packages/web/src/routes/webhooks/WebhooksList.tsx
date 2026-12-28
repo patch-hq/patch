@@ -77,14 +77,6 @@ export function WebhooksList(): JSX.Element {
         <span className="wh-sp" />
         <button
           type="button"
-          className="btn btn-lg"
-          data-testid="wh-chat-access"
-          onClick={() => openRef({ kind: 'webhookAccess' }, 'add')}
-        >
-          Chat access
-        </button>
-        <button
-          type="button"
           className="btn btn-primary btn-lg"
           data-testid="wh-new"
           onClick={() => openRef({ kind: 'webhook', addressId: 'new' }, 'add')}

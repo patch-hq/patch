@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { formatBytes, type ServerInfo } from '@patch/wire';
+import { SERVER_LACKS_IT } from '@patch/client';
 import { ApiError, api } from '../../api/rest';
 import { loadCachedServerInfo, saveCachedServerInfo } from '../../lib/serverInfoCache';
 import { ErrorLine, ValueRow } from './ui';
@@ -30,10 +31,7 @@ export function ServerInfoRows(): React.ReactElement | null {
   return (
     <>
       {error ? (
-        <ErrorLine
-          testID="server-error"
-          message={tooOld ? 'This server is too old to show this.' : error.message}
-        />
+        <ErrorLine testID="server-error" message={tooOld ? SERVER_LACKS_IT : error.message} />
       ) : null}
       {tooOld ? null : (
         <>

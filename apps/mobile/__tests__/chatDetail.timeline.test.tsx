@@ -1056,7 +1056,7 @@ describe('permission request', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Permission needed: Bash')).toBe(true);
     expect(hasText(r.root, 'rm -rf /')).toBe(true);
-    expect(hasText(r.root, '1. Yes')).toBe(true);
+    expect(hasText(r.root, '1. Approve')).toBe(true);
   });
 
   it('approve sends decision=approve', async () => {
@@ -1069,7 +1069,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const opts = findAllHost(r.root, (i) => i.type === 'Pressable').filter((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     );
     opts[0]!.props.onPress();
     await vi.waitFor(() =>
@@ -1139,7 +1139,7 @@ describe('permission request', () => {
     );
   });
 
-  it('"allow all during this session" sends decision=approve_with_session_allow, not plain approve', async () => {
+  it('"Allow all this session" sends decision=approve_with_session_allow, not plain approve', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1149,7 +1149,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const allowSession = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, 'allow all Bash during this session'),
+      hasText(p, 'Allow all Bash this session'),
     )!;
     allowSession.props.onPress();
     await vi.waitFor(() =>
@@ -1165,7 +1165,7 @@ describe('permission request', () => {
     );
   });
 
-  it('under bypass the permission card has no "allow all during this session" option', () => {
+  it('under bypass the permission card has no "Allow all this session" option', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -1188,8 +1188,8 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const pressables = findAllHost(r.root, (i) => i.type === 'Pressable');
-    expect(pressables.some((p) => hasText(p, 'allow all Bash during this session'))).toBe(false);
-    expect(pressables.some((p) => hasText(p, '1. Yes'))).toBe(true);
+    expect(pressables.some((p) => hasText(p, 'Allow all Bash this session'))).toBe(false);
+    expect(pressables.some((p) => hasText(p, '1. Approve'))).toBe(true);
     expect(pressables.some((p) => hasText(p, '2. No, tell the agent what to do differently'))).toBe(
       true,
     );
@@ -1207,13 +1207,13 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
       request: { tool: 'Edit', description: 'Edit /tmp/x.ts', args: {} },
     });
   const optionsOn = (root: Parameters<typeof hasText>[0]): number =>
-    findAllHost(root, (i) => i.type === 'Pressable').filter((p) => hasText(p, '1. Yes')).length;
+    findAllHost(root, (i) => i.type === 'Pressable').filter((p) => hasText(p, '1. Approve')).length;
 
   it('tapping an option retires the card: outcome shown, options gone', () => {
     request('r1');
     const r = renderRN(<ChatDetailScreen />);
     const approve = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     )!;
     actSync(() => approve.props.onPress());
 
@@ -1236,7 +1236,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
     }));
     const r = renderRN(<ChatDetailScreen />);
     const approve = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     )!;
     actSync(() => approve.props.onPress());
     expect(hasText(r.root, 'Approved, running')).toBe(true);
@@ -1263,7 +1263,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
     request('r1');
     const r = renderRN(<ChatDetailScreen />);
     const approve = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '1. Yes'),
+      hasText(p, '1. Approve'),
     )!;
     actSync(() => approve.props.onPress());
     await vi.waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
