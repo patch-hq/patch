@@ -366,3 +366,41 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
     expect(store().get(id)).toBeUndefined();
   });
 });
+
+describe('words a newer edit replaced', () => {
+  const said = () => toasts.errors.at(-1)?.opts;
+
+  it('are put back under what has been typed since', async () => {
+    const id = start('mine');
+    await wait();
+    store().applyUpdated({ id, folder: '/work', text: 'theirs' }, Date.now(), 'b', Date.now());
+    expect(said()?.detail).toBe('mine');
+    store().update(id, { text: 'theirs, and more' });
+    said()?.action?.run();
+    expect(store().get(id)?.text).toBe('theirs, and more\nmine');
+  });
+
+  it('are put back into the folder they were for when the draft was removed elsewhere', async () => {
+    const id = start('mine');
+    await wait();
+    store().applyRemoved(id, Date.now(), 'b', Date.now());
+    expect(store().get(id)).toBeUndefined();
+    said()?.action?.run();
+    expect(store().get(id)).toMatchObject({ folder: '/work', text: 'mine' });
+    await wait();
+    expect(sent().at(-1)).toEqual(set(id, 'mine', { folder: '/work' }));
+  });
+
+  it('from elsewhere, dropped unseen, are put back under what has been typed since', async () => {
+    const id = start('mine');
+    await wait();
+    store().setFocused(id, true);
+    store().applyUpdated({ id, folder: '/work', text: 'theirs' }, Date.now(), 'b');
+    store().update(id, { text: 'mine too' });
+    await wait();
+    expect(said()?.detail).toBe('theirs');
+    store().update(id, { text: 'mine three' });
+    said()?.action?.run();
+    expect(store().get(id)?.text).toBe('mine three\ntheirs');
+  });
+});

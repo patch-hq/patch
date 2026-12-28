@@ -283,6 +283,10 @@ describe('what the server tells us', () => {
       title: errorCopy.title('draftReplaced'),
       opts: { detail: 'mine, made earlier' },
     });
+    // The notice stays until dismissed, so whatever is there by then is kept too.
+    setComposerDraft('c', 'theirs, and more');
+    toasts.errors.at(-1)?.opts?.action?.run();
+    expect(getComposerDraft('c')).toBe('theirs, and more\nmine, made earlier');
   });
 });
 
@@ -326,6 +330,45 @@ describe('a composer being typed in is never overwritten', () => {
     });
     toasts.errors.at(-1)?.opts?.action?.run();
     expect(getComposerDraft('c')).toBe('mine\ntheir words');
+  });
+
+  describe('and the server says back what this surface wrote', () => {
+    const me = 'this-surface';
+    beforeEach(() => usePresenceStore.setState({ surfaceId: me }));
+    afterEach(() => usePresenceStore.setState({ surfaceId: null }));
+
+    it('typing on, pause after pause, is never told its own earlier words were replaced', async () => {
+      for (const text of ['h', 'he', 'hel']) {
+        setComposerDraft('c', text);
+        await wait();
+        store().applyDraftUpdated('c', text, Date.now(), me);
+      }
+      // The echo of one write, arriving after the next was typed.
+      setComposerDraft('c', 'hell');
+      store().applyDraftUpdated('c', 'hel', Date.now(), me);
+      await wait();
+      expect(toasts.errors).toEqual([]);
+      expect(getComposerDraft('c')).toBe('hell');
+    });
+
+    it('a reconnect that lists the draft as it stands says nothing when typing goes on', async () => {
+      setComposerDraft('c', 'typed');
+      await wait();
+      store().applyDraftList([{ chatId: 'c', text: 'typed', updatedAt: Date.now() }]);
+      setComposerDraft('c', 'typed on');
+      await wait();
+      expect(toasts.errors).toEqual([]);
+    });
+
+    it('words from elsewhere that this write went over are said, and do not come back on blur', async () => {
+      setComposerDraft('c', 'mine');
+      await wait();
+      store().applyDraftUpdated('c', 'theirs', Date.now(), 'another');
+      store().applyDraftUpdated('c', 'mine', Date.now(), me);
+      expect(toasts.errors).toMatchObject([{ opts: { detail: 'theirs' } }]);
+      store().setFocused('c', false);
+      expect(getComposerDraft('c')).toBe('mine');
+    });
   });
 
   it('holds an update and applies it on blur when it is newer than the last edit', async () => {

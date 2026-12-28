@@ -8,7 +8,7 @@ import {
 
 // Two devices edit one chat's draft. The one that was offline typed FIRST and reconnects LAST: the server must
 // keep the newer edit, both screens must show it, the device that lost must say what it lost, and putting that
-// back must make it the newest edit on both.
+// back must add it under the newer words on both.
 
 let stack: RealStack;
 let device = 0;
@@ -65,8 +65,25 @@ test('the newest edit wins on both devices; the one that lost says so and can pu
   await expect(b.page.getByTestId('toast')).toHaveCount(0);
 
   await toast.getByText('Put back').click();
-  await expect(boxA).toHaveValue('typed first, offline');
+  const both = 'typed later, online\ntyped first, offline';
+  await expect(boxA).toHaveValue(both);
   // B's box has the cursor in it, so what arrives waits until it is left.
   await boxB.blur();
-  await expect(boxB).toHaveValue('typed first, offline', { timeout: 30_000 });
+  await expect(boxB).toHaveValue(both, { timeout: 30_000 });
+});
+
+test('typing with pauses, which the server tells back, never says a draft was replaced', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { page } = await open(browser);
+  const box = page.getByTestId('composer-input');
+  await box.fill('');
+  for (const word of ['one ', 'two ', 'three ', 'four']) {
+    await box.pressSequentially(word);
+    // Long enough for the pause to send the words and the server to tell them back.
+    await page.waitForTimeout(800);
+  }
+  await expect(box).toHaveValue('one two three four');
+  await expect(page.getByTestId('toast')).toHaveCount(0);
 });

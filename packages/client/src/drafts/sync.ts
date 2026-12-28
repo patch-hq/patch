@@ -9,6 +9,7 @@ import { submitChange } from '../changes/submit.js';
 import { outbox } from '../delivery/outbox.js';
 import { platform } from '../platform.js';
 import { draftRefused, storageWorked } from '../lib/storageRefused.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 
 /** How long after the last edit the server is told. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
@@ -17,6 +18,8 @@ export const DRAFT_SEND_DEBOUNCE_MS = 400;
 export interface Held<T> {
   value: T | null;
   instead: number | undefined;
+  /** Its words were not on screen when it came. */
+  unseen: boolean;
 }
 
 export interface DraftSyncOptions<T> {
@@ -24,6 +27,8 @@ export interface DraftSyncOptions<T> {
   lane(id: string): string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
+  /** Whether the words of `value` are the ones on screen for `id`. */
+  shown(id: string, value: T): boolean;
   /** What the server sent for `id` is dropped unseen, because an edit made here goes over it: nothing may vanish without a trace. */
   lost(id: string, value: T): void;
 }
@@ -35,7 +40,7 @@ export interface DraftSyncOptions<T> {
  * when it owes nothing it takes what the server says, unless the draft is being typed in, when the update waits for
  * the typing to stop.
  */
-export function createDraftSync<T>({ lane, event, lost }: DraftSyncOptions<T>) {
+export function createDraftSync<T>({ lane, event, shown, lost }: DraftSyncOptions<T>) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** When the person last edited each draft, on this device's clock: sent with the write as `at`. */
   const editedAt = new Map<string, number>();
@@ -69,7 +74,7 @@ export function createDraftSync<T>({ lane, event, lost }: DraftSyncOptions<T>) {
   const dropHeld = (id: string): void => {
     const was = held.get(id);
     held.delete(id);
-    if (was?.value != null) lost(id, was.value);
+    if (was?.unseen && was.value !== null) lost(id, was.value);
   };
 
   const flush = (id: string): void => {
@@ -132,7 +137,17 @@ export function createDraftSync<T>({ lane, event, lost }: DraftSyncOptions<T>) {
 
     /** Keep a server update for after the typing stops. */
     hold(id: string, value: T | null, instead?: number): void {
-      held.set(id, { value, instead });
+      held.set(id, { value, instead, unseen: value !== null && !shown(id, value) });
+    },
+
+    /**
+     * The server telling every surface, this one too, of a write made here (`from`). It is no news, and what was held
+     * came before it and lost to it. True when a later edit is still owed, so there is nothing to take.
+     */
+    isOwnEcho(id: string, from: string | undefined): boolean {
+      if (from === undefined || from !== usePresenceStore.getState().surfaceId) return false;
+      dropHeld(id);
+      return owes(id);
     },
 
     drop: (id: string): void => void held.delete(id),
