@@ -72,9 +72,9 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    over-the-air update — or, when a release needs a new APK, gets one push
    and installs it in place (spec/11 § Mobile updates).
 
-A merge reaches every device in roughly the longer of main's tests and the
-build (~25 min) plus signing and two, or longer when main's previous release is
-still going.
+A merge is published in about 15 minutes, the longer of main's tests and the
+builds plus signing, and longer when main's previous release is still going. A
+changed Mac app follows in its own time (step 1).
 
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`
