@@ -103,10 +103,8 @@ A stable release also carries fixed-name copies the website links to through
 `release.json` or `release.json.sig`, is not promoted. The signature made for
 the dev build covers the stable release too, because the files are the same.
 
-To rehearse a change to the release itself: `gh workflow run release.yml --ref <branch> -f rehearsal=true`.
-It builds, signs with the real keys and verifies as a release does, keeps the signed manifests as the run's `rehearsal-signed` artifact, and publishes and deploys nothing.
-It takes the Mac app through mac-app.yml as well, up to a signed release it does not publish.
-Adding `-f without_mac=true` skips the Mac jobs in a rehearsal; a release cannot skip them.
+To try a change to the release itself: `gh workflow run release.yml --ref <branch>`.
+It builds everything and runs the tests and the update proof. Only main signs, so the signing jobs first run when the change merges.
 
 Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 `version` in the root `package.json` for a new headline number.
@@ -128,7 +126,11 @@ anything secret-shaped in the files a push changes.
 
 ## Secrets
 
-The release workflow's secrets are listed at the top of `release.yml`. Copies of
+The release workflow's secrets are listed at the top of `release.yml`. Each is held
+in a GitHub environment (`release`, `relay`, `ios`) whose deployment rule is the
+`main` branch alone: `gh secret set <NAME> --env <environment>`, never without
+`--env`, because a workflow on any pushed branch can read a repository secret.
+Copies of
 every signing key are in the operator's password manager; losing the Android
 keystore or the release signing key (`PATCH_RELEASE_SIGNING_KEY`, whose public
 half is `release/patch-release.pub`) means every installed copy refuses
