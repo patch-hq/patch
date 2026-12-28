@@ -48,6 +48,8 @@ export class Startup {
   /** Chats restored from disk: their next query is a resume and must carry a `sessionId` (spec/04, F1). Chats created live this process are not in it, so their first query starts a session. */
   readonly hydratedFromDisk = new Set<string>();
   private deferredStartupWork: ChatMeta[] | undefined;
+  /** Every process a previous host left running is this host's, or gone. */
+  private takenOver: Promise<unknown> = Promise.resolve();
   /** Chats being opened right now, so opening one that names itself does not recurse. */
   private readonly opening = new Set<string>();
 
@@ -352,16 +354,17 @@ export class Startup {
     for (const m of metas) this.host.snooze.rearm(m.chatId);
   }
 
-  /** Release work after the server has retired chats taken over while offline. */
-  resumeAfterReconciliation(): void {
+  /** Release work after the server has retired chats taken over while offline. Resolves once every surviving process is taken over. */
+  resumeAfterReconciliation(): Promise<unknown> {
     const pending = this.deferredStartupWork;
-    if (!pending) return;
+    if (!pending) return this.takenOver;
     this.deferredStartupWork = undefined;
-    const resumed = this.startHydratedWork(pending);
+    this.takenOver = this.startHydratedWork(pending);
     // No turn starts before every surviving process is taken over, nor before the shell's PATH is read.
-    void Promise.all([resumed, this.host.opts.userEnv?.untilRead()]).then(() =>
+    void Promise.all([this.takenOver, this.host.opts.userEnv?.untilRead()]).then(() =>
       this.host.sessionTurns.runners.open(),
     );
+    return this.takenOver;
   }
 
   private startHydratedWork(metas: ChatMeta[]): Promise<unknown> {

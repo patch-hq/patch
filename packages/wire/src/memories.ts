@@ -80,9 +80,9 @@ export function memoryScope(memoryType: string, project: string): string {
   return ACCOUNT_MEMORY_TYPES.has(memoryType) ? ACCOUNT_MEMORY_SCOPE : project;
 }
 
-/** A path-safe file name: no separator, no climb, markdown, and not the index. */
+/** A path-safe file name: no separator, no climb, no control character, markdown, and not the index. */
 export function isMemoryFileName(file: string): boolean {
-  return /^[^/\\]+\.md$/.test(file) && file !== 'MEMORY.md' && !file.startsWith('.');
+  return /^[^/\\\p{Cc}]+\.md$/u.test(file) && file !== 'MEMORY.md' && !file.startsWith('.');
 }
 
 /** One memory as it is stored and carried: the whole file, and where it stands. */

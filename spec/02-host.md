@@ -1386,7 +1386,13 @@ installation), and two parts of it belong to the account, not to one host:
   (`memory.changes`), updating each folder's `MEMORY.md` once per batch. The
   last write to reach the server wins; a new file whose name collides is kept
   as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
-  the server announces a change.
+  the server announces a change. A name that is not a plain markdown file name
+  is refused by the server and by the host. What changes in any folder during a
+  restricted turn (`08-triggers-and-jobs.md` § Outside content), or in its own
+  folder until the restriction lifts, is withheld: it stays on that host, is
+  recorded in the manifest and is never reported, whether written, edited or
+  deleted. Files do not say who wrote them, so another chat's memory written at
+  the same moment is withheld too; the host's log names each one.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
