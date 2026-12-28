@@ -1,8 +1,9 @@
-// The server's answers to a request that asks to do something sensitive, and the one question a host puts
-// to it about work the host runs itself (`POST /api/permissions/check`, host callers only).
+// What passes between a host and the server about a sensitive action. The server decides and records the
+// person's answer; the host draws the card, waits, and runs its own work only after the server says so.
 
 import { z } from 'zod';
-import { SensitiveCard } from './card.js';
+import { Area, SensitiveCard } from './card.js';
+import { SensitiveUse } from './use.js';
 
 /** The refusals, each worded to the agent by the prompt of the same row in `SENSITIVE_DENIAL_PROMPTS`. */
 export const SENSITIVE_REFUSALS = [
@@ -36,7 +37,10 @@ export type SensitiveRefusal = z.infer<typeof SensitiveRefusal>;
 
 export const APPROVAL_REQUIRED = 'approval_required';
 
-/** What a request answers when a person must be asked: the host draws `card` and waits, then repeats the request with `approvalId`. */
+/**
+ * What a request answers when a person must be asked. The host draws `card` as a `chat.permission_request` whose
+ * `requestId` is `approvalId`, which is how the server knows what a person's answer is about, then repeats the request.
+ */
 export const ApprovalRequired = z
   .object({
     error: z.literal(APPROVAL_REQUIRED),
@@ -47,3 +51,35 @@ export const ApprovalRequired = z
   })
   .strict();
 export type ApprovalRequired = z.infer<typeof ApprovalRequired>;
+
+/**
+ * `POST /api/permissions/check`, host callers only: may this chat have the host do this? Answers 200, a
+ * `SensitiveRefusal` or an `ApprovalRequired`. A 200 under an approval uses it up.
+ */
+export const PermissionCheckBody = z
+  .object({
+    chatId: z.string().min(1),
+    uses: z.array(SensitiveUse).nonempty(),
+    /** Hash of exactly what the host would run, so an approval cannot be spent on anything else. */
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    approvalId: z.string().min(1).optional(),
+    restricted: z.literal(true).optional(),
+  })
+  .strict();
+export type PermissionCheckBody = z.infer<typeof PermissionCheckBody>;
+
+/** `POST /api/permissions/cancel`, host callers only: the card went away unanswered (Stop, a deleted chat). */
+export const PermissionCancelBody = z.object({ approvalId: z.string().min(1) }).strict();
+export type PermissionCancelBody = z.infer<typeof PermissionCancelBody>;
+
+/** `GET /api/permissions/allowances`: every chat always allowed something. One is removed with `DELETE …/:chatId/:area`. */
+export const PermissionAllowances = z
+  .object({
+    allowances: z.array(
+      z
+        .object({ chatId: z.string().min(1), name: z.string(), areas: z.array(Area).nonempty() })
+        .strict(),
+    ),
+  })
+  .strict();
+export type PermissionAllowances = z.infer<typeof PermissionAllowances>;

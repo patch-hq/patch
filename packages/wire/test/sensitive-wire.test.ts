@@ -5,6 +5,7 @@ import {
   DEFAULT_SHARED_SETTINGS,
   MIN_HOST_PROTOCOL,
   MIN_SERVER_PROTOCOL,
+  PermissionCheckBody,
   MIN_SURFACE_PROTOCOL,
   PROMPT_CATALOGUE,
   PROTECTED_SETTING_PATHS,
@@ -129,5 +130,23 @@ describe('the protocol', () => {
     };
     expect(ApprovalRequired.parse(body).card.title).toBe(card.title);
     expect(() => ApprovalRequired.parse({ ...body, extra: 1 })).toThrow();
+  });
+});
+
+describe('the check a host makes', () => {
+  const body = {
+    chatId: 'c1',
+    uses: [{ action: 'computer.stop', subject: { computer: 'h1' } }],
+    digest: 'a'.repeat(64),
+  };
+
+  it('names the chat, the actions and exactly what would run', () => {
+    expect(PermissionCheckBody.safeParse(body).success).toBe(true);
+    expect(PermissionCheckBody.safeParse({ ...body, uses: [] }).success).toBe(false);
+    expect(PermissionCheckBody.safeParse({ ...body, digest: 'x' }).success).toBe(false);
+  });
+
+  it('has no way to say a person approved', () => {
+    expect(PermissionCheckBody.safeParse({ ...body, approved: true }).success).toBe(false);
   });
 });

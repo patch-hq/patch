@@ -1,43 +1,15 @@
-// The one list of what an agent may be asked about, and the words a person is shown for each
-// (spec/10 § Callers). The server decides and the host draws; neither writes card text.
+// Reading the list of sensitive actions, and the card a person is shown (spec/10 § Callers). The server
+// decides and the host draws; neither writes card text.
 
-import { z } from 'zod';
-import { ACCOUNT_ACTIONS } from './account.js';
-import { Area, SensitiveCard, cleanValue, type Detail } from './card.js';
-import { CHAT_ACTIONS } from './chats.js';
-import { COMPUTER_ACTIONS } from './computers.js';
-import type { ActionDef, Names } from './define.js';
-import { JOB_ACTIONS } from './jobs.js';
-import { START_ACTIONS } from './start.js';
-import { WEBHOOK_ACTIONS } from './webhooks.js';
+import { type Area, SensitiveCard, cleanValue, type Detail } from './card.js';
+import type { Names } from './define.js';
+import { ACTIONS, type ActionId, type SensitiveUse } from './use.js';
 
 export * from './card.js';
 export * from './check.js';
 export * from './setting.js';
+export * from './use.js';
 export type { Names } from './define.js';
-
-export const ACTIONS = {
-  ...START_ACTIONS,
-  ...CHAT_ACTIONS,
-  ...JOB_ACTIONS,
-  ...WEBHOOK_ACTIONS,
-  ...COMPUTER_ACTIONS,
-  ...ACCOUNT_ACTIONS,
-} as const satisfies Record<string, ActionDef>;
-
-export type ActionId = keyof typeof ACTIONS;
-export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[];
-export const ActionIdSchema = z.enum(ACTION_IDS as [ActionId, ...ActionId[]]);
-
-/** One thing an agent asks to do: an action and what it would be done to. `askedBy` names the subagent that asked. */
-export const SensitiveUse = z
-  .object({
-    action: ActionIdSchema,
-    subject: z.unknown(),
-    askedBy: z.string().min(1).max(200).optional(),
-  })
-  .strict();
-export type SensitiveUse = z.infer<typeof SensitiveUse>;
 
 export const areaOf = (id: ActionId): Area => ACTIONS[id].area;
 export const mintsOf = (id: ActionId): boolean => ACTIONS[id].mints;
