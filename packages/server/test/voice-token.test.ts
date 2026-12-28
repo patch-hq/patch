@@ -107,8 +107,9 @@ describe('POST /api/voice/token', () => {
   });
 
   it.each([
-    ['screen', 21, true],
-    ['screen', 20, undefined],
+    ['screen', 20, true],
+    ['tv', 20, true],
+    ['voice-device', 21, true],
     ['web', 21, undefined],
   ] as const)(
     'tells a host who is speaking must be judged: %s surface, host protocol %i',

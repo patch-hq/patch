@@ -134,7 +134,14 @@ export const dictating = new Set<string>();
 
 /** The toasts the test surface has drawn. */
 export const toasts = {
-  errors: [] as Array<{ title: unknown; opts?: { detail?: string | Error; retry?: () => void } }>,
+  errors: [] as Array<{
+    title: unknown;
+    opts?: {
+      detail?: string | Error;
+      retry?: () => void;
+      action?: { label: string; run: () => void };
+    };
+  }>,
   oks: [] as string[],
   reset(): void {
     toasts.errors = [];

@@ -5,6 +5,7 @@
 #
 #   patch-server        this launcher
 #   install             the installer
+#   install-server.sh   fetches a release, checks its signature and installs it
 #   server/             the server's dist and production node_modules
 #   web/                the SPA it serves at /app/
 #   build-info.json     the server's identity: version, gitSha, builtAt, serverSha

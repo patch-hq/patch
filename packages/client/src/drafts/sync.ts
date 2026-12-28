@@ -14,29 +14,40 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 /** How long after the last edit the server is told. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
 
-/** A server update held back because the draft is being typed in. */
+/** A server update held back because the draft is being typed in. `instead` is the `at` of the write that lost, when this answers one. */
 export interface Held<T> {
   value: T | null;
-  updatedAt: number;
+  instead: number | undefined;
+  /** Its words were not on screen when it came. */
+  unseen: boolean;
 }
 
-export interface DraftSyncOptions {
+export interface DraftSyncOptions<T> {
   /** The outbox lane of draft `id`: its edits are sent in order there, each replacing the one still waiting. */
   lane(id: string): string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
+  /** Whether the words of `value` are the ones on screen for `id`. */
+  shown(id: string, value: T): boolean;
+  /** What the server sent for `id` is dropped unseen, because an edit made here goes over it: nothing may vanish without a trace. */
+  lost(id: string, value: T): void;
 }
 
-export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
+/**
+ * The server is the one owner of the order of edits: each write says when the person made the edit, the server keeps
+ * the newest, and tells a device whose write lost what it holds instead. So this surface never judges an update
+ * against its own clock: while it owes the server an edit it takes no update (the server will answer that edit), and
+ * when it owes nothing it takes what the server says, unless the draft is being typed in, when the update waits for
+ * the typing to stop.
+ */
+export function createDraftSync<T>({ lane, event, shown, lost }: DraftSyncOptions<T>) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** When the person last edited each draft, on this device's clock: sent with the write as `at`. */
   const editedAt = new Map<string, number>();
   const focused = new Set<string>();
   const held = new Map<string, Held<T>>();
   /** Edits being stored in the outbox, which takes a moment: owed all the same. A count, since two can overlap. */
   const storing = new Map<string, number>();
-  /** The newest edit's time: from memory, and from the outbox entry, which is what remains after a restart. */
-  const lastEdit = (id: string): number =>
-    Math.max(editedAt.get(id) ?? 0, ...inOutbox(id).map((e) => Math.floor(e.at / 1000)));
 
   const inOutbox = (id: string): QueueEntry[] =>
     outbox.inLane(lane(id)).filter((e) => phaseOf(e) !== 'notSent');
@@ -49,15 +60,29 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
     timers.delete(id);
   };
 
-  /** The server has told us where `id` stands, so what we owed for it is answered. */
-  const settle = (id: string): void => {
-    cancel(id);
-    for (const e of inOutbox(id)) outbox.discard(lane(id), e.localId);
+  /** The newest edit made here and not yet answered, as the time it was made: in memory, and in the outbox after a restart. */
+  const latestEdit = (id: string): number =>
+    Math.max(
+      editedAt.get(id) ?? 0,
+      ...inOutbox(id).map((e) => {
+        const body = e.kind === 'change' ? (e.body as { event?: { at?: number } }) : undefined;
+        return body?.event?.at ?? 0;
+      }),
+    );
+
+  /** What was held, and so never shown, is dropped: said, so the other side's words do not vanish unseen. */
+  const dropHeld = (id: string): void => {
+    const was = held.get(id);
+    held.delete(id);
+    if (was?.unseen && was.value !== null) lost(id, was.value);
   };
 
   const flush = (id: string): void => {
+    // Anything held predates this edit; the server's answer to it is the state to show.
+    dropHeld(id);
     storing.set(id, (storing.get(id) ?? 0) + 1);
-    submitChange('draft.sync', { lane: lane(id), event: event(id) })
+    const stamped = { ...event(id), at: editedAt.get(id) ?? Date.now() } as WireEvent;
+    submitChange('draft.sync', { lane: lane(id), event: stamped })
       .then(storageWorked, (err: unknown) => draftRefused(err, 'draftNotSavedToServer'))
       .finally(() => {
         const left = (storing.get(id) ?? 1) - 1;
@@ -81,47 +106,48 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
       );
   };
 
-  return {
-    /**
-     * `from` is the surface that wrote the change the server is telling us of. When that is this surface and an edit is
-     * still owed, it is the echo of an earlier edit of ours: its own answer ends it, and the time the server received
-     * it says nothing of whether a later edit here is newer.
-     */
-    isOwnEcho: (id: string, from: string | undefined): boolean =>
-      from !== undefined && from === usePresenceStore.getState().surfaceId && owes(id),
+  /**
+   * Whether an update from the server must wait for this surface's own edits to be answered. The answer to a write
+   * that lost (`instead`, the `at` of that write) is what the server holds in place of that one write, so it is taken
+   * unless an edit made after that write is owed; any other update is taken only when nothing is owed.
+   */
+  const blocks = (id: string, instead: number | undefined): boolean =>
+    instead === undefined ? owes(id) : instead < latestEdit(id);
 
+  return {
     isFocused: (id: string): boolean => focused.has(id),
     owes,
-    editedAt: lastEdit,
-
     owe,
+    blocks,
 
-    /** The server has told us where `id` stands, so what we owed for it is answered. */
-    settle,
-
-    /** An edit made after `updatedAt` is still owed: a server update older than it must not replace it. */
-    owesNewerEdit: (id: string, updatedAt: number): boolean => owes(id) && updatedAt < lastEdit(id),
-
-    /** The draft is being typed in or not. On blur, returns the held server update when it is newer than the last local edit. */
+    /** The draft is being typed in or not. On blur, returns the server's update held meanwhile, unless an edit is still owed. */
     focus(id: string, on: boolean): Held<T> | undefined {
       const was = focused.has(id);
       if (on) focused.add(id);
       else focused.delete(id);
       if (on || !was) return undefined;
       const update = held.get(id);
+      if (update && blocks(id, update.instead)) {
+        dropHeld(id);
+        return undefined;
+      }
       held.delete(id);
-      return update && update.updatedAt > lastEdit(id) ? update : undefined;
+      return update;
     },
 
     /** Keep a server update for after the typing stops. */
-    hold(id: string, value: T | null, updatedAt: number): void {
-      held.set(id, { value, updatedAt });
+    hold(id: string, value: T | null, instead?: number): void {
+      held.set(id, { value, instead, unseen: value !== null && !shown(id, value) });
     },
 
-    /** As `hold`, for a live update: unless an edit came after it, it answers what we owed, being maybe the echo of our own send. */
-    holdUpdate(id: string, value: T | null, updatedAt: number): void {
-      if (updatedAt >= lastEdit(id)) settle(id);
-      held.set(id, { value, updatedAt });
+    /**
+     * The server telling every surface, this one too, of a write made here (`from`). It is no news, and what was held
+     * came before it and lost to it. True when a later edit is still owed, so there is nothing to take.
+     */
+    isOwnEcho(id: string, from: string | undefined): boolean {
+      if (from === undefined || from !== usePresenceStore.getState().surfaceId) return false;
+      dropHeld(id);
+      return owes(id);
     },
 
     drop: (id: string): void => void held.delete(id),

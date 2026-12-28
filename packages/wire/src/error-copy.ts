@@ -170,6 +170,7 @@ const TITLES = {
   settingsNotSaved: 'Couldn’t save settings',
   draftNotSaved: 'Draft not saved',
   draftNotSavedToServer: 'Draft not synced',
+  draftReplaced: 'Draft replaced by a newer edit',
   // Starting and opening.
   chatNotStarted: 'Couldn’t start chat',
   chatNotCreated: 'Couldn’t create chat',
