@@ -75,6 +75,9 @@ function claudeSandboxSource(files: string[]): string | undefined {
 
 export function watchLaunch(chat: WatchChat, command: string, cwd: string): WatchLaunch {
   const plain: WatchLaunch = { argv: ['sh', '-c', command], cwd };
+  if (chat.mode === 'plan') {
+    throw new WatchRefusedError('this chat is in plan mode, which is read-only.');
+  }
   if (chat.sandbox === 'refused-when-on') {
     const sandboxed = claudeSandboxSource(chat.claudeSettings());
     if (sandboxed !== undefined) {

@@ -47,6 +47,11 @@ export interface UpdateRecord {
     starts?: number;
   };
   outcome?: UpdateOutcome;
+  /**
+   * The chats whose approved request this update is, until each knows how it went. Their approval is spent, so
+   * the update carries on as asked for, over a restart too, and the host that ends up running tells them.
+   */
+  asked?: { chatIds: string[]; at: number };
   /** How the post-activation tasks of the last update went. */
   tasks?: Record<string, { ok: boolean; message?: string; at: number }>;
   /** Attempts for `wanted`; starts again when `wanted` changes. */

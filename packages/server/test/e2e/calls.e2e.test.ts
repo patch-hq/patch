@@ -280,7 +280,7 @@ describe('e2e: calls', () => {
           method: 'PATCH',
           url: '/api/settings/shared',
           headers: { authorization: `Bearer ${await s.host.mintSurface('srf-call-a')}` },
-          payload: { agentsControlChats: true },
+          payload: { sensitiveActions: 'always' },
         });
         expect(res.statusCode).toBeLessThan(300);
       };

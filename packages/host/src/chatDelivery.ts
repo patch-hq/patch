@@ -6,7 +6,9 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Daemon } from './chatRunner.js';
+import { Refusal } from './control/refusal.js';
 import type { RemoteHost, SendToResult } from './link/remoteHost.js';
+import type { Asking } from './permission/asking.js';
 import { RemoteRelayError } from './remote-relay.js';
 
 export interface ChatDeliveryRequest {
@@ -25,22 +27,25 @@ export interface ChatDeliveryRequest {
 }
 
 /** Resolves once the chat has the message (queued or started), not when it has answered. Rejects with the server's or the owning host's refusal. */
-export type DeliverToChat = (req: ChatDeliveryRequest) => Promise<SendToResult>;
+export type DeliverToChat = (req: ChatDeliveryRequest, asking: Asking) => Promise<SendToResult>;
 
 export function createChatDelivery(deps: {
   sendToViaServer: RemoteHost['sendToViaServer'];
 }): DeliverToChat {
-  return (req) =>
-    deps.sendToViaServer({
-      sourceChatId: req.callerChatId,
-      targetChatId: req.chatId,
-      message: req.message,
-      localId: req.localId,
-      revealTarget: req.revealTarget,
-      ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
-      ...(req.goal !== undefined ? { goal: req.goal } : {}),
-      ...(req.confirmArchived ? { confirmArchived: true } : {}),
-    });
+  return (req, asking) =>
+    deps.sendToViaServer(
+      {
+        sourceChatId: req.callerChatId,
+        targetChatId: req.chatId,
+        message: req.message,
+        localId: req.localId,
+        revealTarget: req.revealTarget,
+        ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
+        ...(req.goal !== undefined ? { goal: req.goal } : {}),
+        ...(req.confirmArchived ? { confirmArchived: true } : {}),
+      },
+      asking,
+    );
 }
 
 export interface SendToRequest {
@@ -64,7 +69,8 @@ const SEND_TO_DEDUPE_MS = 30_000;
  * the recipient again; this remembers what each caller just sent each target and
  * answers an identical repeat inside the window as a duplicate. `admit` runs once the
  * call is known not to be a duplicate and before anything is sent (the rate limit).
- * Throws the server's or the owning host's refusal as a `RemoteRelayError`.
+ * Throws the server's or the owning host's refusal. One that says a person must be asked is a refusal
+ * like any other here: nothing was sent, so the claim goes and the approved repeat takes it again.
  */
 export function createSendTo(deps: { daemon: Pick<Daemon, 'chatState'>; deliver: DeliverToChat }) {
   const { daemon, deliver } = deps;
@@ -79,7 +85,7 @@ export function createSendTo(deps: { daemon: Pick<Daemon, 'chatState'>; deliver:
     for (const [k, u] of unsettled) if (now - u.at >= SEND_TO_DEDUPE_MS) unsettled.delete(k);
   };
 
-  return async (req: SendToRequest, admit: () => void): Promise<SendToOutcome> => {
+  return async (req: SendToRequest, asking: Asking, admit: () => void): Promise<SendToOutcome> => {
     const { callerChatId, chatId, message, voicePrefix, goal } = req;
     // Only a caller the user can already see brings its target into view: a hidden
     // automation returning a result must not surface every job in the sidebar. An
@@ -95,19 +101,23 @@ export function createSendTo(deps: { daemon: Pick<Daemon, 'chatState'>; deliver:
     const claimed = req.localId === undefined;
     if (claimed) recent.set(key, Date.now());
     try {
-      return await deliver({
-        callerChatId,
-        chatId,
-        message,
-        localId,
-        revealTarget,
-        ...(voicePrefix !== undefined ? { voicePrefix } : {}),
-        ...(goal !== undefined ? { goal } : {}),
-        ...(req.confirmArchived ? { confirmArchived: true } : {}),
-      });
+      return await deliver(
+        {
+          callerChatId,
+          chatId,
+          message,
+          localId,
+          revealTarget,
+          ...(voicePrefix !== undefined ? { voicePrefix } : {}),
+          ...(goal !== undefined ? { goal } : {}),
+          ...(req.confirmArchived ? { confirmArchived: true } : {}),
+        },
+        asking,
+      );
     } catch (err) {
       if (claimed) recent.delete(key);
-      const definite = err instanceof RemoteRelayError && err.code !== 'sdk_error';
+      const definite =
+        err instanceof Refusal || (err instanceof RemoteRelayError && err.code !== 'sdk_error');
       if (claimed && !definite) unsettled.set(key, { localId, at: Date.now() });
       else unsettled.delete(key);
       throw err;

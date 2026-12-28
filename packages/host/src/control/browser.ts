@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { SensitiveUse } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
 import {
   BrowserNotInstalledError,
@@ -14,8 +15,12 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
-import { SiteNotOpenError } from '../browserSites.js';
-import { callerChat, callerOf, reaches, reaching } from './caller.js';
+import { placeOf, TabMovedError } from '../browserHold.js';
+import { isRelated } from '../permission/reach.js';
+import { turnFor } from '../permission/turn.js';
+import { chatChange, onChat } from '../permission/uses.js';
+import { saidWords } from '../permission/words.js';
+import { callerChat, callerOf } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
   browserClick,
@@ -46,7 +51,8 @@ import {
   type RouteParts,
   type RouteResult,
 } from '@patch/wire/control';
-import type { RouteKit } from './kit.js';
+import { stateWork } from './browserState.js';
+import { asks, open, type RouteKit } from './kit.js';
 
 export interface BrowserDeps {
   daemon: Daemon;
@@ -62,7 +68,6 @@ function browserFailure(err: unknown): Refusal {
   ) {
     return refuse(503, err.code, err);
   }
-  if (err instanceof SiteNotOpenError) return refuse(403, err.code, err);
   if (err instanceof TabNotFoundError || err instanceof RefNotFoundError) {
     return refuse(404, err.code, err);
   }
@@ -70,12 +75,36 @@ function browserFailure(err: unknown): Refusal {
     err instanceof TabInHandoffError ||
     err instanceof UserDrivingError ||
     err instanceof UserHandedBackError ||
-    err instanceof BrowserStoppedError
+    err instanceof BrowserStoppedError ||
+    err instanceof TabMovedError
   ) {
     return refuse(409, err.code, err);
   }
   return refuse(400, 'browser_error', err);
 }
+
+const answered = async <T>(run: () => T | Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (err) {
+    throw browserFailure(err);
+  }
+};
+
+/** What a body says about the tab it is for. */
+interface Target {
+  tabId?: string;
+  url?: string;
+  profile?: BrowserProfile;
+}
+
+/** How a call uses its tab: where it is, by sending it to an address, by giving it to the person, or not at all. */
+type Use = 'stays' | 'goes' | 'hands over' | 'nothing';
+
+const siteUse = (daemon: Daemon, chatId: string, site: string): SensitiveUse => ({
+  action: 'computer.browser-site',
+  subject: { computer: daemon.hostId, site, turn: turnFor(chatId, daemon) },
+});
 
 export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: BrowserDeps): void {
   const { daemon } = deps;
@@ -83,20 +112,50 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   const browser = (): BrowserService => daemon.browser;
   const manager = (): BrowserManager => browser().manager;
 
-  /** Whether the caller sees `tabId`: a tab is its opening chat's, and one with no chat recorded is anyone's. */
-  const seesTab = (req: FastifyRequest, tabId: string): boolean => {
+  /** Whether the caller is shown `tabId`: a tab is its opening chat's, and one with no chat recorded is anyone's. */
+  const isShown = (req: FastifyRequest, tabId: string): boolean => {
     const owner = manager().ownerOf(tabId);
-    return owner === undefined || reaches(req, owner, daemon);
+    const caller = callerOf(req);
+    return owner === undefined || caller.kind === 'host' || isRelated(caller.chatId, owner, daemon);
   };
 
-  /** `tabId`, on a route that acts on that tab. */
-  const tabOf = (req: FastifyRequest, tabId: string): string => {
-    const owner = manager().ownerOf(tabId);
-    if (owner !== undefined) reaching(req, owner, daemon);
-    return tabId;
+  /** What using the tab a body names needs: another chat's tab is a change to that chat. */
+  const tabUses = (req: FastifyRequest, entry: RouteDef, body: object) => {
+    const { tabId } = body as { tabId?: string };
+    const owner = tabId === undefined ? undefined : manager().ownerOf(tabId);
+    const what = entry.path.replace('/internal/browser/', '');
+    return {
+      uses:
+        owner === undefined
+          ? []
+          : onChat(
+              req,
+              owner,
+              daemon,
+              chatChange(owner, `Use its browser: ${what}`, saidWords(body)),
+            ),
+      value: { route: entry.path, owner, body },
+    };
   };
 
-  /** One JSON in, one JSON out; a body naming a tab passes `tabOf` first; every browser failure answers through `browserFailure`. The manager's answer is passed through, so it is asserted to be the route's result. */
+  /** Whether outside content started what the caller does now. */
+  const isRestricted = (req: FastifyRequest): boolean => {
+    const caller = callerOf(req);
+    return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId);
+  };
+
+  /** Where a restricted run's call would use the signed-in browser: a site, blank, or undefined when it does not. */
+  const signedInUse = (req: FastifyRequest, how: Use, body: Target): string | undefined => {
+    if (how === 'nothing' || !isRestricted(req)) return undefined;
+    const at = body.tabId === undefined ? undefined : manager().signedInPlace(body.tabId);
+    const signedIn = body.tabId === undefined ? body.profile !== 'logged-out' : at !== undefined;
+    return signedIn && how === 'goes' ? placeOf(body.url ?? '') : at;
+  };
+
+  /**
+   * One JSON in, one JSON out. The manager's answer is passed through, so it is asserted to be the route's
+   * result. `how` a call uses its tab matters to a restricted run, which a person is asked about site by site.
+   */
   const browserRoute = <D extends RouteDef & { body: object }>(
     entry: D,
     run: (
@@ -104,58 +163,86 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       req: FastifyRequest,
       reply: FastifyReply,
     ) => Promise<unknown> | unknown,
+    how: (body: RouteParts<D>['body']) => Use = () => 'stays',
   ): void => {
-    kit.route(app, entry, async ({ body, req, reply }) => {
-      try {
-        const { tabId } = body as { tabId?: string };
-        if (tabId !== undefined) tabOf(req, tabId);
-        const result = await run(body, req, reply);
+    kit.route(
+      app,
+      entry,
+      asks(({ body, req, reply }) => {
+        const tab = tabUses(req, entry, body as object);
+        const target = body as Target;
+        const use = how(body);
+        const place = signedInUse(req, use, target);
+        const call = () => run(body, req, reply);
+        const held = async (at: string): Promise<unknown> => {
+          if (use === 'stays') return manager().heldTo(target.tabId!, at, call);
+          if (use === 'hands over') {
+            await manager().heldTo(target.tabId!, at, () => undefined);
+            return call();
+          }
+          const went = (await call()) as { tabId?: string };
+          return { ...went, ...(await manager().arrivedAt(went.tabId ?? target.tabId!, at)) };
+        };
+        const asked = place ? [siteUse(daemon, callerChat(req), place)] : [];
         return {
-          ok: true,
-          ...(result && typeof result === 'object' ? result : {}),
-        } as RouteResult<D>;
-      } catch (err) {
-        throw browserFailure(err);
-      }
-    });
+          uses: [...tab.uses, ...asked],
+          // For the site alone one approval covers every call, so nothing of this one is in it.
+          value: asked.length > 0 && tab.uses.length === 0 ? null : tab.value,
+          run: async () => {
+            const result = await answered(() => (place === undefined ? call() : held(place)));
+            return {
+              ok: true,
+              ...(result && typeof result === 'object' ? result : {}),
+            } as RouteResult<D>;
+          },
+        };
+      }),
+    );
   };
 
-  browserRoute(browserOpen, ({ url, profile }, req) =>
-    manager().open({
-      url,
-      ...(profile ? { profile: profile as BrowserProfile } : {}),
-      chatId: callerChat(req),
-    }),
+  browserRoute(
+    browserOpen,
+    ({ url, profile }, req) =>
+      manager().open({
+        url,
+        ...(profile ? { profile: profile as BrowserProfile } : {}),
+        chatId: callerChat(req),
+      }),
+    () => 'goes',
   );
   browserRoute(browserRead, ({ tabId, ...readOpts }) => manager().read(tabId, readOpts));
   browserRoute(browserClick, (b) => manager().click(b.tabId, b.ref));
 
   // Blocks until the user finishes with the tab.
-  browserRoute(browserHandoff, ({ timeoutSeconds, share, ...asked }, req, reply) => {
-    const rest = { ...asked, chatId: callerChat(req) };
-    if (share === true) {
-      if (rest.callbackPort !== undefined || timeoutSeconds !== undefined) {
-        throw refuse(
-          400,
-          'invalid_input',
-          'share cannot be combined with callbackPort or timeoutSeconds',
-        );
+  browserRoute(
+    browserHandoff,
+    ({ timeoutSeconds, share, ...asked }, req, reply) => {
+      const rest = { ...asked, chatId: callerChat(req) };
+      if (share === true) {
+        if (rest.callbackPort !== undefined || timeoutSeconds !== undefined) {
+          throw refuse(
+            400,
+            'invalid_input',
+            'share cannot be combined with callbackPort or timeoutSeconds',
+          );
+        }
+        const { branchId: _branch, ...sharing } = rest;
+        return browser().handoff.share(sharing);
       }
-      const { branchId: _branch, ...sharing } = rest;
-      return browser().handoff.share(sharing);
-    }
-    // The agent's tool call is this request: when its connection goes (the MCP child died, the
-    // turn was stopped) nobody is waiting for the answer, so the hand-off is cancelled.
-    const gone = new AbortController();
-    reply.raw.on('close', () => {
-      if (!reply.raw.writableEnded) gone.abort();
-    });
-    return browser().handoff.request({
-      ...rest,
-      ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1000 } : {}),
-      signal: gone.signal,
-    });
-  });
+      // The agent's tool call is this request: when its connection goes (the MCP child died, the
+      // turn was stopped) nobody is waiting for the answer, so the hand-off is cancelled.
+      const gone = new AbortController();
+      reply.raw.on('close', () => {
+        if (!reply.raw.writableEnded) gone.abort();
+      });
+      return browser().handoff.request({
+        ...rest,
+        ...(timeoutSeconds !== undefined ? { timeoutMs: timeoutSeconds * 1000 } : {}),
+        signal: gone.signal,
+      });
+    },
+    () => 'hands over',
+  );
 
   browserRoute(browserMouse, ({ tabId, ...pointer }, req) =>
     browser().mouse(callerChat(req), tabId, pointer),
@@ -170,8 +257,16 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   browserRoute(browserScreenshot, ({ tabId, ...shotOpts }) =>
     manager().screenshot(tabId, shotOpts),
   );
-  browserRoute(browserClose, (b) => manager().close(b.tabId));
-  browserRoute(browserNavigate, (b) => manager().navigate(b.tabId, b.action, b.url));
+  browserRoute(
+    browserClose,
+    (b) => manager().close(b.tabId),
+    () => 'nothing',
+  );
+  browserRoute(
+    browserNavigate,
+    (b) => manager().navigate(b.tabId, b.action, b.url),
+    (b) => (b.action === 'goto' ? 'goes' : 'stays'),
+  );
   browserRoute(browserSwitchTab, (b) => manager().switchTo(b.tabId));
   browserRoute(browserWait, ({ tabId, ...c }) => manager().waitFor(tabId, c));
   browserRoute(browserInteract, ({ tabId, ...req }) => manager().interact(tabId, req));
@@ -182,35 +277,26 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         b.tabId,
         b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
       )
-    ).filter((d) => seesTab(req, d.tabId)),
+    ).filter(
+      (d) =>
+        b.tabId !== undefined ||
+        (isShown(req, d.tabId) && (!isRestricted(req) || manager().isThrowaway(d.tabId))),
+    ),
   }));
-  /**
-   * The chat a state call is held to the open sites of, or undefined for the whole profile. The
-   * profile is every chat's sign-ins, so a restricted run gets none of it.
-   */
-  const stateHeldTo = (req: FastifyRequest): string | undefined => {
-    const caller = callerOf(req);
-    if (caller.kind === 'host') return undefined;
-    if (daemon.permissionMode.restrictedNow(caller.chatId)) {
-      throw refuse(
-        403,
-        'restricted_run',
-        'patch_browser_state is not available to a run started by outside content: the browser profile holds the sign-ins of every chat on this computer.',
-      );
-    }
-    return daemon.opts.agentsControlChats() ? undefined : caller.chatId;
-  };
-
-  browserRoute(browserState, async ({ tabId, ...asked }, req) => {
-    const heldTo = stateHeldTo(req);
-    const result = await browser().state(tabId, asked, heldTo);
-    return {
-      // `get` returns the state itself; everything else a small summary.
-      ...(asked.action === 'get' ? { state: result } : (result as object)),
-      // What was left out is said, or an agent takes a short list for the whole profile.
-      ...(heldTo !== undefined ? { covers: "only the sites this chat's own tabs are on" } : {}),
-    };
-  });
+  kit.route(
+    app,
+    browserState,
+    asks(async ({ body, req }) => {
+      const { tabId, ...asked } = body;
+      const tab = tabUses(req, browserState, body);
+      const state = await answered(() => stateWork(daemon, callerOf(req), tabId, asked));
+      return {
+        uses: [...tab.uses, ...state.uses],
+        value: { ...tab.value, state: state.value },
+        run: async () => ({ ok: true as const, ...(await answered(state.run)) }),
+      };
+    }),
+  );
   browserRoute(browserEval, (b) =>
     manager().evaluate(b.tabId, b.expression, b.frameUrl ? { frameUrl: b.frameUrl } : {}),
   );
@@ -219,8 +305,18 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   }));
   browserRoute(browserNetwork, ({ tabId, ...o }) => browser().network(tabId, o));
   browserRoute(browserViewport, ({ tabId, ...req }) => manager().setViewport(tabId, req));
-  kit.route(app, browserTabs, async ({ req }) => ({
-    ok: true,
-    tabs: (await manager().tabs()).filter((t) => seesTab(req, t.tabId)),
-  }));
+  kit.route(
+    app,
+    browserTabs,
+    open(async ({ req }) => ({
+      ok: true,
+      tabs: (await manager().tabs())
+        .filter((t) => isShown(req, t.tabId))
+        .map((t) =>
+          t.profile === 'logged-in' && isRestricted(req)
+            ? { ...t, title: '', url: placeOf(t.url) }
+            : t,
+        ),
+    })),
+  );
 }

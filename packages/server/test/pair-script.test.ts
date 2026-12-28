@@ -11,7 +11,7 @@ import { parsePairingUri } from '@patch/wire';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
-import { pairNewSurface } from '../src/pair-admin.js';
+import { pairNewSurface, recoverPairing } from '../src/pair-admin.js';
 
 describe('pairNewSurface', () => {
   let dir: string;
@@ -54,6 +54,40 @@ describe('pairNewSurface', () => {
     });
     expect(res.status).toBe(200);
     expect(((await res.json()) as { credential: string }).credential).toMatch(/^eyJ/);
+  });
+
+  const redeem = (nonce: string, deviceId: string) =>
+    fetch(`${base}/api/auth/pair/complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        nonce,
+        devicePublicKey: generateUserKeypair().publicKey,
+        clientType: 'surface-mobile',
+        deviceId,
+      }),
+    });
+
+  it('pairs no second app, and says how: from an app, or by --recover, which does', async () => {
+    const opts = { baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' };
+    const first = await redeem((await pairNewSurface(opts)).nonce, 'device-1');
+    const { credential } = (await first.json()) as { credential: string };
+    const me = async () =>
+      (await fetch(`${base}/api/auth/me`, { headers: { authorization: `Bearer ${credential}` } }))
+        .status;
+    await expect(pairNewSurface(opts)).rejects.toThrow(
+      /approve it from an app that is already signed in\. .*--recover: it signs every app out/,
+    );
+    expect(await me()).toBe(200);
+
+    const out = await recoverPairing(opts);
+    expect(out.signedOut).toBe(1);
+    expect(await me()).toBe(401);
+    expect((await redeem(parsePairingUri(out.uri).nonce, 'device-2')).status).toBe(200);
+  });
+
+  it('recovers nothing on a server with no account', async () => {
+    await expect(recoverPairing({ baseUrl: base, dataDir: dir })).rejects.toThrow(/no account yet/);
   });
 
   it('reaches a server listening on a Unix socket', async () => {

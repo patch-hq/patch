@@ -6,6 +6,8 @@ import { prompts } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { chatStateFromMeta, lastAssistantMessage } from '../chatState.js';
+import { unmoved } from '../permission/folder.js';
+import type { Work } from '../permission/work.js';
 import { startUnder } from './confinement.js';
 import type { ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
@@ -60,12 +62,6 @@ const PARENTS_ONLY = {
   patch_view_patch: routes.view,
   patch_view_read: routes.view,
   patch_experimental_list: routes.experimentalList,
-  // Only a chat the user is in starts agents: nesting is invisible to them.
-  patch_agent: routes.delegateStart,
-  patch_agent_list: routes.delegateList,
-  patch_agent_send: routes.delegateSend,
-  patch_agent_stop: routes.delegateStop,
-  patch_spawn: routes.spawn,
   // A subagent's final reply IS its report: the host hands it to the parent.
   // Offering a way to "send it to the parent" (refused: there is no side
   // branch, and the parent is not addressable) let the child swap the report
@@ -97,7 +93,7 @@ export type DelegatesHost = ChatPart<
   | 'permissionMode'
   | 'running'
   | 'goals',
-  'generateChatId' | 'agentDefaultModel' | 'agentsControlChats' | 'accountService'
+  'generateChatId' | 'agentDefaultModel' | 'accountService'
 >;
 
 /**
@@ -268,7 +264,8 @@ export class Delegates {
     ];
   }
 
-  async create(opts: {
+  /** A new subagent of `parentChatId`, worked out in full: what it needs, and what starts it. */
+  prepare(opts: {
     parentChatId: string;
     prompt: string;
     /** Short name for the agent; shown on its rows and its return. Defaults to a snippet of the prompt. */
@@ -283,43 +280,58 @@ export class Delegates {
     wait?: boolean;
     /** The parent's tool-use id for the patch_agent call. */
     callId?: string;
-  }): Promise<{ id: string; label: string; result?: Promise<DelegateResult> }> {
+  }): Work<{ id: string; label: string; result?: Promise<DelegateResult> }> {
     const parent = this.host.chatState.require(opts.parentChatId);
-    const start = startUnder(
-      'patch_agent',
-      parent,
-      { folder: opts.folder, disallowedTools: opts.disallowedTools },
-      this.host.opts.agentsControlChats(),
-    );
     const label = opts.title?.trim() || (makePreviewSnippet(opts.prompt) ?? 'subagent');
-    // Allocated here so the waiter is registered before the first turn can settle.
-    const chatId = this.host.opts.generateChatId();
-    const result = opts.wait ? this.wait(chatId) : undefined;
+    const start = startUnder(parent, {
+      kind: 'subagent',
+      folder: opts.folder,
+      disallowedTools: opts.disallowedTools,
+      prompt: opts.prompt,
+      name: label,
+      model: opts.model,
+      preferredAccountId: opts.preferredAccountId,
+    });
     const model = opts.model ?? this.host.opts.agentDefaultModel?.() ?? parent.model;
     // A lock is only ever a person's choice for that chat: an agent does not inherit its parent's.
     const { preferredAccountId } = opts;
-    try {
-      await this.host.spawner.spawn({
-        chatId,
-        folder: start.folder,
-        name: label,
-        ...(model !== undefined ? { model } : {}),
-        permissionMode: start.permissionMode,
-        ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-        prompt: opts.prompt,
-        disabledTools: start.disallowedTools,
-        subagent: {
-          parentChatId: opts.parentChatId,
-          label,
-          ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
-        },
-      });
-    } catch (err) {
-      this.waiters.delete(chatId);
-      throw err;
-    }
-    this.host.running.changed(opts.parentChatId);
-    return { id: chatId, label, ...(result ? { result } : {}) };
+    const chat = {
+      folder: start.folder,
+      name: label,
+      ...(model !== undefined ? { model } : {}),
+      permissionMode: start.permissionMode,
+      ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+      prompt: opts.prompt,
+      disabledTools: start.disallowedTools,
+      subagent: {
+        parentChatId: opts.parentChatId,
+        label,
+      },
+    };
+    // Not part of what is approved: the same request sent again comes from another call.
+    const from = opts.callId !== undefined ? { callId: opts.callId } : {};
+    return {
+      uses: start.needs,
+      value: { chat, folder: start.pinned },
+      run: async () => {
+        // Allocated here so the waiter is registered before the first turn can settle.
+        const chatId = this.host.opts.generateChatId();
+        const result = opts.wait ? this.wait(chatId) : undefined;
+        try {
+          await this.host.spawner.spawn({
+            ...chat,
+            chatId,
+            folder: unmoved(start.pinned!),
+            subagent: { ...chat.subagent, ...from },
+          });
+        } catch (err) {
+          this.waiters.delete(chatId);
+          throw err;
+        }
+        this.host.running.changed(opts.parentChatId);
+        return { id: chatId, label, ...(result ? { result } : {}) };
+      },
+    };
   }
 
   /** A follow-up to one of the caller's subagents; a settled one is re-armed and keeps its context. */

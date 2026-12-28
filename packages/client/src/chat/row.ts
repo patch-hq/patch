@@ -11,6 +11,7 @@ import type {
   PendingWake,
   PermissionMode,
   ReminderEvery,
+  SensitiveCard,
   SnoozeRecord,
   StatusKind,
   TodoItem,
@@ -272,6 +273,8 @@ export interface PendingPermission {
   tool: string;
   description: string | undefined;
   args: unknown;
+  /** A sensitive action's card, drawn in place of the tool. */
+  sensitive?: SensitiveCard;
 }
 
 /** The chat's status as the server sent it, or undefined before its first word. */

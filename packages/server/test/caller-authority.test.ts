@@ -65,6 +65,21 @@ describe('the route table', () => {
     await expect(start(called(() => ({})))).resolves.toBeUndefined();
   });
 
+  it('refuses to start a server whose table admits a host without saying what an agent may do', async () => {
+    const table = ROUTES as Record<string, unknown>;
+    const stated = table['GET /api/hosts'];
+    table['GET /api/hosts'] = ['account', 'host'];
+    try {
+      const app = Fastify();
+      registerCallerAuthority(app, rig.registry);
+      await expect(app.ready()).rejects.toThrow(
+        'admits a host to GET /api/hosts without saying what an agent may do there',
+      );
+    } finally {
+      table['GET /api/hosts'] = stated;
+    }
+  });
+
   it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
     expect(accessOf('GET', '/app/assets/index.js')).toBe('public');
     expect(accessOf('GET', '/api/padx/:id/:link/f/deep/file.png')).toBe('public');
@@ -176,12 +191,6 @@ describe('each kind of caller', () => {
       ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id'],
       ['POST', '/api/hooks/h1/enable', 'POST /api/hooks/:id/enable'],
       ['POST', '/api/hooks/h1/disable', 'POST /api/hooks/:id/disable'],
-      ['PUT', '/api/webhook-access', 'PUT /api/webhook-access'],
-      [
-        'POST',
-        '/api/webhook-subscriptions/j1/allow',
-        'POST /api/webhook-subscriptions/:jobId/allow',
-      ],
       ['PUT', '/api/jobs/j1/outside-access', 'PUT /api/jobs/:id/outside-access'],
       ['POST', '/api/addresses/a1/arm-handshake', 'POST /api/addresses/:id/arm-handshake'],
       ['POST', '/api/auth/pair/start', 'POST /api/auth/pair/start'],
@@ -204,13 +213,25 @@ describe('each kind of caller', () => {
     expect(revoked.statusCode).toBe(200);
   });
 
+  it("a local credential is a file too: an app's kind, but not taken as a person", async () => {
+    const local = await rig.surface('web', 'local-checks');
+    expect((await call(local, 'GET', '/api/chats')).statusCode).toBe(200);
+    for (const [method, url] of [
+      ['POST', '/api/hooks'],
+      ['PUT', '/api/jobs/j1/outside-access'],
+      ['POST', '/api/addresses/a1/arm-handshake'],
+    ] as const) {
+      expect((await call(local, method, url, {})).statusCode, url).toBe(403);
+    }
+  });
+
   it('a server move starts and is confirmed from an app that may mint, not from a screen', async () => {
     const screen = await rig.surface('screen');
     for (const url of ['/api/server-move', '/api/server-move/confirm']) {
       const refused = await call(screen, 'POST', url, { targetHostId: 'host-a' });
       expect(refused.statusCode, url).toBe(403);
       expect(refused.json()).toEqual({ error: 'forbidden' });
-      expect(accessOf('POST', url)).toEqual(['mint']);
+      expect(accessOf('POST', url)).toMatchObject({ scopes: ['mint'] });
     }
     // Admitted, and answered by the handler.
     const web = await rig.surface('web');
@@ -222,7 +243,7 @@ describe('each kind of caller', () => {
       Object.entries(SURFACE_SCOPES)
         .filter(([, scopes]) => scopes.includes(scope))
         .map(([kind]) => kind);
-    expect(holding('person').sort()).toEqual(['desktop', 'mobile', 'screen', 'web']);
+    expect(holding('person').sort()).toEqual(['desktop', 'mobile', 'web']);
     expect(holding('mint').sort()).toEqual(['desktop', 'mobile', 'web']);
   });
 
@@ -357,11 +378,11 @@ describe('a host through its link', () => {
     expect(rig.registry.isRegisteredHost('host-b')).toBe(true);
   });
 
-  it('is not its agents: a route that gives an agent no entry is closed to one', async () => {
+  it('is not its agents: what a host takes the server over with is closed to one', async () => {
     const path = '/api/server-move/keys?moveId=m1';
     const agent = await rig.bridge('host-a', 'GET', path, undefined, 'some-chat');
     expect(agent.status).toBe(403);
-    expect(agent.body).toMatchObject({ error: 'host_only' });
+    expect(agent.body).toMatchObject({ error: 'never_for_agents' });
     expect((await rig.bridge('host-a', 'GET', path)).status).not.toBe(403);
   });
 

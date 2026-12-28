@@ -23,8 +23,11 @@ import {
   afterFailure,
   afterHold,
   afterSuccess,
+  askedOutcome,
+  askedWaits,
   nextWakeAt,
   retryDue,
+  withoutAskers,
   withWanted,
 } from './policy.js';
 import { projectStatus, updateFlags, type CheckRefusal } from './project.js';
@@ -44,6 +47,8 @@ export interface ApplyResult {
   message: string;
   /** The update is real and will apply, but not yet: a call is open, or the build is still being published. */
   deferred?: boolean;
+  /** The server could not be asked, so whether there is an update is not known. */
+  unchecked?: boolean;
 }
 
 export interface UpdateServiceDeps {
@@ -55,6 +60,8 @@ export interface UpdateServiceDeps {
   autoUpdateHosts: () => boolean;
   /** Calls open on this host; an update waits for the last to end. */
   activeCalls: () => number;
+  /** A message to a chat that asked for an update, once the update has ended. */
+  tell: (chatId: string, message: string) => void;
   /** Re-announce the host's self-description after something here changed. */
   announce: () => void;
   logger: Logger;
@@ -80,6 +87,10 @@ export class UpdateService {
   private flight: Promise<ApplyResult> | null = null;
   private staging: Promise<void> | null = null;
   private readonly now: () => number;
+  /** Requests still open for a chat: each is its chat's answer, so nothing is told meanwhile. */
+  private answering = 0;
+  /** This host has finished starting, so a chat can be told something. */
+  private isReady = false;
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -136,28 +147,97 @@ export class UpdateService {
   async ready(): Promise<void> {
     const { patchHome, version, logger } = this.deps;
     await this.change((r) => afterSuccess(r, version, this.now()));
+    this.isReady = true;
+    await this.tellAskers();
     pruneVersions(patchHome, (m) => logger.error(m));
   }
 
   /** Ask the server now and, on an unattended host, install what is found. */
   checkNow(): void {
-    void this.run('scheduled').catch((err: unknown) =>
-      this.deps.logger.warn({ err }, 'self-update: check failed'),
-    );
+    void this.run(askedWaits(this.rec) ? 'manual' : 'scheduled')
+      .then((result) => this.tellAskers(result))
+      .catch((err: unknown) => this.deps.logger.warn({ err }, 'self-update: check failed'));
   }
 
   /** The last open call has ended: an update held for it goes now. */
   callsEnded(): void {
     if (this.rec.outcome?.result === 'held') {
-      void this.run('manual').catch((err: unknown) =>
-        this.deps.logger.error({ err }, 'self-update: install after a call failed'),
-      );
+      void this.run('manual')
+        .then((result) => this.tellAskers(result))
+        .catch((err: unknown) =>
+          this.deps.logger.error({ err }, 'self-update: install after a call failed'),
+        );
     }
   }
 
   /** Update now, whatever the schedule says. Safe to call from any caller. */
   update(): Promise<ApplyResult> {
     return this.run('manual');
+  }
+
+  /** The update `chatId` was allowed has not been answered for yet: asking again is the same request. */
+  owes(chatId: string): boolean {
+    return this.rec.asked?.chatIds.includes(chatId) ?? false;
+  }
+
+  /**
+   * The update a chat was allowed. On the record before anything runs: the restart it brings ends the
+   * request, and a hold can outlast it.
+   */
+  async updateFor(chatId: string): Promise<ApplyResult> {
+    const result = await this.answer(chatId);
+    // Another chat may have been waiting on the same update.
+    await this.tellAskers(result);
+    return result;
+  }
+
+  private async answer(chatId: string): Promise<ApplyResult> {
+    this.answering++;
+    try {
+      const ended = this.owes(chatId) ? askedOutcome(this.rec) : undefined;
+      if (ended) {
+        await this.change((r) => withoutAskers(r, [chatId]));
+        return { applied: ended.result === 'succeeded', message: ended.message };
+      }
+      await this.change((r) => ({
+        ...r,
+        asked: {
+          chatIds: [...new Set([...(r.asked?.chatIds ?? []), chatId])],
+          at: r.asked?.at ?? this.now(),
+        },
+      }));
+      // One already under way is this one, unless it was only the schedule's and chose not to install.
+      const underWay = this.flight && (await this.flight);
+      const result =
+        underWay && (underWay.applied || underWay.deferred) ? underWay : await this.run('manual');
+      // Nothing more will happen, and this is the chat's answer. An installed one is told by the new host.
+      if (!result.applied && !result.deferred) {
+        await this.change((r) => withoutAskers(r, [chatId]));
+      }
+      return result;
+    } finally {
+      this.answering--;
+    }
+  }
+
+  /** Tells the chats that asked how the update went, once it has ended. */
+  private async tellAskers(result?: ApplyResult): Promise<void> {
+    const { asked } = this.rec;
+    if (!asked || !this.isReady || this.answering > 0) return;
+    const ended = askedOutcome(this.rec);
+    // Between the request and this check the build may have been put here some other way, or withdrawn.
+    const nothing =
+      askedWaits(this.rec) && result !== undefined && !result.unchecked && !result.deferred;
+    if (!ended && !nothing) return;
+    const said = !ended
+      ? `had nothing to install: ${result!.message}`
+      : ended.result === 'succeeded'
+        ? `is done: ${ended.message}`
+        : `did not go through: ${ended.message}`;
+    for (const chatId of asked.chatIds) {
+      this.deps.tell(chatId, `[patch] The update of Patch you asked for ${said}`);
+    }
+    await this.change((r) => withoutAskers(r, asked.chatIds));
   }
 
   /**
@@ -227,7 +307,7 @@ export class UpdateService {
       if (check.failed === 'refused') {
         this.refusal = { message: check.reason, at: now, since: this.refusal?.since ?? now };
       }
-      return { applied: false, message: check.reason };
+      return { applied: false, unchecked: true, message: check.reason };
     }
     this.refusal = undefined;
     const wanted =

@@ -51,7 +51,15 @@ import {
   textScript,
 } from './browserScripts.js';
 import { startVirtualDisplay, type VirtualDisplay } from './virtualDisplay.js';
-import { OpenSites } from './browserSites.js';
+import { siteOf, Sites, type SomeState } from './browserSites.js';
+import {
+  placeOf,
+  requestPlace,
+  scriptPlace,
+  TabHold,
+  TabMovedError,
+  type HeldTab,
+} from './browserHold.js';
 
 export class BrowserNotInstalledError extends Error {
   readonly code = 'browser_not_installed' as const;
@@ -279,6 +287,18 @@ export interface StorageState {
   origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
 }
 
+/** A storage state file written by `stateSave`, or Playwright's own. */
+export function readStateFile(path: string): SomeState {
+  try {
+    const { cookies, origins } = JSON.parse(readFileSync(path, 'utf8')) as SomeState;
+    return { ...(cookies ? { cookies } : {}), ...(origins ? { origins } : {}) };
+  } catch (err) {
+    throw new Error(
+      `could not read a storage state from ${path}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 export interface OpenResult {
   tabId: string;
   title: string;
@@ -308,9 +328,11 @@ interface PersistedTab {
   ownerChatId?: string | undefined;
 }
 
-interface Tab {
-  tabId: string;
-  page: Page;
+/** Where the tab was when this was kept; undefined when more than one site had a part in it. */
+type Kept<T> = T & { place?: string | undefined };
+const unkept = <T extends object>({ place: _place, ...entry }: Kept<T>) => entry as unknown as T;
+
+interface Tab extends HeldTab {
   profile: BrowserProfile;
   /** Set only for a 'logged-out' tab: its own throwaway context, closed with it. */
   ephemeralContext?: BrowserContext;
@@ -325,11 +347,11 @@ interface Tab {
   recovering?: Promise<void>;
   /** Told to the agent once, on its next read: what happened to this tab behind its back. */
   notices: string[];
-  consoleLog: ConsoleEntry[];
-  network: NetworkEntry[];
+  consoleLog: Kept<ConsoleEntry>[];
+  network: Kept<NetworkEntry>[];
   responses: Map<number, Response>;
   requestIds: WeakMap<object, number>;
-  dialogs: DialogEntry[];
+  dialogs: Kept<DialogEntry>[];
   /** One-shot answer for the next confirm/prompt, armed by patch_browser_dialog. */
   armedDialog?: { accept: boolean; promptText?: string };
   fileChooser?: FileChooser;
@@ -626,7 +648,7 @@ export class BrowserManager {
   private readonly chatLastStopped = new Map<string, number>();
   private lastStoppedAt: number | undefined;
   private activeTabId: string | undefined;
-  private readonly downloads: DownloadEntry[] = [];
+  private readonly downloads: Kept<DownloadEntry>[] = [];
   private downloadSeq = 0;
 
   constructor(private readonly opts: BrowserManagerOptions) {}
@@ -1291,6 +1313,8 @@ export class BrowserManager {
       ...(init.ownerChatId ? { ownerChatId: init.ownerChatId } : {}),
       ...(init.openerTabId ? { openerTabId: init.openerTabId } : {}),
       lastUrl: init.page.url(),
+      place: placeOf(init.page.url()),
+      moves: 0,
       crashed: false,
       contextDead: false,
       notices: [],
@@ -1319,11 +1343,17 @@ export class BrowserManager {
         text: msg.text(),
         ...(msg.location().url ? { url: msg.location().url } : {}),
         at: Date.now(),
+        place: scriptPlace(page.url(), msg.location().url),
       });
       cap(tab.consoleLog, 500);
     });
     page.on('pageerror', (err) => {
-      tab.consoleLog.push({ type: 'pageerror', text: err.message, at: Date.now() });
+      tab.consoleLog.push({
+        type: 'pageerror',
+        text: err.message,
+        at: Date.now(),
+        place: placeOf(page.url()),
+      });
       cap(tab.consoleLog, 500);
     });
     page.on('request', (req) => {
@@ -1335,6 +1365,7 @@ export class BrowserManager {
         url: req.url(),
         resourceType: req.resourceType(),
         startedAt: Date.now(),
+        place: requestPlace(req),
       });
       if (tab.network.length > 500) {
         for (const dropped of tab.network.splice(0, tab.network.length - 500)) {
@@ -1387,6 +1418,7 @@ export class BrowserManager {
         handled: accept ? 'accepted' : 'dismissed',
         auto,
         at: Date.now(),
+        place: placeOf(page.url()),
       });
       cap(tab.dialogs, 100);
       const answered = accept ? dialog.accept(promptText) : dialog.dismiss();
@@ -1407,6 +1439,10 @@ export class BrowserManager {
     page.on('framenavigated', (frame) => {
       if (frame !== page.mainFrame()) return;
       const url = frame.url();
+      if (tab.place !== placeOf(url)) {
+        tab.place = placeOf(url);
+        tab.moves++;
+      }
       if (url && url !== 'about:blank') {
         tab.lastUrl = url;
         if (this.tabsById.get(tab.tabId) === tab) this.persistTabs();
@@ -1439,7 +1475,8 @@ export class BrowserManager {
 
   private saveDownload(tab: Tab, download: Download): void {
     const filename = download.suggestedFilename();
-    const entry: DownloadEntry = {
+    const entry: Kept<DownloadEntry> = {
+      place: tab.place,
       tabId: tab.tabId,
       filename,
       url: redactUrl(download.url()),
@@ -1471,7 +1508,7 @@ export class BrowserManager {
     if (tabId) await this.agentTurn(tabId);
     const deadline = Date.now() + waitMs;
     const pick = (): DownloadEntry[] =>
-      this.downloads.filter((d) => (tabId ? d.tabId === tabId : true));
+      this.hold.own(this.downloads.filter((d) => (tabId ? d.tabId === tabId : true)));
     while (
       waitMs > 0 &&
       (pick().length === 0 || pick().some((d) => d.state === 'saving')) &&
@@ -1479,7 +1516,7 @@ export class BrowserManager {
     ) {
       await new Promise((r) => setTimeout(r, 100));
     }
-    return pick().map((d) => ({ ...d }));
+    return pick().map(unkept);
   }
 
   private locatorFor(tab: Tab, ref: string): Locator {
@@ -1490,7 +1527,7 @@ export class BrowserManager {
   private async requireLocator(tab: Tab, ref: string): Promise<Locator> {
     if (!/^[A-Za-z0-9]+$/.test(ref)) throw new RefNotFoundError(ref);
     const sel = `[data-patch-ref="${ref}"]`;
-    for (const frame of tab.page.frames()) {
+    for (const frame of this.hold.frames(tab.page)) {
       const locator = frame.locator(sel);
       if ((await locator.count()) > 0) return locator.first();
     }
@@ -1557,6 +1594,39 @@ export class BrowserManager {
     };
   }
 
+  // ---- Held to one site -------------------------------------------------------
+
+  private readonly hold = new TabHold();
+
+  /** Where a tab with sign-ins is, without reopening one that was lost. Undefined for a throwaway tab, or none. */
+  signedInPlace(tabId: string): string | undefined {
+    const tab = this.tabsById.get(tabId);
+    if (tab) return tab.profile === 'logged-in' ? tab.place : undefined;
+    const saved = this.readPersistedTab(tabId);
+    return saved && placeOf(saved.url);
+  }
+
+  /** Whether the tab is open and has no sign-ins. */
+  isThrowaway(tabId: string): boolean {
+    return this.tabsById.get(tabId)?.profile === 'logged-out';
+  }
+
+  /** Runs a call on the tab, held to `place`. */
+  async heldTo<T>(tabId: string, place: string, call: () => Promise<T> | T): Promise<T> {
+    await this.agentTurn(tabId);
+    return this.hold.run(await this.tabFor(tabId), place, call);
+  }
+
+  /** The title and address of a tab that has just been sent somewhere, if that is where it is. */
+  arrivedAt(tabId: string, place: string): Promise<{ title: string; url: string }> {
+    const tab = this.requireTab(tabId);
+    if (tab.place !== place) throw new TabMovedError(tabId, tab.place, true);
+    return this.hold.run(tab, place, async () => ({
+      title: await tab.page.title(),
+      url: tab.page.url(),
+    }));
+  }
+
   // ---- Reading ---------------------------------------------------------------
 
   /**
@@ -1620,7 +1690,7 @@ export class BrowserManager {
   private async snapshotFrames(tab: Tab): Promise<SnapshotNode[]> {
     const out: SnapshotNode[] = [];
     const main = tab.page.mainFrame();
-    for (const frame of tab.page.frames()) {
+    for (const frame of this.hold.frames(tab.page)) {
       const isMain = frame === main;
       const prefix = isMain ? '' : `f${this.frameNumber(tab, frame)}`;
       let nodes: SnapshotNode[];
@@ -1632,6 +1702,7 @@ export class BrowserManager {
         this.opts.logger.info({ err, url: frame.url() }, 'browser: skipped a frame while reading');
         continue;
       }
+      if (!this.hold.mayRead(frame)) continue;
       if (!isMain) for (const n of nodes) n.frame = frame.url();
       out.push(...nodes);
     }
@@ -1641,15 +1712,15 @@ export class BrowserManager {
   private async pageText(tab: Tab, ref: string | undefined): Promise<string> {
     if (ref) {
       await this.requireLocator(tab, ref);
-      for (const frame of tab.page.frames()) {
+      for (const frame of this.hold.frames(tab.page)) {
         const text = (await frame.evaluate(textScript(ref))) as string | null;
-        if (text !== null) return text;
+        if (text !== null && this.hold.mayRead(frame)) return text;
       }
       throw new RefNotFoundError(ref);
     }
     const parts: string[] = [];
     const main = tab.page.mainFrame();
-    for (const frame of tab.page.frames()) {
+    for (const frame of this.hold.frames(tab.page)) {
       let text: string | null;
       try {
         text = (await frame.evaluate(textScript(undefined))) as string | null;
@@ -1657,7 +1728,7 @@ export class BrowserManager {
         if (frame === main) throw err;
         continue;
       }
-      if (!text) continue;
+      if (!text || !this.hold.mayRead(frame)) continue;
       parts.push(frame === main ? text : `[iframe ${frame.url()}]\n${text}`);
     }
     return parts.join('\n\n');
@@ -1769,7 +1840,7 @@ export class BrowserManager {
         }
         if (c.selector !== undefined) {
           await page
-            .locator(c.selector)
+            .locator(this.hold.selector(c.selector))
             .first()
             .waitFor({ state: c.state ?? 'visible', timeout: left() });
         }
@@ -1799,7 +1870,7 @@ export class BrowserManager {
   private async target(tab: Tab, t: { ref?: string; selector?: string }): Promise<Locator> {
     if (t.ref) return this.requireLocator(tab, t.ref);
     if (t.selector) {
-      const locator = tab.page.locator(t.selector).first();
+      const locator = tab.page.locator(this.hold.selector(t.selector)).first();
       if ((await locator.count()) === 0) throw new Error(`no element matches "${t.selector}"`);
       return locator;
     }
@@ -1918,50 +1989,48 @@ export class BrowserManager {
         ...(req.promptText !== undefined ? { promptText: req.promptText } : {}),
       };
     }
-    return { armed: tab.armedDialog !== undefined, dialogs: tab.dialogs.map((d) => ({ ...d })) };
+    return {
+      armed: tab.armedDialog !== undefined,
+      dialogs: this.hold.own(tab.dialogs).map(unkept),
+    };
   }
 
   // ---- State ---------------------------------------------------------------------
 
-  /** The sites `chatId`'s own tabs are on, in the profile `tab` is in. */
-  private sitesOf(chatId: string, tab: Tab): OpenSites {
+  /** The address `tabId` is at, and the sites `chatId`'s own tabs are on in the same profile. */
+  async sitesFrom(tabId: string, chatId: string): Promise<{ page: string; own: Sites }> {
+    const tab = await this.tabFor(tabId);
     const context = tab.page.context();
-    return new OpenSites(
-      [...this.tabsById.values()]
-        .filter(
-          (t) => t.ownerChatId === chatId && !t.page.isClosed() && t.page.context() === context,
-        )
-        .map((t) => t.page.url()),
+    const own = [...this.tabsById.values()].filter(
+      (t) => t.ownerChatId === chatId && !t.page.isClosed() && t.page.context() === context,
     );
+    return { page: tab.page.url(), own: new Sites(own.map((t) => t.page.url())) };
   }
 
-  /**
-   * Cookies and localStorage of the tab's browser context (the whole profile, not just this tab).
-   * `onlyFor` on this and the calls below: a chat held to the sites its own tabs are on.
-   */
-  async stateGet(tabId: string, domain?: string, onlyFor?: string): Promise<StorageState> {
+  /** The tab, on the agent's turn, and still on the site of `page` when one is given. */
+  private async tabStillOn(tabId: string, page: string | undefined): Promise<Tab> {
     await this.agentTurn(tabId);
     const tab = await this.tabFor(tabId);
-    const all = (await tab.page.context().storageState()) as unknown as StorageState;
-    const state = onlyFor === undefined ? all : this.sitesOf(onlyFor, tab).within(all);
-    if (!domain) return state;
-    const match = (d: string): boolean => d.replace(/^\./, '').endsWith(domain.replace(/^\./, ''));
-    return {
-      cookies: state.cookies.filter((c) => match(String(c['domain'] ?? ''))),
-      origins: state.origins.filter((o) => {
-        try {
-          return match(new URL(o.origin).hostname);
-        } catch {
-          return false;
-        }
-      }),
-    };
+    if (page !== undefined && siteOf(tab.page.url()) !== siteOf(page)) {
+      throw new Error(
+        'the tab moved to another site after this was asked for. Nothing was changed.',
+      );
+    }
+    return tab;
+  }
+
+  /** Cookies and localStorage of the tab's browser context (the whole profile, not just this tab), or `sites`' part of it. */
+  async stateGet(tabId: string, sites: Sites | 'all' = 'all'): Promise<StorageState> {
+    await this.agentTurn(tabId);
+    const tab = await this.tabFor(tabId);
+    const state = (await tab.page.context().storageState()) as unknown as StorageState;
+    return sites === 'all' ? state : sites.within(state);
   }
 
   /**
    * Put cookies and localStorage into the tab's browser context — a saved
    * sign-in. `localStorage` goes to the tab's current origin; `origins` names
-   * others, written without touching the network.
+   * others, written without touching the network. `page`: where the tab was when this was asked for.
    */
   async stateSet(
     tabId: string,
@@ -1970,19 +2039,9 @@ export class BrowserManager {
       origins?: StorageState['origins'];
       localStorage?: Record<string, string>;
     },
-    onlyFor?: string,
+    page?: string,
   ): Promise<{ cookies: number; origins: number; localStorageKeys: number }> {
-    await this.agentTurn(tabId);
-    const tab = await this.tabFor(tabId);
-    if (onlyFor !== undefined) {
-      this.sitesOf(onlyFor, tab).assertCover({
-        cookies: state.cookies ?? [],
-        origins: [
-          ...(state.origins ?? []).map((o) => o.origin),
-          ...(state.localStorage ? [tab.page.url()] : []),
-        ],
-      });
-    }
+    const tab = await this.tabStillOn(tabId, state.localStorage ? page : undefined);
     const context = tab.page.context();
     let keys = 0;
     if (state.cookies && state.cookies.length > 0) {
@@ -2026,63 +2085,36 @@ export class BrowserManager {
     }
   }
 
-  /** Save the whole storage state to a file on THIS host (mode 600), returning only counts. */
+  /** Save the storage state, or `sites`' part of it, to a file on THIS host (mode 600), returning only counts. */
   async stateSave(
     tabId: string,
     path: string,
-    domain?: string,
-    onlyFor?: string,
+    sites: Sites | 'all' = 'all',
   ): Promise<{ path: string; cookies: number; origins: number }> {
-    const state = await this.stateGet(tabId, domain, onlyFor);
+    const state = await this.stateGet(tabId, sites);
     writeFileSync(path, JSON.stringify(state, null, 2), { mode: 0o600 });
     return { path, cookies: state.cookies.length, origins: state.origins.length };
   }
 
-  /** Load a storage state file written by `stateSave` (or Playwright's own) into the tab's context. */
-  async stateLoad(
-    tabId: string,
-    path: string,
-    onlyFor?: string,
-  ): Promise<{ cookies: number; origins: number; localStorageKeys: number }> {
-    let parsed: Partial<StorageState>;
-    try {
-      parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<StorageState>;
-    } catch (err) {
-      throw new Error(
-        `could not read a storage state from ${path}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-    return this.stateSet(
-      tabId,
-      {
-        ...(parsed.cookies ? { cookies: parsed.cookies } : {}),
-        ...(parsed.origins ? { origins: parsed.origins } : {}),
-      },
-      onlyFor,
-    );
-  }
-
-  /** Clear the context's cookies and/or the current origin's localStorage. */
+  /** Clear the context's cookies, or `sites`' of them, and/or the current origin's localStorage. `page` as for `stateSet`. */
   async stateClear(
     tabId: string,
     what: { cookies?: boolean; localStorage?: boolean },
-    onlyFor?: string,
+    sites: Sites | 'all' = 'all',
+    page?: string,
   ): Promise<void> {
-    await this.agentTurn(tabId);
-    const tab = await this.tabFor(tabId);
+    const tab = await this.tabStillOn(tabId, what.localStorage ? page : undefined);
     const context = tab.page.context();
-    if (onlyFor !== undefined) {
-      const sites = this.sitesOf(onlyFor, tab);
-      if (what.localStorage) sites.assertCover({ cookies: [], origins: [tab.page.url()] });
-      if (what.cookies) {
-        const gone = (await context.cookies()).filter((c) => sites.hasCookie({ ...c }));
-        // Expired by a past date, not `clearCookies` with a filter: that sends `expires: 0`, which
-        // the Patch app's browser reads as a session cookie and keeps.
-        if (gone.length > 0) {
-          await context.addCookies(gone.map((c) => ({ ...c, value: '', expires: 1 })));
-        }
+    if (what.cookies && sites === 'all') {
+      await context.clearCookies();
+    } else if (what.cookies && sites !== 'all') {
+      const gone = (await context.cookies()).filter((c) => sites.hasCookie({ ...c }));
+      // Expired by a past date, not `clearCookies` with a filter: that sends `expires: 0`, which
+      // the Patch app's browser reads as a session cookie and keeps.
+      if (gone.length > 0) {
+        await context.addCookies(gone.map((c) => ({ ...c, value: '', expires: 1 })));
       }
-    } else if (what.cookies) await context.clearCookies();
+    }
     if (what.localStorage) await tab.page.evaluate('localStorage.clear()');
   }
 
@@ -2098,7 +2130,7 @@ export class BrowserManager {
     const tab = await this.tabFor(tabId);
     let target: Page | Frame = tab.page;
     if (opts.frameUrl) {
-      const frame = tab.page.frames().find((f) => f.url().includes(opts.frameUrl!));
+      const frame = this.hold.frames(tab.page).find((f) => f.url().includes(opts.frameUrl!));
       if (!frame) throw new Error(`no frame whose address contains "${opts.frameUrl}"`);
       target = frame;
     }
@@ -2119,10 +2151,10 @@ export class BrowserManager {
   ): ConsoleEntry[] {
     this.assertAgentTurnNow(tabId);
     const tab = this.requireTab(tabId);
-    let list = tab.consoleLog.filter((e) => !opts.level || e.type === opts.level);
+    let list = this.hold.own(tab.consoleLog).filter((e) => !opts.level || e.type === opts.level);
     list = list.slice(-(opts.limit ?? 100));
     if (opts.clear) tab.consoleLog.length = 0;
-    return list.map((e) => ({ ...e }));
+    return list.map(unkept);
   }
 
   networkRequests(
@@ -2131,9 +2163,11 @@ export class BrowserManager {
   ): NetworkEntry[] {
     this.assertAgentTurnNow(tabId);
     const tab = this.requireTab(tabId);
-    let list = tab.network.filter((e) => !opts.urlContains || e.url.includes(opts.urlContains));
+    let list = this.hold
+      .own(tab.network)
+      .filter((e) => !opts.urlContains || e.url.includes(opts.urlContains));
     list = list.slice(-(opts.limit ?? 100));
-    const out = list.map((e) => ({ ...e }));
+    const out = list.map(unkept);
     if (opts.clear) {
       tab.network.length = 0;
       tab.responses.clear();
@@ -2149,7 +2183,9 @@ export class BrowserManager {
   ): Promise<{ id: number; mimeType: string; text?: string; bytes: number; truncated?: boolean }> {
     await this.agentTurn(tabId);
     const tab = this.requireTab(tabId);
-    const res = tab.responses.get(id);
+    const res = this.hold.own(tab.network).some((e) => e.id === id)
+      ? tab.responses.get(id)
+      : undefined;
     if (!res)
       throw new Error(`no response recorded for request ${id} (never finished, or aged out)`);
     let body: Buffer;
@@ -2243,7 +2279,7 @@ export class BrowserManager {
     let buf: Buffer;
     if (opts.ref) {
       const el = await this.requireLocator(tab, opts.ref);
-      buf = await el.screenshot({ type: 'png', scale: 'css' });
+      buf = await el.screenshot({ type: 'png', scale: 'css', ...(await this.hold.mask(tab.page)) });
     } else {
       buf = await tab.page.screenshot({
         type: 'png',
@@ -2251,6 +2287,7 @@ export class BrowserManager {
         // must never change the coordinates the agent reads off a screenshot.
         scale: 'css',
         ...(opts.fullPage ? { fullPage: true } : {}),
+        ...(await this.hold.mask(tab.page)),
       });
     }
     return { data: buf.toString('base64'), mimeType: 'image/png' };

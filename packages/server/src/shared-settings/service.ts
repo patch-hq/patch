@@ -75,6 +75,7 @@ export class SharedSettingsService {
     this.store.currentVersion(...a);
   readonly secretsSummary: Snapshots['secretsSummary'] = (...a) =>
     this.snapshots.secretsSummary(...a);
+  readonly accountName: Snapshots['accountName'] = (...a) => this.snapshots.accountName(...a);
   readonly accountState: Snapshots['accountState'] = (...a) => this.snapshots.accountState(...a);
   readonly onChanged: Snapshots['onChanged'] = (...a) => this.snapshots.onChanged(...a);
   readonly onAccountStates: Snapshots['onAccountStates'] = (...a) =>

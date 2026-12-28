@@ -13,6 +13,7 @@ import { attachHostLogRelay } from '../host-log.js';
 import { registerMcpAppRoutes } from '../mcp-app-routes.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { UNREPORTED_HOST_TTL_MS } from '../registry.js';
+import type { Permissions } from '../permissions/permit.js';
 import type { ServerQueue } from '../server-queue.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
@@ -34,7 +35,7 @@ export function buildHostsArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string },
+  deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string; permissions: Permissions },
 ): HostsArea {
   const { log, registry, idGenerator, connections, hostLink, refuseAway } = core;
   const { hub, serverQueue, downloadsDir } = deps;
@@ -260,6 +261,7 @@ export function buildHostsArea(
     hostLink,
     hostFiles,
     roster: core.store.roster,
+    permissions: deps.permissions,
   });
   app.addHook('onClose', async () => detachHostLog());
   registerMcpAppRoutes(app, {

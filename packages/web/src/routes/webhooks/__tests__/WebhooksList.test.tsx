@@ -76,12 +76,10 @@ describe('the list', () => {
     expect(openRef).toHaveBeenCalledWith({ kind: 'webhookGroup', groupId: 'g_p' }, 'add');
   });
 
-  it('opens New webhook and Chat access', async () => {
+  it('opens New webhook', async () => {
     renderList();
     fireEvent.click(await screen.findByTestId('wh-new'));
     expect(openRef).toHaveBeenCalledWith({ kind: 'webhook', addressId: 'new' }, 'add');
-    fireEvent.click(screen.getByTestId('wh-chat-access'));
-    expect(openRef).toHaveBeenCalledWith({ kind: 'webhookAccess' }, 'add');
   });
 });
 

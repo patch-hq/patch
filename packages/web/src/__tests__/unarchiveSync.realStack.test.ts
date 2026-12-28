@@ -68,6 +68,10 @@ interface HarnessModule {
   expectReply(client: TestClient, chatId: string, label: string): Promise<unknown>;
   until(pred: () => boolean | Promise<boolean>, timeoutMs: number, label: string): Promise<void>;
 }
+// First, the in-memory key store the server's own tests run with: without it
+// the server would keep its key in this machine's own.
+const keyStorePath = '../../../server/test/helpers/key-store-setup.js';
+await import(/* @vite-ignore */ keyStorePath);
 const harnessPath = '../../../server/test/e2e/harness.js';
 const { startHarness, expectReply, until } = (await import(
   /* @vite-ignore */ harnessPath

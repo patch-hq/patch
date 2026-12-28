@@ -177,6 +177,8 @@ function onlyCurrent(matches: ChatEntry[]): ChatEntry | undefined {
   return current.length === 1 ? current[0] : undefined;
 }
 
+const CHAT_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
 /**
  * The one chat a call means by an id or a spoken name (spec/07 § A call to the
  * Manager, § A call stays on its chat): an id or an exact name wins, otherwise
@@ -205,6 +207,18 @@ export function resolveChat(listing: ChatEntry[], chat: string, callerChatId?: s
   if (partial.length === 1) return partial[0]!;
   const partialCurrent = onlyCurrent(partial);
   if (partialCurrent) return partialCurrent;
+  // A listing leaves out chats the caller has not started; naming one by its id is asked about when it is used.
+  if (CHAT_ID.test(wanted)) {
+    return {
+      chatId: wanted,
+      name: null,
+      folder: '',
+      status: 'active',
+      hidden: false,
+      snoozed: false,
+      job: false,
+    };
+  }
   if (partial.length === 0) {
     throw new ChatLookupError(`No chat matches "${wanted}".`);
   }

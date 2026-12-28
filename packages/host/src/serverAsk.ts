@@ -14,6 +14,7 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import type { LinkPort } from './linkPort.js';
+import { throwIfSensitive, type Asking } from './permission/asking.js';
 import { rows, type FrameTable } from './link/router.js';
 import { deadline } from './deadline.js';
 
@@ -162,7 +163,8 @@ export function createServerAsk(deps: ServerAskDeps) {
     async hostLog(
       sourceChatId: string,
       target: { host: string } | { chatId: string },
-      lines?: number,
+      lines: number | undefined,
+      asking: Asking,
     ): Promise<{ hostId: string; path: string; lines: string[] }> {
       const requestId = randomUUID();
       const answer = await ask<PatchHostLogResponseEvent>({
@@ -177,8 +179,10 @@ export function createServerAsk(deps: ServerAskDeps) {
           sourceChatId,
           ...target,
           ...(lines !== undefined ? { lines } : {}),
+          ...asking,
         },
       });
+      throwIfSensitive(answer.sensitive);
       if (!answer.ok || !answer.result) {
         throw new Error(`patch_host_log: ${answer.error?.message ?? 'the server gave no log'}`);
       }

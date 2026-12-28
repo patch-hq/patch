@@ -20,7 +20,6 @@ function Row({ sub }: { sub: ChatSubscription }): JSX.Element {
             {sub.targetWords}
           </span>
           <span data-testid="subscribed-line">{sub.line}</span>
-          {sub.pending ? <span className="sub-pending">Not allowed yet</span> : null}
         </span>
         <button
           type="button"

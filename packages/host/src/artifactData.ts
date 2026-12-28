@@ -2,14 +2,15 @@
 // agent's own edit, a script it runs), the server is sent the new contents, and every open copy of
 // the page shows them. The pages followed are kept on disk, so a host restart carries on.
 
-import { readFileSync, unwatchFile, watchFile } from 'node:fs';
+import { unwatchFile, watchFile } from 'node:fs';
 import type { ServerApiRpc } from './accountsClient.js';
 import {
   ArtifactInputError,
-  resolveChatFile,
-  statWithin,
+  ownFile,
+  pinFile,
+  readPinned,
   type ChatFileRoots,
-} from './artifacts.js';
+} from './chatFiles.js';
 import { readJson, writeJsonAtomic } from './turnDir.js';
 
 export const MAX_ARTIFACT_DATA_BYTES = 1024 * 1024;
@@ -23,19 +24,20 @@ export function readArtifactData(
   roots: ChatFileRoots,
   path: string,
 ): { absPath: string; data: unknown } {
-  const { absPath } = resolveChatFile(roots.folder, path, roots.extraRoots);
-  if (!/\.json$/i.test(absPath)) throw new ArtifactInputError(`data must be a .json file: ${path}`);
-  statWithin(absPath, 'artifact data', MAX_ARTIFACT_DATA_BYTES);
+  if (!/\.json$/i.test(path)) throw new ArtifactInputError(`data must be a .json file: ${path}`);
+  const limit = { label: 'artifact data', max: MAX_ARTIFACT_DATA_BYTES };
+  const file = ownFile(roots, pinFile(roots, path, limit));
+  const text = readPinned(file).toString('utf8');
   let data: unknown;
   try {
-    data = JSON.parse(readFileSync(absPath, 'utf8'));
+    data = JSON.parse(text);
   } catch (err) {
     throw new ArtifactInputError(`${path} is not valid JSON: ${(err as Error).message}`);
   }
   if (typeof data !== 'object' || data === null) {
     throw new ArtifactInputError(`${path} must hold a JSON object or list`);
   }
-  return { absPath, data };
+  return { absPath: file.absPath, data };
 }
 
 interface Followed {

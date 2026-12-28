@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
-import type { ChatPermissionRequestEvent, PermissionDecisionBy, WireEvent } from '@patch/wire';
+import type {
+  ChatPermissionRequestEvent,
+  PermissionDecisionBy,
+  SensitiveCard,
+  WireEvent,
+} from '@patch/wire';
 import {
   QUESTION_EXPIRY_SECONDS_DEFAULT,
   QUESTION_EXPIRY_SECONDS_MAX,
@@ -37,6 +42,8 @@ export interface PermissionResult {
   approve: boolean;
   updatedInput?: Record<string, unknown>;
   denyMessage?: string;
+  /** Who settled it: the person, the clock, or the turn ending. */
+  by: PermissionDecisionBy;
   /** "Allow all of this tool for the session" was picked. */
   sessionAllow?: boolean;
 }
@@ -53,14 +60,18 @@ export interface PermissionAnswer {
   userReason?: string;
   /** Off the wire: who decided. Absent → the user. */
   by?: PermissionDecisionBy;
+  /** It came from the person in an app, the only thing that approves a sensitive action. */
+  fromApp?: true;
 }
 
 interface Request {
   ev: ChatPermissionRequestEvent;
   /** Absolute path of the file an edit request would change, for the file browser's dirty marker. */
   editPath?: string;
-  /** Unblocks the SDK's `canUseTool`; absent for a request raised without one (dev mock, injected). */
-  gate?: (result: PermissionResult) => void;
+  /** Everything waiting on the answer; empty for a request nothing waits on (dev mock, injected). */
+  gates: Array<(result: PermissionResult) => void>;
+  /** The chat whose turn waits on it: a subagent's request is shown on its parent. */
+  heldBy: string;
   /** What the agent is told if the request runs out, fixed when it was asked. */
   expiredMessage?: string;
 }
@@ -119,9 +130,14 @@ export class ChatPermissions {
     return this.requestsFor(chatId).length > 0;
   }
 
-  /** The approvals outstanding on `chatId`, oldest first: every request but a question, which a yes or no does not answer. */
+  /**
+   * The approvals outstanding on `chatId` that a spoken yes or no may answer, oldest first: not a question,
+   * which neither answers, nor a sensitive action, which only the person in an app does.
+   */
   approvalsFor(chatId: string): ChatPermissionRequestEvent[] {
-    return this.requestsFor(chatId).filter((ev) => ev.request.tool !== ASK_USER_QUESTION);
+    return this.requestsFor(chatId).filter(
+      ({ request }) => request.tool !== ASK_USER_QUESTION && request.sensitive === undefined,
+    );
   }
 
   /** The most recent request outstanding on `chatId`. */
@@ -157,7 +173,7 @@ export class ChatPermissions {
     });
     if (refused) {
       this.host.logger.warn({ chatId, tool }, refused.log);
-      return Promise.resolve({ approve: false, denyMessage: refused.message });
+      return Promise.resolve({ approve: false, denyMessage: refused.message, by: 'cancelled' });
     }
     if (tool === 'Bash') {
       this.host.logger.warn(
@@ -177,12 +193,44 @@ export class ChatPermissions {
     });
   }
 
+  /**
+   * Put a sensitive action the server asks about to the person, whatever the chat's mode. The server gives
+   * identical requests one id, so they share a card and each has its answer. A subagent's is shown on the
+   * chat above it that the person has open, however many subagents are between.
+   */
+  ask(chatId: string, approvalId: string, card: SensitiveCard): Promise<PermissionResult> {
+    return new Promise((gate) => {
+      const open = this.requests.get(approvalId);
+      if (open) {
+        open.gates.push(gate);
+        return;
+      }
+      let shownOn = chatId;
+      let above: string | undefined;
+      while ((above = this.host.chatState.get(shownOn)?.subagent?.parentChatId)) shownOn = above;
+      this.raise(
+        shownOn,
+        { requestId: approvalId, tool: card.title, args: {}, sensitive: card },
+        undefined,
+        gate,
+        chatId,
+      );
+    });
+  }
+
   /** Announce a request on `chatId` and hold it until it is answered. */
   raise(
     chatId: string,
-    perm: { requestId: string; tool: string; args: unknown; description?: string | undefined },
+    perm: {
+      requestId: string;
+      tool: string;
+      args: unknown;
+      description?: string | undefined;
+      sensitive?: SensitiveCard;
+    },
     branchId?: string,
     gate?: (result: PermissionResult) => void,
+    heldBy: string = chatId,
   ): void {
     const { requestId, tool } = perm;
     persistPendingDecision(dirname(this.host.metaStore.pathFor(chatId)), {
@@ -210,6 +258,7 @@ export class ChatPermissions {
         args: perm.args,
         ...(perm.description !== undefined ? { description: perm.description } : {}),
         ...(edit ? { proposedDiff: edit.proposedDiff } : {}),
+        ...(perm.sensitive !== undefined ? { sensitive: perm.sensitive } : {}),
       },
       seq: this.host.events.nextSeq(chatId),
       ...(window
@@ -227,18 +276,19 @@ export class ChatPermissions {
             ),
           }
         : {}),
-      ...(gate ? { gate } : {}),
+      gates: gate ? [gate] : [],
+      heldBy,
       ...(window ? { expiredMessage: window.denyMessage } : {}),
     });
     const question = tool === ASK_USER_QUESTION;
-    this.host.turnControl.register(chatId, {
+    this.host.turnControl.register(heldBy, {
       id: requestId,
       kind: question ? 'question' : 'permission',
       outlivesTurn: true,
       // A message answers a question; an approval is a turn paused on purpose.
       ...(question ? { message: 'answers' as const } : {}),
       ...(isActive ? {} : { branchId: resolvedBranch }),
-      release: (cause) => this.release(chatId, requestId, cause),
+      release: (cause) => this.release(heldBy, requestId, cause),
     });
     this.host.events.emit(ev);
     // A side branch's request raises the chat's aggregate status only.
@@ -287,9 +337,12 @@ export class ChatPermissions {
     }
     const { chatId, requestId } = req.ev;
     const tool = req.ev.request.tool;
+    if (req.ev.request.sensitive !== undefined && ans.decision !== 'deny' && !ans.fromApp) {
+      throw new Error(`"${tool}" on chat ${chatId} is approved only by the person in an app`);
+    }
     this.requests.delete(requestId);
     this.timers.clear(requestId);
-    this.host.turnControl.unregister(chatId, requestId);
+    this.host.turnControl.unregister(req.heldBy, requestId);
     clearPendingDecision(dirname(this.host.metaStore.pathFor(chatId)), requestId);
 
     // A payload the tool cannot take denies the call and says why; it is never downgraded to a plain approval.
@@ -321,12 +374,14 @@ export class ChatPermissions {
       },
       { sync: true },
     );
-    req.gate?.({
+    const result: PermissionResult = {
       approve,
+      by: ans.by ?? 'user',
       ...(decision === 'approve_with_session_allow' ? { sessionAllow: true } : {}),
       ...(updatedInput !== undefined ? { updatedInput } : {}),
       ...(denyMessage !== undefined ? { denyMessage } : {}),
-    });
+    };
+    for (const gate of req.gates) gate(result);
     if (editError) {
       this.host.logger.error(
         { chatId, requestId, tool },

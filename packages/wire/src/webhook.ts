@@ -478,13 +478,6 @@ export const WebhookRequestPage = z
   .strict();
 export type WebhookRequestPage = z.infer<typeof WebhookRequestPage>;
 
-/** Which chats may read secrets and the log, subscribe, and change webhooks (spec/08 § Chat access). */
-export const WebhookAccess = z
-  .object({ mode: z.enum(['any', 'list']), chatIds: z.array(z.string().min(1)) })
-  .strict();
-export type WebhookAccess = z.infer<typeof WebhookAccess>;
-export const DEFAULT_WEBHOOK_ACCESS: WebhookAccess = { mode: 'list', chatIds: [] };
-
 /** A chat's subscription as the chat's tools show it. */
 export const WebhookSubscription = z
   .object({
@@ -493,8 +486,6 @@ export const WebhookSubscription = z
     filter: z.string().nullable(),
     webhook: z.object({ id: z.string(), name: z.string() }).strict().optional(),
     group: z.object({ id: z.string(), name: z.string() }).strict().optional(),
-    /** Waiting for the user to allow the chat; not delivering yet. */
-    pending: z.boolean(),
   })
   .strict();
 export type WebhookSubscription = z.infer<typeof WebhookSubscription>;

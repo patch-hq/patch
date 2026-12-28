@@ -15,7 +15,7 @@
 // produce `not_found`; everything else is `internal` (logged with stack).
 
 import type { Logger } from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import {
   JOB_ID_REGEX,
   JobCreateBody,
@@ -83,6 +83,8 @@ async function handle(
   const refuse = (code: ReplyError['code'], message: string): void =>
     send({ requestId: event.requestId, ok: false, error: { code, message } });
 
+  // A host that can ask a person about it has. An older one only says that the chat is restricted.
+  const refusesCommand = (link.protocolOf(fromHostId) ?? 0) < SENSITIVE_ACTIONS_PROTOCOL;
   const changeStored = async (run: (jobId: string) => unknown) => {
     if (!event.jobId) return refuse('invalid_input', 'missing jobId');
     const jobId = event.jobId;
@@ -122,7 +124,7 @@ async function handle(
       case 'create': {
         const parsed = JobCreateBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
-        if (parsed.data.restricted && runsCommand(parsed.data)) {
+        if (refusesCommand && parsed.data.restricted && runsCommand(parsed.data)) {
           return refuse('invalid_input', RUNS_A_COMMAND);
         }
         return reply(await jobs.create(parsed.data));
@@ -131,7 +133,7 @@ async function handle(
         if (!event.jobId) return refuse('invalid_input', 'missing jobId');
         const parsed = JobPatchBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
-        const stored = parsed.data.restricted && event.jobId && (await jobs.get(event.jobId));
+        const stored = refusesCommand && parsed.data.restricted && (await jobs.get(event.jobId));
         if (stored && runsCommand(stored, parsed.data)) {
           return refuse('invalid_input', RUNS_A_COMMAND);
         }

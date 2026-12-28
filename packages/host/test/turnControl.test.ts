@@ -329,3 +329,15 @@ describe('TurnControl', () => {
     });
   });
 });
+
+it('names the turn a chat works for: its main track, or a side branch while that is idle', () => {
+  const t = new TurnControl();
+  expect(t.turnIdOf('c')).toBeUndefined();
+  t.begin('c', new AbortController(), 'side');
+  t.bindTurn('c', 'turn-side', 'side');
+  expect(t.turnIdOf('c')).toBe('turn-side');
+  t.begin('c', new AbortController());
+  t.bindTurn('c', 'turn-main');
+  expect(t.turnIdOf('c')).toBe('turn-main');
+  expect(t.turnIdOf('other')).toBeUndefined();
+});

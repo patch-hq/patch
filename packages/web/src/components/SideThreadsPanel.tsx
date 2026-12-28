@@ -26,10 +26,11 @@ import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import {
-  changeNow,
+  answerPermission,
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
+  type PermissionAnswer,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
@@ -44,6 +45,7 @@ import { api } from '../api/rest.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { Markdown } from './Markdown.js';
+import { SensitiveCard } from './SensitiveCard.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 
 interface BranchHistoryEvent {
@@ -368,7 +370,6 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
   const permissions = useChatStore(
     (s) => s.sideThreadPermissions[`${chatId}::${branchId}`] ?? EMPTY_PERMISSIONS,
   );
-  const resolveSideThreadPermission = useChatStore((s) => s.resolveSideThreadPermission);
   const [text, setText] = useState('');
 
   const { data } = useQuery({
@@ -427,45 +428,41 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
             </button>
           </div>
         ))}
-        {permissions.map((p) => (
-          <div className="stp-permission" key={p.requestId} data-testid="stp-permission-card">
-            <div className="stp-permission-tool">{p.tool}</div>
-            {p.description ? <div className="stp-permission-desc">{p.description}</div> : null}
-            <div className="stp-permission-actions">
-              <button
-                type="button"
-                data-testid="stp-permission-deny"
-                onClick={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: false,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-              >
-                Deny
-              </button>
-              <button
-                type="button"
-                className="stp-approve"
-                data-testid="stp-permission-approve"
-                onClick={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: true,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-              >
-                Approve
-              </button>
+        {permissions.map((p) => {
+          const onAnswer = (answer: PermissionAnswer): void =>
+            answerPermission({ chatId, branchId, requestId: p.requestId }, answer);
+          return (
+            <div className="stp-permission" key={p.requestId} data-testid="stp-permission-card">
+              {p.sensitive ? (
+                <SensitiveCard card={p.sensitive} onAnswer={onAnswer} />
+              ) : (
+                <>
+                  <div className="stp-permission-tool">{p.tool}</div>
+                  {p.description ? (
+                    <div className="stp-permission-desc">{p.description}</div>
+                  ) : null}
+                  <div className="stp-permission-actions">
+                    <button
+                      type="button"
+                      data-testid="stp-permission-deny"
+                      onClick={() => onAnswer('deny')}
+                    >
+                      Deny
+                    </button>
+                    <button
+                      type="button"
+                      className="stp-approve"
+                      data-testid="stp-permission-approve"
+                      onClick={() => onAnswer('approve')}
+                    >
+                      Approve
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
       <div className="stp-tfoot">
         {branch.running && canInterrupt ? (

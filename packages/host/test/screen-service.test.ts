@@ -61,7 +61,7 @@ function service(opts: {
   driver: ScreenDriver;
   mode?: ScreenMode;
   experimental?: boolean;
-  answer?: { approve: boolean; sessionAllow?: boolean; denyMessage?: string };
+  answer?: { approve: boolean; by: 'user'; sessionAllow?: boolean; denyMessage?: string };
   now?: () => number;
   permissionWaitMs?: number;
 }) {
@@ -76,7 +76,7 @@ function service(opts: {
     experimental: () => opts.experimental ?? true,
     askPermission: async (_chatId, tool, description) => {
       asked.push(`${tool}: ${description}`);
-      return opts.answer ?? { approve: true };
+      return opts.answer ?? { approve: true, by: 'user' };
     },
     chatName: (id) => `Chat ${id}`,
     sessionChanged: () => undefined,
@@ -106,7 +106,7 @@ describe('ScreenService gate', () => {
     const { svc } = service({
       driver: fakeDriver().driver,
       experimental: false,
-      answer: { approve: false },
+      answer: { approve: false, by: 'user' },
     });
     await expect(svc.look('c1', {})).rejects.toBeInstanceOf(ScreenDeniedError);
   });
@@ -139,7 +139,7 @@ describe('ScreenService gate', () => {
     const { svc, mode } = service({
       driver: fakeDriver().driver,
       mode: 'ask',
-      answer: { approve: true, sessionAllow: true },
+      answer: { approve: true, by: 'user', sessionAllow: true },
     });
     await svc.look('c1', {});
     expect(mode()).toBe('enabled');
@@ -148,7 +148,7 @@ describe('ScreenService gate', () => {
   it('Deny fails the call with the user’s words when given', async () => {
     const { svc } = service({
       driver: fakeDriver().driver,
-      answer: { approve: false, denyMessage: 'not now' },
+      answer: { approve: false, by: 'user', denyMessage: 'not now' },
     });
     await expect(svc.look('c1', {})).rejects.toThrow(new ScreenDeniedError('not now'));
   });

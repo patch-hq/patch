@@ -5,8 +5,9 @@
 // approving it from another device. The proof asked of them is what the server
 // itself needs to sign for the account: opening the sealed store, which takes
 // the data folder and this user's key store. The server asks for the secret on
-// two routes: `POST /api/auth/local/credential`, and `POST /api/auth/account`,
-// so only the person who installed a server can make its account.
+// three routes: `POST /api/auth/local/credential`; `POST /api/auth/account`, so
+// only the person who installed a server can make its account; and
+// `POST /api/auth/local/recover`, for that person when no app is left to them.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { SealedStore } from './sealed-store.js';
@@ -40,12 +41,12 @@ export function localAdminTokenMatches(expected: string, presented: unknown): bo
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** A stable surface id per label, so re-issuing renews one device instead of adding another. */
 /** Whether a surface id is a local credential's (`localSurfaceId`). */
 export function isLocalSurfaceId(surfaceId: string): boolean {
   return surfaceId.startsWith('local-');
 }
 
+/** A stable surface id per label, so re-issuing renews one device instead of adding another. */
 export function localSurfaceId(label: string): string {
   const slug = label
     .toLowerCase()

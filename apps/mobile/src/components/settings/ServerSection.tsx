@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { formatBytes, type ServerInfo } from '@patch/wire';
-import { useLoadView, type LoadView } from '@patch/client';
+import { SERVER_LACKS_IT, useLoadView, type LoadView } from '@patch/client';
 import { ApiError, api } from '../../api/rest';
 import { loadCachedServerInfo, saveCachedServerInfo } from '../../lib/serverInfoCache';
 import { ErrorLine, LoadLine, ValueRow } from './ui';
@@ -44,7 +44,7 @@ export function ServerInfoRows(): React.ReactElement | null {
       {info === undefined && view !== 'loading' ? (
         <LoadLine
           view={view}
-          failed={tooOld ? 'This server is too old to show this.' : (error?.message ?? '')}
+          failed={tooOld ? SERVER_LACKS_IT : (error?.message ?? '')}
           onRetry={retry}
           testID="server-error"
         />

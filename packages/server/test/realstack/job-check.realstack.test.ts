@@ -104,14 +104,13 @@ check(
 
     const id = await createJob(c, 'sleep 2; echo "5 new photos"');
     const run = () => st.hostControl<{ fireId: string }>(chat, 'POST', `/internal/jobs/${id}/run`);
-    // Not this chat's own job: a person has to let agents reach past their chat first.
+    // Not this chat's own job: whether it may is the person's setting.
+    const agentsMay = async (sensitiveActions: 'off' | 'always') =>
+      expect((await st.api('PATCH', '/api/settings', { sensitiveActions })).status).toBe(200);
+    await agentsMay('off');
     expect((await run()).status).toBe(403);
-    expect((await st.api('PATCH', '/api/settings', { agentsControlChats: true })).status).toBe(200);
-    let fired = await run();
-    await until('the host to hear of the switch', 20_000, async () => {
-      if (fired.status === 403) fired = await run();
-      return fired.status !== 403;
-    });
+    await agentsMay('always');
+    const fired = await run();
     c.note('fired', fired);
     expect(fired.status).toBe(200);
     expect(fired.body.fireId).toBeTruthy();

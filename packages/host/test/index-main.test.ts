@@ -18,6 +18,7 @@ import { VERSION } from '../src/version.js';
 import { goalSetOf } from '../src/chat/goalSet.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import {
+  cpSync,
   mkdtempSync,
   rmSync,
   readFileSync,
@@ -46,6 +47,7 @@ import {
   DEFAULT_SHARED_SETTINGS,
   decode,
   encode,
+  type PermissionCheckBody,
   type WireEvent,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
@@ -610,6 +612,8 @@ async function bootMain(
     claudeStore?: Record<string, unknown>;
     /** Further files written under `<PATCH_HOME>` before boot, by name. */
     homeFiles?: Record<string, string>;
+    /** The home of a host that ran before, whose chats and run record this one starts with. */
+    after?: string;
     /** Receives the host's log lines instead of stdout. */
     logStream?: NonNullable<MainTestHooks['logStream']>;
     claudeRetryDelaysMs?: number[];
@@ -625,6 +629,9 @@ async function bootMain(
   } = {},
 ): Promise<Boot> {
   const home = mkdtempSync(join(tmpdir(), 'patch-main-home-'));
+  for (const kept of opts.after ? ['chats', 'run-state.json'] : []) {
+    cpSync(join(opts.after!, kept), join(home, kept), { recursive: true });
+  }
   // A real install keeps the version it runs, which is what a failed update rolls back to.
   if (opts.release) mkdirSync(join(home, 'versions', VERSION), { recursive: true });
   // The mock speech engine is a fixture only host state can name (the speech
@@ -2202,6 +2209,68 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
+  it('a stop a chat was allowed: its approval is used once, and the next host tells the chat it is back', async () => {
+    const first = await bootMain();
+    const exitSpy = vi
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as unknown as never);
+    swallowExit = exitSpy;
+    exitSpy.mockClear();
+    let second: Boot | undefined;
+    try {
+      await first.fakeServer.waitForAuthed();
+      await vi.waitFor(async () => {
+        const link = await first.ready.app.inject({
+          url: '/internal/diag/link',
+          headers: { authorization: `Bearer ${first.localKey}` },
+        });
+        expect(link.json()).toMatchObject({ online: true });
+      });
+      const chatId = await first.ready.daemon.spawner.spawn({
+        folder: makeFolder(),
+        model: 'claude-opus-5',
+      });
+      const stopped = first.ready.app
+        .inject({
+          method: 'POST',
+          url: '/stop',
+          headers: first.chatAuth(chatId),
+        })
+        .then((res) => res);
+      const check = (await first.fakeServer.waitForFrame(
+        (e) => e.type === 'patch.api.request' && e.path === '/api/permissions/check',
+      )) as unknown as { requestId: string; body: PermissionCheckBody };
+      expect(check.body).toMatchObject({ chatId, uses: [{ action: 'computer.stop' }] });
+      // An approval the person gave earlier: the server uses it up here.
+      first.fakeServer.send({
+        type: 'patch.api.response',
+        requestId: check.requestId,
+        status: 200,
+        body: { ok: true },
+      });
+      expect((await stopped).statusCode).toBe(200);
+      await waitFor(() => exitSpy.mock.calls.length > 0);
+
+      second = await bootMain({}, { after: first.home });
+      const { fakeServer } = second;
+      await fakeServer.waitForHello();
+      fakeServer.authNow();
+      await fakeServer.waitForFrame(
+        (e) =>
+          e.type === 'chat.message' &&
+          e.chatId === chatId &&
+          JSON.stringify(e).includes('was stopped as you asked, and is running again'),
+      );
+      const asked = fakeServer.received.filter(
+        (e) => e.type === 'patch.api.request' && e.path.startsWith('/api/permissions/'),
+      );
+      expect(asked).toEqual([]);
+    } finally {
+      await second?.cleanup();
+      await first.cleanup();
+    }
+  });
+
   // spec/03 § Host events — a host-addressed frame names ONE host. Reaching
   // a host that is not that host means the server mis-routed, and acting
   // on it would spawn the chat / edit the registry on the wrong filesystem.
@@ -3086,6 +3155,61 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
         headers: boot.chatAuth(mgr),
         payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
+      // Another computer is beyond the chat's own reach: the server is asked, and has the person asked.
+      const checks: { requestId: string; body: PermissionCheckBody }[] = [];
+      const nextCheck = async () => {
+        const seen = checks.map((c) => c.requestId);
+        const frame = (await boot.fakeServer.waitForFrame(
+          (e) =>
+            e.type === 'patch.api.request' &&
+            e.path === '/api/permissions/check' &&
+            !seen.includes(e.requestId),
+        )) as unknown as (typeof checks)[number];
+        checks.push(frame);
+        return frame;
+      };
+      const card = {
+        actionId: 'start.other-computer',
+        area: 'starting-work' as const,
+        title: 'Start work on another computer',
+        details: [],
+        canAlways: true,
+      };
+      boot.fakeServer.send({
+        type: 'patch.api.response',
+        requestId: (await nextCheck()).requestId,
+        status: 403,
+        body: {
+          error: 'approval_required',
+          approvalId: 'approval-1',
+          expiresAt: Date.now() + 3_600_000,
+          card,
+        },
+      });
+      const shown = await boot.fakeServer.waitForFrame((e) => e.type === 'chat.permission_request');
+      expect(shown).toMatchObject({
+        chatId: mgr,
+        requestId: 'approval-1',
+        request: { sensitive: card },
+      });
+      boot.fakeServer.send({
+        type: 'chat.permission_response',
+        chatId: mgr,
+        requestId: 'approval-1',
+        approve: true,
+        decision: 'approve',
+      });
+      const again = await nextCheck();
+      expect(again.body).toEqual({ ...checks[0]!.body, approvalId: 'approval-1' });
+      expect(again.body.uses).toMatchObject([
+        { action: 'start.other-computer', subject: { computer: 'host-b', folder } },
+      ]);
+      boot.fakeServer.send({
+        type: 'patch.api.response',
+        requestId: again.requestId,
+        status: 200,
+        body: { ok: true },
+      });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',
       )) as { requestId?: string; folder: string; model?: string };
@@ -3131,6 +3255,15 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
         url: '/internal/spawn',
         headers: boot.chatAuth(mgr),
         payload: { folder, host: 'host-b' },
+      });
+      const check = (await boot.fakeServer.waitForFrame(
+        (e) => e.type === 'patch.api.request' && e.path === '/api/permissions/check',
+      )) as { requestId: string };
+      boot.fakeServer.send({
+        type: 'patch.api.response',
+        requestId: check.requestId,
+        status: 200,
+        body: { ok: true },
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',

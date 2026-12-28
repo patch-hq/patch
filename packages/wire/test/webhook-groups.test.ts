@@ -7,7 +7,6 @@ import { ChatMessageEvent } from '../src/index.js';
 import {
   JobCreateBody,
   JobTrigger,
-  WebhookAccess,
   WebhookAddress,
   WebhookRequestQuery,
   webhookTarget,
@@ -65,14 +64,6 @@ describe('request log query', () => {
     expect(WebhookRequestQuery.safeParse({ limit: '101' }).success).toBe(false);
     expect(WebhookRequestQuery.safeParse({ last: '0' }).success).toBe(false);
     expect(WebhookRequestQuery.safeParse({ nope: 1 }).success).toBe(false);
-  });
-});
-
-describe('chat access', () => {
-  it('is Any chat or a list of chats', () => {
-    expect(WebhookAccess.safeParse({ mode: 'any', chatIds: [] }).success).toBe(true);
-    expect(WebhookAccess.safeParse({ mode: 'list', chatIds: ['c1'] }).success).toBe(true);
-    expect(WebhookAccess.safeParse({ mode: 'some', chatIds: [] }).success).toBe(false);
   });
 });
 

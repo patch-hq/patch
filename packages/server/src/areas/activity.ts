@@ -4,9 +4,8 @@ import { type ActivityReader, createActivityReader } from '../activity.js';
 import { ScreenMode } from '@patch/wire';
 import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
 import { authed, called } from '../http/authed.js';
-import { seenBy } from '../chat-routes/shared.js';
-import type { ReachGate } from '../reach-gate.js';
 import type { CoreArea } from './core.js';
+import type { PermissionsArea } from './permissions.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,7 +29,7 @@ export interface ActivityArea {
 export function buildActivityArea(
   app: FastifyInstance,
   core: CoreArea,
-  gate: Pick<ReachGate, 'sees'>,
+  { permissions }: Pick<PermissionsArea, 'permissions'>,
 ): ActivityArea {
   const { registry, accountDir, hostLink, store } = core;
   const activityLog = new ActivityLog(accountDir);
@@ -134,7 +133,8 @@ export function buildActivityArea(
         return await reader.query({
           since,
           until,
-          sees: await seenBy(gate, caller),
+          // An agent is shown what was said in the chats it may read.
+          sees: caller.kind === 'agent' ? await permissions.sees(caller) : () => true,
           ...(messagesCursor !== undefined ? { messagesCursor } : {}),
           ...(includeSessions ? { includeSessions } : {}),
           ...(sessionsCursor !== undefined ? { sessionsCursor } : {}),

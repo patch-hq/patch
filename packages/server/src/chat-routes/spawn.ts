@@ -16,6 +16,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
+import { onBehalfOf } from '../caller/caller.js';
 import { authed } from '../http/authed.js';
 import { NOT_A_CHAT_ID, safeChatId } from '../chat-id.js';
 import { draftRefused } from '../held-refusal.js';
@@ -198,6 +199,13 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         return reply
           .code(202)
           .send({ chatId: existing.chatId, folder: existing.folder, status: 'pending' });
+      }
+
+      // And what was switched off in the chat whose agent asks for this one.
+      const asking = onBehalfOf(auth);
+      if (asking !== undefined) {
+        const off = (await deps.roster.get(asking))?.disabledTools ?? [];
+        toolsOff = [...new Set([...toolsOff, ...off])];
       }
 
       const model = parsed.data.model ?? (await availableDefault(hostId));

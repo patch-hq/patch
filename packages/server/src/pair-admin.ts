@@ -3,9 +3,9 @@
 // pairing code. The first call also makes the account, so a freshly installed
 // server needs no other tool.
 //
-// The administrator is a surface like any other, and keeps nothing: each run is
-// given a local credential (spec/10 § Local credentials) for the data folder's
-// local-admin secret, which is what shows this is the server's own machine.
+// The administrator keeps nothing: each run is given a local credential
+// (spec/10 § Local credentials) for the data folder's local-admin secret, which
+// is what shows this is the server's own machine.
 
 import { rmSync } from 'node:fs';
 import { request } from 'node:http';
@@ -37,7 +37,18 @@ export interface PairAdminResult {
   createdAccount: boolean;
 }
 
+interface Opened {
+  nonce?: string;
+  expiresAt?: number;
+  uri?: string;
+  error?: string;
+  message?: string;
+}
+
 const LABEL = 'server-admin';
+
+const NO_APP_LEFT =
+  'If you have no app left to use, run this again with --recover: it signs every app out, then pairs one.';
 
 async function call<T>(
   baseUrl: string,
@@ -73,63 +84,99 @@ async function call<T>(
   return { status: res.status, json: (await res.json()) as T };
 }
 
+/** Makes the account, unless there is one. Its first sign-in is ended: the administrator uses a local credential. */
+async function makeAccount(baseUrl: string, secret: Record<string, string>): Promise<boolean> {
+  const { publicKey } = generateUserKeypair();
+  const made = await call<{ credential?: string; surfaceId?: string }>(
+    baseUrl,
+    '/api/auth/account',
+    {
+      clientType: 'surface-cli',
+      deviceId: `${LABEL}:${publicKey}`,
+      devicePublicKey: publicKey,
+      label: LABEL,
+    },
+    secret,
+  );
+  if (made.status === 409) return false;
+  if (made.status !== 200) {
+    throw new Error(`making the account failed: ${made.status} ${JSON.stringify(made.json)}`);
+  }
+  const ended = await call<unknown>(
+    baseUrl,
+    '/api/auth/revoke',
+    { id: made.json.surfaceId },
+    { authorization: `Bearer ${made.json.credential}` },
+  );
+  if (ended.status !== 200) {
+    throw new Error(
+      `ending its first sign-in failed: ${ended.status} ${JSON.stringify(ended.json)}`,
+    );
+  }
+  return true;
+}
+
 export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminResult> {
   // Where earlier releases kept the administrator's credential.
   rmSync(join(opts.dataDir, 'admin.credential'), { force: true });
   const secret = { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) };
-  type Issued = { credential?: string };
-  const local = await call<Issued>(
-    opts.baseUrl,
-    '/api/auth/local/credential',
-    { label: LABEL },
-    secret,
-  );
-  let credential = local.json.credential;
-  let createdAccount = false;
-  if (local.status === 409) {
-    const { publicKey } = generateUserKeypair();
-    const made = await call<Issued>(
+  const issue = () =>
+    call<{ credential?: string }>(
       opts.baseUrl,
-      '/api/auth/account',
-      {
-        clientType: 'surface-web',
-        deviceId: `server-admin:${publicKey}`,
-        devicePublicKey: publicKey,
-        label: LABEL,
-      },
+      '/api/auth/local/credential',
+      { label: LABEL },
       secret,
     );
-    credential = made.json.credential;
-    createdAccount = made.status === 200;
-  }
-  if (!credential) {
+  let issued = await issue();
+  const createdAccount = issued.status === 409 && (await makeAccount(opts.baseUrl, secret));
+  if (createdAccount) issued = await issue();
+  if (!issued.json.credential) {
     throw new Error(
-      `the server gave its administrator no credential: ${local.status} ${JSON.stringify(local.json)}`,
+      `the server gave its administrator no credential: ${issued.status} ${JSON.stringify(issued.json)}. ${NO_APP_LEFT}`,
     );
   }
-  const started = await call<{ nonce?: string; expiresAt?: number; uri?: string }>(
+  const started = await call<Opened>(
     opts.baseUrl,
     '/api/auth/pair/start',
     {},
-    { authorization: `Bearer ${credential}` },
+    { authorization: `Bearer ${issued.json.credential}` },
   );
-  if (started.status !== 200 || !started.json.nonce || started.json.expiresAt === undefined) {
-    throw new Error(
-      `opening a pairing window failed: ${started.status} ${JSON.stringify(started.json)}`,
-    );
+  if (started.json.error === 'needs_app') {
+    throw new Error(`${started.json.message} ${NO_APP_LEFT}`);
   }
-  const uri = opts.publicUrl
-    ? encodePairingUri({ nonce: started.json.nonce, server: opts.publicUrl })
-    : started.json.uri;
+  return { ...codeFrom(started, opts.publicUrl), createdAccount };
+}
+
+/** Signs every app out, then opens a pairing window for one: for a person who can use none of them. */
+export async function recoverPairing(
+  opts: PairAdminOptions,
+): Promise<PairAdminResult & { signedOut: number }> {
+  const started = await call<Opened & { signedOut: number }>(
+    opts.baseUrl,
+    '/api/auth/local/recover',
+    {},
+    { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
+  );
+  return {
+    ...codeFrom(started, opts.publicUrl),
+    createdAccount: false,
+    signedOut: started.json.signedOut,
+  };
+}
+
+/** The code to show for a window the server opened. */
+function codeFrom(
+  { status, json }: { status: number; json: Opened },
+  publicUrl: string | undefined,
+): Pick<PairAdminResult, 'uri' | 'nonce' | 'expiresAt'> {
+  if (status !== 200 || !json.nonce || json.expiresAt === undefined) {
+    throw new Error(`opening a pairing window failed: ${status} ${JSON.stringify(json)}`);
+  }
+  const uri = publicUrl ? encodePairingUri({ nonce: json.nonce, server: publicUrl }) : json.uri;
   if (!uri) {
     throw new Error(
       'This server has no address to put in a pairing code: set PATCH_PUBLIC_URL (or PATCH_RELAY_URL) in server.env, or pass --url.',
     );
   }
-  return {
-    uri,
-    nonce: started.json.nonce,
-    expiresAt: started.json.expiresAt,
-    createdAccount,
-  };
+  return { uri, nonce: json.nonce, expiresAt: json.expiresAt };
 }

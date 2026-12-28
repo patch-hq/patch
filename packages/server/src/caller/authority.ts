@@ -7,26 +7,22 @@ import {
   AUTH_CLOSE_REASONS,
   NEEDS_PERSON_ERROR,
   VOICE_APP_FORBIDDEN,
-  agentsControlChatsOff,
-  hostOnlyRefusal,
   needsPerson,
 } from '@patch/wire';
-import { chatInAddress } from '../chat-id.js';
 import { signedIn } from '../edge/index.js';
 import { handlerTakesHost } from '../http/authed.js';
 import { routeOf } from '../logging.js';
-import type { ReachGate } from '../reach-gate.js';
 import type { Registry } from '../registry.js';
 import {
   deriveCaller,
   InternalCallers,
   isHostSide,
   isVoiceOnly,
-  type AgentCaller,
   type Caller,
   type Scope,
 } from './caller.js';
-import { ROUTES, type RouteAccess } from './routes.js';
+import { askInterface } from '../permissions/subjects/chats.js';
+import { ROUTES, type AgentRoute, type RouteAccess } from './routes.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -56,6 +52,10 @@ export function accessOf(method: string, route: string): RouteAccess | undefined
   return undefined;
 }
 
+/** Whether the table opens this route to a host. */
+export const admitsHost = (access: RouteAccess | undefined): boolean =>
+  access !== undefined && access !== 'public' && withStance(access).scopes.includes('host');
+
 const registered = new WeakMap<FastifyInstance, Set<string>>();
 
 /** The table keys of every route registered on a server, so a test can find a table entry no route answers to. */
@@ -74,7 +74,11 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   if (isVoiceOnly(caller)) return reply.code(403).send(VOICE_APP_FORBIDDEN);
   if (caller.kind === 'surface' && caller.surfaceKind === 'terminal') {
     const access = accessOf(req.method, routeOf(req));
-    if (access !== 'public' && access?.some((scope) => scope === 'mint' || scope === 'person')) {
+    if (
+      access !== undefined &&
+      access !== 'public' &&
+      withStance(access).scopes.some((scope) => scope === 'mint' || scope === 'person')
+    ) {
       return reply.code(403).send({
         error: NEEDS_PERSON_ERROR,
         message: `${route} needs a person in the Patch app: a CLI sign-in cannot do this`,
@@ -84,27 +88,9 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   return reply.code(403).send({ error: 'forbidden' });
 }
 
-/** Why an agent may not use a route its scopes open: what it acts on is out of the agent's reach. */
-async function outOfReach(
-  req: FastifyRequest,
-  caller: AgentCaller,
-  access: readonly Scope[],
-  gate: ReachGate | undefined,
-): Promise<string | null> {
-  if (!gate) throw new Error('an agent called before the server knew what agents may reach');
-  const action = routeKey(req.method, routeOf(req));
-  if (access.includes('agent:account') && !gate.switchOn()) {
-    return agentsControlChatsOff(`${action}, which acts on the whole account,`);
-  }
-  if (access.includes('agent:chat')) {
-    const chatId = chatInAddress(req);
-    if (chatId === undefined) throw new Error(`${action} names no chat for an agent to reach`);
-    if (!(await gate.mayReach(caller.chatId, caller.hostId, chatId))) {
-      return agentsControlChatsOff(`${action} on chat ${chatId}`);
-    }
-  }
-  return null;
-}
+/** An entry as its two halves. A plain list is a part of Patch made for a person, and an agent asks for it as that. */
+const withStance = (access: Exclude<RouteAccess, 'public'>): AgentRoute =>
+  'agent' in access ? access : { scopes: access, agent: askInterface };
 
 /**
  * Puts the caller on every request and refuses the ones the route table does
@@ -128,13 +114,24 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
   app.addHook('onReady', async () => {
     const refusing = [...takesNoHost].filter((key) => {
       const [method, route] = key.split(' ') as [string, string];
-      const access = accessOf(method, route);
-      return access !== undefined && access !== 'public' && access.includes('host');
+      return admitsHost(accessOf(method, route));
     });
     if (refusing.length > 0) {
       throw new Error(
         `packages/server/src/caller/routes.ts admits a host to ${refusing.join(', ')}, whose handler takes none: ` +
           'write it with `called` or `hostAuthed`, or take `host` out of its line.',
+      );
+    }
+    const unstated = Object.entries<RouteAccess>(ROUTES).filter(
+      ([, access]) =>
+        access !== 'public' &&
+        !('agent' in access) &&
+        (access as readonly Scope[]).includes('host'),
+    );
+    if (unstated.length > 0) {
+      throw new Error(
+        `packages/server/src/caller/routes.ts admits a host to ${unstated.map(([key]) => key).join(', ')} ` +
+          "without saying what an agent may do there: write it as `agent([...], 'open')`, `'never'` or a subject.",
       );
     }
     const unlisted = [...seen].filter((key) => {
@@ -164,15 +161,25 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
         .code(401)
         .send({ error: caller.expired ? AUTH_CLOSE_REASONS.expired : 'unauthenticated' });
     }
-    if (!allowed?.some((scope) => caller.scopes.includes(scope))) {
-      // What a person may do from any host's command line is refused to an agent by saying so.
-      return caller.kind === 'agent' && allowed?.includes('host')
-        ? reply.code(403).send(hostOnlyRefusal(routeKey(req.method, route)))
-        : replyForbidden(req, reply);
+    // An agent holds no scope of its own: what it may do is decided once its body is read.
+    if (caller.kind === 'agent') return;
+    if (!allowed || !withStance(allowed).scopes.some((scope) => caller.scopes.includes(scope))) {
+      return replyForbidden(req, reply);
     }
-    if (caller.kind !== 'agent') return;
-    const message = await outOfReach(req, caller, allowed, internal.gate);
-    if (message !== null) return reply.code(403).send({ error: 'forbidden', message });
+  });
+  // After the body is parsed, so that what is judged is what the handler is given.
+  app.addHook('preHandler', async (req, reply) => {
+    const { caller } = req;
+    const route = req.routeOptions.url;
+    if (caller.kind !== 'agent' || route === undefined) return;
+    const access = accessOf(req.method, route);
+    if (access === 'public') return;
+    if (!access || !internal.judge)
+      throw new Error(`nothing decides ${req.method} ${route} for an agent`);
+    const verdict = await internal.judge(req, caller, withStance(access));
+    if ('refusal' in verdict) return reply.code(verdict.status).send(verdict.refusal);
+    req.caller = verdict.caller;
+    if (verdict.body !== undefined) req.body = verdict.body;
   });
   return internal;
 }

@@ -18,6 +18,7 @@ import { createRemoteSpawnCoordinator } from '../src/remote-spawn.js';
 import type { SendInputOptions } from '../src/sendOptions.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
 const logger = pino({ level: 'silent' });
@@ -101,6 +102,7 @@ describe('a chat’s switched-off tools', () => {
       testControlDeps({
         localKey: 'local-secret',
         daemon,
+        gate: testGate('approve'),
         jobs: new MemoryJobsStore({ now: () => 0 }),
         spawnViaServer: (req) => coordinator.spawn(req),
       }),
@@ -168,7 +170,7 @@ describe('a chat’s switched-off tools', () => {
   it('stay off in a subagent spun off into its own chat', async () => {
     const { daemon, metaStore, sdk, chatId } = await setup();
     sdk.enqueue([{ type: 'result', sessionId: 's3' }]);
-    const { id } = await daemon.delegates.create({ parentChatId: chatId, prompt: 'task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId: chatId, prompt: 'task' }).run();
     daemon.delegates.spinOff(chatId, id);
     expect(metaStore.read(id)?.disabledTools).toEqual(['Bash']);
   });

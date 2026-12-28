@@ -3,6 +3,7 @@
 // route needs, and nothing else decides whether a request may run.
 
 import { randomBytes } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
 import {
   CredentialExpiredError,
   isDeviceSurfaceKind,
@@ -11,30 +12,28 @@ import {
   type DeviceSurfaceKind,
   type SurfaceKind,
 } from '@patch/auth';
-import type { ReachGate } from '../reach-gate.js';
+import { isLocalSurfaceId } from '../local-admin.js';
+import type { Asker } from '../permissions/permit.js';
 import type { Registry } from '../registry.js';
+import type { AgentRoute } from './routes.js';
 
-export type Scope =
+export const SCOPES = [
   /** The account's ordinary API. */
-  | 'account'
+  'account',
   /** Letting something new hold the account: device tokens, join codes, pairing, approving a sign-in, moving the server. */
-  | 'mint'
+  'mint',
   /** Ending another device's or host's credential. */
-  | 'revoke'
+  'revoke',
   /** What needs a person in the Patch app, though the credential mints nothing: writing hooks, which run on every host. */
-  | 'person'
+  'person',
   /** What Patch Voice may do. */
-  | 'voice'
+  'voice',
   /** Hardware's own endpoints. */
-  | 'device'
-  /** What a host may do: a person at its command line. */
-  | 'host'
-  /** What any chat's agent may do. */
-  | 'agent'
-  /** What acts across the account, so an agent may once `agentsControlChats` is on. */
-  | 'agent:account'
-  /** What an agent may do to a chat it reaches: the one the address names. */
-  | 'agent:chat';
+  'device',
+  /** What a host may do. */
+  'host',
+] as const;
+export type Scope = (typeof SCOPES)[number];
 
 interface Held {
   scopes: readonly Scope[];
@@ -59,7 +58,10 @@ export interface PublicCaller extends Held {
 }
 export interface SurfaceCaller extends Signed {
   kind: 'surface';
-  surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind>;
+  /** A screen calls as the device it is, but an agent's request it approved runs as this. */
+  surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind> | 'screen';
+  /** The chat whose agent this one request is really from, once it has been allowed (`permissions/`). */
+  onBehalfOf?: string;
 }
 export interface DeviceCaller extends Signed {
   kind: 'device';
@@ -70,17 +72,17 @@ export interface HostCaller extends Known {
   hostId: string;
 }
 /** A chat's agent, calling through its host. */
-export interface AgentCaller extends Known {
+export interface AgentCaller extends Known, Asker {
   kind: 'agent';
-  hostId: string;
-  chatId: string;
 }
-export type Caller = PublicCaller | SurfaceCaller | DeviceCaller | HostCaller | AgentCaller;
+/** Whoever showed a credential. */
+export type KnownCaller = SurfaceCaller | DeviceCaller | HostCaller | AgentCaller;
+export type Caller = PublicCaller | KnownCaller;
 /** A person's app or a piece of hardware: the callers that hold a surface credential. */
 export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
 /**
- * A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones.
+ * A screen is a tablet anyone in the house may touch, so it has the account's API and is not taken as a person.
  * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person.
  */
 export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
@@ -89,7 +91,7 @@ export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   desktop: ['account', 'mint', 'revoke', 'person'],
   mobile: ['account', 'mint', 'revoke', 'person'],
   'voice-app': ['voice'],
-  screen: ['account', 'person'],
+  screen: ['account'],
   'voice-device': ['device'],
   tv: ['device'],
 };
@@ -109,12 +111,75 @@ export const hostCaller = (accountId: string, hostId: string): HostCaller => ({
   expiresAt: null,
 });
 
-/** A chat's agent, as its host vouches: the chat counts only where the server's record puts it on that host (`reach-gate.ts`). */
-export const agentCaller = (accountId: string, hostId: string, chatId: string): AgentCaller => ({
-  ...hostCaller(accountId, hostId),
+/** A chat's agent, as its host vouches: the chat counts only where the server's record puts it on that host (`permissions/`). */
+export const agentCaller = (accountId: string, asker: Asker): AgentCaller => ({
+  ...hostCaller(accountId, asker.hostId),
+  ...asker,
   kind: 'agent',
-  chatId,
-  scopes: ['agent', 'agent:account', 'agent:chat'],
+});
+
+/** What a surface may do. A local credential is a file, like a terminal's, so it is not taken as a person whatever its kind. */
+const scopesOf = (s: { surfaceKind: SurfaceKind; surfaceId: string }): readonly Scope[] =>
+  SURFACE_SCOPES[s.surfaceKind].filter(
+    (scope) => scope !== 'person' || !isLocalSurfaceId(s.surfaceId),
+  );
+
+/** Whether this surface is an app with a person at it. */
+export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
+  scopesOf(s).includes('person');
+
+/** Whether this surface is an app someone signed in to, Patch Voice and a screen included: no terminal, file or other hardware. */
+export const isApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
+  isPersonsApp(s) || s.surfaceKind === 'voice-app' || s.surfaceKind === 'screen';
+
+/** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */
+export const hasPersonsWord = (caller: AuthedCaller): boolean =>
+  isPersonsApp(caller) || onBehalfOf(caller) !== undefined;
+
+/** Whether a person asked for this themselves, rather than allowing an agent to. */
+export const isPerson = (caller: AuthedCaller): boolean =>
+  isPersonsApp(caller) && onBehalfOf(caller) === undefined;
+
+/** The chat whose agent this is really from, when it runs as a person. */
+export const onBehalfOf = (caller: AuthedCaller): string | undefined =>
+  caller.kind === 'surface' ? caller.onBehalfOf : undefined;
+
+/** The app a person drives with this surface id, while it is signed in: who an approval counts from. */
+export function personsApp(
+  registry: Pick<Registry, 'getAccount' | 'getSurface'>,
+  surfaceId: string,
+): SurfaceCaller | undefined {
+  const account = registry.getAccount();
+  const surface = registry.getSurface(surfaceId);
+  if (!account || !surface || surface.revoked === true || !isPersonsApp(surface)) return undefined;
+  return {
+    kind: 'surface',
+    accountId: account.accountId,
+    surfaceId,
+    surfaceKind: surface.surfaceKind as SurfaceCaller['surfaceKind'],
+    label: surface.label,
+    issuedAt: surface.issuedAt,
+    scopes: scopesOf(surface),
+    expiresAt: null,
+  };
+}
+
+/**
+ * Who an agent's request runs as, once allowed: the person who approved it, or, where nobody had to be asked,
+ * a stand-in that is no person. The verdict let it in, so it holds the account's scopes for this one request.
+ */
+export const allowedAgent = (agent: AgentCaller, approver?: SurfaceCaller): SurfaceCaller => ({
+  ...(approver ?? {
+    kind: 'surface',
+    accountId: agent.accountId,
+    surfaceId: agent.hostId,
+    surfaceKind: 'terminal',
+    label: 'agent',
+    issuedAt: 0,
+    scopes: SURFACE_SCOPES.terminal,
+    expiresAt: null,
+  }),
+  onBehalfOf: agent.chatId,
 });
 
 const INTERNAL_SCHEME = 'Internal ';
@@ -125,18 +190,17 @@ export function isVoiceOnly(caller: Caller): boolean {
   return caller.kind === 'surface' && caller.surfaceKind === 'voice-app';
 }
 
-/** A person in the Patch app, rather than a credential an agent could be holding. */
-export function isPerson(caller: Pick<Caller, 'scopes'>): boolean {
-  return caller.scopes.includes('person');
-}
-
 /** A host or one of its agents: a caller with no person behind it. */
 export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
   return caller.kind === 'host' || caller.kind === 'agent';
 }
 
+/** Whether the answer goes to a host or an agent, one a person allowed included: it is never handed a stored secret. */
+export const readsForAgent = (caller: KnownCaller): boolean =>
+  isHostSide(caller) || onBehalfOf(caller) !== undefined;
+
 /** Who a frame sent to a host on this caller's behalf is from: the surface, or the asking host. */
-export function senderOf(caller: Exclude<Caller, PublicCaller>): string {
+export function senderOf(caller: KnownCaller): string {
   return isHostSide(caller) ? caller.hostId : caller.surfaceId;
 }
 
@@ -146,9 +210,9 @@ export function senderOf(caller: Exclude<Caller, PublicCaller>): string {
  * once, and is gone when the request it was made for ends.
  */
 export class InternalCallers {
+  /** Decides what an agent asks for (`permissions/agent-requests.ts`). Only this class makes an agent's caller, so it is set here. */
+  judge?: AgentJudge;
   private readonly tickets = new Map<string, Caller>();
-  /** What an agent may reach. Set once the account's settings are open; an agent comes only from here. */
-  gate: ReachGate | undefined;
 
   /** Runs `request` with an Authorization value that resolves to `caller`. */
   async as<T>(caller: Caller, request: (authorization: string) => Promise<T>): Promise<T> {
@@ -167,6 +231,13 @@ export class InternalCallers {
     return caller;
   }
 }
+
+/** Lets an agent's request on, as the caller it runs as and with the body it runs on, or says why not. */
+export type AgentJudge = (
+  req: FastifyRequest,
+  agent: AgentCaller,
+  route: AgentRoute,
+) => Promise<{ caller: Caller; body?: unknown } | { status: number; refusal: object }>;
 
 /** The caller behind an Authorization header: the one place a credential is verified for HTTP. */
 export async function deriveCaller(
@@ -198,7 +269,7 @@ export async function deriveCaller(
       surfaceKind: claims.surface_kind,
       label: claims.label,
       issuedAt: claims.iat,
-      scopes: SURFACE_SCOPES[claims.surface_kind],
+      scopes: scopesOf({ surfaceKind: claims.surface_kind, surfaceId: claims.surface_id }),
       expiresAt: claims.exp ?? null,
     } as AuthedCaller;
   } catch (err) {

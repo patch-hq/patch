@@ -2,6 +2,7 @@
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
+import type { BootInfra } from './bootInfra.js';
 import type { Daemon } from './chatRunner.js';
 import { detachDurableTurns } from './durableTurn.js';
 import type { HomeLock } from './homeLock.js';
@@ -20,8 +21,8 @@ export interface HostShutdownDeps {
   updating: () => boolean;
   /** Stops what samples the host, before turns are let go. */
   stopHealth: () => void;
-  /** Records why the host is stopping. */
-  noteShutdown: (via: string, caller: string, extra?: Record<string, unknown>) => void;
+  /** Records why the host is stopping, and the chat that asked for it. */
+  noteShutdown: BootInfra['noteShutdown'];
   /** Marks the stop finished, after everything the host owed the server is on disk. */
   noteFinished: () => void;
   /** Last, once everything above has closed. */
@@ -83,10 +84,12 @@ export function installShutdown(d: HostShutdownDeps) {
   return {
     shutdown,
     /** `POST /stop` on the control socket (the CLI or a host surface). */
-    requestStop(): void {
+    requestStop(askedBy?: string): void {
       d.noteShutdown(
         'control-stop',
         'POST /stop on the control socket (patch CLI or a host surface)',
+        {},
+        askedBy,
       );
       stop();
     },

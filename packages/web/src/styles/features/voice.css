@@ -123,6 +123,21 @@
   min-width: 360px;
   z-index: var(--z-overlay);
 }
+/* Below the call bar and above the composer, whichever chat is open. */
+.voice-permission {
+  position: fixed;
+  bottom: 120px;
+  left: 50%;
+  z-index: var(--z-overlay);
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  padding: var(--space-lg);
+  transform: translateX(-50%);
+  border: 1px solid var(--waiting);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+}
 .incoming-call-strip {
   background: var(--voice);
   color: var(--on-accent);

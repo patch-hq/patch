@@ -1,4 +1,4 @@
-// What this host asks of the server: read, send to, stop, snooze or spawn a chat, wait for a reply, web bot auth. Every action on a chat goes through the server, which routes it to the owning host, this one included.
+// What this host asks of the server for a chat or for a person's own terminal: read, send to, stop, snooze or spawn a chat, wait for a reply, web bot auth. Every action on a chat goes through the server, which routes it to the owning host, this one included.
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
@@ -7,6 +7,7 @@ import { createRemoteSpawnCoordinator, type RemoteSpawnRequest } from '../remote
 import { webBotAuthFromServer } from '../webBotAuth.js';
 import type { CallAction } from '../calls/callAction.js';
 import type { LinkPort } from '../linkPort.js';
+import type { Asking } from '../permission/asking.js';
 import type { FrameTable } from './router.js';
 
 export interface RemoteHostDeps extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
@@ -14,7 +15,7 @@ export interface RemoteHostDeps extends Pick<LinkPort, 'emit' | 'isLinkOnline'> 
   /** The server's address as configured: where its public web-bot-auth directory is named, never dialled from here. */
   configuredServerUrl: string;
   logger: Logger;
-  /** Whether what a chat does now is held to the outside-content restriction. */
+  /** Whether outside content started what the chat does now. */
   isRestricted: (chatId: string) => boolean;
 }
 
@@ -154,7 +155,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
         )
         .then((result) => result.headers),
     ),
-    async peekFromServer(req: Target & { limit?: number }) {
+    async peekFromServer(req: Target & { limit?: number }, asking: Asking) {
       assertServerReads('patch_peek');
       return await peeks.call(
         (requestId) => ({
@@ -163,11 +164,12 @@ export function createRemoteHost(d: RemoteHostDeps) {
           targetChatId: req.targetChatId,
           requestId,
           ...(req.limit !== undefined ? { limit: req.limit } : {}),
+          ...asking,
         }),
         didNotAnswer('patch_peek'),
       );
     },
-    async historyFromServer(req: Target & { fromSeq?: number; limit?: number }) {
+    async historyFromServer(req: Target & { fromSeq?: number; limit?: number }, asking: Asking) {
       assertServerReads('patch_history');
       return await histories.call(
         (requestId) => ({
@@ -177,15 +179,16 @@ export function createRemoteHost(d: RemoteHostDeps) {
           requestId,
           ...(req.fromSeq !== undefined ? { fromSeq: req.fromSeq } : {}),
           ...(req.limit !== undefined ? { limit: req.limit } : {}),
+          ...asking,
         }),
         didNotAnswer('patch_history'),
       );
     },
-    replyFromServer(req: Target & { localId: string }): Promise<string> {
+    replyFromServer(req: Target & { localId: string }, asking: Asking): Promise<string> {
       assertServerReads('the reply');
       return replies
         .call(
-          (requestId) => ({ type: 'patch.reply.request', requestId, ...req }),
+          (requestId) => ({ type: 'patch.reply.request', requestId, ...req, ...asking }),
           () => 'the reply never came',
         )
         .then((result) => result.text);
@@ -199,9 +202,9 @@ export function createRemoteHost(d: RemoteHostDeps) {
         goal?: string;
         confirmArchived?: boolean;
       },
+      asking: Asking,
     ): Promise<SendToResult> {
       assertServerReads('patch_send_to');
-      const restricted = d.isRestricted(req.sourceChatId);
       return sendTos.call(
         (requestId) => ({
           type: 'patch.send_to',
@@ -214,7 +217,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
           ...(req.goal !== undefined ? { goal: req.goal } : {}),
           ...(req.confirmArchived ? { confirmArchived: true } : {}),
-          ...(restricted ? { restricted: true as const } : {}),
+          ...asking,
         }),
         () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
       );
@@ -223,15 +226,18 @@ export function createRemoteHost(d: RemoteHostDeps) {
     serverMovesCalls(moves: boolean): void {
       movesCalls = moves;
     },
-    async switchCallViaServer(req: {
-      fromChatId: string;
-      targetChatId: string;
-      message?: string;
-      sourceChatId: string;
-      spoken?: true;
-    }): Promise<{ callId?: string }> {
+    async switchCallViaServer(
+      req: {
+        fromChatId: string;
+        targetChatId: string;
+        message?: string;
+        sourceChatId: string;
+        spoken?: true;
+      },
+      asking: Asking,
+    ): Promise<{ callId?: string }> {
       assertServerMovesCalls('patch_switch_call');
-      const restricted = d.isRestricted(req.sourceChatId) || d.isRestricted(req.fromChatId);
+      const restricted = asking.restricted === true || d.isRestricted(req.fromChatId);
       return await switches.call(
         (requestId) => ({
           type: 'patch.call_switch',
@@ -241,22 +247,32 @@ export function createRemoteHost(d: RemoteHostDeps) {
           targetChatId: req.targetChatId,
           ...(req.message !== undefined ? { message: req.message } : {}),
           ...(req.spoken ? { spoken: true as const } : {}),
+          ...asking,
           ...(restricted ? { restricted: true as const } : {}),
         }),
         didNotAnswer('patch_switch_call'),
       );
     },
     /** Act on a call another host runs: what came of it, `no_call` when there is none. */
-    async callActionViaServer(req: Target & { action: CallAction }): Promise<string> {
-      // Nothing is said into a call elsewhere through a server that cannot: the chat rings, as it did.
-      if (req.action.kind === 'say' && !movesCalls) return 'no_call';
+    async callActionViaServer(
+      {
+        mayRingInstead,
+        ...req
+      }: Target & {
+        action: CallAction;
+        /** The caller may ring the chat unasked, so a server that cannot say a line into a call is no refusal. */
+        mayRingInstead?: true;
+      },
+      asking: Asking,
+    ): Promise<string> {
+      if (mayRingInstead && req.action.kind === 'say' && !movesCalls) return 'no_call';
       assertServerMovesCalls('the call');
       return await callActions.call(
-        (requestId) => ({ type: 'patch.call_action', requestId, ...req }),
+        (requestId) => ({ type: 'patch.call_action', requestId, ...req, ...asking }),
         didNotAnswer('the call'),
       );
     },
-    async stopViaServer(req: Target): Promise<void> {
+    async stopViaServer(req: Target, asking: Asking): Promise<void> {
       assertServerReads('patch_stop');
       await stops.call(
         (requestId) => ({
@@ -264,11 +280,15 @@ export function createRemoteHost(d: RemoteHostDeps) {
           sourceChatId: req.sourceChatId,
           targetChatId: req.targetChatId,
           requestId,
+          ...asking,
         }),
         () => `patch_stop: chat ${req.targetChatId}'s host did not answer in time`,
       );
     },
-    async snoozeViaServer(req: Target & { snoozedUntil: number | null }): Promise<void> {
+    async snoozeViaServer(
+      req: Target & { snoozedUntil: number | null },
+      asking: Asking,
+    ): Promise<void> {
       assertServerReads('patch_snooze');
       await snoozes.call(
         (requestId) => ({
@@ -277,6 +297,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
           targetChatId: req.targetChatId,
           snoozedUntil: req.snoozedUntil,
           requestId,
+          ...asking,
         }),
         () => `patch_snooze: chat ${req.targetChatId}'s host did not answer in time`,
       );

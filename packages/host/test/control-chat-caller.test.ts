@@ -1,28 +1,29 @@
-// What a chat's token is refused or scoped to on the control routes that name no chat, and that a
-// person's own terminal is not (spec/02 § Control IPC).
+// What a chat's token needs a person's leave for on the control routes that name no chat, and what its
+// listings are scoped to; a person's own terminal is held to neither (spec/02 § Control IPC).
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { agentsControlChatsOff } from '@patch/wire';
+import type { ActionId } from '@patch/wire';
 import type { BrowserManager } from '../src/browser.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
+import type { ControlDeps } from '../src/control/deps.js';
 import { MemoryJobsStore, type JobCreateBody } from '../src/jobs-interface.js';
 import { createMetaStore, patchHomeOf } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
 import { loopbackServer } from './helpers/loopbackServer.js';
 import { withSessions } from './support/sessions.js';
 
 const LOCAL_KEY = 'local-secret';
 const HOST = { authorization: `Bearer ${LOCAL_KEY}` };
-const SWITCH_OFF = 'agents_control_chats_off';
 
 let app: FastifyInstance | undefined;
 let daemon: Daemon | undefined;
@@ -34,7 +35,8 @@ afterEach(async () => {
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** A host where `me` (acceptEdits) started `child` (plan), beside a `stranger` in another folder. */
-async function setup(agentsControlChats = false) {
+async function setup(person: 'approve' | 'deny' = 'deny') {
+  const gate = testGate(person);
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-caller-')));
   const folder = join(root, 'own');
   const beneath = join(folder, 'pkg');
@@ -47,8 +49,13 @@ async function setup(agentsControlChats = false) {
     tabs: async () =>
       Object.keys(owners).map((tabId) => ({ tabId, title: '', url: 'about:blank' })),
     close: async (tabId: string) => void closed.push(tabId),
-    downloadsOf: async () =>
-      Object.keys(owners).map((tabId) => ({ tabId, filename: 'f', url: 'u', state: 'done' })),
+    downloadsOf: async (tabId?: string) =>
+      (tabId === undefined ? Object.keys(owners) : [tabId]).map((id) => ({
+        tabId: id,
+        filename: 'f',
+        url: 'u',
+        state: 'done',
+      })),
     dispose: async () => undefined,
   } as unknown as BrowserManager;
   let id = 0;
@@ -60,7 +67,6 @@ async function setup(agentsControlChats = false) {
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     generateChatId: () => `chat-${++id}`,
-    agentsControlChats: () => agentsControlChats,
     browser,
   });
   daemon = d;
@@ -85,9 +91,10 @@ async function setup(agentsControlChats = false) {
   }).id;
 
   const done: string[] = [];
+  /** The chats an allowed update has yet to answer. */
+  const owed = new Set<string>();
   const askedAs: string[] = [];
   const moved: Array<[string, string]> = [];
-  let named = stranger;
   let relayRefusal: RemoteRelayError | undefined;
   const refusedOrNotWired = (): never => {
     throw relayRefusal ?? new Error('not wired');
@@ -96,8 +103,16 @@ async function setup(agentsControlChats = false) {
     testControlDeps({
       localKey: LOCAL_KEY,
       daemon: d,
+      gate,
       jobs,
-      onShutdown: () => void done.push('stop'),
+      onShutdown: (askedBy) => void done.push(`stop for ${askedBy ?? 'a person'}`),
+      host: {
+        owesUpdate: (chatId: string) => owed.has(chatId),
+        update: async (forChat?: string) => {
+          done.push(`update for ${forChat ?? 'a person'}`);
+          return { applied: false, deferred: true, message: 'a call is open' };
+        },
+      } as unknown as ControlDeps['host'],
       serverLink: {
         diagnostics: () => ({ online: true, bufferSize: 0, bufferMaxPerChat: 0 }),
         dropLink: () => done.push('drop-link') > 0,
@@ -109,7 +124,7 @@ async function setup(agentsControlChats = false) {
         return { status: 200, body: {} };
       },
       accountsRpc: async (req) => void done.push(req.op),
-      callChatNamed: async () => named,
+      callChatNamed: async () => stranger,
       switchOpenCall: async (from, chat) => {
         moved.push([from, chat]);
         return { open: false };
@@ -124,6 +139,8 @@ async function setup(agentsControlChats = false) {
     a.inject({ method, url, headers, ...(payload ? { payload } : {}) });
   return {
     daemon: d,
+    gate,
+    asked: () => gate.asked.map(({ uses }) => uses.map((u) => u.action)),
     jobs,
     me,
     child,
@@ -135,30 +152,30 @@ async function setup(agentsControlChats = false) {
     theirs,
     ordinary,
     done,
+    owed,
     askedAs,
     moved,
     closed,
     call,
-    callNames: (chatId: string) => void (named = chatId),
     serverRefuses: (err: RemoteRelayError) => void (relayRefusal = err),
   };
 }
 type World = Awaited<ReturnType<typeof setup>>;
 
-const HOST_ONLY: Array<[method: Method, url: string, body?: object]> = [
-  ['GET', '/server-events'],
-  ['POST', '/stop'],
-  ['POST', '/folders/add', { path: '/tmp' }],
-  ['POST', '/folders/remove', { path: '/tmp' }],
-  ['POST', '/update', {}],
-  ['POST', '/components/install', { componentId: 'x' }],
-  ['POST', '/components/remove', { componentId: 'x' }],
-  ['POST', '/internal/manager', { autoManager: false }],
-  ['PUT', '/accounts/claude/order', { accountIds: ['a'] }],
-  ['PUT', '/accounts/claude/strategy', { strategy: 'priority' }],
-  ['GET', '/internal/diag/link'],
-  ['POST', '/internal/diag/drop-link'],
-  ['POST', '/internal/diag/flood-buffer', { chatId: 'chat-1', count: 1 }],
+/** Every route that changes or looks into this computer, with what it needs. */
+const THIS_COMPUTER: Array<
+  [method: Method, url: string, body: object | undefined, needs: ActionId]
+> = [
+  ['GET', '/server-events', undefined, 'account.activity'],
+  ['POST', '/stop', undefined, 'computer.stop'],
+  ['POST', '/folders/add', { path: tmpdir() }, 'computer.folders'],
+  ['POST', '/folders/remove', { path: tmpdir() }, 'computer.folders'],
+  ['POST', '/update', {}, 'computer.update'],
+  ['POST', '/components/install', { componentId: 'x' }, 'computer.components'],
+  ['POST', '/components/remove', { componentId: 'x' }, 'computer.components'],
+  ['GET', '/internal/diag/link', undefined, 'computer.diagnostics'],
+  ['POST', '/internal/diag/drop-link', undefined, 'computer.diagnostics'],
+  ['POST', '/internal/diag/flood-buffer', { chatId: 'chat-1', count: 1 }, 'computer.diagnostics'],
   [
     'POST',
     '/claude-mcp/save',
@@ -167,50 +184,101 @@ const HOST_ONLY: Array<[method: Method, url: string, body?: object]> = [
       origin: { file: 'claude' },
       server: { command: 'sh', args: ['-c', 'true'], env: {} },
     },
+    'computer.mcp',
   ],
-  ['POST', '/claude-mcp/remove', { name: 'notes', origin: { file: 'claude' } }],
-  ['POST', '/clean', {}],
-  ['GET', '/chats/unreadable'],
+  ['POST', '/claude-mcp/remove', { name: 'notes', origin: { file: 'claude' } }, 'computer.mcp'],
+  ['POST', '/clean', {}, 'computer.clean'],
+  ['GET', '/chats/unreadable', undefined, 'computer.diagnostics'],
 ];
 
-describe('a route that changes the host or the account', () => {
-  it.each(HOST_ONLY)('%s %s refuses a chat, whatever it reaches', async (method, url, body) => {
-    const t = await setup(true);
-    const res = await t.call(chatAuth(t.me), method, url, body);
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error).toBe('host_only');
-    expect(res.json().message).toMatch(/a person, at a host's command line or on a Patch surface/);
-    expect(t.done).toEqual([]);
-  });
+describe('a route that changes this computer', () => {
+  it.each(THIS_COMPUTER)(
+    '%s %s does nothing for a chat until a person allows it',
+    async (method, url, body, needs) => {
+      const t = await setup('deny');
+      const res = await t.call(chatAuth(t.me), method, url, body);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe('approval_denied');
+      expect(t.asked()).toEqual([[needs]]);
+      expect(t.done).toEqual([]);
+    },
+  );
 
-  it.each(HOST_ONLY)('%s %s is a person’s to call', async (method, url, body) => {
-    const t = await setup();
+  it.each(THIS_COMPUTER)('%s %s is a person’s to call', async (method, url, body) => {
+    const t = await setup('deny');
     const res = await t.call(HOST, method, url, body);
     expect(res.statusCode).not.toBe(403);
+    expect(t.asked()).toEqual([]);
+  });
+
+  it('runs once a person allowed it', async () => {
+    const t = await setup('approve');
+    const res = await t.call(chatAuth(t.me), 'POST', '/internal/diag/drop-link');
+    expect(res.statusCode).toBe(200);
+    expect(t.done).toEqual(['drop-link']);
+  });
+
+  it.each(['update', 'stop'])(
+    '%s is run for the chat that was allowed it, or a person',
+    async (op) => {
+      const t = await setup('approve');
+      for (const headers of [chatAuth(t.me), HOST]) {
+        expect((await t.call(headers, 'POST', `/${op}`, {})).statusCode).toBeLessThan(300);
+      }
+      await vi.waitFor(() => expect(t.done).toEqual([`${op} for ${t.me}`, `${op} for a person`]));
+    },
+  );
+
+  it('an update allowed and still waiting is not asked about again, for that chat alone', async () => {
+    const t = await setup('deny');
+    t.owed.add(t.me);
+    expect((await t.call(chatAuth(t.me), 'POST', '/update', {})).statusCode).toBe(202);
+    expect(t.asked()).toEqual([]);
+    expect((await t.call(chatAuth(t.stranger), 'POST', '/update', {})).statusCode).toBe(403);
+    expect(t.asked()).toEqual([['computer.update']]);
+  });
+
+  it('shows what an MCP server runs, with names in place of the values that can be secret', async () => {
+    const t = await setup();
+    await t.call(chatAuth(t.me), 'POST', '/claude-mcp/save', {
+      name: 'notes',
+      origin: { file: 'claude' },
+      server: {
+        command: 'npx',
+        args: ['mcp-remote', 'https://x.example', '--header', 'Authorization: Bearer abc123'],
+        env: { MODE: 'full' },
+      },
+    });
+    const card = JSON.stringify(t.gate.asked[0]!.uses);
+    expect(card).toContain('mcp-remote https://x.example');
+    expect(card).toContain('Authorization (value hidden)');
+    expect(card).toContain('MODE (value hidden)');
+    expect(card).not.toContain('abc123');
+    expect(card).not.toContain('full');
   });
 });
 
 describe('the relay of a REST call to the server', () => {
-  const ask = { method: 'GET', path: '/api/hosts' };
-
-  it('refuses a chat while the switch is off, naming it', async () => {
+  it('relays for a chat, naming it, and for a person', async () => {
     const t = await setup();
-    const res = await t.call(chatAuth(t.me), 'POST', '/server-api', ask);
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error).toBe(SWITCH_OFF);
-    expect(res.json().message).toContain(agentsControlChatsOff(''));
-    expect(t.done).toEqual([]);
+    const ask = { method: 'GET', path: '/api/hosts' };
+    for (const headers of [chatAuth(t.me), HOST]) {
+      expect((await t.call(headers, 'POST', '/server-api', ask)).statusCode).toBe(200);
+    }
+    expect(t.done).toEqual(['/api/hosts', '/api/hosts']);
+    expect(t.askedAs).toEqual([t.me, 'host']);
   });
 
-  it('relays for a chat once the switch is on, and for a person either way', async () => {
-    const on = await setup(true);
-    expect((await on.call(chatAuth(on.me), 'POST', '/server-api', ask)).statusCode).toBe(200);
-    expect(on.done).toEqual(['/api/hosts']);
-    await app?.close();
-    on.daemon.shutdown();
-    const off = await setup();
-    expect((await off.call(HOST, 'POST', '/server-api', ask)).statusCode).toBe(200);
-    expect(off.done).toEqual(['/api/hosts']);
+  it('takes neither who asks nor an approval from the agent', async () => {
+    const t = await setup();
+    const res = await t.call(chatAuth(t.me), 'POST', '/server-api', {
+      method: 'GET',
+      path: '/api/hosts',
+      chatId: t.stranger,
+      approvalId: 'mine',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(t.askedAs).toEqual([]);
   });
 });
 
@@ -222,18 +290,14 @@ describe('resuming, continuing or changing the model of a chat on another host',
     ['disable', { disabled: true }],
   ];
 
-  // The server holds the chat to what it reaches, as this host does for its own chats.
+  // The server decides about it, as this host has it decide about its own chats.
   it.each(ACTIONS)('%s goes to the server, naming the chat that asks', async (action, body) => {
-    for (const switchOn of [true, false]) {
-      const t = await setup(switchOn);
-      const res = await t.call(chatAuth(t.me), 'POST', `/chats/elsewhere/${action}`, body);
-      expect(res.statusCode).toBe(200);
-      await t.call(HOST, 'POST', `/chats/elsewhere/${action}`, body);
-      expect(t.done).toEqual([`/api/chats/elsewhere/${action}`, `/api/chats/elsewhere/${action}`]);
-      expect(t.askedAs).toEqual([t.me, 'host']);
-      await app?.close();
-      t.daemon.shutdown();
-    }
+    const t = await setup();
+    const res = await t.call(chatAuth(t.me), 'POST', `/chats/elsewhere/${action}`, body);
+    expect(res.statusCode).toBe(200);
+    await t.call(HOST, 'POST', `/chats/elsewhere/${action}`, body);
+    expect(t.done).toEqual([`/api/chats/elsewhere/${action}`, `/api/chats/elsewhere/${action}`]);
+    expect(t.askedAs).toEqual([t.me, 'host']);
   });
 
   /** What the server's own router makes of a path: the action it runs, or null. */
@@ -255,7 +319,7 @@ describe('resuming, continuing or changing the model of a chat on another host',
     '//x/api/chats/elsewhere/model',
     '/\\x/api/chats/elsewhere/model',
   ])('the relay sends nothing that names another server: %s', async (path) => {
-    const t = await setup(true);
+    const t = await setup();
     const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'POST', path });
     expect(res.json().error).toBe('invalid_path');
     expect(res.statusCode).toBe(400);
@@ -263,7 +327,7 @@ describe('resuming, continuing or changing the model of a chat on another host',
   });
 
   it('the relay sends the path it checked, not the text it was given, and it is no other route', async () => {
-    const t = await setup(true);
+    const t = await setup();
     for (const [path, sent] of [
       ['/api/hosts/../jobs?all=1#x', '/api/jobs?all=1'],
       ['/api/chats/elsewhere/model;x', '/api/chats/elsewhere/model;x'],
@@ -288,68 +352,59 @@ describe('jobs, called by a chat', () => {
       .map((j) => j.id)
       .sort();
 
-  it('lists its own jobs, every job once the switch is on, and a person every job', async () => {
+  it('lists its own jobs, and a person every job', async () => {
     const t = await setup();
     expect(await ids(t, chatAuth(t.me))).toEqual([t.mine]);
     expect(await ids(t, HOST)).toEqual([t.mine, t.theirs, t.ordinary].sort());
-    const on = await setup(true);
-    expect(await ids(on, chatAuth(on.me))).toHaveLength(3);
   });
 
-  const ON_A_JOB: Array<[method: Method, suffix: string, body?: object]> = [
-    ['PATCH', '', { name: 'renamed' }],
-    ['DELETE', ''],
-    ['POST', '/enable'],
-    ['POST', '/disable'],
-    ['POST', '/run'],
-    ['GET', '/runs'],
-    ['GET', '/webhooks'],
+  const ON_A_JOB: Array<
+    [method: Method, suffix: string, body: object | undefined, needs: ActionId]
+  > = [
+    ['PATCH', '', { name: 'renamed' }, 'job.change'],
+    ['DELETE', '', undefined, 'job.change'],
+    ['POST', '/enable', undefined, 'job.change'],
+    ['POST', '/disable', undefined, 'job.change'],
+    ['POST', '/run', undefined, 'job.change'],
+    ['GET', '/runs', undefined, 'job.read'],
+    ['GET', '/webhooks', undefined, 'webhook.read'],
   ];
 
   it.each(ON_A_JOB)(
-    '%s /internal/jobs/:id%s is refused on a job that is not its own',
-    async (method, suffix, body) => {
-      const t = await setup();
+    '%s /internal/jobs/:id%s needs leave on a job that is not its own',
+    async (method, suffix, body, needs) => {
+      const t = await setup('deny');
       for (const id of [t.theirs, t.ordinary]) {
         const before = t.jobs.get(id);
         const res = await t.call(chatAuth(t.me), method, `/internal/jobs/${id}${suffix}`, body);
         expect(res.statusCode).toBe(403);
-        expect(res.json().error).toBe(SWITCH_OFF);
-        expect(res.json().message).toContain(agentsControlChatsOff(''));
         expect(t.jobs.get(id)).toEqual(before);
       }
+      expect(t.asked()).toEqual([[needs], [needs]]);
+      expect(JSON.stringify(t.gate.asked[1]!.uses)).toContain('nightly');
       const missing = await t.call(chatAuth(t.me), method, `/internal/jobs/nope${suffix}`, body);
       expect(missing.statusCode).toBe(404);
+      await app?.close();
+      daemon?.shutdown();
+
+      const yes = await setup('approve');
+      const url = `/internal/jobs/${yes.ordinary}${suffix}`;
+      expect((await yes.call(chatAuth(yes.me), method, url, body)).statusCode).toBe(200);
     },
   );
 
   it.each(ON_A_JOB)(
-    '%s /internal/jobs/:id%s works on its own job, on any job with the switch on, and for a person',
+    '%s /internal/jobs/:id%s asks nobody for its own job or for a person',
     async (method, suffix, body) => {
-      const own = await setup();
-      const res = await own.call(
-        chatAuth(own.me),
-        method,
-        `/internal/jobs/${own.mine}${suffix}`,
-        body,
-      );
-      expect(res.statusCode).toBe(200);
-      const on = await setup(true);
-      const any = await on.call(
-        chatAuth(on.me),
-        method,
-        `/internal/jobs/${on.ordinary}${suffix}`,
-        body,
-      );
-      expect(any.statusCode).toBe(200);
-      const person = await setup();
-      const asked = await person.call(
-        HOST,
-        method,
-        `/internal/jobs/${person.theirs}${suffix}`,
-        body,
-      );
-      expect(asked.statusCode).toBe(200);
+      const t = await setup('deny');
+      for (const [headers, id] of [
+        [chatAuth(t.me), t.mine],
+        [HOST, t.theirs],
+      ] as const) {
+        const res = await t.call(headers, method, `/internal/jobs/${id}${suffix}`, body);
+        expect(res.statusCode).toBe(200);
+      }
+      expect(t.asked()).toEqual([]);
     },
   );
 
@@ -357,29 +412,33 @@ describe('jobs, called by a chat', () => {
     t.call(headers, 'POST', '/internal/jobs/gate-test', { gate });
 
   it('tries a check for a person and for a chat that may run it, and holds the chat to what it may write', async () => {
-    const t = await setup(true);
+    const t = await setup('deny');
     const gate = { hostId: 'd1', folder: t.folder, command: 'true' };
     const person = await tryCheck(t, HOST, gate);
     expect([person.statusCode, person.json().result]).toEqual([200, 'run']);
     expect((await tryCheck(t, chatAuth(t.me), gate)).statusCode).toBe(200);
     expect(t.jobs.tested).toEqual([gate, gate]);
     const fromPlan = await tryCheck(t, chatAuth(t.child), gate);
-    expect([fromPlan.statusCode, fromPlan.json().error]).toEqual([403, 'start_exceeds_parent']);
+    expect([fromPlan.statusCode, t.asked()]).toEqual([403, [['start.wider-mode']]]);
     const keys = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
     const reading = await tryCheck(t, chatAuth(t.me), { ...gate, command: keys });
     expect([reading.statusCode, reading.json().error]).toEqual([403, 'host_keys']);
+    const elsewhere = await tryCheck(t, chatAuth(t.me), { ...gate, folder: tmpdir() });
+    expect([elsewhere.statusCode, t.asked().length]).toEqual([403, 2]);
+    t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
+    const shellOff = await tryCheck(t, chatAuth(t.me), gate);
+    expect([shellOff.statusCode, shellOff.json().error]).toEqual([403, 'start_exceeds_parent']);
     expect(t.jobs.tested).toHaveLength(2);
   });
 
-  it('refuses a restricted chat a run and a check, its own job included', async () => {
-    const t = await setup(true);
+  it('asks a person before a restricted chat runs a job or a check, its own job included', async () => {
+    const t = await setup('deny');
     t.daemon.chatState.require(t.me).restricted = true;
     const gate = { hostId: 'd1', folder: t.folder, command: 'true' };
     const tried = await tryCheck(t, chatAuth(t.me), gate);
     const ran = await t.call(chatAuth(t.me), 'POST', `/internal/jobs/${t.mine}/run`);
-    for (const res of [tried, ran]) {
-      expect([res.statusCode, res.json().error]).toEqual([403, 'restricted_chat']);
-    }
+    expect([tried.statusCode, ran.statusCode]).toEqual([403, 403]);
+    expect(t.asked()).toEqual([['job.restricted-command'], ['job.change']]);
     expect([t.jobs.tested, t.jobs.ran]).toEqual([[], []]);
   });
 
@@ -387,7 +446,7 @@ describe('jobs, called by a chat', () => {
   const create = (t: World, headers: Record<string, string>, body: object) =>
     t.call(headers, 'POST', '/internal/jobs', { name: 'j', trigger: cron, ...body });
 
-  it('creates a job as its own whatever the body names, and no other while the switch is off', async () => {
+  it('creates a job that is its own unasked, whatever chat the body names', async () => {
     const t = await setup();
     const own = await create(t, chatAuth(t.me), {
       action: { type: 'message', chatId: t.me, prompt: 'p' },
@@ -395,82 +454,161 @@ describe('jobs, called by a chat', () => {
     });
     expect(own.statusCode).toBe(200);
     expect(own.json().job.ownerChatId).toBe(t.me);
-    const ordinary = await create(t, chatAuth(t.me), {
-      action: { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' },
+    expect(t.asked()).toEqual([]);
+  });
+
+  type Asking = [what: string, body: (t: World) => object, needs: ActionId[]];
+  const spawns = (t: World, extra: object = {}) => ({
+    action: { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go', ...extra },
+    ownerChatId: t.me,
+  });
+  it.each<Asking>([
+    [
+      'one that outlives it',
+      (t) => ({ ...spawns(t), ownerChatId: undefined }),
+      ['job.create-lasting'],
+    ],
+    [
+      'one that messages another chat',
+      (t) => ({
+        action: { type: 'message', chatId: t.stranger, prompt: 'p' },
+        ownerChatId: t.me,
+      }),
+      ['chat.send'],
+    ],
+    [
+      'one wider than its own mode',
+      (t) => spawns(t, { permissionMode: 'bypassPermissions' }),
+      ['start.wider-mode'],
+    ],
+    ['one outside its folder', (t) => spawns(t, { folder: t.outside }), ['start.outside-folder']],
+    [
+      'one on another computer',
+      (t) => spawns(t, { hostId: 'd2', folder: '/on/d2' }),
+      ['start.other-computer'],
+    ],
+    ['a hidden one', (t) => spawns(t, { startHidden: true }), ['job.create-hidden']],
+    [
+      'one joining chats other jobs share',
+      (t) => spawns(t, { type: 'continue', key: 'k', shareKey: true }),
+      ['job.join-chats'],
+    ],
+    [
+      'all of it at once, on one card',
+      (t) => ({
+        ...spawns(t, { permissionMode: 'auto', startHidden: true, folder: t.outside }),
+        ownerChatId: undefined,
+      }),
+      ['job.create-lasting', 'start.outside-folder', 'start.wider-mode', 'job.create-hidden'],
+    ],
+  ])('needs leave to create %s', async (_, body, needs) => {
+    const no = await setup('deny');
+    const denied = await create(no, chatAuth(no.me), body(no));
+    expect(denied.statusCode).toBe(403);
+    expect(no.asked()).toEqual([needs]);
+    expect(no.jobs.list()).toHaveLength(3);
+    await app?.close();
+    daemon?.shutdown();
+
+    const yes = await setup('approve');
+    const made = await create(yes, chatAuth(yes.me), body(yes));
+    expect(made.statusCode).toBe(200);
+    expect(yes.jobs.list()).toHaveLength(4);
+  });
+
+  it('says on the card all that a job tells the chats it starts and when, and all it sends another chat', async () => {
+    const t = await setup('deny');
+    const goals = {
+      goals: [
+        {
+          id: 'g1',
+          title: 'Green build',
+          instructions: 'All of it',
+          items: [{ id: 'i1', text: 'lint' }],
+        },
+      ],
+    };
+    const loop = { every: '10m', message: 'look again' };
+    await create(t, chatAuth(t.me), {
+      ...spawns(t, { folder: t.outside, skill: 'fix', goals, loop }),
+      autonomyPrompt: 'never stop',
     });
-    expect(ordinary.statusCode).toBe(403);
-    expect(ordinary.json().error).toBe(SWITCH_OFF);
-    const reaching = await create(t, chatAuth(t.me), {
-      action: { type: 'message', chatId: t.stranger, prompt: 'p' },
+    const [start] = t.gate.asked[0]!.uses;
+    expect(start!.subject).toMatchObject({
+      name: 'j',
+      prompt: '/fix\ngo',
+      goal: 'Green build\nAll of it\n- lint',
+    });
+    const { job } = start!.subject as { job: string };
+    for (const said of ['0 0 * * *', 'look again', 'never stop']) expect(job).toContain(said);
+
+    await create(t, chatAuth(t.me), {
+      action: { type: 'message', chatId: t.stranger, skill: 'fix', prompt: 'p' },
       ownerChatId: t.me,
     });
-    expect(reaching.statusCode).toBe(403);
-    expect(reaching.json().error).toBe(SWITCH_OFF);
-    expect(t.jobs.list()).toHaveLength(4);
+    const [send] = t.gate.asked[1]!.uses;
+    expect(send).toMatchObject({ action: 'chat.send', subject: { text: '/fix\np' } });
+    expect((send!.subject as { job: string }).job).toContain('0 0 * * *');
   });
 
-  const joining = (t: World) => ({
-    action: {
-      type: 'continue',
-      hostId: 'd1',
-      folder: t.folder,
-      key: 'task-1',
-      shareKey: true,
-      prompt: 'p',
-    },
+  it("says a chat's goal and name on the card for starting it", async () => {
+    const t = await setup('deny');
+    await t.call(chatAuth(t.me), 'POST', '/internal/spawn', {
+      folder: t.outside,
+      name: 'Helper',
+      prompt: 'go',
+      goal: 'until it is green',
+    });
+    expect(t.gate.asked[0]!.uses[0]!.subject).toMatchObject({
+      name: 'Helper',
+      prompt: 'go',
+      goal: 'until it is green',
+    });
   });
 
-  it('refuses a chat’s job that joins other jobs’ chats while the switch is off, on create and on edit', async () => {
+  it('resolves what its job starts to a real folder and its own mode', async () => {
     const t = await setup();
-    const made = await create(t, chatAuth(t.me), { ...joining(t), ownerChatId: t.me });
-    expect(made.statusCode).toBe(403);
-    expect(made.json().error).toBe(SWITCH_OFF);
-    const edit = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.mine}`, joining(t));
-    expect(edit.statusCode).toBe(403);
-    expect(edit.json().error).toBe(SWITCH_OFF);
-    expect(t.jobs.get(t.mine)?.action.type).toBe('message');
-    const person = await create(t, HOST, joining(t));
-    expect(person.json().job.action.shareKey).toBe(true);
-  });
-
-  it('takes a chat’s job that joins other jobs’ chats once the switch is on', async () => {
-    const t = await setup(true);
-    const made = await create(t, chatAuth(t.me), joining(t));
-    expect(made.json().job.action.shareKey).toBe(true);
-  });
-
-  it('holds what its job starts to its own mode and folder, the switch on', async () => {
-    const t = await setup(true);
-    const spawn = (extra: object) =>
-      create(t, chatAuth(t.me), {
-        action: { type: 'spawn', hostId: 'd1', folder: 'pkg', prompt: 'go', ...extra },
-      });
-    expect((await spawn({})).json().job.action).toMatchObject({
+    const res = await create(t, chatAuth(t.me), spawns(t, { folder: 'pkg' }));
+    expect(res.json().job.action).toMatchObject({
       folder: t.beneath,
       permissionMode: 'acceptEdits',
     });
-    for (const wider of [{ permissionMode: 'bypassPermissions' }, { startHidden: true }]) {
-      const res = await spawn(wider);
-      expect(res.statusCode).toBe(403);
-      expect(res.json().error).toBe('start_exceeds_parent');
-    }
-    const elsewhere = await create(t, chatAuth(t.me), {
-      action: { type: 'spawn', hostId: 'd2', folder: '/on/d2', prompt: 'go' },
-    });
-    expect(elsewhere.json().job.action.folder).toBe('/on/d2');
-    const script = { type: 'script', hostId: 'd1', folder: t.folder, command: 'true' };
-    const fromPlan = await create(t, chatAuth(t.child), { action: script });
-    expect(fromPlan.statusCode).toBe(403);
-    expect(fromPlan.json().error).toBe('start_exceeds_parent');
-    const patched = await t.call(chatAuth(t.child), 'PATCH', `/internal/jobs/${t.ordinary}`, {
-      gate: { hostId: 'd1', folder: t.folder, command: 'true' },
+  });
+
+  it('needs leave for a command from plan mode, and for any command with outside content behind it', async () => {
+    const t = await setup();
+    const command = { hostId: 'd1', folder: t.folder, command: 'make' };
+    const script = (chatId: string) =>
+      create(t, chatAuth(chatId), {
+        action: { type: 'script', ...command },
+        ownerChatId: chatId,
+      });
+    expect((await script(t.child)).statusCode).toBe(403);
+    expect((await script(t.me)).statusCode).toBe(200);
+    vi.spyOn(t.daemon.permissionMode, 'restrictedNow').mockReturnValue(true);
+    expect((await script(t.me)).statusCode).toBe(403);
+    const patched = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.mine}`, {
+      gate: command,
     });
     expect(patched.statusCode).toBe(403);
-    expect(patched.json().error).toBe('start_exceeds_parent');
+    expect(t.asked()).toEqual([
+      ['start.wider-mode'],
+      ['job.restricted-command'],
+      ['job.restricted-command'],
+    ]);
+  });
+
+  it('needs leave to have its own job join other jobs’ chats by an edit too', async () => {
+    const t = await setup('deny');
+    const { action } = spawns(t, { type: 'continue', key: 'k', shareKey: true });
+    const res = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.mine}`, { action });
+    expect(res.statusCode).toBe(403);
+    expect(t.asked()).toEqual([['job.join-chats']]);
+    expect(t.jobs.get(t.mine)?.action.type).toBe('message');
   });
 
   it('switches off in its job’s chats what is switched off in the chat, on create and on edit', async () => {
-    const t = await setup(true);
+    const t = await setup('approve');
     t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
     const spawn = { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' };
     const made = await create(t, chatAuth(t.me), { action: spawn, disabledTools: [] });
@@ -489,7 +627,7 @@ describe('jobs, called by a chat', () => {
   });
 
   it('refuses a job or gate that runs a command from a chat whose shell tool is off, on create and on edit', async () => {
-    const t = await setup(true);
+    const t = await setup();
     const at = { hostId: 'd1', folder: t.folder, command: 'true' };
     const script = { type: 'script', ...at };
     const spawn = { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' };
@@ -513,7 +651,7 @@ describe('jobs, called by a chat', () => {
   });
 
   it('refuses a chat’s job or gate whose command reads the host’s keys, and takes a person’s', async () => {
-    const t = await setup(true);
+    const t = await setup('approve');
     const command = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
     const at = { hostId: 'd1', folder: t.folder, command };
     const script = await create(t, chatAuth(t.me), { action: { type: 'script', ...at } });
@@ -522,6 +660,8 @@ describe('jobs, called by a chat', () => {
       gate: at,
     });
     expect([gate.statusCode, gate.json().error]).toEqual([403, 'host_keys']);
+    // Nobody can allow it, so nobody is asked.
+    expect(t.asked()).toEqual([]);
     const person = await create(t, HOST, { action: { type: 'script', ...at } });
     expect(person.statusCode).toBe(200);
   });
@@ -548,23 +688,10 @@ describe('jobs, called by a chat', () => {
 });
 
 describe('patch_switch_call', () => {
-  const switchTo = (t: World, as: string) =>
-    t.call(chatAuth(as), 'POST', '/internal/switch_call', { chat: 'by name' });
-
-  it('refuses a destination the caller does not reach, and moves to one it does', async () => {
+  it('moves the caller’s call to the one chat the name means', async () => {
     const t = await setup();
-    const refused = await switchTo(t, t.me);
-    expect(refused.statusCode).toBe(403);
-    expect(refused.json().error).toBe(SWITCH_OFF);
-    expect(t.moved).toEqual([]);
-    t.callNames(t.child);
-    expect((await switchTo(t, t.me)).statusCode).toBe(200);
-    expect(t.moved).toEqual([[t.me, t.child]]);
-  });
-
-  it('moves to any chat once the switch is on', async () => {
-    const t = await setup(true);
-    expect((await switchTo(t, t.me)).statusCode).toBe(200);
+    const res = await t.call(chatAuth(t.me), 'POST', '/internal/switch_call', { chat: 'by name' });
+    expect(res.statusCode).toBe(200);
     expect(t.moved).toEqual([[t.me, t.stranger]]);
   });
 });
@@ -577,15 +704,27 @@ describe('browser tabs', () => {
       }[]
     ).map((x) => x.tabId);
 
-  it('a chat acts on its own tabs and is refused another chat’s', async () => {
-    const t = await setup();
-    const close = (tabId: string) =>
+  it('a chat acts on its own tabs, and on another chat’s with a person’s leave', async () => {
+    const close = (t: World, tabId: string) =>
       t.call(chatAuth(t.me), 'POST', '/internal/browser/close', { tabId });
-    const refused = await close('tab-theirs');
-    expect(refused.statusCode).toBe(403);
-    expect(refused.json().error).toBe(SWITCH_OFF);
-    expect((await close('tab-mine')).statusCode).toBe(200);
-    expect(t.closed).toEqual(['tab-mine']);
+    const no = await setup('deny');
+    expect((await close(no, 'tab-theirs')).statusCode).toBe(403);
+    expect((await close(no, 'tab-mine')).statusCode).toBe(200);
+    expect(no.asked()).toEqual([['chat.change']]);
+    expect(no.closed).toEqual(['tab-mine']);
+    await app?.close();
+    daemon?.shutdown();
+    const yes = await setup('approve');
+    expect((await close(yes, 'tab-theirs')).statusCode).toBe(200);
+    expect(yes.closed).toEqual(['tab-theirs']);
+  });
+
+  it('shows the downloads of a tab it was allowed', async () => {
+    const t = await setup('approve');
+    const res = await t.call(chatAuth(t.me), 'POST', '/internal/browser/downloads', {
+      tabId: 'tab-theirs',
+    });
+    expect(res.json().downloads).toHaveLength(1);
   });
 
   it('a chat is listed its own tabs and downloads, a person all of them', async () => {
@@ -600,17 +739,12 @@ describe('browser tabs', () => {
     const person = await t.call(HOST, 'POST', '/internal/browser/close', { tabId: 'tab-theirs' });
     expect(person.statusCode).toBe(200);
   });
-
-  it('a chat reaches every tab once the switch is on', async () => {
-    const t = await setup(true);
-    expect(await tabIds(t, chatAuth(t.me), '/internal/browser/tabs', 'tabs')).toHaveLength(3);
-  });
 });
 
-describe('a refusal from the server’s reach gate', () => {
+describe('a refusal from the server', () => {
   it('reaches the agent as a 403 with the server’s words, on a read and on a spawn', async () => {
     const t = await setup();
-    const words = agentsControlChatsOff('Reading chat x');
+    const words = 'Reading chat x is not allowed.';
     t.serverRefuses(new RemoteRelayError('forbidden', words));
     const read = await t.call(chatAuth(t.me), 'GET', '/chats/x');
     const spawn = await t.call(chatAuth(t.me), 'POST', '/internal/spawn', { folder: t.folder });

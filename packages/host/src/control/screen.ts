@@ -33,7 +33,7 @@ import {
   type RouteParts,
   type RouteResult,
 } from '@patch/wire/control';
-import type { RouteKit } from './kit.js';
+import { open, type RouteKit } from './kit.js';
 
 /** Never a 5xx: the tool's transport retries those, which would wait for nothing or repeat an action. */
 function screenFailure(err: unknown): Refusal {
@@ -68,17 +68,21 @@ export function registerScreen(
     entry: D,
     run: (chatId: string, body: RouteParts<D>['body']) => Promise<unknown>,
   ): void => {
-    kit.route(app, entry, async ({ body, req }) => {
-      try {
-        const result = await run(callerChat(req), body);
-        return {
-          ok: true,
-          ...(result && typeof result === 'object' ? result : {}),
-        } as RouteResult<D>;
-      } catch (err) {
-        throw screenFailure(err);
-      }
-    });
+    kit.route(
+      app,
+      entry,
+      open(async ({ body, req }) => {
+        try {
+          const result = await run(callerChat(req), body);
+          return {
+            ok: true,
+            ...(result && typeof result === 'object' ? result : {}),
+          } as RouteResult<D>;
+        } catch (err) {
+          throw screenFailure(err);
+        }
+      }),
+    );
   };
 
   screenRoute(screenStatus, () => screen().statusFor());

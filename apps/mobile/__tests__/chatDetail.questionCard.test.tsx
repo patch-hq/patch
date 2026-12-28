@@ -88,8 +88,8 @@ describe('AskUserQuestion — question card, not a permission prompt', () => {
     expect(hasText(r.root, 'Which library should we use for date formatting?')).toBe(true);
     expect(hasText(r.root, 'date-fns')).toBe(true);
     expect(hasText(r.root, 'Luxon')).toBe(true);
-    // Not the generic Yes/allow-all/No options.
-    expect(hasText(r.root, '1. Yes')).toBe(false);
+    // Not the generic Approve/allow-all/Deny options.
+    expect(hasText(r.root, '1. Approve')).toBe(false);
   });
 
   it('answering sends approve_with_edits with the selection as the answer', async () => {

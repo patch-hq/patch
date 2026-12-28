@@ -10,18 +10,19 @@
 //   2. Unlike patch_artifact it stamps NO `chat.artifact` card; the result
 //      renders inline where the call happened.
 //
-// NO FALLBACK: unknown chat, escaping path, unsupported extension, missing
+// NO FALLBACK: unknown chat, unsupported extension, missing
 // file, oversize and a failed publish are all loud errors that publish nothing.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import {
@@ -60,7 +61,10 @@ interface PublishCall {
   raw?: { contentType: string; base64: string; filename?: string };
 }
 
-async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {}) {
+async function setup(
+  opts: { publishFails?: boolean; noPublisher?: boolean; person?: 'approve' | 'deny' } = {},
+) {
+  const gate = testGate(opts.person);
   const home = mkdtempSync(join(tmpdir(), 'patch-viewfile-'));
   const folder = mkdtempSync(join(tmpdir(), 'patch-viewfile-folder-'));
   mkdirSync(folder, { recursive: true });
@@ -81,6 +85,7 @@ async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {
     testControlDeps({
       localKey: LOCAL_KEY,
       daemon,
+      gate,
       ...(opts.noPublisher
         ? {}
         : {
@@ -92,7 +97,7 @@ async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {
           }),
     }),
   );
-  return { app, daemon, chatId, folder, events, published };
+  return { app, daemon, chatId, folder, events, published, asked: gate.asked };
 }
 
 describe('POST /internal/view_file (view_file)', () => {
@@ -341,7 +346,7 @@ describe('POST /internal/view_file (view_file)', () => {
         headers: chatAuth(chatId),
         payload: { file_path: join(sibling, 'x.png') },
       });
-      expect(bad.statusCode).toBe(400);
+      expect(bad.statusCode).toBe(403);
     } finally {
       await app.close();
     }
@@ -409,17 +414,21 @@ describe('POST /internal/view_file (view_file)', () => {
     }
   });
 
-  it('rejects a path escaping the chat folder', async () => {
-    const { app, chatId, published } = await setup();
+  it('asks about a path that climbs out of the chat folder', async () => {
+    const { app, chatId, folder, published, asked } = await setup();
     try {
+      const outside = `${folder}-beside.png`;
+      writeFileSync(outside, PNG_1X1);
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
         headers: chatAuth(chatId),
-        payload: { file_path: '../../etc/passwd.png' },
+        payload: { file_path: `../${basename(outside)}` },
       });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('invalid_input');
+      expect(res.statusCode).toBe(403);
+      expect(asked.map(({ uses }) => uses[0]?.subject)).toEqual([
+        { computer: 'd1', op: 'read', path: realpathSync(outside) },
+      ]);
       expect(published).toHaveLength(0);
     } finally {
       await app.close();
@@ -698,18 +707,26 @@ describe('POST /internal/link_file (link_file)', () => {
     }
   });
 
-  it('links a previewable file outside the chat folder without publishing what is in it', async () => {
-    const { app, chatId, published } = await setup();
-    try {
-      const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-private-'));
-      writeFileSync(join(elsewhere, 'private.md'), '# secret');
-      const res = await post(app, chatId, { file_path: join(elsewhere, 'private.md') });
-      expect(res.json()).toMatchObject({ linked: true, name: 'private.md' });
-      expect(published).toHaveLength(0);
-    } finally {
-      await app.close();
-    }
-  });
+  it.each(['approve', 'deny'] as const)(
+    'publishes what is in a file outside the chat folder only when a person allows it: %s',
+    async (person) => {
+      const { app, chatId, published, asked } = await setup({ person });
+      try {
+        const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'patch-linkfile-private-')));
+        const file = join(elsewhere, 'private.md');
+        writeFileSync(file, '# secret');
+        symlinkSync(file, join(elsewhere, 'plain.md'));
+        const res = await post(app, chatId, { file_path: join(elsewhere, 'plain.md') });
+        expect(asked.map(({ uses }) => uses)).toEqual([
+          [{ action: 'computer.files', subject: { computer: 'd1', op: 'read', path: file } }],
+        ]);
+        expect(res.statusCode).toBe(person === 'approve' ? 200 : 403);
+        expect(published).toHaveLength(person === 'approve' ? 1 : 0);
+      } finally {
+        await app.close();
+      }
+    },
+  );
 
   it('publishes an inline preview for a previewable file in the chat folder', async () => {
     const { app, chatId, folder, published } = await setup();

@@ -44,6 +44,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { PermissionMode } from '@patch/wire';
 import { DetachedProcesses } from './detachedProcess.js';
 import { prompts, type PromptStore } from './promptStore.js';
 import type { WatchLaunch } from './watchConfinement.js';
@@ -98,6 +99,8 @@ export const WatchRecord = z
     rerunAt: z.number().int().optional(),
     /** A restricted chat or turn started it: every turn it starts is restricted. */
     restricted: z.literal(true).optional(),
+    /** The wider permission mode a person approved it to run under; absent, it runs under its chat's. */
+    approvedMode: PermissionMode.optional(),
   })
   .passthrough();
 export type WatchRecord = z.infer<typeof WatchRecord>;
@@ -120,7 +123,12 @@ export interface WatchSchedulerDeps {
   /** What the chat's running list shows of its watches may have changed; `quiet` for output progress that is only worth showing now and then. */
   onChange?(chatId: string, opts?: { quiet?: boolean }): void;
   /** What the command runs as, and where, under what the chat may do; throws when it may not run. */
-  confine(chatId: string, command: string, within: string): WatchLaunch;
+  confine(
+    chatId: string,
+    command: string,
+    within: string,
+    approvedMode?: PermissionMode,
+  ): WatchLaunch;
   now(): number;
   logger: Logger;
   /** Injectable so tests never spawn a real process. */
@@ -466,6 +474,7 @@ export class WatchScheduler {
     wakeOnMatch?: string;
     rerunOnReboot?: boolean;
     restricted?: boolean;
+    approvedMode?: PermissionMode;
   }): WatchRecord {
     if (opts.wakeOnMatch !== undefined) {
       try {
@@ -476,7 +485,7 @@ export class WatchScheduler {
         );
       }
     }
-    const run = this.deps.confine(opts.chatId, opts.command, opts.cwd);
+    const run = this.deps.confine(opts.chatId, opts.command, opts.cwd, opts.approvedMode);
     const taskId = this.generateTaskId();
     const dir = this.dirFor(opts.chatId);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -506,6 +515,7 @@ export class WatchScheduler {
       ...(opts.wakeOnMatch !== undefined ? { wakeOnMatch: opts.wakeOnMatch, matchOffset: 0 } : {}),
       ...(opts.rerunOnReboot !== undefined ? { rerunOnReboot: opts.rerunOnReboot } : {}),
       ...(opts.restricted ? { restricted: true as const } : {}),
+      ...(opts.approvedMode !== undefined ? { approvedMode: opts.approvedMode } : {}),
       status: 'running',
     };
     this.writeRecord(rec);
@@ -774,7 +784,7 @@ export class WatchScheduler {
       child = this.spawnProcess(
         rec.chatId,
         rec.taskId,
-        this.deps.confine(rec.chatId, rec.command, rec.cwd),
+        this.deps.confine(rec.chatId, rec.command, rec.cwd, rec.approvedMode),
         rec.outputFile,
         rec.exitFile!,
       );

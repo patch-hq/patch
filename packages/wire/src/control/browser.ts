@@ -175,12 +175,14 @@ const BrowserOrigins = z.array(
     })
     .strict(),
 );
+/** Whose part of the profile. Left out, a chat's own open sites. */
+const StateSites = z.union([z.literal('all'), z.array(z.string().min(1)).min(1)]);
 const BrowserStateBody = z.discriminatedUnion('action', [
   z
     .object({
       tabId: z.string().min(1),
       action: z.literal('get'),
-      domain: z.string().min(1).optional(),
+      sites: StateSites.optional(),
     })
     .strict(),
   z
@@ -197,7 +199,7 @@ const BrowserStateBody = z.discriminatedUnion('action', [
       tabId: z.string().min(1),
       action: z.literal('save'),
       path: z.string().min(1),
-      domain: z.string().min(1).optional(),
+      sites: StateSites.optional(),
     })
     .strict(),
   z
@@ -207,6 +209,7 @@ const BrowserStateBody = z.discriminatedUnion('action', [
     .object({
       tabId: z.string().min(1),
       action: z.literal('clear'),
+      sites: StateSites.optional(),
       cookies: z.boolean().optional(),
       localStorage: z.boolean().optional(),
     })

@@ -272,10 +272,13 @@ describe('pad editor in a browser', () => {
     await page.mouse.click(400, 300);
     await page.keyboard.type('Start here');
     await page.keyboard.press('Enter');
-    const changes = (await (await fetch(`${frameUrl}api`)).json()) as {
-      changes: { screen: string }[];
+    const notedScreens = async () => {
+      const pad = (await (await fetch(`${frameUrl}api`)).json()) as {
+        changes: { screen: string }[];
+      };
+      return pad.changes.map((c) => c.screen);
     };
-    expect(changes.changes.map((c) => c.screen)).toEqual(['screen-3']);
+    await expect.poll(notedScreens).toEqual(['screen-3']);
     await ctx.close();
   });
 

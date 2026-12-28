@@ -3,10 +3,20 @@
 
 import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
-import { pickHost, type ChatErrorCode, type WireEvent } from '@patch/wire';
+import {
+  HOST_CALLER_ID,
+  pickHost,
+  type ApprovalRequired,
+  type ChatErrorCode,
+  type SensitiveRefusal,
+  type WireEvent,
+} from '@patch/wire';
 import type { Roster } from './roster.js';
 import type { HostFilesClient } from './host-files-routes.js';
 import type { HostLink } from './host-link.js';
+import { wordsFor } from './permissions/answer.js';
+import type { Permissions } from './permissions/permit.js';
+import { readsLogOf } from './permissions/subjects/computers.js';
 import type { Registry } from './registry.js';
 
 const DAEMON_LOG = '.patch/logs/daemon.log';
@@ -24,9 +34,13 @@ export interface HostLogDeps {
 
 export type HostLogOutcome =
   | { ok: true; result: { hostId: string; path: string; lines: string[] } }
-  | { ok: false; error: { code: ChatErrorCode; message: string } };
+  | {
+      ok: false;
+      error: { code: ChatErrorCode; message: string };
+      sensitive?: ApprovalRequired | SensitiveRefusal;
+    };
 
-const fail = (code: ChatErrorCode, message: string): HostLogOutcome => ({
+const fail = (code: ChatErrorCode, message: string): HostLogOutcome & { ok: false } => ({
   ok: false,
   error: { code, message },
 });
@@ -75,15 +89,17 @@ export interface HostLogRelayDeps extends HostLogDeps {
   logger: Logger;
   hostLink: Pick<HostLink, 'isOnline' | 'onEvent' | 'sendTo'>;
   roster: Pick<Roster, 'get'>;
+  permissions: Pick<Permissions, 'permit'>;
 }
 
 /**
  * Answers `patch.host_log.request`: the host is named, or found as the owner of a chat.
- * Any host of the account reads any host's log (spec/10 § Callers).
+ * A person at a host reads any host's log, and an agent its own; for another's it has to be allowed.
  */
 export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
   async function answer(
     request: Extract<WireEvent, { type: 'patch.host_log.request' }>,
+    from: string,
   ): Promise<HostLogOutcome> {
     if ((request.host === undefined) === (request.chatId === undefined)) {
       return fail('invalid_frame', 'name either a host or a chat, not both and not neither');
@@ -100,12 +116,25 @@ export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
         return fail('host_not_registered', (err as Error).message);
       }
     }
-    return readHostLog(deps, hostId, request.lines ?? HOST_LOG_DEFAULT_LINES);
+    const lines = request.lines ?? HOST_LOG_DEFAULT_LINES;
+    const { sourceChatId: chatId, approvalId, restricted } = request;
+    if (hostId !== from && chatId !== HOST_CALLER_ID) {
+      const permission = await deps.permissions.permit({
+        asker: { hostId: from, chatId, approvalId, restricted },
+        uses: [readsLogOf(hostId)],
+        runs: { op: request.type, hostId, lines },
+      });
+      if (!permission.ok) {
+        const { refusal } = permission;
+        return { ...fail('forbidden', wordsFor(refusal)), sensitive: refusal };
+      }
+    }
+    return readHostLog(deps, hostId, lines);
   }
 
   return deps.hostLink.onEvent((event, from) => {
     if (event.type !== 'patch.host_log.request' || from === null) return;
-    void answer(event).then(
+    void answer(event, from).then(
       (outcome) =>
         deps.hostLink.sendTo(from, SURFACE_ID, {
           type: 'patch.host_log.response',

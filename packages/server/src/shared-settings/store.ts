@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  agentsControlChatsFor,
   DEFAULT_SHARED_SETTINGS,
   EMPTY_SHARED_SECRETS,
   type ProviderKeyCheck,
@@ -26,6 +27,12 @@ export function writeAtomic(path: string, text: string, mode?: number): void {
   writeFileSync(tmp, text, mode !== undefined ? { encoding: 'utf8', mode } : 'utf8');
   renameSync(tmp, path);
 }
+
+/** `agentsControlChats` as peers that know only it should read it: nothing else sets it. */
+const withRetiredSwitch = (settings: SharedSettings): SharedSettings => ({
+  ...settings,
+  agentsControlChats: agentsControlChatsFor(settings.sensitiveActions),
+});
 
 export class SettingsStore {
   settings: SharedSettings;
@@ -182,7 +189,7 @@ export class SettingsStore {
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
     }
-    return { ...structuredClone(DEFAULT_SHARED_SETTINGS), ...parsed.data };
+    return withRetiredSwitch({ ...structuredClone(DEFAULT_SHARED_SETTINGS), ...parsed.data });
   }
 
   persist(opts: { secrets: boolean }): void {
@@ -216,6 +223,7 @@ export class SettingsStore {
   }
 
   commit(opts: { secrets: boolean }): void {
+    this.settings = withRetiredSwitch(this.settings);
     this.version += 1;
     this.persist(opts);
     this.hooks.pushed();

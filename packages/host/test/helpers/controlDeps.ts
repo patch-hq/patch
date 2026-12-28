@@ -1,5 +1,6 @@
 import { chatToken } from '../../src/control/caller.js';
 import type { ControlDeps } from '../../src/control/deps.js';
+import { testGate } from './gate.js';
 import { loopbackServer } from './loopbackServer.js';
 
 const notWired = (name: string): never => {
@@ -31,6 +32,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   localKey: 'test-local-key',
   chatTokenFor: (chatId) => testChatToken(chatId),
   daemon: obj('daemon'),
+  gate: testGate(),
   // Sinks and settings whose neutral value is what a test always meant by leaving them out.
   emitWire: () => undefined,
   spawnViaServer: fn('spawnViaServer'),

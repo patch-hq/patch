@@ -2,7 +2,9 @@
 // (`control.web`) gets it: a slider steps through the options in order.
 
 import { useState, type JSX } from 'react';
+import { chooseOption } from '@patch/client';
 import { choiceOptions, type ChoiceEntry } from '@patch/wire/settings';
+import { useUiStore } from '../../../stores/uiStore.js';
 import { Pills, Row } from '../ui.js';
 import type { EntryState } from './useEntry.js';
 import { Select } from '../../../components/Select.js';
@@ -11,16 +13,34 @@ const PILLS_UP_TO = 4;
 
 export function ChoiceRow(state: EntryState<ChoiceEntry>): JSX.Element {
   const { id, entry, settings, value, hint, disabled, save } = state;
+  const ask = useUiStore((s) => s.confirm);
   const options = choiceOptions(entry, settings);
   const keys = options.map((o) => String(o.value));
   const current = String(value);
   const pick = (key: string): void => {
     const option = options[keys.indexOf(key)];
-    if (option !== undefined) void save(option.value);
+    if (option === undefined) return;
+    void chooseOption(
+      option,
+      value,
+      ({ title, message, action }) =>
+        ask({ title, message, confirmLabel: action, danger: true, startOn: 'cancel' }),
+      save,
+    );
   };
   const look = entry.control?.web ?? (options.length <= PILLS_UP_TO ? 'pills' : 'select');
   return (
-    <Row title={entry.label} sub={hint} testid={`${id}-row`}>
+    <Row
+      title={entry.label}
+      sub={
+        options[keys.indexOf(current)]?.confirm && hint ? (
+          <span className="set-sub-error">{hint}</span>
+        ) : (
+          hint
+        )
+      }
+      testid={`${id}-row`}
+    >
       {look === 'pills' ? (
         <Pills
           label={entry.label}

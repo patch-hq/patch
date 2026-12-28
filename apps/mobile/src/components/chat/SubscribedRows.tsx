@@ -84,8 +84,7 @@ function Row({ sub }: { sub: ChatSubscription }): React.ReactElement {
 }
 
 export function SubscribedRows({ chatId }: { chatId: string }): React.ReactElement | null {
-  // One not allowed yet is the Allow card's to show, above the composer.
-  const subs = useChatSubscriptions(chatId).filter((s) => !s.pending);
+  const subs = useChatSubscriptions(chatId);
   if (subs.length === 0) return null;
   return (
     <View testID="subscribed">

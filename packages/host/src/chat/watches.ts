@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { privateDir } from '@patch/wire/private-dir';
-import type { RunningItem } from '@patch/wire';
+import type { PermissionMode, RunningItem } from '@patch/wire';
 import { CodexRuntime } from '../codexRuntime.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
 import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
 import { reachesHostKeys } from '../keyGuard.js';
+import { escapesFolder } from '../pathEscape.js';
+import { pinFolder, unmoved } from '../permission/folder.js';
+import type { Work } from '../permission/work.js';
 import { prompts } from '../promptStore.js';
-import { startUnder } from './confinement.js';
+import { assertShellOn, startUnder } from './confinement.js';
 import { restrictedPatchHome } from './restriction.js';
 import {
   WatchRefusedError,
@@ -20,8 +23,7 @@ import type { ChatPart } from './context.js';
 import { MAX_ENDED_ITEMS } from './running.js';
 
 export type ChatWatchesHost = ChatPart<
-  'lifecycle' | 'intake' | 'startup' | 'watch' | 'permissionMode',
-  'agentsControlChats'
+  'lifecycle' | 'intake' | 'startup' | 'watch' | 'permissionMode'
 >;
 
 /** A chat's durable background tasks (patch_watch): started, listed and stopped for the chat that owns them. */
@@ -39,15 +41,20 @@ export class ChatWatches {
   }
 
   /** What a watch in this chat runs as, and where; throws when it may not run at all. */
-  confine(chatId: string, command: string, within: string): WatchLaunch {
+  confine(
+    chatId: string,
+    command: string,
+    within: string,
+    approvedMode?: PermissionMode,
+  ): WatchLaunch {
     const { host } = this;
     const chat = host.chatState.require(chatId);
-    const { folder: cwd } = startUnder(
-      'patch_watch',
-      chat,
-      { folder: within },
-      host.opts.agentsControlChats(),
-    );
+    assertShellOn(chat);
+    const { folder } = chat;
+    const cwd = pinFolder(within).path;
+    if (cwd !== within && escapesFolder(relative(pinFolder(folder).path, cwd))) {
+      throw new WatchRefusedError(`${within} now leads to ${cwd}, outside the chat's folder.`);
+    }
     const guard = {
       patchHome: patchHomeOf(host.metaStore),
       cwd,
@@ -57,11 +64,10 @@ export class ChatWatches {
       throw new WatchRefusedError(prompts.text('denial.host-keys'));
     }
     const harness = host.chatState.harnessOf(chatId);
-    const { folder } = chat;
     return watchLaunch(
       {
         sandbox: HARNESS_TRAITS[harness].watchSandbox,
-        mode: host.permissionMode.of(chatId),
+        mode: approvedMode ?? host.permissionMode.of(chatId),
         folder,
         claudeSettings: () =>
           claudeSettingsFiles(
@@ -89,8 +95,8 @@ export class ChatWatches {
     );
   }
 
-  /** Runs in the chat's own folder, or in `cwd` where the chat may start work there. */
-  start(
+  /** A watch worked out in full: what it needs, and what starts it. It runs in the chat's own folder, or in `cwd`. */
+  prepare(
     chatId: string,
     opts: {
       command: string;
@@ -101,13 +107,38 @@ export class ChatWatches {
       rerunOnReboot?: boolean;
       cwd?: string;
     },
-  ): WatchRecord {
+  ): Work<WatchRecord> {
     const { host } = this;
-    const { folder } = host.chatState.require(chatId);
-    const restricted = host.permissionMode.restrictedNow(chatId);
-    const rec = host.watch.start({ cwd: folder, ...opts, chatId, restricted });
-    host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
-    return rec;
+    const parent = host.chatState.require(chatId);
+    const { needs, pinned, permissionMode } = startUnder(parent, {
+      kind: 'watch',
+      folder: opts.cwd,
+      prompt: opts.command,
+    });
+    const folder = pinned!;
+    // Absent, the watch follows the chat's own mode, on a reboot's run too.
+    const approvedMode = permissionMode !== parent.permissionMode ? permissionMode : undefined;
+    const watch = {
+      ...opts,
+      chatId,
+      cwd: folder.path,
+      ...(approvedMode !== undefined ? { approvedMode } : {}),
+    };
+    // One that cannot run is refused before the person is asked about it.
+    this.confine(chatId, opts.command, folder.path, approvedMode);
+    return {
+      uses: needs,
+      value: { watch, folder },
+      run: () => {
+        const rec = host.watch.start({
+          ...watch,
+          cwd: unmoved(folder),
+          restricted: host.permissionMode.restrictedNow(chatId),
+        });
+        host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
+        return rec;
+      },
+    };
   }
 
   /** Every watch this chat has running or recently ended (patch_watch_list). */

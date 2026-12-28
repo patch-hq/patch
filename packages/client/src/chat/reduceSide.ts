@@ -92,6 +92,7 @@ export const sideHandlers: Handlers = {
       tool: e.request.tool,
       description: e.request.description,
       args: e.request.args,
+      ...(e.request.sensitive !== undefined ? { sensitive: e.request.sensitive } : {}),
       ...(e.expiry !== undefined ? { expiry: e.expiry } : {}),
     };
     // A side branch's own question goes to the side panel, not the main transcript.

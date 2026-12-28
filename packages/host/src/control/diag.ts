@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod';
 import type { Daemon } from '../chatRunner.js';
-import { hostOnly, reaching } from './caller.js';
-import { parse, refuse } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { chatRead, diagnostics, onChat } from '../permission/uses.js';
+import { refuse } from './errors.js';
+import { diagDropLink, diagFloodBuffer, diagLink, diagResume } from './hostRoutes.js';
+import { asks, type RouteKit } from './kit.js';
 
 export interface DiagDeps {
   daemon: Daemon;
@@ -16,41 +16,57 @@ export interface DiagDeps {
   };
 }
 
-const FloodBufferBody = z
-  .object({
-    chatId: z.string().min(1),
-    count: z.number().int().positive().max(1_000_000),
-  })
-  .strict();
-
 /** Back `patch doctor` and the offline/reconnect e2e checks against the running host (spec/12 ## Observability). */
-export function registerDiag(app: FastifyInstance, _kit: RouteKit, deps: DiagDeps): void {
+export function registerDiag(app: FastifyInstance, kit: RouteKit, deps: DiagDeps): void {
   const { daemon, serverLink } = deps;
+  const needs = (what: string) => [diagnostics(daemon.hostId, what)];
 
-  app.get('/internal/diag/link', async (req) => {
-    hostOnly(req);
-    return serverLink.diagnostics();
-  });
+  kit.route(
+    app,
+    diagLink,
+    asks(() => ({
+      uses: needs('Read the state of its link to the server'),
+      value: 'link',
+      run: () => serverLink.diagnostics(),
+    })),
+  );
 
   // Severs the upstream socket while the host stays alive; outbound events buffer and backoff reconnect fires.
-  app.post('/internal/diag/drop-link', async (req) => {
-    hostOnly(req);
-    return { dropped: serverLink.dropLink() };
-  });
+  kit.route(
+    app,
+    diagDropLink,
+    asks(() => ({
+      uses: needs('Drop its link to the server'),
+      value: 'drop-link',
+      run: () => ({ dropped: serverLink.dropLink() }),
+    })),
+  );
 
   // Drives the bounded-buffer cap on the running host, where an organic flood is infeasible (cross-chat
   // send-to is rate-limited). Drop the link first so events buffer, then read /link to see the cap.
   // A large count holds up every chat on the host while it runs.
-  app.post('/internal/diag/flood-buffer', async (req) => {
-    hostOnly(req);
-    const { chatId, count } = parse(FloodBufferBody, req.body);
-    return { bufferSize: serverLink.floodBuffer(chatId, count) };
-  });
+  kit.route(
+    app,
+    diagFloodBuffer,
+    asks(({ body: { chatId, count } }) => ({
+      uses: needs(`Fill its buffer with ${count} events for chat ${chatId}`),
+      value: { chatId, count },
+      run: () => ({ bufferSize: serverLink.floodBuffer(chatId, count) }),
+    })),
+  );
 
   // The resume argument handed to the SDK on the chat's latest query, so restart-resume can be observed.
-  app.get<{ Params: { id: string } }>('/internal/diag/resume/:id', async (req) => {
-    const diag = daemon.lastQuery.get(reaching(req, req.params.id, daemon));
-    if (!diag) throw refuse(404, 'no_query_run', 'no query has run for this chat');
-    return { resumeSessionId: diag.resumeSessionId ?? null, at: diag.at };
-  });
+  kit.route(
+    app,
+    diagResume,
+    asks(({ params: { id }, req }) => ({
+      uses: onChat(req, id, daemon, chatRead(id, 'diagnostics')),
+      value: { id },
+      run: () => {
+        const diag = daemon.lastQuery.get(id);
+        if (!diag) throw refuse(404, 'no_query_run', 'no query has run for this chat');
+        return { resumeSessionId: diag.resumeSessionId ?? null, at: diag.at };
+      },
+    })),
+  );
 }

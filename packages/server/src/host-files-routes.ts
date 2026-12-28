@@ -25,7 +25,7 @@ import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { senderOf, type Caller, type PublicCaller } from './caller/caller.js';
+import { senderOf, type KnownCaller } from './caller/caller.js';
 import { called } from './http/authed.js';
 import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
@@ -147,7 +147,7 @@ export function registerHostFilesRoutes(
   async function roundTrip(
     req: FastifyRequest<{ Params: { hostId: string } }>,
     reply: FastifyReply,
-    caller: Exclude<Caller, PublicCaller>,
+    caller: KnownCaller,
     build: () => RequestBody | string,
     timeoutMs?: number,
   ): Promise<Response | null> {

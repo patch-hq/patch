@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { WireEvent } from '@patch/wire';
+import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
 import {
   placeCall,
@@ -11,10 +11,13 @@ import {
   report,
 } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
-import { callerChat, reaching } from './caller.js';
+import type { Asking } from '../permission/asking.js';
+import { chatVoice, onChat } from '../permission/uses.js';
+import { freely } from '../permission/work.js';
+import { callerChat } from './caller.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { Refusal, linkFailure, refuse, relayFailure } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { asks, open, serverDecides, type RouteKit } from './kit.js';
 import { ChatLookupError } from '../audio/chatLookup.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
 import { ClipSourceError, loadClip } from '../audio/clipSource.js';
@@ -29,15 +32,26 @@ export interface VoiceDeps {
   /** Agents can call you (Settings → Voice calls), from the last settings snapshot. Off: `patch_call` rings nothing and says so. */
   agentsCanCall: () => boolean;
   /** Speak a `patch_call` message into an app voice call that is already open, on whichever host, returning false when none is (spec/07 § Agent-initiated voice). */
-  interruptOpenCall: (chatId: string, text: string, callerChatId: string) => Promise<boolean>;
+  interruptOpenCall: (
+    chatId: string,
+    text: string,
+    callerChatId: string,
+    asking: Asking,
+  ) => Promise<boolean>;
   /** Backs `patch_end_call`: hang up the open app call on a chat. */
   endOpenCall: (
     chatId: string,
     goodbye: string | undefined,
     callerChatId: string,
+    asking: Asking,
   ) => Promise<boolean>;
   /** Backs `patch_play_audio`: play 24 kHz mono PCM into the open app call on a chat once its voice has spoken what is queued. */
-  playCallClip: (chatId: string, pcm24: Int16Array, callerChatId: string) => Promise<ClipOutcome>;
+  playCallClip: (
+    chatId: string,
+    pcm24: Int16Array,
+    callerChatId: string,
+    asking: Asking,
+  ) => Promise<ClipOutcome>;
   /** The id of the one chat a name or id means to a call on `fromChatId`; rejects with a `ChatLookupError` for none or several. */
   callChatNamed: (fromChatId: string, chat: string) => Promise<string>;
   /** Backs `patch_switch_call`: move the open app call on a chat to another chat. */
@@ -46,6 +60,7 @@ export interface VoiceDeps {
     chat: string,
     message: string | undefined,
     callerChatId: string,
+    asking: Asking,
   ) => Promise<MoveCallOutcome>;
   /** Every chat on the account, for ringing on behalf of one that is not here. */
   listAccountChats: CrossChatDeps['listAccountChats'];
@@ -78,46 +93,44 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return state;
   };
 
-  kit.route(app, notify, async ({ body, req }) => {
-    const callerChatId = callerChat(req);
-    const { channel, message, priority, deviceId, deepLink, quickReplies, spoken } = body;
-    if (spoken !== undefined && priority !== 'urgent') {
-      throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
-    }
-    limit(`notify:${callerChatId}`);
-    chatOrRefuse(callerChatId);
-    // A notification takes its chat out of Archived only; Hidden is the user's call.
-    daemon.lifecycle.unarchiveForNotify(callerChatId);
-    // Urgent means the user must see this now: a snoozed chat shows as needing them and keeps its snooze.
-    if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
-      await daemon.lifecycle.declareReport(callerChatId, message);
-    }
-    emitWire({
-      type: 'notify',
-      chatId: callerChatId,
-      ...(channel !== undefined ? { channel } : {}),
-      message,
-      ...(priority !== undefined ? { priority } : {}),
-      ...(deviceId !== undefined ? { deviceId } : {}),
-      ...(deepLink !== undefined ? { deepLink } : {}),
-      ...(quickReplies !== undefined && quickReplies.length > 0
-        ? { actions: { kind: 'message' as const, quickReplies } }
-        : {}),
-      ...(spoken !== undefined ? { spoken } : {}),
-    });
-    return alertAnswer(daemon.chatState.get(callerChatId));
-  });
+  kit.route(
+    app,
+    notify,
+    open(async ({ body, req }) => {
+      const callerChatId = callerChat(req);
+      const { channel, message, priority, deviceId, deepLink, quickReplies, spoken } = body;
+      if (spoken !== undefined && priority !== 'urgent') {
+        throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
+      }
+      limit(`notify:${callerChatId}`);
+      chatOrRefuse(callerChatId);
+      // A notification takes its chat out of Archived only; Hidden is the user's call.
+      daemon.lifecycle.unarchiveForNotify(callerChatId);
+      // Urgent means the user must see this now: a snoozed chat shows as needing them and keeps its snooze.
+      if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
+        await daemon.lifecycle.declareReport(callerChatId, message);
+      }
+      emitWire({
+        type: 'notify',
+        chatId: callerChatId,
+        ...(channel !== undefined ? { channel } : {}),
+        message,
+        ...(priority !== undefined ? { priority } : {}),
+        ...(deviceId !== undefined ? { deviceId } : {}),
+        ...(deepLink !== undefined ? { deepLink } : {}),
+        ...(quickReplies !== undefined && quickReplies.length > 0
+          ? { actions: { kind: 'message' as const, quickReplies } }
+          : {}),
+        ...(spoken !== undefined ? { spoken } : {}),
+      });
+      return alertAnswer(daemon.chatState.get(callerChatId));
+    }),
+  );
 
   kit.route(
     app,
     phone,
-    async ({ body: { command }, req }) => {
-      const callerChatId = callerChat(req);
-      chatOrRefuse(callerChatId);
-      emitWire({ type: 'phone.control', chatId: callerChatId, command });
-      return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
-    },
-    () => {
+    open(({ body: { command }, req }) => {
       if (!deps.experimentalPhoneControl()) {
         throw refuse(
           403,
@@ -125,144 +138,177 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
           'patch_phone is experimental: turn on Settings → Experimental features → Phone control first',
         );
       }
-    },
+      const callerChatId = callerChat(req);
+      chatOrRefuse(callerChatId);
+      emitWire({ type: 'phone.control', chatId: callerChatId, command });
+      return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
+    }),
   );
 
   // The one way into the sidebar an agent elects for itself (spec/09 § `patch_report`): a report
   // worth the user's morning, not a blocked request or a question. The server keeps the report
   // first; nothing else happens if it cannot.
-  kit.route(app, report, async ({ body: { title, body }, req }) => {
-    const callerChatId = callerChat(req);
-    limit(`report:${callerChatId}`);
-    const state = chatOrRefuse(callerChatId);
-    let ans;
-    try {
-      ans = await deps.serverApi({
-        method: 'POST',
-        path: '/api/reports/agent',
-        body: { chatId: callerChatId, title, body },
+  kit.route(
+    app,
+    report,
+    open(async ({ body: { title, body }, req }) => {
+      const callerChatId = callerChat(req);
+      limit(`report:${callerChatId}`);
+      const state = chatOrRefuse(callerChatId);
+      let ans;
+      try {
+        ans = await deps.serverApi({
+          method: 'POST',
+          path: '/api/reports/agent',
+          body: { chatId: callerChatId, title, body },
+        });
+      } catch (err) {
+        throw linkFailure(err, 502);
+      }
+      const kept = ans.body as { id?: string; error?: string } | undefined;
+      if (ans.status >= 400 || typeof kept?.id !== 'string') {
+        throw new Refusal(ans.status >= 400 && ans.status < 500 ? 400 : 502, {
+          error: 'report_refused',
+          message: kept?.error ?? `server answered ${ans.status}`,
+        });
+      }
+      // Kept means delivered: the push goes now, and a failure past this point is logged rather
+      // than refused, since a refusal would have the agent send the same report again.
+      emitWire({
+        type: 'notify',
+        chatId: callerChatId,
+        message: `${state.name ?? 'A chat'}: ${title}`,
+        priority: 'normal',
+        kind: 'report',
+        reportId: kept.id,
       });
-    } catch (err) {
-      throw linkFailure(err, 502);
-    }
-    const kept = ans.body as { id?: string; error?: string } | undefined;
-    if (ans.status >= 400 || typeof kept?.id !== 'string') {
-      throw new Refusal(ans.status >= 400 && ans.status < 500 ? 400 : 502, {
-        error: 'report_refused',
-        message: kept?.error ?? `server answered ${ans.status}`,
-      });
-    }
-    // Kept means delivered: the push goes now, and a failure past this point is logged rather
-    // than refused, since a refusal would have the agent send the same report again.
-    emitWire({
-      type: 'notify',
-      chatId: callerChatId,
-      message: `${state.name ?? 'A chat'}: ${title}`,
-      priority: 'normal',
-      kind: 'report',
-      reportId: kept.id,
-    });
-    try {
-      await daemon.lifecycle.declareReport(callerChatId, title);
-    } catch (err) {
-      app.log.error(
-        { err, chatId: callerChatId, reportId: kept.id },
-        'patch_report: kept and pushed, but the chat row could not show it',
-      );
-    }
-    app.log.info({ chatId: callerChatId, reportId: kept.id, title }, 'patch_report: kept');
-    return { ok: true, id: kept.id };
-  });
+      try {
+        await daemon.lifecycle.declareReport(callerChatId, title);
+      } catch (err) {
+        app.log.error(
+          { err, chatId: callerChatId, reportId: kept.id },
+          'patch_report: kept and pushed, but the chat row could not show it',
+        );
+      }
+      app.log.info({ chatId: callerChatId, reportId: kept.id, title }, 'patch_report: kept');
+      return { ok: true, id: kept.id };
+    }),
+  );
 
-  kit.route(app, placeCall, async ({ body: { chatId, message }, req }) => {
-    const callerChatId = callerChat(req);
-    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
-    limit(`call:${callerChatId}`);
-    if (targetChatId === callerChatId) chatOrRefuse(callerChatId);
-    else if (daemon.chatState.get(targetChatId) === undefined) {
-      const all = await deps.listAccountChats(callerChatId, 'all').catch((err: unknown) => {
-        throw relayFailure(err);
-      });
-      if (!all.some((c) => c.chatId === targetChatId)) chatOrRefuse(targetChatId);
-    }
-    if (!deps.agentsCanCall()) {
+  kit.route(
+    app,
+    placeCall,
+    asks(async ({ body: { chatId, message }, req, attempt }) => {
+      const callerChatId = callerChat(req);
+      const targetChatId = chatId ?? callerChatId;
+      limit(`call:${callerChatId}`);
+      if (targetChatId === callerChatId) chatOrRefuse(callerChatId);
+      if (!deps.agentsCanCall()) {
+        return freely(() => ({
+          ok: true,
+          rang: false,
+          message:
+            'The user has turned off agent calls (Settings → Voice calls), so nothing rang. Reach them another way if it matters, and if being able to ring them would help with what they asked, offer to turn calls on with patch_offer_feature({ feature: "agentCalls", reason }).',
+        }));
+      }
+      const said = message !== undefined && message.trim() !== '' ? message : undefined;
+      return {
+        // Words are the server's to ask about, on their way to an open call; allowed, they are said or rung with.
+        uses:
+          said === undefined
+            ? onChat(req, targetChatId, daemon, chatVoice(targetChatId, 'Ring from it'))
+            : [],
+        value: { targetChatId, message },
+        run: async () => {
+          if (daemon.chatState.get(targetChatId) === undefined) {
+            const all = await deps.listAccountChats(HOST_CALLER_ID, 'all').catch((err: unknown) => {
+              throw relayFailure(err);
+            });
+            if (!all.some((c) => c.chatId === targetChatId)) chatOrRefuse(targetChatId);
+          }
+          // A session already open takes the message as speech at the next pause: ringing a surface the
+          // user is already on would be the wrong doorbell, and it is the only way a quiet hands-free
+          // session ever speaks.
+          const spokenIntoOpenCall =
+            said !== undefined &&
+            (await attempt((asking) =>
+              deps.interruptOpenCall(targetChatId, said, callerChatId, asking),
+            ).catch((err: unknown) => {
+              throw relayFailure(err);
+            }));
+          if (!spokenIntoOpenCall) {
+            emitWire({
+              type: 'patch.call',
+              chatId: targetChatId,
+              ...(message !== undefined ? { message } : {}),
+            });
+          }
+          return { ok: true, spokenIntoOpenCall };
+        },
+      };
+    }),
+  );
+
+  kit.route(
+    app,
+    endCall,
+    serverDecides(async ({ body: { chatId, message }, req, attempt }) => {
+      const callerChatId = callerChat(req);
       return {
         ok: true,
-        rang: false,
-        message:
-          'The user has turned off agent calls (Settings → Voice calls), so nothing rang. Reach them another way if it matters, and if being able to ring them would help with what they asked, offer to turn calls on with patch_offer_feature({ feature: "agentCalls", reason }).',
+        ended: await attempt((asking) =>
+          deps.endOpenCall(chatId ?? callerChatId, message, callerChatId, asking),
+        ).catch((err: unknown) => {
+          throw err instanceof RemoteRelayError ? relayFailure(err) : err;
+        }),
       };
-    }
-    // A session already open takes the message as speech at the next pause: ringing a surface the
-    // user is already on would be the wrong doorbell, and it is the only way a quiet hands-free
-    // session ever speaks.
-    const spokenIntoOpenCall =
-      message !== undefined && message.trim() !== ''
-        ? await deps
-            .interruptOpenCall(targetChatId, message, callerChatId)
-            .catch((err: unknown) => {
-              throw relayFailure(err);
-            })
-        : false;
-    if (!spokenIntoOpenCall) {
-      emitWire({
-        type: 'patch.call',
-        chatId: targetChatId,
-        ...(message !== undefined ? { message } : {}),
+    }),
+  );
+
+  kit.route(
+    app,
+    playCallAudio,
+    serverDecides(async ({ body: { chatId, source }, req, attempt }) => {
+      const callerChatId = callerChat(req);
+      limit(`play-audio:${callerChatId}`);
+      const pcm = await loadClip(source).catch((err: Error) => {
+        throw refuse(
+          400,
+          'audio_unreadable',
+          err instanceof ClipSourceError ? err.message : `could not read ${source}: ${err.message}`,
+        );
       });
-    }
-    return { ok: true, spokenIntoOpenCall };
-  });
+      const outcome = await attempt((asking) =>
+        deps.playCallClip(chatId ?? callerChatId, pcm, callerChatId, asking),
+      ).catch((err: Error) => {
+        throw err instanceof Refusal ? err : refuse(409, 'audio_refused', err.message);
+      });
+      return {
+        ok: true,
+        played: outcome === 'played',
+        ...(outcome === 'no_call' ? { note: 'No voice call is open on this chat.' } : {}),
+        ...(outcome === 'cut_off'
+          ? { note: 'The user spoke over the clip, or the call ended.' }
+          : {}),
+      };
+    }),
+  );
 
-  kit.route(app, endCall, async ({ body: { chatId, message }, req }) => {
-    const callerChatId = callerChat(req);
-    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
-    return {
-      ok: true,
-      ended: await deps.endOpenCall(targetChatId, message, callerChatId).catch((err: unknown) => {
-        throw err instanceof RemoteRelayError ? relayFailure(err) : err;
-      }),
-    };
-  });
-
-  kit.route(app, playCallAudio, async ({ body: { chatId, source }, req }) => {
-    const callerChatId = callerChat(req);
-    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
-    limit(`play-audio:${callerChatId}`);
-    const pcm = await loadClip(source).catch((err: Error) => {
-      throw refuse(
-        400,
-        'audio_unreadable',
-        err instanceof ClipSourceError ? err.message : `could not read ${source}: ${err.message}`,
+  kit.route(
+    app,
+    switchCall,
+    serverDecides(async ({ body: { chatId, chat, message }, req, attempt }) => {
+      const callerChatId = callerChat(req);
+      const from = chatId ?? callerChatId;
+      const named = await deps.callChatNamed(callerChatId, chat).catch((err: unknown) => {
+        throw err instanceof ChatLookupError ? refuse(409, 'switch_refused', err) : err;
+      });
+      const moved = await attempt((asking) =>
+        deps.switchOpenCall(from, named, message, callerChatId, asking),
       );
-    });
-    const outcome = await deps.playCallClip(targetChatId, pcm, callerChatId).catch((err: Error) => {
-      throw refuse(409, 'audio_refused', err.message);
-    });
-    return {
-      ok: true,
-      played: outcome === 'played',
-      ...(outcome === 'no_call' ? { note: 'No voice call is open on this chat.' } : {}),
-      ...(outcome === 'cut_off'
-        ? { note: 'The user spoke over the clip, or the call ended.' }
-        : {}),
-    };
-  });
-
-  kit.route(app, switchCall, async ({ body: { chatId, chat, message }, req }) => {
-    const callerChatId = callerChat(req);
-    const from = reaching(req, chatId ?? callerChatId, daemon);
-    const named = await deps.callChatNamed(from, chat).catch((err: unknown) => {
-      throw err instanceof ChatLookupError ? refuse(409, 'switch_refused', err) : err;
-    });
-    const moved = await deps.switchOpenCall(
-      from,
-      reaching(req, named, daemon),
-      message,
-      callerChatId,
-    );
-    if (!moved.open) return { ok: true, moved: false };
-    if (!moved.outcome.ok) throw refuse(409, 'switch_refused', moved.outcome.message);
-    return { ok: true, moved: true, chatId: moved.outcome.chatId, name: moved.outcome.name };
-  });
+      if (!moved.open) return { ok: true, moved: false };
+      if (!moved.outcome.ok) throw refuse(409, 'switch_refused', moved.outcome.message);
+      return { ok: true, moved: true, chatId: moved.outcome.chatId, name: moved.outcome.name };
+    }),
+  );
 }

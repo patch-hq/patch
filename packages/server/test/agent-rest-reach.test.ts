@@ -1,8 +1,8 @@
-// The server holds an agent to the account switch `agentsControlChats` on its REST routes itself
+// The server holds an agent to the account's sensitive actions setting on its REST routes itself
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { NEEDS_PERSON_ERROR, type WireEvent } from '@patch/wire';
+import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -37,12 +37,13 @@ const ACROSS_ACCOUNT: Array<[method: string, path: string, body?: object]> = [
   ['GET', '/api/memories/m1'],
 ];
 
-describe('an agent’s REST calls, held to the account switch by the server', () => {
+describe('an agent’s REST calls, held to the account setting by the server', () => {
   let rig: Rig;
   let person: { authorization: string };
 
   beforeAll(async () => {
-    rig = await callerRig();
+    rig = await callerRig({ hostAnswerWaitMs: 10, spawnErrorWaitMs: 10 });
+    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
     for (const host of [HOST, OTHER]) {
       await rig.host(host);
       rig.hostLink.addOnlineHost(host);
@@ -83,12 +84,12 @@ describe('an agent’s REST calls, held to the account switch by the server', ()
   });
   afterAll(() => rig.close());
 
-  const setSwitch = async (on: boolean) => {
+  const setMode = async (sensitiveActions: 'ask' | 'off' | 'always') => {
     const res = await rig.app.inject({
       method: 'PATCH',
       url: '/api/settings',
       headers: person,
-      payload: { agentsControlChats: on },
+      payload: { sensitiveActions },
     });
     expect(res.statusCode).toBe(200);
   };
@@ -106,29 +107,31 @@ describe('an agent’s REST calls, held to the account switch by the server', ()
   };
   const EVERY = [AGENT, 'child', 'elsewhere', 'stranger'];
 
-  it('switch off: files, folders, browser use and memories are refused, and no host is asked', async () => {
-    await setSwitch(false);
+  it('off: files, folders, browser use and memories are refused, and no host is asked', async () => {
+    await setMode('off');
     const before = rig.hostLink.sent.length;
     for (const [method, path, body] of ACROSS_ACCOUNT) {
       const res = await rig.bridge(HOST, method, path, body, AGENT);
       expect(res.status, `${method} ${path}`).toBe(403);
-      expect(res.body, `${method} ${path}`).toMatchObject({ error: 'forbidden' });
+      expect(res.body, `${method} ${path}`).toMatchObject({ error: 'sensitive_off' });
     }
     const asked = rig.hostLink.sent.slice(before).map((s) => s.event.type);
     expect(asked.filter((type) => type !== 'patch.api.response')).toEqual([]);
   });
 
-  it('switch off: the chat list and activity show the agent its lineage and nothing else', async () => {
-    await setSwitch(false);
+  it('off: the chat list and activity show the agent its lineage and nothing else', async () => {
+    await setMode('off');
     expect(await listed(HOST, AGENT)).toEqual([AGENT, 'child']);
     expect(await activity(HOST, AGENT)).toEqual([AGENT, 'child']);
     // The agent is on host-a: host-b naming it is shown nothing.
-    expect(await listed(OTHER, AGENT)).toEqual([]);
-    expect(await activity(OTHER, AGENT)).toEqual([]);
+    for (const path of ['/api/chats', '/api/activity']) {
+      const res = await rig.bridge(OTHER, 'GET', path, undefined, AGENT);
+      expect(res.body, path).toMatchObject({ error: 'never_for_agents' });
+    }
   });
 
-  it('switch off: artifacts are listed for a chat the agent reaches and no other', async () => {
-    await setSwitch(false);
+  it('off: artifacts are listed for a chat the agent reaches and no other', async () => {
+    await setMode('off');
     const list = (chatId: string) =>
       rig.bridge(HOST, 'GET', `/api/chats/${chatId}/artifacts`, undefined, AGENT);
     expect((await list('child')).status).toBe(200);
@@ -136,8 +139,8 @@ describe('an agent’s REST calls, held to the account switch by the server', ()
     expect((await list('elsewhere')).status).toBe(403);
   });
 
-  it('switch on: jobs are still closed to an agent here, so its host holds every job it writes', async () => {
-    await setSwitch(true);
+  it('jobs are asked about whatever the switch said, by the job and what is done to it', async () => {
+    await setMode('ask');
     for (const [method, path] of [
       ['POST', '/api/jobs'],
       ['PATCH', '/api/jobs/j1'],
@@ -146,18 +149,153 @@ describe('an agent’s REST calls, held to the account switch by the server', ()
     ] as const) {
       const res = await rig.bridge(HOST, method, path, {}, AGENT);
       expect(res.status, `${method} ${path}`).toBe(403);
-      expect(res.body, `${method} ${path}`).toMatchObject({ error: NEEDS_PERSON_ERROR });
+      expect(res.body, `${method} ${path}`).toMatchObject({ error: 'approval_required' });
     }
   });
 
-  it('the host itself, and an agent with the switch on, are shown the whole account', async () => {
-    await setSwitch(false);
+  it('the host itself, and an agent where the setting is always, are shown the whole account', async () => {
+    await setMode('off');
     expect(await listed(HOST)).toEqual(EVERY);
     expect(await activity(HOST)).toEqual(EVERY);
     expect((await rig.bridge(HOST, 'GET', '/api/memories')).status).toBe(200);
-    await setSwitch(true);
+    await setMode('always');
     expect(await listed(HOST, AGENT)).toEqual(EVERY);
     expect(await activity(HOST, AGENT)).toEqual(EVERY);
     expect((await rig.bridge(HOST, 'GET', '/api/memories', undefined, AGENT)).status).toBe(200);
+  });
+
+  it('a chat and a job it starts over REST keep the tools off that a person switched off in its own', async () => {
+    await setMode('always');
+    await rig.hostLink.emit(
+      { type: 'chat.state', hostId: HOST, chatId: AGENT, disabledTools: ['Bash'] } as WireEvent,
+      HOST,
+    );
+    await rig.chatState.settled();
+    const before = rig.hostLink.sent.length;
+    const start = { hostId: OTHER, folder: '/tmp/chat', prompt: 'go' };
+    await rig.bridge(HOST, 'POST', '/api/chats', start, AGENT);
+    expect(rig.hostLink.sent.slice(before).map((s) => s.event)).toContainEqual(
+      expect.objectContaining({ type: 'chat.spawn_request', disabledTools: ['Bash'] }),
+    );
+
+    const job = {
+      name: 'nightly',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'spawn', ...start },
+    };
+    const made = await rig.bridge(HOST, 'POST', '/api/jobs', job, AGENT);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const { id } = made.body as { id: string };
+    expect(rig.jobs.get(id)?.disabledTools).toEqual(['Bash']);
+
+    const byPerson = await rig.app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      headers: person,
+      payload: job,
+    });
+    const theirs = (byPerson.json() as { id: string }).id;
+    expect(rig.jobs.get(theirs)?.disabledTools).toBeUndefined();
+    const edit = await rig.bridge(HOST, 'PATCH', `/api/jobs/${theirs}`, { name: 'mine' }, AGENT);
+    expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+    expect(rig.jobs.get(theirs)?.disabledTools).toEqual(['Bash']);
+  });
+
+  it('a turn outside content started tells no chat anything here, where nothing marks it as that', async () => {
+    const restricted = { restricted: true } as const;
+    const cron = { type: 'cron', expression: '0 9 * * *' };
+    const action = { type: 'spawn', hostId: HOST, folder: '/tmp/chat', prompt: 'go' };
+    const made = await rig.app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      headers: person,
+      payload: { name: 'theirs', trigger: cron, action },
+    });
+    const job = (made.json() as { id: string }).id;
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [method, path, body] of [
+        ['POST', '/api/chats', { hostId: HOST, folder: '/tmp/chat', prompt: 'go' }],
+        ['POST', '/api/chats/child/send-to', { message: 'go' }],
+        ['POST', '/api/threads/manager/send-to', { message: 'go' }],
+        ['POST', '/api/chats/stranger/goal', { goal: 'go' }],
+        ['POST', '/api/chats/stranger/todos', { todos: ['go'] }],
+        ['POST', '/api/chats/stranger/reminder', { text: 'go' }],
+        ['POST', '/api/chats/stranger/loop', { every: '10m', message: 'go' }],
+        ['POST', '/api/chats/stranger/continue', {}],
+        ['POST', '/api/jobs', { name: 'n', trigger: cron, action }],
+        ['PATCH', `/api/jobs/${job}`, { autonomyPrompt: 'go' }],
+        ['POST', `/api/jobs/${job}/run`, { draft: { autonomyPrompt: 'go' } }],
+        ['POST', '/api/hooks', { name: 'n' }],
+        ['PUT', '/api/memories/m1', { body: 'go' }],
+        ['PATCH', '/api/settings', { claudeSettingsJson: '{}' }],
+        ['POST', '/api/pads/p1/send', {}],
+        ['POST', '/api/views/v1/send', {}],
+      ] as const) {
+        const res = await rig.bridge(HOST, method, path, body, AGENT, restricted);
+        expect(res.status, `${mode} ${method} ${path}`).toBe(403);
+        expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
+      }
+    }
+    // What says nothing to a chat is asked about, whatever the setting.
+    const hide = await rig.bridge(HOST, 'POST', '/api/chats/stranger/hide', {}, AGENT, restricted);
+    expect(hide.body).toMatchObject({ error: 'approval_required' });
+  });
+
+  it('a subagent leaves messages and calls to the chat that started it, whoever would allow it', async () => {
+    await rig.hostLink.emit(
+      {
+        type: 'chat.spawned',
+        hostId: HOST,
+        chatId: 'helper',
+        folder: '/tmp/chat',
+        subagentOf: AGENT,
+      } as WireEvent,
+      HOST,
+    );
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [path, body] of [
+        ['/api/chats/stranger/send-to', { message: 'go' }],
+        ['/api/threads/manager/send-to', { message: 'go' }],
+        ['/api/calls/command', { op: 'start', chatId: 'stranger' }],
+      ] as const) {
+        const res = await rig.bridge(HOST, 'POST', path, body, 'helper');
+        expect(res.status, `${mode} ${path}`).toBe(403);
+        expect(res.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
+      }
+    }
+  });
+
+  it("an agent's change to an address takes a job's full access from it, allowed or not", async () => {
+    await setMode('always');
+    const as = async (method: 'POST' | 'PUT' | 'GET', url: string, payload?: object) => {
+      const res = await rig.app.inject({
+        method,
+        url,
+        headers: person,
+        ...(payload ? { payload } : {}),
+      });
+      expect(res.statusCode, `${method} ${url}: ${res.body}`).toBeLessThan(300);
+      return res.json() as { id: string; trigger: { address: string } };
+    };
+    const check = { type: 'token', from: { in: 'header', name: 'x' } };
+    const { id, trigger } = await as('POST', '/api/jobs', {
+      name: 'hook',
+      trigger: { type: 'webhook', check, secret: 's' },
+      action: { type: 'spawn', hostId: HOST, folder: '/tmp/chat', prompt: 'go' },
+    });
+    const address = `/api/addresses/${trigger.address}`;
+    for (const [method, path, body] of [
+      ['POST', `${address}/rotate-secret`, {}],
+      ['PATCH', `/api/jobs/${id}`, { trigger: { type: 'webhook', check, secret: 'mine' } }],
+      ['PATCH', address, { check: { type: 'none' } }],
+    ] as const) {
+      await as('PUT', `/api/jobs/${id}/outside-access`, { full: true });
+      expect(rig.jobs.get(id)?.outsideAccess).toBe('granted');
+      const res = await rig.bridge(HOST, method, path, body, AGENT);
+      expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
+      expect(rig.jobs.get(id)?.outsideAccess, `${method} ${path}`).toBeUndefined();
+    }
   });
 });

@@ -33,6 +33,7 @@ export interface ChatContinueRoutesDeps {
   registry: Registry;
   hostLink: HostLink;
   roster: Roster;
+  /** What an agent may reach: the same answer for a chat on any host. */
   /** The source the first message is drafted from. */
   records: RecordStore;
   newChatDrafts: NewChatDraftStore;

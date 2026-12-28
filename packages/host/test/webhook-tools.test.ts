@@ -234,11 +234,11 @@ describe('webhook tools', () => {
 
   it('tells the chat why a call was refused, in the server’s words', async () => {
     answer = () => {
-      throw new WebhooksError('forbidden', 'This chat is not allowed. Allow it in Chat access.');
+      throw new WebhooksError('forbidden', 'Sensitive actions is off.');
     };
     const r = await call('patch_webhook_create', { name: 'x', sender: 'bearer' });
     expect(r.isError).toBe(true);
-    expect(r.content[0]!.text).toMatch(/Allow it in Chat access/);
+    expect(r.content[0]!.text).toMatch(/Sensitive actions is off/);
     answer = () => {
       throw new WebhooksError('not_found', 'no webhook "Nope"');
     };
@@ -249,48 +249,6 @@ describe('webhook tools', () => {
       throw new WebhooksError('offline', 'the link to the server is offline');
     };
     expect((await call('patch_webhooks', {})).isError).toBe(true);
-  });
-
-  it('a subscribe that waits for the user puts the Allow card in the chat', async () => {
-    metaStore.write({
-      chatId: 'chat-1',
-      folder: home,
-      name: null,
-      nextSeq: 0,
-      createdAt: 0,
-      updatedAt: 0,
-    });
-    events.length = 0;
-    answer = () => ({
-      pending: true,
-      subscription: { id: 'j_9', description: 'Parcel delivered' },
-      target: { id: 'a_1', name: 'Royal Mail' },
-      targetKind: 'webhook',
-    });
-    const r = await call('patch_subscribe', {
-      webhook: 'Royal Mail',
-      filter: 'true',
-      description: 'Parcel delivered',
-    });
-    expect(r.isError).toBeFalsy();
-    const card = events.find((e) => e.type === 'chat.message' && e.role === 'system') as
-      | { chatId: string; content: string; line: unknown }
-      | undefined;
-    expect(card?.chatId).toBe('chat-1');
-    expect(card?.line).toEqual({
-      type: 'webhook_subscription',
-      jobId: 'j_9',
-      name: 'Parcel delivered',
-      target: 'Royal Mail',
-      targetKind: 'webhook',
-    });
-    // Older clients ignore the line and show this.
-    expect(card?.content).toMatch(/Royal Mail/);
-    // A subscription that is already on shows no card.
-    events.length = 0;
-    answer = () => ({ pending: false, subscription: { id: 'j_9' } });
-    await call('patch_subscribe', { group: 'G', filter: 'true', description: 'x' });
-    expect(events.filter((e) => e.type === 'chat.message')).toEqual([]);
   });
 
   it('the `chatId` of a tool is the caller’s, never one the model supplies', async () => {
@@ -317,7 +275,7 @@ describe('RemoteWebhooks', () => {
 
   it('sends a request and settles on the response that carries its id', async () => {
     const { sent, remote } = make();
-    const p = remote.call('get', 'chat-1', { webhook: 'Phone' });
+    const p = remote.call('get', 'chat-1', { webhook: 'Phone' }, {});
     expect(sent[0]).toEqual({
       type: 'patch.webhooks.request',
       requestId: 'id-1',
@@ -338,7 +296,7 @@ describe('RemoteWebhooks', () => {
 
   it('turns a refusal into an error carrying its code', async () => {
     const { remote } = make();
-    const p = remote.call('create', 'chat-1', {});
+    const p = remote.call('create', 'chat-1', {}, {});
     remote.handleResponse({
       type: 'patch.webhooks.response',
       requestId: 'id-1',
@@ -353,10 +311,10 @@ describe('RemoteWebhooks', () => {
   });
 
   it('says so when the link is down or the server does not answer; ignores other events', async () => {
-    await expect(make(false).remote.call('list', 'c', {})).rejects.toMatchObject({
+    await expect(make(false).remote.call('list', 'c', {}, {})).rejects.toMatchObject({
       code: 'offline',
     });
-    await expect(make().remote.call('list', 'c', {})).rejects.toThrow(/timed out/);
+    await expect(make().remote.call('list', 'c', {}, {})).rejects.toThrow(/timed out/);
     expect(make().remote.handleResponse({ type: 'chat.note' } as never)).toBe(false);
   });
 });

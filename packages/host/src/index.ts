@@ -76,6 +76,9 @@ import { CallStore } from './calls/callStore.js';
 import { ringOutcomeTurn } from './calls/ringOutcome.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
+import { ApprovalGate } from './permission/gate.js';
+import { OpenCards } from './permission/openCards.js';
+import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
@@ -296,6 +299,7 @@ async function startHost(
     autoUpdateHosts: () => settings.autoUpdateHosts,
     // A direct call's line runs on its device, so only its record says it is open.
     activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().filter(lineUp).length,
+    tell: tellChat,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -454,6 +458,7 @@ async function startHost(
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
       broker.connected();
+      openCards.flush();
       remote.serverMovesCalls(greeting_.callMoves === true);
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
@@ -489,7 +494,7 @@ async function startHost(
     callFromPreviousRun: (callId) => calls.fromPreviousRun(callId),
     directCallOn: (chatId) => calls.directCallOn(chatId),
     endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
-    switchCall: (req) => remote.switchCallViaServer(req),
+    switchCall: remote.switchCallViaServer,
     callRecords: {
       get: (callId) => calls.get(callId),
       take: (record, chatId, holder) => calls.take(record, chatId, holder),
@@ -582,7 +587,20 @@ async function startHost(
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
-  voiceWiring.attach(daemon);
+  const openCards = new OpenCards({
+    file: join(config.patchHome, 'open-approvals.json'),
+    serverApi: serverApiClient.request,
+    logger,
+  });
+  const gate = new ApprovalGate({
+    permissions: daemon.permissions,
+    serverApi: serverApiClient.request,
+    cards: openCards,
+    isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
+    turnSignal: (chatId) => daemon.turnControl.signalOf(chatId),
+    tell: tellChat,
+  });
+  voiceWiring.attach(daemon, gate);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,
     logger,
@@ -702,10 +720,10 @@ async function startHost(
     publish: () => publishHost(),
   });
 
-  /** A ring that ended unanswered is told to the chat that rang, as a machine turn like a self-wake. */
-  const tellCallingChat = (chatId: string, message: string): void => {
+  /** What came of something a chat asked for and is no longer waiting on, told to it as a machine turn like a self-wake. */
+  function tellChat(chatId: string, message: string): void {
     if (!daemon.startup.ensureLoaded(chatId)) {
-      logger.warn({ chatId }, 'calls: the calling chat is gone; not told how its ring ended');
+      logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
       return;
     }
     daemon.intake
@@ -713,10 +731,10 @@ async function startHost(
       .catch((err: Error) =>
         logger.error(
           { chatId, err: err.message },
-          'calls: could not tell the chat how its ring ended',
+          'could not tell the chat what came of what it asked for',
         ),
       );
-  };
+  }
 
   const calls = new CallRegistry({
     store: new CallStore(join(config.patchHome, 'calls.json'), logger),
@@ -725,7 +743,7 @@ async function startHost(
     changed: (prev, next) => {
       chatVoice.callRecordChanged(prev, next);
       const told = ringOutcomeTurn(prev, next);
-      if (told !== null) tellCallingChat(next.chatId, told);
+      if (told !== null) tellChat(next.chatId, told);
       if (prev !== undefined && lineUp(prev) && !lineUp(next)) selfUpdate.callsEnded();
     },
     lines: {
@@ -784,7 +802,7 @@ async function startHost(
 
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
   // closure is defined below. Until then the endpoint 503s.
-  let shutdownHook: (() => void) | undefined;
+  let shutdownHook: ((askedBy?: string) => void) | undefined;
   claudeAccounts.start();
 
   hostEnv.start();
@@ -804,6 +822,7 @@ async function startHost(
     localKey,
     serverRefusal: () => endpoint.refusal(),
     daemon,
+    gate,
     emit,
     serverLink: link,
     meetings: meetings!,
@@ -820,7 +839,7 @@ async function startHost(
     serverApiClient,
     audioServer: () => audioServer,
     chatVoice,
-    onShutdown: () => shutdownHook?.(),
+    onShutdown: (askedBy) => shutdownHook?.(askedBy),
   });
 
   // The speech stack, then the audio WSS.
@@ -871,6 +890,16 @@ async function startHost(
   void selfUpdate
     .ready()
     .catch((err: unknown) => logger.error({ err }, 'self-update: ready failed'));
+  try {
+    tellStopAsker(config.patchHome, (chatId) =>
+      tellChat(
+        chatId,
+        '[patch] Patch on this computer was stopped as you asked, and is running again.',
+      ),
+    );
+  } catch (err) {
+    logger.error({ err }, 'could not tell the chat that asked for the stop that this host is back');
+  }
   testHooks?.onReady?.({
     shutdown,
     daemon,

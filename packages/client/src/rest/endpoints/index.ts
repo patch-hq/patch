@@ -11,6 +11,7 @@ import { jobsApi } from './jobs.js';
 import { mediaApi } from './media.js';
 import { artifactsApi } from './artifacts.js';
 import { padsApi } from './pads.js';
+import { permissionsApi } from './permissions.js';
 import { reportsApi } from './reports.js';
 import { settingsApi } from './settings.js';
 import { voiceApi } from './voice.js';
@@ -28,6 +29,7 @@ export const api = {
   ...mediaApi,
   ...artifactsApi,
   ...padsApi,
+  ...permissionsApi,
   ...reportsApi,
   ...settingsApi,
   ...voiceApi,

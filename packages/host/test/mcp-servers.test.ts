@@ -3,7 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import { enabledMcpServers, mcpAppServers } from '../src/mcpServers.js';
 import { codexDisabledMcpTools, codexMcpServers } from '../src/codexBackend.js';
+import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { buildSdkEnv } from '../src/providers/claude/env.js';
+
+/** What Codex is told of the `patch` server beside how to start it. */
+const PATCH_SERVER = {
+  env_vars: ['PATCH_CHAT_BEARER'],
+  tool_timeout_sec: expect.any(Number) as number,
+  enabled: true,
+};
 
 describe('enabledMcpServers', () => {
   const other = { name: 'mine', command: 'x', args: [], env: {}, enabled: true };
@@ -49,7 +57,7 @@ describe('codexMcpServers', () => {
     });
     expect(Object.keys(servers!)).toEqual(['patch', 'playwright', 'mine']);
     expect(servers).toEqual({
-      patch: { ...patch, env_vars: ['PATCH_CHAT_BEARER'], enabled: true },
+      patch: { ...patch, ...PATCH_SERVER },
       playwright: { command: 'npx', args: ['@playwright/mcp@0.0.83'], env: {}, enabled: true },
       mine: { command: '/opt/m', args: [], env: { K: 'v' }, enabled: true },
     });
@@ -58,11 +66,19 @@ describe('codexMcpServers', () => {
   it('is patch alone with no extras, and nothing without a patch tools server', () => {
     // The token's name, never its value: Codex passes that variable of its own on to the server.
     expect(codexMcpServers({ mcpServer: patch })).toEqual({
-      patch: { ...patch, env_vars: ['PATCH_CHAT_BEARER'], enabled: true },
+      patch: { ...patch, ...PATCH_SERVER },
     });
     expect(
       codexMcpServers({ extraMcpServers: [{ name: 'mine', command: 'm', args: [], env: {} }] }),
     ).toBeUndefined();
+  });
+});
+
+describe('how long Codex waits on a patch tool', () => {
+  it('outlasts an approval, which holds the call open until it is answered or expires', () => {
+    const servers = codexMcpServers({ mcpServer: { command: 'node', args: [], env: {} } });
+    const seconds = servers!['patch']!['tool_timeout_sec'] as number;
+    expect(seconds * 1000).toBeGreaterThan(APPROVAL_ANSWER_TIMEOUT_MS);
   });
 });
 
@@ -77,8 +93,7 @@ describe('Codex tool exclusions', () => {
     expect(servers).toEqual({
       patch: {
         ...patch,
-        env_vars: ['PATCH_CHAT_BEARER'],
-        enabled: true,
+        ...PATCH_SERVER,
         disabled_tools: ['patch_notify', 'patch_report'],
       },
     });

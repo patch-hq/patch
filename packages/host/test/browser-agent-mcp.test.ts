@@ -220,7 +220,7 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
     await json('patch_browser_navigate', { tabId, action: 'reload' });
     expect((await json('patch_browser_read', { tabId, mode: 'text' }))['text']).toBe('in');
 
-    const got = await json('patch_browser_state', { tabId, action: 'get', domain: '127.0.0.1' });
+    const got = await json('patch_browser_state', { tabId, action: 'get', sites: [base] });
     expect(got['state'].cookies[0]).toMatchObject({ name: 'cs', value: 'tok' });
     const file = join(folder, 'state.json');
     const saved = await json('patch_browser_state', { tabId, action: 'save', path: file });

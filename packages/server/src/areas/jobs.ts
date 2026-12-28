@@ -21,7 +21,6 @@ import type { AddressBook } from '../jobs/webhook/addresses.js';
 import { importWebhookOutbox } from '../jobs/legacy-import.js';
 import { SubscriptionDelivery } from '../jobs/webhook/delivery.js';
 import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
-import { AccessStore } from '../jobs/webhook/access.js';
 import { RequestLog } from '../jobs/webhook/requests.js';
 import { registerWebhookManagementRoutes } from '../jobs/webhook/routes.js';
 import { attachWebhooksRpcBridge } from '../jobs/webhook/rpc-bridge.js';
@@ -30,8 +29,10 @@ import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
+import { moveWebhookAccess } from '../permissions/migrate.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
+import type { PermissionsArea } from './permissions.js';
 
 /**
  * The job store, opened early because a chat's completion notice asks it
@@ -67,6 +68,7 @@ export interface JobsArea {
   recurrenceScheduler: RecurrenceScheduler;
   hooks: HooksInterface;
   hookRunner: HookRunner;
+  requestLog: RequestLog;
 }
 
 /** Automations: the schedulers that fire jobs, the dispatcher that runs them on hosts, their routes, and message hooks. */
@@ -77,11 +79,12 @@ export function buildJobsArea(
   deps: {
     jobs: JobsInterface & AddressBook & ZoneMovable;
     settings: SharedSettingsService;
+    permissions: PermissionsArea;
   },
 ): JobsArea {
   const { log, registry, accountDir, secret, idGenerator, notificationLog, chatState, hostLink } =
     core;
-  const { jobs, settings } = deps;
+  const { jobs, settings, permissions } = deps;
   // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
   const promptText = promptTextFrom(() => settings.current().promptOverrides);
 
@@ -236,7 +239,7 @@ export function buildJobsArea(
       ? { recurrenceTranslateTimeoutMs: opts.recurrenceTranslateTimeoutMs }
       : {}),
   });
-  // The request log, the chat access list, and what manages them (spec/08 § Request log … § Chat access).
+  // The request log, and what manages webhooks (spec/08 § Request log).
   const requestLog = new RequestLog(
     accountDir,
     log.child({ component: 'webhook-requests' }),
@@ -244,11 +247,9 @@ export function buildJobsArea(
     opts.webhookRequestRetentionDays ?? 30,
   );
   requestLog.start();
-  const access = new AccessStore(accountDir);
   const webhookService = new WebhookService({
     jobs,
     requests: requestLog,
-    access,
     last: (addressId) => jobLogs.readLast(addressId),
     // The chat hears it as it hears a subscription's own message: an input to its host, held while the host is away.
     notifyChat: (chatId, text) => {
@@ -267,6 +268,12 @@ export function buildJobsArea(
       });
     },
   });
+  moveWebhookAccess(
+    accountDir,
+    permissions.allowances,
+    (running) => webhookService.endPending(running),
+    log,
+  );
   importWebhookOutbox(accountDir, log, (hostId, event) =>
     hostLink.sendTo(hostId, 'webhook-delivery', event),
   );
@@ -279,7 +286,6 @@ export function buildJobsArea(
     jobs,
     dispatcher: jobDispatcher,
     delivery,
-    access,
     logs: jobLogs,
     requests: requestLog,
     logger: log.child({ component: 'webhooks' }),
@@ -290,7 +296,7 @@ export function buildJobsArea(
     link: hostLink,
     service: webhookService,
     jobs,
-    chatHost,
+    permissions: permissions.permissions,
     logger: log.child({ component: 'webhooks-rpc-bridge' }),
   });
 
@@ -328,5 +334,5 @@ export function buildJobsArea(
     if (hooks instanceof HookStore) await hooks.close();
   });
 
-  return { jobDispatcher, cronScheduler, recurrenceScheduler, hooks, hookRunner };
+  return { jobDispatcher, cronScheduler, recurrenceScheduler, hooks, hookRunner, requestLog };
 }

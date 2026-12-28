@@ -14,6 +14,7 @@ export function observePermissionRequest(event: PermissionRequest): void {
       requestId: event.requestId,
       chatId: event.chatId,
       summary: event.request.description ?? `Approve ${event.request.tool}?`,
+      ...(event.request.sensitive !== undefined ? { sensitive: event.request.sensitive } : {}),
     });
   }
 }

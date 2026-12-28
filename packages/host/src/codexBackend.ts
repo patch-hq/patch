@@ -23,6 +23,7 @@ import {
 } from './durableTurn.js';
 import { SessionRunner } from './providers/sessionRunner.js';
 import type { ProviderSession } from './providers/session.js';
+import { MCP_TOOL_TIMEOUT_MS } from './providers/claude/env.js';
 import { runOverSession } from './providers/runOverSession.js';
 import { toolsPromptForCodex } from './toolsPrompt.js';
 import type { CodexEndpointLaunch, ModelEndpointRegistry } from './modelEndpoints.js';
@@ -63,6 +64,7 @@ export function codexMcpServers(
           ...opts.mcpServer,
           // Codex starts an MCP server with a short list of its own variables; this names one more to pass on.
           env_vars: ['PATCH_CHAT_BEARER'],
+          tool_timeout_sec: MCP_TOOL_TIMEOUT_MS / 1000,
           enabled: true,
         },
       };

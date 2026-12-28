@@ -114,11 +114,7 @@ export function ListeningTab({
             testID={`wh-listener-${s.id}`}
             first={rows.length === 0 && i === 0}
             title={s.description}
-            detail={[
-              'Subscription',
-              s.group !== undefined ? `via ${s.group.name}` : undefined,
-              s.pending ? 'Waiting for Allow' : undefined,
-            ]}
+            detail={['Subscription', s.group !== undefined ? `via ${s.group.name}` : undefined]}
             href={`/chats/${s.chatId}`}
           />
           <View style={{ paddingHorizontal: space.lg - 2 }}>

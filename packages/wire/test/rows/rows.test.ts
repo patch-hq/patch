@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { SensitiveCard } from '../../src/index.js';
 import { applyEvents, cutToWindow, emptyRows, pageAttempts, rowsOf } from '../../src/rows/index.js';
 import {
   answered,
@@ -466,6 +467,18 @@ describe('what an event adds to an entry', () => {
       user(4, 'wait', { midTurn: true }),
     ]);
     expect(rowsOf(state)[2]).toMatchObject({ entry: { midTurn: true } });
+  });
+
+  it('keeps a sensitive action’s card on its row', () => {
+    const sensitive: SensitiveCard = {
+      actionId: 'chat.stop',
+      area: 'other-chats',
+      title: 'T',
+      details: [],
+      canAlways: true,
+    };
+    const { state } = build([permission(1, 'p', 'T', {}, sensitive)]);
+    expect(rowsOf(state)[0]).toMatchObject({ entry: { permissionSensitive: sensitive } });
   });
 
   it('keeps the approval a person gave when an interrupt then denies it', () => {

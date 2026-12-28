@@ -108,7 +108,7 @@ function harness(opts: { probe?: () => ScreenProbe } = {}) {
     mode: () => 'enabled',
     setMode: () => undefined,
     experimental: () => true,
-    askPermission: async () => ({ approve: true }),
+    askPermission: async () => ({ approve: true, by: 'user' }),
     chatName: (id) => `Chat ${id}`,
     sessionChanged: (id) => void changed.push(id),
     stopped: new Set(),
@@ -331,7 +331,7 @@ describe('a person takes over', () => {
       experimental: () => true,
       askPermission: async (chatId) => {
         asked.push(chatId);
-        return { approve: true };
+        return { approve: true, by: 'user' };
       },
       chatName: () => 'Chat',
       sessionChanged: () => undefined,
@@ -611,7 +611,7 @@ describe('two chats', () => {
 
   it('a call waiting on its approval card is dropped when its turn ends', async () => {
     const h = harness();
-    let answer!: (v: { approve: boolean }) => void;
+    let answer!: (v: { approve: boolean; by: 'user' }) => void;
     const svc = new ScreenService({
       driver: h.driver,
       logger,
@@ -630,7 +630,7 @@ describe('two chats', () => {
     const dropped = expect(looking).rejects.toBeInstanceOf(ScreenReleasedError);
     svc.session.chatRested('c1');
     await dropped;
-    answer({ approve: true });
+    answer({ approve: true, by: 'user' });
     await new Promise((r) => setTimeout(r, 5));
     expect(h.shows).toEqual([]);
     expect(svc.session.viewOf('c1')).toBeUndefined();

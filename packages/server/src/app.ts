@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildAccountsArea } from './areas/accounts.js';
 import { buildActivityArea } from './areas/activity.js';
+import { openToAgents } from './areas/agent-requests.js';
 import { buildArtifactsArea } from './areas/artifacts.js';
 import { buildAuthArea } from './areas/auth.js';
 import { buildChatsArea } from './areas/chats.js';
@@ -21,6 +22,7 @@ import { buildManagerArea } from './areas/manager.js';
 import { buildMoveArea } from './areas/move.js';
 import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
+import { buildPermissionsArea } from './areas/permissions.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
 import { buildServerInfoArea } from './areas/server-info.js';
@@ -29,7 +31,6 @@ import { buildVoiceArea } from './areas/voice.js';
 import { buildWebArea } from './areas/web.js';
 import type { UpdateControl } from './update-control.js';
 import type { HostAwayTimers } from './host-away.js';
-import { reachGate } from './reach-gate.js';
 import type { Registry } from './registry.js';
 import type { SealedStore } from './sealed-store.js';
 import type { PresenceTracker } from './presence.js';
@@ -220,12 +221,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   const core = await buildCoreArea(app, opts);
   const settings = buildSettingsArea(app, opts, core);
+  const permissions = buildPermissionsArea(app, core, settings);
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
-  const gate = reachGate(core.chatState, () => settings.current().agentsControlChats);
-  core.internalCallers.gate = gate;
-  const activity = buildActivityArea(app, core, gate);
-  buildMemoriesArea(app, core);
+  const activity = buildActivityArea(app, core, permissions);
+  const memories = buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
@@ -240,6 +240,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     notifications,
     downloads,
     web,
+    permissions,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub });
   const rehome = buildRehome(core, { hub });
@@ -247,6 +248,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     serverQueue,
     downloadsDir: downloads.dir,
+    permissions: permissions.permissions,
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
@@ -256,18 +258,18 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     serverQueue,
     settings,
-    gate,
     drafts,
     artifacts,
     rehome,
+    permissions,
   });
-  buildAccountsArea(app, opts, core, { settings });
+  buildAccountsArea(app, opts, core, { settings, permissions });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
     hostFiles: hosts.hostFiles,
     hub,
   });
-  buildAuthArea(app, opts, core, {
+  const { signInLabel } = buildAuthArea(app, opts, core, {
     hub,
     settings,
     devices,
@@ -276,7 +278,20 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     downloadsDir: downloads.dir,
     rehome,
   });
-  const scheduling = buildJobsArea(app, opts, core, { jobs, settings });
+  const scheduling = buildJobsArea(app, opts, core, {
+    jobs,
+    settings,
+    permissions,
+  });
+  openToAgents(core, permissions, {
+    settings,
+    jobs,
+    hooks: scheduling.hooks,
+    memories,
+    requestLog: scheduling.requestLog,
+    newChatDrafts: drafts.newChatDrafts,
+    signInLabel,
+  });
 
   return {
     app,

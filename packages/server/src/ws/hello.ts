@@ -179,6 +179,7 @@ export async function authenticate(
     accountId: account.accountId,
     surfaceId: claims.surface_id,
     surfaceKind,
+    protocol: hello.protocol,
     expiresAt: claims.exp ?? null,
     watchedChats: new Set(),
   };

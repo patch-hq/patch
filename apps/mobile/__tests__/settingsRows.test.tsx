@@ -87,8 +87,8 @@ describe('the page view', () => {
 describe('toggle and choice rows', () => {
   it('commit as soon as they change', async () => {
     const r = await open('agent');
-    await actAsync(() => get(r, 'agents-control-chats-toggle').props.onValueChange(true));
-    expect(saved()).toHaveBeenCalledWith({ agentsControlChats: true });
+    await actAsync(() => get(r, 'sensitive-actions-off').props.onPress());
+    expect(saved()).toHaveBeenCalledWith({ sensitiveActions: 'off' });
     await actAsync(() => get(r, 'provider-context-verbosity-full').props.onPress());
     expect(saved()).toHaveBeenCalledWith({ providerContextVerbosity: 'full' });
   });

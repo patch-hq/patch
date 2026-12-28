@@ -17,7 +17,6 @@ import { JobBar } from '../components/JobBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
 import { PadPane } from '../components/PadPane.js';
 import { RunsTab } from '../routes/jobs/runs/RunsTab.js';
-import { AccessTab } from '../routes/webhooks/AccessTab.js';
 import { IdentityStatusRow } from '../routes/settings/IdentityRows.js';
 
 const WAITING = "Opens when you're back online";
@@ -112,26 +111,6 @@ describe('RunsTab before the jobs are here', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     act(() => usePresenceStore.getState().setConnection('offline'));
     expect(screen.getByText(WAITING)).toBeTruthy();
-  });
-});
-
-describe('AccessTab before the setting is here', () => {
-  it('does not claim a mode while loading or refused, and Retry asks again', async () => {
-    const get = vi.spyOn(api, 'getWebhookAccess').mockRejectedValueOnce(new Error('refused'));
-    wrap(<AccessTab />);
-    await settle();
-    expect(screen.queryByTestId('wh-access-mode')).toBeNull();
-    expect(screen.getByTestId('wh-access-error')).toHaveTextContent('refused');
-    get.mockResolvedValue({ mode: 'any', chatIds: [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByTestId('wh-access-mode')).toBeTruthy();
-  });
-
-  it('is loading, with no mode shown, while the read is out', () => {
-    vi.spyOn(api, 'getWebhookAccess').mockReturnValue(new Promise(() => {}));
-    wrap(<AccessTab />);
-    expect(screen.getByTestId('load-loading')).toBeTruthy();
-    expect(screen.queryByTestId('wh-access-mode')).toBeNull();
   });
 });
 

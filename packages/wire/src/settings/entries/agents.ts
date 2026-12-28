@@ -1,7 +1,12 @@
 // Agents: what new chats start with, how chats and jobs behave, goals, memory
 // and the Manager.
 
-import { AGENTS_CONTROL_CHATS_HINT, AGENTS_CONTROL_CHATS_LABEL } from '../../agentsControlChats.js';
+import {
+  ALWAYS_ALLOW_HINT,
+  ALWAYS_ALLOW_WARNING,
+  SENSITIVE_ACTIONS_LABEL,
+  SENSITIVE_ACTIONS_OPTION_LABELS,
+} from '../../sensitive/setting.js';
 import { AUTO_JOB_LABEL } from '../../autoJobs.js';
 import { HANDS_FREE_FOLLOW_UP_CHOICES } from '../../audio.js';
 import {
@@ -37,11 +42,22 @@ export const AGENT_ENTRIES = {
     promptId: 'agent.question-expired',
     title: 'When a question times out',
   }),
-  'agents-control-chats-toggle': toggle({
-    path: 'agentsControlChats',
-    label: AGENTS_CONTROL_CHATS_LABEL,
-    hint: AGENTS_CONTROL_CHATS_HINT,
+  'sensitive-actions': choice({
+    path: 'sensitiveActions',
+    label: SENSITIVE_ACTIONS_LABEL,
+    hint: (s) => (s.sensitiveActions === 'always' ? ALWAYS_ALLOW_HINT : null),
+    control: { web: 'select', phone: 'chips' },
+    options: [
+      { value: 'off', label: SENSITIVE_ACTIONS_OPTION_LABELS.off },
+      { value: 'ask', label: SENSITIVE_ACTIONS_OPTION_LABELS.ask },
+      {
+        value: 'always',
+        label: SENSITIVE_ACTIONS_OPTION_LABELS.always,
+        confirm: ALWAYS_ALLOW_WARNING,
+      },
+    ],
   }),
+  'sensitive-allowances': custom({ label: 'Always allowed' }),
   'watch-check-in-minutes': number({
     path: 'watchCheckInMinutes',
     label: 'Check in every',
