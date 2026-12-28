@@ -72,16 +72,23 @@ const refused = ({ sensitive, ...error }: Refusal) => ({
 
 type Asking = PatchSendToEvent | PatchStopEvent | PatchSnoozeEvent | PatchSpawnEvent;
 
-const startElsewhere = (event: PatchSpawnEvent) =>
-  use('start.other-computer', {
+const startElsewhere = (event: PatchSpawnEvent): Uses => {
+  const start = {
     kind: 'chat',
+    name: event.name,
     computer: event.hostId,
     folder: event.folder,
     mode: event.permissionMode,
     prompt: event.prompt,
+    goal: event.goal,
     model: event.model,
     account: event.preferredAccountId,
-  });
+  };
+  return [
+    use('start.other-computer', start),
+    ...(event.hidden ? [use('start.hidden', start)] : []),
+  ];
+};
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   const { logger, hostLink, chatState, registry, permissions, refuseAway, sentMessages } = deps;
@@ -357,7 +364,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         : undefined) ??
       (asked || event.hostId === fromHostId
         ? undefined
-        : await denied(event, fromHostId, [startElsewhere(event)], {}));
+        : await denied(event, fromHostId, startElsewhere(event), {}));
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId, code: refusal.code },

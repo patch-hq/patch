@@ -8,7 +8,7 @@ import { agentRequest, meaningOf, unshown, use, type Lookups } from './stance.js
 export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge {
   return async (req, agent, { scopes, agent: stance }) => {
     const never = { status: 403, refusal: permissions.refusal('never_for_agents') };
-    const request = agentRequest(req, agent, permissions.isRestricted(agent));
+    const request = agentRequest(req, agent);
     const wants = typeof stance === 'string' ? stance : await stance(request, look);
     if (wants === 'never' || !(await permissions.isItself(agent))) return never;
     // A handler the table gives no host takes a surface.

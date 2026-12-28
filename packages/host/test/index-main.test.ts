@@ -529,7 +529,7 @@ function geminiHarness(): {
   return {
     ctor,
     userSays: (words) => {
-      say({ serverContent: { inputTranscription: { text: words } } });
+      say({ serverContent: { inputTranscription: { text: words, finished: true } } });
       say({ serverContent: { turnComplete: true } });
     },
     toldOf: (text) =>

@@ -17,16 +17,12 @@ const jobOf = ({ params }: AgentRequest, look: Lookups): string =>
 
 const SECRETS = ['secret'];
 
-const runsCommand = (body: unknown): { kind: 'script' | 'gate'; command: string } | undefined => {
-  const action = field(body, 'action');
-  const [kind, from] =
-    field(action, 'type') === 'script'
-      ? (['script', action] as const)
-      : (['gate', field(body, 'gate')] as const);
-  return from === undefined || from === null
-    ? undefined
-    : { kind, command: textField(from, 'command') ?? '' };
-};
+/**
+ * A command is held to what its chat may run (its shell tool, its folder, this computer's keys) by the
+ * chat's own host, so an agent writes one there (`permission/jobNeeds.ts`) and never here.
+ */
+const runsCommand = (body: unknown): boolean =>
+  field(field(body, 'action'), 'type') === 'script' || (field(body, 'gate') ?? null) !== null;
 
 /** What an agent writes to a job, with the tools a person switched off in its own chat kept off in the chats it starts. */
 const keepingToolsOff = async (
@@ -43,14 +39,14 @@ const keepingToolsOff = async (
 
 /** A job made over REST belongs to no chat, so it outlives the one that asked. */
 export const createJob: Subject = async (req, look) => {
-  const { body, restricted } = req;
+  const { body } = req;
+  if (runsCommand(body)) return 'never';
   const { name: _name, trigger, ...rest } = (body ?? {}) as Record<string, unknown>;
   const about = {
     name: textField(body, 'name'),
     trigger: wordsOf(without(trigger, SECRETS)),
     folder: textField(field(body, 'action'), 'folder'),
   };
-  const command = runsCommand(body);
   return {
     shows: 'all',
     body: await keepingToolsOff(body, req, look),
@@ -59,7 +55,6 @@ export const createJob: Subject = async (req, look) => {
       ...(field(field(body, 'action'), 'startHidden') === true
         ? [use('job.create-hidden', about)]
         : []),
-      ...(restricted && command ? [use('job.restricted-command', { ...about, ...command })] : []),
     ],
   };
 };
@@ -78,22 +73,27 @@ export const changeJob =
       { shows: 'all' },
     );
 
-export const editJob: Subject = async (req, look) => ({
-  uses: [
-    use('job.change', {
-      job: jobOf(req, look),
-      change: 'Change it',
-      value: wordsOf(without(req.body, SECRETS)),
-    }),
-  ],
-  shows: 'all',
-  body: await keepingToolsOff(req.body, req, look),
-});
+export const editJob: Subject = async (req, look) => {
+  const { body } = req;
+  if (runsCommand(body)) return 'never';
+  return {
+    uses: [
+      use('job.change', {
+        job: jobOf(req, look),
+        change: 'Change it',
+        value: wordsOf(without(body, SECRETS)),
+      }),
+    ],
+    shows: 'all',
+    body: await keepingToolsOff(body, req, look),
+  };
+};
 
 export const runJob: Subject = async (req, look) => {
   const { body } = req;
   const draft = field(body, 'draft');
   if (!isRecord(body) || draft === undefined) return changeJob('Run it now')(req, look);
+  if (runsCommand(draft)) return 'never';
   return {
     uses: [
       use('job.run-draft', { job: jobOf(req, look), change: wordsOf(without(body, SECRETS)) }),

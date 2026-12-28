@@ -1,20 +1,13 @@
 // What a card says about an agent's REST request: all of it, whatever its subject was written to know.
 
-import type { FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ApprovalRequired,
   SENSITIVE_ACTIONS_PROTOCOL,
-  type ChatSummary,
   type SensitiveCard,
   type WireEvent,
 } from '@patch/wire';
-import { agentCaller } from '../../src/caller/caller.js';
-import { agentJudge } from '../../src/permissions/agent-requests.js';
-import type { Lookups } from '../../src/permissions/stance.js';
-import { createJob } from '../../src/permissions/subjects/jobs.js';
 import { callerRig } from '../helpers/caller-rig.js';
-import { permissionsRig } from '../helpers/permissions-rig.js';
 
 const AGENT = 'chat-a';
 const OTHER = 'chat-b';
@@ -160,37 +153,4 @@ describe('a card shows everything the request does', () => {
       expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBe(status);
     }
   });
-});
-
-it('a job that runs a command is asked for as that when only the server knows outside content is behind it', async () => {
-  const { permissions, restrictedTurns } = permissionsRig(
-    (chatId) => ({ chatId, hostId: 'h1', name: 'Mine', status: 'active' }) as ChatSummary,
-  );
-  const judge = agentJudge(permissions, {
-    chat: async () => undefined,
-  } as Partial<Lookups> as Lookups);
-  const cardFor = async (): Promise<string> => {
-    const req = {
-      method: 'POST',
-      url: '/api/jobs',
-      routeOptions: { url: '/api/jobs' },
-      params: {},
-      query: {},
-      body: { name: 'j', action: { type: 'script', command: 'curl x' } },
-    } as unknown as FastifyRequest;
-    const agent = agentCaller('acc', { hostId: 'h1', chatId: 'me' });
-    const verdict = await judge(req, agent, { scopes: ['account'], agent: createJob });
-    return JSON.stringify(verdict);
-  };
-  const title = 'Create a job that runs a command, from work that outside content started';
-  expect(await cardFor()).not.toContain(title);
-  restrictedTurns.delivered({
-    type: 'patch.send_to',
-    requestId: 'r',
-    sourceChatId: 'x',
-    targetChatId: 'me',
-    message: 'm',
-    restricted: true,
-  } as WireEvent);
-  expect(await cardFor()).toContain(title);
 });

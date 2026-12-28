@@ -34,6 +34,7 @@ import type { VoiceTurnSource } from './session.js';
 import {
   callOpening,
   permissionAsk,
+  permissionOnCard,
   CHAT_STATUS_TOOL_NAME,
   CHECK_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -434,8 +435,9 @@ export class VoiceAgentCall {
   private askApproval(engine: VoiceAgentEngine): void {
     const waiting = this.approval.ask();
     if (!waiting) return;
-    this.log('asking for a permission', { requestId: waiting.requestId });
-    engine.speakAbout(permissionAsk(waiting.request));
+    const { requestId, request, onCard } = waiting;
+    this.log('asking for a permission', { requestId, onCard });
+    engine.speakAbout(onCard ? permissionOnCard(request) : permissionAsk(request));
   }
 
   /** Where a hand-off came from, and who spoke it on a shared device. */

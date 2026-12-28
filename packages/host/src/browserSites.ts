@@ -1,7 +1,6 @@
 // The sites a chat has open, and what of the shared browser profile belongs to them: what
 // `patch_browser_state` covers for a chat that may not reach other chats (spec/02 § State).
 
-import { agentsControlChatsOff } from '@patch/wire';
 import type { StorageState } from './browser.js';
 
 /** The state names a site the calling chat has no tab on. */
@@ -9,9 +8,7 @@ export class SiteNotOpenError extends Error {
   readonly code = 'agents_control_chats_off';
   constructor(sites: string[]) {
     super(
-      agentsControlChatsOff(
-        `patch_browser_state for ${sites.join(', ')}, where this chat has no tab open,`,
-      ),
+      `patch_browser_state covers only the sites this chat has a tab open on, and it has none on ${sites.join(', ')}.`,
     );
     this.name = 'SiteNotOpenError';
   }

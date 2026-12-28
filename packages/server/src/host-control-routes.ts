@@ -1,7 +1,7 @@
 // REST doors for the host controls a surface sends as frames, so the CLI can
 // reach any host's controls through the server (`patch hosts … --host`). A
 // person asks, on a surface or at any host's command line; an agent is refused
-// here as its own host refuses it.
+// (`caller/routes.ts`) as its own host refuses it.
 //
 // One table: each row names the REST path and the wire frame it relays to the
 // host the body names. The body IS the frame minus its `type`, validated by the

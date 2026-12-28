@@ -5,15 +5,12 @@ import type { ChatEventEntry, RunningChat, ToolRunSummary } from './types.js';
 
 /** Chat ids the reducer remembers across batches; each set is capped at `LEDGER_LIMIT`. */
 export interface Ledger {
-  /** Spawns the server refused: later events naming one are ignored. */
-  retracted: ReadonlySet<string>;
   /** Chats confirmed by the REST roster or a live `chat.spawned`. */
   rostered: ReadonlySet<string>;
 }
 
 export const LEDGER_LIMIT = 200;
 export const emptyLedger = (): Ledger => ({
-  retracted: new Set(),
   rostered: new Set(),
 });
 

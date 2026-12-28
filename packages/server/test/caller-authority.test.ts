@@ -369,6 +369,14 @@ describe('a host through its link', () => {
     expect(rig.registry.isRegisteredHost('host-b')).toBe(true);
   });
 
+  it('is not its agents: what a host takes the server over with is closed to one', async () => {
+    const path = '/api/server-move/keys?moveId=m1';
+    const agent = await rig.bridge('host-a', 'GET', path, undefined, 'some-chat');
+    expect(agent.status).toBe(403);
+    expect(agent.body).toMatchObject({ error: 'never_for_agents' });
+    expect((await rig.bridge('host-a', 'GET', path)).status).not.toBe(403);
+  });
+
   it('opens to a host every path its chat commands ask for, and not snooze', async () => {
     const asked: string[] = [];
     const control = await buildControl(

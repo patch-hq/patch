@@ -29,6 +29,8 @@ export interface DraftsArea {
   newChatAttachments: DraftAttachmentStore;
   /** Serving copies of attached files. */
   attachmentsDir: string;
+  /** Where the files of a new-chat draft wait. */
+  newChatDraftAttachmentsDir: string;
 }
 
 /**
@@ -132,5 +134,6 @@ export function buildDraftsArea(
     composerAttachments,
     newChatAttachments,
     attachmentsDir,
+    newChatDraftAttachmentsDir,
   };
 }

@@ -106,6 +106,7 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
   const mode = PermissionMode.safeParse(field(body, 'permissionMode')).data;
   const start = {
     kind: 'chat',
+    name: textField(body, 'name'),
     computer: textField(body, 'hostId'),
     folder: textField(body, 'folder'),
     mode,
@@ -117,7 +118,6 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
     use('start.chat', {
       ...start,
       mode: mode ?? 'The usual one for new chats',
-      name: textField(body, 'name'),
     }),
   ];
   const ownMode = (await look.chat(chatId))?.permissionMode;

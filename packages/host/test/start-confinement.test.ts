@@ -52,9 +52,10 @@ describe('a sub-agent starts under its parent', () => {
     expect(metaStore.read(id)).toMatchObject({
       folder,
       permissionMode: 'plan',
-      subagent: { parentChatId, disallowedTools: ['Bash', 'Write'] },
+      disabledTools: ['Bash', 'Write'],
+      subagent: { parentChatId },
     });
-    expect(daemon.disabledTools(id, undefined)).toEqual(expect.arrayContaining(['Bash', 'Write']));
+    expect(daemon.disabledTools(id)).toEqual(expect.arrayContaining(['Bash', 'Write']));
   });
 
   it("runs beneath the parent's folder unasked, and outside it needs leave", async () => {
@@ -116,6 +117,47 @@ describe('a watch starts under its chat', () => {
     // What a run after a reboot goes by, with the chat still in plan mode.
     expect(rec.approvedMode).toBe('default');
     daemon.watches.stop(parentChatId, rec.taskId);
+  });
+
+  it('does not start for a chat or sub-agent whose shell tool is off, nor run again after a reboot', async () => {
+    const { daemon, parentChatId, folder } = await setup('bypassPermissions');
+    const { id } = await daemon.delegates
+      .prepare({ parentChatId, prompt: 'task', disallowedTools: ['Bash'] })
+      .run();
+    daemon.chatState.require(parentChatId).disabledTools = ['Bash'];
+    for (const chatId of [parentChatId, id]) {
+      // Refused, not asked: no approval turns the tool back on.
+      expect(() => daemon.watches.prepare(chatId, watch)).toThrow(
+        expect.objectContaining({
+          code: 'start_exceeds_parent',
+          message: expect.stringContaining('shell tool (Bash) is switched off'),
+        }),
+      );
+      expect(daemon.watches.list(chatId)).toEqual([]);
+    }
+    // What a reboot asks before it re-runs a watch that started while the tool was on.
+    expect(() => daemon.watches.confine(parentChatId, 'true', folder)).toThrow(
+      'shell tool (Bash) is switched off',
+    );
+  });
+
+  it('does not start once the shell tool is switched off while the person was asked', async () => {
+    const { daemon, parentChatId, outside } = await setup('default');
+    const work = daemon.watches.prepare(parentChatId, { ...watch, cwd: outside });
+    daemon.chatState.require(parentChatId).disabledTools = ['Bash'];
+    expect(() => work.run()).toThrow('shell tool (Bash) is switched off');
+    expect(daemon.watches.list(parentChatId)).toEqual([]);
+  });
+
+  it('does not run again in plan mode, nor in a folder that now leads outside, unless that was approved', async () => {
+    const { daemon, parentChatId, folder, beneath, outside } = await setup();
+    const again = (cwd: string, approved?: 'default') =>
+      daemon.watches.confine(parentChatId, 'true', cwd, approved);
+    expect(() => again(folder)).toThrow('plan mode');
+    expect(again(outside, 'default').cwd).toBe(outside);
+    rmSync(beneath, { recursive: true });
+    symlinkSync(outside, beneath);
+    expect(() => again(beneath, 'default')).toThrow("outside the chat's folder");
   });
 
   it('does not run in a folder that was swapped while the person was asked', async () => {

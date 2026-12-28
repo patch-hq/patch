@@ -139,6 +139,20 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect((await list('elsewhere')).status).toBe(403);
   });
 
+  it('jobs are asked about whatever the switch said, by the job and what is done to it', async () => {
+    await setMode('ask');
+    for (const [method, path] of [
+      ['POST', '/api/jobs'],
+      ['PATCH', '/api/jobs/j1'],
+      ['POST', '/api/jobs/j1/enable'],
+      ['POST', '/api/jobs/j1/run'],
+    ] as const) {
+      const res = await rig.bridge(HOST, method, path, {}, AGENT);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.body, `${method} ${path}`).toMatchObject({ error: 'approval_required' });
+    }
+  });
+
   it('the host itself, and an agent where the setting is always, are shown the whole account', async () => {
     await setMode('off');
     expect(await listed(HOST)).toEqual(EVERY);

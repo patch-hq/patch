@@ -7,6 +7,7 @@ import { callerRig } from '../helpers/caller-rig.js';
 
 const AGENT = 'chat-a';
 const OTHER = 'chat-b';
+const SCRIPT = { type: 'script', command: 'true', folder: '/work', hostId: 'host-a' };
 
 describe('every route, asked for by an agent', () => {
   let rig: Awaited<ReturnType<typeof callerRig>>;
@@ -133,6 +134,14 @@ describe('every route, asked for by an agent', () => {
       ['DELETE', `/api/permissions/allowances/${AGENT}/chats`, undefined],
       ['POST', '/api/views/agent', { chatId: OTHER }],
       ['POST', '/api/reports/agent', { chatId: OTHER, title: 'a', body: 'b' }],
+      // Its own host holds the commands a chat writes into a job.
+      ['POST', '/api/jobs', { name: 'j', action: SCRIPT }],
+      ['POST', '/api/jobs', { name: 'j', action: { type: 'spawn' }, gate: SCRIPT }],
+      ['PATCH', '/api/jobs/j1', { action: SCRIPT }],
+      ['POST', '/api/jobs/j1/run', { draft: { action: SCRIPT } }],
+      // A host takes the server over with these, the account's signing key among them.
+      ['GET', '/api/server-move/keys?moveId=m1', undefined],
+      ['POST', '/api/server-move/commit', {}],
     ] as const) {
       const res = await rig.bridge('host-a', method, path, body, AGENT);
       expect(res.status, `${method} ${path}`).toBe(403);

@@ -16,8 +16,6 @@ export interface AgentRequest {
   /** The chat whose agent asks, and the computer it is on. */
   chatId: string;
   hostId: string;
-  /** Its turn was started by outside content. */
-  restricted: boolean;
 }
 
 /** What the server calls the things a request names by id. Undefined: there is no such thing. */
@@ -50,14 +48,9 @@ export type Subject = (
 ) => Need | 'open' | 'never' | Promise<Need | 'open' | 'never'>;
 export type AgentStance = 'open' | 'never' | Subject;
 
-export const agentRequest = (
-  req: FastifyRequest,
-  { chatId, hostId }: Asker,
-  restricted: boolean,
-): AgentRequest => ({
+export const agentRequest = (req: FastifyRequest, { chatId, hostId }: Asker): AgentRequest => ({
   chatId,
   hostId,
-  restricted,
   method: req.method,
   url: req.url,
   params: req.params as Record<string, string>,

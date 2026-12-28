@@ -1,5 +1,5 @@
 // Run: node --test scripts/release-workflow.test.mjs
-// What release.yml and mac-app.yml must hold for a release to be whole and for the keys to
+// What release.yml, mac-app.yml and ios.yml must hold for a release to be whole and for the keys to
 // stay in the jobs that sign.
 
 import assert from 'node:assert/strict';
@@ -44,6 +44,8 @@ test('every job that reads a secret names an environment only main may use', () 
     const text = read(`.github/workflows/${file}`);
     // `inherit` would hide which job reads what.
     assert.doesNotMatch(text, /secrets: inherit/, file);
+    // A step's own env, never a job's: every step of the job would read that.
+    assert.doesNotMatch(text, /^ {0,8}[^ #].*\$\{\{[^}]*\bsecrets\b/m, file);
     for (const [name, job] of Object.entries(jobsOf(text)))
       if (/\$\{\{[^}]*\bsecrets\b/.test(job))
         named[`${file} ${name}`] = /\n    environment:\n      name: (.*)\n/.exec(job)?.[1];
@@ -83,6 +85,16 @@ test('only the two Mac signing jobs hold the Apple certificate, and they install
     assert.deepEqual(job.match(/bash scripts\/[\w-]+\.sh/g), ['bash scripts/mac-keychain.sh']);
     for (const uses of job.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
   }
+});
+
+test('the iOS app is built with no secret, and signed by a job that installs nothing', () => {
+  const { build, testflight } = jobsOf(read('.github/workflows/ios.yml'));
+  assert.match(build, /pnpm install/);
+  assert.doesNotMatch(build, /\bsecrets\b|\n    environment:/);
+  assert.deepEqual(needsOf(testflight), ['build']);
+  assert.doesNotMatch(testflight, /pnpm|npm |npx |corepack|setup-node|node |pod /);
+  assert.deepEqual(testflight.match(/bash scripts\/[\w-]+\.sh/g), ['bash scripts/mac-keychain.sh']);
+  for (const uses of testflight.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
 });
 
 test('the Mac app is published by one job that installs nothing, with the release key alone', () => {

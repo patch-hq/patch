@@ -411,7 +411,7 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
       return;
     }
     // ElevenLabs gives the user's words once, whole: that is when they reach the chat.
-    this.host.userSaid(text);
+    this.host.userSaid(text, { finished: true });
     this.host.setState('thinking');
   }
 

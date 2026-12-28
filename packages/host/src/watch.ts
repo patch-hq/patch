@@ -122,8 +122,13 @@ export interface WatchSchedulerDeps {
   onPersisted?(chatId: string): void;
   /** What the chat's running list shows of its watches may have changed; `quiet` for output progress that is only worth showing now and then. */
   onChange?(chatId: string, opts?: { quiet?: boolean }): void;
-  /** What the command runs as under the chat's permission mode and sandbox; throws when it may not run. */
-  confine(chatId: string, command: string, cwd: string, approvedMode?: PermissionMode): WatchLaunch;
+  /** What the command runs as, and where, under what the chat may do; throws when it may not run. */
+  confine(
+    chatId: string,
+    command: string,
+    within: string,
+    approvedMode?: PermissionMode,
+  ): WatchLaunch;
   now(): number;
   logger: Logger;
   /** Injectable so tests never spawn a real process. */
@@ -457,9 +462,7 @@ export class WatchScheduler {
 
   /**
    * Spawn `command` as a detached process group and persist its record
-   * BEFORE returning — mirrors wake.ts's "persisted before armed". `cwd` is
-   * resolved by the caller (ChatWatches.prepare defaults it to the chat's own
-   * folder); this class has no opinion about it.
+   * BEFORE returning — mirrors wake.ts's "persisted before armed".
    */
   start(opts: {
     chatId: string;
@@ -482,6 +485,7 @@ export class WatchScheduler {
         );
       }
     }
+    const run = this.deps.confine(opts.chatId, opts.command, opts.cwd, opts.approvedMode);
     const taskId = this.generateTaskId();
     const dir = this.dirFor(opts.chatId);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -489,15 +493,7 @@ export class WatchScheduler {
     const exitFile = join(dir, `${taskId}.exit`);
     let child: ChildProcess;
     try {
-      child = this.spawnProcess(
-        opts.chatId,
-        taskId,
-        opts.command,
-        opts.cwd,
-        outputFile,
-        exitFile,
-        opts.approvedMode,
-      );
+      child = this.spawnProcess(opts.chatId, taskId, run, outputFile, exitFile);
     } catch (err) {
       rmSync(outputFile, { force: true });
       throw err;
@@ -508,7 +504,7 @@ export class WatchScheduler {
       taskId,
       description: opts.description,
       command: opts.command,
-      cwd: opts.cwd,
+      cwd: run.cwd,
       outputFile,
       exitFile,
       pid: child.pid!,
@@ -530,14 +526,10 @@ export class WatchScheduler {
   private spawnProcess(
     chatId: string,
     taskId: string,
-    command: string,
-    cwd: string,
+    run: WatchLaunch,
     outputFile: string,
     exitFile: string,
-    approvedMode: PermissionMode | undefined,
   ): ChildProcess {
-    // Before the output file is opened: a refusal leaves nothing behind.
-    const run = this.deps.confine(chatId, command, cwd, approvedMode);
     rmSync(exitFile, { force: true });
     const fd = openSync(outputFile, 'a');
     let child: ChildProcess;
@@ -560,7 +552,7 @@ export class WatchScheduler {
       this.deps.logger.warn({ chatId, taskId, err }, 'watch: process error');
     });
     if (child.pid === undefined) {
-      throw new Error(`patch_watch: failed to spawn command: ${command}`);
+      throw new Error(`patch_watch: failed to spawn command: ${run.argv.join(' ')}`);
     }
     return child;
   }
@@ -792,11 +784,9 @@ export class WatchScheduler {
       child = this.spawnProcess(
         rec.chatId,
         rec.taskId,
-        rec.command,
-        rec.cwd,
+        this.deps.confine(rec.chatId, rec.command, rec.cwd, rec.approvedMode),
         rec.outputFile,
         rec.exitFile!,
-        rec.approvedMode,
       );
     } catch (err) {
       this.deps.logger.error(

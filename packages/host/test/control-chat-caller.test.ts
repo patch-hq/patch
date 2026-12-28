@@ -481,6 +481,56 @@ describe('jobs, called by a chat', () => {
     expect(yes.jobs.list()).toHaveLength(4);
   });
 
+  it('says on the card all that a job tells the chats it starts and when, and all it sends another chat', async () => {
+    const t = await setup('deny');
+    const goals = {
+      goals: [
+        {
+          id: 'g1',
+          title: 'Green build',
+          instructions: 'All of it',
+          items: [{ id: 'i1', text: 'lint' }],
+        },
+      ],
+    };
+    const loop = { every: '10m', message: 'look again' };
+    await create(t, chatAuth(t.me), {
+      ...spawns(t, { folder: t.outside, skill: 'fix', goals, loop }),
+      autonomyPrompt: 'never stop',
+    });
+    const [start] = t.gate.asked[0]!.uses;
+    expect(start!.subject).toMatchObject({
+      name: 'j',
+      prompt: '/fix\ngo',
+      goal: 'Green build\nAll of it\n- lint',
+    });
+    const { job } = start!.subject as { job: string };
+    for (const said of ['0 0 * * *', 'look again', 'never stop']) expect(job).toContain(said);
+
+    await create(t, chatAuth(t.me), {
+      action: { type: 'message', chatId: t.stranger, skill: 'fix', prompt: 'p' },
+      ownerChatId: t.me,
+    });
+    const [send] = t.gate.asked[1]!.uses;
+    expect(send).toMatchObject({ action: 'chat.send', subject: { text: '/fix\np' } });
+    expect((send!.subject as { job: string }).job).toContain('0 0 * * *');
+  });
+
+  it("says a chat's goal and name on the card for starting it", async () => {
+    const t = await setup('deny');
+    await t.call(chatAuth(t.me), 'POST', '/internal/spawn', {
+      folder: t.outside,
+      name: 'Helper',
+      prompt: 'go',
+      goal: 'until it is green',
+    });
+    expect(t.gate.asked[0]!.uses[0]!.subject).toMatchObject({
+      name: 'Helper',
+      prompt: 'go',
+      goal: 'until it is green',
+    });
+  });
+
   it('resolves what its job starts to a real folder and its own mode', async () => {
     const t = await setup();
     const res = await create(t, chatAuth(t.me), spawns(t, { folder: 'pkg' }));
@@ -539,6 +589,30 @@ describe('jobs, called by a chat', () => {
       action: { type: 'message', chatId: t.me, prompt: 'p' },
     });
     expect(message.json().job).not.toHaveProperty('disabledTools');
+  });
+
+  it('refuses a job or gate that runs a command from a chat whose shell tool is off, on create and on edit', async () => {
+    const t = await setup();
+    const at = { hostId: 'd1', folder: t.folder, command: 'true' };
+    const script = { type: 'script', ...at };
+    const spawn = { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' };
+    t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
+    const as = chatAuth(t.me);
+    const edit = (body: object) => t.call(as, 'PATCH', `/internal/jobs/${t.ordinary}`, body);
+
+    const before = t.jobs.list();
+    for (const res of [
+      await create(t, as, { action: script }),
+      await create(t, as, { action: spawn, gate: at }),
+      await edit({ action: script }),
+      await edit({ gate: at }),
+    ]) {
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe('start_exceeds_parent');
+      expect(res.json().message).toContain('shell tool (Bash) is switched off');
+    }
+    expect(t.jobs.list()).toEqual(before);
+    expect((await create(t, HOST, { action: script })).statusCode).toBe(200);
   });
 
   it('refuses a chat’s job or gate whose command reads the host’s keys, and takes a person’s', async () => {

@@ -59,7 +59,14 @@ export class ChatFrames {
       case 'chat.state':
         return this.stateOf(event);
       case 'chat.error':
-        if (SPAWN_TIME_ERROR_CODES.has(event.error.code)) await this.t.remove(event.chatId);
+        // A spawn the server is holding is not dropped by the host's word: the chat keeps what was written into it
+        // and says why it could not start (`chat-routes/spawn.ts`).
+        if (
+          SPAWN_TIME_ERROR_CODES.has(event.error.code) &&
+          this.t.held(event.chatId)?.spawnHeld !== true
+        ) {
+          await this.t.remove(event.chatId);
+        }
         return undefined;
       default:
         return undefined;
@@ -101,7 +108,11 @@ export class ChatFrames {
   private async spawned(event: Extract<WireEvent, { type: 'chat.spawned' }>): Promise<ChatSummary> {
     const jobId = this.t.takeSpawnJob(event.chatId);
     const held = this.t.held(event.chatId);
-    if (held) return held;
+    if (held) {
+      if (held.spawnHeld === undefined) return held;
+      const { spawnHeld: _held, ...taken } = held;
+      return this.t.put(taken);
+    }
     const row = spawnedRow(event, jobId, this.t.now());
     // A spawn owed its first turn is born running, not idle.
     return this.t.put(

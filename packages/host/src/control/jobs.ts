@@ -1,6 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SensitiveUse } from '@patch/wire';
-import { toolsOffIn } from '../chat/confinement.js';
 import { FolderNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import {
@@ -113,13 +112,11 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     const caller = callerOf(req);
     if (caller.kind !== 'chat') return body;
     const starts = body.action === undefined || STARTS_A_CHAT.has(body.action.type);
-    const off = starts ? toolsOffIn(daemon.chatState.require(caller.chatId)) : [];
+    const off = starts ? daemon.chatState.require(caller.chatId).disabledTools : undefined;
     return {
       ...body,
       ...(daemon.permissionMode.restrictedNow(caller.chatId) ? { restricted: true as const } : {}),
-      ...(off.length > 0
-        ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] }
-        : {}),
+      ...(off ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] } : {}),
     };
   };
 
@@ -177,7 +174,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
         const held =
           caller.kind === 'host'
             ? { body, needs: [], pins: [] }
-            : heldJob(daemon, caller.chatId, body, body.name ?? job?.name);
+            : heldJob(daemon, caller.chatId, body, body.name ?? job?.name, job !== undefined);
         const needs = [...changes(job, 'Change it', saidWords(held.body)), ...held.needs];
         return write({ ...held, needs }, { op: 'patch', id }, async (patch) => ({
           job: await deps.jobs.patch(id, patch),
