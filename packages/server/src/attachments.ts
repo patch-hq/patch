@@ -102,6 +102,7 @@ import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 import { authed } from './http/authed.js';
 import type { MediaLinks } from './media-links.js';
+import { safeChatId } from './chat-id.js';
 import { serveContent } from './http/content.js';
 
 const STORE_REQUEST_TIMEOUT_MS = 30_000;
@@ -451,7 +452,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         name: filename,
         mimeType,
         kind,
-        url: `/api/chats/${chatId}/attachment/${id}`,
+        url: `/api/chats/${encodeURIComponent(chatId)}/attachment/${encodeURIComponent(id)}`,
       };
       // Register onto the chat's composer draft — this is what puts the same
       // chip on every other open surface (spec/14 & spec/15 § Composer →
@@ -480,7 +481,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         return reply.code(401).send({ error });
       }
       const { chatId, id } = req.params;
-      if (!ID_RE.test(id) || chatId.includes('/') || chatId.includes('..')) {
+      if (!ID_RE.test(id) || !safeChatId(chatId)) {
         return reply.code(404).send({ error: 'not found' });
       }
       const thumb = parseThumbWidth(req.query.w);
