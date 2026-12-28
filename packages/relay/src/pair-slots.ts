@@ -75,6 +75,11 @@ export function pairSlotMessage(
   );
 }
 
+/** Whether an address names the machine that dials it. `URL` writes every IPv4 spelling as four numbers. */
+function isLoopback(url: string): boolean {
+  return /^((.*\.)?localhost\.?|(127|0)\.[\d.]+|\[::(1|ffff:7f.*)?\])$/.test(new URL(url).hostname);
+}
+
 /**
  * A public address a claim may name: `https://host[:port]` with nothing after it.
  * Plain `http` only for a loopback host, which a device on the same machine
@@ -87,27 +92,11 @@ export function badPairSlotAddress(server: string): string | null {
   } catch {
     return 'bad address';
   }
-  const loopback =
-    u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback)) return 'bad address';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopback(server)))
+    return 'bad address';
   if (u.username || u.password || u.search || u.hash || u.pathname !== '/') return 'bad address';
   if (server.length > 200 || server.endsWith('/')) return 'bad address';
   return null;
-}
-
-/**
- * Whether an address names the machine that dials it. Anyone can sign a claim,
- * so a device follows one to itself only in a dev build. `URL` has already
- * written every spelling of an IPv4 address as four numbers, and a mapped one in hex.
- */
-export function isLoopbackOrigin(origin: string): boolean {
-  const host = new URL(origin).hostname.replace(/\.$/, '');
-  return (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    /^(127\.\d+|0\.0)\.\d+\.\d+$/.test(host) ||
-    /^\[::(1|ffff:(7f[0-9a-f]{2}:[0-9a-f]+|0:0))?\]$/.test(host)
-  );
 }
 
 export function signPairSlot(
@@ -249,7 +238,10 @@ export async function claimPairSlot(
   }
 }
 
-/** A device asks the relay which servers hold a slot. */
+/**
+ * A device asks the relay which servers hold a slot. Anyone can claim one, so an
+ * address on the device itself counts only when the relay it asked is there too.
+ */
 export async function lookupPairSlot(
   relayUrl: string,
   slot: string,
@@ -262,5 +254,6 @@ export async function lookupPairSlot(
   const body = (await res.json()) as { servers?: PairSlotServer[]; direct?: PairSlotDirect[] };
   if (!Array.isArray(body.servers) || !Array.isArray(body.direct))
     throw new Error('The relay answered a code lookup with nonsense');
-  return { servers: body.servers, direct: body.direct };
+  const direct = body.direct.filter((d) => isLoopback(relayUrl) || !isLoopback(d.server));
+  return { servers: body.servers, direct };
 }

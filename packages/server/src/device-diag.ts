@@ -14,8 +14,8 @@ export const DIAG_ANSWER_MS = 20_000;
 const DIAG_COMMAND_MAX_MS = 60_000;
 /** The longest clip a command may carry (the firmware keeps 15 s). */
 export const DIAG_CLIP_MAX_BYTES = 16_000 * 2 * 15;
-/** The most text one answer may add up to (the firmware's whole log ring is 16 KB). */
-export const DIAG_OUTPUT_MAX_BYTES = 64 * 1024;
+/** The most one answer's frames may add up to: the longest clip in base64, its frames' JSON and the text. */
+export const DIAG_ANSWER_MAX_CHARS = 1024 * 1024;
 /**
  * PCM bytes per chunk of a clip: its base64 and the frame around it stay under
  * the device's 4 KB control-socket frame.
@@ -43,11 +43,10 @@ interface Waiting {
   deviceId: string;
   ok: boolean;
   output: string;
-  outputBytes: number;
   audio: Buffer[];
-  audioBytes: number;
+  chars: number;
   resolve: (a: DiagAnswer) => void;
-  reject: (e: DiagError) => void;
+  fail: (code: DiagError['code'], message: string) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -77,32 +76,18 @@ export class DeviceDiag {
     const requestId = randomBytes(8).toString('hex');
     const timeoutMs = (this.deps.timeoutMs ?? diagTimeoutMs)(command, clip?.length ?? 0);
     return new Promise<DiagAnswer>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(requestId);
-        reject(
-          new DiagError(
-            'device_timeout',
-            `the device did not answer within ${Math.round(timeoutMs / 1000)} seconds`,
-          ),
-        );
-      }, timeoutMs);
-      timer.unref();
-      this.waiting.set(requestId, {
-        deviceId,
-        ok: true,
-        output: '',
-        outputBytes: 0,
-        audio: [],
-        audioBytes: 0,
-        resolve,
-        reject,
-        timer,
-      });
-      if (!this.sendAll(deviceId, requestId, command, clip)) {
+      const fail: Waiting['fail'] = (code, message) => {
         clearTimeout(timer);
         this.waiting.delete(requestId);
-        reject(new DiagError('device_offline', 'the device is not connected'));
-      }
+        reject(new DiagError(code, message));
+      };
+      const late = `the device did not answer within ${Math.round(timeoutMs / 1000)} seconds`;
+      const timer = setTimeout(() => fail('device_timeout', late), timeoutMs);
+      timer.unref();
+      const empty = { ok: true, output: '', audio: [], chars: 0 };
+      this.waiting.set(requestId, { deviceId, ...empty, resolve, fail, timer });
+      if (!this.sendAll(deviceId, requestId, command, clip))
+        fail('device_offline', 'the device is not connected');
     });
   }
 
@@ -123,30 +108,18 @@ export class DeviceDiag {
     return true;
   }
 
-  /**
-   * A device's answer, or a chunk of it. False when no request of that device's
-   * is waiting. An answer over the caps fails its request, and none of it is kept.
-   */
+  /** A device's answer, or a chunk of it. False when no request of that device's is waiting. */
   result(deviceId: string, frame: DeviceDiagResultFrame): boolean {
     const w = this.waiting.get(frame.requestId);
     if (!w || w.deviceId !== deviceId) return false;
-    w.ok = w.ok && frame.ok;
-    const audio = Buffer.from(frame.audio ?? '', 'base64');
-    w.outputBytes += Buffer.byteLength(frame.output);
-    w.audioBytes += audio.length;
-    if (w.outputBytes > DIAG_OUTPUT_MAX_BYTES || w.audioBytes > DIAG_CLIP_MAX_BYTES) {
-      clearTimeout(w.timer);
-      this.waiting.delete(frame.requestId);
-      w.reject(
-        new DiagError(
-          'device_answer_too_large',
-          `the device sent more than an answer may hold: ${DIAG_OUTPUT_MAX_BYTES} bytes of text, ${DIAG_CLIP_MAX_BYTES} of audio`,
-        ),
-      );
+    w.chars += JSON.stringify(frame).length;
+    if (w.chars > DIAG_ANSWER_MAX_CHARS) {
+      w.fail('device_answer_too_large', 'the device sent more than an answer may hold');
       return true;
     }
+    w.ok = w.ok && frame.ok;
     w.output += frame.output;
-    if (audio.length > 0) w.audio.push(audio);
+    if (frame.audio) w.audio.push(Buffer.from(frame.audio, 'base64'));
     if (frame.more) return true;
     clearTimeout(w.timer);
     this.waiting.delete(frame.requestId);

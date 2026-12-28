@@ -6,8 +6,8 @@ import { describe, it, expect } from 'vitest';
 import type { DeviceDiagFrame } from '@patch/wire/device-control';
 import {
   DeviceDiag,
+  DIAG_ANSWER_MAX_CHARS,
   DIAG_CLIP_MAX_BYTES,
-  DIAG_OUTPUT_MAX_BYTES,
   DiagError,
   diagTimeoutMs,
 } from '../src/device-diag.js';
@@ -73,27 +73,24 @@ describe('device diagnostics broker', () => {
     expect(await p).toEqual({ ok: false, output: 'unknown' });
   });
 
-  it('an answer that never stops growing fails the request at the cap, text or audio', async () => {
-    for (const [piece, cap] of [
-      [{ output: 'x'.repeat(8192) }, DIAG_OUTPUT_MAX_BYTES],
-      [{ output: '', audio: Buffer.alloc(8192).toString('base64') }, DIAG_CLIP_MAX_BYTES],
-    ] as const) {
-      let requestId = '';
-      const d = new DeviceDiag({ send: (_id, f) => ((requestId = f.requestId), true) });
-      const failed = d.run('dev-a', 'capture 100').catch((e: unknown) => e);
-      const more = (): boolean =>
-        d.result('dev-a', {
-          type: 'diag_result',
-          requestId,
-          ok: true,
-          more: true,
-          ...piece,
-        });
-      for (let sent = 8192; sent <= cap; sent += 8192) expect(more()).toBe(true);
-      more(); // the one that crosses the cap
-      expect(more()).toBe(false); // nothing is waiting, so nothing more is kept
-      expect(await failed).toMatchObject({ code: 'device_answer_too_large' });
-    }
+  it('an answer that never stops growing fails the request at the cap', async () => {
+    let requestId = '';
+    const d = new DeviceDiag({ send: (_id, f) => ((requestId = f.requestId), true) });
+    const failed = d.run('dev-a', 'capture 100').catch((e: unknown) => e);
+    const audio = Buffer.alloc(3072).toString('base64');
+    const more = (): boolean =>
+      d.result('dev-a', {
+        type: 'diag_result',
+        requestId,
+        ok: true,
+        output: 'x',
+        audio,
+        more: true,
+      });
+    let kept = 0;
+    while (kept <= DIAG_ANSWER_MAX_CHARS && more()) kept += audio.length;
+    expect(kept).toBeLessThanOrEqual(DIAG_ANSWER_MAX_CHARS);
+    expect(await failed).toMatchObject({ code: 'device_answer_too_large' });
   });
 
   it('takes the longest capture a device makes', async () => {
