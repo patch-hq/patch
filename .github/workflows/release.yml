@@ -17,11 +17,12 @@
 # Runs only in the project's public repository (every job is guarded below):
 # Actions minutes are free for public repositories.
 #
-# One job can write to the repository: `sign`, the only one that sees the release, artifact, phone-update and Android
-# keys. `sign` installs nothing and runs one
+# Two jobs can write to the repository, and neither installs anything. `sign`, the only one
+# that sees the release, artifact, phone-update and Android keys, runs one
 # script that imports only Node's own modules (scripts/sign-release.mjs) and the
 # runner's own apksigner, so no build dependency can read those keys or publish
-# a file (spec/11 § Release verification). The commit's tag is pushed by
+# a file (spec/11 § Release verification). `stage` holds no key and uploads files to a draft
+# that only `sign` publishes, once it has compared them with what it signed. The commit's tag is pushed by
 # tag.yml as the commit lands. Only the `mac-sign` job sees the
 # Developer ID certificate and the Apple key, and it too installs nothing.
 #
@@ -889,9 +890,56 @@ jobs:
           done
           exit 1
 
+  # Uploads the large files while the tests run, to a draft that only people who can write to
+  # the repository see: they are most of the time publishing takes. The draft is made visible
+  # by `sign` alone, which compares every file in it with what it signed. It holds no key,
+  # installs nothing and runs nothing a build made. The draft of a release that is never
+  # published is removed by the next one.
+  stage:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
+    needs: [server, host, mac, mac-sign, linux-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &stage-code
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/carry-apps.sh
+            /scripts/check-release.sh
+            /scripts/publish-release.sh
+            /scripts/gh-retry.sh
+            /release/
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *stage-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: '{server,host-linux-*,linux-desktop,mac-host}'
+          merge-multiple: true
+          path: assets
+      - name: Upload the large files to a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.server.outputs.version }}
+          MAC_CHANGED: ${{ needs.mac.outputs.build }}
+          LINUX_BUILT: ${{ needs.linux-desktop.outputs.build }}
+        run: |
+          set -euo pipefail
+          bash scripts/carry-apps.sh assets "$VERSION"
+          bash scripts/publish-release.sh stage "$VERSION" assets
+
   # Signs the release and publishes it, only once the update proof has passed.
-  # The only job that can write to the repository and the only one given the release keys, so it runs nothing the
-  # build jobs ran: no install, no package manager, one script from the commit
+  # The only job given the release keys, and one of two that can write to the repository, so it
+  # runs nothing the build jobs ran: no install, no package manager, one script from the commit
   # being released that imports only Node's own modules. What it signs is then
   # checked with the runner's own ssh-keygen and sha256sum against the committed
   # public key, and nothing is added to the folder after that.
@@ -910,6 +958,7 @@ jobs:
         android,
         tv,
         mobile-update,
+        stage,
       ]
     environment:
       name: release
@@ -938,6 +987,7 @@ jobs:
             /scripts/sign-release.mjs
             /scripts/carry-apps.sh
             /scripts/check-release.sh
+            /scripts/publish-release.sh
             /scripts/gh-retry.sh
             /release/
             /apps/mobile/certs/
@@ -1076,21 +1126,4 @@ jobs:
             echo "::error::$tag is on $tagged, not on $GITHUB_SHA" >&2
             exit 1
           fi
-          # Asset upload can time out, and the releases API answers 500 for minutes at a time; retry from a clean slate.
-          for attempt in 1 2 3 4 5; do
-            if out=$(gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" \
-              --title "Patch $VERSION" --prerelease \
-              --notes "Development build $VERSION of ${GITHUB_SHA::8}." 2>&1); then
-              echo "$out"
-              break
-            fi
-            echo "$out" >&2
-            if grep -q 'HTTP 403' <<<"$out"; then
-              echo "::error::GitHub refused this workflow's token permission to publish $tag; retrying cannot change that" >&2
-              exit 1
-            fi
-            [ "$attempt" = 5 ] && exit 1
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes || true
-            sleep $((attempt * 30))
-          done
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
+          bash scripts/publish-release.sh publish "$VERSION" assets

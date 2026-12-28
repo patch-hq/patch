@@ -65,12 +65,12 @@ test('every job that reads a secret names an environment only main may use', () 
     assert.match(condition(job), /github\.ref == 'refs\/heads\/main'/);
 });
 
-test('only the sign job holds the project keys and a write token', () => {
+test('only the sign job holds the project keys, and only it and the draft upload a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
     const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
     const writes = /contents: write/.test(text);
     assert.equal(holdsKeys, name === 'sign', `${name} and the project keys`);
-    assert.equal(writes, name === 'sign', `${name} and contents: write`);
+    assert.equal(writes, ['sign', 'stage'].includes(name), `${name} and contents: write`);
   }
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
 });
@@ -355,13 +355,13 @@ test('the tests job grants every permission a job in the workflows it calls asks
   }
 });
 
-test('a release is published onto its own tag, never creating one, and a refusal is not retried', () => {
+test('a release is published onto its own tag, never creating one', () => {
   const publish = jobs.sign.slice(jobs.sign.indexOf('- name: Publish the release'));
   assert.doesNotMatch(publish, /--target/);
   assert.match(publish, /git\/ref\/tags\/\$tag/);
   assert.match(publish, /\[ "\$tagged" != "\$GITHUB_SHA" \]/);
-  assert.ok(publish.indexOf('"$tagged" != "$GITHUB_SHA"') < publish.indexOf('gh release create'));
-  assert.match(publish, /grep -q 'HTTP 403'[^\n]*\n[^\n]*::error::[^\n]*\n\s*exit 1/);
+  const publishes = publish.indexOf('publish-release.sh publish');
+  assert.ok(publishes > publish.indexOf('"$tagged" != "$GITHUB_SHA"'));
 });
 
 test('a build is signed as stable only once checked, by a job that installs nothing', () => {
@@ -485,9 +485,9 @@ test('a desktop app is carried into a release only as the last release was signe
   }
 });
 
-test('only the sign job carries an app: the builds read no more of a release than what it was built from', () => {
+test('only signing and the draft upload carry an app: the builds read no more of a release than what it was built from', () => {
   for (const [name, text] of Object.entries(jobs)) {
-    assert.equal(/carry-apps\.sh/.test(text), name === 'sign', name);
+    assert.equal(/carry-apps\.sh/.test(text), ['sign', 'stage'].includes(name), name);
     for (const [line] of text.matchAll(/release download .*/g))
       assert.match(
         line,
@@ -535,7 +535,20 @@ test('signing needs the tests, every build and the update proof', () => {
     'android',
     'tv',
     'mobile-update',
+    'stage',
   ]);
+});
+
+test('files go up before the tests pass only to a draft, by a job with no key that installs nothing', () => {
+  assert.match(condition('stage'), /github\.ref == 'refs\/heads\/main'/);
+  assert.doesNotMatch(jobs.stage, /secrets|environment:|pnpm|npm |corepack|setup-node|node /);
+  assert.deepEqual(jobs.stage.match(/(?:bash|node) scripts\/.*/g), [
+    'bash scripts/carry-apps.sh assets "$VERSION"',
+    'bash scripts/publish-release.sh stage "$VERSION" assets',
+  ]);
+  for (const uses of jobs.stage.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+  for (const [name, text] of Object.entries(jobs))
+    assert.equal(/publish-release\.sh publish/.test(text), name === 'sign', name);
 });
 
 test('the update proof gates signing, and what is signed is what it ran', () => {
