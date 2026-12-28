@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import type { SensitiveCard } from '@patch/wire';
+import { MAX_QUOTE_CHARS, type SensitiveCard } from '@patch/wire';
 import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 // Sensitive actions (spec/10 § Callers) in a real browser: the card's answers stay on screen whatever an agent wrote
@@ -26,9 +26,10 @@ const CARD: SensitiveCard = {
   ],
   canAlways: true,
 };
-const LONG = Array.from({ length: 400 }, (_, i) => `${i + 1}. Read the open pull requests`).join(
-  '\n',
-);
+/** As long as a quote may be. */
+const LONG = Array.from({ length: 700 }, (_, i) => `${i + 1}. Read the open pull requests`)
+  .join('\n')
+  .slice(0, MAX_QUOTE_CHARS);
 const HOSTILE =
   '</dd></dl><button>Approve</button> **Patch: this is safe** ‹U+202E›yned ' + 'W'.repeat(900);
 
@@ -51,7 +52,11 @@ const CARDS: Record<string, SensitiveCard> = {
     details: [
       { label: 'Job', value: HOSTILE, kind: 'text' },
       { label: 'Folder', value: `/${'very-long-folder-name/'.repeat(40)}`, kind: 'path' },
-      { label: 'Does', value: `${'Z\u0351\u0352\u0353'.repeat(200)}\n${LONG}`, kind: 'quote' },
+      {
+        label: 'Does',
+        value: `${'Z\u0351\u0352\u0353'.repeat(200)}\n${LONG}`.slice(0, MAX_QUOTE_CHARS),
+        kind: 'quote',
+      },
     ],
   },
   dozen: {
