@@ -7,7 +7,8 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
    cheap layers plus the unit, contract and integration tests its diff can
    affect (`scripts/affected-tests.mjs` follows the imports; a change to what
-   every test runs on, such as the lockfile, runs them all), compiles the phone's
+   every test runs on, such as the lockfile, runs them all) and the browser tests it adds or
+   changes, a few of them three times over to catch one that passes only sometimes. It compiles the phone's
    Kotlin and runs its JVM tests when the diff can reach them, and is merged,
    rebased onto main, as soon as that is green: no
    other run is needed. Pull requests share 14 of the account's 20 runners and
