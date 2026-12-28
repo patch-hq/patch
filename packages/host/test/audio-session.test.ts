@@ -573,12 +573,16 @@ describe('VoiceSession', () => {
         submitted = true;
       },
     });
-    deps.getPendingPermission = (chatId) => (chatId === 'chat1' ? 'req-7' : undefined);
-    deps.resolvePermission = (requestId, approve) => {
+    deps.waitingApprovals = (chatId) =>
+      chatId === 'chat1' && !resolved ? [{ requestId: 'req-7', request: 'use Bash: ls' }] : [];
+    deps.answerApproval = (requestId, approve) => {
       resolved = { requestId, approve };
     };
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
+    session.permissionWaiting();
+    await vi.waitFor(() => expect(session.getState()).toBe('speaking'));
+    await vi.waitFor(() => expect(session.getState()).toBe('listening'));
     await session.injectTranscript('yes');
     // Spoken yes resolved the permission; it was NOT forwarded as a user turn.
     expect(resolved).toEqual({ requestId: 'req-7', approve: true });
@@ -598,8 +602,9 @@ describe('VoiceSession', () => {
     });
     let pending: string | undefined = 'req-9';
     let resolved: { requestId: string; approve: boolean } | undefined;
-    deps.getPendingPermission = () => pending;
-    deps.resolvePermission = (requestId, approve) => {
+    deps.waitingApprovals = () =>
+      pending === undefined ? [] : [{ requestId: pending, request: 'use Bash: ls' }];
+    deps.answerApproval = (requestId, approve) => {
       resolved = { requestId, approve };
       pending = undefined;
     };
@@ -901,39 +906,6 @@ describe('VoiceSession — voice-note gesture semantics (spec/07 mode 1, G5-d3)'
     const again = await session.finalizeNote();
     expect(again).toBe(false);
     expect(submits).toBe(1);
-  });
-});
-
-describe('parseYesNo (spec/07 spoken permission answers)', () => {
-  test('affirmatives → true', async () => {
-    const { parseYesNo } = await import('../src/audio/session.js');
-    for (const w of ['yes', 'Yeah', 'yep', 'sure', 'approve', 'ok', 'go ahead', 'do it.']) {
-      expect(parseYesNo(w)).toBe(true);
-    }
-  });
-  test('negatives → false', async () => {
-    const { parseYesNo } = await import('../src/audio/session.js');
-    for (const w of ['no', 'Nope', 'nah', 'deny', "don't", 'cancel', 'stop']) {
-      expect(parseYesNo(w)).toBe(false);
-    }
-  });
-  test('a negated affirmative is a refusal, not an approval', async () => {
-    const { parseYesNo } = await import('../src/audio/session.js');
-    for (const w of [
-      "Don't do it",
-      'do not allow that',
-      "no, that's not okay",
-      "No, don't go ahead",
-      'never do it',
-    ]) {
-      expect(parseYesNo(w)).toBe(false);
-    }
-  });
-  test('ambiguous → null', async () => {
-    const { parseYesNo } = await import('../src/audio/session.js');
-    for (const w of ['what is the weather', 'tell me a joke', 'hmm']) {
-      expect(parseYesNo(w)).toBeNull();
-    }
   });
 });
 

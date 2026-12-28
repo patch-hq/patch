@@ -143,6 +143,7 @@ describe('VoiceToolbox', () => {
 const link = (): VoiceAgentLink => {
   const recorded: Array<{ tool: string; outcome?: unknown }> = [];
   return {
+    waitingApprovals: () => [],
     recordToolCall: (_chat: string, req: { server: string; tool: string }) => {
       const r: { tool: string; outcome?: unknown } = { tool: `mcp__${req.server}__${req.tool}` };
       recorded.push(r);

@@ -46,8 +46,8 @@ export interface AudioServerOptions {
   makeVad: () => Vad;
   submitUserTurn: SessionDeps['submitUserTurn'];
   /** Spec/07 § Permission prompts during voice: a spoken yes/no resolves a pending permission. */
-  getPendingPermission?: SessionDeps['getPendingPermission'];
-  resolvePermission?: SessionDeps['resolvePermission'];
+  waitingApprovals?: SessionDeps['waitingApprovals'];
+  answerApproval?: SessionDeps['answerApproval'];
   /** The configured Kokoro voice, read on every synthesis. Absent: the sidecar's own default. */
   getTtsVoice?: SessionDeps['getTtsVoice'];
   /** The settings below are read at each session's start, so a change applies to the next call. */

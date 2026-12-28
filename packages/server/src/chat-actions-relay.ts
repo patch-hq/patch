@@ -14,6 +14,7 @@ import {
   type PatchSendToEvent,
   type PatchSendToResponseEvent,
   type PatchSnoozeEvent,
+  DISABLED_TOOLS_PROTOCOL,
   type PatchSpawnEvent,
   type PatchStopEvent,
   type WireEvent,
@@ -86,6 +87,15 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     code: 'capability_unsupported',
     message: `${registry.hostLabel(hostId)} is too old to restrict a chat started by a restricted one. Update it. Nothing was started.`,
   });
+
+  const keepsNoTools = (hostId: string): Refusal => ({
+    code: 'capability_unsupported',
+    message: `${registry.hostLabel(hostId)} is too old to keep this chat's switched-off tools off in a chat it starts there. Update it. Nothing was started.`,
+  });
+
+  /** Whether the host is known to be new enough to start a chat with tools switched off. */
+  const keepsToolsOff = (hostId: string): boolean =>
+    (hostLink.protocolOf(hostId) ?? 0) >= DISABLED_TOOLS_PROTOCOL;
 
   /** Whether the host is known to be new enough to restrict what it is handed. */
   const restricts = (hostId: string): boolean => {
@@ -250,7 +260,10 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ? switchOff('patch_spawn on another computer')
         : undefined) ??
       reach(event.hostId, `computer ${event.hostId}`) ??
-      (event.restricted && !restricts(event.hostId) ? tooOld(event.hostId) : undefined);
+      (event.restricted && !restricts(event.hostId) ? tooOld(event.hostId) : undefined) ??
+      ((event.disabledTools?.length ?? 0) > 0 && !keepsToolsOff(event.hostId)
+        ? keepsNoTools(event.hostId)
+        : undefined);
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId, code: refusal.code },

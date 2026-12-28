@@ -19,6 +19,7 @@
 
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
+import { NOT_A_CHAT_ID, safeChatId } from './chat-id.js';
 import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
 import {
   carriesRestriction,
@@ -193,6 +194,7 @@ export function whyNotFromHost(event: WireEvent, hostId: string): string | null 
   const named = (event as { hostId?: unknown }).hostId;
   if (typeof named === 'string' && named !== hostId && hostIdNamesSender(event.type))
     return `it names another host, ${named}`;
+  if (event.type === 'chat.spawned' && !safeChatId(event.chatId)) return NOT_A_CHAT_ID;
   return null;
 }
 

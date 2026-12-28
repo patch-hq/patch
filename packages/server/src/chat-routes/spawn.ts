@@ -16,6 +16,7 @@ import {
 } from '@patch/wire';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
 import { authed } from '../http/authed.js';
+import { NOT_A_CHAT_ID, safeChatId } from '../chat-id.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const SpawnBody = z
@@ -26,7 +27,7 @@ const SpawnBody = z
     name: z.string().optional(),
     parentChatId: z.string().min(1).optional(),
     /** The id the device chose for the chat; a spawn that omits it gets one from the server. */
-    chatId: z.string().min(1).optional(),
+    chatId: z.string().refine(safeChatId, NOT_A_CHAT_ID).optional(),
     /** Idempotency: a repeat of a spawn that named this id is answered with the chat the first one made. */
     localId: z.string().min(1).optional(),
     model: z.string().min(1).optional(),

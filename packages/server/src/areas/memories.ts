@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { MemoryChange, MemoryChangesEvent } from '@patch/wire';
+import { isMemoryFileName, type MemoryChange, type MemoryChangesEvent } from '@patch/wire';
 import { authed, called } from '../http/authed.js';
 import { MemoryStore } from '../memories.js';
 import type { CoreArea } from './core.js';
@@ -65,9 +65,18 @@ export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryS
       });
     } else if (event.type === 'host.memory_up') {
       const origin = { hostId: event.hostId, project: event.project };
+      // Every host joins the name to its memory folder, so one that could leave it goes no further.
+      const put = event.put.filter((item) => isMemoryFileName(item.file));
+      if (put.length < event.put.length) {
+        const refused = event.put.filter((item) => !isMemoryFileName(item.file));
+        app.log.error(
+          { hostId: event.hostId, files: refused.map((item) => item.file) },
+          'memories: refused files whose names are not memory file names',
+        );
+      }
       changed([
         ...event.del.flatMap((id) => store.delete(id) ?? []),
-        ...event.put.flatMap((item) => store.put(origin, item)),
+        ...put.flatMap((item) => store.put(origin, item)),
       ]);
     }
   });

@@ -25,8 +25,10 @@ export interface OutboxTurn {
   chatId: string;
   text: string;
   files: OutboxFile[];
-  /** The Tools panel's OFF set as it was when the user pressed Send. */
+  /** The Tools panel's OFF set, when the person has changed it here; otherwise empty. */
   disabledTools: string[];
+  /** The person changed the OFF set here, so an empty one is sent too: it turns every tool back on. */
+  toolsChanged?: true;
   /** Folds the turn into the bubble with this original seq. */
   retryOfSeq?: number;
   /** Host holds the turn until the running one ends. */
@@ -192,7 +194,9 @@ export function chatInputEvent(entry: OutboxEntry): ChatInputEvent {
     message: entry.text,
     localId: entry.localId,
     ...(attachments.length > 0 ? { attachments } : {}),
-    ...(entry.disabledTools.length > 0 ? { disabledTools: entry.disabledTools } : {}),
+    ...(entry.toolsChanged || entry.disabledTools.length > 0
+      ? { disabledTools: entry.disabledTools }
+      : {}),
     ...(entry.retryOfSeq !== undefined ? { retryOfSeq: entry.retryOfSeq } : {}),
     ...(entry.afterTurn ? { afterTurn: true } : {}),
     ...(entry.fromApp ? { fromApp: entry.fromApp } : {}),

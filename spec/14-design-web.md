@@ -564,8 +564,11 @@ navigating away and leaves the panel open.
 
 It lists the inventory of what the agent can call — the built-in tools, then
 Patch's own — each showing its name, what it does, its parameter definition,
-and a toggle. The off set is per-chat, persisted, and sent with the chat's
-input so the host drops disabled tools from the model's context. A tool whose group is switched off for every agent on the chat's host (Settings → Tools (MCP), `07-voice-app.md` § Voice tools) shows off, its toggle not switchable, with the title "Off for every chat, in Settings → Tools".
+and a toggle. The off set is the chat's, kept by its host
+(`02-host.md` § Tools switched off), so every surface shows the same one, and a
+chat started by another shows what it inherited. A toggle shows at once and is
+sent with the person's next message; until then it is kept on the device. The
+host drops disabled tools from the model's context. A tool whose group is switched off for every agent on the chat's host (Settings → Tools (MCP), `07-voice-app.md` § Voice tools) shows off, its toggle not switchable, with the title "Off for every chat, in Settings → Tools".
 
 Each of Patch's own tools also has an Edit control. It opens the description the
 model reads for that tool, starting from the user's earlier edit or else the
@@ -790,7 +793,9 @@ the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
 returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
-days. Without a credential, its Open Patch link goes to the artifact's tab in the
+days. The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
+and moves only to that artifact's own address, so a link cannot choose where the
+credential is sent. Without a credential, its Open Patch link goes to the artifact's tab in the
 app, which is what shows once the person has signed in. To give anyone else access, the tab's address row has a Share control: one
 switch, Anyone with the link. On, it shows a `?link=` with read scope that lasts
 thirty days, with Copy, and the control is drawn in the accent. On again keeps

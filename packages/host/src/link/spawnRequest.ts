@@ -171,6 +171,7 @@ export function handleSpawn(
         ...(event.source !== undefined ? { source: event.source } : {}),
         // The asking chat may be on another computer, so the frame says it.
         ...(event.restricted ? { restricted: true } : {}),
+        ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
         ...(event.name !== undefined ? { name: event.name } : {}),
         ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
         ...(event.hidden ? { hidden: true } : {}),

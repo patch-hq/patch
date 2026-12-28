@@ -40,6 +40,7 @@ import {
 } from './artifact-links.js';
 import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
 import { registerLibraryRoutes } from './artifact-library-routes.js';
+import { safeChatId } from './chat-id.js';
 import type { HostLink } from './host-link.js';
 import type { Roster } from './roster.js';
 import {
@@ -126,10 +127,6 @@ export function readArtifactStorage(
 export const artifactPublished = (dir: string, chatId: string, artifactId: string): boolean =>
   existsSync(join(dir, chatId, `${artifactId}.html`)) ||
   existsSync(join(dir, chatId, `${artifactId}.meta.json`));
-
-function safeChatId(chatId: string): boolean {
-  return chatId.length > 0 && !chatId.includes('/') && !chatId.includes('..');
-}
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
   const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);
@@ -256,7 +253,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
           .header('cache-control', 'no-store')
           .send(
             signInPage(
-              `${artifactPath(chatId, artifactId)}/view`,
+              artifactPath(chatId, artifactId),
               artifactTabPath(chatId, artifactId),
               access.refused === 'unauthenticated' ? undefined : LINK_REFUSAL_TEXT[access.refused],
             ),
@@ -322,7 +319,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     const shim =
       storageShim({
         state: readStorage(chatId, artifactId),
-        url: writes ? `/api/chats/${chatId}/artifact/${artifactId}/storage` : null,
+        url: writes ? `${artifactPath(chatId, artifactId)}/storage` : null,
       }) +
       liveShim({
         ...deps.live.data(chatId, artifactId),

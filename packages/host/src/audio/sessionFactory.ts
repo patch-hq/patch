@@ -52,8 +52,8 @@ export type FactoryDeps = Pick<
   | 'tts'
   | 'makeVad'
   | 'submitUserTurn'
-  | 'getPendingPermission'
-  | 'resolvePermission'
+  | 'waitingApprovals'
+  | 'answerApproval'
   | 'getTtsVoice'
   | 'getVoiceCatalog'
   | 'resolveSpeechToText'
@@ -231,8 +231,8 @@ function buildOwn(
       sendBinary: io.sendNative,
       gate,
       submitUserTurn: deps.submitUserTurn,
-      ...(deps.getPendingPermission ? { getPendingPermission: deps.getPendingPermission } : {}),
-      ...(deps.resolvePermission ? { resolvePermission: deps.resolvePermission } : {}),
+      ...(deps.waitingApprovals ? { waitingApprovals: deps.waitingApprovals } : {}),
+      ...(deps.answerApproval ? { answerApproval: deps.answerApproval } : {}),
       ...(deps.getTtsVoice ? { getTtsVoice: deps.getTtsVoice } : {}),
     }),
   };

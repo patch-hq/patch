@@ -241,6 +241,7 @@
   "voice.manager.prompt": "253b552478773ca5d2174044636a81086050deaaed61d0e70cb057e0f9e17e17",
   "voice.manager.reply-rule": "e94ab33305f594673a2cff6919d2f8af2cc61575f6e739a1afe1699c12f44d29",
   "voice.manager.tools-rule": "8c67e676837b1af10424fc18ae1aa611457fe10aa89ebec0144249a9e1a3634b",
+  "voice.permission-ask": "3646a48148310f3631ad379e3729e9765f6b0e21f33d55def89319a2b2183740",
   "voice.relay.chat-reply": "75a1fae1f095033e4e780611de4fc9bcdd6091e19653e6a9335333e8cb476a37",
   "voice.relay.failure": "b9e4e054c42152020e5f8d8ed8cedbd183025f645df0772d1f46f476907eafb7",
   "voice.relay.handoff-answer": "36708da834849fbfb595946cadbeee8d65bdef06c7d8953673b208eb31900a73",

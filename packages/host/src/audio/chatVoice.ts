@@ -26,7 +26,8 @@ import type {
   WireEvent,
   SpeakerStamp,
 } from '@patch/wire';
-import { parseYesNo, type SessionDeps, type SessionInit, type VoiceTurnSource } from './session.js';
+import type { SessionDeps, SessionInit, VoiceTurnSource } from './session.js';
+import { approvalInWords } from './spokenApproval.js';
 import { speakerTag } from '../specialThreads.js';
 import type { VoiceReplyBridge } from './replyBridge.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
@@ -103,8 +104,8 @@ export interface ChatVoiceHost {
   stateEvent: Pick<StateEventBuilder, 'activity'>;
   /** Queue a turn for the chat's agent; rejects when it could not be given to the agent. */
   intake: Pick<Intake, 'sendInput'>;
-  /** The permission the chat is waiting on, and the way to answer it. */
-  permissions: Pick<ChatPermissions, 'pendingFor' | 'respond'>;
+  /** The approvals the chat is waiting on, and the way to answer one. */
+  permissions: Pick<ChatPermissions, 'approvalsFor' | 'respond'>;
 }
 
 export type MoveCallOutcome =
@@ -594,13 +595,10 @@ export function createChatVoice(deps: {
     startContext,
     relayInstructions: deps.relayInstructions,
 
-    answerPermission(chatId, words) {
-      const requestId = deps.daemon.permissions.pendingFor(chatId);
-      if (requestId === undefined) return false;
-      const approve = parseYesNo(words);
-      if (approve === null) return false;
+    waitingApprovals: (chatId) => deps.daemon.permissions.approvalsFor(chatId).map(approvalInWords),
+
+    answerApproval(requestId, approve) {
       deps.daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' });
-      return true;
     },
 
     passToAgent({ sessionId, chatId, request, source }) {
@@ -1233,6 +1231,12 @@ export function createChatVoice(deps: {
           c.replySeqs = [];
           return;
         }
+        case 'chat.permission_request':
+        case 'chat.permission_response':
+          // A refusal of an answer to a chat this host does not hold names none.
+          if (event.chatId === undefined) return;
+          for (const session of deps.sessionsOnChat(event.chatId)) session.permissionWaiting();
+          return;
         case 'chat.tool_call':
           chatNow(event.chatId).step = { label: event.tool, since: event.startedAt ?? now() };
           return;

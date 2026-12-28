@@ -170,6 +170,8 @@ export class StateEventBuilder {
       // Always said, so a surface drops its chip the moment the folder is trusted.
       folderUntrusted: h.folderTrust.isUntrusted(s.folder),
       folderCanUntrust: h.folderTrust.canUntrust(s.folder),
+      // Always said, so every surface shows the same switches and an empty list turns them back on.
+      disabledTools: s.disabledTools ?? [],
       // The model the NEXT turn runs on; also the acknowledgement of a `chat.model_request`.
       ...(s.model !== undefined ? { model: s.model } : {}),
       // Omitted off the Claude backend, where "overridable but unset" would be a false reading.
