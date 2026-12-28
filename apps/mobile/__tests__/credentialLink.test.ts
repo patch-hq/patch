@@ -68,6 +68,8 @@ function toasts(): Array<{ message: string; detail?: string }> {
 }
 
 beforeEach(() => {
+  // Only a test build takes a credential link (src/lib/testLinks.ts; pairLinkAttack.test.ts has the release).
+  vi.stubEnv('EXPO_PUBLIC_PATCH_TEST_LINKS', 'on');
   __clearAllMmkv();
   clearRoute();
   vi.clearAllMocks();
@@ -76,6 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   resetWs();
   restoreWebSocket();
   FakeWebSocket.reset();
@@ -110,14 +113,14 @@ describe('credential link', () => {
 
   it('a used link says so and leaves the working pairing alone', async () => {
     saveCredential('working.cred.x');
-    setRoute({ kind: 'direct', url: 'https://home.test' });
+    setRoute({ kind: 'direct', url: 'http://10.0.2.2:23000' });
     pairFrom(documentedLink('used.cred.y'), false);
     await serverAnswers([{ type: 'auth.revoked', reason: 'surface revoked' }], [4401, 'revoked']);
     expect(toasts()).toEqual([
       { message: 'Pairing link already used', detail: 'Make a new one on your computer.' },
     ]);
     expect(loadCredential()).toBe('working.cred.x');
-    expect(getRoute()).toEqual({ kind: 'direct', url: 'https://home.test' });
+    expect(getRoute()).toEqual({ kind: 'direct', url: 'http://10.0.2.2:23000' });
     expect(boot.teardown).not.toHaveBeenCalled();
     expect(boot.bootstrap).not.toHaveBeenCalled();
   });
@@ -145,6 +148,7 @@ describe('credential link', () => {
 
   it('an expired link says so and changes nothing', async () => {
     saveCredential('working.cred.x');
+    setRoute({ kind: 'direct', url: 'http://10.0.2.2:23000' });
     pairFrom(documentedLink('old.cred.y'), false);
     await serverAnswers(
       [{ type: 'auth.expired', reason: 'credential expired' }],
@@ -159,6 +163,7 @@ describe('credential link', () => {
 
   it('a server error while checking says to try again, and changes nothing', async () => {
     saveCredential('working.cred.x');
+    setRoute({ kind: 'direct', url: 'http://10.0.2.2:23000' });
     pairFrom(documentedLink('a.b.c'), false);
     await serverAnswers([], [4401, 'auth error']);
     expect(toasts()).toEqual([{ message: 'Couldn’t check link', detail: 'Try the link again.' }]);
@@ -167,6 +172,7 @@ describe('credential link', () => {
 
   it('a server that cannot be reached says the link was not checked, and changes nothing', async () => {
     saveCredential('working.cred.x');
+    setRoute({ kind: 'direct', url: 'http://10.0.2.2:23000' });
     pairFrom(documentedLink('a.b.c'), false);
     FakeWebSocket.last().emitClose(1006, '');
     await settle();
@@ -218,6 +224,7 @@ describe('credential link', () => {
 
   it('Cancel leaves the pairing the phone has and does nothing else', () => {
     saveCredential('held.cred.x');
+    setRoute({ kind: 'direct', url: 'http://10.0.2.2:23000' });
     redirectSystemPath({ path: documentedLink('new.cred.y'), initial: false });
     __getLastAlert()!
       .buttons!.find((b) => b.text === 'Cancel')!
@@ -259,7 +266,7 @@ describe('the live connection while a link is checked', () => {
   /** The phone's live connection, on its working credential. */
   function liveConnection(): FakeWebSocket {
     saveCredential('working.cred.x');
-    setRoute({ kind: 'direct', url: 'https://home.test' });
+    setRoute({ kind: 'direct', url: 'http://10.0.2.2:23000' });
     usePresenceStore.getState().setConnection('connected');
     createMobileConnection().connect();
     const sock = FakeWebSocket.last();
