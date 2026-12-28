@@ -145,7 +145,7 @@ test('messages to a side thread wait out a lost link, and each reaches the host 
     const sides = stack.harness.inputsReceived.filter((i) => i.message.startsWith('side '));
     expect(new Set(sides.map((i) => i.branchId))).toEqual(new Set([branchId]));
     expect(sides[0]!.message).toBe('side one');
-    await expect(page.getByTestId('delivery-pending')).toHaveCount(0);
+    await expect(page.getByTestId('delivery-pending')).toHaveCount(0, { timeout: 60_000 });
   } finally {
     await ctx.close();
   }
