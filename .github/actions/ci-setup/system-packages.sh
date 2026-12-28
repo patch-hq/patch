@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The system packages ci-setup installs beside `pnpm install`, which needs none of them.
+# The system packages ci-setup installs beside Node and the dependencies, which need none of them.
 set -euo pipefail
 
 # Runners have been failing to resolve every *.ubuntu.com name (azure.archive,
@@ -77,7 +77,7 @@ done
 # The host's browser tests drive a headed Chromium on Xvfb, and its Codex
 # tests keep credentials in the native keyring (Secret Service over D-Bus).
 for attempt in 1 2 3; do
-  sudo apt-get update -qq && sudo apt-get install -y -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=20 \
+  sudo apt-get install -y -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=20 \
     xvfb x11-utils gnome-keyring libsecret-tools dbus-x11 && exit 0
   [ "$attempt" = 3 ] && break
   wait=$((30 + RANDOM % 31))
