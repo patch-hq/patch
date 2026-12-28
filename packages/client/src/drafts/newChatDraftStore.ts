@@ -6,6 +6,7 @@
 import { createAccountStore } from '../stores/accountStore.js';
 import { errorCopy, type NewChatDraftBody, type WireEvent } from '@patch/wire';
 import { draftsPlatform, platform, whenConfigured } from '../platform.js';
+import { draftRefused, storageWorked } from '../lib/storageRefused.js';
 import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
@@ -173,8 +174,9 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
     );
     try {
       platform().storage.set(NEW_CHAT_DRAFTS_KEY, JSON.stringify({ drafts, order }));
+      storageWorked();
     } catch (err) {
-      platform().toast.error(errorCopy.title('draftNotSaved'), { detail: err as Error });
+      draftRefused(err, 'draftNotSaved');
     }
     set({ drafts, order });
   };

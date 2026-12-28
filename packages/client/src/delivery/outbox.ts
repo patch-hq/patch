@@ -17,6 +17,7 @@ import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
+import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { useChatStore } from '../chat/store.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
@@ -206,12 +207,14 @@ export async function sendTurn(
   localId?: string,
 ): Promise<string | null> {
   try {
-    return await outbox.enqueue(
+    const id = await outbox.enqueue(
       { disabledTools: useToolsStore.getState().disabledFor(turn.chatId), ...turn },
       localId,
     );
+    storageWorked();
+    return id;
   } catch (err) {
-    platform().toast.error(errorCopy.failed('send'), { detail: err as Error });
+    sendRefused(err);
     return null;
   }
 }
