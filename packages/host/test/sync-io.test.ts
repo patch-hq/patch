@@ -163,7 +163,7 @@ describe('a watch poll opens its output file only when it moved', () => {
 
 describe('start-up gives the loop back between chats', () => {
   it('holds the loop for a fraction of the time it takes to load', async () => {
-    const CHATS = 300;
+    const CHATS = 900;
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'patch-sync-io-start-')));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-sync-io-folder-')));
     const store = createMetaStore(home);
@@ -220,21 +220,27 @@ describe('start-up gives the loop back between chats', () => {
         join(home, 'live-chats.json'),
         JSON.stringify({ chats: Array.from({ length: CHATS }, (_, i) => `chat-${i + 1}`) }),
       );
-    writeLiveList();
-    const straight = host();
-    const straightMs = await longestBlock(async () =>
-      straight.startup.hydrate({ deferWorkUntilReconciled: true }),
+    // Scheduler noise only ever lengthens a block, so the shortest of a few starts is the honest one.
+    const measure = async (
+      start: (h: ReturnType<typeof host>) => Promise<unknown>,
+    ): Promise<{ ms: number; loaded: number }> => {
+      let ms = Infinity;
+      let loaded = 0;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        writeLiveList();
+        const h = host();
+        ms = Math.min(ms, await longestBlock(() => start(h)));
+        loaded = h.chatState.list().length;
+        h.shutdown();
+      }
+      return { ms, loaded };
+    };
+    const { ms: straightMs, loaded: loadedStraight } = await measure(async (h) =>
+      h.startup.hydrate({ deferWorkUntilReconciled: true }),
     );
-    const loadedStraight = straight.chatState.list().length;
-    straight.shutdown();
-
-    writeLiveList();
-    const sliced = host();
-    const slicedMs = await longestBlock(() =>
-      sliced.startup.hydrateInSlices({ deferWorkUntilReconciled: true }),
+    const { ms: slicedMs, loaded: loadedSliced } = await measure((h) =>
+      h.startup.hydrateInSlices({ deferWorkUntilReconciled: true }),
     );
-    const loadedSliced = sliced.chatState.list().length;
-    sliced.shutdown();
 
     console.info(
       `start over ${CHATS} loaded chats: longest block ${straightMs.toFixed(0)} ms in one go, ${slicedMs.toFixed(0)} ms in slices`,
