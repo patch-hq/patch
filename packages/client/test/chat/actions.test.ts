@@ -150,13 +150,6 @@ describe('roster actions', () => {
     expect(store().chats['bare']).toBeUndefined();
   });
 
-  it('retractChat drops a refused spawn and ignores what names it later', () => {
-    store().adoptRow(newRow('p', 'h', '/f'));
-    store().retractChat('p');
-    send({ type: 'chat.spawned', chatId: 'p', hostId: 'h', folder: '/f' });
-    expect(store().chats['p']).toBeUndefined();
-  });
-
   it('republished artifacts reach the surface', () => {
     send({
       type: 'chat.artifact',

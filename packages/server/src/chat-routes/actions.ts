@@ -7,6 +7,7 @@ import {
   DecisionAction,
   decisionAnswerProblem,
   isReservedSpecialThread,
+  NOT_FOUND_CODE,
   SPECIAL_THREAD_IDS,
 } from '@patch/wire';
 import { replyForbidden } from '../caller/authority.js';
@@ -103,7 +104,10 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
             .send({ error: `cannot rotate a non-special thread: ${req.params.id}` });
         }
         const row = await deps.roster.get(req.params.id);
-        if (!row) return reply.code(404).send({ error: `chat not found: ${req.params.id}` });
+        if (!row)
+          return reply
+            .code(404)
+            .send({ error: `chat not found: ${req.params.id}`, code: NOT_FOUND_CODE });
         const carry = req.body?.carry;
         if (carry !== undefined && typeof carry !== 'boolean') {
           return reply.code(400).send({ error: 'carry must be true or false' });

@@ -20,12 +20,14 @@ import {
   findAllHost,
   queryHost,
   byTestId,
+  byLabel,
   textOf,
   actAsync,
 } from './testUtils/render';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { usePresenceStore } from '@patch/client';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { api } from '../src/api/rest';
 import { mockClientApi } from './testUtils/mockClientApi';
@@ -171,6 +173,27 @@ describe('Memories page', () => {
     vi.mocked(api.memories).mockRejectedValue(new Error('offline'));
     r = await render(<SettingsPageView pageId="memories" />);
     expect(textOf(findHost(r.root, byTestId('memories-error')))).toContain('offline');
+  });
+
+  it('a refused first read has Retry that asks again', async () => {
+    vi.mocked(api.memories).mockRejectedValue(new Error('offline'));
+    const r = await render(<SettingsPageView pageId="memories" />);
+    expect(textOf(findHost(r.root, byTestId('memories-error')))).toContain('offline');
+    serve([deploy]);
+    await actAsync(() => findHost(r.root, byLabel('Retry')).props.onPress());
+    expect(shown(r)).toEqual(['Deploy order']);
+    expect(queryHost(r.root, byTestId('memories-error'))).toBeNull();
+  });
+
+  it('waits for the link, with no Retry, while nothing has been read', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    vi.mocked(api.memories).mockReturnValue(new Promise(() => {}));
+    const r = await render(<SettingsPageView pageId="memories" />);
+    expect(textOf(findHost(r.root, byTestId('memories-error')))).toBe(
+      "Opens when you're back online",
+    );
+    expect(queryHost(r.root, byLabel('Retry'))).toBeNull();
+    usePresenceStore.setState({ connection: 'connected' });
   });
 
   it('tapping a memory opens it by id', async () => {

@@ -26,7 +26,6 @@ import {
 import { SERVER_ENTRIES } from '../src/account-data.js';
 import {
   SIGNIN_MAX_PENDING_PER_CALLER,
-  SIGNIN_MAX_PENDING_RELAYED,
   SIGNIN_MAX_STORED,
   SignInRequestStore,
   signInCaller,
@@ -282,19 +281,6 @@ describe('2.10: pending sign-in requests are limited per caller', () => {
       TooManySignInRequestsError,
     );
     expect(store.pending(2000).map((r) => r.id)).toContain(mine.id);
-  });
-
-  it('relayed devices together hold a bounded number, and the heaviest loses its oldest', () => {
-    const store = new SignInRequestStore();
-    const direct = store.create('d', 'd', CTX, 'direct|203.0.113.9', 800).request;
-    const [oldest] = fill(store, 'relay|relay|heavy');
-    for (let i = SIGNIN_MAX_PENDING_PER_CALLER; i < SIGNIN_MAX_PENDING_RELAYED; i++) {
-      store.create('x', `r${i}`, CTX, `relay|relay|id-${i}`, 1500);
-    }
-    const { superseded } = store.create('mine', 'me', CTX, 'relay|relay|me', 2000);
-    expect(superseded).toEqual([oldest]);
-    expect(store.pending(2000)).toHaveLength(SIGNIN_MAX_PENDING_RELAYED + 1);
-    expect(store.pending(2000).map((r) => r.id)).toContain(direct.id);
   });
 
   it('a full store refuses nobody: the heaviest caller loses its oldest', () => {

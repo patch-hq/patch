@@ -1,7 +1,8 @@
 // The Agent identity pieces no generic row can draw: whether signing is
 // available at all, and the values to register the agent with Cloudflare.
 
-import { usePreference } from '@patch/client';
+import { usePreference, waitWords } from '@patch/client';
+import { useQueryView } from '../../lib/useQueryView.js';
 import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
@@ -17,8 +18,11 @@ function useWebBotAuth() {
 
 /** Whether this server can sign a browser's requests, and why not when it cannot. */
 export function IdentityStatusRow(): JSX.Element {
-  const { data, error, refetch } = useWebBotAuth();
+  const read = useWebBotAuth();
+  const { data, error, refetch } = read;
+  const { view } = useQueryView(read);
   const enabled = usePreference((p) => p.agentIdentity.enabled);
+  if (!data && view === 'waiting') return <Row title="Status" sub={waitWords(view)} />;
   if (error) {
     return (
       <Row title="Status" sub={(error as Error).message}>
@@ -28,7 +32,7 @@ export function IdentityStatusRow(): JSX.Element {
       </Row>
     );
   }
-  if (!data) return <Row title="Status" sub="Checking…" />;
+  if (!data) return <Row title="Status" sub={waitWords(view, 'Checking…')} />;
   return data.ready ? (
     <Row
       title="Status"

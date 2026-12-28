@@ -167,6 +167,74 @@ describe('useChatQuery', () => {
   });
 });
 
+describe('failures', () => {
+  it('a failed page says so, keeps the rows, and Retry asks for that page only', async () => {
+    queryChats
+      .mockResolvedValueOnce(page(['a', 'b'], 4, 'c1'))
+      .mockRejectedValueOnce(new Error('down'));
+    render();
+    await settle();
+    act(() => state.loadMore());
+    await settle();
+    expect(state.moreError).toBe('down');
+    expect(ids()).toEqual(['a', 'b']);
+    queryChats.mockClear();
+    queryChats.mockResolvedValueOnce(page(['c', 'd'], 4, null));
+    act(() => state.retry());
+    expect(state.moreError).toBeNull();
+    await settle();
+    expect(queryChats).toHaveBeenCalledTimes(1);
+    expect(queryChats.mock.calls[0]![0]).toMatchObject({ cursor: 'c1' });
+    expect(ids()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('a failed refresh with rows held is not a failed page, and Retry asks for the pages held', async () => {
+    queryChats.mockResolvedValueOnce(page(['a'], 1, null)).mockRejectedValueOnce(new Error('down'));
+    render();
+    await settle();
+    render({ moved: 1 });
+    await settle();
+    expect(state.error).toBe('down');
+    expect(state.moreError).toBeNull();
+    queryChats.mockResolvedValueOnce(page(['a', 'z'], 2, null));
+    act(() => state.retry());
+    await settle();
+    expect(ids()).toEqual(['a', 'z']);
+    expect(state.error).toBeNull();
+  });
+
+  it('a new query never shows the last one’s failure while it loads', async () => {
+    queryChats.mockRejectedValueOnce(new Error('down'));
+    render();
+    await settle();
+    expect(state.error).toBe('down');
+    queryChats.mockReturnValueOnce(new Promise(() => {}));
+    render({ query: { section: 'hidden' } as ChatQuery });
+    await settle();
+    expect(state.loading).toBe(true);
+    expect(state.error).toBeNull();
+  });
+});
+
+describe('retry', () => {
+  it('asks for the first page again when none came, and for the pages held when some did', async () => {
+    queryChats.mockRejectedValueOnce(new Error('down'));
+    render();
+    await settle();
+    expect(state.error).toBe('down');
+    expect(state.total).toBeNull();
+    queryChats.mockResolvedValueOnce(page(['a'], 1, null));
+    act(() => state.retry());
+    await settle();
+    expect(state.error).toBeNull();
+    expect(ids()).toEqual(['a']);
+    queryChats.mockResolvedValueOnce(page(['a', 'b'], 2, null));
+    act(() => state.retry());
+    await settle();
+    expect(ids()).toEqual(['a', 'b']);
+  });
+});
+
 describe('queryRow', () => {
   it('carries the times a heading groups by, only when the server sent them', () => {
     expect(queryRow(server('a', { archivedAt: 5, deletedAt: 6 }))).toMatchObject({

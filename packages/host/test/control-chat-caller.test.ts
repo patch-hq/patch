@@ -488,6 +488,30 @@ describe('jobs, called by a chat', () => {
     expect(message.json().job).not.toHaveProperty('disabledTools');
   });
 
+  it('refuses a job or gate that runs a command from a chat whose shell tool is off, on create and on edit', async () => {
+    const t = await setup(true);
+    const at = { hostId: 'd1', folder: t.folder, command: 'true' };
+    const script = { type: 'script', ...at };
+    const spawn = { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' };
+    t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
+    const as = chatAuth(t.me);
+    const edit = (body: object) => t.call(as, 'PATCH', `/internal/jobs/${t.ordinary}`, body);
+
+    const before = t.jobs.list();
+    for (const res of [
+      await create(t, as, { action: script }),
+      await create(t, as, { action: spawn, gate: at }),
+      await edit({ action: script }),
+      await edit({ gate: at }),
+    ]) {
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe('start_exceeds_parent');
+      expect(res.json().message).toContain('shell tool (Bash) is switched off');
+    }
+    expect(t.jobs.list()).toEqual(before);
+    expect((await create(t, HOST, { action: script })).statusCode).toBe(200);
+  });
+
   it('refuses a chat’s job or gate whose command reads the host’s keys, and takes a person’s', async () => {
     const t = await setup(true);
     const command = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;

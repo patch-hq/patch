@@ -39,7 +39,6 @@ const { chatDirOf, createMetaStore } = await import('../src/meta.js');
 const { Ledger, messageUuid } = await import('../src/session/ledger.js');
 const { withSessions } = await import('./support/sessions.js');
 const { fakeAccountService, withAvailability } = await import('../src/testingAccountService.js');
-const { encodeFolder } = await import('../src/history.js');
 
 const since = (list: string[], from: number, part: string): number =>
   list.slice(from).filter((p) => p.includes(part)).length;
@@ -57,13 +56,12 @@ describe('memory sync reports a folder it already found in step without reading 
       manifestPath: join(root, 'memory-manifest.json'),
       send: (e) => sent.push(e),
     });
-    await sync.prepare(folder);
-    const dir = encodeFolder(folder);
-    const key = (sent.find((e) => e.type === 'host.memory_sync') as { scope: string }).scope;
+    const dir = join(root, 'chat', 'memory');
+    await sync.open(dir, folder);
     const FILES = 200;
     const entries = Array.from({ length: FILES }, (_, i) => ({
       id: `m${i}`,
-      scope: key,
+      scope: 'proj',
       rev: 1,
       file: `note_${i}.md`,
       text: `---\nname: n${i}\ndescription: d\ntype: user\n---\n\nbody ${i}\n`,
@@ -71,16 +69,15 @@ describe('memory sync reports a folder it already found in step without reading 
     sync.apply({ type: 'memory.changes', seq: 1, entries, done: true } as never);
 
     const at = reads.length;
-    for (let i = 0; i < 10; i++) sync.afterTurn(folder);
-    const memoryReads = since(reads, at, `${dir}/memory/note_`);
+    for (let i = 0; i < 10; i++) sync.collect(dir);
+    const memoryReads = since(reads, at, join(dir, 'note_'));
     console.info(`memory report ×10 over ${FILES} files: ${memoryReads} file reads`);
     expect(memoryReads).toBe(FILES);
     expect(sent.filter((e) => e.type === 'host.memory_up')).toHaveLength(0);
 
     // A file edited here is read and sent.
-    const edited = join(root, 'projects', dir, 'memory', 'note_3.md');
-    writeFileSync(edited, 'changed locally and a different size\n');
-    sync.afterTurn(folder);
+    writeFileSync(join(dir, 'note_3.md'), 'changed locally and a different size\n');
+    sync.collect(dir);
     expect(sent.filter((e) => e.type === 'host.memory_up')).toHaveLength(1);
   });
 });

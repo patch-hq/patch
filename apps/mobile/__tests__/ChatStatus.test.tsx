@@ -944,6 +944,46 @@ describe('Running', () => {
       );
     });
 
+    it('the log has Retry after a refusal, and waits without Retry while the link is down', async () => {
+      apiMocks.watchOutput.mockRejectedValueOnce(new Error('daemon_timeout'));
+      apiMocks.watchOutput.mockResolvedValue({ output: 'compiled' });
+      const r = renderRN(<StatusHarness />);
+      setRunning([watch()]);
+      openRow(r, 'status-task');
+      await tick();
+      expect(queryHost(r.root, byTestId('not-loaded-retry'))).not.toBeNull();
+      actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
+      await tick();
+      expect(textOf(findHost(r.root, byTestId('background-task-modal-log-text')))).toBe('compiled');
+
+      apiMocks.watchOutput.mockReturnValue(new Promise(() => {}));
+      usePresenceStore.getState().setConnection('offline');
+      const w = renderRN(<StatusHarness />);
+      setRunning([watch()]);
+      openRow(w, 'status-task');
+      await tick();
+      expect(hasText(w.root, "Opens when you're back online")).toBe(true);
+      expect(queryHost(w.root, byTestId('not-loaded-retry'))).toBeNull();
+    });
+
+    it('a log slower than the poll still arrives: a poll joins the ask under way', async () => {
+      vi.useFakeTimers();
+      try {
+        apiMocks.watchOutput.mockImplementation(
+          () => new Promise((r) => setTimeout(() => r({ output: 'compiled slowly' }), 8_000)),
+        );
+        const r = renderRN(<StatusHarness />);
+        setRunning([watch()]);
+        openRow(r, 'status-task');
+        await act(async () => void (await vi.advanceTimersByTimeAsync(8_500)));
+        expect(textOf(findHost(r.root, byTestId('background-task-modal-log-text')))).toBe(
+          'compiled slowly',
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('Stop asks the host to stop that item, whatever its kind', () => {
       const r = renderRN(<StatusHarness />);
       setRunning([watch(), proc()]);

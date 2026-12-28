@@ -96,6 +96,38 @@ describe('what is kept on the device', () => {
   });
 });
 
+describe('a device that refuses to store', () => {
+  it('says one cause once while the person types, not once per keystroke and per save', async () => {
+    vi.spyOn(platformBase.storage, 'set').mockImplementation(() => {
+      throw new Error('full');
+    });
+    for (const text of ['h', 'he', 'hel']) {
+      setComposerDraft('c', text);
+      await wait(DRAFT_SEND_DEBOUNCE_MS + 1);
+    }
+    expect(toasts.errors).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it('says it again once storage has worked in between', async () => {
+    const set = vi.spyOn(platformBase.storage, 'set').mockImplementation(() => {
+      throw new Error('full');
+    });
+    setComposerDraft('c', 'one');
+    await wait(DRAFT_SEND_DEBOUNCE_MS + 1);
+    set.mockRestore();
+    setComposerDraft('c', 'two');
+    await wait(DRAFT_SEND_DEBOUNCE_MS + 1);
+    vi.spyOn(platformBase.storage, 'set').mockImplementation(() => {
+      throw new Error('full');
+    });
+    setComposerDraft('c', 'three');
+    await wait(DRAFT_SEND_DEBOUNCE_MS + 1);
+    expect(toasts.errors).toHaveLength(2);
+    vi.restoreAllMocks();
+  });
+});
+
 describe('telling the server', () => {
   it('sends a burst of typing once, after the pause', async () => {
     for (const text of ['h', 'he', 'hel']) setComposerDraft('c', text);

@@ -25,7 +25,9 @@ describe('job.sequence', () => {
   it('sent again after a part went, a delete already done is not a refusal', async () => {
     vi.spyOn(api, 'patchJob').mockResolvedValue({});
     vi.spyOn(api, 'deleteJob')
-      .mockRejectedValueOnce(new ApiError(404, 'job not found', null))
+      .mockRejectedValueOnce(
+        new ApiError(404, 'job not found', { error: 'job not found', code: 'not_found' }),
+      )
       .mockResolvedValueOnce({});
     await expect(changeKinds['job.sequence'].send(body, signal, 'id1')).resolves.toBeUndefined();
   });

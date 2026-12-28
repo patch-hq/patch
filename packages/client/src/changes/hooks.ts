@@ -73,7 +73,9 @@ export function useLaneChanges(lane: string): ChangeView[] {
 /** The chat list with the person's changes still in the outbox applied. */
 export function useChatsWithChanges(rows: readonly ChatRow[]): ChatRow[] {
   const v = useOutboxVersion();
-  return useMemo(() => foldChats(rows, outbox.list()), [rows, v]);
+  // An hour running out is no change in the outbox: the queue's own expiry timer re-reads it.
+  const stats = useQueueStats();
+  return useMemo(() => foldChats(rows, outbox.list()), [rows, v, stats]);
 }
 
 /** Send an entry again under its own id; the link is asked to prove itself, since a send that gets no answer may be on a dead one. */
