@@ -45,10 +45,13 @@ const wanted = (name, target = 'darwin-arm64') =>
 const SHARP_PLATFORM =
   /^(?:@img\+)?sharp-(?:libvips-)?((?:darwin|linux|linuxmusl|win32)-[a-z0-9]+)$/;
 
-/** Remove the sharp builds for platforms other than `target`; returns how many. */
+/**
+ * Remove the sharp builds for platforms other than `target` from the server's modules
+ * (`<release>/server`); returns how many. None at all means they have moved, and the app
+ * would carry every one of them.
+ */
 function pruneNativeModules(serverDir, target) {
   const pnpmDir = path.join(serverDir, 'node_modules', '.pnpm');
-  if (!existsSync(pnpmDir)) return 0;
   // Packages live as .pnpm/@img+sharp-*@ver and are linked from every @img
   // directory beside them; both the package and its links go.
   const scopes = [pnpmDir, path.join(serverDir, 'node_modules', '@img')];
@@ -68,6 +71,7 @@ function pruneNativeModules(serverDir, target) {
       removed++;
     }
   }
+  if (removed === 0) throw new Error(`no other platform's sharp to leave out under ${pnpmDir}`);
   return removed;
 }
 
@@ -119,7 +123,7 @@ function stage({ repoRoot, desktopDir, nodeDir, buildServer, target = targetFor(
 
   const release = buildServer(path.join(staged, 'server-build'));
   cpSync(release, path.join(staged, 'server'), { recursive: true, verbatimSymlinks: true });
-  pruneNativeModules(path.join(staged, 'server'), target);
+  pruneNativeModules(path.join(staged, 'server', 'server'), target);
   rmSync(path.join(staged, 'server-build'), { recursive: true, force: true });
   return staged;
 }
