@@ -64,18 +64,12 @@ export function EmptyTranscript({
   onRetry: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  // The transcript list is inverted and flips its empty slot with it: flip it back.
   if (view !== 'shown') {
-    return (
-      <View style={{ transform: [{ scaleY: -1 }] }}>
-        <NotLoaded view={view} error={view === 'failed' ? error : null} onRetry={onRetry} />
-      </View>
-    );
+    return <NotLoaded view={view} error={view === 'failed' ? error : null} onRetry={onRetry} />;
   }
   return (
     <View
       style={{
-        transform: [{ scaleY: -1 }],
         alignItems: 'center',
         paddingHorizontal: space.xl,
         paddingVertical: space.xxl,
