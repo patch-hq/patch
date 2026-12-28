@@ -12,7 +12,8 @@
 #             `mac-sign`, the only job that holds the certificate; it installs nothing
 #   verify    a stranger's first run of the result, with no secret
 #   released  waits for the commit's own release. That exists only once its tests
-#             passed, so an app whose tests failed goes no further
+#             passed, so an app whose tests failed goes no further. Then gives way to a
+#             release about to publish
 #   publish   puts the app into the newest release and signs that release's manifest
 #             again. Holds the release key and a write token, and installs nothing
 #
@@ -381,6 +382,25 @@ jobs:
           else
             echo "::warning::$tag was not released, so its Mac app is not published either"
           fi
+      # Publishing the app takes three to seven minutes and holds the lock a release publishes
+      # under. A release wants that about ten minutes after it starts. So the app goes as one
+      # starts or once it has published, and waits out the time between.
+      - name: Give way to a release about to publish
+        if: steps.release.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          while :; do
+            run=$(bash scripts/gh-retry.sh api "$api/workflows/release.yml/runs?branch=main&event=push&status=in_progress" --jq '.workflow_runs[0].id // empty')
+            [ -n "$run" ] || break
+            # Its `sign` job is listed once everything it waits for is done.
+            wait=$(bash scripts/gh-retry.sh api "$api/runs/$run/jobs?per_page=100" --jq '.jobs | all(.name != "sign") and any(now - (.created_at | fromdate) > 120)')
+            [ "$wait" = true ] || break
+            echo "release run $run is under way"
+            sleep 15
+          done
 
   publish:
     needs: [released]

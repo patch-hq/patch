@@ -181,6 +181,46 @@ test('the two workflows that publish never do so at once, and neither gives up i
   assert.doesNotMatch(macJobs.released, /concurrency/);
 });
 
+test('the Mac app does not take the lock while a release is on its way to publishing', () => {
+  const script = /name: Give way[\s\S]*?\n        run: \|\n([\s\S]*)$/.exec(macJobs.released)[1];
+  const job = (name, minutes) => ({
+    name,
+    created_at: `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19)}Z`,
+  });
+  /** How often it waited, when each look at the release finds the next of `looks`. */
+  const waits = (...looks) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-give-way-'));
+    mkdirSync(join(dir, 'scripts'));
+    looks.forEach((found, i) => {
+      const runs = { workflow_runs: found ? [{ id: 7 }] : [] };
+      writeFileSync(join(dir, `runs-${i}`), JSON.stringify(runs));
+      writeFileSync(join(dir, `jobs-${i}`), JSON.stringify({ jobs: found ?? [] }));
+    });
+    writeFileSync(join(dir, 'waited'), '');
+    writeFileSync(
+      join(dir, 'scripts/gh-retry.sh'),
+      'n=$(($(wc -l < waited)))\ncase "$2" in */jobs*) f=jobs ;; *) f=runs ;; esac\njq -r "$4" "$f-$n"\n',
+    );
+    writeFileSync(join(dir, 'sleep'), '#!/bin/sh\necho >> waited\n');
+    chmodSync(join(dir, 'sleep'), 0o755);
+    const { status, stderr } = spawnSync('bash', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r' },
+    });
+    assert.equal(status, 0, stderr);
+    const waited = readFileSync(join(dir, 'waited'), 'utf8').length;
+    rmSync(dir, { recursive: true });
+    return waited;
+  };
+  assert.equal(waits(null), 0);
+  assert.equal(waits([job('mac', 1)]), 0);
+  assert.equal(waits([job('mac', 9), job('sign', 0)]), 0);
+  const underWay = [job('mac', 6), job('tests / checks', 1)];
+  assert.equal(waits(underWay, underWay, null), 2);
+  assert.equal(waits(underWay, [...underWay, job('sign', 0)]), 1);
+});
+
 test('one Mac app is built at a time, and the next does not wait for the last to be published', () => {
   assert.doesNotMatch(macApp, /\nconcurrency:/);
   assert.match(
