@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { generateUserKeypair } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -70,11 +70,19 @@ describe('blob routes', () => {
     registry.bootstrapAccount({ keypair: user });
     registry.setDaemonKey({ hostId: 'd1', publicKey: user.publicKey, issuedAt: 1 });
     const built = await buildAll({ logger: false, registry, hostLink: link });
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf',
+      surfaceKind: 'web',
+      label: 'web',
+    });
+    registry.upsertSurface({ surfaceId: 'srf', surfaceKind: 'web', label: 'web', issuedAt: 1 });
+    const auth = { authorization: `Bearer ${jwt}` };
     if (opts.withChat !== false) {
       await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
       await built.chatState.settled();
     }
-    return built;
+    return Object.assign(built, { auth });
   }
 
   it('refuses a link or a credential that is not good for it, without asking the host', async () => {
@@ -99,7 +107,11 @@ describe('blob routes', () => {
       data: PAYLOAD.toString('base64'),
     }));
     const built = await boot(link);
-    const res = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    const res = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}`,
+    });
 
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('image/png');
@@ -112,13 +124,12 @@ describe('blob routes', () => {
     expect(link.asked[0]!.hostId).toBe('d1');
   });
 
-  it('needs no credential, because an <img> cannot send one', async () => {
-    // Mirrors the attachment and artifact serve-backs: the id is a content
-    // hash, and a browser fetching a picture attaches no bearer header.
+  it('refuses a bare address: a picture is fetched by a link made for it', async () => {
     const link = new FakeBlobHost(() => ({ ok: true, mime: 'image/png', data: 'AA==' }));
     const built = await boot(link);
     const res = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
-    expect(res.statusCode).toBe(200);
+    expect(res.statusCode).toBe(401);
+    expect(link.asked).toHaveLength(0);
   });
 
   it('?w= serves a smaller copy of a still image; without it the original comes back untouched', async () => {
@@ -134,7 +145,11 @@ describe('blob routes', () => {
     }));
     const built = await boot(link);
 
-    const thumb = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}?w=480` });
+    const thumb = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}?w=480`,
+    });
     expect(thumb.statusCode).toBe(200);
     expect(thumb.headers['content-type']).toBe('image/png');
     expect(thumb.headers['content-length']).toBe(String(thumb.rawPayload.byteLength));
@@ -142,7 +157,11 @@ describe('blob routes', () => {
     expect(meta.width).toBe(480);
     expect(meta.height).toBe(240);
 
-    const full = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    const full = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}`,
+    });
     expect(full.rawPayload.equals(big)).toBe(true);
   });
 
@@ -157,6 +176,7 @@ describe('blob routes', () => {
     );
     const up = await smallBuilt.app.inject({
       method: 'GET',
+      headers: smallBuilt.auth,
       url: `/api/chats/c1/blob/${SHA}?w=960`,
     });
     expect((await sharp(up.rawPayload).metadata()).width).toBe(100);
@@ -170,6 +190,7 @@ describe('blob routes', () => {
     );
     const text = await textBuilt.app.inject({
       method: 'GET',
+      headers: textBuilt.auth,
       url: `/api/chats/c1/blob/${SHA}?w=480`,
     });
     expect(text.rawPayload.equals(PAYLOAD)).toBe(true);
@@ -177,6 +198,7 @@ describe('blob routes', () => {
     for (const w of ['abc', '0', '5', '99999', '-1']) {
       const bad = await textBuilt.app.inject({
         method: 'GET',
+        headers: textBuilt.auth,
         url: `/api/chats/c1/blob/${SHA}?w=${w}`,
       });
       expect(bad.statusCode, `w=${w}`).toBe(400);
@@ -189,6 +211,7 @@ describe('blob routes', () => {
     for (const bad of ['../../etc/passwd', 'zz', 'A'.repeat(64), `${SHA}x`]) {
       const res = await built.app.inject({
         method: 'GET',
+        headers: built.auth,
         url: `/api/chats/c1/blob/${encodeURIComponent(bad)}`,
       });
       expect(res.statusCode).toBe(400);
@@ -199,7 +222,11 @@ describe('blob routes', () => {
   it('404s a chat this account does not have, without asking any host', async () => {
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }));
     const built = await boot(link, { withChat: false });
-    const res = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    const res = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}`,
+    });
     expect(res.statusCode).toBe(404);
     expect(link.asked).toHaveLength(0);
   });
@@ -210,7 +237,11 @@ describe('blob routes', () => {
       error: { code: 'not_found' as const, message: 'no blob on this host' },
     }));
     const built = await boot(link);
-    const res = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    const res = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}`,
+    });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toMatchObject({ error: 'not_found' });
   });
@@ -222,7 +253,11 @@ describe('blob routes', () => {
     ] as const) {
       const link = new FakeBlobHost(() => ({ ok: false, error: { code, message: code } }));
       const built = await boot(link);
-      const res = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+      const res = await built.app.inject({
+        method: 'GET',
+        headers: built.auth,
+        url: `/api/chats/c1/blob/${SHA}`,
+      });
       expect(res.statusCode).toBe(status);
     }
   });
@@ -231,7 +266,11 @@ describe('blob routes', () => {
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }));
     const built = await boot(link);
     link.setStatus('offline');
-    const res = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    const res = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}`,
+    });
     expect(res.statusCode).toBe(503);
     expect(res.json()).toMatchObject({ error: 'host_offline' });
     expect(link.asked).toHaveLength(0);
@@ -241,7 +280,11 @@ describe('blob routes', () => {
     const link = new FakeBlobHost(() => null);
     const built = await boot(link);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const pending = built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    const pending = built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}`,
+    });
     await untilAsked(link);
     await vi.advanceTimersByTimeAsync(BLOB_TIMEOUT_MS + 1);
     const res = await pending;
@@ -253,7 +296,11 @@ describe('blob routes', () => {
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }), 'someone-else');
     const built = await boot(link);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const pending = built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    const pending = built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `/api/chats/c1/blob/${SHA}`,
+    });
     await untilAsked(link);
     await vi.advanceTimersByTimeAsync(BLOB_TIMEOUT_MS + 1);
     const res = await pending;
@@ -282,6 +329,7 @@ describe('blob routes', () => {
 
       const res = await built.app.inject({
         method: 'GET',
+        headers: built.auth,
         url: `/api/chats/c1/blob/${held!.result.$blob}`,
       });
       expect(res.statusCode).toBe(200);
@@ -294,6 +342,7 @@ describe('blob routes', () => {
       await built.chatState.settled();
       const other = await built.app.inject({
         method: 'GET',
+        headers: built.auth,
         url: `/api/chats/c2/blob/${held!.result.$blob}`,
       });
       expect(other.statusCode).toBe(503);
@@ -310,7 +359,11 @@ describe('blob routes', () => {
     }));
     const built = await boot(link);
     try {
-      const res = await built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+      const res = await built.app.inject({
+        method: 'GET',
+        headers: built.auth,
+        url: `/api/chats/c1/blob/${SHA}`,
+      });
       expect(res.statusCode).toBe(200);
       expect(link.asked).toHaveLength(1);
     } finally {

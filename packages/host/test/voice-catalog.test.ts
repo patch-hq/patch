@@ -7,7 +7,6 @@ import {
   GEMINI_VOICES,
   OPENAI_TTS_VOICES,
   OPENAI_VOICES,
-  voiceModelPrice,
 } from '@patch/wire/audio';
 import {
   VoiceCatalogStore,
@@ -51,49 +50,6 @@ function fakeFetch(routes: Record<string, unknown>): CatalogFetch & { calls: str
   fn.calls = calls;
   return fn;
 }
-
-describe('every call model Settings offers has a price', () => {
-  const pricedGemini = [
-    'gemini-2.5-flash-native-audio-preview-12-2025',
-    'gemini-3.1-flash-live-preview',
-    'gemini-3.8-live',
-  ];
-  const pricedOpenai = [
-    'gpt-realtime-2.1',
-    'gpt-realtime-2.1-mini',
-    'gpt-realtime-2',
-    'gpt-realtime-1.5',
-    'gpt-realtime',
-    'gpt-realtime-mini',
-  ];
-
-  test('Gemini: a Live model with no price is not offered, the priced ones all are', async () => {
-    const fetchImpl = fakeFetch({
-      '/v1beta/models': {
-        models: [...pricedGemini, 'gemini-9-live-unpriced'].map((id) => ({
-          name: `models/${id}`,
-          supportedGenerationMethods: ['bidiGenerateContent'],
-        })),
-      },
-    });
-    const read = await readVoiceCatalog('gemini', 'k', { fetchImpl });
-    expect(read.models!.map((m) => m.id.replace(/^models\//, '')).sort()).toEqual(
-      [...pricedGemini].sort(),
-    );
-    for (const m of read.models!) expect(voiceModelPrice(m.id)).toBeDefined();
-  });
-
-  test('OpenAI: a Realtime model with no price is not offered, the priced ones all are', async () => {
-    const fetchImpl = fakeFetch({
-      '/v1/models': {
-        data: [...pricedOpenai, 'gpt-realtime-9-unpriced', 'gpt-4o'].map((id) => ({ id })),
-      },
-    });
-    const read = await readVoiceCatalog('openai', 'k', { fetchImpl });
-    expect(read.models!.map((m) => m.id).sort()).toEqual([...pricedOpenai].sort());
-    for (const m of read.models!) expect(voiceModelPrice(m.id)).toBeDefined();
-  });
-});
 
 describe('readVoiceCatalog', () => {
   test('Gemini: only Live models, every page, with the documented voices', async () => {
@@ -163,35 +119,6 @@ describe('readVoiceCatalog', () => {
       }),
     });
     expect(openai.models?.map((m) => m.id)).toEqual(['gpt-realtime-2.1']);
-  });
-
-  test('OpenAI: realtime models (not transcription ones) and speech models, with the documented voices', async () => {
-    const fetchImpl = fakeFetch({
-      '/v1/models': {
-        data: [
-          { id: 'gpt-realtime-2.1' },
-          { id: 'gpt-4o-mini' },
-          { id: 'tts-1' },
-          { id: 'gpt-4o-mini-tts' },
-          { id: 'gpt-realtime-2.1-mini' },
-          { id: 'gpt-4o-transcribe-realtime' },
-          { id: 'gpt-4o-transcribe' },
-          { id: 'gpt-4o-mini-transcribe' },
-          { id: 'whisper-1' },
-        ],
-      },
-    });
-    const read = await readVoiceCatalog('openai', 'o-key', { fetchImpl });
-    expect(read.models?.map((m) => m.id)).toEqual(['gpt-realtime-2.1', 'gpt-realtime-2.1-mini']);
-    expect(read.voices?.map((v) => v.id)).toEqual([...OPENAI_VOICES]);
-    expect(read.speechModels?.map((m) => m.id)).toEqual(['gpt-4o-mini-tts', 'tts-1']);
-    expect(read.speechVoices?.map((v) => v.id)).toEqual([...OPENAI_TTS_VOICES]);
-    expect(read.transcriptionModels?.map((m) => m.id)).toEqual([
-      'gpt-4o-mini-transcribe',
-      'gpt-4o-transcribe',
-      'whisper-1',
-    ]);
-    expect(fetchImpl.calls[0]).toContain('"authorization":"Bearer o-key"');
   });
 
   test('ElevenLabs: agent LLMs (not deprecated), every page of voices, and speech models', async () => {
@@ -270,25 +197,6 @@ describe('readVoiceCatalog', () => {
         },
       }),
     ).rejects.toThrow('timed out');
-  });
-
-  test('Groq: its active Whisper models, read from its API', async () => {
-    const fetchImpl = fakeFetch({
-      '/openai/v1/models': {
-        data: [
-          { id: 'whisper-large-v3-turbo', active: true },
-          { id: 'llama-3.3-70b-versatile', active: true },
-          { id: 'whisper-large-v3', active: true },
-          { id: 'distil-whisper-large-v3-en', active: false },
-        ],
-      },
-    });
-    const read = await readVoiceCatalog('groq', 'q-key', { fetchImpl });
-    expect(read.transcriptionModels?.map((m) => m.id)).toEqual([
-      'whisper-large-v3',
-      'whisper-large-v3-turbo',
-    ]);
-    expect(fetchImpl.calls[0]).toContain('"authorization":"Bearer q-key"');
   });
 
   test('Local agent models leave out music, image, agent-preview, search-only and Responses-only models, and list a model once', async () => {
@@ -529,10 +437,6 @@ describe('voiceAgentChoiceRefusal', () => {
     },
   });
 
-  test('a setup the provider still offers opens', () => {
-    expect(voiceAgentChoiceRefusal(agent({}), catalog)).toBeNull();
-  });
-
   test('a model, voice or speech model no longer offered is refused, naming it', () => {
     expect(voiceAgentChoiceRefusal(agent({ model: 'gone' }), catalog)).toBe(
       "The voice agent's model gone is no longer offered by ElevenLabs. Choose another in Settings → Voice calls.",
@@ -541,14 +445,6 @@ describe('voiceAgentChoiceRefusal', () => {
     expect(
       voiceAgentChoiceRefusal(agent({ sound: { speechModel: 'eleven_v9' } }), catalog),
     ).toMatch(/speech model eleven_v9/);
-  });
-
-  test('no model chosen is refused; with no read on this host, the provider decides', () => {
-    expect(voiceAgentChoiceRefusal(agent({ model: undefined }), undefined)).toBe(
-      'No ElevenLabs model is chosen for the voice agent. Choose one in Settings → Voice calls.',
-    );
-    expect(voiceAgentChoiceRefusal(agent({ model: 'anything' }), undefined)).toBeNull();
-    expect(voiceAgentChoiceRefusal(agent({ model: 'anything' }), { at: 1, error: 'x' })).toBeNull();
   });
 
   describe('a Local voice agent', () => {

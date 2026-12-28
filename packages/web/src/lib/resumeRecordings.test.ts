@@ -294,6 +294,15 @@ describe('a recording on the device when the page opens', () => {
       expect(transcribe).not.toHaveBeenCalled();
     });
 
+    it('with no words in it is said once the server has answered, not removed silently', async () => {
+      await keepNote('n0');
+      useUiStore.setState({ errors: [] });
+      voiceNote.mockResolvedValue({ ok: true, transcript: '', text: '' });
+      await resumeRecordings();
+      expect(useUiStore.getState().errors.at(-1)?.message).toBe('Nothing heard');
+      expect(await recordings.store.list('a1')).toEqual([]);
+    });
+
     it('that fails waits with Retry and Discard, is sent again under the same id, and is kept until then', async () => {
       await keepNote('n2');
       voiceNote.mockRejectedValueOnce(new Error('offline'));

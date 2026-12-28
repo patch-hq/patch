@@ -11,6 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { HIDDEN_IDLE_CLOSE_MS } from '../src/session/ChatSession.js';
 import { createMetaStore } from '../src/meta.js';
+import { chatInputToSendOptions, type SendInputOptions } from '../src/sendOptions.js';
 import { ChatPermissionMode } from '../src/permissionMode.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import type { ProviderSession, SessionEvent, SessionMessage } from '../src/providers/session.js';
@@ -146,25 +147,29 @@ describe('an agent process nobody is waiting for', () => {
   });
 });
 
+type Rig = Awaited<ReturnType<typeof setup>>;
+
+const send = (t: Rig, localId: string, over: Partial<SendInputOptions> = {}) =>
+  t.daemon.intake.sendInput({ chatId: t.chatId, message: localId, localId, ...over });
+
+/** Start a turn and have the agent work through it. */
+async function answered(t: Rig, start: () => Promise<void>): Promise<void> {
+  const n = t.sent.length;
+  const turn = start();
+  await vi.waitFor(() => expect(t.sent).toHaveLength(n + 1));
+  const uuid = t.sent[n]!.uuid;
+  await t.say({ type: 'started', uuid });
+  await t.speak({ type: 'assistant', content: 'ok', sessionId: 's1' }, { type: 'result' });
+  await t.say({ type: 'completed', uuid });
+  await t.say({ type: 'idle' });
+  await turn;
+}
+
 describe('a restricted turn that is over', () => {
   it('leaves the chat restricted, across a turn of its own and a restart, until a person writes', async () => {
     const t = await setup();
-    const prompt = async (localId: string, restricted: boolean) => {
-      const n = t.sent.length;
-      const turn = t.daemon.intake.sendInput({
-        chatId: t.chatId,
-        message: localId,
-        localId,
-        ...(restricted ? { restricted: true as const } : {}),
-      });
-      await vi.waitFor(() => expect(t.sent).toHaveLength(n + 1));
-      const uuid = t.sent[n]!.uuid;
-      await t.say({ type: 'started', uuid });
-      await t.speak({ type: 'assistant', content: 'ok', sessionId: 's1' }, { type: 'result' });
-      await t.say({ type: 'completed', uuid });
-      await t.say({ type: 'idle' });
-      await turn;
-    };
+    const prompt = (localId: string, restricted: boolean) =>
+      answered(t, () => send(t, localId, restricted ? { restricted } : {}));
     // A job write is marked from this (`control/jobs.ts`), and a marked script job is refused.
     const restricted = () => t.daemon.permissionMode.restrictedNow(t.chatId);
 
@@ -188,6 +193,81 @@ describe('a restricted turn that is over', () => {
     await prompt('l3', false);
     expect(restricted()).toBe(false);
     expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(false);
+    t.daemon.shutdown();
+  });
+
+  it('is lifted by a person or a sender with its own mark, not by a message that carries none', async () => {
+    const t = await setup();
+    const restricted = () => t.daemon.permissionMode.restrictedNow(t.chatId);
+    const view = chatInputToSendOptions({
+      type: 'chat.input',
+      chatId: t.chatId,
+      message: 'from a view',
+      localId: 'view',
+      source: { kind: 'view', viewId: 'v1' },
+    });
+
+    await answered(t, () => send(t, 'outside', { restricted: true }));
+    await answered(t, () => t.daemon.intake.sendInput(view));
+    expect(restricted()).toBe(true);
+    await answered(t, () => send(t, 'how a call ended', { origin: 'machine' }));
+    expect(restricted()).toBe(true);
+    await answered(t, () => send(t, 'again', { retryOfSeq: 1 }));
+    expect(restricted()).toBe(true);
+
+    await answered(t, () => send(t, 'a wake', { origin: 'machine', restricted: false }));
+    expect(restricted()).toBe(false);
+    await answered(t, () => send(t, 'how another ended', { origin: 'machine' }));
+    expect(restricted()).toBe(false);
+    t.daemon.shutdown();
+  });
+
+  it('is still over the answer to a card it raised', async () => {
+    const t = await setup();
+    const restricted = () => t.daemon.permissionMode.restrictedNow(t.chatId);
+    const ask = (title: string) =>
+      t.daemon.decisions.post(t.chatId, [{ card: { kind: 'yesno', title }, images: [] }])[0]!;
+    const yes = (id: string) =>
+      answered(t, () =>
+        t.daemon.decisions.settle(t.chatId, id, { action: 'answer', picks: ['Yes'] }),
+      );
+
+    await answered(t, () => send(t, 'outside', { restricted: true }));
+    const outside = ask('Carry on?');
+    expect(t.daemon.stateEvent.build(t.chatId)!.decisions![0]).not.toHaveProperty('restricted');
+    await answered(t, () => send(t, 'mine'));
+    const own = ask('Merge it?');
+
+    await yes(outside);
+    expect(restricted()).toBe(true);
+    await yes(own);
+    expect(restricted()).toBe(false);
+    t.daemon.shutdown();
+  });
+
+  it('is not lifted inside a turn the agent opened by itself: what arrives waits for its end', async () => {
+    const t = await setup();
+    await answered(t, () => send(t, 'outside', { restricted: true }));
+    await t.say({ type: 'busy' });
+    await t.speak({ type: 'assistant', content: 'a background task finished' });
+    const n = t.sent.length;
+    const mine = send(t, 'mine');
+    await vi.waitFor(() =>
+      expect(t.events.some((e) => e.type === 'chat.input_ack' && e.localId === 'mine')).toBe(true),
+    );
+    expect(t.sent).toHaveLength(n);
+    expect(t.daemon.permissionMode.restrictedNow(t.chatId)).toBe(true);
+
+    await t.speak({ type: 'result' });
+    await t.say({ type: 'idle' });
+    expect(t.sent.slice(n).map((m) => m.localId)).toEqual(['mine']);
+    expect(t.daemon.permissionMode.restrictedNow(t.chatId)).toBe(false);
+    const { uuid } = t.sent[n]!;
+    await t.say({ type: 'started', uuid });
+    await t.speak({ type: 'result' });
+    await t.say({ type: 'completed', uuid });
+    await t.say({ type: 'idle' });
+    await mine;
     t.daemon.shutdown();
   });
 });

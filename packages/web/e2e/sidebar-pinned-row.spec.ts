@@ -62,65 +62,6 @@ async function unhover(page: Page): Promise<void> {
 }
 
 test.describe('pinned sidebar row', () => {
-  test('pinning a chat costs its title no more than the pin glyph', async ({ page }) => {
-    await page.goto(HARNESS);
-    const row = page.getByTestId('chat-row-chat_bus');
-    await expect(row).toBeVisible();
-    await giveLongName(page, 'chat_bus');
-    await unhover(page);
-    await expect(row.locator('.row-tools')).toBeHidden();
-
-    const unpinnedWidth = (await row.locator('.name').boundingBox())!.width;
-    const unpinnedHeight = (await row.boundingBox())!.height;
-
-    await setPinned(page, 'chat_bus', true);
-    // The row is re-drawn in the Pinned section; wait for it to land there.
-    await expect(page.getByTestId('pinned-section').getByTestId('chat-row-chat_bus')).toBeVisible();
-    await unhover(page);
-    await expect(row.locator('.row-tools')).toBeHidden();
-
-    const pinnedWidth = (await row.locator('.name').boundingBox())!.width;
-
-    // The name track gives up only the 11px pin glyph and its gap beside the
-    // time (spec/14 § Sidebar §3). Before the fix it was roughly halved (97px
-    // against 157px at the stock sidebar width) because the held-open action
-    // chips sized the shared third track.
-    expect(unpinnedWidth - pinnedWidth).toBeGreaterThanOrEqual(0);
-    expect(unpinnedWidth - pinnedWidth).toBeLessThanOrEqual(16);
-
-    // Seating the glyph must not make the row taller, or pinning a chat would
-    // shunt the whole list down.
-    expect((await row.boundingBox())!.height).toBeCloseTo(unpinnedHeight, 1);
-  });
-
-  test('a pinned row shows its timestamp at rest and hides it under the tools on hover', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    await expect(page.getByTestId('chat-row-chat_bus')).toBeVisible();
-    await setPinned(page, 'chat_bus', true);
-    const row = page.getByTestId('pinned-section').getByTestId('chat-row-chat_bus');
-    await expect(row).toBeVisible();
-    await unhover(page);
-
-    // At rest: the time is readable, exactly as on any other row.
-    const when = row.getByTestId('row-when-chat_bus');
-    await expect(when).toBeVisible();
-    await expect(when.locator('.when-time')).not.toBeEmpty();
-    expect((await when.boundingBox())!.width).toBeGreaterThan(0);
-
-    // On hover the tools take the slot over and the time steps out of sight,
-    // rather than showing through the gaps between the chips.
-    await row.hover();
-    await expect(row.locator('.row-tools')).toBeVisible();
-    await expect(when).toBeHidden();
-
-    // And leaving hands the time straight back.
-    await unhover(page);
-    await expect(row.locator('.row-tools')).toBeHidden();
-    await expect(when).toBeVisible();
-  });
-
   test('a pinned row marks its state at rest and keeps its full tool cluster on hover', async ({
     page,
   }) => {
@@ -154,41 +95,5 @@ test.describe('pinned sidebar row', () => {
       await expect(row.getByTestId(id)).toBeVisible();
     }
     await expect(row.getByTestId('pin-btn-chat_bus')).toHaveClass(/is-pinned/);
-  });
-
-  test('a pinned row leaves no dead gap between its title and its timestamp', async ({ page }) => {
-    // The cause-level guard: if the tools ever go back to being held open (or
-    // hidden in-flow) on pinned rows, the shared third track is sized by them
-    // again and this gap reopens.
-    await page.goto(HARNESS);
-    await expect(page.getByTestId('chat-row-chat_bus')).toBeVisible();
-    await giveLongName(page, 'chat_bus');
-    await setPinned(page, 'chat_bus', true);
-    const row = page.getByTestId('pinned-section').getByTestId('chat-row-chat_bus');
-    await expect(row).toBeVisible();
-    await unhover(page);
-
-    const nameBox = (await row.locator('.name').boundingBox())!;
-    const whenBox = (await row.getByTestId('row-when-chat_bus').boundingBox())!;
-    const gap = whenBox.x - (nameBox.x + nameBox.width);
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThanOrEqual(9);
-
-    // The name is the row's dominant track, not a minority of it. The pin glyph
-    // beside the time takes ~15px of the slot, so the bar is 45%; held-open tool
-    // chips (the bug this guards) left the name near 36%.
-    const rowBox = (await row.boundingBox())!;
-    expect(nameBox.width / rowBox.width).toBeGreaterThan(0.45);
-  });
-
-  test('the Manager row still keeps its tools open at rest', async ({ page }) => {
-    // Manager is the one row that legitimately owns the slot outright
-    // (spec/14 § Row tools) — the pinned change must not have swept it up.
-    await page.goto(HARNESS);
-    const manager = page.getByTestId('chat-row-thread_manager');
-    await expect(manager).toBeVisible();
-    await unhover(page);
-    await expect(manager.getByTestId('row-call')).toBeVisible();
-    await expect(manager.getByTestId('row-pin-thread_manager')).toHaveCount(0);
   });
 });

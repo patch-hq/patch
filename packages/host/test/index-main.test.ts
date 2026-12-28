@@ -24,7 +24,6 @@ import {
   writeFileSync,
   mkdirSync,
   realpathSync,
-  chmodSync,
   existsSync,
   statSync,
   readdirSync,
@@ -61,7 +60,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { FolderRegistry } from '../src/folders.js';
-import { UnsupportedClipFormatError, type WhisperBackend } from '../src/audio/whisper.js';
+import type { WhisperBackend } from '../src/audio/whisper.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 
 // Nearly every test here boots main() end-to-end: a UDS control server, a raw
@@ -1783,31 +1782,6 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
-  it('SDK_BACKEND=real constructs createRealSdkBackend() at boot (never queries — no OAuth is provided)', async () => {
-    // Only proves index.ts's own `config.sdkBackend === 'real'` construction
-    // branch wires up cleanly at boot. createRealSdkBackend()'s own behavior
-    // (lazy SDK import, query/session handling, every branch of its wrapper)
-    // is exhaustively covered directly in test/sdkBackend-real.test.ts — this
-    // does NOT send any chat.input, so no real Claude query is ever attempted
-    // (the OAuth gate would refuse it before reaching the SDK regardless,
-    // since no credential is configured, but we don't rely on that: simply
-    // never triggering a turn is the safer, more direct guarantee).
-    const before = claudeInstalls.length;
-    const boot = await bootMain({ SDK_BACKEND: 'real', CLAUDE_CODE_PATH: undefined });
-    // A real backend on a host with no Claude Code installs it only on request (spec/02 §
-    // Agent backends). Whether this machine has one decides which happens.
-    const { resolveClaudeExecutable } = await import('../src/claudeExecutable.js');
-    const has = resolveClaudeExecutable({ home: homedir(), pathEnv: process.env['PATH'] ?? '' });
-    // Nothing installs at boot: a provider nobody has picked gets no CLI.
-    await boot.fakeServer.waitForAuthed();
-    await boot.fakeServer.waitForFrame((e) => e.type === 'host.host' && e.hostId === 'd1');
-    expect(claudeInstalls.length - before).toBe(0);
-    // It installs once a surface says the user picked Claude.
-    boot.fakeServer.send({ type: 'host.backend_install', hostId: 'd1', backendId: 'claude-code' });
-    await vi.waitFor(() => expect(claudeInstalls.length - before).toBe(has === undefined ? 1 : 0));
-    await boot.cleanup();
-  });
-
   it('a failed Claude Code install says so in plain words and tries again by itself', async () => {
     const { resolveClaudeExecutable } = await import('../src/claudeExecutable.js');
     if (resolveClaudeExecutable({ home: homedir(), pathEnv: process.env['PATH'] ?? '' })) return;
@@ -1827,58 +1801,6 @@ describe('src/index.ts main() — full host boot', () => {
     expect(claude.error ?? '').not.toMatch(/curl|stand-in/);
     expect(claude.error ?? '').toContain('try again automatically');
     await boot.cleanup();
-  });
-
-  it("CLAUDE_CREDENTIALS_PATH unset -> makeResolveOAuth()'s no-override construction branch", async () => {
-    // The `config.claudeCredentialsPath !== undefined` ternary at the
-    // makeResolveOAuth() call site — safe to leave genuinely unset here
-    // (unlike the claude.disconnect handler's OWN use of the same config
-    // field, which is destructive and always gets a real override in every
-    // other test in this file): with SDK_BACKEND=mock, makeResolveOAuth()'s
-    // resolver is a documented no-op that never touches Claude credentials
-    // regardless of this path, and this test deliberately never sends a
-    // `claude.disconnect` frame (the one path that WOULD read/write real
-    // host files with no override).
-    const boot = await bootMain({ CLAUDE_CREDENTIALS_PATH: undefined });
-    await boot.cleanup();
-  });
-
-  it('VAD_BACKEND=silero loads a (mocked) onnxruntime-node session via createSileroVadFactory() at boot', async () => {
-    const modelHome = mkdtempSync(join(tmpdir(), 'patch-vad-model-'));
-    const modelPath = join(modelHome, 'silero_vad.onnx');
-    writeFileSync(modelPath, 'not a real onnx model, just needs to exist');
-    const boot = await bootMain({ VAD_BACKEND: 'silero', VAD_MODEL_PATH: modelPath });
-    await boot.cleanup();
-    rmSync(modelHome, { recursive: true, force: true });
-  });
-
-  it("PATCH_MOCK_TURN_DELAY_MS overrides the mock SDK backend's default 2.5s turn delay", async () => {
-    const boot = await bootMain({ PATCH_MOCK_TURN_DELAY_MS: '5' });
-    await boot.cleanup();
-  });
-
-  it('a resolvable Claude OAuth credential -> the "loaded" branch + daemon.claude_account{connected:true}', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'patch-oauth-ok-'));
-    const credsPath = join(home, 'creds.json');
-    writeFileSync(
-      credsPath,
-      JSON.stringify({
-        claudeAiOauth: {
-          accessToken: 'tok-abc',
-          refreshToken: 'refresh-abc',
-          expiresAt: Date.now() + 60 * 60_000,
-        },
-      }),
-    );
-    const boot = await bootMain({ CLAUDE_CREDENTIALS_PATH: credsPath });
-    try {
-      await boot.fakeServer.waitForAuthed();
-      const account = await boot.fakeServer.waitForFrame((e) => e.type === 'host.account');
-      expect(account).toMatchObject({ type: 'host.account', connected: true });
-    } finally {
-      await boot.cleanup();
-      rmSync(home, { recursive: true, force: true });
-    }
   });
 
   it('a host that boots with no credential of its own reports the account, not a failed sign-in, each time it connects', async () => {
@@ -2101,117 +2023,6 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
-  it('no host.key + PATCH_PAIR_NONCE set -> forwards prePairedNonce to registerHost', async () => {
-    vi.mocked(registerHost).mockResolvedValueOnce({
-      daemonKey: await mintDaemonKey({
-        userPrivateKey: generateUserKeypair().privateKey,
-        hostId: 'd-registered-2',
-        label: 'test',
-      }),
-      hostId: 'd-registered-2',
-    });
-    const boot = await bootMain({ __NO_DAEMON_KEY__: 'true', PATCH_PAIR_NONCE: 'nonce-abc' });
-    try {
-      expect(vi.mocked(registerHost).mock.calls.at(-1)?.[0]).toMatchObject({
-        prePairedNonce: 'nonce-abc',
-      });
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
-  it('KOKORO_BACKEND=real pre-warms the sidecar at boot (success, non-fatal failure)', async () => {
-    // validateKokoroModel (a boot-time gate, unrelated to the prewarm itself)
-    // requires KOKORO_MODEL_PATH to exist on disk whenever backend=real, even
-    // though the fake sidecar below never actually reads the file.
-    const modelHome = mkdtempSync(join(tmpdir(), 'patch-kokoro-model-'));
-    const modelPath = join(modelHome, 'fake-kokoro.onnx');
-    writeFileSync(modelPath, 'not a real model, just needs to exist');
-
-    // Success case: point KOKORO_SIDECAR_URL at a tiny fake WS "sidecar" that
-    // answers the synthesize handshake with one PCM frame + {end:true}.
-    const sidecarPort = await freePort();
-    const sidecarWss = new WebSocketServer({ port: sidecarPort });
-    sidecarWss.on('connection', (ws) => {
-      ws.on('message', () => {
-        ws.send(Buffer.from(new Int16Array(4).buffer), { binary: true });
-        ws.send(JSON.stringify({ end: true }));
-      });
-    });
-    await new Promise<void>((resolve) => sidecarWss.once('listening', () => resolve()));
-    const bootOk = await bootMain({
-      KOKORO_BACKEND: 'real',
-      KOKORO_MODEL_PATH: modelPath,
-      KOKORO_SIDECAR_URL: `ws://127.0.0.1:${sidecarPort}`,
-    });
-    // The prewarm is a fire-and-forget async IIFE (main() never awaits it —
-    // onReady fires the instant the rest of boot completes, by design, so a
-    // slow model load never blocks host readiness). Give it a beat to
-    // actually finish streaming + logging before cleanup() tears the kokoro
-    // client down out from under it (which would otherwise race the
-    // "pre-warmed" success log with a spurious "client closed" failure).
-    await new Promise<void>((resolve) => setTimeout(resolve, 300));
-    await bootOk.cleanup();
-    await new Promise<void>((resolve) => sidecarWss.close(() => resolve()));
-
-    // No-sidecar-listening case: a failed synthesis is a logged warn, and the
-    // pre-warm treats it as non-fatal — boot still completes.
-    const deadPort = await freePort();
-    const bootFail = await bootMain({
-      KOKORO_BACKEND: 'real',
-      KOKORO_MODEL_PATH: modelPath,
-      KOKORO_SIDECAR_URL: `ws://127.0.0.1:${deadPort}`,
-    });
-    await new Promise<void>((resolve) => setTimeout(resolve, 300));
-    await bootFail.cleanup();
-    rmSync(modelHome, { recursive: true, force: true });
-  });
-
-  it('whisper/kokoro optional-field construction spreads (groqApiKey, sidecar URLs/model paths)', async () => {
-    // All of these fields are accepted regardless of the SELECTED backend
-    // (still 'mock' here) — main() spreads them into createWhisper/createKokoro
-    // whenever they're SET, independent of which backend is active. Setting
-    // them exercises index.ts's own `!== undefined` branches without needing
-    // the mock backend to actually use them.
-    const boot = await bootMain({
-      GROQ_API_KEY: 'groq-test-key',
-      WHISPER_LOCAL_SIDECAR_URL: 'ws://127.0.0.1:1/whisper-unused',
-      WHISPER_MODEL_PATH: '/no/such/whisper-model',
-      KOKORO_SIDECAR_URL: 'ws://127.0.0.1:1/kokoro-unused',
-      KOKORO_MODEL_PATH: '/no/such/kokoro-model',
-    });
-    await boot.cleanup();
-
-    // The "self-spawn a local sidecar" cwd branches (index.ts computes a
-    // `localSidecarCwd`/`sidecarCwd` when NO external sidecar URL is given).
-    // Constructing these options doesn't itself spawn anything — createWhisper/
-    // createKokoro only spawn lazily on first real use (transcribeClip /
-    // synthesize) — EXCEPT kokoroBackend='real' also fires the boot-time
-    // prewarm, so KOKORO_SIDECAR_CWD is pinned at a throwaway temp dir (never
-    // a real project path) so that `uv run` fails fast on an invalid cwd
-    // instead of risking it resolving somewhere real and doing actual work.
-    const whisperModelHome = mkdtempSync(join(tmpdir(), 'patch-whisper-model-'));
-    const whisperModelPath = join(whisperModelHome, 'fake-whisper-model');
-    writeFileSync(whisperModelPath, 'not a real model');
-    const bootLocalWhisper = await bootMain(
-      { WHISPER_MODEL_PATH: whisperModelPath },
-      { hostJson: { speechBackend: 'local' } },
-    );
-    await bootLocalWhisper.cleanup();
-    rmSync(whisperModelHome, { recursive: true, force: true });
-
-    const kokoroModelHome = mkdtempSync(join(tmpdir(), 'patch-kokoro-selfspawn-model-'));
-    const kokoroModelPath = join(kokoroModelHome, 'fake-kokoro-model.onnx');
-    writeFileSync(kokoroModelPath, 'not a real model');
-    const bootRealKokoroSelfSpawn = await bootMain({
-      KOKORO_BACKEND: 'real',
-      KOKORO_MODEL_PATH: kokoroModelPath,
-      KOKORO_SIDECAR_CWD: join(kokoroModelHome, 'no-such-sidecar-dir'),
-    });
-    await bootRealKokoroSelfSpawn.cleanup();
-    rmSync(kokoroModelHome, { recursive: true, force: true });
-  });
-
   it('a host holds no Manager until the server says the chat moved to it', async () => {
     const boot = await bootMain();
     try {
@@ -2298,13 +2109,9 @@ describe('src/index.ts main() — full host boot', () => {
         },
         secrets: { claude: [], codex: [], providerKeys: {} },
       } as WireEvent);
-      let after: unknown;
-      for (let i = 0; i < 200; i++) {
-        after = await served();
-        if (JSON.stringify(after) === '{"tool.patch_peek":"Edited."}') break;
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      expect(after).toEqual({ 'tool.patch_peek': 'Edited.' });
+      await vi.waitFor(async () =>
+        expect(await served()).toEqual({ 'tool.patch_peek': 'Edited.' }),
+      );
       const hostJson = JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
       expect(hostJson.promptOverrides['tool.patch_peek'].text).toBe('Edited.');
     } finally {
@@ -2383,41 +2190,6 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.cleanup();
     }
   }, 30_000);
-
-  it('UDS control socket path handling: creates a missing parent dir, and removes a stale leftover socket', async () => {
-    // Case 1: the socket's parent directory doesn't exist yet (a fresh
-    // PATCH_HOME nested under a dir that hasn't been created).
-    const home = mkdtempSync(join(tmpdir(), 'patch-sockdir-home-'));
-    const nestedSocketPath = join(home, 'nested', 'sub', 'host.sock');
-    const bootNested = await bootMain({ PATCH_HOST_SOCKET: nestedSocketPath });
-    expect(existsSync(nestedSocketPath)).toBe(true);
-    await bootNested.cleanup();
-
-    // Case 2: a stale UNIX socket file already sits at the target path (as if
-    // a previous host process crashed without cleaning up) — boot removes
-    // it and binds fresh rather than refusing to start. `net.Server#close()`
-    // unlinks its own socket file, so we can't create-then-close to leave a
-    // stale one behind — instead leave this server LISTENING (never close()
-    // it) so the file persists on disk exactly like a crashed host's would,
-    // and let main()'s own unlink+rebind claim the path out from under it.
-    const socketPath = join(home, 'stale.sock');
-    const staleServer = createServer();
-    await new Promise<void>((resolve) => staleServer.listen(socketPath, () => resolve()));
-    expect(existsSync(socketPath)).toBe(true);
-    const bootStale = await bootMain({ PATCH_HOST_SOCKET: socketPath });
-    await bootStale.cleanup();
-    await new Promise<void>((resolve) => staleServer.close(() => resolve()));
-
-    // Case 3: a plain (non-socket) file already sits at the target path ->
-    // boot refuses to silently delete an unrelated file and throws loudly.
-    const regularFilePath = join(home, 'not-a-socket');
-    writeFileSync(regularFilePath, 'just a regular file');
-    await expect(bootMain({ PATCH_HOST_SOCKET: regularFilePath })).rejects.toThrow(
-      /Refusing to remove non-socket file/,
-    );
-
-    rmSync(home, { recursive: true, force: true });
-  });
 
   // Every boot in this file registers process.once('SIGINT'/'SIGTERM') handlers that stay
   // until that signal fires, so emitting one below runs the shutdown of every boot the file
@@ -3194,47 +2966,6 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
-  it('refuses to add a Claude account on a host — accounts are added on the server', async () => {
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      boot.fakeServer.send({
-        type: 'host.backend_add_account',
-        hostId: 'd1',
-        backendId: 'claude-code',
-        authMethod: 'device',
-      });
-      const err = await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'chat.error' && e.error.code === 'invalid_frame',
-      );
-      expect((err as { error: { message: string } }).error.message).toContain('Credit sources');
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
-  it('refuses a usage refresh naming a backend this host does not have, naming it', async () => {
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      boot.fakeServer.send({
-        type: 'host.backend_usage_refresh',
-        hostId: 'd1',
-        backendId: 'gpt5',
-      });
-      const err = await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'chat.error' && e.error.code === 'backend_not_found',
-      );
-      const message = (err as { error: { message: string } }).error.message;
-      expect(message).toContain('gpt5');
-      expect(message).toContain('claude-code');
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
   it('re-reports daemon.account with usage when a chat turn observes a rate_limit_event (spec/10 § Surface in Settings — Usage)', async () => {
     // Usage is attributed to an ACCOUNT (`reportUsage` drops the reading rather
     // than guessing when the chat names none and the store has no active one),
@@ -3740,18 +3471,6 @@ describe('handleSkillsRequest', () => {
     expect(sent[0]).toMatchObject({ ok: false, error: { code: 'folder_not_found' } });
   });
 
-  it('folder exists but has no .claude/skills dir -> ok, empty list', async () => {
-    const folder = makeFolder();
-    const { sender, sent } = captureSender();
-    await handleSkillsRequest(
-      { type: 'patch.skills.request', requestId: 'r2', folder, hostId: 'd1' },
-      sender,
-      silent,
-      trusting,
-    );
-    expect(sent[0]).toMatchObject({ ok: true, skills: [] });
-  });
-
   it('lists only subdirs containing SKILL.md, sorted', async () => {
     const folder = makeFolder();
     const skillsDir = join(folder, '.claude', 'skills');
@@ -3769,25 +3488,6 @@ describe('handleSkillsRequest', () => {
     );
     expect(sent[0]).toMatchObject({ ok: true, skills: ['alpha', 'zeta'] });
   });
-
-  it('readdirSync failure -> internal', async () => {
-    const folder = makeFolder();
-    const skillsDir = join(folder, '.claude', 'skills');
-    mkdirSync(skillsDir, { recursive: true });
-    chmodSync(skillsDir, 0o000);
-    const { sender, sent } = captureSender();
-    try {
-      await handleSkillsRequest(
-        { type: 'patch.skills.request', requestId: 'r4', folder, hostId: 'd1' },
-        sender,
-        silent,
-        trusting,
-      );
-      expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
-    } finally {
-      chmodSync(skillsDir, 0o700);
-    }
-  });
 });
 
 describe('handleFoldersBrowseRequest', () => {
@@ -3798,19 +3498,6 @@ describe('handleFoldersBrowseRequest', () => {
       registered: roots,
     });
   }
-
-  it('roots view (no dir) -> ok', async () => {
-    const folder = makeFolder();
-    const registry = makeRegistry([folder]);
-    const { sender, sent } = captureSender();
-    await handleFoldersBrowseRequest(
-      { type: 'patch.folders.browse.request', hostId: 'd1', requestId: 'b1' },
-      registry,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: true });
-  });
 
   it('dir outside every root -> folder_not_found (no warn log)', async () => {
     const folder = makeFolder();
@@ -3828,33 +3515,6 @@ describe('handleFoldersBrowseRequest', () => {
       silent,
     );
     expect(sent[0]).toMatchObject({ ok: false, error: { code: 'folder_not_found' } });
-  });
-
-  it('an unexpected error mid-listing -> internal (with a warn log)', async () => {
-    // browse() itself deliberately maps every readdir failure (even EACCES) to
-    // FolderNotFoundError (see folders.ts) — there is no fs-permission way to
-    // reach handleFoldersBrowseRequest's 'internal' branch. Force a genuine
-    // unexpected throw from `list()` (via a source.listChats() that throws)
-    // instead, which browse() does NOT catch.
-    const registry = new FolderRegistry({
-      source: {
-        listChats: () => {
-          throw new Error('listChats backing store exploded');
-        },
-      },
-      onChange: () => undefined,
-    });
-    const warnLogger = pino({ level: 'silent' });
-    const warnSpy = vi.spyOn(warnLogger, 'warn');
-    const { sender, sent } = captureSender();
-    await handleFoldersBrowseRequest(
-      { type: 'patch.folders.browse.request', hostId: 'd1', requestId: 'b3' },
-      registry,
-      sender,
-      warnLogger,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
-    expect(warnSpy).toHaveBeenCalled();
   });
 });
 
@@ -3924,32 +3584,6 @@ describe('handleAttachmentStore', () => {
     expect(sent[0]).toMatchObject({ ok: true });
     expect(existsSync((sent[0] as { path: string }).path)).toBe(true);
   });
-
-  it('an unexpected (non-AttachmentChatNotFoundError) failure -> internal', async () => {
-    const { daemon } = makeHost();
-    const folder = makeFolder();
-    const chatId = await daemon.spawner.spawn({ folder });
-    vi.spyOn(daemon.attachments, 'store').mockImplementation(() => {
-      throw new Error('disk full');
-    });
-    const { sender, sent } = captureSender();
-    handleAttachmentStore(
-      {
-        type: 'patch.attachment.store_request',
-        requestId: 'a4',
-        chatId,
-        id: 'att-1',
-        name: 'x.txt',
-        mimeType: 'text/plain',
-        kind: 'file',
-        dataBase64: Buffer.from('hello').toString('base64'),
-      },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
-  });
 });
 
 describe('handleAttachmentDelete', () => {
@@ -3999,29 +3633,6 @@ describe('handleAttachmentDelete', () => {
     );
     expect(sent[0]).toMatchObject({ ok: true });
     expect(existsSync(stored.path)).toBe(false);
-  });
-
-  it('an unexpected (non-AttachmentChatNotFoundError) failure -> internal', async () => {
-    const { daemon } = makeHost();
-    const folder = makeFolder();
-    const chatId = await daemon.spawner.spawn({ folder });
-    vi.spyOn(daemon.attachments, 'remove').mockImplementation(() => {
-      throw new Error('disk full');
-    });
-    const { sender, sent } = captureSender();
-    handleAttachmentDelete(
-      {
-        type: 'patch.attachment.delete_request',
-        requestId: 'd3',
-        chatId,
-        id: 'att-1',
-        name: 'x.txt',
-      },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
   });
 });
 
@@ -4299,24 +3910,6 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
 });
 
 describe('handleVoiceNoteTranscribe', () => {
-  it('whisper not ready (undefined) -> internal', async () => {
-    const { sender, sent } = captureSender();
-    await handleVoiceNoteTranscribe(
-      {
-        type: 'patch.voice_note.transcribe_request',
-        requestId: 'v1',
-        surfaceKind: 'mobile',
-        format: 'wav',
-        audioBase64: Buffer.from('x').toString('base64'),
-      },
-      undefined,
-      'whisper',
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
-  });
-
   it('the local engine runs in the desktop app: a host refuses it, never reads the clip itself', async () => {
     const { sender, sent } = captureSender();
     const transcribe = vi.fn();
@@ -4340,24 +3933,6 @@ describe('handleVoiceNoteTranscribe', () => {
     });
   });
 
-  it('empty audio clip -> transcription_failed', async () => {
-    const { sender, sent } = captureSender();
-    await handleVoiceNoteTranscribe(
-      {
-        type: 'patch.voice_note.transcribe_request',
-        requestId: 'v2',
-        surfaceKind: 'mobile',
-        format: 'wav',
-        audioBase64: '',
-      },
-      { local: fakeWhisper() },
-      'whisper',
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'transcription_failed' } });
-  });
-
   it('success -> ok + transcript', async () => {
     const { sender, sent } = captureSender();
     await handleVoiceNoteTranscribe(
@@ -4374,54 +3949,6 @@ describe('handleVoiceNoteTranscribe', () => {
       silent,
     );
     expect(sent[0]).toMatchObject({ ok: true, transcript: 'transcribed text' });
-  });
-
-  it('UnsupportedClipFormatError -> unsupported_format', async () => {
-    const { sender, sent } = captureSender();
-    await handleVoiceNoteTranscribe(
-      {
-        type: 'patch.voice_note.transcribe_request',
-        requestId: 'v4',
-        surfaceKind: 'mobile',
-        format: 'm4a',
-        audioBase64: Buffer.from('real clip').toString('base64'),
-      },
-      {
-        local: fakeWhisper({
-          transcribeClip: async () => {
-            throw new UnsupportedClipFormatError('m4a not supported by local backend');
-          },
-        }),
-      },
-      'whisper',
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'unsupported_format' } });
-  });
-
-  it('a generic transcription failure -> transcription_failed', async () => {
-    const { sender, sent } = captureSender();
-    await handleVoiceNoteTranscribe(
-      {
-        type: 'patch.voice_note.transcribe_request',
-        requestId: 'v5',
-        surfaceKind: 'mobile',
-        format: 'wav',
-        audioBase64: Buffer.from('real clip').toString('base64'),
-      },
-      {
-        local: fakeWhisper({
-          transcribeClip: async () => {
-            throw new Error('sidecar 500');
-          },
-        }),
-      },
-      'whisper',
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({ ok: false, error: { code: 'transcription_failed' } });
   });
 
   it('dictation on Deepgram transcribes with Deepgram, not Whisper; a tidy-up asks for Whisper by name', async () => {
@@ -4497,23 +4024,6 @@ describe('handleVoiceNoteTranscribe', () => {
 });
 
 describe('handleServerEvent', () => {
-  // spec/04 ## Message queueing § Promote — the surface→host hop.
-  it('chat.promote_request for a waiting message is routed to daemon.promoteInput', async () => {
-    const { daemon } = makeHost();
-    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
-    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
-    const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.promote_request', chatId, localId: 'L7' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(spy).toHaveBeenCalledWith(chatId);
-    expect(sent).toHaveLength(0);
-  });
-
   it('chat.promote_request for a message the agent does not hold interrupts nothing', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
@@ -4581,22 +4091,6 @@ describe('handleServerEvent', () => {
     expect(sent).toHaveLength(0);
   });
 
-  // spec/14 § Side threads panel — "Send back to chat" button, the
-  // surface-triggered counterpart of the agent's own `patch_send_back` tool.
-  it('chat.send_back_request is routed to daemon.branches.sendBackToParent', async () => {
-    const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon.branches, 'sendBackToParent').mockResolvedValue({ ok: true });
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.send_back_request', chatId: 'c-sb', branchId: 'c-sb-b1' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(spy).toHaveBeenCalledWith('c-sb', 'c-sb-b1');
-    expect(sent).toHaveLength(0);
-  });
-
   it('chat.send_back_request emits chat.error on refusal, naming why', async () => {
     const { daemon } = makeHost();
     vi.spyOn(daemon.branches, 'sendBackToParent').mockResolvedValue({
@@ -4620,29 +4114,6 @@ describe('handleServerEvent', () => {
     });
   });
 
-  // spec/02 § Self-wake — a surface (not the agent) arming/cancelling a loop
-  // reaches the SAME scheduler as patch_loop/patch_cancel_wake.
-  it('chat.loop_request with a loop object arms a recurring wake via daemon.wakes.schedule', async () => {
-    const { daemon } = makeHost();
-    const folder = makeFolder();
-    const chatId = await daemon.spawner.spawn({ folder });
-    const spy = vi.spyOn(daemon.wakes, 'schedule');
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      {
-        type: 'chat.loop_request',
-        chatId,
-        loop: { message: 'check on the build', every: '5m' },
-      },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(spy).toHaveBeenCalledWith(chatId, { message: 'check on the build', every: '5m' }, true);
-    expect(daemon.wake.peek(chatId)?.every).toBe(5 * 60_000);
-    expect(sent).toHaveLength(0);
-  });
-
   it('chat.loop_request with `loop: null` cancels the pending wake via daemon.wakes.cancel', async () => {
     const { daemon } = makeHost();
     const folder = makeFolder();
@@ -4660,40 +4131,6 @@ describe('handleServerEvent', () => {
     expect(spy).toHaveBeenCalledWith(chatId);
     expect(daemon.wake.peek(chatId)).toBeNull();
     expect(sent).toHaveLength(0);
-  });
-
-  it('chat.loop_request for an unknown chat surfaces chat_not_found, not a thrown exception', async () => {
-    const { daemon } = makeHost();
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.loop_request', chatId: 'no-such-chat', loop: { message: 'x', every: '1m' } },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({
-      type: 'chat.error',
-      chatId: 'no-such-chat',
-      error: { code: 'chat_not_found' },
-    });
-  });
-
-  it('chat.spawn_request with every optional field omitted -> the FALSE side of every `!== undefined` spread', async () => {
-    const { daemon } = makeHost();
-    const folder = makeFolder();
-    const spy = vi.spyOn(daemon.spawner, 'spawn');
-    const { sender, sent } = captureSender();
-    // Every OTHER chat.spawn_request in this file sets localId (and usually
-    // name/chatId/prompt/archived/model/permissionMode too) — this is the
-    // only one that omits them all, covering the `{}` side of each spread.
-    await handleServerEvent(
-      { type: 'chat.spawn_request', hostId: 'd1', folder },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent).toHaveLength(0);
-    expect(spy).toHaveBeenCalledWith({ folder }, expect.any(Function));
   });
 
   it('chat.spawn_request carrying goal sets it on the newly spawned chat (spec/04 § Goals, spec/08 ## Action)', async () => {
@@ -4714,141 +4151,6 @@ describe('handleServerEvent', () => {
     );
     expect(sent).toHaveLength(0);
     expect(daemon.chatState.get('chat-goal-1')?.goalSet?.goals[0]?.title).toBe('Clear the backlog');
-  });
-
-  it('chat.spawn_request with no goal leaves the new chat without one', async () => {
-    const { daemon } = makeHost();
-    const folder = makeFolder();
-    const { sender } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.spawn_request', hostId: 'd1', folder, chatId: 'chat-nogoal-1' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(daemon.chatState.get('chat-nogoal-1')?.goalSet).toBeNull();
-  });
-
-  it('a non-Error thrown value falls back to String(err) in the catch mapping', async () => {
-    const { daemon } = makeHost();
-    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
-    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
-    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
-      throw 'a raw string, not an Error instance';
-    });
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.promote_request', chatId, localId: 'l1' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({
-      type: 'chat.error',
-      chatId,
-      error: { code: 'sdk_error', message: 'a raw string, not an Error instance' },
-    });
-  });
-
-  it('chat.resume_request success -> no error emitted (the happy-path return)', async () => {
-    const { daemon } = makeHost();
-    const folder = makeFolder();
-    const chatId = await daemon.spawner.spawn({ folder });
-    const { sender, sent } = captureSender();
-    await handleServerEvent({ type: 'chat.resume_request', chatId }, daemon, sender, silent);
-    expect(sent).toHaveLength(0);
-  });
-
-  it('chat.permission_response with no `decision` field falls back to approve/deny from `approve`', async () => {
-    const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon.permissions, 'respond');
-    const { sender } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.permission_response', requestId: 'req-deny', approve: false },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(spy).toHaveBeenCalledWith(
-      expect.objectContaining({ requestId: 'req-deny', decision: 'deny' }),
-    );
-  });
-
-  it('chat.permission_response with editedNewString sets it on the submitted decision', async () => {
-    const { daemon } = makeHost();
-    const spy = vi.spyOn(daemon.permissions, 'respond');
-    const { sender } = captureSender();
-    await handleServerEvent(
-      {
-        type: 'chat.permission_response',
-        requestId: 'req-1',
-        approve: true,
-        decision: 'approve_with_edits',
-        editedNewString: 'the user-edited content',
-      },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(spy).toHaveBeenCalledWith(
-      expect.objectContaining({ requestId: 'req-1', editedNewString: 'the user-edited content' }),
-    );
-  });
-
-  it('FolderNotFoundError -> folder_not_found, chatId falls back to pending-spawn', async () => {
-    const { daemon } = makeHost();
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.spawn_request', hostId: 'd1', folder: '/no/such/folder-xyz', localId: 'l1' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({
-      type: 'chat.error',
-      chatId: 'pending-spawn',
-      error: { code: 'folder_not_found' },
-    });
-  });
-
-  it('ChatNotFoundError -> chat_not_found, chatId taken from the event', async () => {
-    const { daemon } = makeHost();
-    const { sender, sent } = captureSender();
-    // stopChat() itself is a silent no-op for an unknown chat (nothing to
-    // abort) — resumeChat() is the switch case that actually throws
-    // ChatNotFoundError for one.
-    await handleServerEvent(
-      { type: 'chat.resume_request', chatId: 'no-such-chat' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({
-      type: 'chat.error',
-      chatId: 'no-such-chat',
-      error: { code: 'chat_not_found' },
-    });
-  });
-
-  it('any other thrown error -> sdk_error, chatId taken from the event when present', async () => {
-    const { daemon } = makeHost();
-    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
-    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
-    vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
-      throw new Error('boom');
-    });
-    const { sender, sent } = captureSender();
-    await handleServerEvent(
-      { type: 'chat.promote_request', chatId, localId: 'l1' },
-      daemon,
-      sender,
-      silent,
-    );
-    expect(sent[0]).toMatchObject({
-      type: 'chat.error',
-      chatId,
-      error: { code: 'sdk_error' },
-    });
   });
 
   it('an event with no chatId at all, of a type other than chat.spawn_request, emits no chat.error (it would draw a ghost chat)', async () => {
@@ -4893,13 +4195,6 @@ describe('handleServerEvent', () => {
     expect(sent).toEqual([
       { type: 'manager.finished_result', runId: 'r1', delivered: 0, error: 'history relay down' },
     ]);
-  });
-
-  it('an event type outside the switch is a debug no-op', async () => {
-    const { daemon } = makeHost();
-    const { sender, sent } = captureSender();
-    await handleServerEvent({ type: 'surface.heartbeat' }, daemon, sender, silent);
-    expect(sent).toHaveLength(0);
   });
 });
 

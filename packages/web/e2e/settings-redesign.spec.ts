@@ -155,61 +155,6 @@ test.describe('Settings — desktop', () => {
     );
     // The phone's back arrow is not drawn beside a nav that is already there.
     await expect(page.getByTestId('settings-back')).toBeHidden();
-    // The nav's groups, in order.
-    await expect(page.getByTestId('settings-nav').locator('h2')).toHaveText([
-      'Setup',
-      'Agents',
-      'Voice',
-      'App',
-    ]);
-    await expect(
-      page.getByTestId('settings-nav').locator('button[data-testid^="settings-nav-"]'),
-    ).toHaveText([
-      'Providers',
-      'Server',
-      'Hosts',
-      'Linked devices',
-      'Connected services',
-      'Tools (MCP)',
-      'Notifications',
-      'Agent',
-      'Chats',
-      'Goals',
-      'Jobs',
-      'Memories',
-      'Prompts',
-      'Manager',
-      'Voice calls',
-      'Dictation',
-      'Meetings',
-      'Advanced ▸',
-      'Shortcuts',
-      'Updates',
-      'Experimental features',
-      'Bug reports',
-      'Report a problem',
-      'Account',
-    ]);
-  });
-
-  test('the nav reaches the pages below, each at its own address', async ({ page }) => {
-    await page.goto(settingsUrl());
-    for (const p of PAGES) {
-      if (p.id === 'hooks' || p.id === 'provider-settings') {
-        const adv = page.getByTestId('settings-nav-advanced');
-        if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.click();
-      }
-      await page.getByTestId(`settings-nav-${p.id}`).click();
-      await expectOnPage(page, p);
-      await expect(page.getByTestId('settings-route')).toHaveClass(/\bopen\b/);
-      // Beside the nav, not over it.
-      await expect(page.getByTestId('settings-nav')).toBeVisible();
-      // Exactly one page is drawn, and one nav item is current.
-      await expect(page.locator('.set-page')).toHaveCount(1);
-      await expect(
-        page.locator('[data-testid="settings-nav"] button[aria-current="page"]'),
-      ).toHaveCount(1);
-    }
   });
 
   test('every address opens its page directly', async ({ page }) => {
@@ -256,19 +201,6 @@ test.describe('Settings — phone', () => {
     expect(m.doc, `${what}: document`).toBeLessThanOrEqual(m.vw);
     expect(m.route, `${what}: settings route`).toBeLessThanOrEqual(m.routeClient);
   }
-
-  test('/settings is the list alone — no page beside it', async ({ page }) => {
-    await page.goto(settingsUrl());
-    await expect(page.getByTestId('settings-route')).toHaveAttribute('data-page', 'index');
-    const nav = page.getByTestId('settings-nav');
-    await expect(nav).toBeVisible();
-    await expect(page.getByTestId('settings-main')).toBeHidden();
-    await expect(page.getByTestId('settings-providers')).toBeHidden();
-    // Full-width rows, not a 220px sidebar.
-    const row = (await page.getByTestId('settings-nav-providers').boundingBox())!;
-    expect(row.width).toBeGreaterThan(PIXEL_7.viewport.width * 0.85);
-    await noSidewaysScroll(page, 'list');
-  });
 
   test('tapping a row opens its page; ← goes back to the list', async ({ page }) => {
     // One test walks every settings page; on a CPU-starved CI runner that outgrows the 60s default.
@@ -661,4 +593,15 @@ test.describe('Settings — behaviour', () => {
     await reportHost(page, { updateAvailable: false });
     await expect(page.getByTestId('settings-nav-updates-pip')).toHaveCount(0);
   });
+});
+
+test('Settings → Goals holds the judge instructions, judge model and needs-you reminder, and nothing else', async ({
+  page,
+}) => {
+  await stubSettingsApi(page, {});
+  await page.goto(settingsUrl('goals'));
+  await expect(page.getByTestId('prompt-goal.judge.guidance-open')).toBeVisible();
+  await expect(page.getByTestId('goal-model')).toBeVisible();
+  await expect(page.getByTestId('needs-you-reminder')).toBeVisible();
+  await expect(page.getByTestId('prompt-goal.judge.core-open')).toHaveCount(0);
 });

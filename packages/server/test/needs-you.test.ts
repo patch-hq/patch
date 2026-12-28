@@ -1,8 +1,8 @@
 // A chat that needs the user is pushed to once, then reminded at the interval the user set until they open it or
 // it stops waiting; never while snoozed (spec/09 § Waiting on you). Real roster and database; the interval is a
-// few milliseconds so the reminders really fire.
+// few milliseconds on a fake clock so the reminders really fire.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import type { NotifyEvent, WireEvent } from '@patch/wire';
 import { NeedsYouNotifier } from '../src/notifications/needs-you.js';
@@ -11,7 +11,7 @@ import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
 
 const quiet = pino({ level: 'silent' });
-const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const pause = async (ms: number): Promise<void> => void (await vi.advanceTimersByTimeAsync(ms));
 const MS = (ms: number): number => ms / 60_000;
 
 const item = (id: string, text: string, done = false) => ({ id, text, done });
@@ -34,8 +34,12 @@ function frame(chatId: string, over: Record<string, unknown> = {}): WireEvent {
 }
 
 const running: NeedsYouNotifier[] = [];
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 afterEach(() => {
   for (const notifier of running.splice(0)) notifier.close();
+  vi.useRealTimers();
 });
 
 async function rigWith(minutes: () => number, rig?: StateRig) {

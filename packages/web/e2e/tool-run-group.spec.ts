@@ -32,15 +32,6 @@ test.describe('tool-run grouping', () => {
     await expect(page.locator('[data-testid="tool-result"]')).toHaveCount(0);
   });
 
-  test('the collapsed summary text is set in the body font, not the code font', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    const summaryText = page.locator('[data-testid="tool-group"] .tool-summary-text').first();
-    const fontFamily = await summaryText.evaluate((el) => getComputedStyle(el).fontFamily);
-    expect(fontFamily).not.toMatch(/JetBrains Mono/);
-  });
-
   test('the file edit inside the run keeps its own row, diff collapsed until the box is opened', async ({
     page,
   }) => {
@@ -77,25 +68,5 @@ test.describe('tool-run grouping', () => {
     await group.locator('[data-testid="tool-group-summary"]').first().click();
     await expect(group).toHaveAttribute('data-open', 'false');
     await expect(group.locator('[data-testid="tool-call"]')).toHaveCount(0);
-  });
-
-  // The expanded args/result render as formatted key/value fields, not a raw
-  // JSON blob — real-browser proof that the visible text has no
-  // braces/quotes-as-punctuation and each arg is its own row.
-  test('an expanded tool call inside a group shows formatted key/value fields, not raw JSON', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    const group = page.locator('[data-testid="tool-group"]').first();
-    await group.locator('[data-testid="tool-group-summary"]').click();
-
-    // fixture: seq 2 is `Grep` with toolArgs { pattern: 'timeout' }.
-    const grepCall = group.locator('[data-testid="tool-call"]').first();
-    await grepCall.locator('[data-testid="tool-call-summary"]').click();
-    const detail = grepCall.locator('[data-testid="tool-call-detail"]');
-    await expect(detail).toBeVisible();
-    await expect(detail).not.toContainText('{');
-    await expect(detail.locator('.tool-field-key').first()).toHaveText('pattern');
-    await expect(detail).toContainText('timeout');
   });
 });

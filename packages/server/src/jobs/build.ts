@@ -58,6 +58,8 @@ export function fireText(
 
 export interface WireFacts {
   chatKnown: boolean;
+  /** Where the record of a chat this fire may create ends; absent for a chat with a new id. */
+  nextSeq?: number | undefined;
   /** Set when the fire ran later than due: the time it was due, told in the account's zone. */
   lateDue?: string | undefined;
   promptText: PromptText;
@@ -119,6 +121,7 @@ export function wireFor(
     hostId: d.hostId as string,
     folder: d.folder as string,
     chatId: d.chatId,
+    ...(facts.nextSeq !== undefined ? { nextSeq: facts.nextSeq } : {}),
     ...(d.message ? { prompt: d.message } : {}),
     // A goal or loop starts turns with no prompt, and the host still has to know where this came from.
     ...(d.message || d.source.mark !== undefined || d.source.restricted

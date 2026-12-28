@@ -5337,6 +5337,8 @@ export const ChatSpawnRequestEvent = z
      * Optional for back-compat with unit tests; production paths always set it.
      */
     chatId: z.string().min(1).optional(),
+    /** Server → host: where the server's record of this chat ends, so the host numbers on from there. */
+    nextSeq: z.number().int().nonnegative().optional(),
     /**
      * Idempotency key for the spawn request itself — host dedupes on
      * `(accountId, 'spawn', localId)` so a surface retrying the same

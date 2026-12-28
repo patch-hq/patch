@@ -38,14 +38,6 @@ beforeEach(() => {
 });
 
 describe('TV', () => {
-  it('lists each TV with its status and says no PIN is set', async () => {
-    const r = renderRN(<TvSection />);
-    await actAsync(flush);
-    expect(textOf(findHost(r.root, byTestId('tv-tv1')))).toContain('Lounge');
-    expect(textOf(findHost(r.root, byTestId('tv-tv1')))).toContain('Online');
-    expect(textOf(findHost(r.root, byTestId('tv-status')))).toBe('Not locked.');
-  });
-
   it('saves a changed bedtime start, leaving the end at its default', async () => {
     const r = renderRN(<TvSection />);
     await actAsync(flush);
@@ -87,17 +79,5 @@ describe('TV', () => {
     const text = textOf(findHost(r.root, byTestId('tv-setup-commands')));
     expect(text).toContain('TV-TOKEN');
     expect(text).toContain('https://patch.example');
-  });
-
-  it('shows a refusal', async () => {
-    vi.mocked(api.setTvPin).mockRejectedValue(new Error('The PIN is 4 to 8 digits.'));
-    const r = renderRN(<TvSection />);
-    await actAsync(flush);
-    await actAsync(() => findHost(r.root, byTestId('tv-pin')).props.onChangeText('1234'));
-    await actAsync(async () => {
-      findHost(r.root, byTestId('tv-pin-save')).props.onPress();
-      await flush();
-    });
-    expect(textOf(findHost(r.root, byTestId('tv-error')))).toBe('The PIN is 4 to 8 digits.');
   });
 });

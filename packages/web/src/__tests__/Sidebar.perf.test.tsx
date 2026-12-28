@@ -18,14 +18,29 @@
 
 import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import { focusChat } from './helpers/focusChat.js';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 const counter = vi.hoisted(() => ({ rows: 0 }));
+
+// Rows draw their title through stripMarkdown, so its call count is the number
+// of row renders in the navigation probes.
+const titleRenders = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@patch/wire', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@patch/wire')>();
+  return {
+    ...real,
+    stripMarkdown: (text: string) => {
+      titleRenders.count++;
+      return real.stripMarkdown(text);
+    },
+  };
+});
 
 vi.mock('../components/StatusBadge.js', () => ({
   StatusBadge: ({ badge }: { badge: string }) => {
@@ -131,5 +146,88 @@ describe('sidebar render cost while a reply streams', () => {
     for (let i = 0; i < 25; i++) delta(`tok${i}`);
 
     expect(counter.rows).toBe(0);
+  });
+});
+
+const FOLDER = '/home/tom/projects/portfolio';
+
+function portfolioRow(i: number): ChatRow {
+  return {
+    pendingWake: null,
+    todos: [],
+    snoozedUntil: null,
+    chatId: `c${i}`,
+    hostId: 'd1',
+    permissionMode: 'bypassPermissions',
+    name: `chat ${i}`,
+    folder: FOLDER,
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 1000 + i,
+    lastUserActivity: 1000 + i,
+    jobId: null,
+    model: null,
+    effort: null,
+  } as unknown as ChatRow;
+}
+
+describe('Sidebar — navigating does not re-render the chat rows', () => {
+  beforeEach(() => {
+    useChatStore.setState({ chats: {}, hydrated: true });
+    useChatStore.getState().hydrate(Array.from({ length: 40 }, (_, i) => portfolioRow(i)));
+  });
+
+  it('the folder + navigates without a pass over every row', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Sidebar />
+      </MemoryRouter>,
+    );
+    titleRenders.count = 0;
+    fireEvent.click(screen.getByTestId(`folder-new-chat-${FOLDER}`));
+    // Before the fix: 40 rows x every navigation. Now only rows whose own
+    // props changed (none here) draw again.
+    expect(titleRenders.count).toBeLessThan(5);
+  });
+});
+
+const ROWS = 60;
+
+describe('Sidebar — switching chats', () => {
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    usePresenceStore.getState().setConnection('connected');
+    useChatStore.getState().hydrate(
+      Array.from({ length: ROWS }, (_, i) => ({
+        chatId: `c${i}`,
+        hostId: 'd1',
+        permissionMode: 'bypassPermissions' as const,
+        name: `chat ${i}`,
+        folder: '~/proj',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active' as const,
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: i + 1,
+        lastActivityAt: i + 1,
+      })),
+    );
+  });
+
+  it('re-renders only the rows whose highlight changed', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/chats/c0']}>
+        <Sidebar />
+      </MemoryRouter>,
+    );
+    act(() => focusChat('c0'));
+    expect(container.querySelectorAll('.sb-row').length).toBeGreaterThanOrEqual(ROWS);
+    titleRenders.count = 0;
+    act(() => focusChat('c1'));
+    expect(titleRenders.count).toBeLessThanOrEqual(4);
   });
 });

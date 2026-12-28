@@ -6,7 +6,7 @@ import React from 'react';
 import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Trash2 } from 'lucide-react-native';
-import { buildGroupOptions } from '@patch/client';
+import { buildGroupOptions, changeNow } from '@patch/client';
 import { api } from '../../src/api/rest';
 import { useRosterRows } from '../../src/stores/rosterIndex';
 import { NotLoaded } from '../../src/components/NotLoaded';
@@ -141,10 +141,8 @@ export default function JobEditor(): React.ReactElement {
       message: 'This cannot be undone.',
       action: 'Delete',
       onConfirm: () => {
-        void api
-          .deleteJob(draft.base?.id ?? '')
-          .then(() => router.back())
-          .catch((e: Error) => reportFailure('delete', e));
+        changeNow('job.delete', { id: draft.base?.id ?? '' });
+        router.back();
       },
     });
   };

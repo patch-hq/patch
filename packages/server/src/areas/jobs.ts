@@ -119,7 +119,14 @@ export function buildJobsArea(
     timeZone: () => accountZone(settings.current()),
     // A `continue` fire spawns or messages by whether its chat is in the roster; the roster is read in before the fire decides.
     chatsReady: async (chatIds) =>
-      void (await Promise.all(chatIds.map((id) => chatState.open(id)))),
+      new Map(
+        await Promise.all(
+          chatIds.map(async (id) => {
+            await chatState.open(id);
+            return [id, await core.store.records.nextSeq(id)] as const;
+          }),
+        ),
+      ),
     chatExists: (chatId) => chatState.held(chatId) !== undefined && !chatState.lostOnHost(chatId),
     // A `message` action's host is the one its target chat lives on.
     chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,

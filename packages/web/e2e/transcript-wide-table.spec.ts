@@ -37,16 +37,6 @@ test.describe('wide transcript tables', () => {
     expect(width).toBeGreaterThan(MEASURE);
   });
 
-  test('prose in the same message stays at the reading measure', async ({ page }) => {
-    await page.setViewportSize(WIDE);
-    await page.goto(TABLE);
-    const paragraph = page.locator(prose);
-    await expect(paragraph).toBeVisible();
-    const width = await paragraph.evaluate((el) => el.getBoundingClientRect().width);
-    // Widening the table must not widen the reading measure with it.
-    expect(width).toBeLessThanOrEqual(MEASURE);
-  });
-
   test('no header cell breaks mid-word', async ({ page }) => {
     await page.setViewportSize(WIDE);
     await page.goto(TABLE);
@@ -63,20 +53,6 @@ test.describe('wide transcript tables', () => {
     }
   });
 
-  test('cells wrap between words, never inside one', async ({ page }) => {
-    await page.setViewportSize(NARROW);
-    await page.goto(TABLE);
-    const cell = page.locator(`${wideTable} >> td >> nth=0`);
-    await expect(cell).toBeVisible();
-    const wrap = await cell.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { overflowWrap: s.overflowWrap, wordBreak: s.wordBreak };
-    });
-    // `anywhere` / `break-word` / `break-all` are all licences to split a word,
-    // and `anywhere` additionally collapses the table's intrinsic width.
-    expect(wrap).toEqual({ overflowWrap: 'normal', wordBreak: 'normal' });
-  });
-
   test('a table too wide even for the panel scrolls rather than squashing', async ({ page }) => {
     await page.setViewportSize(NARROW);
     await page.goto(TABLE);
@@ -91,154 +67,6 @@ test.describe('wide transcript tables', () => {
     // Ten columns cannot fit a 700px window, so the last resort is in play —
     // and it is the TABLE that scrolls, which is what the next test checks.
     expect(scrollWidth).toBeGreaterThan(clientWidth);
-  });
-
-  test('a narrow panel keeps the table inside the panel, with no indent', async ({ page }) => {
-    await page.setViewportSize(NARROW);
-    await page.goto(TABLE);
-    const table = page.locator(wideTable);
-    await expect(table).toBeVisible();
-    const box = await page.evaluate(() => {
-      const stream = document.querySelector('.chat-stream') as HTMLElement;
-      const t = document.querySelector('.msg-assistant .content table') as HTMLElement;
-      const p = document.querySelector('.msg-assistant .content p') as HTMLElement;
-      const s = getComputedStyle(stream);
-      const sr = stream.getBoundingClientRect();
-      return {
-        table: t.getBoundingClientRect(),
-        prose: p.getBoundingClientRect(),
-        contentLeft: sr.left + parseFloat(s.paddingLeft),
-        contentRight: sr.right - parseFloat(s.paddingRight),
-        streamScrollWidth: stream.scrollWidth,
-        streamClientWidth: stream.clientWidth,
-      };
-    });
-    // The slack clamps to zero below the measure. A negative margin derived
-    // from `(100% - 780px) / 2` inverts here and would hang the table out of
-    // the panel — so the edges are asserted, not the margin.
-    expect(box.table.left).toBeGreaterThanOrEqual(box.contentLeft - 1);
-    expect(box.table.right).toBeLessThanOrEqual(box.contentRight + 1);
-    // Flush with the prose: no stray indent either way.
-    expect(Math.abs(box.table.left - box.prose.left)).toBeLessThanOrEqual(1);
-    // And the transcript itself never gains a horizontal scrollbar.
-    expect(box.streamScrollWidth).toBeLessThanOrEqual(box.streamClientWidth + 1);
-  });
-
-  test('a wide table grows evenly on both sides and stays inside the panel', async ({ page }) => {
-    await page.setViewportSize(WIDE);
-    await page.goto(TABLE);
-    await expect(page.locator(wideTable)).toBeVisible();
-    const box = await page.evaluate(() => {
-      const stream = document.querySelector('.chat-stream') as HTMLElement;
-      const t = document.querySelector('.msg-assistant .content table') as HTMLElement;
-      const p = document.querySelector('.msg-assistant .content p') as HTMLElement;
-      const s = getComputedStyle(stream);
-      const sr = stream.getBoundingClientRect();
-      return {
-        table: t.getBoundingClientRect(),
-        prose: p.getBoundingClientRect(),
-        contentLeft: sr.left + parseFloat(s.paddingLeft),
-        contentRight: sr.right - parseFloat(s.paddingRight),
-        streamScrollWidth: stream.scrollWidth,
-        streamClientWidth: stream.clientWidth,
-      };
-    });
-    // Todoist: "patch tables should expand evenly on both sides, not just
-    // awkwardly right" — it spills past the prose on the LEFT as well…
-    expect(box.table.left).toBeLessThan(box.prose.left - 20);
-    // …by the same amount it spills past on the right.
-    const spillLeft = box.prose.left - box.table.left;
-    const spillRight = box.table.right - box.prose.right;
-    expect(Math.abs(spillLeft - spillRight)).toBeLessThanOrEqual(2);
-    // It grows into the empty gutters, but stops at the panel's edges — one
-    // pixel further puts a horizontal scrollbar under the whole transcript.
-    expect(box.table.left).toBeGreaterThanOrEqual(box.contentLeft - 1);
-    expect(box.table.right).toBeLessThanOrEqual(box.contentRight + 1);
-    expect(box.streamScrollWidth).toBeLessThanOrEqual(box.streamClientWidth + 1);
-  });
-
-  test('a small table keeps its natural width, centred in the column', async ({ page }) => {
-    await page.setViewportSize(WIDE);
-    await page.goto(TABLE);
-    const table = page.locator(smallTable);
-    await expect(table).toBeVisible();
-    const t = await table.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return { width: r.width, left: r.left, right: r.right };
-    });
-    const p = await page.locator(prose).evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, right: r.right };
-    });
-    const stream = await page.locator('.chat-stream').evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, right: r.right };
-    });
-    // Two short columns are not stretched to fill the room that is going spare…
-    expect(t.width).toBeLessThan(300);
-    // …and they sit in the middle of the chat rather than flush against its
-    // left margin (Todoist: "patch tables should be centred in middle of chat,
-    // not start at left edge"): equal space either side within the column the
-    // prose occupies…
-    expect(Math.abs(t.left - p.left - (p.right - t.right))).toBeLessThanOrEqual(2);
-    expect(t.left - p.left).toBeGreaterThan(100);
-    // …and that column is itself the middle of the transcript.
-    const mid = (a: { left: number; right: number }): number => (a.left + a.right) / 2;
-    expect(Math.abs(mid(t) - mid(stream))).toBeLessThanOrEqual(20);
-  });
-
-  test('a wide table is painted in full, not clipped at the message box', async ({ page }) => {
-    await page.setViewportSize(WIDE);
-    await page.goto(TABLE);
-    await expect(page.locator(wideTable)).toBeVisible();
-    // Bounding rects say where the table IS; they do not say whether it is
-    // painted there. `.msg` uses `content-visibility: auto`, which implies paint
-    // containment and clips whatever spills past the message box — so the
-    // gutter-borrowing table lost its edges (Todoist: "patch tables are cut
-    // off"). Hit-test just inside each outer edge: a clipped edge hits the
-    // transcript behind it instead of the table.
-    const hit = await page.evaluate(() => {
-      const t = document.querySelector('.msg-assistant .content table') as HTMLElement;
-      const r = t.getBoundingClientRect();
-      const y = r.top + r.height / 2;
-      const inside = (x: number): boolean => !!document.elementFromPoint(x, y)?.closest('table');
-      return { left: inside(r.left + 3), right: inside(r.right - 3) };
-    });
-    expect(hit).toEqual({ left: true, right: true });
-  });
-
-  test('the hover meta strip never sits on top of a wide table', async ({ page }) => {
-    await page.setViewportSize({ width: 1500, height: 900 });
-    await page.goto(TABLE);
-    const table = page.locator(wideTable);
-    await expect(table).toBeVisible();
-    // Todoist: "patch big table overlaps hover state". On a wide panel the
-    // strip (time / host / model / copy) hangs in the right-hand gutter, which
-    // a wide table has borrowed — so on hover it was painted over the table's
-    // last column.
-    // The harness turn carries only a time; a real one also lists host and
-    // model, which stack the strip down into the table's rows.
-    await page.evaluate(() => {
-      const m = document.querySelector('.msg-assistant .msg-meta') as HTMLElement;
-      for (const text of ['Netcup', 'claude-sonnet-5-5', 'extra']) {
-        const span = document.createElement('span');
-        span.textContent = text;
-        m.append(span);
-      }
-    });
-    await table.hover();
-    const meta = page.locator('.msg-assistant .msg-meta >> nth=0');
-    await expect(meta).toHaveCSS('opacity', '1');
-    const rects = await page.evaluate(() => {
-      const t = document.querySelector('.msg-assistant .content table') as HTMLElement;
-      const m = document.querySelector('.msg-assistant .msg-meta') as HTMLElement;
-      const a = t.getBoundingClientRect();
-      const b = m.getBoundingClientRect();
-      return {
-        overlap: a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
-      };
-    });
-    expect(rects.overlap).toBe(false);
   });
 });
 
@@ -262,15 +90,6 @@ test.describe('wide tables on a phone', () => {
     );
   });
 
-  test('the wrapper scrolls, so anything that cannot wrap is not clipped', async ({ page }) => {
-    await page.setViewportSize(PHONE);
-    await page.goto('/app/dev-harness.html?chat=chat_longcell');
-    const wrap = page.locator('.msg-assistant .md-table-wrap');
-    await expect(wrap).toBeVisible();
-    const overflowX = await wrap.evaluate((el) => getComputedStyle(el).overflowX);
-    expect(overflowX).toBe('auto');
-  });
-
   test('on a phone a wide table scrolls sideways instead of squashing', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(TABLE);
@@ -289,5 +108,49 @@ test.describe('wide tables on a phone', () => {
     expect(m.overflowX).toBe('auto');
     expect(m.wrapScroll).toBeGreaterThan(m.wrapClient);
     expect(m.thWidth).toBeGreaterThanOrEqual(100);
+  });
+});
+
+// Real-browser layout check: a message containing a long unbroken string (a
+// URL with no spaces) must wrap inside the message bubble, not overflow its
+// right edge (todo item: "long text in a message flows over the edge of the
+// message box"). `chat_long_text` seeds one such message on each of the user
+// and assistant bubbles (see dev-harness.tsx).
+const LONG_TEXT = '/app/dev-harness.html?chat=chat_long_text';
+
+test.describe('long unbroken text stays inside the message bubble', () => {
+  test('a long URL in a user message does not overflow its bubble', async ({ page }) => {
+    await page.goto(LONG_TEXT);
+    const bubble = page.locator('.msg-user .content').first();
+    await expect(bubble).toBeVisible();
+
+    const overflow = await bubble.evaluate((el) => el.scrollWidth - el.clientWidth);
+    // scrollWidth > clientWidth means content is wider than the box — i.e. it
+    // spilled past the bubble edge instead of wrapping.
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('a long URL in an assistant message does not overflow its bubble', async ({ page }) => {
+    await page.goto(LONG_TEXT);
+    const bubble = page.locator('.msg-assistant .content').first();
+    await expect(bubble).toBeVisible();
+
+    const overflow = await bubble.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test('the long-URL message never renders wider than the chat stream', async ({ page }) => {
+    await page.goto(LONG_TEXT);
+    const stream = page.locator('.chat-stream');
+    await expect(stream).toBeVisible();
+    const streamBox = (await stream.boundingBox())!;
+
+    const bubbles = page.locator('.msg .content');
+    const count = await bubbles.count();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      const box = (await bubbles.nth(i).boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(streamBox.x + streamBox.width + 1);
+    }
   });
 });

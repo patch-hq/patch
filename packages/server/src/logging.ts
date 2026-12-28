@@ -1,5 +1,5 @@
 import type { HostLink } from './host-link.js';
-import { type IssueFiler, hostTurnFailureReport } from './issue-filer.js';
+import { type IssueFiler, type RefusedEntry, hostTurnFailureReport } from './issue-filer.js';
 import { isPeerWsProtocolError } from './ws-peer-errors.js';
 
 export const PINO_REDACT_PATHS = [
@@ -71,6 +71,9 @@ function errorLogReport(args: unknown[]) {
     message: msg && err instanceof Error ? `${msg}: ${err.message}` : message,
     stack: err instanceof Error ? err.stack : undefined,
     surface: 'server' as const,
+    ...(typeof first === 'object' && first !== null && 'refusedEntry' in first
+      ? { refusedEntry: first.refusedEntry as RefusedEntry }
+      : {}),
   };
 }
 

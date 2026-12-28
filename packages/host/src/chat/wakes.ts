@@ -76,7 +76,7 @@ export class ChatWakes {
       message,
       localId: randomUUID(),
       origin: 'machine',
-      ...(restricted ? { restricted } : {}),
+      restricted: restricted === true,
     });
   }
 }

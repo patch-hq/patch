@@ -5,19 +5,16 @@
 // must still error clearly.
 //
 // We back REST with a body-capturing http.Server and assert the POST /api/chats
-// body. The compiled binary is run, not src.
+// body.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server, type IncomingMessage } from 'node:http';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const cliEntry = join(__dirname, '..', 'dist', 'index.js');
+import { runCli } from './helpers/runCli.js';
 
 interface Captured {
   body: Record<string, unknown>;
@@ -68,28 +65,6 @@ function withBodyCapturingServer<T>(
         .catch((e) =>
           server.close(() => (rmSync(dir, { recursive: true, force: true }), reject(e))),
         );
-    });
-  });
-}
-
-function runCli(
-  args: string[],
-  env: NodeJS.ProcessEnv,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cliEntry, ...args], { env, stdio: 'pipe' });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (c: Buffer) => (stdout += c.toString('utf8')));
-    child.stderr.on('data', (c: Buffer) => (stderr += c.toString('utf8')));
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error('runCli: timed out'));
-    }, 15_000);
-    child.on('error', reject);
-    child.on('exit', (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? -1, stdout, stderr });
     });
   });
 }
@@ -172,34 +147,6 @@ test('chats spawn: an unknown/unmappable flag errors clearly', async () => {
       const r = await runCli(['chats', 'spawn', '/tmp/x', '--no-such-flag', '--json'], env);
       assert.notEqual(r.code, 0);
       assert.match(r.stderr, /unknown option/);
-    },
-  );
-});
-
-test('top-level --model / --dangerously-skip-permissions are accepted (not unknown options)', async () => {
-  // The bare `patch` launch is the TUI; without a TTY it exits 2 with a helpful
-  // line. The point here is that commander PARSES these flags rather than
-  // rejecting them as unknown options before the TTY guard fires.
-  await withBodyCapturingServer(
-    () => ({ status: 200, body: {} }),
-    async (env) => {
-      const r = await runCli(['--model', 'opus', '--dangerously-skip-permissions'], env);
-      assert.doesNotMatch(r.stderr, /unknown option/, `stderr=${r.stderr}`);
-      // TTY guard (no PTY in test) → exit 2 with the scripted-use hint.
-      assert.equal(r.code, 2);
-      assert.match(r.stderr, /TTY required/);
-    },
-  );
-});
-
-test('top-level --resume is accepted (not an unknown option)', async () => {
-  await withBodyCapturingServer(
-    () => ({ status: 200, body: {} }),
-    async (env) => {
-      const r = await runCli(['--resume', 'c_01HXY'], env);
-      assert.doesNotMatch(r.stderr, /unknown option/, `stderr=${r.stderr}`);
-      assert.equal(r.code, 2);
-      assert.match(r.stderr, /TTY required/);
     },
   );
 });

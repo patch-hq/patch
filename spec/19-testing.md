@@ -14,9 +14,7 @@ Every test belongs to exactly one of five layers. A layer is defined by what is 
 
 ## Unit
 
-Coverage is enforced at 100% so that it fails rather than warns. Exclusions are permitted only for files with no runtime logic, and each exclusion carries its reason.
-
-Coverage is a floor, not evidence. A package at 100% with every seam substituted has shown that its branches execute, not that its feature works.
+No coverage figure is required. Coverage shows that a line ran, not that anything would notice it breaking, and a target is met fastest by tests that catch nothing.
 
 Test discovery is by pattern, never by a hand-maintained list of files. A list silently drops any test file nobody remembered to add, which makes the suite quietly smaller than it looks.
 
@@ -56,7 +54,7 @@ The status rules in `12-error-and-offline.md` are required checks:
 - Unit: for every status, every allowed transition is accepted and every other one is refused by the server.
 - Integration, back end: each fact that moves a status, produced for real. A host killed mid-turn makes the chat host offline, never running and never failed. A server restarted mid-turn leaves nothing failed. A host restarted while a turn's process lives on shows host restarting and then the turn's own status. A message to an offline host is queued and runs when the host returns. A turn whose process dies shows interrupted. A limit pauses the chat until its reset; a sign-out makes it wait for sign-in.
 - Integration, front end: the rendered status is the one the server sent, including when the transcript's own events would suggest another.
-- Source scan: a test reads every surface's source (web, mobile, CLI) and fails if one derives a status itself — reading the retired `activity`, holding an optimistic or tool-call status, or treating a pending permission, a declared question or the lifecycle `errored` flag as a status (`packages/wire/test/surface-status-scan.test.ts`).
+- Lint: a rule covers every surface's source (web, mobile, desktop, CLI) and fails if one derives a status itself — reading the retired `activity`, holding an optimistic or tool-call status, or treating a pending permission, a declared question or the lifecycle `errored` flag as a status (`patch/surface-status` in `scripts/lint/patch-rules.mjs`).
 
 ## Browser
 
@@ -86,11 +84,22 @@ A test removes what it creates when it finishes, including after a failing asser
 
 A test that drives a real agent gives that agent no route off its own host. The tools it is told to use are present before the run starts, and a missing one fails the run rather than degrading it, because an agent that cannot find the tool it was told to call reaches for whatever else looks equivalent — and the command line tool on the host's path acts on the host. The shell is withheld from such a session, since instructions in a prompt constrain what an agent intends, not what it can do.
 
+## Writing a test
+
+1. Name the break a user would notice that the test catches. If there is none, do not write it.
+2. Test each behaviour once, at the cheapest layer that can catch it breaking.
+3. Extend the file that already covers the subject before creating a new one.
+4. Do not pin colours, pixel sizes, wording or constants, and do not restate a table or schema from the code.
+5. Do not search source or CSS as text. A rule about source is a lint rule.
+6. Wait for an event or use a fake clock, never a fixed sleep. Do not start the whole app to test plain logic.
+7. Go in through the public entry point, and substitute only what is outside Patch: the network, the clock, the platform, the AI providers. A refactor that changes no behaviour should break no test; if one does, fix or delete that test.
+8. Never write a test to raise coverage.
+
 ## Which layers a change requires
 
 | Change                                             | Layers                                             |
 | -------------------------------------------------- | -------------------------------------------------- |
-| Any change at all                                  | Unit                                               |
+| Logic, a branch or an error path                   | Unit                                               |
 | A new or altered wire event or field               | Contract                                           |
 | Behaviour that crosses a process or component seam | Integration                                        |
 | Behaviour a user sees rendered                     | Browser, when it depends on layout or real styling |
@@ -101,12 +110,12 @@ A test that drives a real agent gives that agent no route off its own host. The 
 
 ## Regression tests
 
-Every bug fixed gets a test. It goes at the layer where the bug was observable, which is frequently not the layer where the code changed. A rendering bug caused by a controller is a rendering bug: a unit test on the controller passes in ignorance of it, because the thing that was broken was the rendered result.
+Every bug fixed gets one test, which replaces any weaker test of the same behaviour. It goes at the layer where the bug was observable, which is frequently not the layer where the code changed. A rendering bug caused by a controller is a rendering bug: a unit test on the controller passes in ignorance of it, because the thing that was broken was the rendered result.
 
 The test must fail before the fix and pass after it, and that failure must be demonstrated by running it against the unfixed code rather than assumed. A regression test that never actually failed is a test of the fix's presence, not of the bug's absence.
 
 ## Verification
 
-One command runs every layer that runs unattended: lint, types, unit with coverage, contract, integration, browser, and the check for mocks leaking into shipped code.
+One command runs every layer that runs unattended: lint, types, unit, contract, integration, browser, and the check for mocks leaking into shipped code.
 
 It is the whole gate; there is no separate pipeline to satisfy. Deploying runs it first and refuses to deploy if it fails.

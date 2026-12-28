@@ -142,7 +142,7 @@ export class ChatPermissions {
     branchId?: string,
     decisionReason?: string,
   ): Promise<PermissionResult> {
-    const mode = this.host.permissionMode.running(chatId);
+    const mode = this.host.permissionMode.running(chatId, branchId);
     const refused = refusal({
       tool,
       mode,

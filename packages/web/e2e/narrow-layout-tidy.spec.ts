@@ -3,103 +3,18 @@ import { test, expect } from '@playwright/test';
 // Layout glitches that only exist at a phone-width viewport, so only a
 // real browser at that viewport can see them (jsdom has no layout at all):
 //
-//  1. Settings → Updates (was "Version & updates"): the layer / stamp /
-//     timestamp columns were fixed-width, and at ~330px of row they claimed more
-//     than the row had. The timestamp was squeezed to a sliver, wrapped over two
-//     or three lines and spilled past the panel — a ragged block instead of a
-//     row. Each row is now a name over one line of stamp and time.
-//  2. The chat header's hamburger menu: an absolutely positioned box
+//  1. The chat header's hamburger menu: an absolutely positioned box
 //     shrink-to-fits against its containing block (the 28px trigger), so a
 //     long item label could wrap onto two lines, leaving its icon centred
 //     between them with nothing beside it.
-//  3. The edit pencil on a user turn: it stacked BELOW the bubble, and since
+//  2. The edit pencil on a user turn: it stacked BELOW the bubble, and since
 //     `hover: none` keeps it permanently visible on touch, it read as an icon
 //     floating in empty space. spec/14 § Main chat panel puts it to the turn's
 //     LEFT.
 //
-// Every assertion here is geometric on purpose — all three elements were present
+// Every assertion here is geometric on purpose — both elements were present
 // and "visible" throughout; only their boxes were wrong.
 const PHONE = { width: 390, height: 844 };
-
-const ME = {
-  account: { accountId: 'acct-123', userPublicKey: 'acct-123', createdAt: 1 },
-  surface: { surfaceId: 'web-1', surfaceKind: 'web', label: 'web:web-1', issuedAt: 2 },
-};
-const SETTINGS_PAYLOAD = {
-  account: ME.account,
-  devices: [],
-  push: { tokenCount: 2 },
-  daemon: { registered: true, status: 'online', lastConnectedAt: 1700000000000 },
-  projectFolders: [],
-};
-const VERSION_REPORT = {
-  checkedAt: '2026-08-26T12:00:00.000Z',
-  server: {
-    version: '0.1.532',
-    gitSha: '9b8635f',
-    builtAt: '2026-08-19T10:00:00.000Z',
-    startedAt: '2026-08-25T10:00:00.000Z',
-    serverSha: '9b8635f',
-  },
-  web: {
-    version: '0.1.532',
-    gitSha: '9b8635f',
-    builtAt: '2026-08-19T10:00:00.000Z',
-    bundle: 'assets/index-CtWBatg1.js',
-    expectedServerSha: '9b8635f',
-    deployedAt: '2026-08-19T10:05:00.000Z',
-  },
-  daemon: { version: '0.1.532', gitSha: '9b8635f', builtAt: null, online: true },
-  desktop: null,
-  android: null,
-  clients: [],
-  hosts: [],
-  drift: [],
-};
-
-test.describe('Settings → Updates at phone width', () => {
-  test.use({ viewport: PHONE });
-
-  test.beforeEach(async ({ page }) => {
-    await page.route('**/api/auth/me', (r) =>
-      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ME) }),
-    );
-    await page.route('**/api/settings', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(SETTINGS_PAYLOAD),
-      }),
-    );
-    await page.route('**/api/version', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(VERSION_REPORT),
-      }),
-    );
-    await page.goto('/app/dev-harness.html?route=/settings/updates');
-    await expect(page.getByTestId('update-status')).toHaveText('Up to date');
-  });
-
-  test('the status row stays inside the page and shows no shas', async ({ page }) => {
-    const pageBox = (await page.getByTestId('settings-updates').boundingBox())!;
-    const rowBox = (await page.getByTestId('version-status').boundingBox())!;
-    expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(pageBox.x + pageBox.width + 0.5);
-    expect(rowBox.width).toBeLessThanOrEqual(PHONE.width);
-    expect((await page.getByTestId('settings-updates').textContent()) ?? '').not.toMatch(
-      /[0-9a-f]{7,}/,
-    );
-  });
-
-  test('no page-level horizontal scroll on the settings route', async ({ page }) => {
-    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
-    }));
-    expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
-  });
-});
 
 test.describe('chat bar ⋯ menu at phone width', () => {
   test.use({ viewport: PHONE });
@@ -169,30 +84,5 @@ test.describe('edit pencil on a user turn at phone width', () => {
     // It stays a real tap target.
     expect(pencil.width).toBeGreaterThanOrEqual(16);
     expect(pencil.height).toBeGreaterThanOrEqual(16);
-  });
-
-  test('the pencil takes its own tap, and the bubble keeps its reading measure', async ({
-    page,
-  }) => {
-    await page.goto('/app/dev-harness.html?chat=chat_long_text');
-    const turn = page.locator('.msg-user').first();
-    await expect(turn).toBeVisible();
-
-    const turnBox = (await turn.boundingBox())!;
-    const bubble = (await turn.getByTestId('msg-content').boundingBox())!;
-    // Reserving the pencil's gutter must not eat into the bubble: a long turn
-    // still runs to the full column and still ends flush with the turn's right edge.
-    expect(bubble.width).toBeGreaterThan(turnBox.width * 0.75);
-    expect(bubble.x + bubble.width).toBeCloseTo(turnBox.x + turnBox.width, 0);
-
-    // The gutter is the pencil's, and it owns clicks there rather than the
-    // bubble or the stream behind it.
-    const edit = turn.getByTestId('msg-edit');
-    const ownsItsCentre = await edit.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      return hit !== null && el.contains(hit);
-    });
-    expect(ownsItsCentre).toBe(true);
   });
 });

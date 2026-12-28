@@ -15,6 +15,7 @@ import {
   queryHost,
   byTestId,
   hasText,
+  textOf,
   actAsync,
   flush,
 } from './testUtils/render';
@@ -23,7 +24,7 @@ import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 
-import { clearDeviceCopies } from '@patch/client';
+import { ApiError, clearDeviceCopies } from '@patch/client';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
@@ -373,18 +374,50 @@ describe('Jobs tab — delete', () => {
     expect(api.deleteJob).not.toHaveBeenCalled();
   });
 
-  it('confirming removes the row and calls deleteJob', async () => {
-    listJobsSpy.mockResolvedValueOnce({ jobs: [JOB] }).mockResolvedValue({ jobs: [] });
-    const r = renderRN(<Jobs />);
-    await flush();
+  const confirmDelete = async (r: ReturnType<typeof renderRN>): Promise<void> => {
     findHost(r.root, byTestId('job-delete-j1')).props.onPress();
     const alert = __getLastAlert();
     await actAsync(async () => {
       alert!.buttons!.find((b) => b.text === 'Delete')!.onPress!();
       await flush();
     });
-    expect(api.deleteJob).toHaveBeenCalledWith('j1');
+  };
+
+  it('confirming hides the row at once, with no connection, and sends the delete when it can', async () => {
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
+    const deleteSpy = vi.fn().mockReturnValue(new Promise(() => {}));
+    mockClientApi({ deleteJob: deleteSpy });
+    const r = renderRN(<Jobs />);
+    await flush();
+    expect(findHost(r.root, byTestId('job-delete-j1')).props['disabled']).toBeFalsy();
+    await confirmDelete(r);
+    expect(deleteSpy).toHaveBeenCalledWith('j1', expect.anything());
     expect(visibleRowIds(r)).toEqual([]);
+  });
+
+  it('a delete the server refuses brings the row back with the refusal and Send again / Discard', async () => {
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
+    mockClientApi({ deleteJob: vi.fn().mockRejectedValue(new ApiError(403, 'forbidden', null)) });
+    const r = renderRN(<Jobs />);
+    await flush();
+    await confirmDelete(r);
+    await actAsync(flush);
+    expect(visibleRowIds(r)).toEqual(['j1']);
+    const note = findAllHost(r.root, (i) =>
+      String(i.props['testID'] ?? '').startsWith('job-change-note-'),
+    );
+    expect(note).toHaveLength(1);
+    expect(textOf(note[0]!)).toContain('Delete job');
+    const discard = findAllHost(r.root, (i) =>
+      String(i.props['testID'] ?? '').startsWith('job-change-discard-'),
+    )[0]!;
+    await actAsync(async () => {
+      discard.props.onPress();
+      await flush();
+    });
+    expect(
+      findAllHost(r.root, (i) => String(i.props['testID'] ?? '').startsWith('job-change-note-')),
+    ).toHaveLength(0);
   });
 
   it('cancelling does nothing', async () => {

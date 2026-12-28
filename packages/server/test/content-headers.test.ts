@@ -155,8 +155,6 @@ describe('content routes', () => {
 
   interface ContentRoute {
     name: string;
-    /** The route can be satisfied by a cookie or bearer credential. */
-    credentialed: boolean;
     /** An agent, host or uploader declares the type; otherwise the route fixes it. */
     declares: boolean;
     fixedType?: string;
@@ -166,14 +164,12 @@ describe('content routes', () => {
   const ROUTES: ContentRoute[] = [
     {
       name: 'artifact page',
-      credentialed: true,
       declares: false,
       fixedType: 'text/html; charset=utf-8',
       get: async () => app.inject({ url: await publish({ html: '<html></html>' }), headers: auth }),
     },
     {
       name: 'artifact raw',
-      credentialed: true,
       declares: true,
       get: async (contentType) =>
         app.inject({
@@ -183,14 +179,12 @@ describe('content routes', () => {
     },
     {
       name: 'chat attachment',
-      credentialed: true,
       declares: true,
       get: async (mime) =>
         app.inject({ url: await upload('/api/chats/c1/attachment', mime), headers: auth }),
     },
     {
       name: 'new-chat draft attachment',
-      credentialed: true,
       declares: true,
       get: async (mime) =>
         app.inject({
@@ -200,16 +194,14 @@ describe('content routes', () => {
     },
     {
       name: 'blob',
-      credentialed: false,
       declares: true,
       get: async (mime) => {
         link.mime = mime;
-        return app.inject({ url: `/api/chats/c1/blob/${sha()}` });
+        return app.inject({ url: `/api/chats/c1/blob/${sha()}`, headers: auth });
       },
     },
     {
       name: 'context blob',
-      credentialed: true,
       declares: true,
       get: async (mime) => {
         link.mime = mime;
@@ -240,7 +232,6 @@ describe('content routes', () => {
     },
     {
       name: 'read aloud',
-      credentialed: true,
       declares: true,
       get: async (mime) => {
         link.mime = mime;
@@ -254,7 +245,6 @@ describe('content routes', () => {
     },
     {
       name: 'host file raw',
-      credentialed: true,
       declares: false,
       fixedType: 'image/svg+xml',
       get: async () => app.inject({ url: '/api/hosts/d1/files/raw?path=/a/x.svg', headers: auth }),
@@ -276,6 +266,6 @@ describe('content routes', () => {
     expect(res.headers['referrer-policy']).toBe('no-referrer');
     expect(res.headers['cache-control']).toEqual(expect.any(String));
     expect(res.headers['content-security-policy']).toBe(policy.sandbox ? CONTENT_CSP : undefined);
-    if (route.credentialed) expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });
 });

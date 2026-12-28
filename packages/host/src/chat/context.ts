@@ -120,6 +120,8 @@ export interface ChatContext {
   readonly running: RunningWork;
 
   listAll(): ChatState[];
+  peekChat(chatId: string): ChatState | undefined;
+  allChatIds(): string[];
   stopChat(chatId: string, by: StopActor): Promise<void>;
   harnessConfig: NonNullable<HostOptions['harnessConfig']>;
   mcpServerFor(

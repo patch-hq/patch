@@ -55,3 +55,34 @@ describe('a surface frame about a registered chat the server has not loaded', ()
     expect(seen.every((s) => s.held === 'host-1')).toBe(true);
   });
 });
+
+describe('a stop handed to a host', () => {
+  it('is remembered as unanswered before anything else runs, so a host that dies at once is still reported', async () => {
+    const order: string[] = [];
+    const row = { chatId: 'chat-1', hostId: 'host-1' };
+    const chatState = new LiveChatState({
+      roster: { get: async () => row } as never,
+      logger,
+    });
+    const frames = new SurfaceFrames({
+      logger,
+      registry: { isRegisteredHost: () => true, registeredHostIds: () => ['host-1'] },
+      chatState,
+      hostLink: {
+        send: () => {
+          order.push('sent');
+          queueMicrotask(() => order.push('host gone'));
+          return true;
+        },
+        hostId: () => null,
+      },
+      hostPresence: { noteUnanswered: () => order.push('noted') },
+      serverQueue: { dropMachine: () => {} },
+      connections: { sendToSurface: vi.fn() },
+    } as unknown as SurfaceFramesDeps);
+    const conn = { surfaceId: 's1', accountId: 'a', watchedChats: new Set<string>() } as never;
+    frames.handle(conn, { type: 'chat.stop_request', chatId: 'chat-1' }, logger);
+    await vi.waitFor(() => expect(order).toHaveLength(3));
+    expect(order).toEqual(['sent', 'noted', 'host gone']);
+  });
+});

@@ -36,15 +36,4 @@ describe('chat.message hookTrigger', () => {
     };
     expect(decode(encode(ev))).toEqual(ev);
   });
-
-  it('is optional, so a host that predates it still sends a valid message', () => {
-    const parsed = ChatMessageEvent.parse({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: 'hello',
-      seq: 1,
-    });
-    expect(parsed.hookTrigger).toBeUndefined();
-  });
 });

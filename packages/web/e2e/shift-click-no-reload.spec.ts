@@ -24,9 +24,14 @@ test.describe('shift-click', () => {
     });
 
     await row.click({ modifiers: ['Shift'] });
-    // Give the browser's own link handling the chance to fire before asserting
-    // that it did not.
-    await page.waitForTimeout(800);
+    // Let the browser finish handling the click, as a frame boundary, before asserting
+    // that no window opened.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
 
     expect(context.pages()).toHaveLength(1);
     expect(await page.evaluate(() => (window as unknown as { __alive?: number }).__alive)).toBe(1);

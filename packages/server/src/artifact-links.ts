@@ -5,17 +5,14 @@
 //   - `?link=`: a link from `links.ts`. A signed-in browser that opened the bare
 //     address is given one that may also save the page's state; "anyone with the
 //     link" sharing gives one that may only read.
-//   - `?sig=`: permanent, signed over (chat, artifact); what a chat card carries
-//     and what opens only while `oldFileAddresses()`.
 // The bare address carries neither, so it needs sign-in: a surface asks for a
 // link with its credential before it loads one.
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createLinks, type LinkRefusal, type LinkScope } from './links.js';
-import { oldFileAddresses } from './media-links.js';
 import type { SealedStore } from './sealed-store.js';
 import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
 
@@ -24,7 +21,7 @@ const SHARE_TTL_MS = 30 * 24 * 3600 * 1000;
 /** A `.share` file that holds a bare token: the `?share=<token>` form of share link. */
 const OLD_SHARE_RE = /^[0-9a-f]{64}$/;
 
-export type LinkQuery = { sig?: string; link?: string; share?: string };
+export type LinkQuery = { link?: string; share?: string };
 
 export type ArtifactAccess =
   | { scope: LinkScope }
@@ -61,13 +58,11 @@ export function artifactTabPath(chatId: string, artifactId: string): string {
 }
 
 export interface ArtifactLinks {
-  /** The address a publish hands back, for the chat card. */
-  appUrl(chatId: string, artifactId: string): string;
   /** The address with a read link on it, for a surface's image, video or download. */
   readUrl(chatId: string, artifactId: string, expiresAt: number): string;
   /**
-   * What the request may do: a signed-in caller and the in-app link may write, a link has its
-   * own scope. A credential that is presented must be good: a link does not rescue it.
+   * What the request may do: a signed-in caller may write, a link has its own scope. A credential
+   * that is presented must be good: a link does not rescue it.
    */
   access(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
@@ -96,8 +91,6 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
     const y = Buffer.from(b);
     return x.length === y.length && timingSafeEqual(x, y);
   };
-  const appSig = (chatId: string, artifactId: string): string =>
-    createHmac('sha256', secret).update(`app|${chatId}|${artifactId}`).digest('hex');
   const resource = (chatId: string, artifactId: string): string =>
     `artifact|${chatId}|${artifactId}`;
 
@@ -151,22 +144,16 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
         ? { scope: 'write' }
         : { refused: 'unauthenticated' };
     }
-    const { sig, link } = req.query;
-    if (typeof link === 'string') {
-      const verdict = links.check(
-        link,
-        resource(chatId, artifactId),
-        readShare(chatId, artifactId).rev,
-        Date.now(),
-      );
-      if ('scope' in verdict) return verdict;
-      return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
-    }
-    if (!oldFileAddresses() || typeof sig !== 'string' || !same(sig, appSig(chatId, artifactId))) {
-      return { refused: 'unauthenticated' };
-    }
-    // Turning sharing off ends the `?sig=` address too: the counter has moved.
-    return readShare(chatId, artifactId).rev === 0 ? { scope: 'write' } : { refused: 'revoked' };
+    const { link } = req.query;
+    if (typeof link !== 'string') return { refused: 'unauthenticated' };
+    const verdict = links.check(
+      link,
+      resource(chatId, artifactId),
+      readShare(chatId, artifactId).rev,
+      Date.now(),
+    );
+    if ('scope' in verdict) return verdict;
+    return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
   }
 
   function movedShare(
@@ -236,10 +223,6 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
   }
 
   return {
-    appUrl: (chatId, artifactId) =>
-      oldFileAddresses()
-        ? `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`
-        : artifactPath(chatId, artifactId),
     readUrl: (chatId, artifactId, expiresAt) =>
       linkUrl(chatId, artifactId, 'read', expiresAt, readShare(chatId, artifactId).rev),
     access,

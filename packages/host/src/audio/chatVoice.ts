@@ -865,7 +865,7 @@ export function createChatVoice(deps: {
         origin: 'machine',
         fromAgent: true,
         source: { kind: 'chat', chatId: from.chatId, title: from.name },
-        ...(restricted ? { restricted: true as const } : {}),
+        restricted,
       })
       .catch((err: Error) =>
         logger.error(

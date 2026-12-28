@@ -24,10 +24,11 @@ import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { NotificationRouter, type PushBackend } from '../src/notifications/router.js';
 import type { PushPayload } from '../src/notifications/policy.js';
+import { ExpoPushBackend } from '../src/notifications/expo.js';
 
 const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(11));
 
-function harness(): {
+function harness(opts: { nativeRingPhone?: boolean } = {}): {
   router: NotificationRouter;
   presence: PresenceTracker;
   sent: { tokens: string[]; payload: PushPayload }[];
@@ -43,6 +44,15 @@ function harness(): {
     token: 'tok-1',
     registeredAt: 1,
   });
+  if (opts.nativeRingPhone) {
+    registry.registerPushToken({
+      surfaceId: 'srf-native-phone',
+      accountId: account.accountId,
+      token: 'tok-new',
+      registeredAt: 1,
+      ringsNatively: true,
+    });
+  }
   const presence = new PresenceTracker();
   const sent: { tokens: string[]; payload: PushPayload }[] = [];
   const pushBackend: PushBackend = {
@@ -187,5 +197,71 @@ describe('priority=silent', () => {
     expect(h.sent[0]?.payload.urgent).toBe(false);
     expect(h.sent[1]?.payload.urgent).toBe(true);
     expect(h.sent[1]?.payload.silent).toBe(false);
+  });
+});
+
+// An agent's call rings natively on a phone that can (spec/09 § `patch_call`):
+// such a phone says so when it registers and is sent the ring as data only; a
+// phone that predates it keeps the visible push.
+describe('an agent call push', () => {
+  const call = (over: Partial<NotifyEvent> = {}): NotifyEvent => ({
+    type: 'notify',
+    chatId: 'chat-1',
+    channel: 'push',
+    kind: 'call',
+    callId: 'call-1',
+    callerName: 'Build watcher',
+    message: 'The build is done',
+    ...over,
+  });
+
+  it('goes data only to a phone that rings natively, with what it would have shown, and visible to the rest', async () => {
+    const { router, sent } = harness({ nativeRingPhone: true });
+    await router.route(call());
+    const native = sent.find((s) => s.tokens.includes('tok-new'))!;
+    const visible = sent.find((s) => s.tokens.includes('tok-1'))!;
+    expect(native.tokens).toEqual(['tok-new']);
+    expect(native.payload.dataOnly).toBe(true);
+    expect(native.payload.data).toMatchObject({
+      kind: 'call',
+      callId: 'call-1',
+      chatId: 'chat-1',
+      callerName: 'Build watcher',
+      title: 'Patch is calling',
+      reason: 'The build is done',
+    });
+    expect(visible.tokens).toEqual(['tok-1']);
+    expect(visible.payload.dataOnly).toBeUndefined();
+    expect(visible.payload.title).toBe('Patch is calling');
+  });
+
+  it('answered on its own, and anything that is not a call, stays visible everywhere', async () => {
+    const { router, sent } = harness({ nativeRingPhone: true });
+    await router.route(call({ autoAnswer: true }));
+    await router.route(call({ kind: 'ask', callId: undefined }));
+    for (const s of sent) {
+      expect(s.payload.dataOnly).toBeUndefined();
+      expect(s.tokens.sort()).toEqual(['tok-1', 'tok-new']);
+    }
+  });
+
+  it('is sent to Expo with no title, body or channel, so nothing is drawn', async () => {
+    const bodies: unknown[] = [];
+    const backend = new ExpoPushBackend({
+      fetchImpl: (async (_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ data: [{ status: 'ok', id: 'r1' }] }));
+      }) as never,
+      receiptDelayMs: 1_000_000,
+    } as never);
+    await backend.send(['tok-new'], {
+      title: 'Patch is calling',
+      body: 'x',
+      data: { kind: 'call', callId: 'c' },
+      dataOnly: true,
+    });
+    expect(bodies[0]).toEqual([
+      { to: 'tok-new', data: { kind: 'call', callId: 'c' }, priority: 'high' },
+    ]);
   });
 });

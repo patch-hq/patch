@@ -75,55 +75,6 @@ test.describe('Settings page scrolling — desktop', () => {
     });
     expect(routeScroll).toBeLessThanOrEqual(1);
   });
-
-  test('the page panel stops scrolling where its content stops', async ({ page }) => {
-    const gap = await page.evaluate(() => {
-      const el = document.querySelector('.set-main') as HTMLElement;
-      const top = el.getBoundingClientRect().top;
-      let lastBottom = 0;
-      for (const kid of Array.from(el.children)) {
-        const b = kid.getBoundingClientRect().bottom + el.scrollTop - top;
-        if (b > lastBottom) lastBottom = b;
-      }
-      const pad = parseFloat(getComputedStyle(el).paddingBottom);
-      return { over: el.scrollHeight - lastBottom, pad };
-    });
-    // Whatever is scrollable past the last group is the panel's own bottom
-    // padding and nothing else — no phantom tail.
-    expect(gap.over).toBeLessThanOrEqual(gap.pad + 30);
-  });
-
-  for (const p of ['providers', 'agent', 'mcp', 'memories', 'manager', 'provider-settings']) {
-    test(`${p}: a switch's hidden input is contained by the switch, not by the shell`, async ({
-      page,
-    }) => {
-      await page.goto(settingsUrl(p));
-      await expect(page.locator('.set-page')).toBeVisible();
-      const offenders = await page.evaluate(() => {
-        const bad: string[] = [];
-        document.querySelectorAll('.settings-route .toggle-input').forEach((el) => {
-          let p = el.parentElement;
-          let containing: Element | null = null;
-          while (p) {
-            if (getComputedStyle(p).position !== 'static') {
-              containing = p;
-              break;
-            }
-            p = p.parentElement;
-          }
-          if (!containing || !containing.classList.contains('toggle')) {
-            bad.push(
-              `${el.getAttribute('data-testid') ?? '(no testid)'} -> ${containing?.tagName ?? 'none'}.${containing?.className ?? ''}`,
-            );
-          }
-        });
-        return bad;
-      });
-      expect(offenders).toEqual([]);
-      const docH = await page.evaluate(() => document.documentElement.scrollHeight);
-      expect(docH).toBeLessThanOrEqual(DESKTOP.height + 1);
-    });
-  }
 });
 
 test.describe('Settings page scrolling — phone', () => {

@@ -7,13 +7,16 @@ import {
   type WorktreeSweepResult,
 } from '../cleanup.js';
 import { chatDirOf } from '../meta.js';
+import { eachInSlices } from '../slices.js';
+import type { ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 
 export type ChatCleanupHost = ChatPart<
   | 'chatLog'
   | 'contextCapture'
   | 'delegates'
-  | 'listAll'
+  | 'peekChat'
+  | 'allChatIds'
   | 'pending'
   | 'sessionProbe'
   | 'startup'
@@ -34,10 +37,45 @@ export class ChatCleanup {
     host.startup.hydratedFromDisk.delete(chatId);
   }
 
-  /** Not at rest (a turn running, starting or owed) or with a watch or wake that will run one. */
+  /**
+   * Is this chat holding work? A loaded chat is asked directly. One that is not loaded is asked the question the
+   * live list's full scan asks (`Startup.owesWork`): normally it has none, but one that owes work and is missing from
+   * the list must not be removed. Neither opens the chat, which a walk over every chat could not afford.
+   */
   private inUse(chatId: string): boolean {
-    const { pending } = this.host;
-    return !pending.atRest(chatId) || pending.hasScheduledWork(chatId);
+    const { pending, chatState, startup, metaStore } = this.host;
+    if (chatState.loaded(chatId))
+      return !pending.atRest(chatId) || pending.hasScheduledWork(chatId);
+    const meta = metaStore.read(chatId);
+    // No meta to ask about: nothing is established, so the chat is left alone.
+    return meta === undefined || startup.owesWork(meta);
+  }
+
+  /** Folders of the loaded chats that are in use right now; asked at each worktree decision, not once at the start of the walk. */
+  private busyFolders(): string[] {
+    const { chatState, pending } = this.host;
+    return chatState
+      .list()
+      .filter((c) => !pending.atRest(c.chatId) || pending.hasScheduledWork(c.chatId))
+      .map((c) => c.folder);
+  }
+
+  /** Every chat, one at a time in slices that give the loop back; a chat whose meta cannot be read is reported and left alone. */
+  private async eachChat(visit: (state: ChatState) => void | Promise<void>): Promise<void> {
+    const { host } = this;
+    await eachInSlices(host.allChatIds(), async (chatId) => {
+      let state: ChatState | undefined;
+      try {
+        state = host.peekChat(chatId);
+      } catch (err) {
+        host.logger.error(
+          { chatId, err },
+          'cleanup: a chat whose meta cannot be read is left alone',
+        );
+        return;
+      }
+      if (state) await visit(state);
+    });
   }
 
   /**
@@ -49,21 +87,21 @@ export class ChatCleanup {
   async cleanStaleChats(): Promise<{ removed: string[] }> {
     const { host } = this;
     const removed: string[] = [];
-    for (const state of host.listAll()) {
-      if (this.inUse(state.chatId) || !state.sessionId) continue;
+    await this.eachChat(async (state) => {
+      if (!state.sessionId) return;
       const found = host.sessionProbe.hasSession({
         folder: state.folder,
         sessionId: state.sessionId,
         chatDir: chatDirOf(host.metaStore, state.chatId),
       });
-      if (found) continue;
+      if (found || this.inUse(state.chatId)) return;
       await this.remove(state.chatId);
       removed.push(state.chatId);
       host.logger.info(
         { chatId: state.chatId, folder: state.folder, sessionId: state.sessionId },
         'host clean: removed lost chat (transcript gone)',
       );
-    }
+    });
     return { removed };
   }
 
@@ -77,24 +115,27 @@ export class ChatCleanup {
   ): Promise<{ chats: string[]; worktrees: WorktreeSweepResult }> {
     const { host } = this;
     const special = new Set<string>(Object.values(SPECIAL_THREAD_IDS));
-    const all = host.listAll();
     const chats: string[] = [];
-    for (const state of all) {
-      if (special.has(state.chatId) || state.pinned) continue;
-      if (this.inUse(state.chatId) || state.lastUpdated > cutoff) continue;
-      await this.remove(state.chatId);
-      chats.push(state.chatId);
-    }
+    // Where each chat that stays works: the worktree sweep keeps the folder of a recent chat, and of an old one kept for its work.
+    const remaining: Array<{ folder: string; lastUpdated: number; keptForWork: boolean }> = [];
+    await this.eachChat(async (state) => {
+      const old = !special.has(state.chatId) && !state.pinned && state.lastUpdated <= cutoff;
+      if (old && !this.inUse(state.chatId)) {
+        await this.remove(state.chatId);
+        chats.push(state.chatId);
+        return;
+      }
+      remaining.push({ folder: state.folder, lastUpdated: state.lastUpdated, keptForWork: old });
+    });
     if (chats.length > 0) host.logger.info({ count: chats.length }, 'cleanup: removed old chats');
-    const gone = new Set(chats);
-    const remaining = all.filter((s) => !gone.has(s.chatId));
     // Worktrees go on their own, shorter idle cutoff (never longer than the chat one).
     const wtCutoff = Math.max(cutoff, cutoffMs(Date.now(), WORKTREE_IDLE_DAYS));
     const worktrees = await sweepAgentWorktrees({
       folders: remaining.map((s) => s.folder),
-      inUse: remaining
-        .filter((s) => this.inUse(s.chatId) || s.lastUpdated > wtCutoff)
-        .map((s) => s.folder),
+      inUse: () => [
+        ...remaining.filter((s) => s.keptForWork || s.lastUpdated > wtCutoff).map((s) => s.folder),
+        ...this.busyFolders(),
+      ],
       cutoff: wtCutoff,
       logger: host.logger,
     });

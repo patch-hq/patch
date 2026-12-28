@@ -76,16 +76,20 @@ export class ChatLifecycle {
     });
   }
 
-  /** A name that is only whitespace clears it. The summariser never overwrites a set name. */
+  /** A name that is only whitespace clears it. The summariser never overwrites a set name. A rename is not activity: the chat keeps its place in the list. */
   async setName(chatId: string, name: string | null): Promise<void> {
     this.host.chatState.require(chatId);
     assertOrdinaryThread(chatId, 'setName', 'renamed');
     const trimmed = name === null || name.trim() === '' ? null : name.trim();
-    this.changeChat(chatId, (state) => {
-      if (state.name === trimmed) return null;
-      state.name = trimmed;
-      return { name: trimmed };
-    });
+    this.changeChat(
+      chatId,
+      (state) => {
+        if (state.name === trimmed) return null;
+        state.name = trimmed;
+        return { name: trimmed };
+      },
+      { touch: false },
+    );
   }
 
   async setReminder(

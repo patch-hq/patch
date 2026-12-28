@@ -63,6 +63,20 @@ describe('a check', () => {
     expect(state(h, h.chatId).goalSet!.goals[0]!.judgeChatId).not.toBeNull();
   });
 
+  it('takes no verdict from a check that has not read the working chat, whatever an earlier one read', async () => {
+    let checks = 0;
+    const h = goalHarness(
+      () => (++checks === 1 ? verdict('not_complete', 'go on') : verdict('complete')),
+      { judgeReads: () => checks === 0 },
+    );
+    const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
+    await h.daemon.goals.setProse(chatId, 'ship it');
+    await h.daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await until(() => state(h, chatId).goalSet?.lastCheck?.result === 'failed', 'the second check');
+    expect(h.judged[1]!.replies[0]).toContain(`has not read the working chat (${chatId})`);
+    expect(state(h, chatId).goalSet!.endedAt).toBeUndefined();
+  });
+
   it('keeps one judge chat per goal across checks', async () => {
     let n = 0;
     const h = await started(() =>

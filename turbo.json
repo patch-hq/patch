@@ -17,6 +17,11 @@
       "outputs": ["*.tsbuildinfo", "dist/**", "build/**"]
     },
     "lint": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/scripts/lint/**"
+      ],
       "outputs": []
     },
     "test": {

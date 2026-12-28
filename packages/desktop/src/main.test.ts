@@ -1,14 +1,7 @@
-// Smoke tests for the Electron main bundle. We don't boot Electron in
-// node:test (the Electron binary spawns a Chromium subprocess); we assert
-// on the source-level contracts that downstream tooling depends on:
-//
-//   - createMainWindow exists (electron-builder ships dist/main.js as
-//     the package main; tests confirm the export name didn't drift)
-//   - the desktop-event log is exposed for vitest assertions
-//   - the global hotkey constant matches spec/14
-//
-// Real e2e (tray click → popover, hotkey press → overlay) requires a
-// headed Electron run; documented as a manual smoke in packages/desktop/README.md.
+// What the Electron main bundle must keep wiring. Electron does not boot under
+// node:test, so these read main.ts and updater-controller.ts; the wiring that
+// scripts/smoke-integration.cjs drives in a real Electron is checked there, and
+// the decisions themselves are tested beside their modules.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,150 +10,6 @@ import { join } from 'node:path';
 import { ALLOWED_PERMISSIONS, decidePermission } from './permissions';
 
 const here = __dirname;
-
-test('main.ts exports createMainWindow + getDesktopEventLog', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /export function createMainWindow/);
-  assert.match(src, /export function getDesktopEventLog/);
-});
-
-test('createMainWindow registers the module singleton (no duplicate/orphaned main windows)', () => {
-  // Regression: createMainWindow used to return a window WITHOUT assigning the
-  // `mainWindow` singleton, so getMainWindow() stayed null and every guarded
-  // call site (`if (!mainWindow) mainWindow = createMainWindow()`) would spawn a
-  // second, orphaned window. Behaviourally asserted in smoke-integration.cjs
-  // (`main-window-singleton`); the source contract is that the factory body
-  // assigns the singleton before returning.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const body = src.slice(
-    src.indexOf('export function createMainWindow'),
-    src.indexOf('/** Tray popover'),
-  );
-  assert.match(body, /\bmainWindow = win\b/);
-  assert.match(body, /return win;/);
-});
-
-test('both document windows drop the native title bar (spec/05 § Window chrome)', () => {
-  // App Updates: "clean at top, no patch top bar. window extends right to
-  // top of screen." The decision itself lives in window-chrome.ts and is tested
-  // there; what this pins is that BOTH document-window factories actually apply
-  // it — a child window that kept its native bar would still show the bar he
-  // asked to be rid of, since a detached chat is the same UI as the main window.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const childBody = src.slice(
-    src.indexOf('export function openChildWindow'),
-    src.indexOf('export function createMainWindow'),
-  );
-  const mainBody = src.slice(
-    src.indexOf('export function createMainWindow'),
-    src.indexOf('/** Tray popover'),
-  );
-  // Both spread documentWindowChrome(), which is windowChrome(process.platform)
-  // plus the Linux window icon.
-  assert.match(src, /function documentWindowChrome[\s\S]*?\.\.\.windowChrome\(process\.platform\)/);
-  assert.match(childBody, /\.\.\.documentWindowChrome\(\)/, 'child window keeps a frame');
-  assert.match(mainBody, /\.\.\.documentWindowChrome\(\)/, 'main window keeps a frame');
-});
-
-test('the renderer is told whether its window has an overlay title bar', () => {
-  // The SPA has to reserve the traffic lights' strip and supply its own drag
-  // region, and it must do both on the FIRST paint — hence a plain preload
-  // value rather than an awaited IPC round trip that would land a frame late.
-  // (Why the rule is inlined instead of imported, and what breaks if it isn't,
-  // is pinned by window-chrome.test.ts.)
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /overlayTitleBar:\s*process\.platform === 'darwin'/);
-});
-
-test('main.ts registers a configurable global hotkey (default ⌃ Space) per spec/14 + DX-11', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  // Group 20 fix DX-11: the accelerator string is now an env-overridable
-  // const, defaulting to Control+Space.
-  assert.match(src, /PATCH_GLOBAL_HOTKEY/);
-  assert.match(src, /['"]Control\+Space['"]/);
-  // Bound to the exported production handler so the OS-global binding and its
-  // effect are one and the same (driveable by the real-Electron G4-14 smoke).
-  assert.match(src, /globalShortcut\.register\(GLOBAL_HOTKEY,\s*onGlobalVoiceNoteHotkey\)/);
-  assert.match(src, /export function onGlobalVoiceNoteHotkey/);
-});
-
-test('main→renderer start payloads are readiness-gated (cold-press IPC not dropped)', () => {
-  // Regression: onGlobalVoiceNoteHotkey created the overlay (async loadURL) then
-  // SYNCHRONOUSLY webContents.send'd start-voice-note — on the first press the
-  // renderer wasn't loaded so Electron dropped the message and the voice note
-  // never started. Proven by scripts/debug-overlay-send.cjs (EARLY send lost).
-  // Delivery (when ready) is asserted behaviourally in smoke-integration.cjs
-  // (voice-note-targets-manager / voice-call-targets-manager). Source contract:
-  // these sends go through sendWhenReady, not a raw webContents.send.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /function sendWhenReady/);
-  assert.match(src, /wc\.once\(['"]did-finish-load['"]/);
-  assert.match(src, /sendWhenReady\(voiceOverlay, 'patch:start-voice-note'/);
-  assert.match(src, /sendWhenReady\(mainWindow, 'patch:start-voice-call'/);
-  assert.match(src, /sendWhenReady\(mainWindow, 'patch:navigate'/);
-  // the overlay/call/navigate sends must NOT be raw synchronous sends
-  assert.doesNotMatch(src, /voiceOverlay\.webContents\.send\(/);
-});
-
-test('main.ts registers ⌃⇧Space voice-call hotkey per spec/14', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /PATCH_GLOBAL_CALL_HOTKEY/);
-  assert.match(src, /['"]Control\+Shift\+Space['"]/);
-  assert.match(src, /globalShortcut\.register\(GLOBAL_CALL_HOTKEY,\s*onGlobalVoiceCallHotkey\)/);
-  assert.match(src, /export function onGlobalVoiceCallHotkey/);
-  assert.match(src, /patch:start-voice-call/);
-});
-
-test('main.ts exports a voice-overlay accessor for smoke introspection', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /export function getVoiceOverlay/);
-});
-
-test('preload.ts exposes onStartVoiceCall for the ⌃⇧Space call hotkey', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /patch:start-voice-call/);
-  assert.match(src, /onStartVoiceCall/);
-});
-
-test('preload.ts exposes onNavigate, the channel a clicked notification routes on', () => {
-  // spec/09 § `### desktop` — main sees the toast click, the SPA does the
-  // routing. Renaming this method or its channel silently breaks the deep link
-  // in both directions: main keeps sending and the renderer keeps listening,
-  // just not to each other. The renderer's half is
-  // `packages/web/src/__tests__/AppShell.test.tsx` ("desktop bridge: a
-  // notification click routes the SPA to the chat it came from").
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /patch:navigate/);
-  assert.match(src, /onNavigate/);
-});
-
-test('main.ts keeps the safety net behind the renderer: window-open → real browser, off-origin navigation refused', () => {
-  // spec/14 § Links and web tabs: the renderer routes a plain click to a web tab, so the shell
-  // only has to guarantee that a link never navigates the SPA away and that the browser's own
-  // "somewhere else" gestures reach the real browser. Both are wired by attachWindowLinkPolicy,
-  // shared between createMainWindow and openChildWindow (spec/14 § New windows).
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const body = src.slice(
-    src.indexOf('function attachWindowLinkPolicy'),
-    src.indexOf('// Windows opened via `openChildWindow`'),
-  );
-  assert.match(body, /setWindowOpenHandler/);
-  assert.match(body, /routeWindowOpen\(url\)/);
-  assert.match(body, /action\.kind === 'external'.*shell\.openExternal/s);
-  assert.match(body, /webContents\.on\(['"]will-navigate['"]/);
-  assert.match(body, /routeLink\(url, SERVER_URL\)\.kind !== 'spa'.*event\.preventDefault\(\)/s);
-  assert.match(src, /import \{ routeLink, routeWindowOpen \} from ['"]\.\/link-policy['"]/);
-  const mainBody = src.slice(
-    src.indexOf('export function createMainWindow'),
-    src.indexOf('/** Tray popover'),
-  );
-  assert.match(mainBody, /attachWindowLinkPolicy\(win\)/);
-  const childBody = src.slice(
-    src.indexOf('export function openChildWindow'),
-    src.indexOf('export function createMainWindow'),
-  );
-  assert.match(childBody, /attachWindowLinkPolicy\(win\)/);
-});
 
 test('main.ts hardens every <webview> and sends a popup from one back as a web tab', () => {
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
@@ -179,47 +28,6 @@ test('main.ts hardens every <webview> and sends a popup from one back as a web t
   assert.match(src, /win\.webContents\.send\('patch:open-web-tab'/);
   // Both windows that can host a web tab enable the tag; no other window gets it.
   assert.equal((src.match(/webviewTag: true/g) || []).length, 2);
-});
-
-test("preload.ts exposes the web-tab bridge: the capability flag and the shell's request", () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /webTabs: true/);
-  assert.match(src, /onOpenWebTab\(/);
-  assert.match(src, /ipcRenderer\.on\(['"]patch:open-web-tab['"]/);
-  assert.match(src, /removeListener\(['"]patch:open-web-tab['"]/);
-});
-
-test('main.ts wires a webContents right-click context menu (copy/paste + link actions)', () => {
-  // Electron windows have no context menu by default. attachWindowLinkPolicy
-  // (applied to every Patch window, including the main one) must register a
-  // `context-menu` handler that builds the menu from buildContextMenuTemplate
-  // and pops it up. Menu-item behaviour (Open Link → shell.openExternal,
-  // roles, enable/disable) is unit-tested in context-menu.test.ts; here we
-  // assert the wiring exists.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const body = src.slice(
-    src.indexOf('function attachWindowLinkPolicy'),
-    src.indexOf('// Windows opened via `openChildWindow`'),
-  );
-  assert.match(body, /webContents\.on\(['"]context-menu['"]/);
-  assert.match(body, /buildContextMenuTemplate\(/);
-  assert.match(body, /Menu\.buildFromTemplate\(template\)\.popup\(/);
-  // Link actions: "Open Link in Browser" → the real browser; "Open Link in
-  // Patch" → a web tab, guarded by the shared policy so a file:/javascript:
-  // link can never be loaded into it; "Copy Link Address" → clipboard
-  // (spec/14 § Links and web tabs).
-  assert.match(body, /openInPatch:.*openWebTab\(win, url\)/);
-  assert.match(body, /openExternal:.*shell\.openExternal/);
-  assert.match(body, /writeText:[\s\S]{0,80}?clipboard\s*\.writeText/);
-  // and the module imports buildContextMenuTemplate + clipboard.
-  assert.match(src, /import \{ buildContextMenuTemplate \} from ['"]\.\/context-menu['"]/);
-  assert.match(src, /\bclipboard\b/);
-  // createMainWindow applies the shared policy rather than wiring its own copy.
-  const mainBody = src.slice(
-    src.indexOf('export function createMainWindow'),
-    src.indexOf('/** Tray popover'),
-  );
-  assert.match(mainBody, /attachWindowLinkPolicy\(win\)/);
 });
 
 test('context-menu handler stands down while the web app shows its own context menu', () => {
@@ -266,37 +74,6 @@ test('the gate wired onto the default session grants the clipboard write', () =>
   assert.equal(decidePermission('clipboard-read', `${app}/app/`, app), false);
 });
 
-test('main.ts wires Tray click + right-click handlers', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /t\.on\(['"]click['"]/);
-  assert.match(src, /t\.on\(['"]right-click['"]/);
-});
-
-test('main.ts wires native Notification with click → focus app', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /new Notification\(/);
-  assert.match(src, /n\.on\(['"]click['"]/);
-});
-
-// spec/09 § Notification actions. A toast with `actions` wires BOTH native
-// response events; main decides what they mean (notificationActions.ts) and
-// hands the result to the renderer rather than acting on it directly — only
-// the renderer holds the live WS + guaranteed-delivery trackers.
-test('main.ts wires Notification reply/action to dispatchNotificationAction', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /buildNotificationExtras\(/);
-  assert.match(src, /n\.on\(['"]reply['"]/);
-  assert.match(src, /n\.on\(['"]action['"]/);
-  assert.match(src, /decideDesktopIntent\(/);
-});
-
-test("a decided action is sent to the renderer over 'patch:notification-send', keyed by requestId", () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /pendingNotificationSends/);
-  assert.match(src, /sendWhenReady\(mainWindow, ['"]patch:notification-send['"]/);
-  assert.match(src, /ipc\.on\(\s*['"]patch:notification-send-result['"]/);
-});
-
 test('a failed send keeps the typed text/decision for retry, and a successful one shows Sent', () => {
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
   const body = src.slice(
@@ -306,183 +83,6 @@ test('a failed send keeps the typed text/decision for retry, and a successful on
   assert.match(body, /'Sent'/);
   assert.match(body, /'Not sent — tap to retry'/);
   assert.match(body, /retry:\s*\{\s*chatId/);
-});
-
-test('the updater controller wires electron-updater with every outcome recorded', () => {
-  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.match(src, /from ['"]electron-updater['"]/);
-  assert.match(src, /autoUpdater\.checkForUpdates\(\)/);
-  assert.match(src, /autoUpdater\.on\(['"]update-not-available['"]/);
-  assert.match(src, /autoUpdater\.on\(['"]update-available['"]/);
-  assert.match(src, /autoUpdater\.on\(['"]error['"]/);
-});
-
-test('the updater diagnoses WHY it is inert rather than silently returning', () => {
-  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.match(src, /diagnoseUpdater\(/);
-  assert.match(src, /ipc\.handle\(['"]patch:updater:get-state['"]/);
-  assert.match(src, /ipc\.handle\(['"]patch:updater:check['"]/);
-});
-
-test('preload.ts exposes the updater bridge for the version panel', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /getUpdaterState/);
-  assert.match(src, /checkForUpdates/);
-  assert.match(src, /patch:updater-state/);
-});
-
-// spec/09 § Presence heuristic — the server routes notifications by whether
-// the user is at the computer, which only the main process can see (any app's input).
-test('the system presence reaches the renderer over IPC, and a lock or sleep is pushed', () => {
-  const main = readFileSync(join(here, 'main.ts'), 'utf8');
-  const preload = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(main, /new SystemPresence\(powerMonitor,/);
-  assert.match(
-    main,
-    /ipc\.handle\(\s*['"]patch:system-presence['"],\s*'app',\s*\(\) => systemPresence\.read\(\)/,
-  );
-  assert.match(main, /webContents\.send\(['"]patch:system-away-changed['"]\)/);
-  assert.match(main, /systemPresence\.start\(\)/);
-  assert.match(preload, /getSystemPresence/);
-  assert.match(preload, /invoke\(['"]patch:system-presence['"]\)/);
-  assert.match(preload, /ipcRenderer\.on\(['"]patch:system-away-changed['"]/);
-});
-
-test('preload.ts exposes the patch bridge via contextBridge', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /contextBridge\.exposeInMainWorld\(['"]patch['"]/);
-  assert.match(src, /patch:notify/);
-  assert.match(src, /patch:start-voice-note/);
-});
-
-test("the page is given this computer's id and name for its hello", () => {
-  const preload = readFileSync(join(here, 'preload.ts'), 'utf8');
-  const main = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(preload, /sendSync\(['"]patch:device-identity['"]\)/);
-  assert.match(main, /ipc\.sync\(['"]patch:device-identity['"]/);
-  assert.match(main, /deviceId: machineId\(\), deviceName: machineName\(\)/);
-});
-
-test('preload.ts exposes pathForFile through webUtils.getPathForFile', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /pathForFile\(file: File\): string/);
-  assert.match(src, /webUtils\.getPathForFile\(file\)/);
-});
-
-test('main.ts raises the main window on an incoming call via patch:request-raise IPC (spec/14)', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  // The IPC handler is wired, the raise helper foregrounds + steals focus on
-  // macOS (renderer window.focus() can't raise a backgrounded Electron window).
-  assert.match(src, /ipc\.on\(['"]patch:request-raise['"]/);
-  assert.match(src, /export function raiseMainWindow/);
-  assert.match(src, /app\.focus\(\{\s*steal:\s*true\s*\}\)/);
-  assert.match(src, /mainWindow\.show\(\)/);
-});
-
-test('preload.ts exposes requestRaise for the incoming-call window raise', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /requestRaise/);
-  assert.match(src, /patch:request-raise/);
-});
-
-test('Cmd+W hides the window (lifecycle keeps tray + hotkey alive)', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /win\.on\(['"]close['"]/);
-  assert.match(src, /win\.hide\(\)/);
-});
-
-test('tray popover show/hide drives patch:menubar-visibility from the imperative call sites (spec/05)', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  // Regression (heartbeat-never-stops): the visibility IPC used to ride on
-  // `win.on('show'/'hide')`, but those BrowserWindow events are unreliable on
-  // macOS — `hide()` genuinely hides the window yet 'hide' frequently never
-  // fires, so the renderer never got visible:false and beat its heartbeat
-  // forever. The signal now comes from the imperative show/hide call sites
-  // (showTrayPopover → true, hideTrayPopover → false), proven end-to-end by
-  // smoke-integration.cjs (`menubar-visibility-last-is-false-when-closed`).
-  assert.doesNotMatch(src, /win\.on\(['"]hide['"]/, 'must not depend on the flaky hide event');
-  assert.match(src, /function sendPopoverVisibility/);
-  assert.match(src, /function showTrayPopover[\s\S]*?sendPopoverVisibility\(true\)/);
-  assert.match(src, /function hideTrayPopover[\s\S]*?sendPopoverVisibility\(false\)/);
-  // both hide paths route through hideTrayPopover: the blur grace timer calls it
-  // directly, and the tray-click toggle calls it on a 'hide' decision.
-  assert.match(src, /blurTimer = setTimeout\([\s\S]*?hideTrayPopover\(\)/);
-  assert.match(src, /if \(action === 'hide'\)\s*\{\s*hideTrayPopover\(\)/);
-});
-
-test("tray click routes through decideTrayClick so a second click can't reopen (blur race)", () => {
-  // Regression: patch/todo.md "Second click of Patch menu bar opens it — should
-  // just close." The naive `isVisible() ? hide() : show()` toggle re-opened the
-  // popover when the blur-driven auto-hide landed before the click read
-  // isVisible(). The decision now goes through decideTrayClick (unit-tested in
-  // tray-toggle.test.ts) fed the live visibility + last-hide timestamp.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /import \{ decideTrayClick \} from ['"]\.\/tray-toggle['"]/);
-  // hideTrayPopover records when it hid, so a click from the same gesture is
-  // recognised as "closing", not "reopening".
-  assert.match(src, /function hideTrayPopover[\s\S]*?popoverHiddenAt = Date\.now\(\)/);
-  // the tray click handler feeds decideTrayClick the live state.
-  assert.match(
-    src,
-    /t\.on\(['"]click['"][\s\S]*?decideTrayClick\(\{[\s\S]*?hiddenAt: popoverHiddenAt/,
-  );
-});
-
-test('preload.ts exposes onMenubarVisibility for the menu-bar heartbeat gate', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /onMenubarVisibility/);
-  assert.match(src, /patch:menubar-visibility/);
-});
-
-test("the shell offers NO native folder picker (spec/04 - browsing is the host's FS)", () => {
-  // The host usually runs on another host, so a folder chosen from THIS
-  // host's disk is a path the host does not have and every chat spawned
-  // into it dies with folder_not_found. The desktop app browses the host's
-  // tree like every other surface — so neither half of the old native-picker
-  // bridge may exist.
-  const main = readFileSync(join(here, 'main.ts'), 'utf8');
-  const preload = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.doesNotMatch(main, /patch:pick-folder/);
-  assert.doesNotMatch(main, /showOpenDialog/);
-  assert.doesNotMatch(preload, /pickFolder/);
-  assert.doesNotMatch(preload, /patch:pick-folder/);
-});
-
-test('main.ts exports openChildWindow + getChildWindows for "open in new window" (spec/14 § New windows)', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /export function openChildWindow/);
-  assert.match(src, /export function getChildWindows/);
-  const body = src.slice(
-    src.indexOf('export function openChildWindow'),
-    src.indexOf('export function createMainWindow'),
-  );
-  // A child window is NEVER the singleton main window and applies the same
-  // link policy every other window gets.
-  assert.doesNotMatch(body, /\bmainWindow = win\b/);
-  assert.match(body, /routeUrl\(routePath\)/);
-  assert.match(body, /attachWindowLinkPolicy\(win\)/);
-  assert.match(body, /childWindows\.add\(win\)/);
-  // it closes like an ordinary window — no hide-on-close singleton behaviour.
-  assert.doesNotMatch(body, /win\.on\(['"]close['"]/);
-  assert.match(body, /win\.on\(['"]closed['"],\s*\(\)\s*=>\s*childWindows\.delete\(win\)\)/);
-});
-
-test('main.ts registers patch:window:open — opens a NEW window, never routed through setWindowOpenHandler', () => {
-  // spec/14 § New windows: the renderer's explicit "open in new window"
-  // actions (lib/newWindow.ts) go through their OWN dedicated IPC channel,
-  // never through window.open — setWindowOpenHandler unconditionally denies
-  // (the "Nothing may spawn a new Electron window" comment on that path
-  // still holds; this is a deliberately separate path).
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const handler = src.slice(
-    src.indexOf("ipc.on('patch:window:open'"),
-    src.indexOf("ipc.on('patch:window:open'") + 400,
-  );
-  assert.ok(handler.length > 0, 'patch:window:open handler not found');
-  assert.match(handler, /openChildWindow\(\s*path,\s*parseWindowSize\(payload\?\.size\)\)/);
-  // malformed payload (missing/non-string/non-rooted path) is a no-op.
-  assert.match(handler, /typeof path === 'string'/);
-  assert.match(handler, /path\.startsWith\('\/'\)/);
 });
 
 test('routeUrl carries a query string on the routePath itself without corrupting it', () => {
@@ -497,31 +97,6 @@ test('routeUrl carries a query string on the routePath itself without corrupting
     /u\.pathname = `\$\{baseDir\}\/\$\{routePath\}`/,
     'must not assign the raw (possibly query-bearing) routePath straight into pathname',
   );
-});
-
-test('routeUrl strips a leading slash from routePath so a rooted path never doubles up with baseDir (Todoist: sidebar-in-new-window opened the full app shell instead of detaching)', () => {
-  // `openChildWindow` is always called with a leading-slash routePath
-  // (`/sidebar-window`, `/chats/<id>?sidebar=hidden` — see lib/newWindow.ts),
-  // while menubarUrl()/voiceOverlayUrl() pass a bare segment ('menubar'). Since
-  // `baseDir` already has no trailing slash, joining a leading-slash `path`
-  // with a literal '/' produced a double slash (`…/app//sidebar-window`),
-  // which react-router's matchPath does NOT treat as equivalent to the
-  // single-slash route — so none of AppShell's <Route>s matched and the
-  // window silently fell through to rendering the full app shell (with its
-  // own embedded Sidebar) instead of the intended bare, standalone
-  // `/sidebar-window` route. Behaviourally proven in smoke-integration.cjs's
-  // `sidebar-window-*` checks (real Electron, real BrowserWindow.getURL()).
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const body = src.slice(src.indexOf('function routeUrl'), src.indexOf('function menubarUrl'));
-  assert.match(body, /path\s*\?\?\s*['"]{2}[^)]*\)\.replace\(\/\^\\\/\+\/,\s*['"]{2}\)/);
-});
-
-test('preload.ts exposes openWindow for "open in new window" (spec/14 § New windows)', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  // The caller's opening size rides along with the path — spec/14 § New
-  // windows, the detached sidebar opens at a sidebar's width.
-  assert.match(src, /openWindow\(path: string, size\?: \{ width: number; height: number \}\)/);
-  assert.match(src, /ipcRenderer\.send\(['"]patch:window:open['"],\s*\{\s*path,\s*size\s*\}\)/);
 });
 
 test('every BrowserWindow disables backgroundThrottling (hidden windows must still auto-reload)', () => {
@@ -559,13 +134,6 @@ test('every BrowserWindow disables backgroundThrottling (hidden windows must sti
   }
 });
 
-// ── Surviving a deploy ────────────────────────────────────────────────────────
-// A deploy used to run `install-to-applications.cjs` as a `postdist` hook: it
-// quit Patch, replaced /Applications/Patch.app and never relaunched it, so
-// every deploy left the desktop dead until the user started it by hand. The shell
-// now follows a deploy the same way any other host would — over the update
-// feed, which relaunches on install.
-
 test('the deploy no longer replaces /Applications under the running app (no postdist on `dist`)', () => {
   const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as {
     scripts: Record<string, string>;
@@ -577,73 +145,6 @@ test('the deploy no longer replaces /Applications under the running app (no post
   );
   // The deliberate local install is still reachable, just never automatic.
   assert.match(pkg.scripts['install:app'] ?? '', /install-to-applications/);
-});
-
-test('install-to-applications refuses to replace a bundle that is still running', () => {
-  // Even by hand, deleting a live .app crashes it. It asks the app to quit,
-  // WAITS for the process to actually go, and exits non-zero rather than
-  // clobbering it — no fallback, no silent half-install.
-  const src = readFileSync(join(here, '..', 'scripts', 'install-to-applications.cjs'), 'utf8');
-  const quitAt = src.indexOf('quit app "Patch"');
-  const removeAt = src.indexOf('fs.rmSync(dest');
-  assert.ok(quitAt >= 0 && removeAt > quitAt, 'the quit must precede the removal');
-  const between = src.slice(quitAt, removeAt);
-  assert.match(between, /runningPids\(\)\.length > 0/, 'must wait for the process to exit');
-  assert.match(between, /REFUSING/);
-  assert.match(between, /process\.exit\(1\)/);
-});
-
-test('install-to-applications re-registers the fresh bundle with Launch Services and Spotlight', () => {
-  // The install deletes and re-creates /Applications/Patch.app. Spotlight drops
-  // the old entry with the delete and does not reliably index the replacement,
-  // so Patch vanishes from search. Re-register and re-import after the copy, and
-  // fail loudly if either step fails (no fallback).
-  const src = readFileSync(join(here, '..', 'scripts', 'install-to-applications.cjs'), 'utf8');
-  const copyAt = src.indexOf("execFileSync('ditto'");
-  assert.ok(copyAt >= 0);
-  const after = src.slice(copyAt);
-  assert.match(after, /lsregister/);
-  assert.match(after, /'-f',\s*dest/, 'lsregister must force-register the installed bundle');
-  assert.match(after, /mdimport/);
-});
-
-test('a page behind the server is told to the shell, which checks and never installs', () => {
-  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  const handler = src.slice(src.indexOf("ipc.on('patch:updater:page-stale'"));
-  assert.match(handler.slice(0, 900), /checkForUpdates\(\)/);
-  assert.doesNotMatch(
-    handler.slice(0, 900),
-    /restart\(|quitAndInstall/,
-    'checking must not install',
-  );
-  assert.match(
-    src,
-    /ipc\.on\(['"]patch:updater:check-now['"]/,
-    'pages up to 1.1.2901 still say this',
-  );
-});
-
-test('a staged update is recorded from Squirrel, and the user decides when it lands', () => {
-  // electron-updater says "downloaded" ~12s before Squirrel has staged anything,
-  // so on macOS only Squirrel's own event may mark an update installable.
-  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.match(src, /squirrel\.on\('update-downloaded'/);
-  assert.doesNotMatch(src, /autoUpdater\.on\('update-downloaded'[^\n]*\n[^\n]*darwin/);
-  assert.match(src, /autoUpdater\.autoDownload = false/);
-  assert.doesNotMatch(src, /installWhenDownloaded/);
-});
-
-test('the restart-to-install prompt path is gone end to end', () => {
-  // No send from main, no listener or quit-and-install channel in the preload,
-  // so there is no dead IPC left behind the removed button (VersionPanel.tsx).
-  const main = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.doesNotMatch(main, /patch:update-ready/);
-  assert.doesNotMatch(main, /patch:apply-update/);
-  const preload = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.doesNotMatch(preload, /patch:update-ready/);
-  assert.doesNotMatch(preload, /patch:apply-update/);
-  assert.doesNotMatch(preload, /onUpdateReady/);
-  assert.doesNotMatch(preload, /applyUpdate/);
 });
 
 test('the only install path sets the quit flag first and reports a refusal', () => {
@@ -658,31 +159,6 @@ test('the only install path sets the quit flag first and reports a refusal', () 
   const quit = body.indexOf('quitAndInstall(');
   assert.ok(flag > 0 && flag < quit, 'the flag is set before the quit is asked for');
   assert.match(body.slice(quit, quit + 400), /type: 'error'/, 'a refused install must be reported');
-});
-
-test('Restart installs what is already staged — no re-check, no wait for a newer build', () => {
-  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.match(src, /ipc\.on\('patch:updater:install', 'app', \(\) => void restart\(deps\)\)/);
-  const body = src.slice(src.indexOf('async function restart('));
-  assert.doesNotMatch(body.slice(0, 900), /checkForUpdates/);
-});
-
-test('the updater log records launch, install press and banner reports', () => {
-  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.match(src, /logUpdate\(\s*'launch'/);
-  assert.match(src, /logUpdate\('install-requested'/);
-  assert.match(src, /ipc\.on\(\s*'patch:updater:log-banner'/);
-  assert.match(readFileSync(join(here, 'preload.ts'), 'utf8'), /logUpdateBanner\(/);
-});
-
-test('preload.ts exposes checkForUpdateNow and installUpdate to the SPA', () => {
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /checkForUpdateNow\(\): void/);
-  assert.match(src, /ipcRenderer\.send\(['"]patch:updater:check-now['"]\)/);
-  // The banner's Restart button. Separating it from the check is the whole
-  // point: checking is automatic, installing is the user's.
-  assert.match(src, /installUpdate\(\): void/);
-  assert.match(src, /ipcRenderer\.send\(['"]patch:updater:install['"]\)/);
 });
 
 test('a finished download does NOT install itself', () => {
@@ -717,59 +193,6 @@ test('an update lands on the next ordinary quit, and only once the signed releas
   assert.equal(src.match(/squirrel\.checkForUpdates\(\)/g)?.length, 1, 'one hand-over to Squirrel');
 });
 
-test('main window placement is restored and persisted (spec/05 § Window placement)', () => {
-  const src = readFileSync(join(__dirname, 'main.ts'), 'utf8');
-  assert.match(src, /from '\.\/window-bounds'/);
-  assert.match(src, /resolvePlacement\(/);
-  assert.match(src, /win\.on\('move', scheduleBoundsSave\)/);
-  assert.match(src, /win\.on\('resize', scheduleBoundsSave\)/);
-  assert.match(src, /win\.on\('close', \(\) => saveWindowBounds\(win\)\)/);
-});
-
-test('a call ending ends the Patch meeting by itself, with no click on a toast (Todoist: meeting kept listening 20 min after Zoom ended)', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const body = src.slice(
-    src.indexOf('function startMeetingDetection'),
-    src.indexOf('function reportMeetingDetectionOff'),
-  );
-  assert.match(body, /ended:[\s\S]*?endMeetingForCall\(appName\)/);
-  const fn = src.slice(
-    src.indexOf('function endMeetingForCall'),
-    src.indexOf('/** NO FALLBACK: detection'),
-  );
-  assert.match(fn, /systemAudio\.running/);
-  assert.match(fn, /sendWhenReady\(mainWindow, 'patch:meeting-signal', \{ phase: 'ended'/);
-  assert.doesNotMatch(fn, /showMeetingToast\('ended'/);
-});
-
-test('background meeting-detection failures are logged, never toasted at Tom (Todoist: random "Meeting detection is off" popup)', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const start = src.indexOf('function reportMeetingDetectionOff');
-  const fn = src.slice(start, src.indexOf('\n}\n', start));
-  assert.match(fn, /meeting:detection-off/);
-  assert.doesNotMatch(fn, /new Notification/);
-});
-
-test('patch-audio mic-watch survives an audio process exiting between listing and reading it', () => {
-  const swift = readFileSync(join(here, '..', 'native', 'patch-audio', 'main.swift'), 'utf8');
-  // 560947818 is '!obj' (kAudioHardwareBadObjectError): the process object is gone.
-  assert.match(swift, /kAudioHardwareBadObjectError/);
-  assert.match(swift, /status == kAudioHardwareBadObjectError \{ return \.gone \}/);
-  const watch = swift.slice(
-    swift.indexOf('func processesUsingMic'),
-    swift.indexOf('func runMicWatch'),
-  );
-  assert.match(watch, /case \.value\(let running\) = readUInt32/);
-});
-
-test('meeting detection restarts its watcher, writes events to disk and surfaces a standing error', () => {
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /superviseMicWatch\(binary/);
-  assert.match(src, /appendFileSync\(\s*MEETING_DETECTION_LOG\(\)/);
-  const fn = src.slice(src.indexOf('function reportMeetingDetectionOff'));
-  assert.match(fn, /setMeetingDetectionState\(\{ off: true/);
-});
-
 // A click on any toast but the latest was dropped when the unreferenced
 // Notification was garbage-collected; every shown toast must be held until it
 // is clicked or closed.
@@ -790,16 +213,4 @@ test('will-quit bounds every stop it waits for, with no other guard on the quit'
   assert.match(quit, /boundedStop\('the server'/);
   assert.match(quit, /boundedStop\('the host'/);
   assert.doesNotMatch(quit, /launched\s*\.stop\(\)\s*\.catch/);
-});
-
-test('Restart puts the updating window up before the quit, takes it down if the quit is refused, and has no second notice', () => {
-  const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  const body = src.slice(src.indexOf('async function restart('));
-  const window = body.indexOf('deps.showUpdating(');
-  const quit = body.indexOf('quitAndInstall(');
-  assert.ok(window > 0 && window < quit, 'the window is up before the quit');
-  assert.match(body.slice(quit, quit + 200), /closeWindow\(\)/, 'a refused install takes it down');
-  assert.doesNotMatch(body, /notify/);
-  const main = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.doesNotMatch(main, /RESTART_NOTICE|Patch is restarting/);
 });

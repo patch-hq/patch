@@ -2,7 +2,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { classifyStart, recordShutdown, recordStart, restartStorm } from '../src/runDiag.js';
+import {
+  classifyStart,
+  previousRunStoppedInOrder,
+  recordFinished,
+  recordShutdown,
+  recordStart,
+  restartStorm,
+} from '../src/runDiag.js';
 import { redactArgs } from '../src/installer/runLog.js';
 
 let home: string;
@@ -78,5 +85,51 @@ describe('run diagnostics', () => {
     expect(redactArgs(['--non-interactive', '--code', 'secret', '--server', 'x'])).toBe(
       '--non-interactive --code <redacted> --server x',
     );
+  });
+});
+
+describe('did the previous run stop in order (the log tails are offered again unless it did)', () => {
+  const next = () => recordStart(home, '1.0.1').reason;
+
+  it('an orderly stop: asked to stop, then finished', () => {
+    recordStart(home, '1.0.1');
+    recordShutdown(home, { via: 'SIGTERM', caller: 'signal received' });
+    recordFinished(home);
+    expect(previousRunStoppedInOrder(next())).toBe(true);
+  });
+
+  it('a crash records a shutdown but never finishes', () => {
+    recordStart(home, '1.0.1');
+    recordShutdown(home, { via: 'uncaughtException', caller: 'crash: boom' });
+    expect(previousRunStoppedInOrder(next())).toBe(false);
+  });
+
+  it('a host killed after the stop request, before the stop finished', () => {
+    recordStart(home, '1.0.1');
+    recordShutdown(home, { via: 'control-stop', caller: 'POST /stop' });
+    expect(previousRunStoppedInOrder(next())).toBe(false);
+  });
+
+  it('a host that left no record at all', () => {
+    recordStart(home, '1.0.1');
+    expect(previousRunStoppedInOrder(next())).toBe(false);
+  });
+
+  it('a first boot has no finished stop to rely on', () => {
+    expect(previousRunStoppedInOrder(next())).toBe(false);
+  });
+
+  it('an unreadable record gives no reason, and that is not in order', () => {
+    writeFileSync(join(home, 'run-state.json'), '{nope');
+    expect(() => recordStart(home, '1.0.1')).toThrow();
+    expect(previousRunStoppedInOrder(undefined)).toBe(false);
+  });
+
+  it('a stop that finishes is carried across a restart onto the next run only', () => {
+    recordStart(home, '1.0.1');
+    recordFinished(home);
+    expect(previousRunStoppedInOrder(next())).toBe(true);
+    // The run that followed left nothing finished.
+    expect(previousRunStoppedInOrder(next())).toBe(false);
   });
 });

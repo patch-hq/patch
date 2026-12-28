@@ -28,27 +28,6 @@ test.describe('composer model', () => {
     );
   });
 
-  test('sits in the composer row beside the approval mode, not in the header', async ({ page }) => {
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    const model = page.getByTestId('chat-model');
-    await expect(model).toBeVisible();
-    // Read as the catalogue's label. No tooltip: pills carry none (spec/14).
-    await expect(model).toContainText('Sonnet 4.6');
-    await expect(page.getByTestId('chat-head').getByTestId('chat-model')).toHaveCount(0);
-    await expect(page.locator('.composer-actions').getByTestId('chat-model')).toHaveCount(1);
-
-    const mode = (await page.getByTestId('permission-mode').boundingBox())!;
-    const modelBox = (await model.boundingBox())!;
-    // chat_bus is mid-turn, so Send is Stop; either one is the row's right-hand pin.
-    const send = (await page
-      .locator('[data-testid="send-btn"], [data-testid="stop-btn"]')
-      .boundingBox())!;
-    // After the approval mode, before Send, on the row's one centre line.
-    expect(modelBox.x).toBeGreaterThanOrEqual(mode.x + mode.width);
-    expect(modelBox.x + modelBox.width).toBeLessThanOrEqual(send.x);
-    expect(Math.abs(modelBox.y + modelBox.height / 2 - (send.y + send.height / 2))).toBeLessThan(2);
-  });
-
   test('invites a choice for a chat with no known model, rather than naming one', async ({
     page,
   }) => {

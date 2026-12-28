@@ -33,7 +33,7 @@ export const MIN_SERVER_PROTOCOL = 21;
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 20;
+export const MIN_SURFACE_PROTOCOL = 21;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types

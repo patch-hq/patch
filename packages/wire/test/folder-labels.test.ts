@@ -7,7 +7,7 @@
 // order/length preservation, and the root/empty edge cases.
 
 import { describe, it, expect } from 'vitest';
-import { folderLabels, projectLabel } from '../src/index.js';
+import { folderLabels, folderName, projectLabel } from '../src/index.js';
 
 describe('folderLabels', () => {
   it('shows just the basename when every basename is unique', () => {
@@ -94,5 +94,32 @@ describe('projectLabel', () => {
 
   it('never draws empty brackets or an id for a host the list has not named', () => {
     expect(projectLabel('/home/tom/portfolio', 'h1', projects, {})).toBe('portfolio');
+  });
+});
+
+describe('folderName', () => {
+  it('returns the final path segment (the basename)', () => {
+    expect(folderName('/home/tom/projects/portfolio')).toBe('portfolio');
+    expect(folderName('/Users/tom/code/thing')).toBe('thing');
+    expect(folderName('/a')).toBe('a');
+  });
+
+  it('ignores trailing slashes so a path reads the same with or without one', () => {
+    expect(folderName('/home/tom/projects/portfolio/')).toBe('portfolio');
+    expect(folderName('/home/tom/projects/portfolio//')).toBe('portfolio');
+    expect(folderName('/home/tom/projects/portfolio/')).toBe(
+      folderName('/home/tom/projects/portfolio'),
+    );
+  });
+
+  it('returns the original string for a root or empty path (no basename to show)', () => {
+    // A root path has no basename, so we keep the original rather than an empty
+    // label (which would render as a blank picker row).
+    expect(folderName('/')).toBe('/');
+    expect(folderName('')).toBe('');
+  });
+
+  it('handles a relative single-segment path', () => {
+    expect(folderName('portfolio')).toBe('portfolio');
   });
 });

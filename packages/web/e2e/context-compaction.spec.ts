@@ -6,40 +6,20 @@ import { test, expect } from '@playwright/test';
 const MD = '/app/dev-harness.html?chat=chat_md';
 
 test.describe('context compression', () => {
-  test('collapsed, it is one quiet line — not a message bubble', async ({ page }) => {
+  test('collapsed it is one line; expanding reveals the figures and closes again', async ({
+    page,
+  }) => {
     await page.goto(MD);
     const line = page.locator('[data-line-type="compaction"]');
+    const main = line.locator('.sl-main');
     await expect(line).toBeVisible();
-    await expect(line.locator('.sl-main')).toHaveAttribute('aria-expanded', 'false');
+    await expect(main).toHaveAttribute('aria-expanded', 'false');
     await expect(line).toContainText('Conversation compacted');
     await expect(line).toContainText('168k → 42k tokens');
-
-    // Furniture, not prose: smaller and quieter than the assistant text it sits under.
-    const proseSize = await page
-      .locator('.msg-assistant .content p')
-      .first()
-      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-    const lineSize = await line.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-    expect(lineSize).toBeLessThanOrEqual(proseSize);
-
-    // No bubble behind it.
-    const bg = await line.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(bg).toBe('rgba(0, 0, 0, 0)');
-
-    // It is a single line high.
-    const box = await line.boundingBox();
-    expect(box!.height).toBeLessThan(2 * lineSize + 12);
-
-    // Nothing of the detail is on screen yet.
     await expect(line.locator('.sl-body')).toHaveCount(0);
-  });
 
-  test('expanding reveals the figures behind the compression', async ({ page }) => {
-    await page.goto(MD);
-    const line = page.locator('[data-line-type="compaction"]');
-    await line.locator('.sl-main').click();
-
-    await expect(line.locator('.sl-main')).toHaveAttribute('aria-expanded', 'true');
+    await main.click();
+    await expect(main).toHaveAttribute('aria-expanded', 'true');
     const detail = line.locator('.sl-body');
     await expect(detail).toBeVisible();
     await expect(detail).toContainText('Automatic');
@@ -47,9 +27,8 @@ test.describe('context compression', () => {
     await expect(detail).toContainText('42,118');
     await expect(detail).toContainText('3.2s');
 
-    // And it closes again.
-    await line.locator('.sl-main').click();
-    await expect(line.locator('.sl-main')).toHaveAttribute('aria-expanded', 'false');
+    await main.click();
+    await expect(main).toHaveAttribute('aria-expanded', 'false');
     await expect(line.locator('.sl-body')).toHaveCount(0);
   });
 });

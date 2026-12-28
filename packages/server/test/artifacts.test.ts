@@ -20,9 +20,6 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
-// As once no surface below protocol 21 may connect: the bare and `?sig=` forms are shut.
-vi.mock('@patch/wire', async (load) => ({ ...(await load<object>()), MIN_SURFACE_PROTOCOL: 21 }));
-
 const PAGE = '<!doctype html><html><body><h1>hello artifact</h1></body></html>';
 
 /** The served page minus what the server injects: the storage shim, the live side and the artifact chrome. */

@@ -100,7 +100,7 @@ export async function peekChat(
   };
   return {
     ok: true,
-    result: stripBinaryPayloads({
+    result: trimForAgent({
       chat_state,
       events: page.entries,
       truncated: page.more,
@@ -138,18 +138,19 @@ export async function chatHistory(
     }
     result.nextFromSeq = last + 1;
   }
-  return { ok: true, result: stripBinaryPayloads(result) };
+  return { ok: true, result: trimForAgent(result) };
 }
 
 const MAX_STRING = 8_000;
 
 /**
- * Peek/history are read by agents, so an inlined image (a screenshot tool
- * result is base64 in the wire event) costs megabytes of context for nothing.
- * Replace base64 image sources with a size marker and truncate any other
- * oversized string. Returns a copy; the record is untouched.
+ * Peek/history are read by agents, so what only a surface can use costs them context for
+ * nothing: an inlined image (a screenshot tool result is base64 in the wire event) and the
+ * manifest of a `chat.context` capture (hashes the context panel looks up). Each is replaced
+ * with a size marker, and any other oversized string is truncated. Returns a copy; the record
+ * is untouched.
  */
-export function stripBinaryPayloads<T>(value: T): T {
+export function trimForAgent<T>(value: T): T {
   return strip(value) as T;
 }
 
@@ -166,6 +167,10 @@ function strip(v: unknown): unknown {
     if (o['type'] === 'image' && src && src.type === 'base64' && typeof src.data === 'string') {
       const media = typeof src.media_type === 'string' ? src.media_type : 'image';
       return { type: 'image', omitted: `[${media} omitted, ${src.data.length} base64 chars]` };
+    }
+    const manifest = o['manifest'] as { items: unknown[] } | undefined;
+    if (o['type'] === 'chat.context' && manifest) {
+      return { ...o, manifest: { ...manifest, items: `[${manifest.items.length} items omitted]` } };
     }
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(o)) out[k] = strip(val);

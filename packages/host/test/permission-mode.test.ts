@@ -306,7 +306,10 @@ describe('permission mode: degraded to fit the model, out loud', () => {
     const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
     const chatId = await daemon.spawner.spawn({ folder, model: 'openai/gpt-5' });
     daemon.permissionMode.set(chatId, 'auto');
-    expect(daemon.permissionMode.forTurn(chatId, 'openai/gpt-5', 'token')).toBe('default');
+    const branchId = daemon.events.branchIdFor(chatId);
+    expect(daemon.permissionMode.forTurn(chatId, 'openai/gpt-5', 'token', branchId, false)).toBe(
+      'default',
+    );
     expect(systemMessages(events).some((c) => c.includes("'auto'"))).toBe(true);
   });
 

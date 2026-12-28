@@ -27,6 +27,8 @@ export interface RunRecord {
   version: string;
   startedAt: string;
   shutdown?: ShutdownRecord;
+  /** Written as the last act of an orderly stop: everything the run logged had reached the outbox and the outbox was on disk. */
+  finishedAt?: string;
 }
 
 export type StartKind =
@@ -83,6 +85,15 @@ export function classifyStart(previous: RunRecord | undefined, version: string):
   };
 }
 
+/**
+ * The previous run finished an orderly stop, so every record it wrote to its log it had handed to the outbox,
+ * which is on disk. A stop request is not enough (a crash and a host killed mid-stop both leave one), and no
+ * record, an unreadable one or a first boot all answer no: the tails are offered again. Pure.
+ */
+export function previousRunStoppedInOrder(reason: StartReason | undefined): boolean {
+  return reason?.previous?.finishedAt !== undefined;
+}
+
 /** Starts inside the window ending at `now`. Pure. */
 export function restartStorm(
   starts: number[],
@@ -130,6 +141,16 @@ export function recordShutdown(patchHome: string, shutdown: Omit<ShutdownRecord,
   writeAtomic(
     runStatePath(patchHome),
     JSON.stringify({ ...current, shutdown: { ...shutdown, at: new Date().toISOString() } }),
+  );
+}
+
+/** Mark this run's stop as finished. Called last, once everything the run owed the server is on disk. */
+export function recordFinished(patchHome: string): void {
+  const current = readJson<RunRecord>(runStatePath(patchHome));
+  if (!current || current.pid !== process.pid) return;
+  writeAtomic(
+    runStatePath(patchHome),
+    JSON.stringify({ ...current, finishedAt: new Date().toISOString() }),
   );
 }
 

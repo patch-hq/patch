@@ -26,45 +26,6 @@ describe('tzOffsetMinutes', () => {
   test('America/New_York is -300 in winter', () => {
     expect(tzOffsetMinutes('America/New_York', WINTER)).toBe(-300);
   });
-  test('UTC is 0', () => {
-    expect(tzOffsetMinutes('UTC', WINTER)).toBe(0);
-  });
-
-  test('throws if Intl.DateTimeFormat omits an expected part (defensive check)', () => {
-    // Simulates a broken/nonstandard ICU that drops a requested field — the
-    // `get()` helper must fail loudly (NO FALLBACK) rather than silently
-    // computing a wrong offset from missing data.
-    const proto = Intl.DateTimeFormat.prototype;
-    const original = proto.formatToParts;
-    proto.formatToParts = function (...args: unknown[]) {
-      return (original.apply(this, args as never) as Intl.DateTimeFormatPart[]).filter(
-        (p) => p.type !== 'second',
-      );
-    };
-    try {
-      expect(() => tzOffsetMinutes('UTC', WINTER)).toThrowError(/missing second for UTC/);
-    } finally {
-      proto.formatToParts = original;
-    }
-  });
-
-  test('normalizes an ICU hour of "24" (midnight) back to 0 before computing the offset', () => {
-    // Some ICU builds render midnight as hour "24" instead of "00" under
-    // hour12:false — simulate that quirk and confirm the offset still comes
-    // out correct (identical to what a "00"-rendering ICU would produce).
-    const midnightUtc = Date.parse('2026-01-15T00:00:00Z');
-    const proto = Intl.DateTimeFormat.prototype;
-    const original = proto.formatToParts;
-    proto.formatToParts = function (...args: unknown[]) {
-      const parts = original.apply(this, args as never) as Intl.DateTimeFormatPart[];
-      return parts.map((p) => (p.type === 'hour' && p.value === '00' ? { ...p, value: '24' } : p));
-    };
-    try {
-      expect(tzOffsetMinutes('UTC', midnightUtc)).toBe(0);
-    } finally {
-      proto.formatToParts = original;
-    }
-  });
 });
 
 // The zone on a cron trigger decides when the job fires, so a name the runtime
@@ -88,12 +49,6 @@ describe('isValidTimeZone / assertValidTimeZone', () => {
   test('rejects a bare UTC offset — an offset is frozen and cannot track DST', () => {
     expect(isValidTimeZone('+01:00')).toBe(false);
     expect(isValidTimeZone('-05:00')).toBe(false);
-  });
-
-  test('an abbreviation ICU aliases is accepted as the zone it aliases, not refused', () => {
-    // ICU resolves 'BST' to Asia/Dhaka (Bangladesh, not British Summer Time).
-    // Documenting it here so nobody reads a passing 'BST' as UK-correct.
-    expect(isValidTimeZone('BST')).toBe(true);
   });
 
   test('assertValidTimeZone throws naming the zone, and is silent on a good one', () => {

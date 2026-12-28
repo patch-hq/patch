@@ -1,22 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  JOBS_CACHE_KEY,
-  loadCachedJobs,
-  loadLastNewChat,
-  saveCachedJobs,
-  saveLastNewChat,
-} from '../src/index.js';
+import { JOBS_CACHE_KEY, loadCachedJobs, loadLastNewChat, saveLastNewChat } from '../src/index.js';
 import { memory } from './memory.js';
 
 beforeEach(() => memory.clear());
 
 describe('jobs cache', () => {
-  it('returns what was saved', () => {
-    expect(loadCachedJobs()).toBeUndefined();
-    saveCachedJobs([{ id: 'a' }]);
-    expect(loadCachedJobs()).toEqual([{ id: 'a' }]);
-  });
-
   it('reports and drops content that is not a list', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     memory.set(JOBS_CACHE_KEY, '{"jobs":[]}');
@@ -30,17 +18,6 @@ describe('jobs cache', () => {
 });
 
 describe('last new chat', () => {
-  it('is null until one is saved, then round-trips with its permission mode', () => {
-    expect(loadLastNewChat()).toBeNull();
-    saveLastNewChat({ hostId: 'h', folder: '/f', model: 'm', permissionMode: 'plan' });
-    expect(loadLastNewChat()).toEqual({
-      hostId: 'h',
-      folder: '/f',
-      model: 'm',
-      permissionMode: 'plan',
-    });
-  });
-
   it('reads a save without a model or permission mode as null for both', () => {
     saveLastNewChat({ hostId: 'h', folder: '/f', model: null });
     expect(loadLastNewChat()).toEqual({

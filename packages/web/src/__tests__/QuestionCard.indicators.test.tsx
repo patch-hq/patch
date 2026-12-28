@@ -9,8 +9,7 @@
 // The fix is a real selection indicator per option: a square with a tick for
 // multi-select, a circle with a filled dot for single-select. These pin the
 // mechanism — which indicator each mode draws, that it is decoration the
-// accessible name never sees, and that it tracks the selection. The painted
-// shapes are proved in e2e/question-card-multiselect.spec.ts, in both themes.
+// accessible name never sees, and that it tracks the selection.
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';

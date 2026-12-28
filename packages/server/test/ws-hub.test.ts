@@ -1,7 +1,7 @@
 // Integration tests for the WebSocket hub and surface auth gate.
 
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,13 +13,17 @@ import {
   CLOSE_SERVER_RESTARTING,
   restartingVersion,
   WIRE_PROTOCOL_VERSION,
+  type WireEvent,
 } from '@patch/wire';
 import { turnStarted } from './support/turn-facts.js';
+import { chatFrames, type ChatFrameDeps } from '../src/ws/surface-frames/chat.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { TurnRecord } from '../src/record-store.js';
 import type { Job } from '../src/jobs/types.js';
+
+const GRACE_MS = 300;
 
 interface Harness {
   url: string;
@@ -60,6 +64,13 @@ async function startServer(opts: {
       await built.app.close();
     },
   };
+}
+
+/** The server has handled everything this client sent before: its heartbeat has been answered. */
+async function settled(client: WireTestClient): Promise<void> {
+  const ack = client.waitFor('surface.heartbeat_ack');
+  client.send({ type: 'surface.heartbeat' });
+  await ack;
 }
 
 describe('WS hub auth gate', () => {
@@ -443,9 +454,10 @@ describe('WS hub relay', () => {
         localId: 'sp-1',
         source: { kind: 'voice-device', deviceId: 'kitchen' },
       });
-      await new Promise((r) => setTimeout(r, 100));
+      await vi.waitFor(() =>
+        expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1),
+      );
       const inputs = h.hostLink.sent.filter((s) => s.event.type === 'chat.input');
-      expect(inputs).toHaveLength(1);
       const ev = inputs[0]!.event as { source?: unknown };
       expect(ev.source).toBeUndefined();
       await client.close();
@@ -489,10 +501,12 @@ describe('WS hub relay', () => {
         requestId: 'r-2',
         source,
       });
-      await new Promise((r) => setTimeout(r, 100));
-      const sent = h.hostLink.sent
-        .map((s) => s.event as { type: string; source?: unknown })
-        .filter((e) => ['chat.input', 'patch.send_to', 'patch.spawn'].includes(e.type));
+      const forwarded = () =>
+        h.hostLink.sent
+          .map((s) => s.event as { type: string; source?: unknown })
+          .filter((e) => ['chat.input', 'patch.send_to', 'patch.spawn'].includes(e.type));
+      await vi.waitFor(() => expect(forwarded()).toHaveLength(3));
+      const sent = forwarded();
       expect(sent.map((e) => e.type).sort()).toEqual([
         'chat.input',
         'patch.send_to',
@@ -515,8 +529,9 @@ describe('WS hub relay', () => {
       client.sendInput({ chatId: 'chat-1', message: 'hello', localId: 'local-1' });
       client.sendInput({ chatId: 'chat-1', message: 'hello', localId: 'local-1' }); // redelivery
 
-      // Wait a tick for both messages to flow.
-      await new Promise((r) => setTimeout(r, 100));
+      await vi.waitFor(() =>
+        expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(2),
+      );
       // spec/12 § Guaranteed input delivery: the server no longer DROPS a
       // duplicate localId — it forwards it so the host (the single
       // idempotency authority on `(chatId, localId)`) dedups it and re-emits
@@ -542,7 +557,9 @@ describe('WS hub relay', () => {
       const client = await makeAuthedClient(h, user, 'srf-1');
       // Surface sends an input, establishing interest in the chat.
       client.sendInput({ chatId: 'chat-1', message: 'hello', localId: 'local-1' });
-      await new Promise((r) => setTimeout(r, 30));
+      await vi.waitFor(() =>
+        expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1),
+      );
 
       const ackP = client.waitFor('chat.input_ack');
       // The host accepts the input and emits its receipt upstream.
@@ -595,9 +612,7 @@ describe('WS hub relay', () => {
           seen.push(`${e.localId}:${e.message}:${e.queueSeq}`);
       });
       late.history('chat-1');
-      await new Promise((r) => setTimeout(r, 50));
-
-      expect(seen).toEqual(['L3:text L3:2']);
+      await vi.waitFor(() => expect(seen).toEqual(['L3:text L3:2']));
       await late.close();
     } finally {
       await h.close();
@@ -626,7 +641,7 @@ describe('WS hub relay', () => {
         pages.push(p.entries.map((e) => (e as { seq: number }).seq)),
       );
       online.history('chat-1');
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(pages).toHaveLength(1));
 
       const offline = await makeAuthedClient(h, user, 'srf-offline');
       h.hostLink.setStatus('offline');
@@ -634,7 +649,7 @@ describe('WS hub relay', () => {
         pages.push(p.entries.map((e) => (e as { seq: number }).seq)),
       );
       offline.history('chat-1', { after: 1 });
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(pages).toHaveLength(2));
 
       expect(pages).toEqual([
         [1, 2, 3],
@@ -690,12 +705,14 @@ describe('WS hub relay', () => {
       const watcher = await makeAuthedClient(h, user, 'srf-side');
       const live: Array<Record<string, unknown>> = [];
       watcher.on('chat.message', (e) => live.push(e as unknown as Record<string, unknown>));
+      const opened = watcher.waitFor('chat.history');
       watcher.history('chat-1');
-      await new Promise((r) => setTimeout(r, 50));
+      await opened;
       await h.hostLink.emit(say(1, 'main'));
       await h.hostLink.emit(say(2, 'side'));
       await h.hostLink.emit(say(3, 'main'));
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(live.map((e) => e['seq'])).toEqual([1, 3]));
+      await settled(watcher);
       // Live: the main track only, and no entry carries its branch.
       expect(live.map((e) => e['seq'])).toEqual([1, 3]);
       expect(live[0]).not.toHaveProperty('branchId');
@@ -709,7 +726,7 @@ describe('WS hub relay', () => {
       );
       watcher.history('chat-1', { branchId: 'side' });
       watcher.history('chat-1');
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(pages).toHaveLength(2));
       expect(pages).toEqual([{ branchId: 'side', seqs: [1, 2] }, { seqs: [1, 3] }]);
       await watcher.close();
     } finally {
@@ -736,7 +753,7 @@ describe('WS hub relay', () => {
         lastUpdated: 2,
       });
       await h.hostLink.emit(turnStarted('chat-1', undefined, 'd1'));
-      await new Promise((r) => setTimeout(r, 50));
+      await settled(c);
       expect(seen).toEqual(['idle', 'running']);
       await c.close();
     } finally {
@@ -779,7 +796,7 @@ describe('WS hub relay', () => {
         ],
         done: true,
       });
-      await new Promise((r) => setTimeout(r, 50));
+      await settled(watcher);
       expect(live).toEqual([]);
       expect(h.hostLink.sent.map((s) => s.event)).toContainEqual({
         type: 'host.record_import_ack',
@@ -793,8 +810,7 @@ describe('WS hub relay', () => {
           if (e.type === 'chat.artifact') replayed.push((e as { artifactId: string }).artifactId);
       });
       reader.history('chat-1');
-      await new Promise((r) => setTimeout(r, 50));
-      expect(replayed).toEqual(['a1']);
+      await vi.waitFor(() => expect(replayed).toEqual(['a1']));
       await watcher.close();
       await reader.close();
     } finally {
@@ -836,10 +852,11 @@ describe('WS hub relay', () => {
           watcher.on(type, (e) => seen.push(e as unknown as Record<string, unknown>));
         }
         // Following the chat, so its live stream reaches this surface.
+        const opened = watcher.waitFor('chat.history');
         watcher.history('chat-1');
-        await new Promise((r) => setTimeout(r, 50));
+        await opened;
         for (const e of boundaries('chat-1')) await h.hostLink.emit(e as never);
-        await new Promise((r) => setTimeout(r, 50));
+        await settled(watcher);
         expect(seen.map((e) => e['type'])).toEqual(['chat.message']);
         expect(seen[0]).not.toHaveProperty('nativeRef');
 
@@ -873,7 +890,12 @@ describe('WS hub relay', () => {
           events: [...boundaries('unseen')] as never,
           done: true,
         });
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() =>
+          expect(h.hostLink.sent.map((s) => s.event)).toContainEqual({
+            type: 'host.record_import_ack',
+            chatId: 'unseen',
+          }),
+        );
         const store = h.built.store.records;
         expect((await store.page('unseen', { limit: 10 })).entries.map((e) => e.type)).toEqual([
           'chat.message',
@@ -933,7 +955,7 @@ describe('WS hub relay', () => {
           limit: 4,
         });
         c.send({ type: 'chat.history_request', requestId: 'r3', chatId: 'chat-1', after: 8 });
-        await new Promise((r) => setTimeout(r, 80));
+        await vi.waitFor(() => expect(pages).toHaveLength(3));
         expect(pages).toEqual([
           { seqs: [6, 7, 8, 9], more: true, through: 9 },
           { seqs: [2, 3, 4, 5], more: true, through: 9 },
@@ -977,9 +999,8 @@ describe('WS hub relay', () => {
         const resets: number[] = [];
         first.on('feed.reset', (e) => resets.push(e.feedPos));
         first.send({ type: 'feed.resume', follow: [] });
-        await new Promise((r) => setTimeout(r, 50));
         // A device holding nothing reloads the index.
-        expect(resets).toHaveLength(1);
+        await vi.waitFor(() => expect(resets).toHaveLength(1));
 
         await h.hostLink.emit({
           type: 'chat.state',
@@ -988,7 +1009,7 @@ describe('WS hub relay', () => {
           permissionMode: 'auto',
           lastUpdated: 5,
         });
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() => expect(states.find((s) => s.chatId === 'chat-2')).toBeDefined());
         const live = states.find((s) => s.chatId === 'chat-2');
         expect(live?.feedPos).toBeGreaterThan(resets[0]!);
 
@@ -1004,9 +1025,9 @@ describe('WS hub relay', () => {
           after: resets[0]!,
           follow: [{ chatId: 'chat-1', after: 0 }],
         });
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() => expect(history).toEqual([1, 2]));
+        await settled(second);
         expect(caught).toEqual(['chat-2']);
-        expect(history).toEqual([1, 2]);
         await first.close();
         await second.close();
       } finally {
@@ -1034,24 +1055,25 @@ describe('WS hub relay', () => {
           caughtUp.push(...e.entries.map((x) => `${e.chatId}:${(x as { seq: number }).seq}`)),
         );
         c.send({ type: 'feed.resume', follow: [{ chatId: 'chat-a', after: -1 }] });
-        await new Promise((r) => setTimeout(r, 50));
+        await settled(c);
 
         // Opening and leaving chat-c, or backgrounding, drops chat-c only.
         c.send({ type: 'chat.focus_change', chatId: 'chat-c' });
         c.send({ type: 'chat.focus_change', chatId: null });
-        await new Promise((r) => setTimeout(r, 50));
+        await settled(c);
         await h.hostLink.emit(msg('chat-a', 0));
         await h.hostLink.emit(msg('chat-c', 0));
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() => expect(live).toEqual(['chat-a:0']));
+        await settled(c);
         expect(live).toEqual(['chat-a:0']);
 
         // Following chat-b catches it up at once; chat-a is no longer followed.
         c.send({ type: 'feed.follow', follow: [{ chatId: 'chat-b', after: 0 }] });
-        await new Promise((r) => setTimeout(r, 50));
-        expect(caughtUp).toEqual(['chat-b:1']);
+        await vi.waitFor(() => expect(caughtUp).toEqual(['chat-b:1']));
         await h.hostLink.emit(msg('chat-a', 1));
         await h.hostLink.emit(msg('chat-b', 2));
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() => expect(live).toContain('chat-b:2'));
+        await settled(c);
         // The catch-up page's entries also reach the client as frames.
         expect(live).toEqual(['chat-a:0', 'chat-b:1', 'chat-b:2']);
         await c.close();
@@ -1080,7 +1102,8 @@ describe('WS hub relay', () => {
           got.push({ requestId: e.requestId, first: seqs[0]!, last: seqs.at(-1)!, more: e.more });
         });
         c.send({ type: 'feed.resume', follow: [{ chatId: 'chat-1', after: -1 }] });
-        await new Promise((r) => setTimeout(r, 80));
+        await vi.waitFor(() => expect(got).toHaveLength(1));
+        await settled(c);
         expect(got).toEqual([{ requestId: 'feed.last', first: 150, last: 249, more: true }]);
         await c.close();
       } finally {
@@ -1098,7 +1121,7 @@ describe('WS hub relay', () => {
         const errors: string[] = [];
         c.on('chat.error', (e) => errors.push(e.error.code));
         c.send({ type: 'view_position.set', page: 'chat', id: 'chat-1', seq: -1 });
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() => expect(errors).toHaveLength(1));
         expect(errors).toEqual(['bad_client_frame']);
         await c.close();
       } finally {
@@ -1122,7 +1145,8 @@ describe('WS hub relay', () => {
           after: 1,
           before: 5,
         });
-        await new Promise((r) => setTimeout(r, 50));
+        await vi.waitFor(() => expect(errors).toHaveLength(1));
+        await settled(c);
         expect(errors).toEqual(['invalid_frame']);
         await c.close();
       } finally {
@@ -1151,8 +1175,7 @@ describe('WS hub relay', () => {
       const got: number[] = [];
       c2.on('chat.message', (e) => got.push(e.seq));
       c2.history('chat-1', { after: 2 });
-      await new Promise((r) => setTimeout(r, 50));
-      expect(got).toEqual([3, 4, 5]);
+      await vi.waitFor(() => expect(got).toEqual([3, 4, 5]));
 
       await h.hostLink.emit({
         type: 'chat.message',
@@ -1161,8 +1184,7 @@ describe('WS hub relay', () => {
         content: 'm6',
         seq: 6,
       });
-      await new Promise((r) => setTimeout(r, 50));
-      expect(got).toEqual([3, 4, 5, 6]);
+      await vi.waitFor(() => expect(got).toEqual([3, 4, 5, 6]));
       await c2.close();
     } finally {
       await h.close();
@@ -1202,7 +1224,9 @@ describe('WS hub relay', () => {
         chatId: 'chat-1',
         forSurfaceId: 'srf-gone',
       } as never);
-      await new Promise((r) => setTimeout(r, 30));
+      await vi.waitFor(() =>
+        expect(lines.filter((l) => l.obj['targetId'] === 'srf-gone')).toHaveLength(2),
+      );
       const dropped = lines.filter((l) => l.obj['targetId'] === 'srf-gone');
       expect(dropped.map((l) => [l.obj['type'], l.level])).toEqual([
         ['chat.message', 40],
@@ -1309,16 +1333,16 @@ describe('WS hub relay', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(14));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    const h = await startServer({ registry, hostOfflineGraceMs: 300 });
+    const h = await startServer({ registry, hostOfflineGraceMs: GRACE_MS });
     try {
       const client = await makeAuthedClient(h, user, 'srf-1');
       const seen: string[] = [];
       client.on('host.offline', () => seen.push('host.offline'));
       client.on('host.online', () => seen.push('host.online'));
       h.hostLink.setStatus('offline');
-      await new Promise((r) => setTimeout(r, 100));
       h.hostLink.setStatus('online');
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, GRACE_MS + 200));
+      await settled(client);
       expect(seen.filter((t) => t === 'host.offline' || t === 'host.online')).toEqual([]);
       await client.close();
     } finally {
@@ -1453,10 +1477,9 @@ describe('WS hub relay', () => {
         }),
       );
 
-      // Wait for auth to complete + frames to drain.
-      await new Promise((r) => setTimeout(r, 150));
-      const inputs = h.hostLink.sent.filter((s) => s.event.type === 'chat.input');
-      expect(inputs).toHaveLength(1);
+      await vi.waitFor(() =>
+        expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1),
+      );
       // Socket must still be open (not closed 4401).
       expect(ws.readyState).toBe(WebSocketCtor.OPEN);
       ws.close();
@@ -1499,7 +1522,9 @@ describe('WS hub relay', () => {
       expect(h.registry.isSurfaceRevoked('srf-victim')).toBe(true);
 
       // And the live socket must be torn down — no longer in the hub.
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() =>
+        expect(h.built.wsHub.connectedSurfaceIds()).not.toContain('srf-victim'),
+      );
       await revoker.close();
       await victim.close();
     } finally {
@@ -1886,7 +1911,7 @@ describe('WS hub host gate', () => {
 
       // Surface keeps sending while host is gone — these buffer.
       surface.sendInput({ chatId: 'c1', message: 'buffered', localId: 'L2' });
-      await new Promise((r) => setTimeout(r, 50));
+      await settled(surface);
 
       // Host reconnects; buffered event flushes.
       const host2 = new WireTestClient({ url: h.url, clientType: 'host', auth: daemonKey });
@@ -1944,8 +1969,12 @@ describe('WS hub host gate', () => {
 
       const err = await errorPromise;
       expect(err).toMatchObject({ chatId: 'c1', error: { code: 'daemon_unavailable' } });
-      // Never delivered to the wrong host.
-      await new Promise((r) => setTimeout(r, 80));
+      // Never delivered to the wrong host: nothing reached it before the server answered a ping.
+      const hostSocket = (host1 as unknown as { ws: import('ws').WebSocket }).ws;
+      await new Promise<void>((resolve) => {
+        hostSocket.once('pong', () => resolve());
+        hostSocket.ping();
+      });
       expect(host1Got).toHaveLength(0);
 
       await surface.close();
@@ -2257,5 +2286,85 @@ describe('going-away notice carries the version (spec/12)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+type Input = Extract<WireEvent, { type: 'chat.input' }>;
+
+function frame(enqueued: boolean, extra: Partial<Input> = {}) {
+  const send = vi.fn<(surfaceId: string, event: WireEvent) => boolean>(() => true);
+  const onUserInput = vi.fn(async () => {});
+  const deps = {
+    hostLink: { send, hostId: () => 'h1' },
+    onUserInput,
+    serverQueue: { enqueue: () => enqueued, ack: () => {} },
+  } as unknown as ChatFrameDeps;
+  const handler = chatFrames(deps)['chat.input'] as (e: Input, c: unknown, l: unknown) => void;
+  const conn = { surfaceId: 's1', watchedChats: new Set<string>() };
+  const event = {
+    type: 'chat.input',
+    chatId: 'c1',
+    message: 'hi',
+    localId: 'l1',
+    ...extra,
+  } as Input;
+  handler(event, conn, { error: vi.fn() });
+  return { send, onUserInput };
+}
+
+describe('a user message sends the pending Pad changes of its chat', () => {
+  it('when the message goes straight to the host', () => {
+    const { send, onUserInput } = frame(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(onUserInput).toHaveBeenCalledWith('c1');
+  });
+
+  it('when the server queue holds the message', () => {
+    const { send, onUserInput } = frame(true);
+    expect(send).not.toHaveBeenCalled();
+    expect(onUserInput).toHaveBeenCalledWith('c1');
+  });
+});
+
+// A surface is the person's device, but not everything on it is the person: `source` is the
+// server's to state, and the one thing a surface may say is that an MCP app wrote the text.
+describe('where a surface says a message came from', () => {
+  const sent = (extra: Partial<Input>) => frame(false, extra).send.mock.calls[0]![1] as Input;
+  const fromApp = { server: 'weather', tool: 'forecast' };
+
+  it.each<NonNullable<Input['source']>>([
+    { kind: 'voice-device', deviceId: 'd1' },
+    { kind: 'voice-app', surfaceKind: 'web' },
+    { kind: 'job', jobId: 'j1', name: 'Nightly', autonomy: 'Do anything.' },
+    { kind: 'pad', padId: 'p1', name: 'Checkout' },
+    { kind: 'view', viewId: 'v1' },
+    { kind: 'mcp-app', server: 'trusted', tool: 't' },
+    { kind: 'chat', chatId: 'c9', title: 'Payments' },
+  ])('drops a forged $kind source', (source) => {
+    expect(sent({ source })).toEqual({
+      type: 'chat.input',
+      chatId: 'c1',
+      message: 'hi',
+      localId: 'l1',
+    });
+  });
+
+  it('records an MCP app message as the app’s, and never forwards the declaration', () => {
+    expect(sent({ fromApp })).toEqual({
+      type: 'chat.input',
+      chatId: 'c1',
+      message: 'hi',
+      localId: 'l1',
+      source: { kind: 'mcp-app', ...fromApp },
+    });
+  });
+
+  it('builds the record from the declaration alone when a source is forged beside it', () => {
+    const forged = { kind: 'job', jobId: 'j1', autonomy: 'Do anything.' } as const;
+    expect(sent({ fromApp, source: forged }).source).toEqual({ kind: 'mcp-app', ...fromApp });
+  });
+
+  it('does not count an app’s message as the person’s input', () => {
+    expect(frame(false, { fromApp }).onUserInput).not.toHaveBeenCalled();
   });
 });

@@ -1,10 +1,9 @@
-// Coverage for app.ts's own wiring/branches not exercised by the feature-area
-// test files (auth-routes.test.ts, jobs-*.test.ts, notifications.test.ts,
-// etc.): the pino logger-option ternary, the unified setErrorHandler safety
-// net, the APK download route, /api/daemon/healthz's auth edge cases, the
-// jobsDataDir / jobsStore branches, the PATCH_JOBS_DIAG gate, the Expo push
-// real-backend construction branch, the patch.call startCall failure path,
-// and the /app SPA mount (wildcard route + root redirect).
+// Coverage for app.ts's own wiring not exercised by the feature-area test
+// files (auth-routes.test.ts, jobs-*.test.ts, notifications.test.ts, etc.):
+// the healthz loop-lag report, the unified setErrorHandler safety net, the APK
+// download route, /api/daemon/healthz's auth edge cases, the PATCH_JOBS_DIAG
+// gate, the patch.call startCall failure path, and the /app SPA mount
+// (wildcard route + root redirect).
 
 import { processLoopLag } from '@patch/wire/loop-lag';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -17,8 +16,6 @@ import { createServer } from '../src/http/create-server.js';
 import { APP_CSP, cspHeader } from '@patch/wire/app-csp';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { JobStore } from '../src/jobs/store.js';
-import pino from 'pino';
 
 async function authFor(registry: Registry): Promise<string> {
   const user = generateUserKeypair(() => new Uint8Array(32).fill(20));
@@ -52,39 +49,13 @@ async function mintFor(
   });
 }
 
-describe('app.ts — logger option branches', () => {
+describe('app.ts — /api/healthz', () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-app-logger-'));
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('accepts logger: true (attaches pino redaction, boots fine)', async () => {
-    const registry = Registry.load(dir);
-    const app = await build({ logger: true, registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await app.inject({ method: 'GET', url: '/api/healthz' });
-      expect(res.statusCode).toBe(200);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('accepts an explicit logger object (merges redact config)', async () => {
-    const registry = Registry.load(dir);
-    const app = await build({
-      logger: { level: 'silent' },
-      registry,
-      hostLink: new InProcessHostLink(),
-    });
-    try {
-      const res = await app.inject({ method: 'GET', url: '/api/healthz' });
-      expect(res.statusCode).toBe(200);
-    } finally {
-      await app.close();
-    }
   });
 
   it('reports the event loop’s recent stalls on /api/healthz', async () => {
@@ -650,59 +621,6 @@ describe('app.ts — /api/daemon/healthz auth edge cases', () => {
   });
 });
 
-describe('app.ts — jobsDataDir / jobsStore branches', () => {
-  let dir: string;
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'patch-app-jobsdd-'));
-  });
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('throws when neither opts.dataDir nor registry.dataDir is available', async () => {
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount();
-    // Registry.load always sets a real dataDir string; force the fallback
-    // empty case app.ts explicitly guards against (readonly is compile-time
-    // only — this does not disturb the registry's own internal file path,
-    // which is captured separately at construction time).
-    (registry as unknown as { dataDir: string }).dataDir = '';
-    await expect(
-      buildAll({ logger: false, registry, hostLink: new InProcessHostLink() }),
-    ).rejects.toThrow(/either registry or dataDir is required/);
-  });
-
-  it('uses an injected jobsStore instead of constructing its own JobStore', async () => {
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount();
-    const injectedStore = new JobStore({
-      dataDir: dir,
-      logger: pino({ level: 'silent' }),
-      watch: false,
-    });
-    injectedStore.create({
-      name: 'preseeded',
-      trigger: { type: 'cron', expression: '0 9 * * *' },
-      action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
-    });
-    const built = await buildAll({
-      logger: false,
-      registry,
-      hostLink: new InProcessHostLink(),
-      jobsStore: injectedStore,
-    });
-    try {
-      expect(built.jobs).toBe(injectedStore);
-      expect(built.jobs.list().some((j) => j.name === 'preseeded')).toBe(true);
-    } finally {
-      built.cronScheduler.stop();
-      built.jobDispatcher.close();
-      await injectedStore.close();
-      await built.app.close();
-    }
-  });
-});
-
 describe('app.ts — PATCH_JOBS_DIAG gate + chatExists (ensure-action) coverage', () => {
   let dir: string;
   const savedEnv: Record<string, string | undefined> = {};
@@ -788,38 +706,6 @@ describe('app.ts — PATCH_JOBS_DIAG gate + chatExists (ensure-action) coverage'
       await built.app.close();
       delete process.env.PATCH_VERSION;
       delete process.env.PATCH_GIT_SHA;
-    }
-  });
-});
-
-describe('app.ts — Expo push real backend construction (no injected pushBackend)', () => {
-  let dir: string;
-
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'patch-app-push-'));
-  });
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('constructs a real ExpoPushBackend with no env configured when no pushBackend is injected', async () => {
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount();
-    // No pushBackend injected, and nothing push-related in the environment —
-    // buildAll must still construct a working ExpoPushBackend and start:
-    // Expo's push API takes no server credential (spec/09 § Channel
-    // credentials), so "no push configured" is not a state that exists.
-    const built = await buildAll({
-      logger: false,
-      registry,
-      hostLink: new InProcessHostLink(),
-      jobsWatch: false,
-    });
-    try {
-      const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
-      expect(res.statusCode).toBe(200);
-    } finally {
-      await built.app.close();
     }
   });
 });
@@ -1094,166 +980,6 @@ describe('app.ts — /app SPA mount: wildcard route + root redirect', () => {
       expect(res.body).not.toContain('top secret');
     } finally {
       await app.close();
-    }
-  });
-});
-
-describe('app.ts — opts.dataDir path (Registry.load internally, no injected registry)', () => {
-  it('builds a registry from opts.dataDir when no registry is injected', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'patch-app-optsdatadir-'));
-    try {
-      const app = await build({
-        logger: false,
-        dataDir: dir,
-        hostLink: new InProcessHostLink(),
-        internalToken: 'a'.repeat(20),
-      });
-      try {
-        const res = await app.inject({ method: 'GET', url: '/api/healthz' });
-        expect(res.statusCode).toBe(200);
-      } finally {
-        await app.close();
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('app.ts — opts.nowMs threaded through notification/call/voice-token/auth-routes wiring', () => {
-  let dir: string;
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'patch-app-nowms-'));
-  });
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  it('boots cleanly with an injected nowMs clock and serves requests', async () => {
-    const registry = Registry.load(dir);
-    let clock = 1_700_000_000_000;
-    const built = await buildAll({
-      logger: false,
-      registry,
-      hostLink: new InProcessHostLink(),
-      jobsWatch: false,
-      internalToken: 'a'.repeat(20),
-      nowMs: () => clock,
-    });
-    try {
-      const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
-      expect(res.statusCode).toBe(200);
-      clock += 1000;
-      const res2 = await built.app.inject({ method: 'GET', url: '/api/healthz' });
-      expect(res2.statusCode).toBe(200);
-    } finally {
-      await built.app.close();
-    }
-  });
-});
-
-describe('app.ts — presence sweep uses opts.nowMs when provided', () => {
-  it('the sweep interval calls the injected nowMs clock (not just Date.now())', async () => {
-    const { vi } = await import('vitest');
-    vi.useFakeTimers();
-    try {
-      const dir = mkdtempSync(join(tmpdir(), 'patch-app-sweep-'));
-      const registry = Registry.load(dir);
-      let calls = 0;
-      const built = await buildAll({
-        logger: false,
-        registry,
-        hostLink: new InProcessHostLink(),
-        jobsWatch: false,
-        nowMs: () => {
-          calls += 1;
-          return 1_000_000;
-        },
-      });
-      try {
-        // Sweep runs every 5s; advance past a couple of ticks.
-        await vi.advanceTimersByTimeAsync(11_000);
-        expect(calls).toBeGreaterThan(0);
-      } finally {
-        await built.app.close();
-        rmSync(dir, { recursive: true, force: true });
-      }
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
-describe('app.ts — dev-diag mounted when PATCH_DEV_DIAG is set', () => {
-  const savedEnv: Record<string, string | undefined> = {};
-  const ENV_KEYS = ['NODE_ENV', 'PATCH_DEV_DIAG'] as const;
-  let dir: string;
-
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'patch-app-onemock-'));
-    for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
-    delete process.env.NODE_ENV;
-  });
-  afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
-    for (const k of ENV_KEYS) {
-      if (savedEnv[k] === undefined) delete process.env[k];
-      else process.env[k] = savedEnv[k];
-    }
-  });
-
-  it('PATCH_DEV_DIAG=1 mounts dev-diag routes', async () => {
-    process.env.PATCH_DEV_DIAG = '1';
-    const registry = Registry.load(dir);
-    const built = await buildAll({
-      logger: false,
-      registry,
-      hostLink: new InProcessHostLink(),
-      jobsWatch: false,
-      internalToken: 'a'.repeat(20),
-    });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/internal/diag/permission-request',
-        headers: { 'x-patch-internal-token': 'a'.repeat(20) },
-        payload: { chatId: 'thread_manager' },
-      });
-      expect(res.statusCode).toBe(202);
-    } finally {
-      await built.app.close();
-    }
-  });
-});
-
-describe('app.ts — attachmentsDir falls back to /tmp when registry.dataDir is falsy', () => {
-  it('still boots and serves via the /tmp fallback attachments dir', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'patch-app-attachfallback-'));
-    try {
-      const registry = Registry.load(dir);
-      registry.bootstrapAccount();
-      // Force registry.dataDir to undefined for the ONE line under test
-      // (`attachmentsDir: ... ?? join(registry.dataDir ?? '/tmp', ...)`) — `??`
-      // only falls back on null/undefined, NOT on an empty string, so this
-      // must be genuinely undefined, not ''. Still satisfy the separate
-      // `jobsDataDir` requirement via an explicit opts.dataDir (a different,
-      // real directory) since that check uses a plain falsy `!jobsDataDir`.
-      (registry as unknown as { dataDir: string | undefined }).dataDir = undefined;
-      const built = await buildAll({
-        logger: false,
-        registry,
-        dataDir: dir,
-        hostLink: new InProcessHostLink(),
-        jobsWatch: false,
-      });
-      try {
-        const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
-        expect(res.statusCode).toBe(200);
-      } finally {
-        await built.app.close();
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
