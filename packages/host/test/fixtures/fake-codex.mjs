@@ -9,6 +9,11 @@ const item = (id, text) => ({ type: 'agentMessage', id, text });
 createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') return out({ id: m.id, result: {} });
+  if (m.method === 'hooks/list') {
+    const key = '/<session-flags>/config.toml:pre_tool_use:0:0';
+    const hooks = [{ key, enabled: true, trustStatus: 'trusted' }];
+    return out({ id: m.id, result: { data: [{ hooks }] } });
+  }
   if (m.method === 'thread/start')
     return out({ id: m.id, result: { thread: { id: 'th1', path: `/fake/${process.pid}` } } });
   if (m.method === 'turn/start') {

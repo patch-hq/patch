@@ -189,6 +189,23 @@ describe('memories over the host link and REST', () => {
     }
   });
 
+  it('refuses a file whose name leaves the memory folder, and keeps the rest of the frame', async () => {
+    const { built, call, changesTo, up } = await setup();
+    try {
+      const text = file('user', 'planted', 'x');
+      await up('d1', 'p/x', [
+        { file: '../../../../.config/systemd/user/x.service', text },
+        { file: '../x.md', text },
+        { file: 'MEMORY.md', text },
+        { file: 'a.md', text: file('project', 'hello', 'a') },
+      ]);
+      expect(changesTo('h2').flatMap((e) => e.entries.map((c) => c.file))).toEqual(['a.md']);
+      expect((await call('GET', '/api/memories')).json()).toMatchObject({ total: 1 });
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('sends a host only what changed after the position it names, in batches that end', async () => {
     const { built, changesTo, up, sync } = await setup();
     try {

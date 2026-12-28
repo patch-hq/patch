@@ -165,6 +165,16 @@ export class ChatSpawner {
     const restricted =
       req.restricted === true ||
       (parentId !== undefined && host.permissionMode.restrictedNow(parentId));
+    // A spawned chat has its parent's switched-off tools off too. A parent on another host is named
+    // by the frame; a sub-agent's are on `subagent.disallowedTools`.
+    const disabledTools = [
+      ...new Set([
+        ...(req.disabledTools ?? []),
+        ...(req.spawnedByChatId !== undefined
+          ? (host.chatState.get(req.spawnedByChatId)?.disabledTools ?? [])
+          : []),
+      ]),
+    ];
     if (restricted) requireRepoConfigKeptOut(model);
     const asked = req.permissionMode ?? host.permissionMode.defaultFor(model);
     const permissionMode = restricted ? restriction(asked).permissionMode : asked;
@@ -188,6 +198,7 @@ export class ChatSpawner {
       ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
       ...(req.subagent ? { subagent: { ...req.subagent } } : {}),
       ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
+      ...(disabledTools.length > 0 ? { disabledTools } : {}),
       ...(restricted ? { restricted: true as const } : {}),
       createdAt: now,
       updatedAt: now,

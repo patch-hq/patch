@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { isEndpointModel } from '@patch/wire';
+import { codexKeyGuardConfig, codexKeyGuardEnv, requireCodexKeyGuard } from './codexKeyGuard.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from './sdkBackend.js';
 import { CodexAccounts } from './codexAccounts.js';
 import { CodexSessions } from './codexSessions.js';
@@ -177,9 +178,14 @@ export class CodexBackend implements SdkBackend {
       : runner?.durable.attaching
         ? opts.durableTurn?.accountId
         : await this.chosenAccount(opts);
-    const chatEnv: Record<string, string> =
-      opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {};
-    const config = loadsProject(opts.settingSources) ? [] : codexUntrustedConfig(opts.cwd);
+    const chatEnv: Record<string, string> = {
+      ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
+      ...codexKeyGuardEnv(),
+    };
+    const config = [
+      ...(loadsProject(opts.settingSources) ? [] : codexUntrustedConfig(opts.cwd)),
+      ...codexKeyGuardConfig(),
+    ];
     const client =
       accountId === undefined
         ? await this.accounts.endpointProcessClient(
@@ -189,6 +195,7 @@ export class CodexBackend implements SdkBackend {
           )
         : await this.accounts.processClient(accountId, runner, chatEnv, config);
     try {
+      if (!runner?.durable.attaching) await requireCodexKeyGuard(client, opts.cwd);
       const thread = runner?.durable.attaching
         ? { id: runner.recovered!.threadId!, path: runner.recovered!.threadPath }
         : await this.openThread(client, opts, endpoint);

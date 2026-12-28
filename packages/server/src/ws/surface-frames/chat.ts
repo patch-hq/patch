@@ -1,3 +1,4 @@
+import { NOT_A_CHAT_ID, safeChatId } from '../../chat-id.js';
 import type { RefuseAway } from '../../host-away-refusal.js';
 import { type WireEvent } from '@patch/wire';
 import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
@@ -13,7 +14,7 @@ import type { ServerQueue } from '../../server-queue.js';
 import type { TaskStore } from '../../tasks.js';
 import type { HostPresence } from '../host-presence.js';
 import { applyTaskOp } from './stores.js';
-import { rows, type FrameTable, type Verdict } from './table.js';
+import { rows, sendControlError, type FrameTable, type Verdict } from './table.js';
 
 /** Requests about a live turn: sent now or not at all, and the sender is told which. */
 const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
@@ -238,6 +239,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.
       const chatId = event.chatId ?? deps.idGenerator();
+      if (!safeChatId(chatId)) {
+        sendControlError(conn, 'invalid_frame', NOT_A_CHAT_ID, chatId);
+        return;
+      }
       // The chat is filed under its task here; the host's schema does not know the field.
       // A task that has gone since the surface drew it is reported, and the chat still
       // starts (Unsorted) so what the user typed is not lost.

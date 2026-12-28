@@ -33,16 +33,38 @@ describe('Registry.recordDevice', () => {
 
   it('a newer sign-in connecting revokes the older row for the same device', () => {
     surface('old', 100, 'mac');
-    surface('new', 200);
-    expect(registry.recordDevice('new', 'mac', 'Mac')).toEqual({ merged: ['old'], newer: [] });
+    surface('new', 200, 'mac');
+    expect(registry.recordDevice('new', 'mac', 'Mac')).toEqual({ merged: ['old'], kept: [] });
     expect(revoked('old')).toBe(true);
     expect(revoked('new')).toBe(false);
+  });
+
+  it('a sign-in that only claims the id revokes nothing and does not take it', () => {
+    surface('old', 100, 'mac');
+    surface('new', 200);
+    for (let i = 0; i < 2; i++)
+      expect(registry.recordDevice('new', 'mac', 'Mac')).toEqual({ merged: [], kept: ['old'] });
+    expect(revoked('old')).toBe(false);
+    expect(registry.getSurface('new')?.deviceId).toBeUndefined();
+  });
+
+  it('a narrower sign-in never revokes a wider one holding the same id', () => {
+    surface('full', 100, 'mac');
+    registry.upsertSurface({
+      surfaceId: 'calls',
+      surfaceKind: 'voice-app',
+      label: 'calls',
+      issuedAt: 200,
+      deviceId: 'mac',
+    });
+    expect(registry.recordDevice('calls', 'mac', 'Mac')).toEqual({ merged: [], kept: ['full'] });
+    expect(revoked('full')).toBe(false);
   });
 
   it('an older sign-in connecting leaves the newer row signed in', () => {
     surface('new', 200, 'mac');
     surface('old', 100);
-    expect(registry.recordDevice('old', 'mac', 'Mac')).toEqual({ merged: [], newer: ['new'] });
+    expect(registry.recordDevice('old', 'mac', 'Mac')).toEqual({ merged: [], kept: ['new'] });
     expect(revoked('new')).toBe(false);
     expect(revoked('old')).toBe(false);
   });
@@ -50,7 +72,7 @@ describe('Registry.recordDevice', () => {
   it('a local credential stating a device id revokes nothing and takes no device id', () => {
     surface('desktop', 200, 'mac');
     surface('local-mac-cli', 100);
-    expect(registry.recordDevice('local-mac-cli', 'mac', 'Mac')).toEqual({ merged: [], newer: [] });
+    expect(registry.recordDevice('local-mac-cli', 'mac', 'Mac')).toEqual({ merged: [], kept: [] });
     expect(revoked('desktop')).toBe(false);
     expect(registry.surfaceIdForDevice('mac')).toBe('desktop');
   });
@@ -65,7 +87,7 @@ describe('Registry.recordDevice', () => {
   it('a device connecting never revokes a local credential that once stated its id', () => {
     surface('local-mac-cli', 100, 'mac');
     surface('desktop', 200);
-    expect(registry.recordDevice('desktop', 'mac', 'Mac')).toEqual({ merged: [], newer: [] });
+    expect(registry.recordDevice('desktop', 'mac', 'Mac')).toEqual({ merged: [], kept: [] });
     expect(revoked('local-mac-cli')).toBe(false);
   });
 
@@ -77,7 +99,7 @@ describe('Registry.recordDevice', () => {
   it('a revoked row is not merged again', () => {
     surface('gone', 50, 'mac');
     registry.revokeSurface('gone');
-    surface('new', 200);
+    surface('new', 200, 'mac');
     expect(registry.recordDevice('new', 'mac', 'Mac').merged).not.toContain('gone');
   });
 });

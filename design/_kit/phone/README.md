@@ -10,8 +10,8 @@ test data and no real account. From the repo root:
    `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml run --rm --no-deps --entrypoint node seed dist/scripts/mint-surface-jwt.js --account patch-test --surface emu-phone --kind mobile --data-dir /data --keypair /fixtures/user-keypair.json`
    `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml restart server`
 3. Build the APK from your tree with
-   `node scripts/build-apk-local.mjs --version <v> --sha <sha> --built-at <iso>`
-   (or download a release's), then start the emulator on a port adb scans (5554–5584):
+   `node scripts/build-apk-local.mjs --test-links --version <v> --sha <sha> --built-at <iso>`
+   (a release's APK does not take the pairing link in step 4), then start the emulator on a port adb scans (5554–5584):
    `$ANDROID_HOME/emulator/emulator -avd patch-smoke -no-window -no-audio -port 5580 &`.
    Address it as `adb -s emulator-5580` throughout, so no phone plugged in is touched.
 4. `adb -s emulator-5580 install -r <apk>`, `pm clear dev.patchhq.app`, then pair by opening

@@ -260,15 +260,19 @@ export class JobStore implements JobsInterface {
   }
 
   /**
-   * A server from before `restricted` does not load a record that says it, so it would not count
-   * it as a listener and could delete the address, secret and all, with another listener.
+   * A server from before `restricted` or a job's `disabledTools` does not load a record that says
+   * it, so it would not count it as a listener and could delete the address, secret and all, with
+   * another listener.
    */
-  private keepForOlderServers(restricted: true | undefined, addressId: string | undefined): void {
-    if (restricted && addressId !== undefined) this.addresses.keep(addressId);
+  private keepForOlderServers(unread: boolean, addressId: string | undefined): void {
+    if (unread && addressId !== undefined) this.addresses.keep(addressId);
   }
 
   private writeAtomic(job: Job): void {
-    this.keepForOlderServers(job.restricted, addressOf(job));
+    this.keepForOlderServers(
+      job.restricted === true || job.disabledTools !== undefined,
+      addressOf(job),
+    );
     // Defense-in-depth: id is server-generated as `j_<ulid>` so this should
     // never throw, but assert anyway so a future bug can't open a traversal.
     assertValidJobId(job.id);
@@ -341,6 +345,7 @@ export class JobStore implements JobsInterface {
       ...(body.wakeHost !== undefined ? { wakeHost: body.wakeHost } : {}),
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.disabledTools?.length ? { disabledTools: body.disabledTools } : {}),
       // `null` means "use the default" same as omitted, since a brand-new
       // job has no stored override to clear either way (spec/08 § Autonomy
       // prompt).
@@ -359,9 +364,13 @@ export class JobStore implements JobsInterface {
 
   patch(id: string, body: JobPatchBody, by = { person: false }): Job {
     const before = this.cache.get(id);
-    const { job: next, apply } = this.merge(id, body);
+    const { job: next, apply } = this.merge(id, body, by);
     apply();
-    if (before && !by.person && runsDifferently(before, next)) delete next.outsideAccess;
+    // `next` was copied before `apply`, which drops the stored grant when it changes the address.
+    const dropped = this.cache.get(id)?.outsideAccess === undefined;
+    if (dropped || (before && !by.person && runsDifferently(before, next))) {
+      delete next.outsideAccess;
+    }
     this.writeAtomic(next);
     this.cache.set(id, next);
     if (before) this.dropIfUnused(addressOf(before));
@@ -376,7 +385,7 @@ export class JobStore implements JobsInterface {
    * run).
    */
   preview(id: string, body: JobPatchBody): Job {
-    return this.merge(id, body, true).job;
+    return this.merge(id, body, { person: false }, true).job;
   }
 
   // ---- Addresses (spec/08 § Addresses) ------------------------------------
@@ -663,7 +672,7 @@ export class JobStore implements JobsInterface {
       ...(rest.expiresAt !== undefined ? { expiresAt: rest.expiresAt } : {}),
       createdAt: this.nowMs(),
     };
-    this.keepForOlderServers(sub.restricted, sub.address);
+    this.keepForOlderServers(sub.restricted === true, sub.address);
     this.subscriptions.put(sub);
     return sub;
   }
@@ -683,7 +692,7 @@ export class JobStore implements JobsInterface {
     if (!by.person && (next.filter !== sub.filter || next.line !== sub.line)) {
       delete next.outsideAccess;
     }
-    this.keepForOlderServers(next.restricted, next.address);
+    this.keepForOlderServers(next.restricted === true, next.address);
     this.subscriptions.put(next);
     return next;
   }
@@ -735,6 +744,7 @@ export class JobStore implements JobsInterface {
     jobName: string,
     existing: Job | undefined,
     input: JobTriggerInput | undefined,
+    by = { person: false },
     dry = false,
   ): { trigger: JobTrigger; apply: () => void } {
     const none = (trigger: JobTrigger): { trigger: JobTrigger; apply: () => void } => ({
@@ -796,7 +806,7 @@ export class JobStore implements JobsInterface {
       return {
         trigger: { type: 'webhook', address: current, ...path },
         apply: () => {
-          if (!dry) this.addresses.patch(current, settings);
+          if (!dry) this.patchAddress(current, settings, by);
         },
       };
     }
@@ -843,14 +853,19 @@ export class JobStore implements JobsInterface {
     }
   }
 
-  private merge(id: string, body: JobPatchBody, dry = false): { job: Job; apply: () => void } {
+  private merge(
+    id: string,
+    body: JobPatchBody,
+    by: { person: boolean },
+    dry = false,
+  ): { job: Job; apply: () => void } {
     const existing = this.cache.get(id);
     if (!existing) throw new Error(`job not found: ${id}`);
     assertValidJobBody(body);
     // Only a NEW rule — the editor re-sends the stored one with every save.
     const t = body.trigger;
     const e = existing.trigger;
-    const plan = this.planTrigger(id, body.name ?? existing.name, existing, t, dry);
+    const plan = this.planTrigger(id, body.name ?? existing.name, existing, t, by, dry);
     const unchanged =
       t?.type === 'recurrence' &&
       e.type === 'recurrence' &&
@@ -876,6 +891,11 @@ export class JobStore implements JobsInterface {
       // string-field semantics, no separate null-to-clear convention.
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.disabledTools?.length
+        ? {
+            disabledTools: [...new Set([...(existing.disabledTools ?? []), ...body.disabledTools])],
+          }
+        : {}),
       ...(body.autonomyPrompt !== undefined && body.autonomyPrompt !== null
         ? { autonomyPrompt: body.autonomyPrompt }
         : {}),

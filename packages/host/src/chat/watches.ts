@@ -5,7 +5,10 @@ import type { RunningItem } from '@patch/wire';
 import { CodexRuntime } from '../codexRuntime.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
 import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
+import { reachesHostKeys } from '../keyGuard.js';
+import { prompts } from '../promptStore.js';
 import { startUnder } from './confinement.js';
+import { restrictedPatchHome } from './restriction.js';
 import {
   WatchRefusedError,
   claudeSettingsFiles,
@@ -40,6 +43,14 @@ export class ChatWatches {
     const { host } = this;
     // The harness and mode of a chat that is not in memory would read as the defaults.
     if (!host.startup.ensureLoaded(chatId)) throw new WatchRefusedError('the chat is gone.');
+    const guard = {
+      patchHome: patchHomeOf(host.metaStore),
+      cwd,
+      only: restrictedPatchHome(host, chatId),
+    };
+    if (reachesHostKeys('patch_watch', { command }, guard)) {
+      throw new WatchRefusedError(prompts.text('denial.host-keys'));
+    }
     const harness = host.chatState.harnessOf(chatId);
     const folder = host.chatState.get(chatId)!.folder;
     return watchLaunch(

@@ -1,5 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, resolve, sep } from 'node:path';
+import { patchHomeFrom } from '../../config.js';
+import { reachesHostKeys } from '../../keyGuard.js';
 import { prompts, type PromptStore } from '../../promptStore.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
@@ -98,6 +100,36 @@ export function detachRefusalHooks(): HookCallbackMatcher[] {
                 },
               }
             : {},
+      ],
+    },
+  ];
+}
+
+/**
+ * Refuses a call that reaches the host's own keys, from any tool (spec/10 § The authority of a turn). A
+ * PreToolUse hook, so it holds under every permission mode. `only` answers, per call, the folders of the
+ * Patch home a restricted run may name, or undefined while the run is not restricted.
+ */
+export function hostKeyHooks(
+  only?: () => string[] | undefined,
+  patchHome = patchHomeFrom(process.env),
+): HookCallbackMatcher[] {
+  return [
+    {
+      hooks: [
+        async (input) => {
+          const call = input as { tool_name: string; tool_input: unknown; cwd: string };
+          const guard = { patchHome, cwd: call.cwd, only: only?.() };
+          return reachesHostKeys(call.tool_name, call.tool_input, guard)
+            ? {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'deny',
+                  permissionDecisionReason: prompts.text('denial.host-keys'),
+                },
+              }
+            : {};
+        },
       ],
     },
   ];

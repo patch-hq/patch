@@ -14,6 +14,7 @@ import {
   SENSITIVE_ANSWERED_LATE_PROMPT,
   SENSITIVE_DENIAL_PROMPTS,
   SENSITIVE_REFUSALS,
+  START_TOOLS_OFF_PROTOCOL,
   SharedSettings,
   WIRE_PROTOCOL_VERSION,
   agentsControlChatsFor,
@@ -86,9 +87,9 @@ describe('what an agent is told', () => {
 });
 
 describe('the protocol', () => {
-  it('is 24, with no new minimum, because an older server still works with every other feature', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBe(24);
-    expect(SENSITIVE_ACTIONS_PROTOCOL).toBe(WIRE_PROTOCOL_VERSION);
+  it('has no new minimum, because an older server still works with every other feature', () => {
+    expect(SENSITIVE_ACTIONS_PROTOCOL).toBeGreaterThan(START_TOOLS_OFF_PROTOCOL);
+    expect(SENSITIVE_ACTIONS_PROTOCOL).toBeLessThanOrEqual(WIRE_PROTOCOL_VERSION);
     expect([MIN_HOST_PROTOCOL, MIN_SERVER_PROTOCOL, MIN_SURFACE_PROTOCOL]).toEqual([20, 21, 21]);
   });
 

@@ -49,7 +49,7 @@ export function loadLinkSecret(secrets: SealedStore): Buffer {
 }
 
 export function artifactPath(chatId: string, artifactId: string): string {
-  return `/api/chats/${chatId}/artifact/${artifactId}`;
+  return `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}`;
 }
 
 /** The artifact's tab in the web app (`TAB_KINDS.artifact` in `web/src/layout/tabKinds.tsx`). */

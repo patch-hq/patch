@@ -3,7 +3,7 @@
 //
 //   cd packages/server && npx tsx scripts/handoff-device-server.mts <port> <frameDir>
 //
-// Prints `LINK <pairing deep link>` once up, then `INPUT <json>` for every
+// Prints `LINK <pairing deep link>` (for an APK built with --test-links) once up, then `INPUT <json>` for every
 // browser event the phone sends back (the host side of the hand-off), and
 // answers a scroll with the second frame so a drag visibly moves the page.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

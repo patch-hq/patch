@@ -24,6 +24,7 @@ import type { SealedStore } from './sealed-store.js';
 import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
 import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
+import { kindCovers } from './caller/caller.js';
 
 const SurfaceRecord = z
   .object({
@@ -414,42 +415,48 @@ export class Registry {
 
   /**
    * A surface states who it is (its fixed device id and its device name) every
-   * time it connects. The row is updated in place. Another live row holding the
-   * same device id is the same device listed twice, and is revoked only when it
-   * is no newer than the one connecting: an old credential coming back never
-   * signs out the device's newer sign-in. A local credential (`local-*`, a tool
-   * on the server's machine, spec/10 § Local credentials) is not a device: it
-   * runs wherever its tool does, so its row takes no device id, never revokes a
-   * row and is never revoked as a duplicate. Returns the ids revoked, and the
-   * newer rows left alone.
+   * time it connects. The id is only its word, so it never takes one another live
+   * row holds, and revokes nothing by claiming it. Two rows that both already
+   * hold the id are one device listed twice: the older is revoked when the newer
+   * connects, unless it may do more than the one connecting. A local credential
+   * (`local-*`, a tool on the server's machine, spec/10 § Local credentials) is
+   * not a device: it runs wherever its tool does, so its row takes no device id,
+   * never revokes a row and is never revoked as a duplicate. Returns the ids
+   * revoked, and the rows with that id left alone.
    */
   recordDevice(
     surfaceId: string,
     deviceId: string,
     name: string,
-  ): { merged: string[]; newer: string[] } {
+  ): { merged: string[]; kept: string[] } {
     const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
     const surface = this.state.surfaces[idx];
     if (surface === undefined)
       throw new Error(`Registry.recordDevice: unknown surface ${surfaceId}`);
     const merged: string[] = [];
-    const newer: string[] = [];
-    if (isLocalSurfaceId(surfaceId)) return { merged, newer };
+    const kept: string[] = [];
+    if (isLocalSurfaceId(surfaceId)) return { merged, kept };
+    const holdsId = surface.deviceId === deviceId;
     this.state.surfaces.forEach((s, i) => {
       if (s.surfaceId === surfaceId || s.revoked === true || s.deviceId !== deviceId) return;
       if (isLocalSurfaceId(s.surfaceId)) return;
-      if (s.issuedAt > surface.issuedAt) {
-        newer.push(s.surfaceId);
+      if (
+        !holdsId ||
+        s.issuedAt > surface.issuedAt ||
+        !kindCovers(surface.surfaceKind, s.surfaceKind)
+      ) {
+        kept.push(s.surfaceId);
         return;
       }
       this.state.surfaces[i] = { ...s, revoked: true };
       merged.push(s.surfaceId);
     });
-    if (surface.deviceId !== deviceId || surface.label !== name || merged.length > 0) {
-      this.state.surfaces[idx] = { ...surface, deviceId, label: name };
+    const takesId = !holdsId && kept.length === 0;
+    if (takesId || surface.label !== name || merged.length > 0) {
+      this.state.surfaces[idx] = { ...surface, ...(takesId ? { deviceId } : {}), label: name };
       this.flush();
     }
-    return { merged, newer };
+    return { merged, kept };
   }
 
   /**

@@ -2275,6 +2275,11 @@ export const ChatStateEvent = z
      */
     folderCanUntrust: z.boolean().optional(),
     /**
+     * The tools switched off for the chat, as its host keeps them; empty is none.
+     * ABSENT ⇒ unchanged; a host below protocol 24 never sends it.
+     */
+    disabledTools: z.array(z.string().min(1)).optional(),
+    /**
      * ms epoch when the chat was last pinned. Drives sidebar ordering
      * (spec/04: most-recent-pinned at top). `null` for non-pinned chats;
      * absent ⇒ unchanged.
@@ -5093,9 +5098,10 @@ export const ChatInputEvent = z
      * switched OFF for this chat in the surface's Tools panel. The host merges
      * them into the SDK `disallowedTools` for the turn so a disabled tool is
      * removed from the model's context entirely — the agent can't reach for it.
-     * The surface sends the CURRENT disabled set with every turn (the setting is
-     * live, not spawn-only), so a mid-chat toggle takes effect on the next
-     * message. Omitted/empty ⇒ every tool available (the default).
+     * The host keeps the set on the chat, so it holds for every later turn
+     * whoever starts it, and a mid-chat toggle takes effect on the next message.
+     * Read only from a person's message. Omitted ⇒ unchanged; empty ⇒ every
+     * tool back on. (A host below protocol 24 reads omitted as empty.)
      */
     disabledTools: z.array(z.string().min(1)).optional(),
     /**
@@ -5396,6 +5402,11 @@ export const ChatSpawnRequestEvent = z
      * meta, and reading it back as a preference would revive every one of them.
      */
     preferredAccountId: z.string().min(1).optional(),
+    /**
+     * Tools the chat starts with switched off (spec/02 § Tools switched off): the list of the job
+     * that starts it, or of the chat it continues. Set by the server (protocol 25).
+     */
+    disabledTools: z.array(z.string().min(1)).optional(),
     /**
      * Set the chat's goals (spec/04 § Goals) the moment it is created — a job's
      * `spawn`/`continue` action's own `goals` field (spec/08 ## Action).
@@ -7734,6 +7745,8 @@ export const PatchSpawnEvent = z
     goal: z.string().min(1).optional(),
     /** Who the prompt is from, stamped by the server's relay. */
     source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
+    /** The tools the asking chat has switched off: the new chat starts with them off (protocol 24). */
+    disabledTools: z.array(z.string().min(1)).optional(),
     ...askingFields,
   })
   .strict();
@@ -8677,7 +8690,9 @@ export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
  * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
  * host's default. `track` is the chat's branch list and active branch as the server holds them, so the
  * new host continues on the same branch; absent for a chat the server holds no row for (it starts on
- * its main branch). Sessions are per host and not carried.
+ * its main branch). `disabledTools` is the chat's switched-off tools as the server holds them, which
+ * replace any the new host kept from before; absent: unchanged (protocol 25). Sessions are per host
+ * and not carried.
  */
 export const ChatMovedEvent = z
   .object({
@@ -8690,6 +8705,7 @@ export const ChatMovedEvent = z
       .object({ branches: z.array(ChatBranch).min(1), activeBranchId: z.string().min(1) })
       .strict()
       .optional(),
+    disabledTools: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;

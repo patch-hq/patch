@@ -14,6 +14,30 @@
 
 const SCHEME = 'patch-pair://';
 
+const ADDRESS = /^(https?|wss?):\/\/([a-z0-9._-]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?(\/[^\s?#\\]*)?$/i;
+const DEFAULT_PORT: Record<string, string> = { http: '80', ws: '80', https: '443', wss: '443' };
+
+/**
+ * The origin (`scheme://host[:port]`) of an http(s) or ws(s) address, or null when it is anything
+ * more than a host, a port and a path. A name before an `@`, a backslash or a query can make one
+ * server read as another, so an address with any of them is no address. What a person is shown
+ * before pairing is this, never the text a link or code carried.
+ */
+export function addressOrigin(raw: string): string | null {
+  const m = ADDRESS.exec(raw);
+  if (!m) return null;
+  const scheme = m[1]!.toLowerCase();
+  const port = m[3] === undefined || m[3] === DEFAULT_PORT[scheme] ? '' : `:${m[3]}`;
+  return `${scheme}://${m[2]!.toLowerCase()}${port}`;
+}
+
+/** The origin of a Patch server's address, or null when `raw` is not one: http(s), and no path. */
+export function serverOrigin(raw: string): string | null {
+  const m = ADDRESS.exec(raw);
+  if (!m || !/^https?$/i.test(m[1]!) || (m[4] ?? '/') !== '/') return null;
+  return addressOrigin(raw);
+}
+
 export interface PairingRelay {
   /** The relay's `wss://` address. */
   url: string;
@@ -81,6 +105,9 @@ export function parsePairingUri(raw: string): PairingPayload {
     if (!relayUrl.startsWith('wss://') && !relayUrl.startsWith('ws://')) {
       throw new Error('Pairing QR relay must be a wss:// address');
     }
+    if (addressOrigin(relayUrl) === null) {
+      throw new Error('Pairing QR relay is not a plain address');
+    }
     const channel = q.get('ch');
     if (!channel) throw new Error('Pairing QR missing relay channel');
     const serverKey = q.get('pk');
@@ -94,7 +121,9 @@ export function parsePairingUri(raw: string): PairingPayload {
   }
   if (host.length === 0) throw new Error('Pairing QR names neither a server nor a relay');
   const scheme = q.get('s') === 'http' ? 'http' : 'https';
-  return { nonce, server: `${scheme}://${host}`, relay: null, ...(release ? { release } : {}) };
+  const server = serverOrigin(`${scheme}://${host}`);
+  if (server === null) throw new Error('Pairing QR server is not a plain address');
+  return { nonce, server, relay: null, ...(release ? { release } : {}) };
 }
 
 /**

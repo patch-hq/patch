@@ -3,6 +3,8 @@
 
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk';
 import type { AcpTranslator } from '../../acpTranslate.js';
+import { patchHomeFrom } from '../../config.js';
+import { reachesHostKeys } from '../../keyGuard.js';
 import type { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
 
 export type AcpPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
@@ -15,6 +17,8 @@ export async function answerPermission(o: {
   req: RequestPermissionRequest;
   label: string;
   mode: AcpPermissionMode;
+  cwd: string;
+  patchHomeOnly?: SdkRunOptions['patchHomeOnly'];
   translator: AcpTranslator | undefined;
   push(envelopes: SdkEnvelope[]): void;
   ask: SdkRunOptions['onPermissionRequest'];
@@ -35,6 +39,16 @@ export async function answerPermission(o: {
     ? o.translator.ensureTool(req.toolCall)
     : { envelopes: [], name: req.toolCall.title ?? 'tool', args: {} };
   o.push(tool.envelopes);
+  const guard = { patchHome: patchHomeFrom(process.env), cwd: o.cwd, only: o.patchHomeOnly?.() };
+  const named = [
+    req.toolCall.rawInput,
+    (req.toolCall.locations ?? []).map((l) => l.path),
+    // An agent that sends no input says the command in the title.
+    { command: req.toolCall.title },
+  ];
+  if (named.some((input) => reachesHostKeys(tool.name, { input }, guard))) {
+    return selected(pick('reject_once', 'reject_always'));
+  }
   const kind = req.toolCall.kind ?? undefined;
   if (
     mode === 'bypassPermissions' ||
