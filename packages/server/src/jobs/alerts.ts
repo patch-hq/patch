@@ -119,6 +119,7 @@ export class JobAlerts {
   /**
    * Feed every run-log entry here: a failure raises the alert, an `ok` clears it, and so does a
    * check that answers with a hold (it is working again, which a broken check's alert is about).
+   * A skip that never asked the check has no exit code, and says nothing about whether it works.
    * Returns true when a failure is NEW news: none was standing for the job, or the one standing
    * was a different kind of failure. A gate that breaks every few minutes is announced once, not
    * every fire.
@@ -135,9 +136,10 @@ export class JobAlerts {
       return fresh;
     }
     const standing = this.alerts[entry.jobId];
+    const checkAnswered = entry.status === 'gate-held' && entry.action?.exitCode !== undefined;
     if (
       standing &&
-      (entry.status === 'ok' || (entry.status === 'gate-held' && standing.status === 'gate-error'))
+      (entry.status === 'ok' || (checkAnswered && standing.status === 'gate-error'))
     ) {
       delete this.alerts[entry.jobId];
       this.save();

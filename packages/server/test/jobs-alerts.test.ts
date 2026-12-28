@@ -129,15 +129,24 @@ describe('JobAlerts', () => {
   it('a check that holds again clears a broken-check alert, and an announcement is owed after the next break', () => {
     const a = make();
     expect(a.onRun(run('gate-error', { error: 'x', ts: 1 }))).toBe(true);
-    expect(a.onRun(run('gate-held', { ts: 2 }))).toBe(false);
+    expect(a.onRun(run('gate-held', { ts: 2, action: { type: 'spawn', exitCode: 1 } }))).toBe(
+      false,
+    );
     expect(a.list()).toEqual([]);
     expect(a.onRun(run('gate-error', { error: 'x', ts: 3 }))).toBe(true);
+  });
+
+  it('a skip that never asked the check leaves a broken-check alert standing', () => {
+    const a = make();
+    a.onRun(run('gate-error', { error: 'x', ts: 1 }));
+    a.onRun(run('gate-held', { ts: 2, action: { type: 'spawn', output: 'at its limit' } }));
+    expect(a.list().map((x) => x.status)).toEqual(['gate-error']);
   });
 
   it('a hold does not clear a failure to hand the fire to its host', () => {
     const a = make();
     a.onRun(run('dispatch-error', { error: 'x', ts: 1 }));
-    a.onRun(run('gate-held', { ts: 2 }));
+    a.onRun(run('gate-held', { ts: 2, action: { type: 'spawn', exitCode: 1 } }));
     expect(a.list().map((x) => x.status)).toEqual(['dispatch-error']);
   });
 
