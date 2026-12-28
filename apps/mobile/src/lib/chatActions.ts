@@ -30,6 +30,8 @@ interface ChatMenuState {
   hidden: boolean;
   /** A special thread turned off (spec/06 § Disabled). */
   disabled: boolean;
+  /** The chat has a goal still being worked on. */
+  hasGoal?: boolean;
   /** The chat has no task list, so there is no task bar and "Add tasks" starts one. */
   noTasks?: boolean;
   /** The chat has side threads to open. */
@@ -87,6 +89,7 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     archived: state.archived,
     active: !state.archived,
     disabled: state.disabled,
+    hasGoal: state.hasGoal ?? false,
     noTasks: state.noTasks ?? false,
     hasThreads: state.hasThreads ?? false,
     canUntrustFolder: state.canUntrustFolder ?? false,
