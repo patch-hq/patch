@@ -11,6 +11,7 @@ import {
   type DeviceSurfaceKind,
   type SurfaceKind,
 } from '@patch/auth';
+import type { ReachGate } from '../reach-gate.js';
 import type { Registry } from '../registry.js';
 
 export type Scope =
@@ -26,8 +27,14 @@ export type Scope =
   | 'voice'
   /** Hardware's own endpoints. */
   | 'device'
-  /** What a host or its agents may do. */
-  | 'host';
+  /** What a host may do: a person at its command line. */
+  | 'host'
+  /** What any chat's agent may do. */
+  | 'agent'
+  /** What acts across the account, so an agent may once `agentsControlChats` is on. */
+  | 'agent:account'
+  /** What an agent may do to a chat it reaches: the one the address names. */
+  | 'agent:chat';
 
 interface Held {
   scopes: readonly Scope[];
@@ -112,6 +119,7 @@ export const agentCaller = (accountId: string, hostId: string, chatId: string): 
   ...hostCaller(accountId, hostId),
   kind: 'agent',
   chatId,
+  scopes: ['agent', 'agent:account', 'agent:chat'],
 });
 
 const INTERNAL_SCHEME = 'Internal ';
@@ -139,6 +147,8 @@ export function senderOf(caller: Exclude<Caller, PublicCaller>): string {
  */
 export class InternalCallers {
   private readonly tickets = new Map<string, Caller>();
+  /** What an agent may reach. Set once the account's settings are open; an agent comes only from here. */
+  gate: ReachGate | undefined;
 
   /** Runs `request` with an Authorization value that resolves to `caller`. */
   async as<T>(caller: Caller, request: (authorization: string) => Promise<T>): Promise<T> {
