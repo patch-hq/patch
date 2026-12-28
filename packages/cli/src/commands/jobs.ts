@@ -3,7 +3,12 @@
 import { Command } from 'commander';
 import { existsSync, readFileSync } from 'node:fs';
 import { assertValidCron, assertValidTimeZone } from '@patch/wire';
-import { WEBHOOK_PRESETS, webhookPreset } from '@patch/wire/jobs';
+import {
+  JobGateTestResult,
+  WEBHOOK_PRESETS,
+  webhookPreset,
+  type JobGateTestBody,
+} from '@patch/wire/jobs';
 import type { CommonOpts } from './_common.js';
 import {
   hostDescribe,
@@ -109,14 +114,6 @@ Exit codes (for scripts):
 
 --json prints one document: {result, reason?, exitCode, stdout}. Exit codes are the same.
 `;
-
-/** The S.9 answer (`JobGateTestResult` in @patch/wire once the server's wire change lands). */
-interface GateTestResult {
-  result: 'run' | 'skip' | 'broken';
-  reason?: string;
-  exitCode: number | null;
-  stdout: string;
-}
 
 /** The gate to test: from a job file, a bare gate file, or a saved job by id. */
 async function gateToTest(arg: string, opts: CommonOpts): Promise<unknown> {
@@ -533,13 +530,16 @@ export function registerJobsCommands(program: Command): void {
     .addHelpText('after', TEST_GATE_HELP)
     .option('--json', 'JSON output')
     .action(async (arg: string, opts: CommonOpts) => {
-      let res: GateTestResult;
+      let res: JobGateTestResult;
       try {
         const gate = await gateToTest(arg, opts);
         try {
-          res = await getTransport({ ...opts, remote: true }).post<GateTestResult>(
-            '/api/jobs/gate-test',
-            { gate },
+          const body = { gate } as JobGateTestBody;
+          res = JobGateTestResult.parse(
+            await getTransport({ ...opts, remote: true }).post<unknown>(
+              '/api/jobs/gate-test',
+              body,
+            ),
           );
         } catch (err) {
           // An older server has no such route: say so, not a bare 404.
