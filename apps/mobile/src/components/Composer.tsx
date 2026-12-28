@@ -13,7 +13,7 @@ import { HookBlockSheet } from './HookBlockSheet';
 import { ContextRing } from './ContextRing';
 import { AttachmentStrip } from './composer/AttachmentStrip';
 import { ComposerField } from './composer/ComposerField';
-import { DictationWave, RetryClip } from './composer/DictationWave';
+import { DictationWave } from './composer/DictationWave';
 import { QuoteCards } from './composer/QuoteCards';
 import { SendButton } from './composer/SendButton';
 import { SlashMenu } from './composer/SlashMenu';
@@ -182,12 +182,6 @@ export function Composer({
       />
       <AttachmentStrip att={att} disabled={send.resolving} />
       <SlashMenu menu={slash} />
-      {dictation.failedClip && micState === 'idle' ? (
-        <RetryClip
-          onRetry={() => void dictation.retryFailedClip()}
-          onDiscard={dictation.discardClip}
-        />
-      ) : null}
       {dictModeOn || micState !== 'idle' ? (
         <DictationWave
           busy={micState === 'transcribing' || (dictModeOn && dictation.dictPending > 0)}

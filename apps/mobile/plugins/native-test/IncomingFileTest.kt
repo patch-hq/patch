@@ -4,10 +4,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class SharedUriTest {
+class IncomingFileTest {
   private val own = setOf("dev.patchhq.app.FileSystemFileProvider", "dev.patchhq.app.provider")
 
-  private fun refusal(scheme: String?, authority: String?) = SharedUri.refusal(scheme, authority, own)
+  private fun refusal(scheme: String?, authority: String?) = IncomingFile.refusal(scheme, authority, own)
 
   @Test
   fun aFilePathIsRefused() {

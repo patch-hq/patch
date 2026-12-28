@@ -95,6 +95,15 @@ describe('model popup lead choice', () => {
   });
 });
 
+describe('model popup of a host with no models', () => {
+  it('says so instead of loading for ever', () => {
+    setHostModels('h1', { status: 'ready', models: [] });
+    render(<Harness />);
+    expect(screen.getByTestId('model-popup-empty')).toHaveTextContent('This host offers no models');
+    expect(screen.queryByTestId('model-popup-loading')).toBeNull();
+  });
+});
+
 describe('model popup spent providers', () => {
   it('withholds a spent provider by default', () => {
     setHostModels('h1', { status: 'ready', models });

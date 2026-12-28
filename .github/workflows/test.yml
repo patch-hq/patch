@@ -70,6 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       slices: ${{ steps.plan.outputs.slices }}
+      phone: ${{ steps.plan.outputs.phone }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,6 +93,12 @@ jobs:
           esac
           slices=$(node scripts/ci-plan.mjs "${args[@]}")
           echo "slices=$slices" >> "$GITHUB_OUTPUT"
+          # What the phone's Kotlin is compiled from. A change in apps/mobile/plugins reaches it
+          # through the committed android/ (scripts/android-in-sync.test.mjs).
+          native=(apps/mobile/android apps/mobile/package.json pnpm-lock.yaml .github/workflows/test.yml)
+          phone=true
+          [ -n "$SCOPE" ] || [ -n "$(git diff --name-only "$BASE...HEAD" -- "${native[@]}")" ] || phone=false
+          echo "phone=$phone" >> "$GITHUB_OUTPUT"
       # Only builds are in this cache, never a test's result, and it lives as long
       # as the run: nothing carries over from another commit.
       - name: Build the workspace for every slice
@@ -246,7 +253,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - &java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
@@ -265,12 +273,37 @@ jobs:
         working-directory: apps/tv
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
+  # The phone app's Kotlin (apps/mobile/android) compiles, and its JVM tests pass.
+  phone:
+    needs: [plan]
+    if: needs.plan.outputs.phone == 'true' && inputs.scope != 'browser'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - *java
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # The newest cache a release saved (release.yml § android), matched by prefix. Never
+      # saved from here: it is gigabytes, and this job fills only part of it.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-
+      - name: Unit tests
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon :app:testPatchDebugUnitTest
+
   # The one check branch protection looks at: green only when the plan and every
   # slice are. Reports on forks too, where the plan is skipped, so it is failed
   # rather than absent there. In a release run (workflow_call) the tests job's
   # own result already fails when any job here does, so this needs no runner there.
   tests:
-    needs: [plan, verify, tv, root-install]
+    needs: [plan, verify, tv, phone, root-install]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -278,4 +311,5 @@ jobs:
           test "${{ needs.plan.result }}" = success || { echo "plan: ${{ needs.plan.result }}" >&2; exit 1; }
           test "${{ needs.verify.result }}" = success || { echo "verify: ${{ needs.verify.result }}" >&2; exit 1; }
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
+          test "${{ needs.phone.result }}" = "${{ needs.plan.outputs.phone == 'true' && 'success' || 'skipped' }}" || { echo "phone: ${{ needs.phone.result }}" >&2; exit 1; }
           test "${{ needs.root-install.result }}" = success || { echo "root-install: ${{ needs.root-install.result }}" >&2; exit 1; }

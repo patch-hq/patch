@@ -124,6 +124,16 @@ describe('model catalogues', () => {
     expect(await catalogues.read('h1')).toMatchObject({ models: [model('a')], errors: [] });
   });
 
+  it('a host that now offers nothing replaces its saved list', async () => {
+    const catalogues = make();
+    answer = (h, r) => good(h, r, ['a']);
+    await catalogues.read('h1');
+    answer = (h, r) => good(h, r, []);
+    await catalogues.read('h1');
+    link.dropOnlineHost('h1');
+    expect(await catalogues.read('h1')).toMatchObject({ models: [], errors: [] });
+  });
+
   it('an answer of errors only with nothing saved is the errors', async () => {
     answer = failed;
     expect(await make().read('h1')).toEqual({ hostId: 'h1', models: [], errors: [failure] });
@@ -238,6 +248,17 @@ describe('model catalogues', () => {
     link.dropOnlineHost('h1');
     expect(await catalogues.read('h1')).toMatchObject({ models: [model('a')] });
     expect(await catalogues.read('h2')).toBe('unanswered');
+  });
+
+  it('starts without its saved lists when the folder cannot be listed', async () => {
+    writeFileSync(join(dir, 'model-catalogues'), 'a file, not a folder');
+    const catalogues = make();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ dir: join(dir, 'model-catalogues') }),
+      'saved model lists ignored',
+    );
+    answer = (h, r) => good(h, r, ['a']);
+    expect(await catalogues.read('h1')).toMatchObject({ models: [model('a')] });
   });
 
   it('keeps a list for each of many hosts', async () => {

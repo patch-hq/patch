@@ -98,7 +98,7 @@ export function startStreamDictation(
         leg.close();
         const clip = capture.clip();
         return send && clip instanceof Int16Array
-          ? { kind: 'failed', reading: readingOf(clip), reason: (e as Error).message }
+          ? { kind: 'failed', reading: readingOf(clip), reason: (e as Error).message, cause: e }
           : { kind: 'discarded' };
       }
       if (!send || failed) {

@@ -20,6 +20,7 @@ const firstLoad = disk.__mmkvRegistry === undefined;
 const registry = (disk.__mmkvRegistry ??= new Map());
 
 class MMKVStub {
+  private file: StoreFile;
   private map: Map<string, Value>;
   constructor(opts?: Options) {
     const id = opts?.id ?? 'default';
@@ -28,9 +29,15 @@ class MMKVStub {
       encrypted: opts?.encryptionKey !== undefined,
     };
     registry.set(id, file);
+    this.file = file;
     this.map = file.values;
   }
+  encrypt(_key: string, _type?: string): void {
+    this.file.encrypted = true;
+  }
   importAllFrom(other: MMKVStub): number {
+    if (this.file.encrypted)
+      throw new Error('MMKV 2.4.1 aborts after an import into an encrypted store');
     for (const [k, v] of other.map) this.map.set(k, v);
     return other.map.size;
   }

@@ -13,7 +13,7 @@ import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
 import type { SendFlags } from './useSendPipeline';
 import { useDictationMode, withSettings } from './useDictationMode';
-import { insertDictation } from '@patch/client';
+import { insertDictation, useUnreadReads } from '@patch/client';
 import { usePaneActive } from '../../lib/workspace';
 
 export type MicState = 'idle' | 'recording' | 'transcribing';
@@ -58,6 +58,9 @@ export function useDictation({
   const key = editing ? `edit:${chatId}` : chatId;
   const session = useDictationSessionStore((st) =>
     st.session?.target.key === key ? st.session : null,
+  );
+  const held = useUnreadReads((st) =>
+    Object.values(st.reads).some((r) => r.target === key && r.row === undefined),
   );
   const mode = useDictationMode({
     chatId,
@@ -161,12 +164,10 @@ export function useDictation({
     since: micState !== 'idle' ? session?.startedAt : undefined,
     dictModeOn: mode.on,
     dictPending: mode.pending,
-    failedClip: session?.phase === 'error' && session.row === null ? session.reading : null,
-    /** A recording waits to be read again; Send sends it once it is. */
-    wordsHeld: session?.phase === 'error',
+    /** A recording for this input could not be read yet (and has no Send pressed): Send sends it once it is. */
+    wordsHeld: held,
     /** Why the live words stopped while the recording goes on. */
     notice: micState === 'recording' && session?.notice ? session.notice : null,
-    discardClip: dictationSession.cancel,
     rootRef,
     checkInWindow,
     beginDictation,
@@ -174,8 +175,7 @@ export function useDictation({
     cancelDictation: dictationSession.cancel,
     stopDictationMode: mode.stop,
     startDictMode: mode.start,
-    retryFailedClip: dictationSession.retry,
-    requestSend: dictationSession.requestSend,
+    requestSend: () => dictationSession.requestSend(key),
   };
 }
 

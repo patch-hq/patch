@@ -13,7 +13,7 @@ type Answer<T extends WireEvent['type']> = Extract<WireEvent, { type: T }>;
  */
 export function hostAsker<T extends WireEvent['type']>(
   deps: {
-    hostLink: Pick<HostLink, 'onEvent' | 'onHostStatus' | 'send'>;
+    hostLink: Pick<HostLink, 'onEvent' | 'onHostStatus' | 'send' | 'sendTo'>;
     idGenerator: () => string;
     logger: Pick<Logger, 'warn'>;
   },
@@ -23,6 +23,7 @@ export function hostAsker<T extends WireEvent['type']>(
   hostId: string | null,
   surfaceId: string,
   build: (requestId: string) => WireEvent,
+  named?: boolean,
 ) => Promise<Answer<T> | NoAnswer> {
   const waiting = new Map<
     string,
@@ -37,7 +38,7 @@ export function hostAsker<T extends WireEvent['type']>(
     if (status === 'online') return;
     for (const w of waiting.values()) if (w.hostId === hostId) w.settle('offline');
   });
-  return (hostId, surfaceId, build) => {
+  return (hostId, surfaceId, build, named = false) => {
     const requestId = deps.idGenerator();
     return new Promise((resolve) => {
       const settle = (r: Answer<T> | NoAnswer): void => {
@@ -48,7 +49,43 @@ export function hostAsker<T extends WireEvent['type']>(
       };
       const timer = setTimeout(() => settle('timeout'), timeoutMs);
       waiting.set(requestId, { hostId, settle });
-      if (hostId === null || !deps.hostLink.send(surfaceId, build(requestId))) settle('offline');
+      if (hostId === null) return settle('offline');
+      const went = named
+        ? deps.hostLink.sendTo(hostId, surfaceId, build(requestId))
+        : deps.hostLink.send(surfaceId, build(requestId));
+      if (!went) settle('offline');
     });
   };
+}
+
+/**
+ * Ask whichever linked host will answer, for work with no home (a clip to read has none): the account's default host
+ * first, then each other linked host once, each only when the one before it left or was not reachable. `offline`
+ * then means no host is linked at all. A host that answered late, after it was given up on, is ignored: its
+ * request is no longer waited for, so one clip is never answered twice.
+ */
+export async function askAnyHost<A>(
+  ask: (
+    hostId: string | null,
+    surfaceId: string,
+    build: (requestId: string) => WireEvent,
+    named?: boolean,
+  ) => Promise<A | NoAnswer>,
+  hostLink: Pick<HostLink, 'hostId' | 'onlineHostIds'>,
+  surfaceId: string,
+  build: (requestId: string) => WireEvent,
+): Promise<A | NoAnswer> {
+  const first = hostLink.hostId();
+  const tried = new Set<string>();
+  for (;;) {
+    const online = hostLink.onlineHostIds();
+    const next = (first !== null && online.includes(first) ? [first] : [])
+      .concat(online)
+      .find((h) => !tried.has(h));
+    if (next === undefined) return 'offline';
+    tried.add(next);
+    // The default host is the one `send` reaches; any other is named.
+    const answer = await ask(next, surfaceId, build, next !== first);
+    if (answer !== 'offline') return answer;
+  }
 }

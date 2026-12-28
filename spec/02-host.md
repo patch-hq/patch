@@ -923,9 +923,13 @@ replace sockets in, fails the launch with the reason.
 Chromium always runs with its own sandbox on, so a page that breaks out of the
 renderer is still not the host's user. On Linux that needs a host not running
 as root and unprivileged user namespaces; Ubuntu 23.10 and later restrict
-those until an AppArmor profile grants `userns` to the Chromium binary. Where
-the sandbox cannot start, opening a page fails saying so
-(`browser_sandbox_unavailable`, 503), never with the sandbox off.
+those until an AppArmor profile grants `userns` to the program. The installer
+adds one for Playwright's Chromium, on install and on every update, as it does
+for the agent sandbox's bubblewrap, and whether or not Chromium is there yet.
+Without passwordless sudo it reports the commands to run and the install carries
+on, since the browser is optional. Where the sandbox cannot start, opening a page
+fails with those same commands (`browser_sandbox_unavailable`, 503), never with
+the sandbox off.
 
 Computer use is off by default. `patch_browser_mouse` and
 `patch_browser_key` (acting by screen position) refuse to run until the user
@@ -2079,7 +2083,7 @@ chat's chosen model determines which provider runs it.
 
 The Claude entry is read with a subscription or API-key account only; a Bedrock account has no token, so Anthropic is never asked with none, and a host whose only Claude accounts are on Bedrock has no Claude catalogue and says so: its Claude entry is the error that no account can read it, never an empty list or a built-in one. A missing or expired credential, or a non-2xx from a provider, is returned as an error against that provider, and the surface shows that error in the picker (`14-design-web.md` § Model selector) while models from the providers that answered stay selectable. A cached catalogue is served for its TTL even if a later refresh fails.
 
-The server keeps each host's latest good catalogue (`01-server.md` § Responsibilities), so a host that is asleep still has a model menu. It asks a host for its catalogue each time the host reports its accounts (on every link and whenever an account changes, which is when the list changes) and on every read while the host is online. An answer with any model replaces the saved list; an answer of errors alone never does, and its errors go to the reader beside the saved models and their `fetchedAt`. A host that is offline, or online and not answering, is read from the saved list, which `fetchedAt` dates; the silence is logged. A host with nothing saved that cannot be asked is a `504 daemon_timeout`.
+The server keeps each host's latest good catalogue (`01-server.md` § Responsibilities), so a host that is asleep still has a model menu. It asks a host for its catalogue each time the host reports its accounts (on every link and whenever an account changes, which is when the list changes) and on every read while the host is online. An answer replaces the saved list, except one of errors alone: that one's errors go to the reader beside the saved models and their `fetchedAt`. A host that is offline, or online and not answering, is read from the saved list, which `fetchedAt` dates; the silence is logged. A host with nothing saved that cannot be asked is a `504 daemon_timeout`.
 
 ## Self-upgrade
 

@@ -44,8 +44,8 @@ class CallAudioTest {
   }
 
   @Test
-  fun aPhoneWithNeitherLeavesTheChoiceToAndroid() {
-    assertNull(starting("speaker", "other"))
+  fun aPhoneWithNoneOfTheseLeavesTheChoiceToAndroid() {
+    assertNull(starting("other"))
     assertNull(starting())
   }
 }

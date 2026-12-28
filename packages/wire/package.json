@@ -62,6 +62,11 @@
       "import": "./dist/private-dir.js",
       "default": "./dist/private-dir.js"
     },
+    "./user-namespaces": {
+      "types": "./dist/user-namespaces.d.ts",
+      "import": "./dist/user-namespaces.js",
+      "default": "./dist/user-namespaces.js"
+    },
     "./hooks": {
       "types": "./dist/hooks.d.ts",
       "import": "./dist/hooks.js",

@@ -859,3 +859,33 @@ button.cb-chat:focus-visible {
     max-width: none;
   }
 }
+
+/* Recordings kept on the device that could not be read yet. */
+.unread-recordings {
+  position: fixed;
+  left: var(--space-md);
+  bottom: var(--space-md);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  max-width: min(480px, calc(100vw - 2 * var(--space-md)));
+}
+.unread-recordings .ur-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  font-size: var(--text-body);
+}
+.unread-recordings .ur-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.unread-recordings .ur-row[data-state='refused'] .ur-text {
+  color: var(--call-danger-strong);
+}

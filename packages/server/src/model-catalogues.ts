@@ -124,7 +124,7 @@ export class ModelCatalogues {
       return 'unanswered';
     }
     // Errors alone say a backend failed, not that the models are gone: the saved list stays, the errors go on.
-    if (r.models.length === 0) {
+    if (r.models.length === 0 && r.errors.length > 0) {
       return { hostId, models: host.saved?.models ?? [], errors: r.errors, ...fetched(host.saved) };
     }
     const saved: Saved = {
@@ -153,9 +153,21 @@ export class ModelCatalogues {
     return join(this.o.dir, `${encodeURIComponent(hostId)}.json`);
   }
 
+  private files(): string[] {
+    if (!existsSync(this.o.dir)) return [];
+    try {
+      return readdirSync(this.o.dir).filter((n) => n.endsWith('.json'));
+    } catch (err) {
+      this.o.logger.error(
+        { dir: this.o.dir, err: (err as Error).message },
+        'saved model lists ignored',
+      );
+      return [];
+    }
+  }
+
   private load(): void {
-    if (!existsSync(this.o.dir)) return;
-    for (const name of readdirSync(this.o.dir).filter((n) => n.endsWith('.json'))) {
+    for (const name of this.files()) {
       try {
         const saved = Saved.parse(JSON.parse(readFileSync(join(this.o.dir, name), 'utf8')));
         this.hosts.set(decodeURIComponent(name.replace(/\.json$/, '')), { saved, keptSeq: 0 });
