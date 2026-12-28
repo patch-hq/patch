@@ -113,9 +113,9 @@ test('a read that fails keeps the recording; Retry lands every word once', async
   failNextRead = true;
   await mic(page).click();
   const popup = page.getByTestId('dictation-popup');
-  await expect(popup).toContainText('Not read: the transcriber is not answering', {
-    timeout: 60_000,
-  });
+  // The failure is said in the outbox's plain words, never the transcriber's own message.
+  await expect(popup).toContainText('Not read: Host refused', { timeout: 60_000 });
+  await expect(popup).not.toContainText('not answering');
   await page.screenshot({
     path: join(process.env['PATCH_SHOTS'] ?? test.info().outputDir, 'recording-kept.png'),
   });

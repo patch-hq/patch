@@ -1,11 +1,14 @@
 // The recordings the phone holds that could not be read yet (spec/07 § Nothing said is lost): drawn from
-// `useUnreadReads` alone. One with a Send row in its chat's transcript is drawn there, not here.
+// `useUnreadReads` alone. One with a Send row is drawn under its message while its chat is on screen, and in the
+// bar the rest of the time, never both.
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dropUnread, keepUnread, useUnreadReads, type UnreadRead } from '@patch/client';
 import { actSync, byTestId, findHost, queryHost, renderRN, textOf } from './testUtils/render';
 import { UnreadRecordings } from '../src/components/UnreadRecordings';
+import { MessageFooter } from '../src/components/chat/timeline/MessageFooter';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 
 const entry = (over: Partial<UnreadRead>): UnreadRead => ({
   id: 'a',
@@ -17,8 +20,12 @@ const entry = (over: Partial<UnreadRead>): UnreadRead => ({
   ...over,
 });
 
+const onScreen = (...keys: string[]) =>
+  useDictationSessionStore.setState({ shown: Object.fromEntries(keys.map((k) => [k, 1])) });
+
 beforeEach(() => {
   for (const id of Object.keys(useUnreadReads.getState().reads)) dropUnread(id);
+  useDictationSessionStore.setState({ shown: {} });
 });
 
 describe('UnreadRecordings', () => {
@@ -54,9 +61,85 @@ describe('UnreadRecordings', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('one with a Send row under its message is drawn there, not here', () => {
+  it('three entries are three rows in one bar that takes its own space, not floating over the screen', () => {
+    const r = renderRN(<UnreadRecordings />);
+    actSync(() => {
+      keepUnread(entry({ id: 'a', label: 'One' }));
+      keepUnread(entry({ id: 'b', label: 'Two', state: { kind: 'refused', sentence: 'Nope' } }));
+      keepUnread(entry({ id: 'c', label: 'Three' }));
+    });
+    const bar = findHost(r.root, byTestId('unread-recordings'));
+    const rows = r.root.findAll(
+      (n) => typeof n.type === 'string' && n.props['testID'] === 'unread-recording',
+    );
+    expect(rows).toHaveLength(3);
+    const style = (bar.props['style'] ?? {}) as Record<string, unknown>;
+    expect(style['position']).toBeUndefined();
+    expect(style['top']).toBeUndefined();
+  });
+
+  it('a recording with a Send row, while another chat is open, is drawn in the bar', () => {
+    onScreen('c2');
+    const r = renderRN(<UnreadRecordings />);
+    actSync(() =>
+      keepUnread(
+        entry({ row: 'transcribing-1', state: { kind: 'refused', sentence: 'It was refused' } }),
+      ),
+    );
+    expect(textOf(findHost(r.root, byTestId('unread-recording')))).toContain('It was refused');
+  });
+
+  it('a recording with a Send row is not drawn twice in its own chat', () => {
+    onScreen('c1');
     const r = renderRN(<UnreadRecordings />);
     actSync(() => keepUnread(entry({ row: 'transcribing-1' })));
     expect(queryHost(r.root, byTestId('unread-recordings'))).toBeNull();
+  });
+});
+
+describe('the Send row under a message', () => {
+  const sendRow = (localId: string) =>
+    ({ kind: 'message', role: 'user', content: '', transcribing: true, localId }) as never;
+
+  it('says it is waiting for a host, with Send again and Discard from the entry', () => {
+    const retry = vi.fn();
+    const discard = vi.fn();
+    const r = renderRN(
+      <MessageFooter chatId="c1" entry={sendRow('transcribing-1')} delivery={null} />,
+    );
+    expect(queryHost(r.root, byTestId('transcribing-not-sent'))).toBeNull();
+    actSync(() => keepUnread(entry({ row: 'transcribing-1', retry, discard })));
+    expect(textOf(findHost(r.root, byTestId('transcribing-not-sent')))).toBe(
+      'Waiting for a host to read it',
+    );
+    actSync(() => findHost(r.root, byTestId('transcribing-retry')).props['onPress']());
+    actSync(() => findHost(r.root, byTestId('transcribing-discard')).props['onPress']());
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(discard).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refusal reads Not sent with its plain sentence', () => {
+    const r = renderRN(
+      <MessageFooter chatId="c1" entry={sendRow('transcribing-2')} delivery={null} />,
+    );
+    actSync(() =>
+      keepUnread(
+        entry({
+          row: 'transcribing-2',
+          state: { kind: 'refused', sentence: 'The recording could not be read' },
+        }),
+      ),
+    );
+    expect(textOf(findHost(r.root, byTestId('transcribing-not-sent')))).toBe(
+      'Not sent: The recording could not be read',
+    );
+  });
+
+  it('another message’s row does not show this entry', () => {
+    const r = renderRN(
+      <MessageFooter chatId="c1" entry={sendRow('transcribing-3')} delivery={null} />,
+    );
+    actSync(() => keepUnread(entry({ row: 'transcribing-9' })));
+    expect(queryHost(r.root, byTestId('transcribing-not-sent'))).toBeNull();
   });
 });

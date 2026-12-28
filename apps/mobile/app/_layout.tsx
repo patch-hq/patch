@@ -360,6 +360,7 @@ function RootLayout(): React.ReactElement | null {
               <RemoteCallPill />
               <TimersBar />
               <CardsBar />
+              <UnreadRecordings />
             </SettingsGate>
           )}
           {/* The call's self-preview floats over the screens, below the call bar (spec/07 § Video on a call). */}
@@ -402,7 +403,6 @@ function RootLayout(): React.ReactElement | null {
           {/* A dictation whose input is not on screen: the pill, spec/07. */}
           <SettingsGate quiet>
             <DictationPill />
-            <UnreadRecordings />
           </SettingsGate>
           <ErrorToasts />
           {/* A ringing call goes over the toasts: nothing may cover Accept and Decline. */}
