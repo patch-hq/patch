@@ -53,7 +53,6 @@ export interface SpawnChatOptions {
   subagent?: {
     parentChatId: string;
     label: string;
-    disallowedTools?: string[];
     callId?: string;
     judge?: { goalId: string };
   };
@@ -62,7 +61,7 @@ export interface SpawnChatOptions {
    * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.
    */
   spawnedByChatId?: string;
-  /** Tools the asking chat has switched off; a parent on this host adds its own (`ChatSpawner`). */
+  /** Tools the chat starts with switched off: what `startUnder` gave, here or on the asking host. */
   disabledTools?: string[];
   /** Outside content asked for this chat (`isRestrictedSource`). */
   restricted?: boolean;

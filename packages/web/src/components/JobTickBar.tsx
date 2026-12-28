@@ -32,10 +32,20 @@ export function JobTickBar({ chatId }: { chatId: string }): JSX.Element | null {
   const now = useNow(jobs.length > 0);
   useRefreshAfterFire(chatId, soonest?.nextFireAt ?? null, now);
 
-  if (error !== null) {
+  // Most chats have no scheduled job, so the bar draws nothing while it loads or waits; a refusal with
+  // nothing held says so and offers Retry (spec/12 § Loading).
+  if (error !== null && jobs.length === 0) {
     return (
       <div className="wake-bar job-tick-bar" data-testid="job-tick-bar-error" role="status">
-        <span className="wake-bar-label">Failed to load scheduled jobs: {error}</span>
+        <span className="wake-bar-label">Could not load scheduled jobs: {error}</span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="job-tick-bar-retry"
+          onClick={() => refreshJobTicks(chatId)}
+        >
+          Retry
+        </button>
       </div>
     );
   }

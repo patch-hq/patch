@@ -1619,6 +1619,7 @@ A task with no such process is reported as unmeasured, not as zero: a background
 | Chat                                                                    | What a watch does                                                                                                                                                                 |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Plan mode                                                               | Refused.                                                                                                                                                                          |
+| The shell tool switched off (§ Tools switched off)                      | Refused.                                                                                                                                                                          |
 | Claude, default or accept edits                                         | The user is asked first, on a Bash permission card showing the command, even if a standing rule allows the tool.                                                                  |
 | Claude, auto                                                            | The classifier rules on the call.                                                                                                                                                 |
 | Claude, with `sandbox.enabled` in its managed, project or user settings | Refused in every mode: the host cannot run a command inside Claude's sandbox.                                                                                                     |
@@ -1754,6 +1755,8 @@ Only a list on a person's own message changes it, and an empty list turns every 
 What a chat starts has the chat's list off too: a subagent, and a chat started with `patch_spawn` on this host or another (`disabledTools` on `patch.spawn`). A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
 
 A job a chat creates or edits keeps the chat's list with it (`disabledTools` on the job, put there by the host), and every chat the job starts has those tools off. Each such write adds to the job's list and nothing takes from it. A job only a person wrote has none. A chat that continues another (`04-chats-and-folders.md` § Provider switches, § Moving to another host) starts with that chat's list, and the Manager takes its list to the host it moves to; the server sends both from its record of the chat. A host below protocol 25 would start these chats with every tool on, so it is not asked to: the job's run, the new chat or the move fails, saying to update it.
+
+A chat whose shell tool (`Bash`) is off cannot start a command another way: the host refuses it a watch, a `script` job action and a job gate (`403 start_exceeds_parent`). A watch already running when the tool is switched off carries on, but a reboot does not run it again. Jobs already written, and any a person writes, are unaffected.
 
 ### What else a chat gets, beside `patch`
 

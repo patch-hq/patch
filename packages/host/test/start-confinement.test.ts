@@ -49,9 +49,10 @@ describe('a sub-agent starts under its parent', () => {
     expect(metaStore.read(id)).toMatchObject({
       folder,
       permissionMode: 'plan',
-      subagent: { parentChatId, disallowedTools: ['Bash', 'Write'] },
+      disabledTools: ['Bash', 'Write'],
+      subagent: { parentChatId },
     });
-    expect(daemon.disabledTools(id, undefined)).toEqual(expect.arrayContaining(['Bash', 'Write']));
+    expect(daemon.disabledTools(id)).toEqual(expect.arrayContaining(['Bash', 'Write']));
   });
 
   it("runs beneath the parent's folder, and outside it only with the switch", async () => {
@@ -100,6 +101,29 @@ describe('a watch starts under its chat', () => {
         d.daemon.watches.stop(d.parentChatId, rec.taskId);
       }
     }
+  });
+
+  it('does not start for a chat or sub-agent whose shell tool is off, nor run again after a reboot', async () => {
+    const { daemon, parentChatId, folder } = await setup(true, 'bypassPermissions');
+    const { id } = await daemon.delegates.create({
+      parentChatId,
+      prompt: 'task',
+      disallowedTools: ['Bash'],
+    });
+    daemon.chatState.require(parentChatId).disabledTools = ['Bash'];
+    for (const chatId of [parentChatId, id]) {
+      expect(() => daemon.watches.start(chatId, watch)).toThrow(
+        expect.objectContaining({
+          code: 'start_exceeds_parent',
+          message: expect.stringContaining('shell tool (Bash) is switched off'),
+        }),
+      );
+      expect(daemon.watches.list(chatId)).toEqual([]);
+    }
+    // What a reboot asks before it re-runs a watch that started while the tool was on.
+    expect(() => daemon.watches.confine(parentChatId, 'true', folder)).toThrow(
+      'shell tool (Bash) is switched off',
+    );
   });
 
   it('does not start for a chat in plan mode', async () => {

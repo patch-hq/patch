@@ -111,8 +111,7 @@ export async function buildSdkOptions(
     permissionMode: i.permissionMode,
     patchHomeOnly: () => restrictedPatchHome(host, chatId),
     ...host.goals.judges.runOptions(chatId),
-    // Talking to the user is the parent's job, so a subagent never gets the tools that do it.
-    disabledTools: host.disabledTools(chatId, state.disabledTools),
+    disabledTools: host.disabledTools(chatId),
     ...(subject.durableId !== undefined
       ? host.durableTurnFor(chatId, i.harness, subject.durableId, subject.dirName)
       : {}),

@@ -38,11 +38,16 @@ export class ChatWatches {
     this.checkIn = cfg;
   }
 
-  /** What a watch in this chat runs as; throws `WatchRefusedError` when it may not run at all. */
-  confine(chatId: string, command: string, cwd: string): WatchLaunch {
+  /** What a watch in this chat runs as, and where; throws when it may not run at all. */
+  confine(chatId: string, command: string, within: string): WatchLaunch {
     const { host } = this;
-    // The harness and mode of a chat that is not in memory would read as the defaults.
-    if (!host.startup.ensureLoaded(chatId)) throw new WatchRefusedError('the chat is gone.');
+    const chat = host.chatState.require(chatId);
+    const { folder: cwd } = startUnder(
+      'patch_watch',
+      chat,
+      { folder: within },
+      host.opts.agentsControlChats(),
+    );
     const guard = {
       patchHome: patchHomeOf(host.metaStore),
       cwd,
@@ -52,7 +57,7 @@ export class ChatWatches {
       throw new WatchRefusedError(prompts.text('denial.host-keys'));
     }
     const harness = host.chatState.harnessOf(chatId);
-    const folder = host.chatState.get(chatId)!.folder;
+    const { folder } = chat;
     return watchLaunch(
       {
         sandbox: HARNESS_TRAITS[harness].watchSandbox,
@@ -98,14 +103,9 @@ export class ChatWatches {
     },
   ): WatchRecord {
     const { host } = this;
-    const { folder: cwd } = startUnder(
-      'patch_watch',
-      host.chatState.require(chatId),
-      { folder: opts.cwd },
-      host.opts.agentsControlChats(),
-    );
+    const { folder } = host.chatState.require(chatId);
     const restricted = host.permissionMode.restrictedNow(chatId);
-    const rec = host.watch.start({ ...opts, chatId, cwd, restricted });
+    const rec = host.watch.start({ cwd: folder, ...opts, chatId, restricted });
     host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
     return rec;
   }

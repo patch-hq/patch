@@ -233,6 +233,22 @@ describe('Artifact card', () => {
     expect(queryHost(r.root, byTestId('artifact-viewer-webview'))).toBeNull();
   });
 
+  it('a failed page has Retry that loads it again', async () => {
+    useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
+    actSync(() =>
+      findHost(r.root, byTestId('artifact-viewer-webview')).props.onError({
+        nativeEvent: { description: 'net::ERR_TIMED_OUT' },
+      }),
+    );
+    actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
+    await flush();
+    expect(queryHost(r.root, byTestId('artifact-viewer-error'))).toBeNull();
+    expect(queryHost(r.root, byTestId('artifact-viewer-webview'))).not.toBeNull();
+  });
+
   it('an HTTP error status from the page is shown as an error', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);

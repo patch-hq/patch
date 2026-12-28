@@ -395,3 +395,6 @@ export function errorDetailLine(raw: string | undefined | null): string | null {
   const line = raw.replace(/\s+/g, ' ').trim();
   return line === '' ? null : line;
 }
+
+/** The `code` a server answer carries when the thing asked about does not exist (with status 404). A bare 404 may be a proxy's, so it is never read as this. */
+export const NOT_FOUND_CODE = 'not_found';

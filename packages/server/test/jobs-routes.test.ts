@@ -181,6 +181,15 @@ describe('jobs REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(del.statusCode).toBe(204);
+
+      // A delete sent again after its answer was lost: the server says it is not there, by its code.
+      const again = await built.app.inject({
+        method: 'DELETE',
+        url: `/api/jobs/${job.id}`,
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(again.statusCode).toBe(404);
+      expect(again.json()).toMatchObject({ code: 'not_found' });
     } finally {
       await built.app.close();
     }
