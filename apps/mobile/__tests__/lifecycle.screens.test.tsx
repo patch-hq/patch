@@ -189,6 +189,24 @@ describe('the list', () => {
     expect(hasText(r.root, 'Chat h119')).toBe(true);
   });
 
+  it('a page that fails says so at the end of the rows held, and Retry asks for that page', async () => {
+    serve(Array.from({ length: 120 }, (_, i) => wireChat(`h${i}`)));
+    const r = screen('hidden');
+    await settle();
+    queryChatsSpy.mockRejectedValueOnce(new Error('page refused'));
+    actSync(() => findHost(r.root, byTestId('lifecycle-list-hidden')).props.onEndReached());
+    await settle();
+    expect(hasText(r.root, 'Couldn’t load more chats: page refused')).toBe(true);
+    expect(hasText(r.root, 'Chat h0')).toBe(true);
+    queryChatsSpy.mockClear();
+    queryChatsSpy.mockImplementation((req) => serveQuery(() => served)(req));
+    press(r, 'not-loaded-retry');
+    await settle();
+    expect(queryChatsSpy).toHaveBeenCalledTimes(1);
+    expect(lastQuery().cursor).toBe(String(QUERY_PAGE_SIZE));
+    expect(hasText(r.root, 'Couldn’t load more chats: page refused')).toBe(false);
+  });
+
   it('asks again for as many rows as it holds when chats moved, and swaps them in whole', async () => {
     serve(Array.from({ length: 120 }, (_, i) => wireChat(`h${i}`)));
     const r = screen('hidden');

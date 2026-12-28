@@ -62,7 +62,9 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
   const [selection, setSelection] = React.useState<Selection>(NO_SELECTION);
   const [sheet, setSheet] = React.useState<'filter' | 'sort' | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const { rows, total, loadMore, loading, error, retry } = useChatQuery(viewQuery(kind, query));
+  const { rows, total, loadMore, loading, error, moreError, retry } = useChatQuery(
+    viewQuery(kind, query),
+  );
   const load = useLoadView({ hasValue: total !== null, pending: loading, error });
   const by = sortOfView(kind, query).by;
   const selectable = view.bulk.length > 0;
@@ -152,6 +154,11 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
           }}
           onEndReached={loadMore}
           onEndReachedThreshold={1}
+          ListFooterComponent={
+            moreError !== null ? (
+              <NotLoaded error={`Couldn’t load more chats: ${moreError}`} onRetry={retry} />
+            ) : undefined
+          }
         />
       )}
       {selecting ? (

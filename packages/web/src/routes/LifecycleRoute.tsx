@@ -65,7 +65,14 @@ function LifecycleView({
   useEffect(() => setSelection(NO_SELECTION), [state.query]);
   // A page that does not reach the bottom of the window would never be scrolled for the next.
   useEffect(() => {
-    if (host.current && isNearScrollBottom(host.current) && state.hasMore) state.loadMore();
+    // A page that was refused waits for Retry rather than being asked for again at once.
+    if (
+      host.current &&
+      isNearScrollBottom(host.current) &&
+      state.hasMore &&
+      state.moreError === null
+    )
+      state.loadMore();
   }, [state]);
 
   return (
@@ -107,14 +114,23 @@ function LifecycleView({
             No {view.title.toLowerCase()} chats
           </div>
         ) : (
-          <QueryList
-            kind={kind}
-            rows={state.rows}
-            by={sortOfView(kind, state.query).by}
-            selection={selection}
-            selectable={view.bulk.length > 0}
-            onToggle={(id) => setSelection((s) => toggle(s, id))}
-          />
+          <>
+            <QueryList
+              kind={kind}
+              rows={state.rows}
+              by={sortOfView(kind, state.query).by}
+              selection={selection}
+              selectable={view.bulk.length > 0}
+              onToggle={(id) => setSelection((s) => toggle(s, id))}
+            />
+            {state.moreError !== null ? (
+              <LoadState
+                view="failed"
+                failed={{ text: `Couldn’t load more chats: ${state.moreError}` }}
+                onRetry={state.retry}
+              />
+            ) : null}
+          </>
         )}
       </div>
     </main>

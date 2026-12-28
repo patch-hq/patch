@@ -1,41 +1,24 @@
 // A background task's full text: description, command and its output tail (re-read while it runs).
 
-import React, { useEffect, useState, type ReactElement } from 'react';
+import React, { useEffect, type ReactElement } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { isLive, type RunningItem } from '@patch/wire';
 import { api } from '../../../../api/rest';
 import { fonts, space, textMin, useTheme } from '../../../../lib/theme';
-import { Spinner } from '../../../ui/Spinner';
+import { useScreenLoad } from '@patch/client';
+import { NotLoaded } from '../../../NotLoaded';
 
 const LOG_POLL_MS = 3_000;
 
-function useWatchLog(
-  chatId: string,
-  taskId: string,
-  running: boolean,
-): { output: string | null; error: string | null } {
-  const [output, setOutput] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+function useWatchLog(chatId: string, taskId: string, running: boolean) {
+  const read = useScreenLoad(`${chatId}:${taskId}`, () => api.watchOutput(chatId, taskId));
+  const { retry } = read;
   useEffect(() => {
-    let live = true;
-    const load = async (): Promise<void> => {
-      try {
-        const res = await api.watchOutput(chatId, taskId);
-        if (!live) return;
-        setOutput(res.output);
-        setError(null);
-      } catch (e) {
-        if (live) setError((e as Error).message);
-      }
-    };
-    void load();
-    const timer = running ? setInterval(() => void load(), LOG_POLL_MS) : null;
-    return () => {
-      live = false;
-      if (timer !== null) clearInterval(timer);
-    };
-  }, [chatId, taskId, running]);
-  return { output, error };
+    if (!running) return;
+    const timer = setInterval(() => void retry(), LOG_POLL_MS);
+    return () => clearInterval(timer);
+  }, [retry, running]);
+  return read;
 }
 
 export function BackgroundTaskDetail({
@@ -46,7 +29,8 @@ export function BackgroundTaskDetail({
   task: Extract<RunningItem, { kind: 'watch' }>;
 }): ReactElement {
   const colors = useTheme();
-  const { output, error } = useWatchLog(chatId, task.id, isLive(task));
+  const log = useWatchLog(chatId, task.id, isLive(task));
+  const output = log.value?.output ?? null;
   return (
     <View testID="background-task-detail" style={{ gap: space.sm }}>
       <Text testID="background-task-modal-description" selectable style={{ color: colors.ink }}>
@@ -59,12 +43,14 @@ export function BackgroundTaskDetail({
       >
         {task.command}
       </Text>
-      {error !== null ? (
-        <Text testID="background-task-modal-log-error" style={{ color: colors.red }}>
-          Couldn't load the log: {error}
-        </Text>
-      ) : output === null ? (
-        <Spinner color={colors.ink2} />
+      {output === null ? (
+        <View testID={log.view === 'failed' ? 'background-task-modal-log-error' : undefined}>
+          <NotLoaded
+            view={log.view}
+            error={log.error === null ? null : `Couldn't load the log: ${log.error}`}
+            onRetry={() => void log.retry()}
+          />
+        </View>
       ) : (
         <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>
           <Text

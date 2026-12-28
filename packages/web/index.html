@@ -17,21 +17,43 @@
     <link rel="icon" type="image/svg+xml" href="/app/favicon.svg" />
     <title>patch</title>
     <script>
-      // The app's script did not arrive (no link when the page opened): say so, and open by itself when the
-      // browser reports the link back. Nothing polls. A script's failure does not bubble, so it is heard in capture.
-      window.addEventListener(
-        'error',
-        function (e) {
-          var t = e.target;
-          if (!t || t.tagName !== 'SCRIPT') return;
-          var boot = document.getElementById('boot');
-          if (boot) boot.textContent = "Opens when you're back online";
-          window.addEventListener('online', function () {
-            location.reload();
-          });
-        },
-        true,
-      );
+      // The app's script did not arrive while the page was still the boot screen: say what is known. Offline,
+      // the page opens by itself when the browser reports the link back; any other failure (a refused or
+      // missing script, a server mid-deploy) gets no `online` event, so it says so and offers Reload.
+      // A script failing later, with the app up, is not this page's business. Nothing polls.
+      (function () {
+        var armed = false;
+        var boot = function () {
+          var el = document.getElementById('boot');
+          return el && document.body && document.body.contains(el) ? el : null;
+        };
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e.target;
+            var el = boot();
+            if (!t || t.tagName !== 'SCRIPT' || !el) return;
+            var offline = navigator.onLine === false;
+            el.textContent = offline ? "Opens when you're back online" : 'Patch could not be loaded';
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Reload';
+            button.setAttribute('data-testid', 'boot-reload');
+            button.style.cssText = 'margin-left:12px;font:inherit;cursor:pointer';
+            button.onclick = function () {
+              location.reload();
+            };
+            el.appendChild(button);
+            if (offline && !armed) {
+              armed = true;
+              window.addEventListener('online', function () {
+                if (boot()) location.reload();
+              });
+            }
+          },
+          true,
+        );
+      })();
     </script>
     <!-- Theme always follows the OS via the prefers-color-scheme media query in
          index.css (spec/14 § Theming). No override, no bootstrap needed. -->

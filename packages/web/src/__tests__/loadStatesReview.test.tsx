@@ -19,6 +19,7 @@ import { PadPane } from '../components/PadPane.js';
 import { RunsTab } from '../routes/jobs/runs/RunsTab.js';
 import { AccessTab } from '../routes/webhooks/AccessTab.js';
 import { ModelsNote } from '../routes/settings/HooksGroups.js';
+import { IdentityStatusRow } from '../routes/settings/IdentityRows.js';
 
 const WAITING = "Opens when you're back online";
 
@@ -154,5 +155,36 @@ describe('the hook editor Model row', () => {
     expect(reload).toHaveBeenCalled();
     rerender(<ModelsNote catalog={catalog('ready')} />);
     expect(screen.queryByTestId('hook-editor-model-error')).toBeNull();
+  });
+});
+
+describe('the identity status row', () => {
+  it('is loading, waiting with the link down, and failed with a Retry that asks again', async () => {
+    const get = vi.spyOn(api, 'webBotAuthStatus').mockReturnValue(new Promise(() => {}));
+    wrap(<IdentityStatusRow />);
+    expect(screen.getByText('Checking…')).toBeTruthy();
+    act(() => usePresenceStore.getState().setConnection('offline'));
+    expect(screen.getByText(WAITING)).toBeTruthy();
+    cleanup();
+    usePresenceStore.getState().setConnection('connected');
+    get.mockRejectedValueOnce(new Error('refused'));
+    wrap(<IdentityStatusRow />);
+    await waitFor(() => expect(screen.getByText('refused')).toBeTruthy());
+    get.mockResolvedValue({ ready: false, issue: 'no key' } as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByText('no key')).toBeTruthy());
+  });
+});
+
+describe('a scheduled-jobs bar for a chat the server said has none', () => {
+  it('does not grow an error bar when a later refresh fails', async () => {
+    const ticks = vi.spyOn(shared, 'chatJobTicks').mockResolvedValue({ jobs: [] } as never);
+    render(<JobTickBar chatId="known-empty" />);
+    await settle();
+    ticks.mockRejectedValue(new Error('refused'));
+    act(() => refreshJobTicks('known-empty'));
+    await settle();
+    expect(screen.queryByTestId('job-tick-bar-error')).toBeNull();
+    expect(screen.queryByTestId('job-tick-bar')).toBeNull();
   });
 });

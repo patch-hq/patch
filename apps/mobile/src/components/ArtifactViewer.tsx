@@ -27,7 +27,8 @@ import { ExternalLink, Share2, X } from 'lucide-react-native';
 import { ArtifactSharePanel } from './ArtifactSharePanel';
 import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
-import { pageLink } from '@patch/client';
+import { pageLink, useLoadView } from '@patch/client';
+import { NotLoaded } from './NotLoaded';
 import { errorCopy } from '@patch/wire';
 import { absoluteUrl, isRelayed, servedUrl, useLocalUri, usePageUri } from '../lib/servedFile';
 import { useUiStore } from '../stores/uiStore';
@@ -198,11 +199,21 @@ function ArtifactBody({
   const colors = useTheme();
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const message = error ?? loadError;
-  if (message !== null) {
+  const view = useLoadView({
+    hasValue: !!shown && loadError === null,
+    pending: message === null,
+    error: message === null ? null : `Could not load this file: ${message}`,
+  });
+  const retry = (): void => useArtifactViewerStore.setState({ rev: rev + 1 });
+  if (view === 'failed' || view === 'waiting' || view === 'slow') {
     return (
-      <Text testID="artifact-viewer-error" style={{ color: colors.red, padding: space.md }}>
-        Could not load this file: {message}
-      </Text>
+      <View testID={view === 'failed' ? 'artifact-viewer-error' : 'artifact-viewer-waiting'}>
+        <NotLoaded
+          view={view}
+          error={message === null ? null : `Could not load this file: ${message}`}
+          onRetry={retry}
+        />
+      </View>
     );
   }
   if (!shown) return <Loading />;
