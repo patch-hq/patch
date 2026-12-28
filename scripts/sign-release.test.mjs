@@ -381,6 +381,23 @@ test('a Mac app that lands later replaces the carried one, and nothing else said
   assert.deepEqual({ ...after, files: 0 }, { ...before, files: 0 });
 });
 
+test('an older Mac app never replaces a newer one', async () => {
+  const r = built();
+  macApp(r.dir, '1.1.41', '1.1.41');
+  await signRelease(r.args);
+  const args = { dir: r.dir, releaseKeyPath: r.args.releaseKeyPath, repoRoot: r.root };
+  const app = (version) => {
+    const appDir = join(r.root, `app-${version}`);
+    macApp(appDir, version, version);
+    return replaceMacApp({ ...args, appDir });
+  };
+  const signed = read(r, 'release.json').toString();
+  await assert.rejects(app('1.1.9'), /already has a newer Mac app: 1\.1\.41, not 1\.1\.9/);
+  assert.equal(read(r, 'release.json').toString(), signed);
+  assert.equal((await app('1.1.41')).app, 'Patch-1.1.41-arm64-mac.zip');
+  assert.equal((await app(VERSION)).app, `Patch-${VERSION}-arm64-mac.zip`);
+});
+
 test('a Mac app is refused when it is not whole, or brings anything else', async () => {
   const r = built();
   await signRelease(r.args);

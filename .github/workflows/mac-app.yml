@@ -21,8 +21,9 @@
 # server sees the same version with a new Mac app and takes it, checking the signature
 # and every file as it does for any release.
 #
-# One runs at a time and the newest waits, so on a busy day some releases never get an
-# app of their own: the next one built covers them.
+# One is built at a time and the newest waits, so on a busy day some releases never get an
+# app of their own: the next one built covers them. The next build starts while the last
+# app is still being signed and checked.
 
 name: mac app
 run-name: mac app ${{ inputs.sha }}
@@ -41,10 +42,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: mac-app
-  cancel-in-progress: false
 
 # A download that has stalled is dropped after 20 seconds and tried again by the checkout
 # step, instead of holding its job until the job's own limit.
@@ -80,6 +77,10 @@ jobs:
 
   build:
     needs: [commit]
+    # A newer app takes the place of one still waiting here, never of one under way.
+    concurrency:
+      group: mac-app-build
+      cancel-in-progress: false
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
@@ -394,6 +395,7 @@ jobs:
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

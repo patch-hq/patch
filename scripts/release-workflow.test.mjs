@@ -173,11 +173,21 @@ test('mac-app.yml runs only a commit on main', () => {
 });
 
 test('the two workflows that publish never do so at once, and neither gives up its place', () => {
-  const lock = /\n    concurrency:\n      group: publish\n      cancel-in-progress: false\n/;
+  const lock =
+    /\n    concurrency:\n      group: publish\n      cancel-in-progress: false\n      queue: max\n/;
   assert.match(jobs.sign, lock);
   assert.match(macJobs.publish, lock);
   // Waiting for the release while holding the lock would keep it from being published.
   assert.doesNotMatch(macJobs.released, /concurrency/);
+});
+
+test('one Mac app is built at a time, and the next does not wait for the last to be published', () => {
+  assert.doesNotMatch(macApp, /\nconcurrency:/);
+  assert.match(
+    macJobs.build,
+    /\n    concurrency:\n      group: mac-app-build\n      cancel-in-progress: false\n    [a-z]/,
+  );
+  for (const name of ['sign', 'verify']) assert.doesNotMatch(macJobs[name], /concurrency/);
 });
 
 test("release.yml starts the Mac app's run from main only, and waits for none of it", () => {

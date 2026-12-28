@@ -616,7 +616,8 @@ puts the result in place of the old release on the same tag. The version, the
 commit and every other file stay as they were. It is built as a draft, so a
 release is never seen half-changed; between the old one going and the new one
 showing there is a moment when the newest release is the one before, which a server
-that is ahead of it refuses. The two publishing jobs share a lock. An app that
+that is ahead of it refuses. The two publishing jobs share a lock, and an
+app older than the one the release has is refused. An app that
 fails leaves the release as it was, with the last app in it. A server that already
 serves the release fetches only the files that changed.
 

@@ -43,8 +43,9 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
    notarises and checks the new one, waits for the release to be out, and puts the
-   app into the newest release (spec/11 § Release verification). One runs at a time
-   and only the newest waiting is kept. Its publishing job is the one other that can
+   app into the newest release (spec/11 § Release verification). One is built at a time
+   and only the newest waiting is kept; the next build starts while the last app is
+   being signed and checked. Its publishing job is the one other that can
    write to the repository. If it fails, the release stands and the app stays on the
    last build: `gh run rerun <run> --failed`, or the next merge that touches the app.
 2. **Each server** follows a channel and checks GitHub every two minutes
