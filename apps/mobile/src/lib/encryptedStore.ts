@@ -9,16 +9,13 @@ const KEY_NAME = 'patch.storeKey.v1';
 /** A push opens the store while the phone is locked. */
 const KEY_OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 
-const open = (encryptionKey: string): MMKV =>
-  createMMKV({ id: ENCRYPTED_ID, encryptionKey, encryptionType: 'AES-256' });
-
 /** The phone's store, under a key held by Android Keystore or the iOS Keychain (spec/10 § Renewal). */
 export function openEncryptedStore(): MMKV {
   const kept = SecureStore.getItem(KEY_NAME, KEY_OPTIONS);
   if (kept) {
     // Not in the run that copied it: MMKV frees a deleted store that run still holds.
     deleteMMKV(PLAIN_ID);
-    return open(kept);
+    return createMMKV({ id: ENCRYPTED_ID, encryptionKey: kept, encryptionType: 'AES-256' });
   }
   if (existsMMKV(ENCRYPTED_ID)) {
     if (!existsMMKV(PLAIN_ID)) {
@@ -34,8 +31,11 @@ export function openEncryptedStore(): MMKV {
   );
   // Created empty on a new phone, so a first run cut short is not read as a lost key.
   const plain = createMMKV({ id: PLAIN_ID });
-  const store = open(key);
+  // Copied, then encrypted: MMKV 2.4.1 importing into an encrypted store keeps pointers into the
+  // source's file, and aborts the app when it frees one.
+  const store = createMMKV({ id: ENCRYPTED_ID });
   store.importAllFrom(plain);
+  store.encrypt(key, 'AES-256');
   if (!plain.getAllKeys().every((k) => store.contains(k))) {
     throw new Error("Patch's storage could not be encrypted.");
   }
