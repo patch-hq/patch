@@ -31,6 +31,17 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - Chats on the webhook access list become always allowed Webhooks. The file and its page go. A pending webhook subscription card is replaced by the ordinary one.
 - Older hosts and clients read `agentsControlChats`: it is still sent, true only under Always allow. An older host cannot ask, so its agents are refused with a message to update it.
 
+## Rulings on the code plan
+
+- Refused in every mode, and nothing else: changing Sensitive actions or the always-allowed chats, answering an approval, and an agent or host acting as a chat it is not. Everything else an agent is refused today is an action it can ask for. That includes starting hidden chats and jobs, account settings, provider keys, accounts, hooks, memories, removing a computer, showing a webhook's secret, a job's full access to outside content, a script or gate job from a restricted chat, and the host's diagnostic routes.
+- Only pairing (minting a credential) and restricted work ask under Always allow. Starting work in a wider mode than the chat's own follows the setting like any other action.
+- An answer counts only from an app a person drives (web, desktop, phone, screen), the rule `PUT /api/jobs/:id/outside-access` already has. A terminal's does not: its credential is a file an agent on that computer may read. A mint also needs the answering app to hold `mint`.
+- An older app's "allow for this session" on a sensitive card counts as Approve, once: its card never named an area.
+- Webhook access `list` becomes Webhooks allowances for those chats. `any` becomes nothing: an allowance per existing chat does not scale and was never chosen chat by chat. Existing subscriptions keep running; a pending one is removed and its chat told to ask again.
+- Listings stay limited to a chat's lineage unless the setting is Always allow or the chat is always allowed Other chats. They never raise a card.
+- An older app that writes `agentsControlChats` is refused with a message to update.
+- Identical requests waiting at once share one card. One runs; the others are told it ran once.
+
 ## Judged on
 
 Less code than before, or a clear reason; one owner per fact; no special cases, sweeps, timers or fallbacks where an event will do; no comments that only narrate; large files split; works with 1000 times the chats; no way to exploit it.
