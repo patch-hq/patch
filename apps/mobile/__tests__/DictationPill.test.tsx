@@ -1,7 +1,6 @@
 // The floating pill for a dictation whose input is not on screen (spec/07 §
 // Dictation into the composer — When the input is off screen).
 
-import { readingOf } from '@patch/wire/recording-pieces';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
