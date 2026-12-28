@@ -9,7 +9,7 @@
 //   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
 //                                                unit suites this diff reaches
 //
-// Each slice is {name, layers, packages, shard, unitShard, system}: the
+// A PR's slices also have a `lane`. Each slice is {name, layers, packages, shard, unitShard, system}: the
 // verify.mjs --layers, --packages and --unit-shard it runs, its PATCH_BROWSER_SHARD, and whether the
 // runner needs Chromium, Xvfb and the keyring. Together a run's slices cover
 // every layer it is meant to run; no runner repeats another's work.
@@ -97,6 +97,18 @@ export const CHECKS = slice({ name: 'checks', layers: 'lint,types,mock,personal,
 /** What a PR waits for: the unit suites its diff reaches and the cheap layers. */
 export const prSlices = (packages) => [...unitSlices(packages), CHECKS];
 
+// How many of the account's 20 runners pull requests may test on at once. GitHub hands out
+// runners in no order of importance, so without a limit a busy hour of pull requests holds up
+// every release; this leaves a release eight.
+export const PR_LANES = 12;
+
+/**
+ * Give each slice of a PR a lane. One job runs in a lane at a time and the others wait their
+ * turn (test.yml § verify). Runs take the lanes in rotation, so two in a row share none.
+ */
+export const inLanes = (slices, runNumber) =>
+  slices.map((s, i) => ({ ...s, lane: ((runNumber % PR_LANES) * 6 + i) % PR_LANES }));
+
 /** The release gate: every layer of every package. */
 export const allSlices = (packages) => [...unitSlices(packages), ...browserSlices(), CHECKS];
 
@@ -140,7 +152,9 @@ if (isMain(import.meta.url)) {
     print('the browser layer', browserSlices());
   } else if (mode === '--base' && argv[1]) {
     const [why, packages] = affectedBy(argv[1]);
-    print(`${why}: ${packages.join(', ') || 'none'}`, prSlices(packages));
+    const run = Number(process.env['GITHUB_RUN_NUMBER'] || NaN);
+    if (!Number.isInteger(run)) throw new Error('ci-plan: --base needs GITHUB_RUN_NUMBER');
+    print(`${why}: ${packages.join(', ') || 'none'}`, inLanes(prSlices(packages), run));
   } else {
     throw new Error('ci-plan: pass --all, --browser or --base <ref>');
   }

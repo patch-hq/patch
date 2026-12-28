@@ -470,7 +470,6 @@ class GeminiLiveAdapter implements EngineAdapter {
       relaying: this.relaying,
     });
     this.commitUserWords();
-    if (this.turnHadInput) this.host.countTurn();
     this.host.replies.finish();
     if (this.turnUsage) {
       // What the provider held for this turn, so cost growth shows in the log.
@@ -528,10 +527,7 @@ class GeminiLiveAdapter implements EngineAdapter {
     this.userWritten = true;
     const text = this.inputTranscriptBuf.trim();
     if (text.length === 0) return;
-    this.userTurn?.finish();
-    this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
-    // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.host.answerPermission(text);
+    this.host.userSaid(text, this.userTurn && { turn: this.userTurn });
   }
 
   /** Hands-free: the shared gate heard the user speak over the reply. Gemini has no message to cancel one, so the rest is dropped here. */

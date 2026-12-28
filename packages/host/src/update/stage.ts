@@ -10,13 +10,11 @@ import { checkForUpdate, type ReleaseSource } from './manifest.js';
 const STAGED_READY = '.staged-ready';
 const stagedRoot = (patchHome: string): string => join(patchHome, 'staged');
 
-/** Whether `version` is one. It names a folder under the Patch home, and it arrives from the server. */
-export const isVersion = (version: string): boolean => compareVersions(version, version) !== null;
-
-/** The unpacked, verified build staged for `version`, or null when there is none. */
+/** The unpacked, verified build staged for `version`, or null when there is none. The server names `version`, so it only selects from what is here. */
 export function stagedBuild(patchHome: string, version: string): string | null {
-  if (!isVersion(version)) return null;
-  const dir = join(stagedRoot(patchHome), version);
+  const root = stagedRoot(patchHome);
+  if (!existsSync(root) || !readdirSync(root).includes(version)) return null;
+  const dir = join(root, version);
   if (!existsSync(join(dir, STAGED_READY))) return null;
   const sub = readdirSync(dir).find((n) => n !== STAGED_READY);
   return sub && existsSync(join(dir, sub, 'install')) ? join(dir, sub) : null;
@@ -47,20 +45,18 @@ export async function stageUpdate(
     version: string;
   },
 ): Promise<{ staged: boolean; message: string }> {
-  if (!isVersion(opts.version)) {
-    return { staged: false, message: `staging refused: ${opts.version} is not a version` };
-  }
   if (stagedBuild(opts.patchHome, opts.version)) {
     return { staged: true, message: `${opts.version} is already staged` };
   }
-  const dir = join(stagedRoot(opts.patchHome), opts.version);
-  rmSync(stagedRoot(opts.patchHome), { recursive: true, force: true });
+  const root = stagedRoot(opts.patchHome);
+  rmSync(root, { recursive: true, force: true });
   try {
     const check = await checkForUpdate(opts);
     if (!check.release) throw new Error(check.reason);
     if (check.version !== opts.version) {
       throw new Error(`the server publishes ${check.version}, not ${opts.version}`);
     }
+    const dir = join(root, check.release.manifest.version);
     await fetchBuild({
       serverUrl: opts.serverUrl,
       release: check.release,
@@ -71,7 +67,7 @@ export async function stageUpdate(
     writeFileSync(join(dir, STAGED_READY), `${opts.version}\n`);
     return { staged: true, message: `staged ${opts.version}` };
   } catch (err) {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
     return {
       staged: false,
       message: `staging ${opts.version} failed: ${(err as Error).message}`,

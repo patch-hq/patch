@@ -140,8 +140,6 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   private lastReplyItemId?: string;
   /** The reply in flight was cut off: what is still streaming of it was never heard. */
   private replyCut = false;
-  /** The user is mid-utterance or its transcript has not landed yet. */
-  private awaitingUserWords = false;
   /** Reply text that arrived before the user's words were written. */
   private heldReply = '';
   /** From the moment a response.create is sent until its response.done: Realtime allows one. */
@@ -300,14 +298,10 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     return (
       !this.responseInFlight &&
       this.responseQueue.length === 0 &&
-      !this.awaitingUserWords &&
+      !this.host.awaitingWords &&
       state !== 'speaking' &&
       state !== 'transcribing'
     );
-  }
-
-  awaitingWords(): boolean {
-    return this.awaitingUserWords;
   }
 
   // `session.update` replaces the session's tools; the next response uses them.
@@ -349,7 +343,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       }
       case 'input_audio_buffer.speech_started':
         this.speakers.speechStarted(ev.audio_start_ms ?? 0);
-        this.awaitingUserWords = true;
+        this.host.userSpeaking();
         // The server has already cancelled its reply (interrupt_response).
         if (this.host.replyAudible) this.bargeIn();
         return;
@@ -371,8 +365,10 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
         return;
       case 'conversation.item.input_audio_transcription.failed':
         this.partialByItem.delete(ev.item_id ?? '');
-        this.settleTurn(ev.item_id ?? '');
-        this.host.wordsSettled();
+        this.turnByItem.get(ev.item_id ?? '')?.finish();
+        this.turnByItem.delete(ev.item_id ?? '');
+        this.host.wordsLost();
+        this.releaseHeldReply();
         this.host.failure.report(
           `OpenAI Realtime could not transcribe what was said: ${ev.error?.message ?? 'unknown'}`,
         );
@@ -485,7 +481,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     if (this.replyCut) return;
     // The voice's words about an agent's answer are written too: what it said of them
     // is a separate thing the user heard and should be able to read.
-    if (this.awaitingUserWords) {
+    if (this.host.awaitingWords) {
       this.heldReply += delta;
       return;
     }
@@ -523,10 +519,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     this.bargeIn();
   }
 
-  /** The user's words are settled (written, or dropped): release any held reply. */
+  /** The user's words are settled (written, or dropped): write the reply held for them. */
   private releaseHeldReply(): void {
-    this.awaitingUserWords = false;
-    this.host.wordsSettled();
     const held = this.heldReply;
     this.heldReply = '';
     if (held) this.onReplyText(held);
@@ -543,12 +537,6 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     turn.set(text);
   }
 
-  /** The words of an item that will not change any more. */
-  private settleTurn(itemId: string): void {
-    this.turnByItem.get(itemId)?.finish();
-    this.turnByItem.delete(itemId);
-  }
-
   private onTranscript(itemId: string, text: string): void {
     // Recognising speakers: who said it is settled before the words are written.
     // The reply waits for the same thing, so nothing reorders.
@@ -558,24 +546,14 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       return;
     }
     this.partialByItem.delete(itemId);
-    this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
-    if (text.length === 0) {
-      this.settleTurn(itemId);
-      this.releaseHeldReply();
-      if (this.host.getState() === 'transcribing') this.host.setState('listening');
-      return;
-    }
-    this.host.countTurn();
-    this.speakers.words(itemId, text);
-    const turn =
-      this.turnByItem.get(itemId) ?? this.deps.timeline.beginTurn(this.host.call.chatId, 'user');
+    if (text !== '') this.speakers.words(itemId, text);
+    const turn = this.turnByItem.get(itemId);
     this.turnByItem.delete(itemId);
-    turn.set(this.speakers.label(text));
-    turn.finish();
-    // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.host.answerPermission(text);
+    this.host.userSaid(text, { ...(turn && { turn }), written: this.speakers.label(text) });
     this.releaseHeldReply();
-    if (this.host.getState() === 'transcribing') this.host.setState('thinking');
+    if (this.host.getState() === 'transcribing') {
+      this.host.setState(text === '' ? 'listening' : 'thinking');
+    }
   }
 
   private onResponseDone(response: NonNullable<RealtimeServerEvent['response']>): void {
@@ -592,7 +570,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       this.host.log('context', { contextTokens: response.usage.input_tokens ?? 0 });
     }
     // Reply text still held for words that never settled is written anyway, rather than lost.
-    if (!this.awaitingUserWords) this.finishReply();
+    if (!this.host.awaitingWords) this.finishReply();
     if (response.status === 'failed') {
       const detail =
         response.status_details?.error?.message ?? response.status_details?.reason ?? 'no detail';

@@ -1,5 +1,5 @@
 // App-wide bootstrap: opens the WS, registers push, starts the native ring for agent calls. Called from the root layout AFTER
-// the user has been paired (by a scanned code or a credential link, src/lib/credentialLink.ts).
+// the user has been paired (src/lib/pairing.ts).
 //
 // NO FALLBACK: if any required init step fails, we throw — caller logs to
 // the UI store and the user sees a banner. We do NOT continue half-set-up.

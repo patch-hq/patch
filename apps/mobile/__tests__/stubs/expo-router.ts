@@ -128,8 +128,13 @@ export function useNavigationContainerRef(): typeof navigationContainerRef {
 }
 
 let _tabPressListeners = new Set<() => void>();
+let _focused = true;
+/** Test helper: whether the screen under test is the one in front. */
+export function __setFocused(on: boolean): void {
+  _focused = on;
+}
 const navigationMock = {
-  isFocused: (): boolean => true,
+  isFocused: (): boolean => _focused,
   addListener: (type: string, cb: () => void): (() => void) => {
     if (type !== 'tabPress') return () => undefined;
     _tabPressListeners.add(cb);
