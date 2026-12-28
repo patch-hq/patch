@@ -14,6 +14,12 @@ import { hasDraftText } from './text.js';
 export const COMPOSER_DRAFT_PREFIX = 'patch.composerDraft:';
 
 const sync = createDraftSync<string>({
+  // What another device wrote, dropped unseen because an edit made here goes over it: said, and put back under what is typed.
+  lost: (chatId, text) => {
+    if (text !== useComposerDraftStore.getState().drafts[chatId]) {
+      sayReplaced(text, () => useComposerDraftStore.getState().insertLine(chatId, text));
+    }
+  },
   lane: (chatId) => `draft/composer/${chatId}`,
   event: (chatId): WireEvent => {
     const text = useComposerDraftStore.getState().drafts[chatId];
@@ -64,9 +70,9 @@ interface ComposerDraftStore {
     text: string,
     updatedAt: number,
     from?: string,
-    instead?: boolean,
+    instead?: number,
   ): void;
-  applyDraftCleared(chatId: string, updatedAt: number, from?: string, instead?: boolean): void;
+  applyDraftCleared(chatId: string, updatedAt: number, from?: string, instead?: number): void;
   _reset(): void;
 }
 
@@ -79,13 +85,13 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
     set(push ? { drafts, external: pushed(chatId, text ?? '') } : { drafts });
   };
   /** What the server holds for the draft is now what is here; when it is the answer to a write that lost, say what it replaced. */
-  const take = (chatId: string, text: string | null, instead: boolean): void => {
+  const take = (chatId: string, text: string | null, instead: number | undefined): void => {
     const mine = get().drafts[chatId];
-    if (instead && mine !== undefined && mine !== text) {
+    if (instead !== undefined && mine !== undefined && mine !== text) {
       sayReplaced(mine, () => get().setDraft(chatId, mine));
     }
     if (text === null && !(chatId in get().drafts)) return;
-    put(chatId, text ?? undefined, instead && text === null);
+    put(chatId, text ?? undefined, instead !== undefined && text === null);
   };
   const pushed = (chatId: string, text: string) => ({
     ...get().external,
@@ -149,16 +155,16 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       set({ drafts });
     },
 
-    applyDraftUpdated(chatId, text, _updatedAt, _from, instead = false) {
+    applyDraftUpdated(chatId, text, _updatedAt, _from, instead) {
       if (sync.isFocused(chatId)) return sync.hold(chatId, text, instead);
       if (sync.blocks(chatId, instead)) return;
       take(chatId, text, instead);
     },
 
-    applyDraftCleared(chatId, _updatedAt, _from, instead = false) {
+    applyDraftCleared(chatId, _updatedAt, _from, instead) {
       if (sync.isFocused(chatId)) {
         // Nothing typed here is unconfirmed, so the text on screen is the draft that was just sent or emptied elsewhere.
-        if (!instead && !sync.owes(chatId)) {
+        if (instead === undefined && !sync.owes(chatId)) {
           sync.drop(chatId);
           put(chatId, undefined, true);
         } else sync.hold(chatId, null, instead);

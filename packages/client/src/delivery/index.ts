@@ -32,6 +32,7 @@ export function registerDelivery(conn: Connection): void {
     // The server's surface-to-host buffer is gone across a restart, so everything still held is sent again.
     authenticated: (ok) => {
       changeFrames.takesChanges(ok.changes === true);
+      changeFrames.ordersDrafts(ok.draftEditTimes === true);
       outbox.reconnected();
     },
     // A change waiting on an answer will not get one from a socket that has closed; it goes again with the next.

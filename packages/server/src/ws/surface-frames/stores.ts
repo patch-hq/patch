@@ -43,18 +43,44 @@ export function applyTaskOp(
   }
 }
 
-/** A write that lost to a newer edit: its surface alone is told what the server holds in its place. */
+/**
+ * A write that lost to a newer edit: its surface alone is told what the server holds in its place, and which of its
+ * writes that answers (`instead` is that write's `at`), so it can tell the answer from an edit it has made since.
+ */
 function told(
   conn: ConnectedSurface,
   verdict: DraftVerdict | undefined,
-  say: (lost: Extract<DraftVerdict, { applied: false }>) => WireEvent,
+  at: number | undefined,
+  say: (
+    lost: Extract<DraftVerdict, { applied: false }>,
+    instead: { instead: number } | object,
+  ) => WireEvent,
 ): 'stale' | undefined {
   if (verdict === undefined || verdict.applied) return undefined;
   // After the answer to the write (sent as soon as this handler returns), so the surface has finished with its write
   // when it hears what the server holds instead.
-  const frame = encode(say(verdict));
+  const frame = encode(say(verdict, at === undefined ? {} : { instead: at }));
   setImmediate(() => conn.socket.send(frame));
   return 'stale';
+}
+
+function composerTold(
+  conn: ConnectedSurface,
+  chatId: string,
+  verdict: DraftVerdict | undefined,
+  at: number | undefined,
+): 'stale' | undefined {
+  return told(conn, verdict, at, (v, instead) =>
+    v.text === null
+      ? { type: 'composer_draft.cleared', chatId, updatedAt: v.updatedAt, ...instead }
+      : {
+          type: 'composer_draft.updated',
+          chatId,
+          text: v.text,
+          updatedAt: v.updatedAt,
+          ...instead,
+        },
+  );
 }
 
 function newChatTold(
@@ -62,17 +88,13 @@ function newChatTold(
   store: Pick<NewChatDraftStore, 'get'> | undefined,
   id: string,
   verdict: DraftVerdict | undefined,
+  at: number | undefined,
 ): 'stale' | undefined {
-  return told(conn, verdict, (v) => {
+  return told(conn, verdict, at, (v, instead) => {
     const held = store?.get(id);
     return held === undefined
-      ? { type: 'new_chat_draft.removed', id, updatedAt: v.updatedAt, instead: true }
-      : {
-          type: 'new_chat_draft.updated',
-          draft: toBody(held),
-          updatedAt: v.updatedAt,
-          instead: true,
-        };
+      ? { type: 'new_chat_draft.removed', id, updatedAt: v.updatedAt, ...instead }
+      : { type: 'new_chat_draft.updated', draft: toBody(held), updatedAt: v.updatedAt, ...instead };
   });
 }
 
@@ -90,42 +112,12 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
     'composer_draft.set': (event, conn) => {
       const edit = { at: event.at, sentAt: event.sentAt };
       const verdict = deps.composerDrafts?.set(event.chatId, event.text, conn.surfaceId, edit);
-      return told(conn, verdict, (v) =>
-        v.text === null
-          ? {
-              type: 'composer_draft.cleared',
-              chatId: event.chatId,
-              updatedAt: v.updatedAt,
-              instead: true,
-            }
-          : {
-              type: 'composer_draft.updated',
-              chatId: event.chatId,
-              text: v.text,
-              updatedAt: v.updatedAt,
-              instead: true,
-            },
-      );
+      return composerTold(conn, event.chatId, verdict, event.at);
     },
     'composer_draft.clear': (event, conn) => {
       const edit = { at: event.at, sentAt: event.sentAt };
       const verdict = deps.composerDrafts?.clear(event.chatId, conn.surfaceId, edit);
-      return told(conn, verdict, (v) =>
-        v.text === null
-          ? {
-              type: 'composer_draft.cleared',
-              chatId: event.chatId,
-              updatedAt: v.updatedAt,
-              instead: true,
-            }
-          : {
-              type: 'composer_draft.updated',
-              chatId: event.chatId,
-              text: v.text,
-              updatedAt: v.updatedAt,
-              instead: true,
-            },
-      );
+      return composerTold(conn, event.chatId, verdict, event.at);
     },
     'view_position.set': (event, conn, log: Logger) => {
       const { type: _t, ...pos } = event;
@@ -146,6 +138,7 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
         deps.newChatDrafts,
         event.draft.id,
         deps.newChatDrafts?.set(event.draft, conn.surfaceId, edit),
+        event.at,
       );
     },
     'new_chat_draft.remove': (event, conn) => {
@@ -155,6 +148,7 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
         deps.newChatDrafts,
         event.id,
         deps.newChatDrafts?.remove(event.id, conn.surfaceId, edit),
+        event.at,
       );
     },
     'tasks.place': (event, conn) => {

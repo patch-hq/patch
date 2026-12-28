@@ -60,7 +60,7 @@ describe('e2e: the newest edit of a draft wins', () => {
     expect(held()).toBe('from B');
     const told = toA.find((e) => e.type === 'composer_draft.updated' && e.text === 'from B');
     // It says this is instead of what A sent, so A can tell a lost write from another device's edit.
-    expect(told).toMatchObject({ instead: true });
+    expect(told).toMatchObject({ instead: now - 6 * MIN });
   });
 
   it('a device clock that is hours wrong does not decide the order', async () => {
@@ -138,7 +138,7 @@ describe('e2e: the newest edit of a draft wins', () => {
       sentAt: now,
     });
     await until(
-      () => toA.some((e) => e.type === 'composer_draft.cleared' && 'instead' in e),
+      () => toA.some((e) => e.type === 'composer_draft.cleared' && typeof e.instead === 'number'),
       3000,
       'A is told it is removed',
     );

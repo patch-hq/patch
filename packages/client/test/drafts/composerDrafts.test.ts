@@ -31,6 +31,7 @@ beforeEach(() => {
   store()._reset();
   usePresenceStore.setState({ connection: 'connected', hostOnline: true });
   changeFrames.takesChanges(false);
+  changeFrames.ordersDrafts(true);
 });
 afterEach(() => {
   for (const e of outbox.list()) outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
@@ -150,6 +151,18 @@ describe('telling the server', () => {
     expect(sent()).toEqual([]);
   });
 
+  it('sends no times to a server that did not say it reads them: it would refuse the frame', async () => {
+    changeFrames.ordersDrafts(false);
+    setComposerDraft('c', 'hello');
+    await wait();
+    const frame = wire.sent[0] as { event?: Record<string, unknown> };
+    expect(Object.keys(frame.event ?? (frame as Record<string, unknown>)).sort()).toEqual([
+      'chatId',
+      'text',
+      'type',
+    ]);
+  });
+
   it('puts the time of the edit on the write, and the clock as it leaves', async () => {
     const typed = Date.now();
     setComposerDraft('c', 'hello');
@@ -247,7 +260,7 @@ describe('what the server tells us', () => {
   it('takes what the server holds instead of a write of its own that lost, and says what it replaced', async () => {
     setComposerDraft('c', 'mine, made earlier');
     await wait();
-    store().applyDraftUpdated('c', 'theirs, made later', Date.now(), undefined, true);
+    store().applyDraftUpdated('c', 'theirs, made later', Date.now(), undefined, Date.now());
     expect(getComposerDraft('c')).toBe('theirs, made later');
     // Nothing typed vanishes without a trace: the replaced text is said, and can be put back.
     expect(toasts.errors.at(-1)).toMatchObject({
@@ -287,6 +300,18 @@ describe('a draft that was sent', () => {
 describe('a composer being typed in is never overwritten', () => {
   beforeEach(() => store().setFocused('c', true));
 
+  it('says what another device wrote when typing here goes over it unseen, and can put it back under what is typed', async () => {
+    store().applyDraftUpdated('c', 'their words', Date.now());
+    setComposerDraft('c', 'mine');
+    await wait();
+    expect(toasts.errors.at(-1)).toMatchObject({
+      title: errorCopy.title('draftReplaced'),
+      opts: { detail: 'their words' },
+    });
+    toasts.errors.at(-1)?.opts?.retry?.();
+    expect(getComposerDraft('c')).toBe('mine\ntheir words');
+  });
+
   it('holds an update and applies it on blur when it is newer than the last edit', async () => {
     store().applyDraftUpdated('c', 'theirs', Date.now() + 10_000);
     expect(getComposerDraft('c')).toBe('');
@@ -324,7 +349,7 @@ describe('a composer being typed in is never overwritten', () => {
   it('applies the answer to a write that lost on blur, and says what it replaced', async () => {
     setComposerDraft('c', 'mine, made earlier');
     await wait();
-    store().applyDraftUpdated('c', 'theirs, made later', Date.now(), undefined, true);
+    store().applyDraftUpdated('c', 'theirs, made later', Date.now(), undefined, Date.now());
     // Under the cursor nothing changes until the typing stops.
     expect(getComposerDraft('c')).toBe('mine, made earlier');
     expect(toasts.errors).toEqual([]);
@@ -434,6 +459,33 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
     expect(sent().at(-1)).toEqual(set('c', 'one two'));
   });
 
+  it('keeps an edit made after a write that lost, and that edit then wins', async () => {
+    setComposerDraft('c', 'one');
+    await wait();
+    const lostAt = (wire.sent[0] as { event: { at: number } }).event.at;
+    // The link drops after write 1 is answered as stale; edit 2 is typed and waits, stored, for the link.
+    changeFrames.result({
+      type: 'change.result',
+      id: (wire.sent[0] as { id: string }).id,
+      outcome: 'stale',
+    });
+    await wait(0);
+    usePresenceStore.setState({ connection: 'offline' });
+    await wait(1000);
+    setComposerDraft('c', 'one two');
+    await wait();
+    expect(outbox.list()).toHaveLength(1);
+    // What the server held in place of write 1 arrives: older than edit 2, so edit 2 stays.
+    store().applyDraftUpdated('c', 'server text', Date.now(), undefined, lostAt);
+    expect(getComposerDraft('c')).toBe('one two');
+    expect(toasts.errors).toEqual([]);
+    // Edit 2 is then what is sent, and so what the server holds.
+    usePresenceStore.setState({ connection: 'connected' });
+    outbox.reconnected();
+    await wait(0);
+    expect(sent().at(-1)).toEqual(set('c', 'one two'));
+  });
+
   it('does not overwrite the typing under the cursor when it is focused', async () => {
     store().setFocused('c', true);
     await twoEdits();
@@ -514,7 +566,7 @@ describe('after the app is closed and opened again', () => {
     // The server held a newer edit made elsewhere: the answer to that write is what it holds instead, taken at once.
     client.useComposerDraftStore
       .getState()
-      .applyDraftUpdated('c', 'elsewhere', Date.now() + 5000, undefined, true);
+      .applyDraftUpdated('c', 'elsewhere', Date.now() + 5000, undefined, Date.now());
     expect(client.getComposerDraft('c')).toBe('elsewhere');
   });
 

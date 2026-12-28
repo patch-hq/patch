@@ -58,12 +58,19 @@ export const changeKinds = {
     background: true,
     // `at` was fixed when the person made the edit; `sentAt` is this clock as it leaves, so the server can place the
     // edit on its own clock, and the newest edit wins whatever order the writes arrive in.
-    send: (b, signal, id) =>
-      frame(
-        id,
-        'at' in b.event ? ({ ...b.event, sentAt: Date.now() } as WireEvent) : b.event,
-        signal,
-      ),
+    // A server that does not say it reads them is sent the write without: it would refuse the frame.
+    send: (b, signal, id) => {
+      if (!('at' in b.event)) return frame(id, b.event, signal);
+      if (!changeFrames.readsDraftTimes()) {
+        const {
+          at: _at,
+          sentAt: _sentAt,
+          ...bare
+        } = b.event as WireEvent & Record<string, unknown>;
+        return frame(id, bare as WireEvent, signal);
+      }
+      return frame(id, { ...b.event, sentAt: Date.now() } as WireEvent, signal);
+    },
   }),
   /**
    * An answer to a permission or question card. The card resolves the moment it is tapped, so the answer is held

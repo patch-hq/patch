@@ -29,8 +29,15 @@ const waiting = new Map<string, Waiter>();
 /** What waits for the host to say it has it (an answer's echo), by the request it names. */
 const echoing = new Map<string, Waiter>();
 let serverTakesChanges = false;
+let serverOrdersDrafts = false;
 
 export const changeFrames = {
+  /** What the server's greeting said: whether it reads the times on a draft write. An older one refuses a frame carrying them. */
+  ordersDrafts(on: boolean): void {
+    serverOrdersDrafts = on;
+  },
+  readsDraftTimes: (): boolean => serverOrdersDrafts,
+
   /** What the server's greeting said: whether it takes `change`. */
   takesChanges(on: boolean): void {
     serverTakesChanges = on;

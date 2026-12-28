@@ -13,17 +13,19 @@ import { draftRefused, storageWorked } from '../lib/storageRefused.js';
 /** How long after the last edit the server is told. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
 
-/** A server update held back because the draft is being typed in. `instead` marks the answer to a write that lost. */
+/** A server update held back because the draft is being typed in. `instead` is the `at` of the write that lost, when this answers one. */
 export interface Held<T> {
   value: T | null;
-  instead: boolean;
+  instead: number | undefined;
 }
 
-export interface DraftSyncOptions {
+export interface DraftSyncOptions<T> {
   /** The outbox lane of draft `id`: its edits are sent in order there, each replacing the one still waiting. */
   lane(id: string): string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
+  /** What the server sent for `id` is dropped unseen, because an edit made here goes over it: nothing may vanish without a trace. */
+  lost(id: string, value: T): void;
 }
 
 /**
@@ -33,7 +35,7 @@ export interface DraftSyncOptions {
  * when it owes nothing it takes what the server says, unless the draft is being typed in, when the update waits for
  * the typing to stop.
  */
-export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
+export function createDraftSync<T>({ lane, event, lost }: DraftSyncOptions<T>) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** When the person last edited each draft, on this device's clock: sent with the write as `at`. */
   const editedAt = new Map<string, number>();
@@ -53,9 +55,26 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
     timers.delete(id);
   };
 
+  /** The newest edit made here and not yet answered, as the time it was made: in memory, and in the outbox after a restart. */
+  const latestEdit = (id: string): number =>
+    Math.max(
+      editedAt.get(id) ?? 0,
+      ...inOutbox(id).map((e) => {
+        const body = e.kind === 'change' ? (e.body as { event?: { at?: number } }) : undefined;
+        return body?.event?.at ?? 0;
+      }),
+    );
+
+  /** What was held, and so never shown, is dropped: said, so the other side's words do not vanish unseen. */
+  const dropHeld = (id: string): void => {
+    const was = held.get(id);
+    held.delete(id);
+    if (was?.value != null) lost(id, was.value);
+  };
+
   const flush = (id: string): void => {
     // Anything held predates this edit; the server's answer to it is the state to show.
-    held.delete(id);
+    dropHeld(id);
     storing.set(id, (storing.get(id) ?? 0) + 1);
     const stamped = { ...event(id), at: editedAt.get(id) ?? Date.now() } as WireEvent;
     submitChange('draft.sync', { lane: lane(id), event: stamped })
@@ -84,11 +103,11 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
 
   /**
    * Whether an update from the server must wait for this surface's own edits to be answered. The answer to a write
-   * that lost (`instead`) is what the server holds in place of that one write, so it is taken unless a newer edit
-   * is owed behind it; any other update is taken only when nothing is owed.
+   * that lost (`instead`, the `at` of that write) is what the server holds in place of that one write, so it is taken
+   * unless an edit made after that write is owed; any other update is taken only when nothing is owed.
    */
-  const blocks = (id: string, instead: boolean): boolean =>
-    instead ? timers.has(id) || storing.has(id) || inOutbox(id).length > 1 : owes(id);
+  const blocks = (id: string, instead: number | undefined): boolean =>
+    instead === undefined ? owes(id) : instead < latestEdit(id);
 
   return {
     isFocused: (id: string): boolean => focused.has(id),
@@ -103,12 +122,16 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
       else focused.delete(id);
       if (on || !was) return undefined;
       const update = held.get(id);
+      if (update && blocks(id, update.instead)) {
+        dropHeld(id);
+        return undefined;
+      }
       held.delete(id);
-      return update && blocks(id, update.instead) ? undefined : update;
+      return update;
     },
 
     /** Keep a server update for after the typing stops. */
-    hold(id: string, value: T | null, instead = false): void {
+    hold(id: string, value: T | null, instead?: number): void {
       held.set(id, { value, instead });
     },
 

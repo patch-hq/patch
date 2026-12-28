@@ -36,6 +36,7 @@ beforeEach(() => {
   store()._reset();
   usePresenceStore.setState({ connection: 'connected', hostOnline: true });
   changeFrames.takesChanges(false);
+  changeFrames.ordersDrafts(true);
 });
 afterEach(() => {
   for (const e of outbox.list()) outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
@@ -356,12 +357,12 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
       body(id, 'theirs, made later', { folder: '/work' }),
       Date.now(),
       undefined,
-      true,
+      Date.now(),
     );
     expect(store().get(id)?.text).toBe('theirs, made later');
     expect(toasts.errors.at(-1)?.opts?.detail).toBe('mine, made earlier');
     // A removal that won is taken the same way.
-    store().applyRemoved(id, Date.now(), undefined, true);
+    store().applyRemoved(id, Date.now(), undefined, Date.now());
     expect(store().get(id)).toBeUndefined();
   });
 });

@@ -37,6 +37,15 @@ export interface NewChatDraft {
 type Entry = NewChatDraftBody & { updatedAt: number };
 
 const sync = createDraftSync<NewChatDraft>({
+  // What another device wrote, dropped unseen because an edit made here goes over it: said, and put back under what is typed.
+  lost: (id, draft) => {
+    const mine = useNewChatDraftStore.getState().drafts[id];
+    if (mine !== undefined && draft.text !== mine.text) {
+      sayReplaced(draft.text, () =>
+        useNewChatDraftStore.getState().update(id, { text: `${mine.text}\n${draft.text}` }),
+      );
+    }
+  },
   lane: (id) => `draft/new-chat/${id}`,
   event(id): WireEvent {
     const draft = keptText(id);
@@ -157,8 +166,8 @@ interface NewChatDraftStore {
   /** Whether the draft has focus. On blur, returns the draft's text if a newer server update was held back meanwhile. */
   setFocused(id: string, focused: boolean): string | undefined;
   applyList(entries: Entry[]): void;
-  applyUpdated(draft: NewChatDraftBody, updatedAt: number, from?: string, instead?: boolean): void;
-  applyRemoved(id: string, updatedAt: number, from?: string, instead?: boolean): void;
+  applyUpdated(draft: NewChatDraftBody, updatedAt: number, from?: string, instead?: number): void;
+  applyRemoved(id: string, updatedAt: number, from?: string, instead?: number): void;
   _reset(): void;
 }
 
@@ -190,9 +199,9 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
   };
 
   /** What the server holds for the draft is now what is here; when it is the answer to a write that lost, say what it replaced. */
-  const take = (id: string, draft: NewChatDraft | null, instead: boolean): void => {
+  const take = (id: string, draft: NewChatDraft | null, instead: number | undefined): void => {
     const mine = get().drafts[id]?.text;
-    if (instead && mine !== undefined && mine !== draft?.text) {
+    if (instead !== undefined && mine !== undefined && mine !== draft?.text) {
       sayReplaced(mine, () => get().update(id, { text: mine }));
     }
     if (draft === null) {
@@ -300,14 +309,14 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       );
     },
 
-    applyUpdated(body, updatedAt, _from, instead = false) {
+    applyUpdated(body, updatedAt, _from, instead) {
       const draft = fromServer({ ...body, updatedAt }, get().drafts[body.id]);
       if (sync.isFocused(body.id)) return sync.hold(body.id, draft, instead);
       if (sync.blocks(body.id, instead)) return;
       take(body.id, draft, instead);
     },
 
-    applyRemoved(id, _updatedAt, _from, instead = false) {
+    applyRemoved(id, _updatedAt, _from, instead) {
       if (sync.isFocused(id)) return sync.hold(id, null, instead);
       if (sync.blocks(id, instead)) return;
       take(id, null, instead);
