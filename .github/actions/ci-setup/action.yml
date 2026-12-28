@@ -47,6 +47,10 @@ runs:
           cat "$RUNNER_TEMP/system-packages.log"
           exit "$status"
         fi
+    - name: Let Chromium start its sandbox (Ubuntu restricts user namespaces)
+      if: inputs.system-deps == 'true'
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
     # Three attempts, matching system-packages.sh.
     - name: Install Chromium and its system packages
       if: inputs.system-deps == 'true'

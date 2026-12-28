@@ -31,7 +31,9 @@ let containerStatus = run(
   repoRoot,
 );
 if (containerStatus === 0) {
-  containerStatus = run('docker', ['run', '--rm', '--init', image], repoRoot);
+  // Docker's default seccomp profile blocks the user namespaces Chromium's sandbox needs.
+  const args = ['run', '--rm', '--init', '--security-opt', 'seccomp=unconfined', image];
+  containerStatus = run('docker', args, repoRoot);
 } else {
   console.error('run-tests: docker build failed; the browser tests did not run.');
 }

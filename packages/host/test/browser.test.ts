@@ -5,7 +5,7 @@
 // about the thing this module actually promises (real input events, a real
 // persistent profile, a real "no automation" fingerprint).
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -213,6 +213,20 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     const { snapshot } = await manager.read(tabId);
     expect(textOf(snapshot, 'Full name')).toBe('Full name');
   }, 30_000);
+
+  // chrome://sandbox is Chromium's own report of the sandbox it is running under; only Linux has it.
+  it.skipIf(process.platform !== 'linux')(
+    'runs pages inside Chromium’s sandbox, in both profiles',
+    async () => {
+      const manager = newManager();
+      for (const profile of ['logged-in', 'logged-out'] as const) {
+        const { tabId } = await manager.open({ url: 'chrome://sandbox', profile });
+        const { value } = await manager.evaluate(tabId, 'document.body.innerText');
+        expect(value).toContain('You are adequately sandboxed.');
+      }
+    },
+    30_000,
+  );
 
   it('honest by design: navigator.webdriver reads undefined, same as a human-driven Chrome', async () => {
     fixture = await startFixtureServer();
@@ -615,6 +629,44 @@ describeRealBrowser('BrowserManager — real Chromium against a local fixture se
     } finally {
       if (savedDisplay === undefined) delete process.env['DISPLAY'];
       else process.env['DISPLAY'] = savedDisplay;
+    }
+  });
+});
+
+describe('BrowserManager — a host that cannot sandbox Chromium', () => {
+  it.each([
+    'Chromium sandboxing failed!',
+    'Running as root without --no-sandbox is not supported.',
+  ])('refuses to open a page in either profile: %s', async (refusal) => {
+    const root = mkdtempSync(join(tmpdir(), 'patch-browser-unsandboxed-'));
+    const launch = async (o: { chromiumSandbox?: boolean }): Promise<never> => {
+      throw new Error(o.chromiumSandbox ? refusal : 'launched without a sandbox');
+    };
+    const manager = new BrowserManager({
+      root,
+      runDir: join(root, 'run'),
+      logger: silent,
+      loadPlaywright: async () =>
+        ({
+          chromium: {
+            executablePath: () => process.execPath,
+            launchPersistentContext: (_dir: string, o: object) => launch(o),
+            launch,
+          },
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        }) as any,
+    });
+    vi.stubEnv('DISPLAY', ':fake');
+    try {
+      for (const profile of ['logged-in', 'logged-out'] as const) {
+        await expect(manager.open({ url: 'http://a.invalid/', profile })).rejects.toThrow(
+          'cannot start its sandbox',
+        );
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      await manager.dispose();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
