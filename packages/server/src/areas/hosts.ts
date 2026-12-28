@@ -158,6 +158,7 @@ export function buildHostsArea(
     const linkClosed = hub.disconnectHostNow(hostId, () => hostLink.forget(hostId));
     // What the server held for it will never be delivered.
     serverQueue.dropHost(hostId);
+    core.modelCatalogues.forget(hostId);
     const told = hub.removeHost(hostId);
     log.info(
       { hostId, removedBy: by, linkClosed, surfacesTold: told },

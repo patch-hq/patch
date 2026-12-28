@@ -13,11 +13,10 @@ import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import {
-  defaultHostId,
   hostNameOf,
   useChatList,
   usePresenceStore,
-  useHostModels,
+  useModelOptions,
   blankHookDraft,
   draftFromHook,
   draftToBody,
@@ -181,9 +180,7 @@ function HookEditor({
   const hosts = usePresenceStore((st) => st.hosts);
   const chats = useChatList();
   const folderData = useProjects();
-  // The first host the hook is gated to, else the account default. No host means no list — said, not guessed.
-  const modelHostId = draft.hosts[0] ?? defaultHostId(hosts);
-  const modelCatalog = useHostModels(draft.kind === 'prompt' ? modelHostId : null);
+  const models = useModelOptions(draft.model);
 
   const hostOptions = Object.values(hosts).flatMap((h) => {
     const label = hostNameOf(h);
@@ -207,10 +204,6 @@ function HookEditor({
     value: c.chatId,
     label: c.name ?? c.folder ?? c.chatId,
   }));
-  const modelOptions = modelCatalog.models.map((m) => ({ value: m.id, label: m.label }));
-  if (draft.model !== '' && !modelOptions.some((m) => m.value === draft.model)) {
-    modelOptions.unshift({ value: draft.model, label: draft.model });
-  }
 
   const canSave =
     draft.name.trim() !== '' &&
@@ -274,20 +267,14 @@ function HookEditor({
               onChange={(e) => onChange({ ...draft, model: e.target.value })}
             >
               <option value="">Select a model…</option>
-              {modelOptions.map((m) => (
-                <option key={m.value} value={m.value}>
+              {models.options.map((m) => (
+                <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
             </select>
-            {modelHostId === null ? (
-              <Note testid="hook-editor-model-error">
-                No host to read models from — gate the hook to a host first.
-              </Note>
-            ) : modelCatalog.status === 'error' ? (
-              <Note testid="hook-editor-model-error">
-                Couldn’t load models: {modelCatalog.error ?? 'unknown error'}
-              </Note>
+            {models.problem ? (
+              <Note testid="hook-editor-model-error">{models.problem.text}</Note>
             ) : null}
           </label>
         </>

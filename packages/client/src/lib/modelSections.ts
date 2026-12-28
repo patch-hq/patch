@@ -16,6 +16,16 @@ export interface ModelSection {
   models: ModelOption[];
 }
 
+/** `models` with `selected` appended when the list lacks it, so a retired or not-yet-listed choice stays visible and tickable. */
+export function withSelected(
+  models: readonly ModelOption[],
+  selected: string | null,
+): readonly ModelOption[] {
+  return selected === null || selected === '' || models.some((m) => m.id === selected)
+    ? models
+    : [...models, { id: selected, label: selected }];
+}
+
 /**
  * What a model picker lists: "Recent" (models the user started chats on for
  * this host, newest first, never topped up, hidden while searching), then one
