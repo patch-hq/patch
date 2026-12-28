@@ -322,6 +322,8 @@ export const ROUTES = {
   'POST /api/jobs/:id/enable': ['account'],
   'POST /api/jobs/:id/disable': ['account'],
   'POST /api/jobs/:id/run': ['account'],
+  // Open to exactly who may run a job draft: a check is a command on a host, run unasked.
+  'POST /api/jobs/gate-test': ['account'],
   'PUT /api/jobs/:id/outside-access': ['account'],
   'GET /api/jobs/:id/runs': ['account'],
   'GET /api/jobs/:id/webhooks': ['account'],
