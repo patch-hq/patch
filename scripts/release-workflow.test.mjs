@@ -54,6 +54,7 @@ test('every job that reads a secret names an environment only main may use', () 
     'ios.yml testflight': 'ios',
     'mac-app.yml sign': 'release',
     'mac-app.yml publish': 'release',
+    'promote.yml promote': 'stable',
     'release.yml mac-sign': 'release',
     'release.yml relay': 'relay',
     'release.yml sign': 'release',
@@ -213,6 +214,21 @@ test('a release is published onto its own tag, never creating one, and a refusal
   assert.match(publish, /\[ "\$tagged" != "\$GITHUB_SHA" \]/);
   assert.ok(publish.indexOf('"$tagged" != "$GITHUB_SHA"') < publish.indexOf('gh release create'));
   assert.match(publish, /grep -q 'HTTP 403'[^\n]*\n[^\n]*::error::[^\n]*\n\s*exit 1/);
+});
+
+test('a build is signed as stable only once checked, by a job that installs nothing', () => {
+  const { promote } = jobsOf(read('.github/workflows/promote.yml'));
+  assert.match(promote, /\n    if: .*github\.ref == 'refs\/heads\/main'\n/);
+  assert.doesNotMatch(promote, /pnpm|npm |corepack|setup-node/);
+  assert.deepEqual(promote.match(/(?:bash|node) scripts\/[\w-]+\.\w+|gh release create/g), [
+    'bash scripts/gh-retry.sh',
+    'bash scripts/check-release.sh',
+    'node scripts/sign-release.mjs',
+    'bash scripts/check-release.sh',
+    'node scripts/promote.mjs',
+    'gh release create',
+  ]);
+  for (const uses of promote.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
 });
 
 test('the sign job installs nothing and runs one script', () => {
