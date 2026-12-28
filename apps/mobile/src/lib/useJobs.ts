@@ -1,4 +1,5 @@
 import React from 'react';
+import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { webhookPreset, type WebhookAddressView } from '@patch/wire/jobs';
 import {
@@ -14,6 +15,9 @@ import { api } from '../api/rest';
 import type { ChangeEntry, QueueEntry } from '@patch/outbox';
 
 type JobRow = Record<string, unknown>;
+
+/** How often the jobs on screen are asked for again. */
+export const JOBS_REFRESH_MS = 15_000;
 
 /** The jobs as the person left them: each waiting `job.patch` laid over its job, each waiting `job.create` added, each waiting `job.delete` gone. */
 export function withChanges(rows: readonly JobRow[], entries: readonly ChangeEntry[]): JobRow[] {
@@ -45,6 +49,25 @@ export function withChanges(rows: readonly JobRow[], entries: readonly ChangeEnt
 
 const isJobChange = (e: QueueEntry): e is ChangeEntry =>
   e.kind === 'change' && e.name.startsWith('job.') && isApplied(e);
+
+/**
+ * The server sends nothing when a job is added or changed from another device, so a screen that lists
+ * jobs asks again on a timer while it is in front, and whenever the app comes back.
+ */
+export function useJobsRefreshing(): void {
+  useFocusEffect(
+    React.useCallback(() => {
+      const timer = setInterval(() => void jobsCopy().refresh(), JOBS_REFRESH_MS);
+      const app = AppState.addEventListener('change', (s) => {
+        if (s === 'active') void jobsCopy().refresh();
+      });
+      return () => {
+        clearInterval(timer);
+        app.remove();
+      };
+    }, []),
+  );
+}
 
 /** The jobs held on the device, refreshed whenever the screen is focused. A failed refresh leaves them as they were. */
 export const refreshJobs = (): Promise<unknown> => Promise.resolve(jobsCopy().refresh());

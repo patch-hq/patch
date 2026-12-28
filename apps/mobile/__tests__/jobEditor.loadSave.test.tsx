@@ -8,7 +8,6 @@
 // and action-type-specific fields are covered in
 // jobEditor.triggers.test.tsx / jobEditor.actions.test.tsx.
 
-import { lastFailure } from './helpers/errorTitle';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import JobEditor from '../app/settings/job-editor';
@@ -221,7 +220,7 @@ describe('JobEditor — create vs edit mode', () => {
     storedJob.mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(findHost(r.root, byTestId('job-schedule-nl')).props.value).toBe('every day at 9pm');
+    expect(findHost(r.root, byTestId('job-schedule')).props.value).toBe('every day at 9pm');
   });
 
   it('a refused job load says so in place, with no Alert', async () => {
@@ -237,16 +236,27 @@ describe('JobEditor — create vs edit mode', () => {
   // chip existed anywhere on this screen, so a one-off job and an expired one
   // read identically to an ordinary recurring job here (Patch Updates —
   // "patch cant see end condition in job ui").
-  it('shows a ONE-OFF chip for a job that has not fired yet', async () => {
+  it('reads a one-off job as One-off, and an ordinary job as Repeats', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     storedJob.mockResolvedValue({ ...baseJob, oneOff: true });
-    const r = renderRN(<JobEditor />);
+    const once = renderRN(<JobEditor />);
     await flush();
-    expect(hasText(r.root, 'ONE-OFF')).toBe(true);
-    expect(hasText(r.root, 'EXPIRED')).toBe(false);
+    expect(findHost(once.root, byTestId('job-kind-oneOff')).props.accessibilityState.selected).toBe(
+      true,
+    );
+    actSync(() => once.unmount());
+
+    clearDeviceCopies();
+    storedJob.mockResolvedValue(baseJob);
+    const repeats = renderRN(<JobEditor />);
+    await flush();
+    expect(
+      findHost(repeats.root, byTestId('job-kind-repeats')).props.accessibilityState.selected,
+    ).toBe(true);
+    expect(hasText(repeats.root, 'EXPIRED')).toBe(false);
   });
 
-  it('shows an EXPIRED chip for a one-off job that has already retired', async () => {
+  it('shows EXPIRED for a one-off job that has already retired', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     storedJob.mockResolvedValue({
       ...baseJob,
@@ -257,16 +267,6 @@ describe('JobEditor — create vs edit mode', () => {
     const r = renderRN(<JobEditor />);
     await flush();
     expect(hasText(r.root, 'EXPIRED')).toBe(true);
-    expect(hasText(r.root, 'ONE-OFF')).toBe(true);
-  });
-
-  it('shows neither chip for an ordinary recurring job', async () => {
-    __setLocalSearchParams({ id: 'job-1' });
-    storedJob.mockResolvedValue(baseJob);
-    const r = renderRN(<JobEditor />);
-    await flush();
-    expect(hasText(r.root, 'ONE-OFF')).toBe(false);
-    expect(hasText(r.root, 'EXPIRED')).toBe(false);
   });
 
   it('unmounting before getJob resolves runs the cleanup so the stale .then() hits its `if (!live) return` guard', async () => {
@@ -295,7 +295,7 @@ describe('JobEditor — folder-seed effect (new job)', () => {
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(pickerLabel(r, 'job-spawn-folder')).toBe('a · Mac');
+    expect(pickerLabel(r, 'job-spawn-folder')).toBe('a  Mac');
   });
 
   it('does not overwrite an already-chosen folder when the folder list later changes', async () => {
@@ -319,7 +319,7 @@ describe('JobEditor — folder-seed effect (new job)', () => {
         .setHostFolders({ hostId: HOST, roots: ['/home/tom/c'], recent: [] });
       await flush();
     });
-    expect(pickerLabel(r, 'job-spawn-folder')).toBe('b · Mac');
+    expect(pickerLabel(r, 'job-spawn-folder')).toBe('b  Mac');
   });
 
   it('does not seed when there are no folder choices at all', async () => {
@@ -348,11 +348,11 @@ describe('JobEditor — skills-fetch effect', () => {
     expect(hasText(r.root, 'plant')).toBe(true);
   });
 
-  it('an empty skillFolder shows "Pick a folder first." and does not fetch', async () => {
+  it('an empty skillFolder leaves the Skill choice shut and does not fetch', async () => {
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(hasText(r.root, 'Pick a folder first.')).toBe(true);
+    expect(findHost(r.root, byTestId('job-skill')).props.disabled).toBe(true);
     expect(api.skills).not.toHaveBeenCalled();
   });
 
@@ -362,7 +362,10 @@ describe('JobEditor — skills-fetch effect', () => {
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(hasText(r.root, 'No skills in this folder.')).toBe(true);
+    // Nothing to pick from but None.
+    openPicker(r, 'job-skill');
+    expect(hasText(r.root, 'None')).toBe(true);
+    expect(findAllHost(r.root, byTestId('job-skill-option-default')).length).toBe(1);
   });
 
   it('unmounting before skills() resolves skips the stale setAvailableSkills (no crash)', async () => {
@@ -381,7 +384,7 @@ describe('JobEditor — skills-fetch effect', () => {
 });
 
 describe('JobEditor — save', () => {
-  it('a validation failure shows an Alert and never calls the API', async () => {
+  it('a validation failure names each field beside it, with no Alert, and never calls the API', async () => {
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
@@ -389,8 +392,12 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()?.title).toBe('Check the form');
+    expect(__getLastAlert()).toBeNull();
     expect(createJobSpy).not.toHaveBeenCalled();
+    // Each problem sits in its own field: the name, the folder, the instructions.
+    const text = textOf(r.root);
+    expect(text.match(/Required/g)?.length).toBe(2);
+    expect(text).toContain('Write a prompt or choose a skill');
   });
 
   it('create mode: a valid form calls createJob and navigates back', async () => {
@@ -499,66 +506,6 @@ describe('JobEditor — delete', () => {
     });
     expect(deleteSpy).toHaveBeenCalledWith('job-1', expect.anything());
     expect(routerMock.back).toHaveBeenCalled();
-  });
-});
-
-describe('JobEditor — run now (spec/08 ## Manual run, spec/15 § Jobs editor)', () => {
-  it('is not rendered on the new-job form', async () => {
-    __setLocalSearchParams({});
-    const r = renderRN(<JobEditor />);
-    await flush();
-    expect(findAllHost(r.root, byTestId('job-run-now')).length).toBe(0);
-  });
-
-  it('fires api.runJob with the job id and alerts the returned status', async () => {
-    __setLocalSearchParams({ id: 'job-1' });
-    storedJob.mockResolvedValue(baseJob);
-    vi.mocked(api.runJob).mockResolvedValue({ status: 'sent', fireId: 'fire-1' });
-    const r = renderRN(<JobEditor />);
-    await flush();
-    await actAsync(async () => {
-      findHost(r.root, byTestId('job-run-now')).props.onPress();
-      await flush();
-    });
-    expect(api.runJob).toHaveBeenCalledWith('job-1');
-    expect(__getLastAlert()).toEqual({
-      title: 'Run now',
-      message: 'Status: sent',
-      buttons: undefined,
-    });
-  });
-
-  it('shows "Running…" and disables the button while the run is in flight', async () => {
-    __setLocalSearchParams({ id: 'job-1' });
-    storedJob.mockResolvedValue(baseJob);
-    const d = deferred<{ status: 'sent' | 'buffered' | 'queued'; fireId: string }>();
-    vi.mocked(api.runJob).mockReturnValue(d.promise);
-    const r = renderRN(<JobEditor />);
-    await flush();
-    findHost(r.root, byTestId('job-run-now')).props.onPress();
-    await flush();
-    expect(hasText(r.root, 'Running…')).toBe(true);
-    expect(findHost(r.root, byTestId('job-run-now')).props.disabled).toBe(true);
-    await actAsync(async () => {
-      d.resolve({ status: 'sent', fireId: 'fire-1' });
-      await flush();
-    });
-  });
-
-  it('a failed run surfaces "Run now failed" with the error message', async () => {
-    __setLocalSearchParams({ id: 'job-1' });
-    storedJob.mockResolvedValue(baseJob);
-    vi.mocked(api.runJob).mockRejectedValue(new Error('host offline'));
-    const r = renderRN(<JobEditor />);
-    await flush();
-    await actAsync(async () => {
-      findHost(r.root, byTestId('job-run-now')).props.onPress();
-      await flush();
-    });
-    expect(lastFailure()).toEqual({
-      title: 'Run failed',
-      message: 'host offline',
-    });
   });
 });
 

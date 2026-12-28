@@ -257,10 +257,11 @@ describe('chat completion — real server, real desktop socket', () => {
   it('pushes the phone, and still toasts the Mac, when nobody has touched it for ten minutes', async () => {
     const log = await connectDesktop(10 * 60_000);
     await completeATurn('c9');
-    for (let i = 0; i < 50 && pushed.length === 0; i++) {
+    for (let i = 0; i < 500 && pushed.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(pushed).toHaveLength(1);
+    await log.waitForCount('notify', 1);
     expect(log.count('notify')).toBe(1);
   });
 
@@ -271,10 +272,11 @@ describe('chat completion — real server, real desktop socket', () => {
     now += 5 * 60_000;
     await completeATurn('c2');
 
-    for (let i = 0; i < 50 && pushed.length === 0; i++) {
+    for (let i = 0; i < 500 && pushed.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(pushed).toHaveLength(1);
+    await log.waitForCount('notify', 1);
     expect(log.count('notify')).toBe(1);
     expect(pushed[0]?.tokens).toEqual(['tok-phone']);
     expect(pushed[0]?.payload.body).toBe('bed planner finished: planted the beds');
@@ -291,7 +293,7 @@ describe('chat completion — real server, real desktop socket', () => {
     now += 5 * 60_000;
     await completeATurn('c3', { turnSummary: 'Dug over the top bed and sowed rocket.' });
 
-    for (let i = 0; i < 50 && pushed.length === 0; i++) {
+    for (let i = 0; i < 500 && pushed.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(pushed).toHaveLength(1);

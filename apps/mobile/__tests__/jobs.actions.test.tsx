@@ -303,7 +303,7 @@ describe('Jobs tab — archive', () => {
     expect(hasText(r.root, 'Archived')).toBe(true);
   });
 
-  it('run now fires the job and opens it, with no alert', async () => {
+  it('run now fires the job and stays on the list, with no alert', async () => {
     listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
@@ -313,7 +313,7 @@ describe('Jobs tab — archive', () => {
     });
     expect(api.runJob).toHaveBeenCalledWith('j1');
     expect(__getLastAlert()).toBeNull();
-    expect(routerMock.push).toHaveBeenCalledWith('/settings/job-editor?id=j1');
+    expect(routerMock.push).not.toHaveBeenCalled();
   });
 
   it('a failed run now alerts and stays on the list', async () => {
@@ -397,7 +397,14 @@ describe('Jobs tab — delete', () => {
 
   it('a delete the server refuses brings the row back with the refusal and Send again / Discard', async () => {
     listJobsSpy.mockResolvedValue({ jobs: [JOB] });
-    mockClientApi({ deleteJob: vi.fn().mockRejectedValue(new ApiError(403, 'forbidden', null)) });
+    mockClientApi({
+      deleteJob: vi.fn().mockRejectedValue(
+        new ApiError(403, 'forbidden', {
+          error: 'forbidden',
+          message: 'only the owner may delete',
+        }),
+      ),
+    });
     const r = renderRN(<Jobs />);
     await flush();
     await confirmDelete(r);
@@ -408,6 +415,8 @@ describe('Jobs tab — delete', () => {
     );
     expect(note).toHaveLength(1);
     expect(textOf(note[0]!)).toContain('Delete job');
+    // The server's own sentence is what is read, not just that the host refused.
+    expect(textOf(note[0]!)).toContain('only the owner may delete');
     const discard = findAllHost(r.root, (i) =>
       String(i.props['testID'] ?? '').startsWith('job-change-discard-'),
     )[0]!;
