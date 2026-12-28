@@ -121,6 +121,7 @@ export const ROUTES = {
   'POST /api/reports/:id/done': ['account'],
   'POST /api/reports/done': ['account'],
   'POST /api/chats/:chatId/artifact/:artifactId/view': ['account'],
+  'POST /api/chats/:chatId/artifact/:artifactId/action': ['account'],
   'GET /api/chats/:chatId/artifact/:artifactId/share': ['account'],
   'PUT /api/chats/:chatId/artifact/:artifactId/share': ['account'],
   'DELETE /api/chats/:chatId/artifact/:artifactId/share': ['account'],

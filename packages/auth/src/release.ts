@@ -5,8 +5,15 @@
 // exact bytes in OpenSSH's signature format (the install scripts check the same file with
 // `ssh-keygen -Y verify`). The public key is the constant below: nothing downloaded can
 // supply or replace it.
+//
+// The phone loads this file too (`@patch/auth/release`), and has neither node:crypto nor Buffer.
 
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import * as ed from '@noble/ed25519';
+import { sha256 } from '@noble/hashes/sha256';
+import { sha512 } from '@noble/hashes/sha512';
+import { concatBytes, utf8ToBytes } from '@noble/hashes/utils';
+
+ed.etc.sha512Sync = (...m: Uint8Array[]): Uint8Array => sha512(ed.etc.concatBytes(...m));
 
 /** release/patch-release.pub, which the install scripts also carry; a test holds them equal. */
 export const RELEASE_PUBLIC_KEY =
@@ -46,35 +53,42 @@ export class ReleaseRefused extends Error {
   }
 }
 
+const bytesOf = (base64: string): Uint8Array =>
+  Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+const textOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+const uint32 = (n: number): Uint8Array => {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, n);
+  return out;
+};
+
 /** Reads the length-prefixed strings SSH wire formats are made of. */
 class SshReader {
   private at = 0;
-  constructor(private readonly buf: Buffer) {}
-  take(n: number): Buffer {
+  constructor(private readonly buf: Uint8Array) {}
+  take(n: number): Uint8Array {
     if (this.at + n > this.buf.length) throw new Error('truncated');
     this.at += n;
     return this.buf.subarray(this.at - n, this.at);
   }
-  string(): Buffer {
-    return this.take(this.take(4).readUInt32BE(0));
+  uint32(): number {
+    const b = this.take(4);
+    return new DataView(b.buffer, b.byteOffset, 4).getUint32(0);
+  }
+  string(): Uint8Array {
+    return this.take(this.uint32());
   }
 }
 
-const sshString = (b: Buffer | string): Buffer => {
-  const body = Buffer.from(b);
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(body.length);
-  return Buffer.concat([len, body]);
-};
+const sshString = (body: Uint8Array): Uint8Array => concatBytes(uint32(body.length), body);
 
-function ed25519Key(sshPublicKey: string) {
-  const blob = new SshReader(Buffer.from(sshPublicKey.split(/\s+/)[1] ?? '', 'base64'));
-  if (blob.string().toString() !== 'ssh-ed25519') throw new Error('not an ssh-ed25519 key');
+function ed25519Key(sshPublicKey: string): Uint8Array {
+  const blob = new SshReader(bytesOf(sshPublicKey.split(/\s+/)[1] ?? ''));
+  if (textOf(blob.string()) !== 'ssh-ed25519') throw new Error('not an ssh-ed25519 key');
   const raw = blob.string();
   if (raw.length !== 32) throw new Error('not a 32-byte Ed25519 key');
-  // SPKI prefix for Ed25519 (RFC 8410): node:crypto has no raw-key import.
-  const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), raw]);
-  return createPublicKey({ key: spki, format: 'der', type: 'spki' });
+  return raw;
 }
 
 /** True when `signature` (an armored SSHSIG) is `publicKey`'s signature over `message`. */
@@ -84,24 +98,26 @@ function sshSignatureVerifies(message: Uint8Array, signature: string, publicKey:
       signature,
     );
     if (!armor) return false;
-    const r = new SshReader(Buffer.from(armor[1]!.replace(/\s+/g, ''), 'base64'));
-    if (r.take(6).toString() !== 'SSHSIG' || r.take(4).readUInt32BE(0) !== 1) return false;
+    const r = new SshReader(bytesOf(armor[1]!.replace(/\s+/g, '')));
+    if (textOf(r.take(6)) !== 'SSHSIG' || r.uint32() !== 1) return false;
     r.string(); // the signer's own copy of its key: never trusted, the pinned key is used
     const namespace = r.string();
     const reserved = r.string();
-    const hashAlg = r.string().toString();
+    const hashAlg = r.string();
     const sig = new SshReader(r.string());
-    if (namespace.toString() !== RELEASE_NAMESPACE) return false;
-    if (hashAlg !== 'sha512' && hashAlg !== 'sha256') return false;
-    if (sig.string().toString() !== 'ssh-ed25519') return false;
-    const signed = Buffer.concat([
-      Buffer.from('SSHSIG'),
+    if (textOf(namespace) !== RELEASE_NAMESPACE) return false;
+    const hash = { sha256, sha512 }[textOf(hashAlg)];
+    if (!hash) return false;
+    if (textOf(sig.string()) !== 'ssh-ed25519') return false;
+    const signed = concatBytes(
+      utf8ToBytes('SSHSIG'),
       sshString(namespace),
       sshString(reserved),
       sshString(hashAlg),
-      sshString(createHash(hashAlg).update(message).digest()),
-    ]);
-    return verify(null, signed, ed25519Key(publicKey), sig.string());
+      sshString(hash(message)),
+    );
+    // zip215 off: the strict RFC 8032 check.
+    return ed.verify(sig.string(), signed, ed25519Key(publicKey), { zip215: false });
   } catch {
     return false;
   }
@@ -121,7 +137,7 @@ export function verifyRelease(
       `${RELEASE_MANIFEST} is not signed by the Patch release key: refusing this release`,
     );
   }
-  const m = JSON.parse(Buffer.from(manifest).toString('utf8')) as ReleaseManifest;
+  const m = JSON.parse(textOf(manifest)) as ReleaseManifest;
   if (parseVersion(m.version) === null || typeof m.files !== 'object' || !Array.isArray(m.hosts)) {
     throw new ReleaseRefused(`${RELEASE_MANIFEST} is signed but not in a form this build reads`);
   }

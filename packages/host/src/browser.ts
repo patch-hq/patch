@@ -49,6 +49,7 @@ import {
   textScript,
 } from './browserScripts.js';
 import { startVirtualDisplay, type VirtualDisplay } from './virtualDisplay.js';
+import { OpenSites } from './browserSites.js';
 
 export class BrowserNotInstalledError extends Error {
   readonly code = 'browser_not_installed' as const;
@@ -1901,11 +1902,27 @@ export class BrowserManager {
 
   // ---- State ---------------------------------------------------------------------
 
-  /** Cookies and localStorage of the tab's browser context (the whole profile, not just this tab). */
-  async stateGet(tabId: string, domain?: string): Promise<StorageState> {
+  /** The sites `chatId`'s own tabs are on, in the profile `tab` is in. */
+  private sitesOf(chatId: string, tab: Tab): OpenSites {
+    const context = tab.page.context();
+    return new OpenSites(
+      [...this.tabsById.values()]
+        .filter(
+          (t) => t.ownerChatId === chatId && !t.page.isClosed() && t.page.context() === context,
+        )
+        .map((t) => t.page.url()),
+    );
+  }
+
+  /**
+   * Cookies and localStorage of the tab's browser context (the whole profile, not just this tab).
+   * `onlyFor` on this and the calls below: a chat held to the sites its own tabs are on.
+   */
+  async stateGet(tabId: string, domain?: string, onlyFor?: string): Promise<StorageState> {
     await this.agentTurn(tabId);
     const tab = await this.tabFor(tabId);
-    const state = (await tab.page.context().storageState()) as unknown as StorageState;
+    const all = (await tab.page.context().storageState()) as unknown as StorageState;
+    const state = onlyFor === undefined ? all : this.sitesOf(onlyFor, tab).within(all);
     if (!domain) return state;
     const match = (d: string): boolean => d.replace(/^\./, '').endsWith(domain.replace(/^\./, ''));
     return {
@@ -1932,9 +1949,19 @@ export class BrowserManager {
       origins?: StorageState['origins'];
       localStorage?: Record<string, string>;
     },
+    onlyFor?: string,
   ): Promise<{ cookies: number; origins: number; localStorageKeys: number }> {
     await this.agentTurn(tabId);
     const tab = await this.tabFor(tabId);
+    if (onlyFor !== undefined) {
+      this.sitesOf(onlyFor, tab).assertCover({
+        cookies: state.cookies ?? [],
+        origins: [
+          ...(state.origins ?? []).map((o) => o.origin),
+          ...(state.localStorage ? [tab.page.url()] : []),
+        ],
+      });
+    }
     const context = tab.page.context();
     let keys = 0;
     if (state.cookies && state.cookies.length > 0) {
@@ -1983,8 +2010,9 @@ export class BrowserManager {
     tabId: string,
     path: string,
     domain?: string,
+    onlyFor?: string,
   ): Promise<{ path: string; cookies: number; origins: number }> {
-    const state = await this.stateGet(tabId, domain);
+    const state = await this.stateGet(tabId, domain, onlyFor);
     writeFileSync(path, JSON.stringify(state, null, 2), { mode: 0o600 });
     return { path, cookies: state.cookies.length, origins: state.origins.length };
   }
@@ -1993,6 +2021,7 @@ export class BrowserManager {
   async stateLoad(
     tabId: string,
     path: string,
+    onlyFor?: string,
   ): Promise<{ cookies: number; origins: number; localStorageKeys: number }> {
     let parsed: Partial<StorageState>;
     try {
@@ -2002,20 +2031,37 @@ export class BrowserManager {
         `could not read a storage state from ${path}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    return this.stateSet(tabId, {
-      ...(parsed.cookies ? { cookies: parsed.cookies } : {}),
-      ...(parsed.origins ? { origins: parsed.origins } : {}),
-    });
+    return this.stateSet(
+      tabId,
+      {
+        ...(parsed.cookies ? { cookies: parsed.cookies } : {}),
+        ...(parsed.origins ? { origins: parsed.origins } : {}),
+      },
+      onlyFor,
+    );
   }
 
   /** Clear the context's cookies and/or the current origin's localStorage. */
   async stateClear(
     tabId: string,
     what: { cookies?: boolean; localStorage?: boolean },
+    onlyFor?: string,
   ): Promise<void> {
     await this.agentTurn(tabId);
     const tab = await this.tabFor(tabId);
-    if (what.cookies) await tab.page.context().clearCookies();
+    const context = tab.page.context();
+    if (onlyFor !== undefined) {
+      const sites = this.sitesOf(onlyFor, tab);
+      if (what.localStorage) sites.assertCover({ cookies: [], origins: [tab.page.url()] });
+      if (what.cookies) {
+        const gone = (await context.cookies()).filter((c) => sites.hasCookie({ ...c }));
+        // Expired by a past date, not `clearCookies` with a filter: that sends `expires: 0`, which
+        // the Patch app's browser reads as a session cookie and keeps.
+        if (gone.length > 0) {
+          await context.addCookies(gone.map((c) => ({ ...c, value: '', expires: 1 })));
+        }
+      }
+    } else if (what.cookies) await context.clearCookies();
     if (what.localStorage) await tab.page.evaluate('localStorage.clear()');
   }
 

@@ -1596,6 +1596,7 @@ function ActionRow({
           checked={done}
           onChange={() => decideAction(chatId, action.id, done ? 'reopen' : 'done')}
         />
+        {/* eslint-disable-next-line no-restricted-syntax -- reads as a name to tap, not a field */}
         <select
           className="mm-act-owner"
           data-testid="meeting-action-owner"

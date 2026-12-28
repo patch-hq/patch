@@ -3,7 +3,7 @@
 import type { Connection } from '../connection/connection.js';
 import { useChangesStore } from './changes.js';
 import { useDirStore } from './dirStore.js';
-import { useFilesStore } from './fileStore.js';
+import { mountedChanged, useFilesStore } from './fileStore.js';
 import { reaskOnHostReturn } from './hostAway.js';
 import { useSearchStore } from './searchStore.js';
 
@@ -28,9 +28,17 @@ export function registerFileEvents(conn: Connection): void {
   conn.own('patch.host_search.result', (event) => useSearchStore.getState().ingest(event));
   conn.own('patch.host_search.done', (event) => useSearchStore.getState().ingest(event));
   reaskOnHostReturn();
+  const sayOpen = (hostId: string): void =>
+    conn.safeSend({
+      type: 'patch.host_files.open',
+      hostId,
+      paths: files().mounted().get(hostId) ?? [],
+    });
+  conn.listen(mountedChanged, sayOpen);
   // Events missed while the link was down are not replayed: read what is held again.
   conn.onLink({
     authenticated: () => {
+      for (const hostId of files().mounted().keys()) sayOpen(hostId);
       files().refreshAll();
       dirs().refreshAll();
     },

@@ -12,6 +12,7 @@ import {
   errorCopy,
 } from '@patch/wire';
 import { Row } from './ui.js';
+import { Select } from '../../components/Select.js';
 
 /**
  * The models the small one-shot jobs run on, set model first (spec/02 § Small
@@ -61,7 +62,7 @@ export function BackgroundAccountRow(): JSX.Element {
   const held = saved === BACKGROUND_ACCOUNT_AUTO || accounts.some((a) => a.id === saved);
   return (
     <Row title="Account" testid="background-account">
-      <select
+      <Select
         aria-label="Account"
         value={saved}
         data-testid="background-account-select"
@@ -74,7 +75,7 @@ export function BackgroundAccountRow(): JSX.Element {
             {a.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   );
 }
@@ -84,7 +85,7 @@ export function GroupSortRow(): JSX.Element {
   const setList = useListViewStore((s) => s.set);
   return (
     <Row title="Order projects by" testid="group-sort">
-      <select
+      <Select
         aria-label="Order projects by"
         value={groupSort}
         data-testid="group-sort-select"
@@ -96,7 +97,7 @@ export function GroupSortRow(): JSX.Element {
             {o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   );
 }

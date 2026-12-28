@@ -11,6 +11,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { describeApiError } from '../jobs/editor/describeApiError.js';
 import { PageHead } from './PageHead.js';
 import { Segmented } from './Segmented.js';
+import { Select } from '../../components/Select.js';
 
 const MODES = ['Any chat', 'Chats I allow'] as const;
 
@@ -81,7 +82,7 @@ export function AccessTab(): JSX.Element {
             </div>
           ))}
           <div className="wh-add">
-            <select
+            <Select
               aria-label="Allow a chat"
               data-testid="wh-allow-add"
               value=""
@@ -96,7 +97,7 @@ export function AccessTab(): JSX.Element {
                   {c.name || c.chatId}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </section>
       ) : null}

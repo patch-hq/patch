@@ -1,4 +1,4 @@
-import { HOST_SEARCH_FIELDS_PROTOCOL } from '@patch/wire';
+import { HOST_SEARCH_FIELDS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
@@ -286,5 +286,54 @@ describe('file events', () => {
       expect(useFilesStore.getState().files['h1\n/p/a']!.content).toBe('back'),
     );
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('open files', () => {
+  const said = (socket: { sent: unknown[] }) =>
+    socket.sent
+      .map((e) => (typeof e === 'string' ? JSON.parse(e) : e) as WireEvent)
+      .filter((e) => e.type === 'patch.host_files.open')
+      .map((e) => e.paths);
+  const auth = {
+    type: 'auth.ok',
+    accountId: 'a',
+    surfaceId: 's',
+    hosts: [],
+    protocol: 100,
+    serverVersion: '1',
+  } as const;
+
+  function connected() {
+    const h = harness();
+    registerFileEvents(h.conn);
+    return h.greeted();
+  }
+
+  beforeEach(() => {
+    read.mockResolvedValue({ path: '/p/a', content: 'one', size: 3, version: 'v1' });
+  });
+
+  it('says the whole list as the first editor on a file mounts and its last one goes', async () => {
+    const socket = connected();
+    const files = useFilesStore.getState();
+    await files.open('h1', '/p/a', { mounted: true });
+    await files.open('h1', '/p/a', { mounted: true });
+    await files.open('h1', '/p/b', { mounted: true });
+    await files.open('h1', '/p/only-read');
+    expect(said(socket)).toEqual([['/p/a'], ['/p/a', '/p/b']]);
+    await files.release('h1', '/p/a');
+    expect(said(socket)).toHaveLength(2);
+    await files.release('h1', '/p/a');
+    expect(said(socket).at(-1)).toEqual(['/p/b']);
+    files.forget('h1', '/p/b');
+    expect(said(socket).at(-1)).toEqual([]);
+  });
+
+  it('says it again after the link returns', async () => {
+    const socket = connected();
+    await useFilesStore.getState().open('h1', '/p/a', { mounted: true });
+    socket.receive(auth);
+    expect(said(socket)).toEqual([['/p/a'], ['/p/a']]);
   });
 });

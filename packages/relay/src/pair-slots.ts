@@ -95,6 +95,21 @@ export function badPairSlotAddress(server: string): string | null {
   return null;
 }
 
+/**
+ * Whether an address names the machine that dials it. Anyone can sign a claim,
+ * so a device follows one to itself only in a dev build. `URL` has already
+ * written every spelling of an IPv4 address as four numbers, and a mapped one in hex.
+ */
+export function isLoopbackOrigin(origin: string): boolean {
+  const host = new URL(origin).hostname.replace(/\.$/, '');
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    /^(127\.\d+|0\.0)\.\d+\.\d+$/.test(host) ||
+    /^\[::(1|ffff:(7f[0-9a-f]{2}:[0-9a-f]+|0:0))?\]$/.test(host)
+  );
+}
+
 export function signPairSlot(
   identity: ServerIdentity,
   slot: string,

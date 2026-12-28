@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react';
 import { X } from 'lucide-react';
 import { CONDITION_OPS, compileConditions, parseConditions, type Condition } from './conditions.js';
 import { Field } from './Field.js';
+import { Select } from '../../../components/Select.js';
 
 const BLANK: Condition = { field: '', op: 'is', value: '' };
 
@@ -50,7 +51,7 @@ export function ConditionRows({
               data-testid="job-condition-field"
               onChange={(e) => edit(i, { field: e.target.value })}
             />
-            <select
+            <Select
               value={r.op}
               aria-label="Operator"
               data-testid="job-condition-op"
@@ -61,7 +62,7 @@ export function ConditionRows({
                   {text}
                 </option>
               ))}
-            </select>
+            </Select>
             {r.op === 'exists' ? (
               <span />
             ) : (

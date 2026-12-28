@@ -16,6 +16,8 @@ export default defineConfig({
     name: '@patch/web',
     environment: 'jsdom',
     globals: false,
+    // Every core of a CI runner; vitest's own default leaves one idle.
+    ...(process.env.CI ? { minWorkers: 1, maxWorkers: 4 } : {}),
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['./src/__tests__/setup.ts'],
     // A few real-timer `waitFor` UI tests (e.g. AppShell's ⌘N route-mount +

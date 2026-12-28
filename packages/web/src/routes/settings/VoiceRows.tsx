@@ -25,6 +25,7 @@ import {
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import { openVoicePicker } from '../../stores/voicePickerStore.js';
 import { Row } from './ui.js';
+import { Select } from '../../components/Select.js';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
 const calls = (n: number): string => `${count(n, 'call')}`;
@@ -53,7 +54,7 @@ function TtsVoiceRowFor({ engine }: { engine: TtsBackendId }): JSX.Element {
       }
       testid="tts-voice-row"
     >
-      <select
+      <Select
         aria-label="Voice"
         data-testid="tts-voice"
         value={shown ?? ''}
@@ -66,7 +67,7 @@ function TtsVoiceRowFor({ engine }: { engine: TtsBackendId }): JSX.Element {
             {v.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Row>
   );
 }

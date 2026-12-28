@@ -48,8 +48,6 @@ export interface JobDraft {
   queueing: Queueing | null;
   /** Disable after the first successful fire. */
   oneOff: boolean;
-  /** Cron only: wake the host ahead of each fire. */
-  wakeHost: boolean;
   carry: JobCarry;
 }
 
@@ -74,7 +72,6 @@ export function draftFromJob(job: Job): JobDraft {
     timeoutMinutes: job.timeoutMinutes ?? null,
     queueing: job.queueing ?? null,
     oneOff: job.oneOff ?? false,
-    wakeHost: job.wakeHost ?? false,
     carry: {},
   };
 }
@@ -98,7 +95,6 @@ export function newDraft(
     timeoutMinutes: null,
     queueing: null,
     oneOff: false,
-    wakeHost: false,
     carry: {},
     ...init,
   };

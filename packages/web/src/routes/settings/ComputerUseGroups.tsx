@@ -11,6 +11,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Note, Row } from './ui.js';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
 import { reachLine, platformLabel } from '@patch/client';
+import { Select } from '../../components/Select.js';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -88,7 +89,7 @@ function HostCard({
           <Row title="Screen control" sub={reach} testid="screen-control-row" />
         ) : (
           <Row title="Screen control" sub={reach} testid="screen-control-row">
-            <select
+            <Select
               aria-label={`Screen control on ${name}`}
               data-testid="screen-control-mode"
               value={screen.mode}
@@ -100,7 +101,7 @@ function HostCard({
                   {SCREEN_MODE_LABEL[m]}
                 </option>
               ))}
-            </select>
+            </Select>
           </Row>
         )
       ) : null}

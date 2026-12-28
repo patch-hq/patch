@@ -21,6 +21,7 @@ import { HOST_CONN } from './host-hello.js';
 import type { SurfaceFrames } from './surface-frames/index.js';
 import { sendControlError } from './surface-frames/table.js';
 import type { CallRelay } from './call-relay.js';
+import type { OpenFiles } from './open-files.js';
 import type { TooOldLog } from './too-old-log.js';
 import type { DeviceNetworks } from '../device-networks.js';
 import {
@@ -48,6 +49,7 @@ export interface ConnectionDeps {
   presence: Pick<PresenceTracker, 'offline'>;
   /** Told when a surface's last connection closes, so the hosts holding its calls can drop their lines. */
   calls: Pick<CallRelay, 'surfaceGone'>;
+  openFiles: Pick<OpenFiles, 'gone'>;
   /** Authenticate a first frame: the surface, `HOST_CONN` for a host, or null once the socket is closed. */
   authenticate: (
     socket: WebSocket,
@@ -301,6 +303,7 @@ export function onConnect(
     if (authed) {
       const conn = authed;
       const lastForSurface = deps.connections.removeConn(conn);
+      deps.openFiles.gone(conn);
       log.info({ surfaceId: conn.surfaceId, lastForSurface, ...closeInfo }, 'ws close');
       // A second window closing must not mark the whole surface offline.
       if (lastForSurface) {

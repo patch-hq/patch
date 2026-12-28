@@ -508,13 +508,18 @@ The public key is `release/patch-release.pub`. It is built into every updater
 (`RELEASE_PUBLIC_KEY`, `packages/auth/src/release.ts`) and written into the
 install scripts; nothing downloaded can supply or replace it.
 
-Everything that installs a release makes the same check (`verifyRelease`; the
-install scripts with `ssh-keygen -Y verify`):
+Everything that installs a release, the phone installing a new APK included,
+makes the same check (`verifyRelease`; the install scripts with
+`ssh-keygen -Y verify`):
 
 - the signature over `release.json` verifies against the built-in key;
 - the signed version is newer than the one running, which is what stops an
   older, validly signed release being served again;
 - each file it installs hashes to what the signed manifest says.
+
+The Android TV app does not make it: its install session is pinned to its own
+package, and Android refuses an APK with another signature or a lower version
+code.
 
 A failure at any of these refuses the update and says why where that updater
 reports its status. There is no other check to fall back to.
@@ -554,6 +559,9 @@ A release also carries what updaters from before `release.json` read:
 `.sig` beside each host tarball (made with `PATCH_ARTIFACT_SIGNING_KEY`, in the
 same job) and `patch-server.tar.gz.sha256`. They let those installs take a
 release; no current updater reads them.
+
+Only main signs. Each job that reads a secret names a GitHub environment that main
+alone may use (deploy.md § Secrets); a run on another branch builds and tests.
 
 A stable release is the dev release's files published again
 (`scripts/promote.mjs`), so its `release.json` and signature are the same
@@ -735,19 +743,26 @@ stable code.
   announced on disk, since it restarts itself to install the release that
   carries the news. A tap opens Settings → Updates and nothing else: the phone
   never downloads from an address a push carries, and Updates gets the build
-  from the server. Install there downloads the APK inside the app and opens
-  Android's installer (`expo-intent-launcher`, `REQUEST_INSTALL_PACKAGES`);
-  Android asks the user to confirm, as it does for anything installed outside
-  a store. The chat list shows an
-  "Install Patch <version>" banner, and Settings → Updates an Install row,
-  whenever the published APK is newer and on another runtime.
+  from the server. Install there downloads the APK inside the app, verifies it
+  (below) and has Android install it (`REQUEST_INSTALL_PACKAGES`); Android asks
+  the user to confirm, as it does for anything installed outside a store. The
+  chat list shows an "Install Patch <version>" banner, and Settings → Updates an
+  Install row, whenever the published APK is newer and on another runtime.
+- Only a signed one. The version, and so which file it is and whether it is newer
+  than the bundle running, comes from the server's signed `release.json`
+  (`/api/desktop/release.json`, as for the desktop app). The file, just downloaded
+  or already in the cache, must hash to what the manifest says before it is
+  announced or installed; one that does not is deleted and the refusal shown.
+  The install is a `PackageInstaller` session pinned to the app's own package, so
+  no file can add another app to the phone. It is native, so it protects APKs of
+  runtime 0.3.28 and later.
 - Downloaded ahead of time. As soon as the app reads a published APK that needs
   installing (on launch, every half hour, on return to the foreground), it
   downloads it in the background into the cache (written as `.part`, renamed
-  when whole) and posts one local notification per version, "Patch <version> is
-  ready to install". Tapping it, or Install, opens Android's installer on the
-  staged file with no further download. A failed background download is shown
-  as an error and retried on the next read.
+  when whole), verifies it and posts one local notification per version, "Patch
+  <version> is ready to install". Tapping it, or Install, installs the staged
+  file with no further download. A failed background download is shown as an
+  error and retried on the next read.
 - Patch Voice (`07-voice-app.md` § Voice-only app) is the same Android project's
   `voice` flavour. The release builds its APK beside the phone app's
   (`patch-voice-<version>.apk`, with `android-voice-latest.json`), signed with

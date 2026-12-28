@@ -206,6 +206,7 @@ A run started by webhook text (a webhook job, a chat watch or a subscription: a 
 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - On Claude Code, its tool calls may name nothing in the Patch home but its own attachments and folders (`10-auth.md` § The authority of a turn, with what that cannot see).
+- It cannot use `patch_browser_state`: the browser profile holds every chat's sign-ins (`02-host.md`).
 - A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded (the folder's own only where it is trusted, `04-chats-and-folders.md` § Folder trust). Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
 - A delivery into an existing chat changes only that turn's mode. It waits for the running turn instead of joining it, and the process is not restarted, so what the chat already loaded stays loaded.
 - The restriction outlasts the restricted turn: it holds on that branch until the next prompted turn that is not restricted begins. A turn the agent opens by itself (a background task of its own finished) inherits it, as does a process it left running. A message that arrives during such a turn waits for its end instead of joining it, unless it is sent now. After a host restart this is read from the branch's ledger.
@@ -624,10 +625,6 @@ A fire that settles `dispatch-error` does not expire the job. It never did its t
 Enabling an expired job re-arms it — any write that sets `enabled: true` clears `expiredAt`, and the job then fires and expires once more. That keeps the invariant intact: an enabled job is never expired, so a job cannot sit in the list marked retired while still firing.
 
 Expired jobs are kept, not deleted. Their run log and the chats their fire produced stay reachable (§ Logs); the web list simply folds them away (`14-design-web.md` § Jobs view).
-
-## Wake host
-
-A cron job may set `wakeHost`. While its host is awake the server asks it (`host.wake_request`) to be awake a minute before the job's next fire; it re-asks only when that time changes or the host reconnects. The host schedules the wake with `sudo -n pmset schedule wake`, and only on macOS on AC power. Whether it worked comes back as `host.wake_result`; a failure (not macOS, on battery, no passwordless sudo for `pmset`) raises a notification naming the job, the host and the reason. Nothing is assumed scheduled.
 
 ## Archived jobs
 
