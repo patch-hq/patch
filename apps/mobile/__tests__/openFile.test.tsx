@@ -234,6 +234,24 @@ describe('typing', () => {
     expect(text(r)).toContain('Nothing found');
   });
 
+  it('says some of it was not searched only once both searches are done', async () => {
+    const { r } = await render();
+    await typeQuery(r, 'zzz');
+    const finish = (kind: string) =>
+      actSync(() =>
+        useSearchStore.getState().ingest({
+          type: 'patch.host_search.done',
+          searchId: sent.find((e) => e['kind'] === kind)!['searchId'],
+          ok: true,
+          truncated: true,
+        } as never),
+      );
+    finish('names');
+    expect(text(r)).not.toContain('not everything could be searched');
+    finish('content');
+    expect(text(r)).toContain('Nothing found, but not everything could be searched');
+  });
+
   it('says why a typed path cannot be opened, until it is changed', async () => {
     vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('nothing at /nope'));
     const { r } = await render();

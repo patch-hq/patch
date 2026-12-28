@@ -117,7 +117,7 @@ export function FileSearchResults({
           style={{ alignSelf: 'center', marginTop: space.xl }}
         />
       ) : null}
-      {search.truncated ? (
+      {search.truncated && !search.searching ? (
         <Text style={note}>
           {nothing
             ? 'Nothing found, but not everything could be searched'
