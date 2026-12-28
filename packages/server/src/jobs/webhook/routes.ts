@@ -226,7 +226,10 @@ export function registerWebhookManagementRoutes(
   app.put(
     '/api/webhook-access',
     rl,
-    authed(registry, async (req, reply) => {
+    authed(registry, async (req, reply, auth) => {
+      if (!PERSONS_APP.has(auth.surfaceKind)) {
+        return reply.code(403).send(needsPerson('PUT /api/webhook-access'));
+      }
       const parsed = WebhookAccess.safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
       return send(reply, () => service.setAccess(parsed.data));
@@ -271,13 +274,16 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/webhook-subscriptions/:jobId/allow',
     rl,
-    authed<Job>(registry, async (req, reply) =>
-      send(reply, () => {
+    authed<Job>(registry, async (req, reply, auth) => {
+      if (!PERSONS_APP.has(auth.surfaceKind)) {
+        return reply.code(403).send(needsPerson('POST /api/webhook-subscriptions/:jobId/allow'));
+      }
+      return send(reply, () => {
         const r = service.allowSubscription(req.params.jobId);
         deps.onSubscriptionAnswered?.(r.chatId, req.params.jobId, true);
         return { state: 'allowed', chatId: r.chatId, access: r.access };
-      }),
-    ),
+      });
+    }),
   );
   app.post(
     '/api/webhook-subscriptions/:jobId/deny',
