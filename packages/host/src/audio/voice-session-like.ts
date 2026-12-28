@@ -82,6 +82,13 @@ export interface VoiceSessionLike {
    */
   pushMessage(text: string, opts?: { handoffSettled?: boolean; afterHangup?: string }): boolean;
   /**
+   * spec/07 § Permission prompts during voice — the chat stopped for an approval, or
+   * one was settled: say what is waiting, once nobody is talking.
+   */
+  permissionWaiting(): void;
+  /** The user's finished words, from the hands-free gate: true when they only answered a permission and are used up. */
+  answerPermission(words: string): boolean;
+  /**
    * spec/07 § A dropped call comes back — the device's line went quiet
    * (`up: false`) and the session is held for it, or the device is back
    * (`up: true`). While it is down nothing is spoken: what the voice agent

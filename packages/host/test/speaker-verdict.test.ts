@@ -112,7 +112,7 @@ function call(gate: SpeakerGate) {
   const { link, passed } = fakeVoiceAgentLink({
     startContext: () => 'User: my bank balance is private',
   });
-  link.answerPermission = vi.fn(() => true);
+  link.waitingApprovals = () => [{ requestId: 'perm-1', request: 'use Bash: ls' }];
   const deps: CallDeps = {
     gate,
     logger: pino({ level: 'silent' }),
@@ -139,8 +139,8 @@ describe('every voice agent engine', () => {
       expect(out.result).toContain('Refused');
     }
     expect(passed).toHaveLength(0);
-    session.answerPermission('yes');
-    expect(link.answerPermission).not.toHaveBeenCalled();
+    session.answerPermission('no');
+    expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
   test('a household member may ask the agent, and nothing more', async () => {
@@ -162,15 +162,15 @@ describe('every voice agent engine', () => {
         }),
       }),
     );
-    session.answerPermission('yes');
-    expect(link.answerPermission).not.toHaveBeenCalled();
+    session.answerPermission('no');
+    expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
   test('a trusted device acts for the owner', async () => {
     const { session, link } = call(sharedGate());
     expect(session.instructions(await session.readChat())).toContain('bank balance');
-    session.answerPermission('yes');
-    expect(link.answerPermission).toHaveBeenCalledWith('chat-1', 'yes');
+    session.answerPermission('no');
+    expect(link.answerApproval).toHaveBeenCalledWith('perm-1', false);
   });
 });
 
@@ -197,8 +197,8 @@ describe('a device answered by the chat’s agent directly', () => {
       sendAudio: (ev: AudioEvent) => events.push(ev),
       sendBinary: () => {},
       submitUserTurn: submit,
-      getPendingPermission: () => 'perm-1',
-      resolvePermission: resolve,
+      waitingApprovals: () => [{ requestId: 'perm-1', request: 'use Bash: ls' }],
+      answerApproval: resolve,
     } as unknown as SessionDeps;
     const session = new VoiceSession(deviceInit, deps);
     session.onSessionStart();
@@ -207,7 +207,7 @@ describe('a device answered by the chat’s agent directly', () => {
   }
 
   test('a guest’s words reach neither the agent nor a waiting permission, and it says why', async () => {
-    for (const words of ['yes', 'delete everything']) {
+    for (const words of ['yes', 'no', 'delete everything']) {
       const { submit, resolve, spoken } = await say(undefined, words);
       expect(submit).not.toHaveBeenCalled();
       expect(resolve).not.toHaveBeenCalled();

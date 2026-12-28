@@ -119,7 +119,12 @@ export class ChatPermissions {
     return this.requestsFor(chatId).length > 0;
   }
 
-  /** The most recent request outstanding on `chatId`, for a spoken yes/no. */
+  /** The approvals outstanding on `chatId`, oldest first: every request but a question, which a yes or no does not answer. */
+  approvalsFor(chatId: string): ChatPermissionRequestEvent[] {
+    return this.requestsFor(chatId).filter((ev) => ev.request.tool !== ASK_USER_QUESTION);
+  }
+
+  /** The most recent request outstanding on `chatId`. */
   pendingFor(chatId: string): string | undefined {
     return this.requestsFor(chatId).at(-1)?.requestId;
   }

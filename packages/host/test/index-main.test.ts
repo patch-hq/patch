@@ -1751,7 +1751,13 @@ describe('src/index.ts main() — full host boot', () => {
       });
       await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
 
+      // The yes counts once the request has been said: wait for the device to be asked.
+      let asked = false;
+      ws.on('message', (data: Buffer, isBinary: boolean) => {
+        if (!isBinary && data.toString('utf8').includes('"audio.tts_end"')) asked = true;
+      });
       boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a third command');
+      await waitFor(() => asked, 10_000);
       boot.fakeServer.send({
         type: 'patch.diag.voice_inject',
         surfaceId: 'surface-mobile-1',

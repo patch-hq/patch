@@ -627,9 +627,20 @@ Streaming end-to-end: Kokoro starts speaking on the first sentence boundary whil
 
 If the chat the voice session is on becomes waiting for the user on a permission mid-voice-session, the host emits `chat.permission_request` over the WSS. Surface UI:
 
-- Phone / Web: a banner with Approve / Deny + a "say yes / no" voice prompt. The user's spoken response goes through the same Whisper path; host parses "yes" / "no" and emits `chat.permission_response`.
+- Phone / Web: the request's own card, and on the web a banner with Approve / Deny; on a call the banner also says "say yes / no".
+- On a call, and on a voice device, the host also has the voice say the request: the tool, what it would act on, and a yes or no question. It waits for a quiet moment and for anything the agent wrote first, and says one request at a time, oldest first.
+
+A spoken yes runs a tool, so it is held to the question it answers, on every engine (`packages/host/src/audio/spokenApproval.ts`):
+
+- It approves only the request the call has just said, heard to its end (a yes over the last second counts). Once the user or the voice has said anything else, the question is behind them: a later yes approves nothing, and the call says the request again, three times at most; after that it is answered on its card.
+- It must be the whole utterance: a few words that are only a yes ("yes", "okay, go ahead"), after the address word if there is one. "Okay, and also…" is the user talking, and goes on as any other words do.
+- A no is easy to give: it is heard anywhere in what was said, needs no question first, and refuses the request the call last said, or the newest one waiting.
+- Words that were only an answer are used up: they are written in the chat as said, but start no turn and are not passed to the agent. A hosted voice agent hears the audio itself, so a hand-off it makes from those words is refused. A refusal with more in it ("no, use the other file") refuses and is passed on too.
+- Only the owner's words answer (`16-voice-device.md`). A voice note is never read a request, so a yes in one approves nothing.
 
 The banner is for the session's own chat only: a permission request in any other chat, viewed or not, is answered on that chat's own card. An `AskUserQuestion` never raises it either, being a question answered by choosing options on its card (`02-host.md` § Questions are not approvals). A chat in bypass mode raises no permission request, so no banner.
+
+An `AskUserQuestion` is not said this way and a spoken yes never approves it; what the user says goes on as a message, which answers it.
 
 The permission round-trip is text-only on the wire, but the user can answer it either by tap or by speaking.
 

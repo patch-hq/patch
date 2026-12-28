@@ -22,7 +22,11 @@ import { ProviderLimitError } from './providerLimits.js';
 import { ReplyLine, type ReplyCut } from './replyLine.js';
 import type { SessionInit, SessionState } from './session.js';
 import type { VoiceProvider } from './toolSchemas.js';
-import { voiceAgentInstructions } from './voiceAgent.js';
+import {
+  PASS_TO_AGENT_TOOL_NAME,
+  SEND_TO_CHAT_TOOL_NAME,
+  voiceAgentInstructions,
+} from './voiceAgent.js';
 import { VoiceAgentCall, type DeclaredTool } from './voiceAgentCall.js';
 import type { EngineCosting } from './voiceCost.js';
 import type { CallDeps, EngineAdapter, ToolOutcome } from './engineAdapter.js';
@@ -48,6 +52,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   private micQueue: Array<() => void | Promise<void>> = [];
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private readonly keepalive: Keepalive;
+  /** The user's last words were a permission's answer and are used up. */
+  private wordsUsed = false;
+  /** Hand-offs waiting to learn whether the words they came from were an answer. */
+  private wordsWaiters: Array<() => void> = [];
   /** Who is speaking and what that lets them have (deviceVoice.ts). */
   readonly gate: SpeakerGate;
 
@@ -78,15 +86,22 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       sendAudio: deps.sendAudio,
       ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
       ...(deps.carry ? { carry: deps.carry } : {}),
+      addressWord: init.addressWord,
     });
     this.replies = new ReplyLine(
       () => deps.timeline.beginTurn(this.call.chatId, 'assistant'),
-      (cut) =>
+      (cut) => {
+        this.call.approval.replyCut({
+          finished: !cut.wasCurrent,
+          leftMs: cut.audioMs - cut.heardMs,
+        });
         this.log('reply cut off', {
           heardMs: Math.round(cut.heardMs),
           audioMs: Math.round(cut.audioMs),
-        }),
+        });
+      },
       this.now,
+      () => this.call.approval.replyEnded(),
     );
     this.adapter = makeAdapter(this);
     const beat = this.adapter.keepaliveBeat?.bind(this.adapter);
@@ -366,6 +381,20 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       this.log('tool refused for this speaker', { tool: name, args }, 'warn');
       return { result: refused, isError: true };
     }
+    if (name === PASS_TO_AGENT_TOOL_NAME || name === SEND_TO_CHAT_TOOL_NAME) {
+      // The provider hears the user itself, and may act on a yes before its words are in.
+      if (this.call.approval.open && this.adapter.awaitingWords?.() === true) {
+        await new Promise<void>((resolve) => this.wordsWaiters.push(resolve));
+      }
+      if (this.wordsUsed) {
+        this.log('hand-off refused: the words were a permission answer', { tool: name, args });
+        return {
+          result:
+            "Not passed on: what the user said was their answer to the agent's permission request, and the agent has it.",
+          isError: false,
+        };
+      }
+    }
     if (this.call.handles(name))
       return { result: await this.call.runTool(name, args, asked), isError: false };
     const manager = this.deps.manager;
@@ -389,9 +418,28 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     }
   }
 
-  /** A spoken yes or no answers a waiting permission, from the owner alone. */
-  answerPermission(words: string): void {
-    if (this.gate.acting === 'owner') this.deps.link.answerPermission(this.call.chatId, words);
+  /**
+   * The user's finished words, from every engine: a yes or no to the permission this
+   * call asked about answers it, from the owner alone. True when they were that and
+   * nothing more, and so are not to be answered or passed on.
+   */
+  answerPermission(words: string): boolean {
+    this.wordsUsed =
+      this.gate.acting === 'owner' && this.call.approval.answer(words, this.replies.leftMs());
+    this.wordsSettled();
+    return this.wordsUsed;
+  }
+
+  /** The user's words are in, or are not coming: a hand-off held for them goes on. */
+  wordsSettled(): void {
+    const waiters = this.wordsWaiters;
+    this.wordsWaiters = [];
+    for (const go of waiters) go();
+  }
+
+  /** The chat stopped for an approval, or one was settled: ask about what is waiting at the next quiet moment. */
+  permissionWaiting(): void {
+    this.call.flush();
   }
 
   // --- the rest of VoiceSessionLike ----------------------------------------------------
@@ -458,6 +506,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     this.adapter.settle?.();
     this.replies.flush();
     this.call.close(reason);
+    this.wordsSettled();
     this.setupFailed(new Error('session closed'));
     await this.adapter.close();
   }
