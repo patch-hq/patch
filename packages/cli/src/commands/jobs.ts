@@ -1,7 +1,7 @@
 // `patch jobs *` — primitives over the host's jobs resource.
 //
 import { Command } from 'commander';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { assertValidCron, assertValidTimeZone } from '@patch/wire';
 import { WEBHOOK_PRESETS, webhookPreset } from '@patch/wire/jobs';
 import type { CommonOpts } from './_common.js';
@@ -15,8 +15,9 @@ import {
   jobRuns,
   type RouteInput,
 } from '@patch/wire/control';
-import { emitJson, emitText, getTransport, parseLimit, run } from './_common.js';
+import { emitJson, emitText, fail, getTransport, parseLimit, run } from './_common.js';
 import { jobWebhookRows, listJobs } from './jobsApi.js';
+import { RestError } from '../transport/rest.js';
 
 /** A job file is sent as it is: the host (or server) validates it and a bad one is that service's 400. */
 type JobBody = RouteInput<typeof jobCreate>['body'];
@@ -56,6 +57,17 @@ action (one of; all but script need a prompt, a skill, or both):
   {type:"message", chatId, prompt?, skill?, includePayload?}
   {type:"script", hostId, folder, command, timeoutMs?}   no chat, no agent turn.
 
+gate (optional, on any trigger): {hostId, folder, command, timeoutMs?}
+  A shell command run before each fire, on that host in that folder. Its exit decides:
+    exit 0                        run: the action starts, and the command's stdout is
+                                  available to the prompt as {{gate.stdout}}
+    exit 1 with a reason printed  skip: no action; the printed reason is recorded on the run
+    anything else                 broken: no action, the run says the check broke
+  (exit 1 with nothing printed, a timeout and a host that is offline are all broken).
+  Example: "gate": {"hostId":"<hostId>","folder":"/srv/app","command":"./changes.sh || { echo 'nothing new'; exit 1; }"}
+  update replaces the whole gate, so re-send every field; "gate": null removes it.
+  Try one without firing the job: patch jobs test-gate <id | file.json>.
+
 filter: JSONata evaluated against the trigger payload; a fire proceeds only if truthy.
 update replaces the trigger wholesale: re-send timezone with expression.
 hostId comes from \`patch chats list\`.
@@ -76,6 +88,57 @@ async function accountTimeZone(opts: CommonOpts): Promise<string> {
     );
   }
   return state.settings.timezone;
+}
+
+/** Exit codes of `patch jobs test-gate`; 1 stays what it is everywhere else: the command itself failed. */
+const GATE_EXIT = { run: 0, skip: 10, broken: 20 } as const;
+
+const TEST_GATE_HELP = `
+Runs the check once, on its host, the way a real fire would: no run is recorded,
+no action starts, and it does not count toward the job's fire limit.
+
+<id|file> is a saved job (its gate is tested) or a JSON file holding either a
+job ({..., gate:{...}}) or a bare gate ({hostId, folder, command, timeoutMs?}).
+
+Exit codes (for scripts):
+  0   run     the check passed: a real fire would start the action
+  10  skip    the check said not now, and why: a real fire would be skipped
+  20  broken  the check failed to answer (bad exit code, no reason, timeout, host offline)
+  1   the command itself failed: unreadable file, no such job, no gate, server error,
+      or a server too old to test checks
+
+--json prints one document: {result, reason?, exitCode, stdout}. Exit codes are the same.
+`;
+
+/** The S.9 answer (`JobGateTestResult` in @patch/wire once the server's wire change lands). */
+interface GateTestResult {
+  result: 'run' | 'skip' | 'broken';
+  reason?: string;
+  exitCode: number | null;
+  stdout: string;
+}
+
+/** The gate to test: from a job file, a bare gate file, or a saved job by id. */
+async function gateToTest(arg: string, opts: CommonOpts): Promise<unknown> {
+  if (existsSync(arg)) {
+    const doc = readJsonFile(arg);
+    if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) {
+      throw new Error(`${arg}: expected a JSON object (a job or a gate)`);
+    }
+    const o = doc as Record<string, unknown>;
+    if ('gate' in o) {
+      if (o['gate'] === null || o['gate'] === undefined)
+        throw new Error(`${arg}: the job has no gate`);
+      return o['gate'];
+    }
+    return o;
+  }
+  if (arg.endsWith('.json') || arg.includes('/')) throw new Error(`${arg}: no such file`);
+  const job = await getTransport({ ...opts, remote: true }).get<{ gate?: unknown }>(
+    `/api/jobs/${arg}`,
+  );
+  if (job.gate === null || job.gate === undefined) throw new Error(`job ${arg} has no gate`);
+  return job.gate;
 }
 
 export function registerJobsCommands(program: Command): void {
@@ -447,6 +510,61 @@ export function registerJobsCommands(program: Command): void {
         if (opts.json) emitJson(res);
         else emitText('disabled');
       });
+    });
+
+  jobs
+    .command('run <id>')
+    .description("Fire a job's action once, now, without waiting for its trigger")
+    .option('--json', 'JSON output')
+    .action(async (id: string, opts: CommonOpts) => {
+      await run(opts, async () => {
+        const res = await getTransport({ ...opts, remote: true }).post<{
+          status?: string;
+          fireId?: string;
+        }>(`/api/jobs/${id}/run`, {});
+        if (opts.json) emitJson(res);
+        else emitText(`${res.status ?? 'sent'}${res.fireId ? `  fire ${res.fireId}` : ''}`);
+      });
+    });
+
+  jobs
+    .command('test-gate <id|file>')
+    .description("Run a job's check once and say what it decided")
+    .addHelpText('after', TEST_GATE_HELP)
+    .option('--json', 'JSON output')
+    .action(async (arg: string, opts: CommonOpts) => {
+      let res: GateTestResult;
+      try {
+        const gate = await gateToTest(arg, opts);
+        try {
+          res = await getTransport({ ...opts, remote: true }).post<GateTestResult>(
+            '/api/jobs/gate-test',
+            { gate },
+          );
+        } catch (err) {
+          // An older server has no such route: say so, not a bare 404.
+          if (err instanceof RestError && (err.status === 404 || err.status === 405)) {
+            throw new Error(
+              'this server cannot test checks (POST /api/jobs/gate-test is missing): update the server',
+              { cause: err },
+            );
+          }
+          throw err;
+        }
+      } catch (err) {
+        fail(opts, err);
+      }
+      const code = GATE_EXIT[res.result];
+      if (code === undefined) {
+        fail(opts, new Error(`server answered an unknown result: ${String(res.result)}`));
+      }
+      if (opts.json) {
+        emitJson(res);
+      } else {
+        emitText(res.reason ? `${res.result}: ${res.reason}` : res.result);
+        if (res.stdout.length > 0) emitText(res.stdout.replace(/\n$/, ''));
+      }
+      process.exitCode = code;
     });
 
   jobs
