@@ -11,7 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import { buildControl } from '../src/control/app.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
-import { handleSpawn, type SpawnServices } from '../src/link/spawnRequest.js';
+import { handleSpawn, handleSpawnRequest, type SpawnServices } from '../src/link/spawnRequest.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createRemoteSpawnCoordinator } from '../src/remote-spawn.js';
@@ -144,6 +144,27 @@ describe('a chat’s switched-off tools', () => {
     if (answer.type !== 'patch.spawn.response' || !answer.chatId) throw new Error('not spawned');
     await settle();
     expect(metaStore.read(answer.chatId)?.disabledTools).toEqual(['Write']);
+    expect(off()).toEqual(['Write']);
+  });
+
+  it('are off from the first turn of a chat the server starts for a job or as a continuation', async () => {
+    const { daemon, metaStore, folder, sdk, off } = await setup();
+    sdk.enqueue([{ type: 'result', sessionId: 's2' }]);
+    await handleSpawnRequest(
+      {
+        type: 'chat.spawn_request',
+        hostId: 'd1',
+        folder,
+        chatId: 'started',
+        prompt: 'go',
+        localId: 'l-started',
+        disabledTools: ['Write'],
+      },
+      { daemon, logger, heldAccounts: () => [] } as unknown as SpawnServices,
+      () => undefined,
+    );
+    await settle();
+    expect(metaStore.read('started')?.disabledTools).toEqual(['Write']);
     expect(off()).toEqual(['Write']);
   });
 

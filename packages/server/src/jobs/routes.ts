@@ -92,9 +92,12 @@ export interface JobRoutesDeps {
  * Attach the gate's live counts to a job as it goes out. These are runtime
  * state, not part of the stored job — `JobPatchBody` is strict and would
  * refuse them coming back, so clients build explicit patch bodies.
+ *
+ * `disabledTools` stays here: an installed phone app reads a job strictly, and one key it does not
+ * know would stop its editor opening the job.
  */
 function withCounts(
-  job: import('./types.js').Job,
+  { disabledTools: _kept, ...job }: import('./types.js').Job,
   counts: JobRoutesDeps['jobCounts'],
 ): import('./types.js').JobWithCounts {
   if (!counts) return job;

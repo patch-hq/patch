@@ -52,6 +52,10 @@ export async function rehomeChat(deps: ChatRehomeDeps, move: ChatMove): Promise<
     ...(folder !== undefined ? { folder } : {}),
     // The branch the chat is on goes with it: the new host would otherwise write on the main branch.
     ...(row ? { track: { branches: row.branches, activeBranchId: row.activeBranchId } } : {}),
+    // As do its switched-off tools. A host it stays on holds its own list.
+    ...(row?.disabledTools !== undefined && row.hostId !== toHostId
+      ? { disabledTools: row.disabledTools }
+      : {}),
   };
   for (const hostId of new Set([fromHostId, toHostId])) {
     if (hostId !== undefined) deps.hostLink.sendTo(hostId, SERVER_SURFACE, moved);
