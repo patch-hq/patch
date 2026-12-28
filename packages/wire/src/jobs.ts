@@ -640,6 +640,29 @@ export function gateVerdict(exitCode: number | null, stdout: string): GateVerdic
   return 'fault';
 }
 
+/**
+ * `POST /api/jobs/gate-test`: ask a host to run a check once, for a job that may
+ * not be saved yet. Nothing is recorded and nothing is started.
+ */
+export const JobGateTestBody = z.object({ gate: JobGate }).strict();
+export type JobGateTestBody = z.infer<typeof JobGateTestBody>;
+
+/**
+ * What a test of a check found. `run` = exit 0; `skip` = exit 1 with a printed
+ * reason; `broken` = anything else, with `reason` saying why (host offline,
+ * timeout, bare exit 1, other exit code). `exitCode` is null when the command
+ * never answered; `stdout` is what it printed.
+ */
+export const JobGateTestResult = z
+  .object({
+    result: z.enum(['run', 'skip', 'broken']),
+    reason: z.string().optional(),
+    exitCode: z.number().int().nullable(),
+    stdout: z.string(),
+  })
+  .strict();
+export type JobGateTestResult = z.infer<typeof JobGateTestResult>;
+
 /** What a gate is given when the job names no timeout. Gates are meant to be quick. */
 export const GATE_DEFAULT_TIMEOUT_MS = 60_000;
 
