@@ -1,6 +1,5 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { AccountConflictError } from '../registry.js';
-import { ImageTooLargeError } from '../image-thumb.js';
 import { FilterError } from '../jobs/filter.js';
 import { InvalidJobIdError } from '../jobs/logs.js';
 
@@ -21,10 +20,6 @@ export function registerErrorEnvelope(app: FastifyInstance): void {
     }
     if (err instanceof FilterError) {
       reply.code(400).send({ error: 'filter_error', message: err.message });
-      return;
-    }
-    if (err instanceof ImageTooLargeError) {
-      reply.code(413).send({ error: 'too_large', message: err.message });
       return;
     }
     if (err instanceof InvalidJobIdError) {
