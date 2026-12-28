@@ -99,10 +99,10 @@ describe('a sensitive action’s card (phone)', () => {
     },
   );
 
-  it('shows one way down while anything is unread: the quote on screen, else the card', () => {
+  it('shows one arrow while anything is unread: the quote on screen, else on down, else back up', () => {
     const root = show();
     const arrows = () =>
-      ['sensitive-quote-more', 'sensitive-details-more'].filter((id) =>
+      ['sensitive-quote-more', 'sensitive-details-more', 'sensitive-details-back'].filter((id) =>
         queryHost(root, byTestId(id)),
       );
     const fire = (id: string, event: string, ...args: unknown[]) =>
@@ -120,6 +120,12 @@ describe('a sensitive action’s card (phone)', () => {
 
     fire('sensitive-details', 'onScroll', scrolledTo(400));
     expect(arrows()).toEqual(['sensitive-details-more']);
+
+    fire('sensitive-details', 'onScroll', scrolledTo(600));
+    expect(arrows()).toEqual(['sensitive-details-back']);
+    expect(findHost(root, byTestId('sensitive-details-back')).props['accessibilityLabel']).toBe(
+      'Scroll up to does',
+    );
 
     fire('sensitive-details', 'onScroll', scrolledTo(0));
     fire('sensitive-quote', 'onScroll', scrolledTo(4800));

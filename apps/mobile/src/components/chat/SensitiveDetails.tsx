@@ -1,21 +1,19 @@
-// The values on a sensitive action's card, in a box that scrolls. A long quote scrolls inside it. One down arrow shows
-// at a time: that of a quote with more to read whose end is on screen, or else the box's own while it has more.
+// The values on a sensitive action's card, in a box that scrolls. A long quote scrolls inside it. One arrow shows at a
+// time, beside the text, wherever `cardArrow` says there is more to read.
 
 import React from 'react';
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import type { Detail } from '@patch/wire';
+import { CARD_ARROW_SIZE, cardArrow, type CardQuote } from '@patch/client';
 import { radii, space, typography, useTheme } from '../../lib/theme';
-import { DOWN_ARROW_SIZE, DownArrow, useScrollDown } from '../ui/ScrollDown';
+import { ScrollArrow, useScrollArea } from '../ui/ScrollArrow';
 
-interface QuoteState {
-  /** Where the quote ends, down the details. */
-  bottom: number;
+interface QuoteState extends CardQuote {
   scrolls: boolean;
-  more: boolean;
 }
 
 /** Kept clear of text for the arrow. */
-const GUTTER = DOWN_ARROW_SIZE + space.sm;
+const GUTTER = CARD_ARROW_SIZE + space.sm;
 const EDGE = space.md + 2;
 
 function Quote({
@@ -33,17 +31,19 @@ function Quote({
 }): React.ReactElement {
   const colors = useTheme();
   const { height } = useWindowDimensions();
-  const { props, scrolls, more, down } = useScrollDown();
+  const { props, scrolls, more, down } = useScrollArea();
   React.useEffect(() => onChange(index, { scrolls, more }), [onChange, index, scrolls, more]);
   return (
     <View
       testID="sensitive-quote-row"
       style={{ gap: space.xs }}
       onLayout={({ nativeEvent: { layout } }) =>
-        onChange(index, { bottom: layout.y + layout.height })
+        onChange(index, { start: layout.y, end: layout.y + layout.height })
       }
     >
-      <Text style={{ ...typography.meta, color: colors.ink3 }}>{detail.label}</Text>
+      <Text style={{ ...typography.meta, color: colors.ink3, paddingRight: gutter }}>
+        {detail.label}
+      </Text>
       <View style={{ flexDirection: 'row' }}>
         <View
           style={{
@@ -68,7 +68,11 @@ function Quote({
         </View>
         <View style={{ width: gutter, alignItems: 'flex-end', justifyContent: 'flex-end' }}>
           {arrow ? (
-            <DownArrow label={detail.label} testID="sensitive-quote-more" onPress={down} />
+            <ScrollArrow
+              label={`Scroll ${detail.label.toLowerCase()}`}
+              testID="sensitive-quote-more"
+              onPress={down}
+            />
           ) : null}
         </View>
       </View>
@@ -84,20 +88,17 @@ export function SensitiveDetails({
   maxHeight: number;
 }): React.ReactElement {
   const colors = useTheme();
-  const { props, scrolls, more, top, height, down } = useScrollDown();
+  const { props, scrolls, more, top, height, to, down } = useScrollArea();
   const [labelWidth, setLabelWidth] = React.useState(0);
-  const [quotes, setQuotes] = React.useState<Record<number, QuoteState>>({});
+  const [quotes, setQuotes] = React.useState<ReadonlyMap<number, QuoteState>>(new Map());
   const changeQuote = React.useCallback((index: number, change: Partial<QuoteState>): void => {
-    setQuotes((held) => ({
-      ...held,
-      [index]: { ...(held[index] ?? { bottom: 0, scrolls: false, more: false }), ...change },
-    }));
+    setQuotes((held) => {
+      const before = held.get(index) ?? { start: 0, end: 0, scrolls: false, more: false };
+      return new Map(held).set(index, { ...before, ...change });
+    });
   }, []);
-  const gutter = scrolls || Object.values(quotes).some((q) => q.scrolls) ? GUTTER : 0;
-  const reading = details.findIndex((_, i) => {
-    const q = quotes[i];
-    return q?.more && q.bottom - DOWN_ARROW_SIZE >= top && q.bottom <= top + height + 1;
-  });
+  const gutter = scrolls || [...quotes.values()].some((q) => q.scrolls) ? GUTTER : 0;
+  const arrow = cardArrow({ top, height, more }, quotes);
   return (
     <View>
       <ScrollView
@@ -114,7 +115,7 @@ export function SensitiveDetails({
                 detail={detail}
                 index={i}
                 gutter={gutter}
-                arrow={i === reading}
+                arrow={arrow?.at === 'quote' && arrow.index === i}
                 onChange={changeQuote}
               />
             ) : (
@@ -164,9 +165,19 @@ export function SensitiveDetails({
             borderColor: colors.divider,
           }}
         >
-          {reading === -1 ? (
-            <DownArrow label="Details" testID="sensitive-details-more" onPress={down} />
+          {arrow?.at === 'down' ? (
+            <ScrollArrow label="Scroll details" testID="sensitive-details-more" onPress={down} />
           ) : null}
+        </View>
+      ) : null}
+      {arrow?.at === 'up' ? (
+        <View style={{ position: 'absolute', top: space.xs, right: EDGE }}>
+          <ScrollArrow
+            up
+            label={`Scroll up to ${details[arrow.index]!.label.toLowerCase()}`}
+            testID="sensitive-details-back"
+            onPress={() => to(arrow.to)}
+          />
         </View>
       ) : null}
     </View>

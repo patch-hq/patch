@@ -96,6 +96,27 @@ async function ask(page: Page, card: SensitiveCard): Promise<void> {
   await expect(page.getByTestId('permission')).toBeVisible();
 }
 
+/** The card's text that its arrow lies over. */
+const wordsUnderArrow = (page: Page): Promise<string[]> =>
+  page.getByTestId('sensitive-details').evaluate((box) => {
+    const arrow = box.querySelector('.sensitive-arrow')!.getBoundingClientRect();
+    const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    const under: string[] = [];
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const covered = [...range.getClientRects()].some(
+        (r) =>
+          r.left < arrow.right &&
+          r.right > arrow.left &&
+          r.top < arrow.bottom &&
+          r.bottom > arrow.top,
+      );
+      if (covered) under.push(text.textContent!.slice(0, 40));
+    }
+    return under;
+  });
+
 const VIEWS = {
   wide: { width: 1280, height: 800 },
   narrow: { width: 390, height: 800 },
@@ -139,6 +160,53 @@ test('a long quote shows there is more until its end is reached', async ({ page 
   await expect(more).toHaveCount(0);
   await shot(page, 'web-card-long-quote-end');
 });
+
+for (const [size, viewport] of Object.entries(VIEWS)) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test.describe(`the arrow, ${size} and ${colorScheme}`, () => {
+      test.use({ viewport, colorScheme });
+      test('is the only one, covers no words, and leads back to every unread quote', async ({
+        page,
+      }) => {
+        await ask(page, CARDS['dozen']!);
+        const box = page.getByTestId('sensitive-details');
+        const quotes = page.getByTestId('sensitive-quote');
+        const arrow = page.locator('.sensitive-arrow');
+        const own = page.locator('dd > .sensitive-arrow');
+        const back = page.getByRole('button', { name: /^Scroll up to outside content/ });
+        /** Scrolls to the end, and waits for the card to be drawn again. */
+        const toEnd = async (el: HTMLElement | SVGElement) => {
+          el.scrollTo(0, el.scrollHeight);
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        };
+        const oneAndClear = async () => {
+          await expect(arrow).toHaveCount(1);
+          await arrow.click({ trial: true });
+          expect(await wordsUnderArrow(page)).toEqual([]);
+        };
+        await oneAndClear();
+        for (let unread = await quotes.count(); unread > 0; unread--) {
+          await box.evaluate(toEnd);
+          await expect(own.or(back)).toHaveCount(1);
+          await oneAndClear();
+          if ((await back.count()) === 1) {
+            if (unread === 1) await shot(page, `web-card-dozen-back-${size}-${colorScheme}`);
+            const stopped = box.evaluate(
+              (el) => new Promise((done) => el.addEventListener('scrollend', () => done(null))),
+            );
+            await back.click();
+            await stopped;
+            await expect(own).toHaveCount(1);
+            await oneAndClear();
+          } else expect(unread).toBeGreaterThan(1);
+          await own.locator('xpath=../*[1]').evaluate(toEnd);
+        }
+        await box.evaluate(toEnd);
+        await expect(arrow).toHaveCount(0);
+      });
+    });
+  }
+}
 
 test('typing in the composer never answers a card that appears', async ({ page }) => {
   await ask(page, CARD);

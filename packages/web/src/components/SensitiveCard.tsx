@@ -4,7 +4,7 @@
 import type { JSX } from 'react';
 import type { SensitiveCard as Card } from '@patch/wire';
 import { sensitiveCardView, type PermissionAnswer } from '@patch/client';
-import { ScrollBox } from './ScrollBox.js';
+import { SensitiveDetails } from './SensitiveDetails.js';
 
 export function SensitiveCard({
   card,
@@ -23,26 +23,7 @@ export function SensitiveCard({
       <p className="sensitive-title" data-testid="sensitive-title">
         {title}
       </p>
-      {details.length > 0 ? (
-        <ScrollBox className="sensitive-details" label="Details" testid="sensitive-details">
-          <dl>
-            {details.map((d, i) => (
-              <div key={i} data-kind={d.kind}>
-                <dt>{d.label}</dt>
-                <dd>
-                  {d.kind === 'quote' ? (
-                    <ScrollBox className="sensitive-quote" label={d.label} testid="sensitive-quote">
-                      {d.value}
-                    </ScrollBox>
-                  ) : (
-                    d.value
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </ScrollBox>
-      ) : null}
+      {details.length > 0 ? <SensitiveDetails details={details} /> : null}
       {onAnswer ? (
         <div className="permission-buttons">
           {answers.map(({ answer, label }, i) => (
