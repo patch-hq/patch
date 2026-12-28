@@ -74,7 +74,7 @@
    costs the chat nothing.
 
    The breakpoint is `SIDEBAR_AUTO_COLLAPSE_WIDTH` in `lib/responsiveShell.ts`;
-   `__tests__/sidebarDrawerStyles.test.ts` locks the two values together.
+   `e2e/narrow-layout.spec.ts` checks the two values agree.
 
    `:not(.sidebar-window)` matters: the detached sidebar window (§ New windows)
    is a `.three-col` that never carries `sidebar-collapsed`, and it is expected

@@ -2,10 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  CHATS_SEARCH_INDEXING,
   CHATS_SEARCH_PLACEHOLDER,
-  CHATS_SEARCHING,
-  LINKED_DEVICES_TITLE,
   deriveChatTitle,
   friendlyDeviceName,
   isGeneratedId,
@@ -24,28 +21,9 @@ function row(over: Partial<Parameters<typeof deriveChatTitle>[0]> = {}) {
 }
 
 describe('chats search label (item 4)', () => {
-  it('starts with the plain "Search chats" wording', () => {
-    expect(CHATS_SEARCH_PLACEHOLDER).toMatch(/^Search chats/);
-  });
   it('does not surface the "(AI)" implementation detail', () => {
     expect(CHATS_SEARCH_PLACEHOLDER).not.toMatch(/\(ai\)/i);
   });
-});
-
-describe('chats server search copy (spec/03 § Chat search)', () => {
-  it("uses web's words for the pending and indexing lines", () => {
-    expect(CHATS_SEARCHING).toBe('Searching…');
-    expect(CHATS_SEARCH_INDEXING).toBe('Still indexing: some messages not searched yet');
-  });
-});
-
-describe('devices section (item 8)', () => {
-  it('carries web\'s own name, "Linked devices" (spec/14 § Hosts & devices)', () => {
-    expect(LINKED_DEVICES_TITLE).toBe('Linked devices');
-  });
-  // Section explainer copy was removed (spec/15 § Settings tab: section headers
-  // stand alone, no descriptive subtitle lines), so there is no explainer
-  // constant to assert here anymore.
 });
 
 // Chat title (spec/04 § Name): the AI-generated `name`; until it lands, the

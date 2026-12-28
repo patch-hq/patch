@@ -6,6 +6,7 @@ import {
   switchTrack,
   trackFilter,
 } from '../src/branch-track.js';
+import { rootBranchId } from '../src/index.js';
 
 const graph = [
   { branchId: 'main', parentBranchId: null, forkFromSeq: null },
@@ -98,5 +99,11 @@ describe('switchTrack', () => {
     };
     expect(() => switchTrack(ws, 'c1', 'b2')).toThrow('closed');
     expect(ws.restartHistory).not.toHaveBeenCalled();
+  });
+});
+
+describe("a chat's main branch", () => {
+  it('keeps the id every stored chat already has: the chat id and -b0', () => {
+    expect(rootBranchId('chat_1')).toBe('chat_1-b0');
   });
 });

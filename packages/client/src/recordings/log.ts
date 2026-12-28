@@ -14,8 +14,9 @@ export interface NoteFacts {
   chatId: string;
   /** Text typed into the composer before the note, which leads the turn. */
   prefix: string;
-  format: 'wav' | 'm4a';
-  /** The clip's length in bytes; the stored audio is padded to whole samples. */
+  /** `pcm`: the stored audio is the recording itself (16 kHz mono samples), made into a WAV when it is sent. */
+  format: 'wav' | 'm4a' | 'pcm';
+  /** The clip's length in bytes; the stored audio is padded to whole samples (for `pcm`, the samples' own length). */
   bytes: number;
 }
 
@@ -52,7 +53,7 @@ export interface RecordingStore<T = unknown> {
   read(id: string): Promise<Int16Array>;
   patch(
     id: string,
-    change: Partial<Pick<RecordingMeta<T>, 'target' | 'sendAfter' | 'landed'>>,
+    change: Partial<Pick<RecordingMeta<T>, 'target' | 'sendAfter' | 'landed' | 'note'>>,
   ): Promise<void>;
   list(accountId: string): Promise<RecordingMeta<T>[]>;
   remove(id: string): Promise<void>;

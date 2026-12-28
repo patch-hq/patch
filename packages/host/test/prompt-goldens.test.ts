@@ -1,10 +1,10 @@
 // Golden prompts: what Patch writes for a model, captured from the code that builds it today.
 // The files live in packages/wire/test/golden/prompts (see the README there). This test fails when
-// the code's output and the files differ; `PROMPT_GOLDEN=update pnpm exec vitest run
+// the code's output and the manifest of their hashes differ; `PROMPT_GOLDEN=update pnpm exec vitest run
 // test/prompt-goldens.test.ts` rewrites them, which is a wording change and needs Tom's yes.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -38,17 +38,19 @@ describe('golden prompts', () => {
     expect(empty).toEqual(['agent.append.acp']);
   });
 
-  it('has a golden file for every prompt and a prompt for every file', () => {
-    const files = readdirSync(GOLDEN_DIR)
-      .filter((f) => f.endsWith('.txt'))
-      .map((f) => f.slice(0, -'.txt'.length))
-      .sort();
-    expect(Object.keys(rendered).sort()).toEqual(files);
+  const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
+  const recorded = (): Record<string, string> =>
+    JSON.parse(readFileSync(MANIFEST, 'utf8')) as Record<string, string>;
+
+  it('renders every prompt the manifest records and no other', () => {
+    expect(Object.keys(rendered).sort()).toEqual(Object.keys(recorded()).sort());
   });
 
-  for (const [key, text] of Object.entries(rendered)) {
-    it(key, () => {
-      expect(text).toBe(readFileSync(join(GOLDEN_DIR, `${key}.txt`), 'utf8'));
-    });
-  }
+  it('renders each prompt to the text the manifest has the hash of', () => {
+    const manifest = recorded();
+    const changed = Object.entries(rendered)
+      .filter(([key, text]) => sha(text) !== manifest[key])
+      .map(([key]) => key);
+    expect(changed).toEqual([]);
+  });
 });

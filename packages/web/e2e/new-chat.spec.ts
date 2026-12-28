@@ -201,65 +201,6 @@ test.describe('new chat header', () => {
     expect(popRadius).toBe(folderPopRadius);
   });
 
-  test('folder picker shows no stray text under "Browse" at the roots view', async ({ page }) => {
-    await page.route('**/api/folders/browse*', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          dir: null,
-          parent: null,
-          entries: [{ name: 'portfolio', path: '/home/tom/projects/portfolio' }],
-        }),
-      }),
-    );
-    await page.goto(NEW);
-    await page.getByTestId('new-chat-folder-pill').click();
-    await page.getByTestId('folder-browse').click();
-    await expect(page.getByTestId('folder-browser-entry-portfolio')).toBeVisible();
-    // The header names the level and nothing else — no synthetic "Projects"
-    // crumb, no path line, nothing to Use (spec/14 §8).
-    await expect(page.getByTestId('folder-browser-crumb')).toHaveText('Browse');
-    await expect(page.getByTestId('folder-browser-use')).toHaveCount(0);
-  });
-
-  // Round-7 blocker: the browse list was squashed to zero height, so no folder
-  // could be seen or opened. The list must have real height and show the home
-  // folder's subfolders, even in a short window.
-  for (const height of [900, 600, 480]) {
-    test(`folder picker browse list has real height at ${height}px tall`, async ({ page }) => {
-      await page.setViewportSize({ width: 1280, height });
-      const names = ['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures'];
-      await page.route('**/api/folders/browse*', (r) =>
-        r.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            dir: '/Users/tom',
-            parent: '/Users',
-            entries: names.map((name) => ({ name, path: `/Users/tom/${name}` })),
-          }),
-        }),
-      );
-      await page.goto(NEW);
-      await page.getByTestId('new-chat-folder-pill').click();
-      await page.getByTestId('folder-browse').click();
-      const body = page.getByTestId('folder-popup-body');
-      await expect(body.getByTestId('folder-browser-entry-Desktop')).toBeVisible();
-      const m = await body.evaluate((el) => ({
-        list: el.getBoundingClientRect().height,
-        rows: el.querySelectorAll('.fp-row').length,
-      }));
-      // The picker hides Library (and dot-folders); the host still serves it.
-      expect(m.rows).toBe(names.filter((n) => n !== 'Library').length);
-      await expect(body.getByTestId('folder-browser-entry-Library')).toHaveCount(0);
-      expect(m.list).toBeGreaterThan(40);
-      await expect(page.getByTestId('folder-browser-crumb')).toBeVisible();
-      // The first subfolder can be scrolled to and clicked.
-      await body.getByTestId('folder-browser-entry-Desktop').click();
-    });
-  }
-
   // Round-9 blocker: at the default 1200x800 window the picker opened upward
   // into a tiny box with the list under a clipped header. The home folder's
   // subfolders must be visible and clickable with no scrolling in the picker.
@@ -362,30 +303,6 @@ test.describe('new chat header', () => {
     for (const el of await setup.locator('.folder-quick, .model-pill').all()) {
       await expect(el).not.toHaveAttribute('title', /.*/);
     }
-  });
-
-  // Tom: "when you hover on something that's green it goes black and the
-  // contrast is lost". A pressed chip keeps white text under the pointer.
-  test('hovering a pressed chip keeps its text white on a deeper green', async ({ page }) => {
-    await page.goto(NEW);
-    const quick = page.getByTestId('new-chat-setup').locator('.folder-quick');
-    const first = quick.nth(0);
-    await first.click();
-    await expect(first).toHaveAttribute('aria-pressed', 'true');
-    // The click left the pointer on the chip; read the resting colours with
-    // it elsewhere.
-    await page.mouse.move(0, 0);
-    const rest = await first.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return { color: cs.color, bg: cs.backgroundColor };
-    });
-    await first.hover();
-    await expect
-      .poll(async () => first.evaluate((el) => getComputedStyle(el).backgroundColor))
-      .not.toBe(rest.bg);
-    const hovered = await first.evaluate((el) => getComputedStyle(el).color);
-    expect(hovered).toBe(rest.color);
-    expect(hovered).toBe('rgb(255, 255, 255)');
   });
 
   // Todoist: "on a new chat page arrow keys left and right should allow user

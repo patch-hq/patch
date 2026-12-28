@@ -219,6 +219,11 @@ export class RecordStore {
     return this.read(RECORD_READ.facts, { chatId });
   }
 
+  /** The seq a host taking the chat up gives its next entry. */
+  async nextSeq(chatId: string): Promise<number> {
+    return (await this.facts(chatId)).highWater + 1;
+  }
+
   /** The chat's turns in the order they began, a page at a time; `next` is the cursor for the page after. */
   turns(chatId: string, at: { after?: string; limit: number }) {
     return this.read<{ turns: unknown[]; next: string | null }>(RECORD_READ.turns, {

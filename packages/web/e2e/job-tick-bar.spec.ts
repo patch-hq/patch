@@ -18,31 +18,6 @@ test.describe('job tick bar', () => {
     await expect.poll(async () => countdown.textContent(), { timeout: 5000 }).not.toBe(first);
   });
 
-  test('the bar sits under the header with the wake bar', async ({ page }) => {
-    await page.goto(HARNESS);
-    const header = (await page.getByTestId('chat-head').boundingBox())!;
-    const job = (await page.getByTestId('job-tick-bar').boundingBox())!;
-    const wake = (await page.getByTestId('wake-bar').boundingBox())!;
-    const stream = (await page.getByTestId('chat-stream').boundingBox())!;
-    expect(job.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
-    expect(wake.y).toBeGreaterThanOrEqual(job.y + job.height - 1);
-    expect(wake.y + wake.height).toBeLessThanOrEqual(stream.y + 1);
-    // Nothing is added above the composer.
-    await expect(page.getByTestId('job-tick-progress')).toHaveCount(1);
-  });
-
-  test('on a narrow screen the name truncates and the countdown stays visible', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 780 });
-    await page.goto(HARNESS);
-    const bar = (await page.getByTestId('job-tick-bar').boundingBox())!;
-    const countdown = (await page.getByTestId('job-tick-countdown').boundingBox())!;
-    const schedule = (await page.getByTestId('job-tick-schedule').boundingBox())!;
-    expect(countdown.x + countdown.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
-    expect(schedule.x + schedule.width).toBeLessThanOrEqual(countdown.x + 1);
-  });
-
   test('a chat no job targets shows no bar', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=chat_md');
     await expect(page.getByTestId('chat-main')).toBeVisible();

@@ -22,6 +22,7 @@ export const CHANGE_LABELS: Readonly<Record<string, string>> = {
   'draft.sync': 'Draft',
   'job.create': 'New job',
   'job.patch': 'Job change',
+  'job.delete': 'Delete job',
   'pad.patch': 'Pad change',
   'view.mark': 'Answer',
   'view.send': 'Send',

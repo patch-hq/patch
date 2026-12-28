@@ -2,6 +2,7 @@ import { type MaybeAsync } from '../session/maybeAsync.js';
 import { SPECIAL_THREAD_IDS, type ChatStoppedEvent } from '@patch/wire';
 import { parseLeadingGoal } from '../goalCommand.js';
 import { type SendInputOptions } from '../sendOptions.js';
+import type { ChatState } from '../chatState.js';
 import type { TurnEnd } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import { buildHookAdviceBlock } from './agentResponseHooks.js';
@@ -65,6 +66,18 @@ export class Intake {
     );
   }
 
+  /**
+   * Only a person's new message is free of the chat's restriction. A message whose sender keeps no
+   * mark of its own, and a retry, is as restricted as the chat it lands in.
+   */
+  private restrictedAs(req: SendInputOptions, state: ChatState): boolean {
+    if (isPersonsMessage(req) && req.retryOfSeq === undefined) return req.restricted === true;
+    return (
+      state.restricted === true ||
+      (req.restricted ?? this.host.permissionMode.restrictedNow(req.chatId))
+    );
+  }
+
   private activeBranchOf(chatId: string): string {
     return this.host.chatEvents.branchIdFor(chatId);
   }
@@ -96,8 +109,7 @@ export class Intake {
     if (req.retryOfSeq !== undefined && state.lastError != null) {
       if (await this.host.sessionTurns.carryOn(req.chatId)) return;
     }
-    // What a restricted chat starts on its own is restricted, whichever way it was scheduled.
-    if (state.restricted === true && !isPersonsMessage(req)) req.restricted = true;
+    req.restricted = this.restrictedAs(req, state);
     this.host.delegates.rearm(req.chatId);
     const released =
       req.deliver === undefined ? this.host.admission.answerQuestions(req) : undefined;

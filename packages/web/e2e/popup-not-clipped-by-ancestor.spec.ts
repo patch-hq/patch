@@ -6,14 +6,21 @@ import { test, expect } from '@playwright/test';
 // rows. The earlier fixes capped the list to the room under the chat HEADER,
 // which is higher than the stream's own top edge, so on a tall window the list
 // still overshot the stream.
+//
+// On a short phone window the list opens upward, and its height was once capped
+// to the room above the anchor rather than the room above the header, so the
+// first rows slid under the header; it must also stay inside the window and,
+// when capped, scroll inside itself.
 const NEW = '/app/dev-harness.html?chat=new';
 
 for (const [width, height] of [
   [1280, 900],
   [1280, 700],
   [390, 600],
+  [390, 420],
+  [390, 340],
 ] as const) {
-  test(`model list on a ${width}x${height} window is not clipped by any ancestor`, async ({
+  test(`model list on a ${width}x${height} window is not clipped, and stays below the header and inside the window`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
@@ -46,5 +53,14 @@ for (const [width, height] of [
       return out;
     });
     expect(clipped).toEqual([]);
+
+    const head = (await page.getByTestId('chat-head').boundingBox())!;
+    const box = (await popup.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(head.y + head.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    if (height < 500) {
+      const scrolls = await popup.evaluate((el) => el.scrollHeight > el.clientHeight);
+      expect(scrolls).toBe(true);
+    }
   });
 }

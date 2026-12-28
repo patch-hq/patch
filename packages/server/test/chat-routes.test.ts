@@ -1,6 +1,6 @@
 // Group 7: REST chat routes (POST /api/chats, GET /api/chats[/:id]).
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -256,21 +256,6 @@ describe('chat REST routes', () => {
       expect(res.statusCode).toBe(202);
       const sent = hostLink.sent.find((x) => x.event.type === 'chat.spawn_request');
       expect(sent?.event.type === 'chat.spawn_request' && sent.event.model).toBe('openai/gpt-5');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats requires JWT', async () => {
-    const { registry } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats',
-        payload: { hostId: 'd1', folder: '/x' },
-      });
-      expect(res.statusCode).toBe(401);
     } finally {
       await built.app.close();
     }
@@ -591,17 +576,6 @@ describe('chat REST routes', () => {
       // Pin the absolute values too, so a bug that made BOTH sides equally
       // wrong (e.g. every filter collapsing to the same list) still fails.
       expect(counts).toEqual({ archived: 2, snoozed: 3, hidden: 0, deleted: 1 });
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/counts requires auth', async () => {
-    const { registry } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({ method: 'GET', url: '/api/chats/counts' });
-      expect(res.statusCode).toBe(401);
     } finally {
       await built.app.close();
     }
@@ -1068,21 +1042,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('GET /api/chats/:id/history returns 404 for an unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/nope/history',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('GET /api/chats/:id/history rejects a non-numeric since with 400 (NO FALLBACK)', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -1104,20 +1063,6 @@ describe('chat REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(res.statusCode).toBe(400);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/:id/history requires auth (401)', async () => {
-    const { registry } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/anything/history',
-      });
-      expect(res.statusCode).toBe(401);
     } finally {
       await built.app.close();
     }
@@ -1262,21 +1207,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('GET /api/chats/:id returns 404 on missing chat (NO FALLBACK)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/nope',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('POST /api/chats/:id/send-to forwards chat.input to host-link', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -1303,41 +1233,6 @@ describe('chat REST routes', () => {
         expect(sent.event.localId).toBe('local-1');
         expect(sent.event.origin).toBe('machine');
       }
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/send-to returns 404 for an unknown chat (H1-d3)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_xyz/send-to',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { message: 'misrouted' },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_xyz' });
-      // NO SILENT FALLBACK: the turn must NOT have been forwarded.
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.input')).toBeUndefined();
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/stop returns 404 on unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/nope/stop',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
     } finally {
       await built.app.close();
     }
@@ -1477,21 +1372,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/rotate returns 404 on unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/thread_manager/rotate',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('POST /api/chats/:id/archive forwards chat.archive_request', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -1566,26 +1446,6 @@ describe('chat REST routes', () => {
       expect(res.json()).toMatchObject({ cancelled: { watches: 2, agents: 1 } });
       expect(sent).toContain('chat.archive_request');
     });
-  });
-
-  it('POST /api/chats/:id/archive returns 404 on unknown chat (H1-d0-4)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/archive',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { archived: true },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_zzz999' });
-      // No-op: nothing forwarded to the host for a missing chat.
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.archive_request')).toBeUndefined();
-    } finally {
-      await built.app.close();
-    }
   });
 
   it('POST /api/chats/:id/hide no longer accepts untilComplete', async () => {
@@ -1663,25 +1523,6 @@ describe('chat REST routes', () => {
       expect(res.statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.pin_request');
       expect(sent).toBeDefined();
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/pin returns 404 on unknown chat (H1-d0-3)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/pin',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { pinned: true },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_zzz999' });
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.pin_request')).toBeUndefined();
     } finally {
       await built.app.close();
     }
@@ -1787,24 +1628,6 @@ describe('chat REST routes', () => {
       expect(res.statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.goal_request');
       expect(sent && sent.event.type === 'chat.goal_request' && sent.event.goals).toBe(null);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/goal returns 404 on unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/goal',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { goals: null },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.goal_request')).toBeUndefined();
     } finally {
       await built.app.close();
     }
@@ -1920,24 +1743,6 @@ describe('chat REST routes', () => {
       expect(res.statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.loop_request');
       expect(sent && sent.event.type === 'chat.loop_request' && sent.event.loop).toBe(null);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/loop returns 404 on unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/loop',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { loop: { message: 'x', every: '1m' } },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.loop_request')).toBeUndefined();
     } finally {
       await built.app.close();
     }
@@ -2083,24 +1888,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/todos returns 404 on unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/todos',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { todos: [] },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.todos_request')).toBeUndefined();
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('GET /api/chats carries the task list the host last reported', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -2172,24 +1959,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/rename returns 404 on unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/rename',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { name: 'x' },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.rename_request')).toBeUndefined();
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('POST /api/chats/:id/rename rejects a body with no name', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -2203,24 +1972,6 @@ describe('chat REST routes', () => {
         payload: { title: 'wrong key' },
       });
       expect(res.statusCode).toBe(400);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.rename_request')).toBeUndefined();
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/rename requires auth', async () => {
-    const { registry } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/rename',
-        payload: { name: 'Sneaky' },
-      });
-      expect(res.statusCode).toBe(401);
       expect(hostLink.sent.find((s) => s.event.type === 'chat.rename_request')).toBeUndefined();
     } finally {
       await built.app.close();
@@ -2293,24 +2044,6 @@ describe('chat REST routes', () => {
       expect(res.statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.reminder_request');
       expect(sent && sent.event.type === 'chat.reminder_request' && sent.event.reminder).toBe(null);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST /api/chats/:id/reminder returns 404 on unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/chat_does_not_exist_zzz999/reminder',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { reminder: 'x' },
-      });
-      expect(res.statusCode).toBe(404);
-      expect(hostLink.sent.find((s) => s.event.type === 'chat.reminder_request')).toBeUndefined();
     } finally {
       await built.app.close();
     }
@@ -2559,71 +2292,8 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/restore returns 404 for an unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/nope-zzz/restore',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   // ---- coverage top-up: auth gate on every route (each route has its own
   // try/catch around requireAuth, so each is a distinct branch to exercise) ----
-  it('every route rejects a request without a bearer with 401', async () => {
-    const { registry } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const routes: Array<{ method: 'GET' | 'POST' | 'DELETE'; url: string }> = [
-        { method: 'POST', url: '/api/chats' },
-        { method: 'GET', url: '/api/chats' },
-        { method: 'GET', url: '/api/chats/whatever' },
-        { method: 'GET', url: '/api/chats/whatever/history' },
-        { method: 'POST', url: '/api/chats/whatever/send-to' },
-        { method: 'GET', url: '/api/chats/whatever/background-task-stats?taskIds=b1' },
-        { method: 'GET', url: '/api/skills?folder=/x' },
-        { method: 'GET', url: '/api/models?hostId=d1' },
-        { method: 'POST', url: '/api/chats/whatever/stop' },
-        { method: 'DELETE', url: '/api/chats/whatever' },
-        { method: 'POST', url: '/api/chats/whatever/archive' },
-        { method: 'POST', url: '/api/chats/whatever/pin' },
-        { method: 'POST', url: '/api/chats/whatever/restore' },
-        { method: 'POST', url: '/api/threads/manager/send-to' },
-      ];
-      for (const r of routes) {
-        const res = await built.app.inject({ method: r.method, url: r.url });
-        expect(res.statusCode, `${r.method} ${r.url}`).toBe(401);
-      }
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('every route rejects a JWT that fails signature verification with 401', async () => {
-    // Exercises the requireAuth `catch { throw generic(); }` branch (an
-    // authorization header is present but verifySurfaceCredential throws),
-    // distinct from the "missing bearer" branch above.
-    const { registry } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const badAuth = { authorization: 'Bearer not-a-real-jwt-at-all' };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats',
-        headers: badAuth,
-      });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('GET /api/chats/:id returns the chat summary on success', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -3478,6 +3148,266 @@ describe('chat REST routes', () => {
     }
   }, 8_000);
 
+  // Each of these is refused before anything is read or sent to the host, so one
+  // boot serves them all; the check after each case proves it left nothing behind.
+  describe('refusals that change nothing', () => {
+    let app: Awaited<ReturnType<typeof makeApp>>['app'];
+    let hostLink: InProcessHostLink;
+    let jwt: string;
+    let groupDir: string;
+    let sentAtBoot: number;
+    beforeAll(async () => {
+      groupDir = mkdtempSync(join(tmpdir(), 'patch-chat-refusals-'));
+      const user = generateUserKeypair(() => new Uint8Array(32).fill(20));
+      const registry = Registry.load(groupDir);
+      registry.bootstrapAccount({ keypair: user });
+      registry.upsertSurface({
+        surfaceId: 'srf-rest',
+        surfaceKind: 'terminal',
+        label: 'cli',
+        issuedAt: 1,
+      });
+      jwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-rest',
+        surfaceKind: 'terminal',
+        label: 'cli',
+      });
+      registry.setDaemonKey({ hostId: 'd1', publicKey: user.publicKey, issuedAt: 1 });
+      hostLink = new InProcessHostLink();
+      ({ app } = await makeApp({ registry, hostLink }));
+      sentAtBoot = hostLink.sent.length;
+    });
+    afterAll(async () => {
+      await app.close();
+      rmSync(groupDir, { recursive: true, force: true });
+    });
+    afterEach(() => {
+      expect(hostLink.sent).toHaveLength(sentAtBoot);
+    });
+
+    it('GET /api/chats/:id/history returns 404 for an unknown chat', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/chats/nope/history',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('GET /api/chats/:id returns 404 on missing chat (NO FALLBACK)', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/chats/nope',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('POST /api/chats/:id/send-to returns 404 for an unknown chat (H1-d3)', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_xyz/send-to',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { message: 'misrouted' },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_xyz' });
+      // NO SILENT FALLBACK: the turn must NOT have been forwarded.
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.input')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/stop returns 404 on unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/nope/stop',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('POST /api/chats/:id/rotate returns 404 on unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/thread_manager/rotate',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('POST /api/chats/:id/archive returns 404 on unknown chat (H1-d0-4)', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_zzz999/archive',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { archived: true },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_zzz999' });
+      // No-op: nothing forwarded to the host for a missing chat.
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.archive_request')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/pin returns 404 on unknown chat (H1-d0-3)', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_zzz999/pin',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { pinned: true },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: 'chat not found: chat_does_not_exist_zzz999' });
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.pin_request')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/goal returns 404 on unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_zzz999/goal',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { goals: null },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.goal_request')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/loop returns 404 on unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_zzz999/loop',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { loop: { message: 'x', every: '1m' } },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.loop_request')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/todos returns 404 on unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_zzz999/todos',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { todos: [] },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.todos_request')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/rename returns 404 on unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_zzz999/rename',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { name: 'x' },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.rename_request')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/reminder returns 404 on unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/chat_does_not_exist_zzz999/reminder',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { reminder: 'x' },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.reminder_request')).toBeUndefined();
+    });
+
+    it('POST /api/chats/:id/restore returns 404 for an unknown chat', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/nope-zzz/restore',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('DELETE /api/chats/:id returns 404 for an unknown chat', async () => {
+      const res = await app.inject({
+        method: 'DELETE',
+        url: '/api/chats/never-existed',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('every route rejects a request without a bearer with 401', async () => {
+      const routes: Array<{ method: 'GET' | 'POST' | 'DELETE'; url: string }> = [
+        { method: 'POST', url: '/api/chats' },
+        { method: 'GET', url: '/api/chats' },
+        { method: 'GET', url: '/api/chats/whatever' },
+        { method: 'GET', url: '/api/chats/whatever/history' },
+        { method: 'POST', url: '/api/chats/whatever/send-to' },
+        { method: 'GET', url: '/api/chats/whatever/background-task-stats?taskIds=b1' },
+        { method: 'GET', url: '/api/skills?folder=/x' },
+        { method: 'GET', url: '/api/models?hostId=d1' },
+        { method: 'POST', url: '/api/chats/whatever/stop' },
+        { method: 'DELETE', url: '/api/chats/whatever' },
+        { method: 'POST', url: '/api/chats/whatever/archive' },
+        { method: 'POST', url: '/api/chats/whatever/pin' },
+        { method: 'POST', url: '/api/chats/whatever/restore' },
+        { method: 'POST', url: '/api/threads/manager/send-to' },
+      ];
+      for (const r of routes) {
+        const res = await app.inject({ method: r.method, url: r.url });
+        expect(res.statusCode, `${r.method} ${r.url}`).toBe(401);
+      }
+    });
+
+    it('every route rejects a JWT that fails signature verification with 401', async () => {
+      // Exercises the requireAuth `catch { throw generic(); }` branch (an
+      // authorization header is present but verifySurfaceCredential throws),
+      // distinct from the "missing bearer" branch above.
+      const badAuth = { authorization: 'Bearer not-a-real-jwt-at-all' };
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/chats',
+        headers: badAuth,
+      });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('GET /api/chats/folders requires a surface credential (NO FALLBACK)', async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/chats/folders' });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('POST /api/chats/:id/rename requires auth', async () => {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/rename',
+        payload: { name: 'Sneaky' },
+      });
+      expect(res.statusCode).toBe(401);
+      expect(hostLink.sent.find((s) => s.event.type === 'chat.rename_request')).toBeUndefined();
+    });
+
+    it('GET /api/chats/counts requires auth', async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/chats/counts' });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('POST /api/chats requires JWT', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/chats',
+        payload: { hostId: 'd1', folder: '/x' },
+      });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('GET /api/chats/:id/history requires auth (401)', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/chats/anything/history',
+      });
+      expect(res.statusCode).toBe(401);
+    });
+  });
+
   it('POST /api/chats/:id/stop succeeds and forwards chat.stop_request', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -3628,21 +3558,6 @@ describe('chat REST routes', () => {
       expect(away.json()).toMatchObject({ error: 'host_offline' });
       const sent = hostLink.sent.filter((s) => s.event.type === 'chat.resume_now_request');
       expect(sent).toHaveLength(1);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('DELETE /api/chats/:id returns 404 for an unknown chat', async () => {
-    const { registry, jwt } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'DELETE',
-        url: '/api/chats/never-existed',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
     } finally {
       await built.app.close();
     }
@@ -4045,17 +3960,6 @@ describe('chat REST routes', () => {
       const body = res.json() as { folders: { folder: string; lastUpdated: number }[] };
       expect(body.folders.map((f) => f.folder)).toEqual(['/shared']);
       expect(body.folders[0]?.lastUpdated).toBe(30);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/folders requires a surface credential (NO FALLBACK)', async () => {
-    const { registry } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({ method: 'GET', url: '/api/chats/folders' });
-      expect(res.statusCode).toBe(401);
     } finally {
       await built.app.close();
     }

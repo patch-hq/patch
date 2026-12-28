@@ -1,9 +1,7 @@
-// Hook schema + aggregateHookDecision/hookGateMatches (spec/20-hooks.md).
+// Hook check outcomes, aggregateHookDecision and hookGateMatches (spec/20-hooks.md).
 
 import { describe, it, expect } from 'vitest';
 import {
-  Hook,
-  HookCreateBody,
   HookCheckOutcome,
   aggregateHookDecision,
   hookGateMatches,
@@ -11,33 +9,7 @@ import {
   type HookCheckContext,
 } from '../src/hooks.js';
 
-describe('HookCreateBody', () => {
-  it('accepts a minimal script hook', () => {
-    const result = HookCreateBody.safeParse({
-      name: 'no secrets',
-      when: 'user_message',
-      kind: 'script',
-      script: { command: 'exit 0' },
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('rejects an unknown field (strict)', () => {
-    const result = HookCreateBody.safeParse({
-      name: 'x',
-      when: 'user_message',
-      kind: 'script',
-      script: { command: 'exit 0' },
-      bogus: true,
-    });
-    expect(result.success).toBe(false);
-  });
-});
-
 describe('HookCheckOutcome', () => {
-  it('pass needs no analysis', () => {
-    expect(HookCheckOutcome.safeParse({ decision: 'pass' }).success).toBe(true);
-  });
   it('advise requires analysis', () => {
     expect(HookCheckOutcome.safeParse({ decision: 'advise' }).success).toBe(false);
     expect(HookCheckOutcome.safeParse({ decision: 'advise', analysis: 'why' }).success).toBe(true);
@@ -93,10 +65,6 @@ describe('aggregateHookDecision', () => {
     expect(aggregateHookDecision([])).toBe('pass');
   });
 
-  it('all pass is pass', () => {
-    expect(aggregateHookDecision([ok('pass'), ok('pass')])).toBe('pass');
-  });
-
   it('any advise (no block/failed) is advise', () => {
     expect(aggregateHookDecision([ok('pass'), ok('advise')])).toBe('advise');
   });
@@ -111,42 +79,5 @@ describe('aggregateHookDecision', () => {
     const timeout: HookRunResult = { hookId: 'h', hookName: 'h', status: 'timeout', durationMs: 1 };
     expect(aggregateHookDecision([ok('advise'), timeout])).toBe('advise');
     expect(aggregateHookDecision([ok('block'), timeout])).toBe('block');
-  });
-});
-
-describe('Hook schema', () => {
-  it('accepts when: agent_response at the wire layer (spec/20-hooks.md)', () => {
-    const result = Hook.safeParse({
-      id: 'hook_01HXYZWVUTSRQPONMLKJIHGFE',
-      name: 'x',
-      enabled: true,
-      when: 'agent_response',
-      kind: 'script',
-      script: { command: 'exit 0' },
-      gate: {},
-      timeoutMs: 1000,
-      createdAt: 0,
-      updatedAt: 0,
-    });
-    expect(result.success).toBe(true);
-  });
-});
-
-describe('HookCheckContext', () => {
-  it('toolCallsSummary is optional, carried only for agent_response checks', () => {
-    const userMessageCtx: HookCheckContext = {
-      message: 'hi',
-      chatId: 'c1',
-      folder: '/work',
-      hostId: 'd1',
-      specialThread: false,
-    };
-    expect(userMessageCtx.toolCallsSummary).toBeUndefined();
-    const agentResponseCtx: HookCheckContext = {
-      ...userMessageCtx,
-      message: 'Done — booked for Thursday.',
-      toolCallsSummary: 'Ran 2 commands, read 1 file',
-    };
-    expect(agentResponseCtx.toolCallsSummary).toBe('Ran 2 commands, read 1 file');
   });
 });

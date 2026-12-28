@@ -27,8 +27,8 @@
      wordmark's type set the row's height, and this records where that lands so
      the shell can seat the lights on it. */
   --overlay-titlebar-lights-centre: 37px;
-  /* The lights' own bottom edge (TRAFFIC_LIGHT_POSITION.y + TRAFFIC_LIGHT_DIAMETER
-     in window-chrome.ts): 31 + 12. Read by the banner min-height below — unlike
+  /* The lights' own bottom edge (TRAFFIC_LIGHT_POSITION.y in
+     window-chrome.ts, plus the 12px button): 31 + 12. Read by the banner min-height below — unlike
      .sb-brand, a banner's height is its own text, not a tuned row, so nothing
      stops it falling short of the lights and cutting them at the seam with
      whatever renders next (Tom, App Updates: "window controls are overlapped by

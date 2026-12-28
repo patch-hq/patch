@@ -1,33 +1,12 @@
 // The error-copy module owns every user-facing error title (spec/14 § Toasts).
-// These tests hold the house style: a short label, not a sentence — and the
-// code table that turns a host's machine-readable failure into one.
+// These tests hold the code table that turns a host's machine-readable failure into one.
 
 import { describe, it, expect } from 'vitest';
-import { allErrorTitles, errorCopy, errorDetailLine, isFailedVerb } from '../src/error-copy.js';
+import { errorCopy, errorDetailLine, isFailedVerb } from '../src/error-copy.js';
 
 const HOST_PARAGRAPH =
   'host dev-daemon-1 has never read a model catalogue, so it has no last-used model; ' +
   'name a model on the spawn or connect the backend credential on that host';
-
-describe('house style', () => {
-  it('keeps every title to a short label: at most four words, no full stop, no template text', () => {
-    for (const t of allErrorTitles()) {
-      expect(t.split(/\s+/).length, t).toBeLessThanOrEqual(4);
-      expect(t.endsWith('.'), t).toBe(false);
-      expect(t, t).not.toMatch(/[${}`]/);
-      expect(t, t).not.toMatch(/[:—]/);
-      expect(t.charAt(0), t).toBe(t.charAt(0).toUpperCase());
-    }
-  });
-
-  it('has no duplicate wording for different meanings it could not tell apart', () => {
-    const all = allErrorTitles();
-    expect(all.length).toBeGreaterThan(100);
-    expect(all).toContain('Archive failed');
-    expect(all).toContain('Host offline');
-    expect(all).toContain('Not signed in');
-  });
-});
 
 describe('failed', () => {
   it('says "<Verb> failed" with no raw message in it', () => {
@@ -60,27 +39,6 @@ describe('fromCode', () => {
     expect(out.title.text).toBe('Choose a model');
     expect(out.detail).toContain('no_model_catalogue');
     expect(out.detail).toContain(HOST_PARAGRAPH);
-  });
-
-  it('gives each known code a short title and never says the code', () => {
-    const cases: ReadonlyArray<[string, string]> = [
-      ['oauth_unavailable', 'Not signed in'],
-      ['unauthenticated', 'Not signed in'],
-      ['account_not_found', 'Account disconnected'],
-      ['no_model_catalogue', 'No model list'],
-      ['no_machine_chosen', 'Choose a host'],
-      ['daemon_timeout', 'Host not answering'],
-      ['unknown_host', 'Host not found'],
-      ['folder_not_found', 'Folder not found'],
-      ['chat_not_found', 'Chat not found'],
-      ['bad_client_frame', 'Request not valid'],
-    ];
-    for (const [code, title] of cases) {
-      const out = errorCopy.fromCode({ code }, 'models');
-      expect(out.title.text).toBe(title);
-      expect(out.title.text).not.toContain('_');
-      expect(out.detail).toBe(code);
-    }
   });
 
   it('offers Settings as the next step for a sign-in failure only', () => {

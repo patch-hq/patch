@@ -27,10 +27,10 @@ export function permissionModeChangeLine(mode: PermissionMode, automatic = false
   return automatic ? `Permission mode → ${mode} (set by Claude Code)` : `Permission mode → ${mode}`;
 }
 
-import { chatDirOf } from './meta.js';
-import { latestTurnRestricted } from './session/ledger.js';
+import { ledgerLeftRestricted } from './session/ledger.js';
+import { turnKey } from './turnControl.js';
 
-export type PermissionModeHost = ChatPart<'metaStore', 'permissionModeDefault'>;
+export type PermissionModeHost = ChatPart<'sessionTurns', 'permissionModeDefault'>;
 
 /**
  * Every chat's permission mode and the host's defaults for new ones. A mode
@@ -40,7 +40,7 @@ export type PermissionModeHost = ChatPart<'metaStore', 'permissionModeDefault'>;
 export class ChatPermissionMode {
   private hostDefault: SdkPermissionMode;
   private readonly announcedDegrades = new Set<string>();
-  /** Whether each chat's latest prompted turn was a restricted one; absent until asked or told. */
+  /** Whether each branch's latest prompted turn was a restricted one; absent until asked or told. */
   private readonly restricted = new Map<string, boolean>();
 
   constructor(private readonly host: PermissionModeHost) {
@@ -56,28 +56,37 @@ export class ChatPermissionMode {
     return state.permissionMode;
   }
 
-  /** The chat's mode, held to the restriction from a restricted turn until the next prompted one. */
-  running(chatId: string): SdkPermissionMode {
+  /** The mode a branch runs under, held to the restriction from a restricted turn until the next prompted one. */
+  running(chatId: string, branchId = this.host.events.branchIdFor(chatId)): SdkPermissionMode {
     const mode = this.of(chatId);
-    return this.inRestrictedTurn(chatId) ? restriction(mode).permissionMode : mode;
+    return this.inRestrictedTurn(chatId, branchId) ? restriction(mode).permissionMode : mode;
   }
 
   /**
-   * Whether the latest prompted turn was restricted. It outlasts that turn, since the agent can act
-   * after it, and after a restart it is read from the chat's ledger.
+   * Whether a branch's latest prompted turn was restricted. It outlasts that turn, since the agent
+   * can act after it, and after a restart it is read from the branch's ledger.
    */
-  inRestrictedTurn(chatId: string): boolean {
-    let restricted = this.restricted.get(chatId);
+  inRestrictedTurn(chatId: string, branchId: string): boolean {
+    const key = turnKey(chatId, branchId);
+    let restricted = this.restricted.get(key);
     if (restricted === undefined) {
-      restricted = latestTurnRestricted(chatDirOf(this.host.metaStore, chatId));
-      this.restricted.set(chatId, restricted);
+      restricted = ledgerLeftRestricted(this.host.sessionTurns.ledgerPathOf(chatId, branchId));
+      this.restricted.set(key, restricted);
     }
     return restricted;
   }
 
-  /** Whether what the chat sends or schedules now is restricted. */
+  /**
+   * Whether what the chat sends or schedules now is restricted. A call names its chat, not its
+   * branch, so any branch with a process counts beside the active one.
+   */
   restrictedNow(chatId: string): boolean {
-    return this.host.chatState.get(chatId)?.restricted === true || this.inRestrictedTurn(chatId);
+    if (this.host.chatState.get(chatId)?.restricted === true) return true;
+    const active = this.host.metaStore.read(chatId)?.activeBranchId;
+    if (active === undefined) return false;
+    return [active, ...this.host.sessionTurns.liveBranches(chatId)].some((branchId) =>
+      this.inRestrictedTurn(chatId, branchId),
+    );
   }
 
   /** The host-wide default currently in force. */
@@ -132,10 +141,11 @@ export class ChatPermissionMode {
     chatId: string,
     model: string | undefined,
     accessToken: string,
-    restricted = false,
+    branchId: string,
+    restricted: boolean,
   ): SdkPermissionMode {
-    this.restricted.set(chatId, restricted);
-    const configured = this.running(chatId);
+    this.restricted.set(turnKey(chatId, branchId), restricted);
+    const configured = this.running(chatId, branchId);
     const resolved =
       model === undefined ? { mode: configured } : resolvePermissionModeForModel(configured, model);
     if (resolved.mode === 'auto' && isAnthropicApiKey(accessToken)) {

@@ -180,6 +180,14 @@ export class SessionTurns {
     return false;
   }
 
+  /** The branches whose agent has a process. */
+  liveBranches(chatId: string): string[] {
+    return this.registry
+      .of(chatId)
+      .filter(({ session }) => session.state !== 'closed')
+      .map(({ branchId }) => branchId);
+  }
+
   /** Whether the chat's own agent is working: starting a process or busy with a turn. */
   isWorking(chatId: string): boolean {
     // A chat whose record is gone (deleted, or its home removed) has nothing working.
@@ -506,7 +514,11 @@ export class SessionTurns {
         this.host,
         turns.runner!.request(),
         this.processBranch(chatId, branchId, turns.side),
-        { uuid: '', fork: undefined, restricted: session.startedEntries().some(isRestrictedEntry) },
+        {
+          uuid: '',
+          fork: undefined,
+          restricted: this.host.permissionMode.inRestrictedTurn(chatId, branchId),
+        },
         new AbortController(),
         undefined,
         left,
@@ -546,7 +558,7 @@ export class SessionTurns {
     return root.branchId;
   }
 
-  private ledgerPathOf(chatId: string, branchId: string): string {
+  ledgerPathOf(chatId: string, branchId: string): string {
     return ledgerPath(chatDirOf(this.host.metaStore, chatId), branchId, this.rootBranch(chatId));
   }
 
@@ -645,6 +657,7 @@ export class SessionTurns {
             chatId,
             state.model,
             turns.accessToken,
+            branchId,
             isRestrictedEntry(entry),
           ),
         };
@@ -895,24 +908,13 @@ export class SessionTurns {
     // The agent went idle with a turn still open: it ended without a result.
     const closed = await this.endOpenTurn(turns, undefined);
     if (turns.side) {
-      this.nameBranch(chatId, turns.branchId);
+      host.titles.nameBranch(chatId, turns.branchId);
     } else {
       if (turns.last?.naturalEnd === 'completed') settleChat(host, turns.last);
       else if (!closed) host.emitState(chatId);
       host.intake.announceStopped(chatId);
     }
     this.release(chatId, turns);
-  }
-
-  /** A side branch is named from its first message once it has run, unless it already has a name. */
-  private nameBranch(chatId: string, branchId: string): void {
-    const branch = this.host.branches.graph(chatId).branches.find((b) => b.branchId === branchId);
-    if (branch !== undefined && !branch.name)
-      this.host.branches.generateName(
-        chatId,
-        branchId,
-        this.host.branches.trackText(chatId, branchId).first,
-      );
   }
 
   private async failed(

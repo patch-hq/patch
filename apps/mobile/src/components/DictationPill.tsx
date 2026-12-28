@@ -16,6 +16,7 @@ import { Mic, Send, X, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
 import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
+import { useVoiceStore } from '../stores/voiceStore';
 import { useLinkDown, splitLiveWords } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
@@ -25,6 +26,10 @@ export function DictationPill(): React.ReactElement | null {
   const covered = useDictationSessionStore(
     (s) => s.session !== null && (s.shown[s.session.target.key] ?? 0) === 0,
   );
+  // A voice note being sent has its own overlay: the two never show the same thing at once.
+  const overlayHasIt = useVoiceStore(
+    (v) => v.voiceNoteState === 'sending' && v.voiceNoteChatId === session?.target.key,
+  );
   const waiting = useLinkDown();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -33,7 +38,7 @@ export function DictationPill(): React.ReactElement | null {
   const drag = React.useRef({ startX: 0, startY: 0, baseX: 0, baseY: 0 });
   const scroll = React.useRef<ScrollViewInstance>(null);
   const follow = useFollowEnd(scroll);
-  if (!session || !covered) return null;
+  if (!session || !covered || (session.recording?.note && overlayHasIt)) return null;
 
   const listening = session.phase === 'listening';
   const { settled, fresh } = splitLiveWords(session.partial);

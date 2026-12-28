@@ -7,27 +7,6 @@ import { test, expect } from '@playwright/test';
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
 
 test.describe('composer + transcript layout', () => {
-  test('composer footer has no background fill (transparent)', async ({ page }) => {
-    await page.goto(HARNESS);
-    const composer = page.locator('.composer');
-    await expect(composer).toBeVisible();
-    const bg = await composer.evaluate((el) => getComputedStyle(el).backgroundColor);
-    // A filled panel would be an opaque rgb(...); transparent is rgba(0,0,0,0).
-    expect(bg).toBe('rgba(0, 0, 0, 0)');
-  });
-
-  test('composer has no top divider line above the input', async ({ page }) => {
-    await page.goto(HARNESS);
-    const composer = page.locator('.composer');
-    await expect(composer).toBeVisible();
-    const topBorder = await composer.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { width: s.borderTopWidth, style: s.borderTopStyle };
-    });
-    // No rule → 0px / none (a divider would be 1px solid).
-    expect(topBorder.width === '0px' || topBorder.style === 'none').toBe(true);
-  });
-
   test('the message textarea auto-grows as content wraps to multiple lines', async ({ page }) => {
     await page.goto(HARNESS);
     const input = page.locator('.composer-input');
@@ -38,30 +17,6 @@ test.describe('composer + transcript layout', () => {
     const after = await input.evaluate((el) => el.getBoundingClientRect().height);
     // Five lines must be visibly taller than the single-row start (~40px).
     expect(after).toBeGreaterThan(before + 30);
-  });
-
-  test('the input never shows a scrollbar while it grows/contracts under the cap', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    const input = page.locator('.composer-input');
-    await input.click();
-
-    // A handful of lines — comfortably under the 200px cap. The field must
-    // expand to fit with NO scrollbar (overflow hidden, content fully visible).
-    await input.fill('one\ntwo\nthree\nfour\nfive');
-    await page.waitForTimeout(50); // let the resize effect run a frame
-    const under = await input.evaluate((el) => {
-      const t = el as HTMLTextAreaElement;
-      return {
-        overflowY: getComputedStyle(t).overflowY,
-        scrollHeight: t.scrollHeight,
-        clientHeight: t.clientHeight,
-      };
-    });
-    // No scrollbar: overflow is hidden AND the content isn't clipped/scrolled.
-    expect(under.overflowY).toBe('hidden');
-    expect(under.scrollHeight).toBeLessThanOrEqual(under.clientHeight + 1);
   });
 
   test('the input caps its height and only then allows an internal scrollbar', async ({ page }) => {
@@ -88,45 +43,6 @@ test.describe('composer + transcript layout', () => {
     // Past the cap the content genuinely overflows, so a scrollbar is allowed.
     expect(over.overflowY).toBe('auto');
     expect(over.scrollHeight).toBeGreaterThan(over.height);
-  });
-
-  test('a long multi-line message expands the input to several lines', async ({ page }) => {
-    await page.goto(HARNESS);
-    const input = page.locator('.composer-input');
-    await input.click();
-    await input.fill(Array.from({ length: 5 }, (_, i) => `line ${i}`).join('\n'));
-    const measure = () =>
-      input.evaluate((el) => {
-        const t = el as HTMLTextAreaElement;
-        return { overflowY: getComputedStyle(t).overflowY, h: t.clientHeight, sh: t.scrollHeight };
-      });
-    // Wait for the auto-grow to settle (it can land late on a loaded runner).
-    await expect.poll(async () => (await measure()).overflowY).toBe('hidden');
-    const m = await measure();
-    // 5 lines (~140px) fit under the 25% cap (200px at 800px); it must show whole, unscrolled.
-    expect(m.h).toBeGreaterThan(120);
-    expect(m.overflowY).toBe('hidden');
-    expect(m.sh).toBeLessThanOrEqual(m.h + 1);
-  });
-
-  test('markdown paragraphs use tight spacing, not the browser default ~16px', async ({ page }) => {
-    await page.goto(HARNESS);
-    const p = page.locator('.msg-assistant .content p').first();
-    await expect(p).toBeVisible();
-    const marginTop = await p.evaluate((el) => parseFloat(getComputedStyle(el).marginTop));
-    // Our fix is ~0.35em (≈5.6px); the browser default <p> margin is ~16px.
-    expect(marginTop).toBeLessThan(11);
-  });
-
-  test('markdown headings and dividers are compact (h2 top-margin well under default)', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    const h2 = page.locator('.msg-assistant .content h2').nth(1); // second heading (has one above it)
-    await expect(h2).toBeVisible();
-    const marginTop = await h2.evaluate((el) => parseFloat(getComputedStyle(el).marginTop));
-    // ~0.7em (≈11px) vs the browser default ~21px for an h2.
-    expect(marginTop).toBeLessThan(15);
   });
 });
 

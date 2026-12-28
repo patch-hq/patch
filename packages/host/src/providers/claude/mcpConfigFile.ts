@@ -1,30 +1,21 @@
 // The SDK puts `mcpServers` on claude's command line, which anyone on the machine
-// can read in the process list. A server carrying headers or environment values
-// (sign-in tokens, API keys) goes to claude in a private file instead.
+// can read in the process list. A configured server can carry a sign-in token in its
+// headers, environment, address or arguments, so it goes to claude in a private file.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const carriesValues = (server: object): boolean =>
-  ['headers', 'env'].some((key) => {
-    const values = (server as Record<string, unknown>)[key];
-    return typeof values === 'object' && values !== null && Object.keys(values).length > 0;
-  });
-
 /**
- * Splits `servers` into those safe on a command line and the text of a
- * `--mcp-config` file for the rest, which claude merges with them. Patch's own
- * server carries no secret.
+ * Patch's own server, which carries no secret, and the text of a `--mcp-config`
+ * file for the rest, which claude merges with it.
  */
 export function splitMcpConfig<S extends object>(
   servers: Record<string, S>,
-): { inline: Record<string, S>; secret: string | undefined } {
-  const entries = Object.entries(servers);
-  const secret = entries.filter(([name, s]) => name !== 'patch' && carriesValues(s));
-  if (secret.length === 0) return { inline: servers, secret: undefined };
+): { inline: Record<string, S>; file: string | undefined } {
+  const { patch, ...rest } = servers;
   return {
-    inline: Object.fromEntries(entries.filter((e) => !secret.includes(e))),
-    secret: JSON.stringify({ mcpServers: Object.fromEntries(secret) }),
+    inline: patch ? { patch } : {},
+    file: Object.keys(rest).length > 0 ? JSON.stringify({ mcpServers: rest }) : undefined,
   };
 }
 

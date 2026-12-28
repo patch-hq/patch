@@ -3,12 +3,9 @@
 // the chat's own provider, shaped like `titleGen.ts`. NO FALLBACK: a failed
 // draft resolves to null and the caller says why.
 
-import { type BedrockRun } from './providers/claude/env.js';
-import { type SdkBackend } from './sdkBackend.js';
-import { oneShotText } from './oneShotText.js';
+import { shortAnswer } from './shortAnswer.js';
 import { prompts, type PromptStore } from './promptStore.js';
 import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
-import { cutAt, stripWrappingQuotes } from './textClean.js';
 import type { ChatState } from './chatState.js';
 import { renderGoalTranscript } from './goalRender.js';
 
@@ -25,53 +22,24 @@ export interface DraftGoalInput {
 
 export type MakeGoalDrafterOptions = ChatSmallJobOptions;
 
-/** A model declining to write the goal ("I cannot provide a goal because there is no conversation…") is not a goal. */
-const REFUSAL =
-  /^(i\s+(cannot|can't|can not|am unable to|'m unable to|’m unable to|don't|do not|need)\b|i'm sorry|i’m sorry|sorry\b|unfortunately\b|there is no (conversation|transcript)|no conversation\b|as an ai\b)/i;
-
-/** First line, wrapping quotes and a leading "Goal:" removed, whitespace collapsed, length capped; null when nothing is left or the reply is a refusal. */
-export function sanitizeGoal(raw: string): string | null {
-  let t = (raw.split(/\r?\n/).find((l) => l.trim() !== '') ?? '').trim();
-  t = stripWrappingQuotes(t)
-    .replace(/^goal\s*:\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (t === '') return null;
-  if (REFUSAL.test(t)) return null;
-  if (t.length > MAX_GOAL_LEN) t = `${cutAt(t, MAX_GOAL_LEN - 1).trimEnd()}…`;
-  return t;
-}
-
 export function buildPrompt(input: DraftGoalInput, store: PromptStore = prompts): string {
   return store.render('goal.draft', { transcript: input.transcript });
-}
-
-async function runDraftQuery(
-  sdkBackend: SdkBackend,
-  accessToken: string,
-  bedrock: BedrockRun | undefined,
-  model: string,
-  input: DraftGoalInput,
-): Promise<string | null> {
-  return sanitizeGoal(
-    await oneShotText({
-      sdkBackend,
-      prompt: buildPrompt(input),
-      cwd: input.folder,
-      model,
-      accessToken,
-      bedrock,
-      timeoutMs: DRAFT_TIMEOUT_MS,
-      errorFallback: 'goal draft: SDK error',
-    }),
-  );
 }
 
 export function makeGoalDrafter(
   opts: MakeGoalDrafterOptions,
 ): (input: DraftGoalInput) => Promise<string | null> {
   // `null`: the provider's chats get no drafted goal (an ACP agent would run it as a turn of its own).
-  return makeChatSmallJob(opts, 'goal draft', runDraftQuery);
+  return makeChatSmallJob(opts, 'goal draft', (route, input) =>
+    shortAnswer({
+      what: 'goal draft',
+      maxLength: MAX_GOAL_LEN,
+      ...route,
+      prompt: buildPrompt(input),
+      cwd: input.folder,
+      timeoutMs: DRAFT_TIMEOUT_MS,
+    }),
+  );
 }
 
 /** The goal "Snooze until done" offers a chat that has none, written from its conversation. Sets nothing; a failure says why. */

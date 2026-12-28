@@ -158,10 +158,11 @@ export function buildHubArea(
   // The server alone decides a chat's status: the registry applies each host
   // frame's facts before anything else sees it, so every reader downstream gets
   // the server's status, never a host's.
-  hostLink.setEventGate?.(async (event) => {
+  hostLink.setEventGate?.(async (event, fromHostId) => {
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string') await chatState.open(chatId);
-    if (event.type === 'chat.state') await chatState.settled();
+    if (event.type === 'chat.state' && fromHostId !== null)
+      await chatState.factsApplied(fromHostId);
     const gated = chatState.gate(event);
     const out = serverQueue.gate(gated);
     chatState.markApplied(gated, out);

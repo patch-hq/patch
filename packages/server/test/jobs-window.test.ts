@@ -96,6 +96,46 @@ describe('RunWindow schema', () => {
   });
 });
 
+describe('run window days', () => {
+  const onDay = (day: number, h: number, m = 0): number => at(h, m, day);
+  const weekdays = {
+    start: '09:00',
+    end: '17:00',
+    timezone: 'Europe/London',
+    days: [1, 2, 3, 4, 5],
+  };
+  it('is open inside the hours on a listed day', () => {
+    expect(inRunWindow(weekdays, onDay(7, 10))).toBe(true); // Wed
+  });
+  it('is closed inside the hours on an unlisted day', () => {
+    expect(inRunWindow(weekdays, onDay(10, 10))).toBe(false); // Sat
+    expect(inRunWindow(weekdays, onDay(11, 10))).toBe(false); // Sun
+  });
+  it('is open again on Monday 9am', () => {
+    expect(inRunWindow(weekdays, onDay(12, 7, 59))).toBe(false); // 08:59 BST
+    expect(inRunWindow(weekdays, onDay(12, 8, 0))).toBe(true); // 09:00 BST
+  });
+  it('uses the weekday in the window zone, not UTC', () => {
+    const w = { start: '00:00', end: '06:00', timezone: 'Pacific/Auckland', days: [4] };
+    expect(inRunWindow(w, onDay(7, 14))).toBe(true); // Thu 03:00 NZDT, Wed in UTC
+  });
+  it('gives the after-midnight part of a wrapping window to the day it opened', () => {
+    const w = { start: '22:00', end: '06:00', timezone: 'UTC', days: [5] }; // Friday
+    expect(inRunWindow(w, onDay(9, 23))).toBe(true); // Fri 23:00
+    expect(inRunWindow(w, onDay(10, 3))).toBe(true); // Sat 03:00
+    expect(inRunWindow(w, onDay(11, 3))).toBe(false); // Sun 03:00
+    expect(inRunWindow(w, onDay(10, 23))).toBe(false); // Sat 23:00
+  });
+  it('rejects empty, repeated and out-of-range days', () => {
+    const base = { start: '09:00', end: '17:00', timezone: 'UTC' };
+    expect(RunWindow.safeParse({ ...base, days: [] }).success).toBe(false);
+    expect(RunWindow.safeParse({ ...base, days: [1, 1] }).success).toBe(false);
+    expect(RunWindow.safeParse({ ...base, days: [0] }).success).toBe(false);
+    expect(RunWindow.safeParse({ ...base, days: [8] }).success).toBe(false);
+    expect(RunWindow.safeParse({ ...base, days: [1, 5] }).success).toBe(true);
+  });
+});
+
 describe('dispatcher run window', () => {
   let dir: string;
   let now: number;

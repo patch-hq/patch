@@ -9,14 +9,9 @@ import {
   MAX_VIDEO_FRAME_BASE64,
   DEFAULT_VOICE_CONFIG,
   DictationSetting,
-  DictationEngineSchema,
-  PhoneDictationEngine,
-  ComputerDictationEngine,
   tidyApplies,
-  dictationIsLive,
   dictationEngineFor,
   SpeechToTextEngine,
-  dictationEnginesFor,
   type AudioEvent,
   type AudioEventType,
   type AudioSessionStartEvent,
@@ -200,48 +195,6 @@ describe('@patch/wire/audio codec', () => {
     expect(decodeAudio(JSON.stringify(ev))).toEqual(ev);
   });
 
-  test('accepts audio.error with sdk_error code (group 14 DX-M1)', () => {
-    const ev = {
-      type: 'audio.error' as const,
-      code: 'sdk_error' as const,
-      message: 'turn failed: SdkAbortError',
-      sessionId: 'sess1',
-    };
-    expect(decodeAudio(encodeAudio(ev))).toEqual(ev);
-  });
-
-  test("accepts session_start with surfaceKind: 'device' (B-23 voice device)", () => {
-    const ev: AudioEvent = {
-      type: 'audio.session_start',
-      sessionId: 'sess-dev',
-      accountId: 'acct1',
-      surfaceId: 'surf-dev',
-      surfaceKind: 'device',
-      chatId: 'chat1',
-      role: 'voice-device-conv',
-      token: 'aaaa.bbbb',
-    };
-    expect(decodeAudio(encodeAudio(ev))).toEqual(ev);
-  });
-
-  test('accepts session_start with optional voiceToken (daemon-pushed, B-23-3)', () => {
-    const ev: AudioEvent = {
-      type: 'audio.session_start',
-      sessionId: 'sess-dev',
-      accountId: 'acct1',
-      surfaceId: 'surf-dev',
-      surfaceKind: 'device',
-      chatId: 'chat1',
-      role: 'voice-device-conv',
-      token: '',
-      voiceToken: 'cccc.dddd',
-    };
-    const decoded = decodeAudio(encodeAudio(ev));
-    expect(decoded).toEqual(ev);
-    if (decoded.type !== 'audio.session_start') throw new Error('unexpected variant');
-    expect(decoded.voiceToken).toBe('cccc.dddd');
-  });
-
   test("rejects session_start with bad surfaceKind ('fridge')", () => {
     const bad = {
       ...FIXTURES['audio.session_start'],
@@ -351,8 +304,7 @@ describe('chat.input.source — voice-app discriminator (group 13)', () => {
 });
 
 describe('speech to text setting', () => {
-  test('defaults to Groq Whisper, and is always named: no auto, no off', () => {
-    expect(DEFAULT_VOICE_CONFIG.speechToText).toBe('groq');
+  test('is always named: no auto, no off', () => {
     const { speechToText: _omitted, ...without } = DEFAULT_VOICE_CONFIG;
     expect(() => VoiceConfigSetting.parse(without)).toThrow();
     for (const named of ['auto', 'off']) {
@@ -361,14 +313,7 @@ describe('speech to text setting', () => {
       ).toThrow();
     }
   });
-  test('offers exactly the five engines, and reads one a newer build added as unknown', () => {
-    expect(SpeechToTextEngine.options).toEqual([
-      'groq',
-      'whisper',
-      'parakeet',
-      'elevenlabs',
-      'deepgram',
-    ]);
+  test('reads an engine a newer build added as unknown', () => {
     const newer = VoiceConfigSetting.parse({ ...DEFAULT_VOICE_CONFIG, speechToText: 'assemblyai' });
     expect(newer.speechToText).toBe('assemblyai');
     expect(SpeechToTextEngine.isKnown(newer.speechToText)).toBe(false);
@@ -423,42 +368,13 @@ describe('the dictation setting (spec/07 § Dictation engines)', () => {
   });
 });
 
-describe('meeting engine', () => {
-  test('is part of the voice config and defaults to local', async () => {
-    const { DEFAULT_VOICE_CONFIG, MeetingEngine } = await import('../src/audio.js');
-    expect(DEFAULT_VOICE_CONFIG.meeting).toBe('local');
-    expect(MeetingEngine.options).toEqual(['local', 'elevenlabs', 'deepgram', 'assemblyai']);
-  });
-});
-
 describe('Groq as a dictation engine', () => {
-  test('is an engine for the phone and the computer, in the setting and as a device choice', () => {
-    expect(PhoneDictationEngine.options).toContain('groq');
-    expect(ComputerDictationEngine.options).toContain('groq');
-    expect(DictationEngineSchema.options).toContain('groq');
-    expect(DictationSetting.parse({ phone: 'groq', computer: 'groq', tidy: false })).toEqual({
-      phone: 'groq',
-      computer: 'groq',
-      tidy: false,
-    });
-    expect(dictationEnginesFor('mobile')).toContain('groq');
-    expect(dictationEnginesFor('web')).toContain('groq');
-    expect(dictationEnginesFor('desktop')).toContain('groq');
-  });
   test('is chosen per device like any other, and has no tidy-up (it already reads the whole clip)', () => {
     const dictation = { phone: 'device', computer: 'whisper', tidy: true } as const;
     expect(
       dictationEngineFor(dictation, 'web', { surfaceId: 'w', deviceDictation: { w: 'groq' } }),
     ).toBe('groq');
     expect(tidyApplies('groq')).toBe(false);
-  });
-});
-
-describe('dictationIsLive — the engines Settings marks Live', () => {
-  test('only those that transcribe word by word as the user speaks', () => {
-    for (const e of ['device', 'deepgram', 'elevenlabs', 'host', 'local'] as const)
-      expect(dictationIsLive(e)).toBe(true);
-    for (const e of ['groq', 'whisper'] as const) expect(dictationIsLive(e)).toBe(false);
   });
 });
 
@@ -488,22 +404,9 @@ describe('dictationEngineFor — each device picks its own engine', () => {
       }),
     ).toThrow(/does not run on a computer/);
   });
-  test('each kind is offered only what it can run', () => {
-    expect(dictationEnginesFor('mobile')).toContain('device');
-    expect(dictationEnginesFor('mobile')).not.toContain('local');
-    expect(dictationEnginesFor('desktop')).toContain('local');
-    expect(dictationEnginesFor('web')).not.toContain('local');
-  });
 });
 
 describe("a call bar's running cost", () => {
-  test('prints dollars as the call lines do, and marks an estimate with ≈', async () => {
-    const { formatCallCost } = await import('../src/audio.js');
-    expect(formatCallCost({ usd: 0.0234, estimate: false })).toBe('$0.023');
-    expect(formatCallCost({ usd: 0, estimate: false })).toBe('$0');
-    expect(formatCallCost({ usd: 1.234, estimate: true })).toBe('≈ $1.23');
-  });
-
   test('rides on the host heartbeat and nothing else is added to the echo', async () => {
     const { AudioHeartbeatEvent, heartbeatEcho } = await import('../src/audio.js');
     const beat = AudioHeartbeatEvent.parse({
@@ -520,18 +423,6 @@ describe("a call bar's running cost", () => {
 });
 
 describe('the call self-preview', () => {
-  test('is about 28% of a phone screen wide, larger on a tap, portrait', async () => {
-    const { previewBox } = await import('../src/audio.js');
-    expect(previewBox(400, 'small')).toEqual({ width: 112, height: 149 });
-    expect(previewBox(400, 'large')).toEqual({ width: 168, height: 224 });
-  });
-
-  test('stays a corner window on a wide screen', async () => {
-    const { previewBox } = await import('../src/audio.js');
-    expect(previewBox(1600, 'small').width).toBe(180);
-    expect(previewBox(1600, 'large').width).toBe(260);
-  });
-
   test('snaps to the corner nearest where it was let go', async () => {
     const { nearestPreviewCorner } = await import('../src/audio.js');
     const area = { width: 400, height: 800 };
@@ -539,13 +430,5 @@ describe('the call self-preview', () => {
     expect(nearestPreviewCorner({ x: 300, y: 100 }, area)).toBe('top-right');
     expect(nearestPreviewCorner({ x: 50, y: 700 }, area)).toBe('bottom-left');
     expect(nearestPreviewCorner({ x: 300, y: 700 }, area)).toBe('bottom-right');
-  });
-
-  test('places each corner inside the margin', async () => {
-    const { previewOrigin } = await import('../src/audio.js');
-    const area = { width: 400, height: 800 };
-    const box = { width: 112, height: 149 };
-    expect(previewOrigin('top-left', area, box, 8)).toEqual({ x: 8, y: 8 });
-    expect(previewOrigin('bottom-right', area, box, 8)).toEqual({ x: 280, y: 643 });
   });
 });

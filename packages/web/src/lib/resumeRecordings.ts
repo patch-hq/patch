@@ -154,6 +154,7 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
         const text = await sendNote(meta);
         if (setAside) return;
         // The server has it: the recording goes, and nothing is landed (the turn arrives in the chat).
+        if (text === '') nothingHeard();
         noteHooks.get(meta.id)?.delivered(text);
         noteHooks.delete(meta.id);
         unfollow();

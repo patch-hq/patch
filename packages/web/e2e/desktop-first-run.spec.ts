@@ -174,21 +174,6 @@ test.describe('first run', () => {
     await expect(page.getByTestId('name-form')).toBeVisible();
   });
 
-  test('Another device fits at phone width', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await open(page);
-    await chooseOther(page);
-    const card = (await page.getByTestId('join-form').boundingBox())!;
-    for (const id of ['install-command', 'copy-command', 'pairing-code', 'connect']) {
-      const box = (await page.getByTestId(id).boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(Math.min(card.x + card.width, 390));
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      390,
-    );
-  });
-
   test('Set up Patch shows the full-window progress with its four steps', async ({ page }) => {
     await open(page);
     await chooseSetup(page);
@@ -234,26 +219,6 @@ test.describe('first run', () => {
     await expect(page.getByTestId('start')).toBeEnabled();
   });
 
-  test('Add to my Patch gives the numbered steps, eight boxes and Connect that waits for eight characters', async ({
-    page,
-  }) => {
-    await open(page);
-    await chooseJoin(page);
-    await expect(page.getByRole('heading', { name: 'Add to my Patch' })).toBeVisible();
-    await expect(page.getByTestId('join-form')).toContainText(
-      'Settings → Linked devices → Link a device',
-    );
-    await expect(page.getByTestId('join-form')).toContainText('Type the code it shows');
-    await expect(page.getByTestId('code-0')).toBeFocused();
-    await expect(page.getByTestId('connect')).toBeDisabled();
-    await typeCode(page, '7kqm4x2');
-    await expect(page.getByTestId('connect')).toBeDisabled();
-    await page.keyboard.type('p');
-    await expect(page.getByTestId('connect')).toBeEnabled();
-    await expect(page.getByTestId('code-0')).toHaveValue('7');
-    await expect(page.getByTestId('code-7')).toHaveValue('P');
-  });
-
   test('Connect sends the typed code and the device name; joining always sets up a host', async ({
     page,
   }) => {
@@ -261,7 +226,11 @@ test.describe('first run', () => {
     await page.getByTestId('choose-join').click();
     await page.getByTestId('computer-name').fill('Work Mac');
     await page.getByTestId('start').click();
-    await typeCode(page, '7KQM4X2P');
+    await expect(page.getByTestId('connect')).toBeDisabled();
+    await typeCode(page, '7KQM4X2');
+    await expect(page.getByTestId('connect')).toBeDisabled();
+    await page.keyboard.type('P');
+    await expect(page.getByTestId('connect')).toBeEnabled();
     await page.getByTestId('connect').click();
     expect(await chosen(page)).toEqual([
       { kind: 'code', code: '7KQM4X2P', host: { name: 'Work Mac' } },
@@ -372,21 +341,5 @@ test.describe('first run', () => {
     await page.getByTestId('back').click();
     await expect(page.getByTestId('name-form')).toBeVisible();
     await expect(page.getByTestId('join-form')).toBeHidden();
-  });
-
-  test('on a phone-sized window the card still fits and the footer stays inside it', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 780 });
-    await open(page);
-    await chooseJoin(page);
-    const card = await page.getByTestId('join-form').boundingBox();
-    expect(card!.x).toBeGreaterThanOrEqual(0);
-    expect(card!.x + card!.width).toBeLessThanOrEqual(390);
-    const connect = await page.getByTestId('connect').boundingBox();
-    expect(connect!.x + connect!.width).toBeLessThanOrEqual(card!.x + card!.width);
-    const last = await page.getByTestId('code-7').boundingBox();
-    expect(last!.x + last!.width).toBeLessThanOrEqual(card!.x + card!.width);
-    await page.screenshot({ path: 'test-results/join-390.png' });
   });
 });

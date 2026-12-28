@@ -92,6 +92,8 @@ export interface SdkEnvelope {
    */
   permissionModeAutoDowngrade?: { requested: string; effective: 'plan' };
   errorMessage?: string;
+  /** On the `result` of a run given an `answerSchema`: the answer, in that shape. */
+  structured?: unknown;
   /**
    * The model's thinking, on its own content-less envelope (spec/04 § History
    * keeps it; no surface renders it).
@@ -151,6 +153,8 @@ export interface SdkRunOptions {
   prompt: string;
   /** One-shot path only: the structured answer tool (see `AnswerTool`). */
   answerTool?: AnswerTool | undefined;
+  /** One-shot path only: the JSON Schema the answer must fit, enforced by the provider and returned as `structured`. */
+  answerSchema?: Record<string, unknown> | undefined;
   /**
    * A tool-less, stateless inference rather than a coding-agent turn. This is
    * for titles, labels and small structured classifications: the real backend

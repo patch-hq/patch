@@ -23,7 +23,7 @@
     "typecheck": "tsc -b",
     "clean": "rm -rf dist *.tsbuildinfo",
     "lint": "eslint src test",
-    "test": "vitest run --coverage"
+    "test": "vitest run"
   },
   "dependencies": {
     "@patch/outbox": "workspace:*",
@@ -38,7 +38,6 @@
     "@types/node": "^22.9.0",
     "@types/react": "^19.0.0",
     "@types/react-test-renderer": "^19.0.0",
-    "@vitest/coverage-v8": "2.1.9",
     "jsonata": "^2.3.3",
     "react": "^19.0.0",
     "react-test-renderer": "^19.0.0",

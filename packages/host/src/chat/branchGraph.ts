@@ -38,7 +38,7 @@ export function sendBackNote(
 
 export type BranchGraphHost = ChatPart<
   'chatLog' | 'turnControl' | 'sessionTurns' | 'autoJobs' | 'chatEvents' | 'intake',
-  'generateTitle' | 'summarizeBranchSendBack'
+  'summarizeBranchSendBack'
 >;
 
 /**
@@ -283,28 +283,9 @@ export class BranchGraph {
     this.emit(chatId);
   }
 
-  /** Name a branch from its first message, the way a chat is named; a name the user set in the meantime wins. */
-  generateName(chatId: string, branchId: string, firstMessage: string): void {
-    const { chatState, logger } = this.host;
-    const { generateTitle } = this.host.opts;
-    const state = chatState.get(chatId);
-    if (!generateTitle || !state) return;
-    void (async () => {
-      try {
-        const name = await generateTitle({
-          chatId,
-          firstUserMessage: firstMessage,
-          folder: state.folder,
-          ...(state.model !== undefined ? { chatModel: state.model } : {}),
-        });
-        if (name === null || name.trim() === '') return;
-        if (this.find(chatId, branchId)?.name) return;
-        this.patchBranch(chatId, branchId, { name });
-        this.emit(chatId);
-      } catch (err) {
-        logger.warn({ chatId, branchId, err }, 'branch name generation failed');
-      }
-    })();
+  isUnnamed(chatId: string, branchId: string): boolean {
+    const branch = this.find(chatId, branchId);
+    return branch !== undefined && !branch.name;
   }
 
   /** What side branches have sent back to this branch, as a leading note for the turn about to run on it; they are owed only once. */

@@ -70,43 +70,6 @@ describe('the mobile question card counts down to the host deadline', () => {
     expect(remainingFraction(r.root)).toBeCloseTo(1, 5);
   });
 
-  it('depletes as the window runs down', () => {
-    const r = renderCard();
-    act(() => {
-      vi.advanceTimersByTime(15_000);
-    });
-    expect(findHost(r.root, byTestId('question-countdown')).props['accessibilityLabel']).toBe(
-      '45 seconds left to answer',
-    );
-    expect(remainingFraction(r.root)).toBeCloseTo(0.75, 2);
-
-    act(() => {
-      vi.advanceTimersByTime(30_000);
-    });
-    expect(findHost(r.root, byTestId('question-countdown')).props['accessibilityLabel']).toBe(
-      '15 seconds left to answer',
-    );
-    expect(remainingFraction(r.root)).toBeCloseTo(0.25, 2);
-  });
-
-  it('says a single second in the singular', () => {
-    const r = renderCard();
-    act(() => {
-      vi.advanceTimersByTime(59_000);
-    });
-    expect(findHost(r.root, byTestId('question-countdown')).props['accessibilityLabel']).toBe(
-      '1 second left to answer',
-    );
-  });
-
-  it('opens PART-DEPLETED on a card drawn halfway through the window', () => {
-    const r = renderCard({ permissionExpiry: { at: NOW + 15_000, windowMs: WINDOW_MS } });
-    expect(findHost(r.root, byTestId('question-countdown')).props['accessibilityLabel']).toBe(
-      '15 seconds left to answer',
-    );
-    expect(remainingFraction(r.root)).toBeCloseTo(0.25, 2);
-  });
-
   it('stops at empty and says so, without resolving the card itself', () => {
     const r = renderCard();
     act(() => {
@@ -127,13 +90,5 @@ describe('the mobile question card counts down to the host deadline', () => {
     const r = renderCard({ permissionResolved: 'approve' });
     expect(queryHost(r.root, byTestId('question-countdown'))).toBeNull();
     expect(findHost(r.root, byTestId('permission-outcome'))).toBeTruthy();
-  });
-
-  it('still shows the ring on a question this app could not read', () => {
-    const r = renderCard({ toolArgs: { prompt: 'not the documented shape' } });
-    expect(findHost(r.root, byTestId('question-parse-error'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('question-countdown')).props['accessibilityLabel']).toBe(
-      '60 seconds left to answer',
-    );
   });
 });

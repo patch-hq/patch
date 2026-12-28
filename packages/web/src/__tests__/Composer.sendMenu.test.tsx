@@ -5,7 +5,7 @@ import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
-import { reportAccount } from './presenceHelpers.js';
+import { clearHosts, reportAccount } from './presenceHelpers.js';
 
 function open({
   running = false,
@@ -137,5 +137,68 @@ describe('Composer send-button menu: interrupt', () => {
     fireEvent.click(screen.getByText('Send, interrupt immediately'));
     expect(onSend).toHaveBeenCalledWith('ship it', { interrupt: true });
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('');
+  });
+});
+
+function mountWithStatus(chatStatus: Record<string, unknown>, text: string): HTMLElement {
+  useChatStore.getState().hydrate([
+    {
+      chatId: 'c1',
+      hostId: 'd1',
+      permissionMode: 'default' as const,
+      name: 'c1',
+      folder: 'foo',
+      chatStatus: chatStatus as never,
+      status: 'active',
+      pinned: false,
+      pinnedAt: null,
+      disabled: false,
+      lastUpdated: 0,
+      lastActivityAt: 0,
+    },
+  ]);
+  render(<Composer chatId="c1" hostId="d1" onSend={async () => true} />);
+  if (text) {
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: text } });
+  }
+  return screen.getByTestId('send-btn');
+}
+
+const handoff = {
+  state: 'waiting_for_user',
+  since: 0,
+  waitingOn: 'handoff',
+  messageEffect: 'cancels',
+};
+
+describe('Composer — sending over a hand-off', () => {
+  beforeEach(() => {
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    reportAccount('d1', true);
+  });
+  afterEach(() => {
+    cleanup();
+    clearHosts();
+    useChatStore.getState()._reset();
+  });
+
+  it('says a typed message ends the hand-off', () => {
+    const btn = mountWithStatus(handoff, 'I signed in');
+    expect(btn).toHaveAttribute('aria-label', 'Send and end sign-in');
+    expect(btn.title).toMatch(/^Send and end sign-in/);
+  });
+
+  it('keeps the plain label with nothing typed', () => {
+    const btn = mountWithStatus(handoff, '');
+    expect(btn).toHaveAttribute('aria-label', 'send message');
+  });
+
+  it('keeps the plain label while waiting on an approval', () => {
+    const btn = mountWithStatus(
+      { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+      'hello',
+    );
+    expect(btn).toHaveAttribute('aria-label', 'send message');
   });
 });

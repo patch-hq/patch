@@ -79,8 +79,13 @@ test.describe('unknown chat', () => {
     await page.goto(HARNESS);
     await expect(page.getByTestId('chat-main')).toBeVisible();
     await expect(activeTab(page)).toContainText('archived-by-url');
-    // Settle: nothing may carry the user on to another chat afterwards.
-    await page.waitForTimeout(1500);
+    // Let the app's follow-up work run: nothing may carry the user on to another chat afterwards.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
     await expect(activeTab(page)).toContainText('archived-by-url');
     expect(page.url()).toContain(MISSING);
   });

@@ -1,5 +1,5 @@
-// Pads — a tall screen scrolls (wheel, touch) in View and Edit mode, and a link in a screen
-// opens outside the Pad's frame instead of replacing the screen.
+// Pads — a tall screen scrolls (wheel, touch) and a wide table swipes sideways in View and Edit
+// mode, and a link in a screen opens outside the Pad's frame instead of replacing the screen.
 
 // Names the browser gives the functions Playwright runs in the page.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,7 +21,15 @@ import { padWriteUrl } from './helpers/pad-write-url.js';
 const tall = (extra = '') =>
   `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body style="margin:0;font:16px system-ui;overflow:hidden"><h1>Top</h1><a id="lnk" href="https://example.com/ref">Reference</a> <a id="blank" target="_self" href="https://example.org/two">Two</a><form id="f" action="https://example.net/search" method="get"><button id="go">Go</button></form><button id="jsnav" onclick="location.href='https://example.com/js'">js</button><button id="jsopen" onclick="window.open('https://example.com/open')">open</button><div style="height:3000px">tall</div><a id="hash" href="#end">end</a><div id="end">end</div>${extra}</body></html>`;
 
-describe('pad: a tall screen scrolls and its links leave the frame', () => {
+const cells = (tag: string) =>
+  Array.from({ length: 12 }, (_, i) => `<${tag} style="min-width:140px">Col ${i}</${tag}>`).join(
+    '',
+  );
+const table = `<table id="tbl" border="1"><tr>${cells('th')}</tr><tr>${cells('td')}</tr></table>`;
+const page = (body: string) =>
+  `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body style="margin:0;font:16px system-ui">${body}</body></html>`;
+
+describe('pad: a tall screen scrolls, a wide table swipes, and links leave the frame', () => {
   let dir: string;
   let browser: Browser;
   let built: Awaited<ReturnType<typeof buildAll>>;
@@ -155,41 +163,6 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     });
   }
 
-  it('the same wheel turn scrolls a scaled-down screen the same distance in View and Edit', async () => {
-    const dist: Record<string, number> = {};
-    for (const mode of ['view', 'edit'] as const) {
-      const { ctx, p, scrollY } = await open({ viewport: { width: 700, height: 600 } }, mode);
-      const box = (await p.locator('#frame').boundingBox())!;
-      await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await p.mouse.wheel(0, 200);
-      await expect.poll(scrollY, { timeout: 8000 }).toBeGreaterThan(50);
-      await new Promise((r) => setTimeout(r, 500));
-      dist[mode] = await scrollY();
-      await ctx.close();
-    }
-    expect(Math.abs(dist.view! - dist.edit!)).toBeLessThanOrEqual(2);
-  });
-
-  const shell = `<!doctype html><html><body style="margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column"><a id="lnk" href="#x">x</a><div style="flex:1;overflow:auto"><div style="height:3000px">rows</div></div></body></html>`;
-  const heights = async (html: string) => {
-    const { ctx, p } = await open({ ...pw.devices['Pixel 7'] }, 'view', undefined, html);
-    const scale = Number(await p.locator('#wrap').getAttribute('data-scale'));
-    const r = {
-      frame: await p.locator('#frame').evaluate((f) => f.clientHeight),
-      stage: (await p.locator('#stage').evaluate((e) => e.clientHeight)) / scale,
-      width: await p.locator('#frame').evaluate((f) => f.clientWidth),
-    };
-    await ctx.close();
-    return r;
-  };
-  it('a desktop page whose document scrolls fills the stage; an app shell keeps desktop proportions', async () => {
-    const page = await heights(tall());
-    expect(page.frame).toBeCloseTo(page.stage, 0);
-    const app = await heights(shell);
-    expect(app.frame).toBeLessThanOrEqual(app.width);
-    expect(app.frame).toBeLessThan(app.stage);
-  });
-
   const gestures: [string, string, string][] = [
     ['a link', '#lnk', 'https://example.com/ref'],
     ['a link whose target is _self', '#blank', 'https://example.org/two'],
@@ -263,4 +236,53 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     await design.locator('#lnk').waitFor();
     await ctx.close();
   });
+
+  const variants: [string, string][] = [
+    ['bare table in the page', page(`<h1>Plan</h1>${table}`)],
+    [
+      'table in an overflow-x:auto wrapper',
+      page(`<h1>Plan</h1><div id="w" style="overflow-x:auto">${table}</div>`),
+    ],
+    [
+      'table in a padded card',
+      page(
+        `<div style="padding:16px"><div style="border:1px solid #ccc;border-radius:8px;overflow:hidden">${table}</div></div>`,
+      ),
+    ],
+  ];
+
+  for (const mode of ['view', 'edit'] as const) {
+    for (const [name, html] of variants) {
+      it(`${mode}: ${name} can be swiped sideways`, async () => {
+        const frameUrl = await newPad(html);
+        const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
+        const p = await ctx.newPage();
+        await p.goto(frameUrl);
+        const design = p.frameLocator('#frame');
+        await design.locator('#tbl').waitFor();
+        if (mode === 'edit') await p.locator('[data-mode="edit"]').click();
+        const scrollX = () =>
+          design
+            .locator('body')
+            .evaluate((b) =>
+              Math.max(
+                b.ownerDocument.scrollingElement!.scrollLeft,
+                ...Array.from(b.ownerDocument.querySelectorAll('*')).map((e) => e.scrollLeft),
+              ),
+            );
+        const box = (await design.locator('#tbl').boundingBox())!;
+        const y = box.y + box.height / 2;
+        const cdp = await ctx.newCDPSession(p);
+        await cdp.send('Input.synthesizeScrollGesture', {
+          x: 300,
+          y,
+          xDistance: -200,
+          yDistance: 0,
+          gestureSourceType: 'touch',
+        });
+        await expect.poll(scrollX).toBeGreaterThan(50);
+        await ctx.close();
+      });
+    }
+  }
 });

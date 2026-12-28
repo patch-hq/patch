@@ -174,7 +174,7 @@ export class ChatSpawner {
       chatId,
       folder,
       name: req.name ?? null,
-      nextSeq: 0,
+      nextSeq: req.nextSeq ?? 0,
       pinned: false,
       pinnedAt: null,
       disabled: false,

@@ -103,6 +103,7 @@ export async function handleSpawnRequest(
       ...(isRestrictedSource(event.source) ? { restricted: true } : {}),
       ...(event.name !== undefined ? { name: event.name } : {}),
       ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
+      ...(event.nextSeq !== undefined ? { nextSeq: event.nextSeq } : {}),
       ...(event.localId !== undefined ? { localId: event.localId } : {}),
       ...(event.hidden === true ? { hidden: true } : {}),
       ...(event.model !== undefined ? { model: event.model } : {}),

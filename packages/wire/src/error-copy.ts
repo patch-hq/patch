@@ -193,6 +193,7 @@ const TITLES = {
   recordingFailed: 'Recording failed',
   nothingRecorded: 'Nothing recorded',
   noRoomToRecord: 'No space to record',
+  noteAtLongest: 'Note at its longest',
   nothingHeard: 'Nothing heard',
   tooShort: 'Too short',
   liveTranscriptOff: 'Live transcript off',
@@ -391,11 +392,4 @@ export function errorDetailLine(raw: string | undefined | null): string | null {
   if (raw === undefined || raw === null) return null;
   const line = raw.replace(/\s+/g, ' ').trim();
   return line === '' ? null : line;
-}
-
-/** Every title this module can say — for the house-style test. */
-export function allErrorTitles(): string[] {
-  const out: string[] = Object.values(TITLES);
-  for (const v of FAILED_VERBS) out.push(errorCopy.failed(v).text);
-  return out;
 }

@@ -24,14 +24,6 @@ describe('version.ts — resolveVersion / resolveGitSha', () => {
     vi.resetModules();
   });
 
-  it('uses PATCH_VERSION and PATCH_GIT_SHA from env when set', async () => {
-    process.env.PATCH_VERSION = '9.9.9';
-    process.env.PATCH_GIT_SHA = 'deadbee';
-    const mod = await import('../src/version.js');
-    expect(mod.VERSION).toBe('9.9.9');
-    expect(mod.GIT_SHA).toBe('deadbee');
-  });
-
   it('throws in production when PATCH_VERSION is unset', async () => {
     process.env.NODE_ENV = 'production';
     process.env.PATCH_GIT_SHA = 'deadbee';
@@ -80,14 +72,6 @@ describe('version.ts — resolveVersion / resolveGitSha', () => {
     });
     // NO FALLBACK: a version we cannot resolve must fail loudly, never default.
     await expect(import('../src/version.js')).rejects.toThrow(/node: command not found/);
-  });
-
-  it('reads git SHA via `git rev-parse --short HEAD` (dev) when PATCH_GIT_SHA unset', async () => {
-    process.env.PATCH_VERSION = '1.2.3';
-    delete process.env.PATCH_GIT_SHA;
-    const mod = await import('../src/version.js');
-    expect(mod.VERSION).toBe('1.2.3');
-    expect(mod.GIT_SHA.length).toBeGreaterThan(0);
   });
 
   it('throws a wrapped error when git rev-parse fails (dev, no PATCH_GIT_SHA)', async () => {

@@ -8,10 +8,14 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { GENERATED_TOOL_PROMPTS, type GeneratedToolPrompts } from '@patch/wire';
 import { MANAGER_QUICK_TOOLS } from '../src/audio/managerVoice.js';
 import { voiceAgentTools, type VoiceToolSpec } from '../src/audio/voiceAgent.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
+import { DISALLOWED_NATIVE_TOOLS } from '../src/providers/claude/permissions.js';
+import { getPatchToolsPrompt } from '../src/toolsPrompt.js';
 import { paramList, signature, type ParamDescription } from './helpers/toolParams.js';
 import { testChatToken } from './helpers/controlDeps.js';
 
@@ -105,5 +109,93 @@ describe('tool prompts in the catalogue', () => {
 
   it('match what the host builds', () => {
     expect(GENERATED_TOOL_PROMPTS).toEqual(built());
+  });
+});
+
+// What the model reads about each patch_* tool has to be usable by it: it cannot open spec/, and a
+// native tool the host disallows is removed from its context, so advice to reach for one sends it
+// looking for something it will never see.
+async function listTools() {
+  const server = buildPatchToolsServer({
+    hostSocketPath: '/dev/null',
+    chatToken: testChatToken('test-chat'),
+  });
+  const [c, s] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  await Promise.all([client.connect(c), server.connect(s)]);
+  return (await client.listTools()).tools;
+}
+
+// A disallowed tool's name standing alone as a word is always wrong here. The one legitimate false
+// match is a hyphenated compound sharing the word ("Agent-to-agent"), so a hyphen on either side
+// does not count.
+function namesDeadTool(text: string, toolName: string): boolean {
+  const pattern = new RegExp(`\\b${toolName}\\b`, 'g');
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const before = text.charAt(match.index - 1);
+    const after = text.charAt(match.index + toolName.length);
+    if (before === '-' || after === '-') continue;
+    return true;
+  }
+  return false;
+}
+
+// Parameters whose name alone says everything.
+const SELF_EXPLANATORY = new Set([
+  'url',
+  'path',
+  'text',
+  'title',
+  'name',
+  'prompt',
+  'model',
+  'message',
+]);
+
+describe('patch tool descriptions', () => {
+  it('every tool has a description', async () => {
+    const bad = (await listTools()).filter((t) => (t.description ?? '').trim().length < 20);
+    expect(bad.map((t) => t.name)).toEqual([]);
+  });
+
+  it('never points the agent at spec/ files it cannot read', async () => {
+    const tools = await listTools();
+    const offenders = tools
+      .filter((t) => JSON.stringify([t.description, t.inputSchema]).includes('spec/'))
+      .map((t) => t.name);
+    expect(offenders).toEqual([]);
+  });
+
+  it('every parameter is explained — by its own description, by name in the tool description, or by being self-evident', async () => {
+    const offenders: string[] = [];
+    for (const t of await listTools()) {
+      const props = (t.inputSchema.properties ?? {}) as Record<string, { description?: string }>;
+      for (const [param, schema] of Object.entries(props)) {
+        if (schema.description) continue;
+        if (SELF_EXPLANATORY.has(param)) continue;
+        if ((t.description ?? '').includes(param)) continue;
+        offenders.push(`${t.name}.${param}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('no tool description names a disallowed native tool as something to use', async () => {
+    const tools = await listTools();
+    expect(tools.length).toBeGreaterThan(0);
+    const offenders: string[] = [];
+    for (const tool of tools) {
+      for (const dead of DISALLOWED_NATIVE_TOOLS) {
+        if (namesDeadTool(tool.description ?? '', dead))
+          offenders.push(`${tool.name} names ${dead}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the patch-tools guidance prompt names none either', () => {
+    const prompt = getPatchToolsPrompt();
+    expect(DISALLOWED_NATIVE_TOOLS.filter((dead) => namesDeadTool(prompt, dead))).toEqual([]);
   });
 });

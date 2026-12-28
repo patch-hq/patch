@@ -42,6 +42,10 @@ describe('e2e: the same localId sent again runs once', () => {
     const chatId = await spawnChat(h);
     client.send({ type: 'chat.focus_change', chatId });
     await until(() => h!.daemon.chatState.has(chatId), 3000, 'chat on the host');
+    const replies: string[] = [];
+    client.on('chat.message', (e) => {
+      if (e.chatId === chatId && e.role === 'assistant') replies.push(e.content);
+    });
 
     client.sendInput({ chatId, message: 'first', localId: 'L1' });
     await until(() => h!.sdk.lastOptions() !== undefined, 5000, 'the first turn to start');
@@ -54,11 +58,6 @@ describe('e2e: the same localId sent again runs once', () => {
     );
     client.sendInput({ chatId, message: 'second', localId: 'L2' });
     client.sendInput({ chatId, message: 'second', localId: 'L2' });
-
-    const replies: string[] = [];
-    client.on('chat.message', (e) => {
-      if (e.chatId === chatId && e.role === 'assistant') replies.push(e.content);
-    });
     await until(() => replies.some((r) => r.includes('second')), 15000, 'the second reply');
     client.sendInput({ chatId, message: 'first', localId: 'L1' });
     client.sendInput({ chatId, message: 'second', localId: 'L2' });

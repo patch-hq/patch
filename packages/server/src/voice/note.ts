@@ -310,6 +310,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       // between, the same join dictation uses. An empty side of the join is simply
       // absent — never a bare space, never a dropped half.
       const text = [prefix.trim(), result.transcript.trim()].filter((p) => p.length > 0).join(' ');
+      // Nothing was said: there is no turn to give the agent, and the surface tells the person from the empty transcript.
+      if (text === '') return reply.code(200).send({ ok: true, transcript: '', text });
 
       // Inject it as the chat's next user turn. The server is one of
       // the two legitimate attachers of `source` (the voice-device

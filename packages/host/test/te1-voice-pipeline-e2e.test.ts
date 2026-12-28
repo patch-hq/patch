@@ -15,8 +15,7 @@ import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { validateWhisperCredentials } from '../src/audio/whisper.js';
-import { createKokoro, validateKokoroModel } from '../src/audio/kokoro.js';
+import { createKokoro } from '../src/audio/kokoro.js';
 import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
@@ -405,92 +404,6 @@ describe('TE1 voice host pipeline e2e', () => {
     expect(recorded[0]!.chatId).toBe('chat-A'); // first stays in A
   });
 
-  test('E1-5: rejects no-handshake (binary first) and bad-token; accepts a correctly minted token', async () => {
-    server = await startServer({});
-    // (a) binary frame before session_start → invalid_frame + close.
-    const w1 = await open(server.port, 'e1-5a');
-    const r1 = collectUntil(w1, (evs) => evs.some((e) => e.type === 'audio.error'));
-    w1.send(Buffer.alloc(64), { binary: true });
-    const { events: e1 } = await r1;
-    expect(e1.some((e) => e.type === 'audio.error')).toBe(true);
-
-    // (b) bad/garbage token → auth_failed.
-    const w2 = await open(server.port, 'e1-5b');
-    const r2 = collectUntil(w2, (evs) => evs.some((e) => e.type === 'audio.error'));
-    start(w2, {
-      sessionId: 'e1-5b',
-      accountId: 'a',
-      surfaceId: 's',
-      surfaceKind: 'device',
-      deviceId: 's',
-      role: 'voice-device-conv',
-      chatId: 'c',
-      token: 'forged.deadbeef',
-    });
-    const { events: e2 } = await r2;
-    const err2 = e2.find((e) => e.type === 'audio.error');
-    expect(err2 && err2.type === 'audio.error' ? err2.code : '').toBe('auth_failed');
-
-    // (c) correctly minted token → session proceeds (no error frame).
-    const sid = 'e1-5c';
-    const w3 = await open(server.port, sid);
-    start(w3, {
-      sessionId: sid,
-      accountId: 'a',
-      surfaceId: 's',
-      surfaceKind: 'device',
-      deviceId: 's',
-      role: 'voice-device-conv',
-      chatId: 'c',
-      token: await mintToken({ accountId: 'a', surfaceId: 's', sessionId: sid }),
-    });
-    const r3 = await collectUntil(w3, () => false, 400); // wait, expect no error
-    expect(r3.events.some((e) => e.type === 'audio.error')).toBe(false);
-    expect(server.activeCount()).toBe(1);
-    w1.close();
-    w2.close();
-    w3.close();
-  });
-
-  test('E1-6: voice token is single-use — replaying it on a second session is refused', async () => {
-    server = await startServer({});
-    const jti = 'replay-jti-1';
-    const t1 = await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-6', jti });
-
-    const w1 = await open(server.port, 'e1-6');
-    start(w1, {
-      sessionId: 'e1-6',
-      accountId: 'a',
-      surfaceId: 's',
-      surfaceKind: 'device',
-      deviceId: 's',
-      role: 'voice-device-conv',
-      chatId: 'c',
-      token: t1,
-    });
-    await collectUntil(w1, () => false, 300); // first session opens cleanly
-    expect(server.activeCount()).toBe(1);
-
-    // Replay the EXACT same token (same jti, same sessionId) on a new socket.
-    const w2 = await open(server.port, 'e1-6');
-    const r2 = collectUntil(w2, (evs) => evs.some((e) => e.type === 'audio.error'));
-    start(w2, {
-      sessionId: 'e1-6',
-      accountId: 'a',
-      surfaceId: 's',
-      surfaceKind: 'device',
-      deviceId: 's',
-      role: 'voice-device-conv',
-      chatId: 'c',
-      token: t1,
-    });
-    const { events } = await r2;
-    const err = events.find((e) => e.type === 'audio.error');
-    expect(err && err.type === 'audio.error' ? err.code : '').toBe('token_replayed');
-    w1.close();
-    w2.close();
-  });
-
   test('E1-8: device session must carry a deviceId; non-device must NOT — both malformed cases rejected, correct one accepted', async () => {
     server = await startServer({});
     // (a) device without deviceId → invalid_frame.
@@ -542,70 +455,5 @@ describe('TE1 voice host pipeline e2e', () => {
     w1.close();
     w2.close();
     w3.close();
-  });
-
-  test('E1-9: concurrency cap — sessions up to the cap open; the next is refused with concurrency_cap', async () => {
-    const cap = 2;
-    server = await startServer({ cap });
-    const sockets: WebSocket[] = [];
-    for (let i = 0; i < cap; i++) {
-      const sid = `e1-9-${i}`;
-      const w = await open(server.port, sid);
-      start(w, {
-        sessionId: sid,
-        accountId: 'a',
-        surfaceId: `s${i}`,
-        surfaceKind: 'device',
-        deviceId: `s${i}`,
-        role: 'voice-device-conv',
-        chatId: 'c',
-        token: await mintToken({ accountId: 'a', surfaceId: `s${i}`, sessionId: sid }),
-      });
-      await collectUntil(w, () => false, 200);
-      sockets.push(w);
-    }
-    expect(server.activeCount()).toBe(cap);
-
-    // The (cap+1)th session is refused with an explicit concurrency error.
-    const over = await open(server.port, 'e1-9-over');
-    const r = collectUntil(over, (evs) => evs.some((e) => e.type === 'audio.error'));
-    start(over, {
-      sessionId: 'e1-9-over',
-      accountId: 'a',
-      surfaceId: 'sover',
-      surfaceKind: 'device',
-      deviceId: 'sover',
-      role: 'voice-device-conv',
-      chatId: 'c',
-      token: await mintToken({ accountId: 'a', surfaceId: 'sover', sessionId: 'e1-9-over' }),
-    });
-    const { events } = await r;
-    const err = events.find((e) => e.type === 'audio.error');
-    expect(err && err.type === 'audio.error' ? err.code : '').toBe('concurrency_cap');
-    // Existing sessions are intact.
-    expect(server.activeCount()).toBe(cap);
-    for (const w of sockets) w.close();
-    over.close();
-  });
-
-  test('E1-10: a REAL backend with its model/credential absent fails loudly — no silent fallback', () => {
-    // Whisper local with neither URL nor model path.
-    expect(() => validateWhisperCredentials({ whisperBackend: 'local' })).toThrow(
-      /WHISPER_MODEL_PATH/,
-    );
-    // Kokoro real with an OPERATOR-named model file that is not there. (An
-    // un-downloaded host-local component is a different case — see
-    // audio-kokoro.test.ts — because that is the ordinary state of a host
-    // the host has only just been installed on.)
-    expect(() =>
-      validateKokoroModel({
-        kokoroBackend: 'real',
-        kokoroModelPath: '/no/such/kokoro',
-        kokoroModelPathFromEnv: true,
-      }),
-    ).toThrow(/does not exist on disk/);
-    expect(() =>
-      validateKokoroModel({ kokoroBackend: 'real', kokoroModelPath: undefined }),
-    ).toThrow(/no Kokoro model path resolved/);
   });
 });

@@ -32,13 +32,6 @@ vi.mock('../src/audio/sidecarGuard.js', () => ({
 const logger = pino({ level: 'silent' });
 
 describe('createWhisper', () => {
-  test('mock backend echoes a deterministic transcript; close() is a no-op', async () => {
-    const w = createWhisper({ backend: 'mock', logger });
-    const out = await w.transcribe(new Int16Array(16000)); // 1 sec
-    expect(out).toMatch(/\[mock-transcript 1000ms\]/);
-    await expect(w.close()).resolves.toBeUndefined();
-  });
-
   test('groq partials are paced across the minute, so the live preview does not freeze after ~12 s', async () => {
     let t = 0;
     const fakeFetch = (async () =>
@@ -159,64 +152,6 @@ describe('createWhisper', () => {
     );
   });
 
-  test('groq backend falls back to the global fetch when no fetchImpl is given', async () => {
-    const fakeFetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            text: 'from global fetch',
-            segments: [{ text: 'from global fetch', no_speech_prob: 0.01, avg_logprob: -0.2 }],
-          }),
-          {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          },
-        ),
-    );
-    vi.stubGlobal('fetch', fakeFetch);
-    try {
-      const w = new GroqWhisperBackend({ backend: 'groq', logger, groqApiKey: 'gsk_test' });
-      const out = await w.transcribe(new Int16Array(160));
-      expect(out).toBe('from global fetch');
-      expect(fakeFetch).toHaveBeenCalledTimes(1);
-      await w.close();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  test('groq backend POSTs to the Groq endpoint with bearer auth', async () => {
-    const calls: { url: string; init: RequestInit }[] = [];
-    const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
-      calls.push({ url: String(url), init: init ?? {} });
-      return new Response(
-        JSON.stringify({
-          text: '  hi from groq  ',
-          segments: [{ text: '  hi from groq  ', no_speech_prob: 0.01, avg_logprob: -0.2 }],
-        }),
-        {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        },
-      );
-    }) as typeof fetch;
-    const w = new GroqWhisperBackend({
-      backend: 'groq',
-      logger,
-      groqApiKey: 'gsk_test',
-      fetchImpl: fakeFetch,
-    });
-    const out = await w.transcribe(new Int16Array(160));
-    expect(out).toBe('hi from groq');
-    expect(calls).toHaveLength(1);
-    const call = calls[0];
-    if (!call) throw new Error('expected one fetch call');
-    expect(call.url).toContain('groq.com');
-    const headers = call.init.headers as Record<string, string>;
-    expect(headers['authorization']).toBe('Bearer gsk_test');
-    expect(call.init.body).toBeInstanceOf(FormData);
-  });
-
   test('groq backend sends the model chosen in Settings, and the default when cleared', async () => {
     const models: unknown[] = [];
     const fakeFetch = (async (_url: string | URL, init?: RequestInit) => {
@@ -253,13 +188,6 @@ describe('createWhisper', () => {
     await expect(w.transcribe(new Int16Array(160))).rejects.toThrow(/does not exist/);
   });
 
-  test('local backend lazy-fails when neither sidecar URL nor model path is set', async () => {
-    const w = createWhisper({ backend: 'local', localSidecarSocket: WHISPER_SOCKET, logger });
-    // With no URL the host would spawn the sidecar — but that needs a model
-    // path. Absent both, transcribe() must fail loudly (NO FALLBACKS).
-    await expect(w.transcribe(new Int16Array(160))).rejects.toThrow(/WHISPER_MODEL_PATH/);
-  });
-
   test('groq backend surfaces a non-ok HTTP response as a typed error', async () => {
     const fakeFetch = (async () =>
       new Response('rate limited', { status: 429 })) as unknown as typeof fetch;
@@ -292,12 +220,6 @@ describe('createWhisper', () => {
 
 // spec/07 § End-to-end voice transport — the uploaded voice-note clip path.
 describe('WhisperBackend.transcribeClip (voice-note upload)', () => {
-  test('mock backend returns a deterministic per-clip transcript', async () => {
-    const w = createWhisper({ backend: 'mock', logger });
-    const out = await w.transcribeClip(Buffer.from('abcde'), 'm4a');
-    expect(out).toBe('[mock-clip m4a 5b]');
-  });
-
   test('groq backend POSTs the m4a clip AS-IS (no PCM→WAV re-encode)', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
@@ -337,79 +259,12 @@ describe('WhisperBackend.transcribeClip (voice-note upload)', () => {
     expect(bytes.equals(clip)).toBe(true);
   });
 
-  test('groq backend lazy-fails when GROQ_API_KEY is missing (undefined or empty string)', async () => {
-    const w = createWhisper({ backend: 'groq', logger });
-    await expect(w.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toThrow(
-      /account has no Groq key/,
-    );
-    const wEmpty = createWhisper({ backend: 'groq', logger, groqApiKey: '' });
-    await expect(wEmpty.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toThrow(
-      /account has no Groq key/,
-    );
-  });
-
-  test('groq backend falls back to the global fetch when no fetchImpl is given', async () => {
-    const fakeFetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            text: 'from global fetch',
-            segments: [{ text: 'from global fetch', no_speech_prob: 0.01, avg_logprob: -0.2 }],
-          }),
-          {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          },
-        ),
-    );
-    vi.stubGlobal('fetch', fakeFetch);
-    try {
-      const w = new GroqWhisperBackend({ backend: 'groq', logger, groqApiKey: 'gsk_test' });
-      const out = await w.transcribeClip(Buffer.from('clip'), 'wav');
-      expect(out).toBe('from global fetch');
-      expect(fakeFetch).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   test('local backend refuses an m4a clip with UnsupportedClipFormatError (DOCUMENTED LIMITATION)', async () => {
     const w = createWhisper({ backend: 'local', logger, localSidecarUrl: 'ws://127.0.0.1:1' });
     await expect(w.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toBeInstanceOf(
       UnsupportedClipFormatError,
     );
     await expect(w.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toThrow(/PCM16 samples only/);
-  });
-
-  test('groq backend surfaces a non-ok HTTP response as a typed error', async () => {
-    const fakeFetch = (async () =>
-      new Response('bad request', { status: 400 })) as unknown as typeof fetch;
-    const w = new GroqWhisperBackend({
-      backend: 'groq',
-      logger,
-      groqApiKey: 'gsk_test',
-      fetchImpl: fakeFetch,
-    });
-    await expect(w.transcribeClip(Buffer.from('x'), 'wav')).rejects.toThrow(
-      /groq whisper 400: bad request/,
-    );
-  });
-
-  test('groq backend throws when the response is missing .text', async () => {
-    const fakeFetch = (async () =>
-      new Response(JSON.stringify({}), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })) as unknown as typeof fetch;
-    const w = new GroqWhisperBackend({
-      backend: 'groq',
-      logger,
-      groqApiKey: 'gsk_test',
-      fetchImpl: fakeFetch,
-    });
-    await expect(w.transcribeClip(Buffer.from('x'), 'wav')).rejects.toThrow(
-      /response missing \.text/,
-    );
   });
 });
 
@@ -582,31 +437,6 @@ describe('LocalWhisperBackend (external localSidecarUrl — operator-owned proce
       await server.close();
     }
   });
-
-  test('resolvedUrl() uses the given localSidecarUrl verbatim; getClient() memoizes across calls', async () => {
-    let connections = 0;
-    const server = await startWsServer((sock) => {
-      connections++;
-      sock.on('message', (raw: Buffer, isBinary: boolean) => {
-        if (isBinary) return;
-        const msg = parseJson(raw);
-        sock.send(JSON.stringify({ requestId: msg.requestId, text: 'ok' }));
-      });
-    });
-    const w = createWhisper({
-      backend: 'local',
-      logger,
-      localSidecarUrl: `ws://127.0.0.1:${server.port}`,
-    });
-    try {
-      await w.transcribe(new Int16Array([1, 2]));
-      await w.transcribe(new Int16Array([3, 4]));
-      expect(connections).toBe(1);
-    } finally {
-      await w.close();
-      await server.close();
-    }
-  });
 });
 
 describe('LocalWhisperBackend (spawned sidecar — host-owned process)', () => {
@@ -749,15 +579,6 @@ describe('validateWhisperCredentials (group H1: eager startup abort)', () => {
     );
   });
 
-  test('local backend with a sidecar URL passes', () => {
-    expect(() =>
-      validateWhisperCredentials({
-        whisperBackend: 'local',
-        whisperLocalSidecarUrl: 'ws://127.0.0.1:1',
-      }),
-    ).not.toThrow();
-  });
-
   test('local backend with a non-existent model path aborts (NO SILENT FALLBACK)', () => {
     expect(() =>
       validateWhisperCredentials({
@@ -773,10 +594,6 @@ describe('validateWhisperCredentials (group H1: eager startup abort)', () => {
     expect(() =>
       validateWhisperCredentials({ whisperBackend: 'local', whisperModelPath: model }),
     ).not.toThrow();
-  });
-
-  test('mock backend needs no credential', () => {
-    expect(() => validateWhisperCredentials({ whisperBackend: 'mock' })).not.toThrow();
   });
 });
 

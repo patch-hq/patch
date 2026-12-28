@@ -64,7 +64,7 @@ describe('the server as the log of record', () => {
         lastUpdated: 1,
         lastSeq,
       }) as WireEvent;
-    return { built, link, client, say, state };
+    return { built, link, client, say, state, jwt };
   }
 
   it('commits an event before the surface sees it', async () => {
@@ -121,6 +121,36 @@ describe('the server as the log of record', () => {
       await wait();
       expect(seen).toEqual([]);
       expect((await t.built.store.records.page('c1', { limit: 10 })).entries).toHaveLength(1);
+    } finally {
+      await t.client.close();
+      await t.built.app.close();
+    }
+  });
+
+  it('tells a host starting a job chat again where its record left off', async () => {
+    const t = await start();
+    try {
+      const job = await t.built.app.inject({
+        method: 'POST',
+        url: '/api/jobs',
+        headers: { authorization: `Bearer ${t.jwt}` },
+        payload: {
+          name: 'durable',
+          trigger: { type: 'cron', expression: '0 9 * * *' },
+          action: { type: 'continue', hostId: 'd1', folder: '/w', prompt: 'go' },
+        },
+      });
+      const { id } = job.json() as { id: string };
+      const chatId = `jobchat-${id}`;
+      await t.built.store.records.append([{ ...t.say(460), chatId } as WireEvent]);
+      await t.built.app.inject({
+        method: 'POST',
+        url: `/api/jobs/${id}/run`,
+        headers: { authorization: `Bearer ${t.jwt}` },
+        payload: {},
+      });
+      const spawns = t.link.sent.filter((s) => s.event.type === 'chat.spawn_request');
+      expect(spawns.map((s) => s.event)).toMatchObject([{ chatId, nextSeq: 461 }]);
     } finally {
       await t.client.close();
       await t.built.app.close();

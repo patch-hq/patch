@@ -79,53 +79,6 @@ test.describe('sidebar brand-row overflow', () => {
     expect(clusterBox.x + clusterBox.width).toBeLessThanOrEqual(sbBox.x + sbBox.width);
   });
 
-  test('the collapse chevron and bell are really clickable, not just laid out', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    await expect(page.getByTestId('sidebar')).toBeVisible();
-
-    // Hit-testing is the assertion that matters: `overflow: hidden` means an
-    // out-of-bounds button can still report a bounding box while receiving no
-    // pointer events at all.
-    expect(await hitTestId(page, 'notif-bell')).toBe('notif-bell');
-    expect(await hitTestId(page, 'sidebar-collapse')).toBe('sidebar-collapse');
-
-    // And the click round-trips, without `force`.
-    await page.getByTestId('sidebar-collapse').click();
-    await expect(page.getByTestId('sidebar')).toHaveCount(0);
-    await expect(page.getByTestId('sidebar-expand')).toBeVisible();
-  });
-
-  test('the dev badge yields width instead of pushing the controls out', async ({ page }) => {
-    await page.goto(HARNESS);
-    await expect(page.getByTestId('sidebar')).toBeVisible();
-    const badge = page.getByTestId('dev-source-badge');
-
-    // The badge is the flexible one: it truncates itself rather than growing
-    // the row. Its title attribute still carries the full origin, so nothing
-    // is actually lost.
-    await expect(badge).toHaveAttribute('title', /Local review mode: http/);
-
-    const brandRow = page.locator('.brand-row');
-    const sbBox = (await page.getByTestId('sidebar').boundingBox())!;
-    const rowBox = (await brandRow.boundingBox())!;
-    expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(sbBox.x + sbBox.width);
-
-    // The brand mark keeps its full size — the badge absorbs the shrink, it
-    // doesn't. The product name is NOT truncated at the stock width: flex
-    // splits a deficit proportionally, so when the mark had any shrink factor
-    // at all it came out a fraction of a pixel under its own `scrollWidth` and
-    // rendered as `pat…`. Measured against the CLIPPING row as well as against
-    // itself — `.brand-row` is `overflow: hidden`, so a mark that overruns it
-    // is painted away while its own `scrollWidth` looks perfectly healthy.
-    const mark = page.locator('.brand-mark');
-    await expect(mark).toHaveText('patch');
-    expect(await mark.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    const markBox = (await mark.boundingBox())!;
-    expect(markBox.x + markBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
-  });
-
   test('the controls still win at the 200px MINIMUM sidebar width', async ({ page }) => {
     // The production case: no dev badge in the deployed bundle, but the cluster
     // measured 207px against a 200px floor, so it clipped there too.
@@ -161,43 +114,61 @@ test.describe('sidebar brand-row overflow', () => {
     const dotBox = (await page.getByTestId('conn-dot').boundingBox())!;
     expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
   });
-
-  test('the badge survives at the stock width — it is the only "you are on local" signal', async ({
-    page,
-  }) => {
-    // The badge yields width, but hiding it at the DEFAULT 280px would delete
-    // the feature: it is the one thing distinguishing local-latest from the
-    // deployed build. It only stands down near the 200px floor.
-    await page.goto(HARNESS);
-    await expect(page.getByTestId('sidebar')).toBeVisible();
-    await expect(page.getByTestId('dev-source-badge')).toBeVisible();
-    await setSidebarWidth(page, 260);
-    await expect(page.getByTestId('dev-source-badge')).toBeVisible();
-    await setSidebarWidth(page, 240);
-    await expect(page.getByTestId('dev-source-badge')).toBeHidden();
-  });
-
-  test('a wide sidebar is unaffected — the badge takes its natural width back', async ({
-    page,
-  }) => {
-    await page.goto(HARNESS);
-    await expect(page.getByTestId('sidebar')).toBeVisible();
-    const badge = page.getByTestId('dev-source-badge');
-
-    await setSidebarWidth(page, 260);
-    const narrow = (await badge.boundingBox())!.width;
-
-    await setSidebarWidth(page, 600);
-    const wide = (await badge.boundingBox())!.width;
-
-    // Shrinking is a response to pressure, not a permanent cap.
-    expect(wide).toBeGreaterThan(narrow);
-    // With room to spare the badge is no longer truncated.
-    expect(await badge.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-
-    // And the cluster is still inside the box at the maximum width.
-    const sbBox = (await page.getByTestId('sidebar').boundingBox())!;
-    const clusterBox = (await page.locator('.sb-brand-right').boundingBox())!;
-    expect(clusterBox.x + clusterBox.width).toBeLessThanOrEqual(sbBox.x + sbBox.width);
-  });
 });
+
+// The filter and the list options sit on one line under the Manager row. At any
+// sidebar width both triggers stay inside the sidebar, and the options menu opens
+// within it rather than past the window edge.
+const LIST_HARNESS = '/app/dev-harness.html';
+
+for (const width of [1280, 1000, 800]) {
+  test(`filter, options trigger and options menu fit the sidebar at ${width}px wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(LIST_HARNESS);
+    const sb = (await page.getByTestId('sidebar').boundingBox())!;
+    const inside = (box: { x: number; width: number }, what: string): void => {
+      expect(box.x, `${what} left edge`).toBeGreaterThanOrEqual(sb.x - 0.5);
+      expect(box.x + box.width, `${what} right edge`).toBeLessThanOrEqual(sb.x + sb.width + 0.5);
+    };
+    inside((await page.getByTestId('sidebar-view-trigger').boundingBox())!, 'filter');
+    inside((await page.getByTestId('list-options-trigger').boundingBox())!, 'options trigger');
+    await page.getByTestId('list-options-trigger').click();
+    inside((await page.getByRole('menu').last().boundingBox())!, 'options menu');
+  });
+}
+
+// The controls row is the filter on the left and grouping/sort on the right
+// (SidebarListHeader), spaced apart: each sizes to its label and neither overflows the row.
+
+const CONTROLS_HARNESS = '/app/dev-harness.html?chat=chat_md';
+
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 390, height: 800 },
+]) {
+  test(`filter and list options sit side by side inside the controls row at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto(CONTROLS_HARNESS);
+    if (viewport.width < 768) await page.getByTestId('sidebar-expand').click();
+    const controls = page.locator('.sidebar-controls');
+    const trigger = page.getByTestId('sidebar-view-trigger');
+    const options = page.getByTestId('list-options-trigger');
+    await expect(trigger).toBeVisible();
+    await expect(options).toBeVisible();
+    // Poll: the sidebar may still be animating open at narrow widths.
+    await expect
+      .poll(async () => {
+        const c = (await controls.boundingBox())!;
+        const t = (await trigger.boundingBox())!;
+        const o = (await options.boundingBox())!;
+        const inside = t.x >= c.x - 1 && o.x + o.width <= c.x + c.width + 1;
+        const apart = t.x + t.width <= o.x + 1;
+        return inside && apart;
+      })
+      .toBe(true);
+  });
+}

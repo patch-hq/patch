@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import { openStore } from './records/fixture.js';
 import type { WireEvent } from '@patch/wire';
-import { chatHistory, peekChat, stripBinaryPayloads } from '../src/agent-reads.js';
+import { chatHistory, peekChat, trimForAgent } from '../src/agent-reads.js';
 import type { ChatSummary } from '@patch/wire';
 import { registerCrossHostBridge } from '../src/cross-host.js';
 import type { HostLink } from '../src/host-link.js';
@@ -152,9 +152,9 @@ describe('chatHistory', () => {
   });
 });
 
-describe('stripBinaryPayloads', () => {
+describe('trimForAgent', () => {
   it('replaces base64 images and truncates huge strings', async () => {
-    const out = stripBinaryPayloads({
+    const out = trimForAgent({
       a: {
         type: 'image',
         source: { type: 'base64', data: 'x'.repeat(100), media_type: 'image/png' },
@@ -163,6 +163,21 @@ describe('stripBinaryPayloads', () => {
     });
     expect(out.a).toEqual({ type: 'image', omitted: '[image/png omitted, 100 base64 chars]' });
     expect(out.b).toMatch(/…\[truncated 1000 chars\]$/);
+  });
+
+  it('keeps a context capture as an entry without its items', () => {
+    const capture = {
+      type: 'chat.context',
+      seq: 3,
+      hash: 'h',
+      manifest: { provider: 'claude', capturedAt: 5, items: Array(100).fill({ kind: 'tool' }) },
+    };
+    expect(trimForAgent([capture])).toEqual([
+      {
+        ...capture,
+        manifest: { provider: 'claude', capturedAt: 5, items: '[100 items omitted]' },
+      },
+    ]);
   });
 });
 

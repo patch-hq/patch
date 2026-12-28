@@ -8,7 +8,6 @@ const N = 2400;
 const HIDDEN = 5;
 const ARCHIVED = N - HIDDEN;
 const ARCHIVED_VIEW = `/app/dev-harness.html?chat=chat_bus&chats=${N}&route=/lifecycle/archived`;
-const SHOTS = process.env['LIFECYCLE_SHOTS'];
 
 type Server = {
   rows: Array<{ archivedAt: number; hidden: boolean; status: string; name: string }>;
@@ -16,10 +15,6 @@ type Server = {
 };
 const server = (page: Page) =>
   page.evaluate(() => (window as never as { __chatsServer: Server }).__chatsServer.rows.length);
-
-async function shot(page: Page, name: string): Promise<void> {
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
-}
 
 const total = (page: Page) => page.getByTestId('cq-total');
 const groups = (page: Page) => page.getByTestId('cq-group');
@@ -92,7 +87,6 @@ test.describe('lifecycle views', () => {
     expect(n).toBeGreaterThan(15);
     expect(n).toBeLessThan(30);
     await expect(page.getByTestId('cq-chip-archivedAt')).toContainText('–');
-    await shot(page, '2-filter-menu-date-range');
   });
 
   test('every sort key runs both ways under the right group headings', async ({ page }) => {
@@ -121,7 +115,6 @@ test.describe('lifecycle views', () => {
     await page.getByTestId('cq-sort-trigger').click();
     await page.getByTestId('cq-sort-messages').click();
     await expect(groups(page)).toHaveCount(0);
-    await shot(page, '3-sort-menu');
   });
 
   test('a long list is windowed and pages in as it is scrolled', async ({ page }) => {
@@ -158,7 +151,6 @@ test.describe('lifecycle views', () => {
     await expect(page.getByTestId('cq-bulk-count')).toHaveText(
       `${(ARCHIVED - 2).toLocaleString('en-GB')} selected`,
     );
-    await shot(page, '4-select-all-bulk-bar');
     await page.getByTestId('cq-bulk-unarchive').click();
     await expect(total(page)).toHaveText('2 chats');
     await expect(page.getByTestId('cq-bulk')).toHaveCount(0);
@@ -220,19 +212,5 @@ test.describe('lifecycle views', () => {
     await page.getByTestId('archived-toggle').click();
     await expect(page.getByTestId('lifecycle-route-archived')).toBeVisible();
     await expect(page.getByTestId('archived-toggle')).toHaveClass(/active/);
-  });
-
-  test('screenshots: the Archived view with a filter, chips and groups', async ({ page }) => {
-    test.skip(!SHOTS, 'only when LIFECYCLE_SHOTS names a directory');
-    await page.goto(ARCHIVED_VIEW);
-    await expect(total(page)).toContainText('2,395');
-    await pickFilter(page, 'folders');
-    await page.getByTestId('cq-filter-popup').getByLabel('patch').check();
-    await page.keyboard.press('Escape');
-    await pickFilter(page, 'archivedAt');
-    await page.getByTestId('cq-pick-year').click();
-    await page.keyboard.press('Escape');
-    await page.getByTestId('cq-check').nth(1).check();
-    await shot(page, '1-archived-filters-chips-groups');
   });
 });

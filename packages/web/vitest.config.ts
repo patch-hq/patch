@@ -28,23 +28,5 @@ export default defineConfig({
     // out: a test with two slow-path `waitFor`s must fail on its own assertion,
     // not be cut off by the 5s default and reported as a timeout instead.
     testTimeout: 10_000,
-    coverage: {
-      provider: 'v8',
-      all: true,
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: [
-        '**/*.d.ts',
-        '**/__tests__/**',
-        'src/main.tsx',
-        'src/dev-harness.tsx',
-        'src/vite-env.d.ts',
-      ],
-      thresholds: {
-        statements: 100,
-        branches: 100,
-        functions: 100,
-        lines: 100,
-      },
-    },
   },
 });

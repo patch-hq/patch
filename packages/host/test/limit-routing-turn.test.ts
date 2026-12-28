@@ -17,13 +17,17 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
+import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { lastOwed } from './serverView.js';
+import { lastFacts, lastOwed } from './serverView.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
+/** A limit stated as prose only, with no reset instant anywhere in it. */
+const NO_RESET_SENTENCE =
+  'Claude Code returned an error result: You have hit your usage limit for this account.';
 
 /** Throws on the first run; succeeds after that, so a re-send is observable. */
 function failingBackend(runs: { n: number }, err: () => Error): SdkBackend {
@@ -41,7 +45,12 @@ function failingBackend(runs: { n: number }, err: () => Error): SdkBackend {
   });
 }
 
-function setup(opts: { err: () => Error; accountBlocked?: boolean }) {
+function setup(opts: {
+  err: () => Error;
+  accountBlocked?: boolean;
+  /** What the account probe reports for the account the turn ran on, instead of the weekly default. */
+  account?: { scope: 'session' | 'week'; resetsAt?: number };
+}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-limitprose-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-limitprose-f-')));
   const metaStore = createMetaStore(home);
@@ -59,7 +68,9 @@ function setup(opts: { err: () => Error; accountBlocked?: boolean }) {
         limitInfo: () =>
           opts.accountBlocked === false
             ? undefined
-            : { label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT },
+            : opts.account
+              ? { label: 'Default', ...opts.account }
+              : { label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT },
         routing: () => ({
           strategy: 'round-robin' as const,
           accounts: 3,
@@ -86,6 +97,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
+    expect(lastOwed(events)?.resetsAt).toBe(RESETS_AT);
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
     daemon.shutdown();
@@ -129,6 +141,72 @@ describe('the block says how the host routes', () => {
       nextResetsAt: RESETS_AT,
       nextLabel: 'personal',
     });
+    daemon.shutdown();
+  });
+});
+
+// Only a reset the provider STATED reaches the notice. With none stated, auto-resume once invented a
+// minute and published it as `resetsAt` too, so the countdown promised a reset the limit never made.
+describe('the reset a limit notice is allowed to state', () => {
+  const stated = (facts: ConstructorParameters<typeof TurnFailedError>[1]) => (): TurnFailedError =>
+    new TurnFailedError(NO_RESET_SENTENCE, facts);
+  const session = (resetsAt?: number) => ({
+    scope: 'session' as const,
+    ...(resetsAt !== undefined ? { resetsAt } : {}),
+  });
+
+  it('states none when nothing stated one, and arms nothing either', async () => {
+    const { daemon, events, folder } = setup({
+      err: stated({ kind: 'rate_limit' }),
+      account: session(),
+    });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    const owed = lastOwed(events);
+    expect(owed?.resumeAt).toBeUndefined();
+    expect(owed?.scope).toBe('session');
+    expect(owed?.resetsAt).toBeUndefined();
+    daemon.shutdown();
+  });
+
+  it('does not treat the account window’s epoch-0 reset as a stated one', async () => {
+    const { daemon, events, folder } = setup({
+      err: stated({ kind: 'rate_limit', resetsAt: RESETS_AT }),
+      account: session(0),
+    });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    expect(lastOwed(events)?.resetsAt).toBe(RESETS_AT);
+    daemon.shutdown();
+  });
+
+  it('states none when the only reset offered anywhere is epoch 0', async () => {
+    const { daemon, events, folder } = setup({
+      err: stated({ kind: 'rate_limit' }),
+      account: session(0),
+    });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    expect(lastOwed(events)?.resetsAt).toBeUndefined();
+    daemon.shutdown();
+  });
+});
+
+describe('the host’s facts for a held turn', () => {
+  it('carry the account, pool and the provider’s words, and the host holds the turn', async () => {
+    const message = 'Claude Code returned an error result: Session limit reached';
+    const { daemon, events, folder } = setup({
+      err: () => limitError(message),
+      account: { scope: 'session', resetsAt: RESETS_AT },
+    });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    expect(lastFacts(events, chatId)?.owed).toMatchObject({
+      accountId: 'a1',
+      scope: 'session',
+      message,
+    });
+    expect(lastOwed(events)?.next).toBe('resume_at_reset');
     daemon.shutdown();
   });
 });

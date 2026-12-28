@@ -15,10 +15,10 @@ export type Judge = (
   tool: NonNullable<SdkRunOptions['answerTool']>,
 ) => unknown | null | Promise<unknown | null>;
 
-/** A daemon whose goal judge chats are scripted by `judge`, and whose agent says "ok" to everything. */
+/** A daemon whose goal judge chats read the working chat (unless `judgeReads` says not) and are scripted by `judge`, and whose agent says "ok" to everything. */
 export function goalHarness(
   judge: Judge,
-  opts: { now?: () => number; backend?: () => Promise<void> } = {},
+  opts: { now?: () => number; backend?: () => Promise<void>; judgeReads?: () => boolean } = {},
 ) {
   const prompts: string[] = [];
   const judged: Array<{ statement: string; options: SdkRunOptions; replies: string[] }> = [];
@@ -28,6 +28,9 @@ export function goalHarness(
       if (o.answerTool) {
         const record = { statement: o.prompt, options: o, replies: [] as string[] };
         judged.push(record);
+        if (opts.judgeReads?.() ?? true) {
+          daemon.goals.reads.charge(o.chatId!, {}, daemon.delegates.parentOf(o.chatId!));
+        }
         const args = await judge(o.prompt, o.answerTool);
         if (args !== null) record.replies.push(o.answerTool.reply!(args).text);
         yield { type: 'assistant', content: 'judged', sessionId: `judge-${judged.length}` };

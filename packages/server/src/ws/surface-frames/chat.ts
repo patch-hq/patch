@@ -133,7 +133,8 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     const verdict = went ? undefined : 'later';
     if (!('chatId' in event) || typeof event.chatId !== 'string') return verdict;
     if (!LIVE_CHAT_REQUESTS.has(event.type)) return verdict;
-    const host = (await deps.chatState.open(event.chatId))?.hostId ?? deps.hostLink.hostId();
+    // Read without waiting (it was opened above): the host can answer, or go, the moment it has the frame.
+    const host = deps.chatState.held(event.chatId)?.hostId ?? deps.hostLink.hostId();
     if (host === null) {
       deps.connections.sendToSurface(conn.surfaceId, {
         type: 'chat.error',

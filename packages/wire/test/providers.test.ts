@@ -9,6 +9,7 @@ import {
   DEFAULT_PROVIDER_ID,
   HarnessId,
   PermissionMode,
+  harnessForModel,
   providerDescriptor,
   providerForModel,
   providerForSessionId,
@@ -221,5 +222,21 @@ describe('account wiring from the table', () => {
 
   it('exactly the providers whose own configuration hosts report say so', () => {
     for (const p of PROVIDERS) expect(typeof p.ownSettingsReportedByHost).toBe('boolean');
+  });
+});
+
+describe('harnessForModel', () => {
+  it('treats an openai/-prefixed model as codex', () => {
+    expect(harnessForModel('openai/gpt-5-codex')).toBe('codex');
+  });
+
+  it('treats anything else as claude', () => {
+    expect(harnessForModel('claude-opus-5')).toBe('claude');
+    expect(harnessForModel('claude-sonnet-5')).toBe('claude');
+  });
+
+  it('treats null/undefined as claude — no model yet is not a codex chat', () => {
+    expect(harnessForModel(null)).toBe('claude');
+    expect(harnessForModel(undefined)).toBe('claude');
   });
 });

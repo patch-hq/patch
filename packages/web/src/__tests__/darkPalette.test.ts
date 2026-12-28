@@ -1,8 +1,7 @@
 // spec/14 § Theming — the DARK palette, locked against the source of
 // `index.css`. jsdom has no cascade for custom properties, so the source is the
-// only truth available here (same approach as terminalTheme.test.ts; and for the
-// reasons scrollbarStyles.test.ts documents, this matches on the raw source
-// rather than a brace-parsing helper).
+// only truth available here (this matches on the raw source rather than a
+// brace-parsing helper: nested @media blocks mis-parse).
 //
 // Three things are guarded, all of which have already gone wrong or nearly did:
 //

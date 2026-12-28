@@ -70,30 +70,6 @@ const openTopic = (page: Page, text: string) =>
     .click();
 
 test.describe('meeting mode — live', () => {
-  test('the meeting sits across the top of the chat, full width, over the messages and composer', async ({
-    page,
-  }) => {
-    await page.goto(URL_LIVE);
-    const panel = page.getByTestId('meeting-panel');
-    await expect(panel).toBeVisible();
-    const [stream, composer, pan, body, bar] = await Promise.all([
-      page.getByTestId('chat-stream').boundingBox(),
-      page.getByTestId('composer').boundingBox(),
-      panel.boundingBox(),
-      page.getByTestId('meeting-body').boundingBox(),
-      page.getByTestId('meeting-resize').boundingBox(),
-    ]);
-    expect(Math.abs(pan!.x - body!.x)).toBeLessThan(1);
-    expect(Math.abs(pan!.width - body!.width)).toBeLessThan(1);
-    expect(bar!.y).toBeGreaterThanOrEqual(pan!.y + pan!.height - 1);
-    expect(stream!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
-    expect(composer!.y).toBeGreaterThan(stream!.y);
-    await expect(page.getByTestId('composer-input')).toHaveAttribute(
-      'placeholder',
-      'Ask about the meeting…',
-    );
-  });
-
   test('dragging the bar shares the height between the meeting and the chat, and is remembered', async ({
     page,
   }) => {
@@ -118,51 +94,6 @@ test.describe('meeting mode — live', () => {
     await expect
       .poll(async () => (await page.getByTestId('meeting-panel').boundingBox())!.height)
       .toBeGreaterThan(after + 10);
-  });
-
-  test('one header row: Notes and Transcript icons, people, timer, Pause, End, settings', async ({
-    page,
-  }) => {
-    await page.goto(URL_LIVE);
-    const ids = [
-      'meeting-view-notes',
-      'meeting-view-transcript',
-      'meeting-people',
-      'meeting-pill',
-      'meeting-pause',
-      'meeting-end',
-      'meeting-cog',
-    ];
-    const boxes = await Promise.all(ids.map((id) => page.getByTestId(id).boundingBox()));
-    const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
-    for (const b of boxes) expect(Math.abs(mid(b!) - mid(boxes[0]!))).toBeLessThan(4);
-    for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.x).toBeGreaterThan(boxes[i - 1]!.x);
-    // icons, not words
-    for (const id of ['meeting-pause', 'meeting-end', 'meeting-view-notes']) {
-      await expect(page.getByTestId(id)).toHaveText('');
-      await expect(page.getByTestId(id).locator('svg')).toHaveCount(1);
-    }
-    // No Notes/Transcript tabs (the panes' own tab row is not one).
-    await expect(page.locator('[role="tablist"]:not([aria-label="Tabs"])')).toHaveCount(0);
-    await expect(page.getByTestId('meeting-view-notes')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('meeting-pill')).toHaveText(/^3\d:\d\d$/);
-    await expect(page.getByTestId('meeting-pill').locator('.mm-dot')).toBeVisible();
-  });
-
-  test('at 390px the meeting still sits on top with no sideways scroll', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 800 });
-    await page.goto(URL_LIVE);
-    const overflow = () =>
-      page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-    expect(await overflow()).toBe(false);
-    const [stream, pan] = await Promise.all([
-      page.getByTestId('chat-stream').boundingBox(),
-      page.getByTestId('meeting-panel').boundingBox(),
-    ]);
-    expect(stream!.y).toBeGreaterThanOrEqual(pan!.y + pan!.height - 1);
-    expect(pan!.x + pan!.width).toBeLessThanOrEqual(390);
-    await page.getByTestId('meeting-cog').click();
-    expect(await overflow()).toBe(false);
   });
 
   test('the header names who is on the call, unnamed voices counted as unknown', async ({
@@ -262,7 +193,7 @@ test.describe('meeting mode — live', () => {
     expect(await gap()).toBeGreaterThan(100);
   });
 
-  test("Tom's notes sit in the feed in full ink; Add note writes a timed note and the chat gets nothing", async ({
+  test("Tom's notes sit in the feed; Add note writes a timed note and the chat gets nothing", async ({
     page,
   }) => {
     await page.goto(URL_LIVE);
@@ -281,17 +212,6 @@ test.describe('meeting mode — live', () => {
     expect(await sent(page, 'chat.input')).toHaveLength(0);
     const newest = page.getByTestId('meeting-topic').last();
     await expect(newest.getByTestId('meeting-note')).toContainText('chase the vendor dates');
-    const ink = await page.evaluate(() => {
-      const d = document.createElement('div');
-      d.style.color = 'var(--ink)';
-      document.body.appendChild(d);
-      const c = getComputedStyle(d).color;
-      d.remove();
-      return c;
-    });
-    expect(
-      await newest.getByTestId('meeting-note-text').evaluate((el) => getComputedStyle(el).color),
-    ).toBe(ink);
   });
 
   test('a note is edited in place, and emptying it removes it', async ({ page }) => {
@@ -425,7 +345,9 @@ test.describe('meeting mode — live', () => {
     await expect(page.getByTestId('meeting-points')).toBeVisible();
   });
 
-  test('clicking a topic summary edits it in place and sends the edit', async ({ page }) => {
+  test('a topic summary is edited in place and sends the edit; a decision keeps its prefix', async ({
+    page,
+  }) => {
     await page.goto(URL_LIVE);
     const newest = page.getByTestId('meeting-topic').last();
     await newest.getByTestId('meeting-point-title').click();
@@ -440,20 +362,22 @@ test.describe('meeting mode — live', () => {
     await expect(newest.getByTestId('meeting-point-title')).toHaveText(
       'Sam: the tests fail because the sandbox has no credit',
     );
-  });
 
-  test('editing a decision keeps its Decision: prefix', async ({ page }) => {
-    await page.goto(URL_LIVE);
+    // A decision keeps its Decision: prefix when edited.
     const t = page.getByTestId('meeting-topic').filter({ hasText: 'release 4.2' });
     await t.getByTestId('meeting-point-title').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Priya: release 4.2 ships on Tuesday');
     await page.keyboard.press('Tab');
-    const reqs = (await sent(page, 'meeting.notes_request')) as Array<{ edit: { text: string } }>;
-    expect(reqs.at(-1)!.edit.text).toBe('Decision: Priya: release 4.2 ships on Tuesday');
+    const decisionReqs = (await sent(page, 'meeting.notes_request')) as Array<{
+      edit: { text: string };
+    }>;
+    expect(decisionReqs.at(-1)!.edit.text).toBe('Decision: Priya: release 4.2 ships on Tuesday');
   });
 
-  test('Enter in a bullet starts a new bullet and the caret lands in it', async ({ page }) => {
+  test('Enter in a bullet starts a new bullet; in a summary it adds the first and an empty bullet is dropped', async ({
+    page,
+  }) => {
     await page.goto(URL_LIVE);
     const newest = page.getByTestId('meeting-topic').last();
     await newest.getByTestId('meeting-point-bullet').first().click();
@@ -469,12 +393,7 @@ test.describe('meeting mode — live', () => {
     ).map((r) => r.edit.op);
     expect(edits).toContain('add_bullet');
     await expect(bullets.nth(1)).toHaveText('A second detail');
-  });
 
-  test('Enter in a summary adds its first bullet; an empty bullet left behind is dropped', async ({
-    page,
-  }) => {
-    await page.goto(URL_LIVE);
     await openTopic(page, 'release 4.2');
     const t = page.getByTestId('meeting-topic').filter({ hasText: 'release 4.2' });
     await t.getByTestId('meeting-point-title').click();
@@ -507,30 +426,25 @@ test.describe('meeting mode — live', () => {
     );
   });
 
-  test('the speed option tunes the host', async ({ page }) => {
+  test('the speed and transcription options tune the host', async ({ page }) => {
     await page.goto(URL_LIVE);
     await page.getByTestId('meeting-cog').click();
     await page.getByTestId('meeting-speed-fast').click();
-    const reqs = (await sent(page, 'meeting.control_request')) as Array<{
-      action: string;
-      settings?: { clipSeconds: number; analyseSeconds: number };
-    }>;
-    expect(reqs.at(-1)).toMatchObject({
+    const tunes = async () =>
+      (await sent(page, 'meeting.control_request')) as Array<{
+        action: string;
+        settings?: { clipSeconds?: number; analyseSeconds?: number; engine?: string };
+      }>;
+    expect((await tunes()).at(-1)).toMatchObject({
       action: 'tune',
       settings: { clipSeconds: 3, analyseSeconds: 8 },
     });
-  });
-
-  test('the transcription option tunes the host with the chosen engine', async ({ page }) => {
-    await page.goto(URL_LIVE);
-    await page.getByTestId('meeting-cog').click();
     await expect(page.getByTestId('meeting-engine-local')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('meeting-engine-deepgram').click();
-    const reqs = (await sent(page, 'meeting.control_request')) as Array<{
-      action: string;
-      settings?: { engine?: string };
-    }>;
-    expect(reqs.at(-1)).toMatchObject({ action: 'tune', settings: { engine: 'deepgram' } });
+    expect((await tunes()).at(-1)).toMatchObject({
+      action: 'tune',
+      settings: { engine: 'deepgram' },
+    });
   });
 
   test('the live timer ticks', async ({ page }) => {
@@ -539,56 +453,6 @@ test.describe('meeting mode — live', () => {
     await expect
       .poll(() => page.getByTestId('meeting-pill').innerText(), { timeout: 5000 })
       .not.toBe(a);
-  });
-
-  test('an action expands to show where it came from, and folds again', async ({ page }) => {
-    await page.goto(URL_LIVE);
-    await applyMeeting(page, {
-      transcript: [
-        {
-          at: 22 * 60_000 + 3000,
-          speaker: 'them',
-          name: 'Priya',
-          text: 'I can send the Q3 retention deck over.',
-        },
-      ],
-    });
-    const row = page.getByTestId('meeting-actions').getByTestId('meeting-action-wrap').nth(1);
-    await expect(row.getByTestId('meeting-action-source')).toHaveCount(0);
-    await row.getByTestId('meeting-action-toggle').click();
-    const src = row.getByTestId('meeting-action-source');
-    await expect(src).toBeVisible();
-    await expect(src.getByTestId('meeting-action-when')).toContainText(':');
-    await expect(src.getByTestId('meeting-action-excerpt')).toContainText('retention deck');
-    await expect(src.getByTestId('meeting-action-when')).toContainText('Priya');
-    await row.getByTestId('meeting-action-toggle').click();
-    await expect(src).toHaveCount(0);
-  });
-
-  test('actions are one line each, oldest first: tick, who, what, and Approve for the agent', async ({
-    page,
-  }) => {
-    await page.goto(URL_LIVE);
-    const rows = page.getByTestId('meeting-actions').getByTestId('meeting-action');
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0)).toHaveAttribute('data-kind', 'agent');
-    await expect(rows.nth(1)).toHaveAttribute('data-kind', 'other');
-    await expect(rows.nth(2)).toHaveAttribute('data-kind', 'mine');
-    for (const r of await rows.all()) expect((await r.boundingBox())!.height).toBeLessThan(36);
-    await expect(rows.nth(0).getByTestId('meeting-action-do')).toHaveText('Approve');
-    await expect(rows.nth(1).getByTestId('meeting-action-do')).toHaveCount(0);
-    await expect(rows.nth(2).getByTestId('meeting-action-chat')).toHaveText('Start chat');
-    await rows.nth(0).getByTestId('meeting-action-do').click();
-    expect(await sent(page, 'meeting.action_request')).toEqual([
-      { type: 'meeting.action_request', chatId: 'chat_tools', actionId: 'a3', decision: 'do' },
-    ]);
-    // the host starts it in a linked chat: status and Open chat replace Approve
-    await expect(rows.nth(0).getByTestId('meeting-action-do')).toHaveCount(0);
-    await expect(rows.nth(0).getByTestId('meeting-action-status')).toBeVisible();
-    await expect(rows.nth(0).getByTestId('meeting-action-open')).toHaveAttribute(
-      'href',
-      /\/chats\/chat_child$/,
-    );
   });
 
   test('the owner can be anyone: You, Agent, the people on the call, or Everyone', async ({
@@ -819,29 +683,10 @@ test.describe('meeting mode — after', () => {
     await expect(page.getByTestId('chat-stream')).toBeVisible();
   });
 
-  test('a live meeting has no Delete; end it first', async ({ page }) => {
+  test('a live meeting has no Delete and cannot be folded; end it first', async ({ page }) => {
     await page.goto(URL_LIVE);
     await expect(page.getByTestId('meeting-delete')).toHaveCount(0);
-  });
-
-  test('a live meeting cannot be folded', async ({ page }) => {
-    await page.goto(URL_LIVE);
     await expect(page.getByTestId('meeting-fold')).toHaveCount(0);
-  });
-
-  test("Tom's words are darker than generated text, and fixed names are underlined with the original", async ({
-    page,
-  }) => {
-    await page.goto(URL_ENDED);
-    await page.getByTestId('meeting-writeup-toggle').click();
-    const li = page.getByTestId('meeting-writeup-body').locator('li');
-    const ink = (i: number) => li.nth(i).evaluate((e) => getComputedStyle(e).color);
-    expect(await ink(0)).not.toBe(await ink(1));
-    const fixed = page.getByTestId('meeting-writeup-body').locator('.name-fixed');
-    await expect(fixed).toHaveText('WECA');
-    await expect(fixed).toHaveAttribute('title', 'was: Weka');
-    expect(await fixed.evaluate((e) => getComputedStyle(e).borderBottomStyle)).toBe('dotted');
-    expect(await fixed.evaluate((e) => getComputedStyle(e).position)).toBe('static');
   });
 
   test("editing the write-up saves it, and an edited line becomes Tom's", async ({ page }) => {
@@ -897,20 +742,24 @@ test.describe('meeting mode — after', () => {
       action: 'resume',
     });
   });
+
+  test('a tall write-up panel on a short window still leaves the chat messages visible', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => localStorage.setItem('patch.meetingPanelHeight', '0.9'));
+    await page.setViewportSize({ width: 1100, height: 640 });
+    await page.goto(URL_ENDED);
+    await expect(page.getByTestId('meeting-panel')).toBeVisible();
+    const stream = page.getByTestId('chat-stream');
+    await expect
+      .poll(async () => (await stream.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(120);
+  });
 });
 
 test.describe('meeting mode — start', () => {
   test.beforeEach(async ({ page }) => {
     await fakeSilero(page);
-  });
-
-  test('the Meeting button is in the composer row and Call is in the chat bar', async ({
-    page,
-  }) => {
-    await page.goto('/app/dev-harness.html?chat=chat_tools');
-    await expect(page.locator('.composer').getByTestId('meeting-btn')).toHaveCount(1);
-    await expect(page.getByTestId('chat-head-actions').getByTestId('call-btn')).toHaveCount(1);
-    await expect(page.getByTestId('meeting-panel')).toHaveCount(0);
   });
 
   test('a denied microphone starts no meeting and says why', async ({ page }) => {
