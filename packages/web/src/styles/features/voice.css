@@ -863,7 +863,7 @@ button.cb-chat:focus-visible {
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--bg-elevated);
   font-size: var(--text-body);
 }
 .unread-recordings .ur-text {
