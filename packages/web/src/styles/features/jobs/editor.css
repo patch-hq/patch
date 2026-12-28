@@ -42,7 +42,12 @@
 }
 
 /* Controls */
-.je :where(input:not(.toggle-input, [type='checkbox']), textarea):not(.inputarea, .cm-editor *, .pe-area) {
+.je
+  :where(input:not(.toggle-input, [type='checkbox']), textarea):not(
+    .inputarea,
+    .cm-editor *,
+    .pe-area
+  ) {
   width: 100%;
   box-sizing: border-box;
   height: 44px;
@@ -88,6 +93,24 @@
 .je input.jf-mono {
   font-family: var(--font-mono);
   font-size: 14px;
+}
+.jf-day {
+  position: relative;
+}
+.jf-day-empty {
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+/* While it has focus the browser's own day/month/year is back, to type over. */
+.jf-day.is-empty input:not(:focus)::-webkit-datetime-edit {
+  opacity: 0;
+}
+.jf-day.is-empty:focus-within .jf-day-empty {
+  display: none;
 }
 .jf-grow {
   flex: 1 1 auto;
@@ -295,6 +318,10 @@
   border-top-left-radius: calc(var(--radius) - 1px);
   border-top-right-radius: calc(var(--radius) - 1px);
 }
+.jf-box > :last-child {
+  border-bottom-left-radius: calc(var(--radius) - 1px);
+  border-bottom-right-radius: calc(var(--radius) - 1px);
+}
 .jf-bar,
 .pe-bar {
   display: flex;
@@ -379,7 +406,6 @@
   padding: 12px 16px;
   border-top: 1px solid var(--line-soft);
   background: var(--bg-panel);
-  border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
   min-width: 0;
 }
 .jf-result b {
@@ -395,7 +421,6 @@
 }
 .jf-dot {
   flex: none;
-  align-self: center;
   box-sizing: border-box;
   width: 9px;
   height: 9px;
@@ -464,6 +489,7 @@
 }
 .jf-bar .jf-folder {
   flex: 0 1 auto;
+  margin-left: 8px;
 }
 .jf-bar .jf-pick {
   height: 34px;
@@ -785,6 +811,9 @@
   color: var(--accent);
   cursor: pointer;
 }
+.je .je-conds > .link-btn:first-child {
+  padding-top: 11px;
+}
 .je-cond .btn-icon {
   background: none;
   border: 0;
@@ -799,7 +828,7 @@
 .je-fold {
   border-top: 1px solid var(--line-soft);
   padding: var(--space-md) 0 2px;
-  margin-top: 14px;
+  margin: 14px 0 18px;
 }
 .je-fold > summary {
   cursor: pointer;
@@ -823,7 +852,7 @@
   margin-bottom: var(--space-md);
 }
 .je-fold .je-fold {
-  margin-top: 6px;
+  margin: 6px 0 0;
 }
 .je-facts {
   margin: 0 0 var(--space-sm);
@@ -936,6 +965,32 @@
   }
   .je-prompt {
     padding: 14px;
+  }
+  /* Keeps the bar to one line. */
+  .pe-format {
+    display: none;
+  }
+  .pe-bar {
+    flex-wrap: nowrap;
+  }
+  .pe-tabs {
+    flex: none;
+    margin-right: 0;
+  }
+  .pe-tabs button {
+    padding: 4px 9px;
+  }
+  .pe-bar .jf-tb {
+    padding: 0 9px;
+  }
+  .je .je-conds > .link-btn:first-child {
+    padding-top: 0;
+  }
+  .jf-command .jf-bar {
+    flex-wrap: nowrap;
+  }
+  .jf-command .jf-bar-gap {
+    flex: 1 0 0;
   }
   .ivm-menu {
     position: fixed;

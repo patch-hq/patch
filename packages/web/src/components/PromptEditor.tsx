@@ -196,7 +196,7 @@ export function PromptEditor({
               <button
                 key={label}
                 type="button"
-                className="jf-icon"
+                className="jf-icon pe-format"
                 aria-label={label}
                 title={label}
                 // Keep the textarea's selection: a button takes focus on mousedown.

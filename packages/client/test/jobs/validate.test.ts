@@ -30,7 +30,7 @@ describe('validateDraft', () => {
 
   it('puts a missing skill and prompt on instructions', () => {
     const p = validateDraft({ ...good, action: { type: 'spawn', hostId: 'h', folder: '/w' } }, []);
-    expect(p.instructions).toBeDefined();
+    expect(p.instructions).toBe('Write a prompt or choose a skill');
   });
 
   it('puts a webhook problem on the webhook field', () => {

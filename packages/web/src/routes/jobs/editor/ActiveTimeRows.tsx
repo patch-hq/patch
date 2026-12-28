@@ -13,6 +13,35 @@ import {
 } from '@patch/client';
 import { Row, Segmented, SubHeading, type SectionProps } from './Field.js';
 
+/** A day the job need not have; `empty` is what having none means, drawn over the browser's own blank. */
+function DayInput({
+  id,
+  value,
+  empty,
+  testid,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  empty: string;
+  testid: string;
+  onChange(day: string): void;
+}): JSX.Element {
+  return (
+    <div className={value === '' ? 'jf-day is-empty' : 'jf-day'}>
+      <input
+        id={id}
+        type="date"
+        className="jf-input jf-date"
+        value={value}
+        data-testid={testid}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {value === '' ? <span className="jf-day-empty">{empty}</span> : null}
+    </div>
+  );
+}
+
 export function ActiveTimeRows({ draft, update, problems, ctx }: SectionProps): JSX.Element {
   const a = activeTime(draft, ctx.zone);
   return (
@@ -83,23 +112,21 @@ export function ActiveTimeRows({ draft, update, problems, ctx }: SectionProps): 
         ) : null}
       </Row>
       <Row label="First day" field="dates" labelFor="job-first-day">
-        <input
+        <DayInput
           id="job-first-day"
-          type="date"
-          className="jf-input jf-date"
           value={a.firstDay}
-          data-testid="job-date-start"
-          onChange={(e) => update((d) => setFirstDay(d, e.target.value, ctx.zone))}
+          empty="Today"
+          testid="job-date-start"
+          onChange={(day) => update((d) => setFirstDay(d, day, ctx.zone))}
         />
       </Row>
       <Row label="Last day" field="dates-end" error={problems.dates} labelFor="job-last-day">
-        <input
+        <DayInput
           id="job-last-day"
-          type="date"
-          className="jf-input jf-date"
           value={a.lastDay}
-          data-testid="job-date-stop"
-          onChange={(e) => update((d) => setLastDay(d, e.target.value, ctx.zone))}
+          empty="No end"
+          testid="job-date-stop"
+          onChange={(day) => update((d) => setLastDay(d, day, ctx.zone))}
         />
       </Row>
     </>

@@ -22,6 +22,23 @@ test.describe('if already running', () => {
     await expect(page.getByTestId('job-queue-key')).toBeVisible();
   });
 
+  const check = { hostId: 'd1', folder: '/work', command: 'exit 0' };
+
+  test('Skip has nothing to be "for each" of', async ({ page }) => {
+    await open(page, cronJob({ gate: check, queueing: { mode: 'queue', concurrency: 1 } }));
+    await expect(page.getByTestId('job-running-queue')).toHaveText('Skip');
+    await expect(page.getByTestId('job-queue-limit')).toBeVisible();
+    await expect(page.getByTestId('job-queue-key')).toHaveCount(0);
+  });
+
+  test('a stored "for each" still shows under Skip', async ({ page }) => {
+    await open(
+      page,
+      cronJob({ gate: check, queueing: { mode: 'queue', concurrency: 1, key: '{{x}}' } }),
+    );
+    await expect(page.getByTestId('job-queue-key')).toHaveValue('{{x}}');
+  });
+
   test('a limit and a key are posted together', async ({ page }) => {
     const writes = await open(page);
     await page.getByTestId('job-running-queue').click();

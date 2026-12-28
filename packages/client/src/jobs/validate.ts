@@ -109,6 +109,7 @@ function fieldOf(issue: Issue, draft: JobDraft): FieldKey {
 function messageOf(issue: Issue): string {
   const path = issue.path.join('.');
   if (path === 'gate.command') return 'Add the check';
+  if (path === 'action.skill' && issue.code === 'custom') return 'Write a prompt or choose a skill';
   if (path === 'window.end' && /same time/.test(issue.message))
     return 'Start and end are the same time';
   if (issue.code === 'too_small' && issue.type === 'string' && issue.minimum === 1)

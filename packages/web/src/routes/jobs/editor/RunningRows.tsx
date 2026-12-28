@@ -15,6 +15,7 @@ import {
   setRunningMode,
   setRuns,
   setWhenFinished,
+  skipsWhenRunning,
   usePreference,
   type RunningMode,
   type ValueItem,
@@ -144,14 +145,17 @@ export function RunningRows(props: SectionProps): JSX.Element {
               />
               <span className="jf-unit">at a time</span>
             </div>
-            <div className="jf-gap-top" data-field="queueKey">
-              <ForEach {...props} />
-              {problems.queueKey ? (
-                <div className="jf-problem" role="alert">
-                  {problems.queueKey}
-                </div>
-              ) : null}
-            </div>
+            {/* A job that skips a fire has no value to be "for each" of; a stored one still shows. */}
+            {skipsWhenRunning(draft) && queue.key === '' ? null : (
+              <div className="jf-gap-top" data-field="queueKey">
+                <ForEach {...props} />
+                {problems.queueKey ? (
+                  <div className="jf-problem" role="alert">
+                    {problems.queueKey}
+                  </div>
+                ) : null}
+              </div>
+            )}
           </>
         ) : null}
       </Row>

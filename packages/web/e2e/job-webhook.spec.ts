@@ -59,7 +59,7 @@ test.describe('webhook', () => {
       'Todoist · 8 jobs',
     );
     await expect(page.getByTestId('job-address-summary')).toHaveText(
-      'Sent by Todoist · signature checked ·Edit address',
+      'Sent by Todoist · signature checked · Edit address',
     );
     // The address's own fields are not repeated on each job.
     await expect(page.getByTestId('job-webhook-secret')).toHaveCount(0);

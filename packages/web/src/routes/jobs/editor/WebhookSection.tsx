@@ -131,7 +131,7 @@ export function WebhookSection({ draft, update, problems, last }: SectionProps):
           <p className="jf-note" data-testid="job-address-summary">
             <span>
               Sent by {webhookPreset(chosen.preset)?.label ?? 'any service'} ·{' '}
-              {checkedWords(chosen.check)} ·
+              {checkedWords(chosen.check)} ·{' '}
             </span>
             <button
               type="button"
