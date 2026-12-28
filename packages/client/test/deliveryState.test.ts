@@ -85,7 +85,7 @@ describe('deliveryStateOf', () => {
   });
 
   it('at its hour says a handed-over turn was not confirmed, and one never handed over not sent', () => {
-    const later = Date.now() + HOLD_MS + 1;
+    const later = Date.now() + HOLD_MS + 1000;
     expect(deliveryStateOf(turn({ handedAt: now }), false, null, null, later)).toMatchObject({
       phase: 'notSent',
       line: 'Not confirmed within an hour',

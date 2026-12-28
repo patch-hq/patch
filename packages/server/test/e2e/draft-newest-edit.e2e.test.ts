@@ -177,7 +177,7 @@ describe('e2e: the newest edit of a draft wins', () => {
       3000,
       'A is told what the server holds',
     );
-    expect(h.built.newChatDrafts.list()[0]?.text).toBe('from B');
+    expect(h!.built.newChatDrafts.list()[0]?.text).toBe('from B');
     toA.length = 0;
     a.send({ type: 'new_chat_draft.remove', id: 'nc-1', at: now - 6 * MIN, sentAt: now });
     await until(
@@ -185,6 +185,6 @@ describe('e2e: the newest edit of a draft wins', () => {
       3000,
       'a late removal is refused and A is told',
     );
-    expect(h.built.newChatDrafts.list()).toHaveLength(1);
+    expect(h!.built.newChatDrafts.list()).toHaveLength(1);
   });
 });
