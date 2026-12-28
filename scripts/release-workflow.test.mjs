@@ -197,6 +197,51 @@ test('no workflow a release waits for can hang on a stalled checkout', () => {
   }
 });
 
+test('the relay is deployed when it changed since the last release, and only then', () => {
+  const script = /id: changed\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n      - if:/.exec(
+    jobs.relay,
+  )[1];
+  const dir = mkdtempSync(join(tmpdir(), 'patch-relay-'));
+  const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();
+  const commit = (path, tag) => {
+    mkdirSync(join(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), tag);
+    git('add', '.');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', tag);
+    git('tag', tag);
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-q');
+  mkdirSync(join(dir, 'scripts'));
+  const first = commit('packages/relay/src/a.ts', 'dev-1.1.9');
+  const other = commit('packages/web/a.ts', 'dev-1.1.10');
+  const relay = commit('packages/relay-worker/b.ts', 'dev-1.1.11');
+  const deploys = (sha, released, event = 'push') => {
+    writeFileSync(join(dir, 'scripts/gh-retry.sh'), `printf '%s\\n' ${released.join(' ')}\n`);
+    writeFileSync(join(dir, 'out'), '');
+    const { status, stderr } = spawnSync('bash', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_SHA: sha,
+        GITHUB_REPOSITORY: 'o/r',
+        GITHUB_EVENT_NAME: event,
+        GITHUB_OUTPUT: join(dir, 'out'),
+      },
+    });
+    assert.equal(status, 0, stderr);
+    return readFileSync(join(dir, 'out'), 'utf8').trim();
+  };
+  assert.equal(deploys(other, ['dev-1.1.9']), 'deploy=false');
+  assert.equal(deploys(relay, ['dev-1.1.10', 'dev-1.1.9']), 'deploy=true');
+  // Its own release may be out already, and a commit between them may never have been released.
+  assert.equal(deploys(relay, ['dev-1.1.11', 'dev-1.1.9']), 'deploy=true');
+  assert.equal(deploys(other, ['dev-1.1.9'], 'workflow_dispatch'), 'deploy=true');
+  assert.equal(deploys(first, ['dev-1.1.9']), 'deploy=true');
+  rmSync(dir, { recursive: true });
+});
+
 test('each push to main is tagged as it lands, by a job that does nothing else with its write token', () => {
   const tag = readFileSync(new URL('../.github/workflows/tag.yml', import.meta.url), 'utf8');
   assert.match(tag, /\non:\n  push:\n    branches: \[main\]\n\n/);
