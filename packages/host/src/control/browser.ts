@@ -13,7 +13,8 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
-import { callerChat, reaches, reaching } from './caller.js';
+import { SiteNotOpenError } from '../browserSites.js';
+import { callerChat, callerOf, reaches, reaching } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
   browserClick,
@@ -56,6 +57,7 @@ function browserFailure(err: unknown): Refusal {
   if (err instanceof BrowserNotInstalledError || err instanceof AppBrowserUnavailableError) {
     return refuse(503, err.code, err);
   }
+  if (err instanceof SiteNotOpenError) return refuse(403, err.code, err);
   if (err instanceof TabNotFoundError || err instanceof RefNotFoundError) {
     return refuse(404, err.code, err);
   }
@@ -177,10 +179,27 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       )
     ).filter((d) => seesTab(req, d.tabId)),
   }));
-  browserRoute(browserState, async ({ tabId, ...req }) => {
-    const result = await browser().state(tabId, req);
+  /**
+   * The chat a state call is held to the open sites of, or undefined for the whole profile. The
+   * profile is every chat's sign-ins, so a restricted run gets none of it.
+   */
+  const stateHeldTo = (req: FastifyRequest): string | undefined => {
+    const caller = callerOf(req);
+    if (caller.kind === 'host') return undefined;
+    if (daemon.permissionMode.restrictedNow(caller.chatId)) {
+      throw refuse(
+        403,
+        'restricted_run',
+        'patch_browser_state is not available to a run started by outside content: the browser profile holds the sign-ins of every chat on this computer.',
+      );
+    }
+    return daemon.opts.agentsControlChats() ? undefined : caller.chatId;
+  };
+
+  browserRoute(browserState, async ({ tabId, ...asked }, req) => {
+    const result = await browser().state(tabId, asked, stateHeldTo(req));
     // `get` returns the state itself; everything else a small summary.
-    return req.action === 'get' ? { state: result } : result;
+    return asked.action === 'get' ? { state: result } : result;
   });
   browserRoute(browserEval, (b) =>
     manager().evaluate(b.tabId, b.expression, b.frameUrl ? { frameUrl: b.frameUrl } : {}),

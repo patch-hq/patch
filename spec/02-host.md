@@ -977,7 +977,13 @@ State. `patch_browser_state` reads, writes, saves, loads and clears the
 profile's cookies and localStorage, so an agent can use a saved sign-in. Saving
 writes a mode-600 file on the host and returns only counts, keeping secrets out of
 the conversation; getting returns the values. The `'logged-in'` profile is shared,
-so state set in it is visible to every chat on the host.
+so state set in it is visible to every chat on the host. While agents may not reach
+other chats (`03-wire-protocol.md` § Cross-chat tools), a chat's call covers only
+the sites its own open tabs are on in that profile: get, save and clear leave the
+rest out, and set or load naming any other site is refused whole
+(`agents_control_chats_off`). A restricted chat or turn (`08-triggers-and-jobs.md`
+§ Outside content) is refused every action (`restricted_run`), whatever that switch
+says. A person's own terminal has the whole profile.
 
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
