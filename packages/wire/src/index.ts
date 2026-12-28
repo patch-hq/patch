@@ -543,7 +543,6 @@ export * from './action-text.js';
 export * from './signin-context.js';
 export * from './tts.js';
 export * from './autoJobs.js';
-export * from './agentsControlChats.js';
 export * from './lineage.js';
 export * from './sensitive/index.js';
 export * from './history-ledger.js';

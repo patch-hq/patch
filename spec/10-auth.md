@@ -187,7 +187,7 @@ A request lasts five minutes. One caller may have five waiting (a caller is a ne
 
 Something running on the server's own machine (a scheduled check, an agent driving the web app headlessly) gets a surface credential without another device approving it: `patch-server credential --label <name> [--out <file>]`. The server keeps a random secret in its sealed store (spec/01 § Starting with no settings), and `POST /api/auth/local/credential` issues a web credential to whoever presents it. `POST /api/auth/account` asks for the same secret (§ Host registration). Opening that store takes the data folder and the server user's key store, which is what signing for the account takes, so the secret asks for no more trust than the server itself holds. One device per label: issuing again renews it, and a label removed from Linked devices is refused rather than restored.
 
-`patch-server pair --recover` asks for the same secret, for a person who can use none of their apps. It signs every app out and then pairs one, so whoever still had one notices. Hosts and jobs carry on.
+`patch-server pair --recover` asks for the same secret, for a person who can use none of their apps. It signs out every app and Patch Voice and then pairs one, so whoever still had one notices. Terminals, hosts and jobs carry on.
 
 ## Relay
 
@@ -317,14 +317,14 @@ A host vouches for which of its chats is asking. A request it relays for a chat'
 
 #### What an agent may do
 
-An agent acts freely on its own chat and that chat's lineage: a chat it started and the chat that started it, a subagent and its parent included, one step each way. The server keeps the step on the started chat's row, so the check reads the rows named and no others. It also starts work in its own chat's folder, on its own host and in its own chat's mode or a stricter one, creates jobs held to the same limits that last as long as the chat, and reads the lists of hosts, models, accounts and webhooks.
+An agent acts freely on its own chat and that chat's lineage: a chat it started and the chat that started it, a subagent and its parent included, one step each way. The server keeps the step on the started chat's row, so the check reads the rows named and no others. It also starts work in its own chat's folder, on its own host and in its own chat's mode or a stricter one, creates jobs held to the same limits that last as long as the chat, reads the lists of hosts, models, accounts and webhooks, and follows a sign-in it started. What it starts keeps the chat's switched-off tools off, whether made with a tool or over the API (`02-host.md` § Tools switched off).
 
 Anything beyond that is a sensitive action. `packages/wire/src/sensitive/` holds the one list; each has an area, a fixed title, and the values from the request that a person is shown.
 
 | Area          | What it covers                                                                                                                                                                                                                                      |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Starting work | Work outside the chat's folder, on another host, in a wider mode than the chat's or hidden; anything a subagent starts; trusting a folder                                                                                                           |
-| Other chats   | Messaging, stopping, snoozing, reading or changing a chat outside the lineage, and using or moving its call                                                                                                                                         |
+| Other chats   | Messaging, stopping, snoozing, reading or changing a chat outside the lineage, the Manager's included, and using or moving its call                                                                                                                 |
 | Jobs          | Reading, changing or running a job that is not the chat's; a job that outlives the chat, starts hidden chats or joins another job's chats; running unsaved changes; a job's full access to outside content; a script or gate from a restricted chat |
 | Webhooks      | Reading what a webhook received, subscribing, changing webhooks and groups, showing a secret                                                                                                                                                        |
 | Computers     | A host's folders, files, components, Claude Code MCP servers, screen rules, diagnostics, name, update, stop and removal                                                                                                                             |

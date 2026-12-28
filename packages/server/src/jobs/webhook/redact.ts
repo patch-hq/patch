@@ -1,4 +1,4 @@
-// What someone who is not a person may read of a kept request (spec/08 § Chat access). Applied as it
+// What someone who is not a person may read of a kept request (spec/08 § Agents and webhooks). Applied as it
 // is read, so it covers records written before it.
 
 import type { WebhookRejection } from '@patch/wire/jobs';

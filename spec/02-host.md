@@ -1738,7 +1738,7 @@ A person can switch tools off for a chat (`14-design-web.md` § Tools panel). Th
 
 Only a list on a person's own message changes it, and an empty list turns every tool back on. A message that carries no list leaves it as it is, and a list on anything else is ignored. The host reports the list on `chat.state`.
 
-What a chat starts has the chat's list off too: a subagent, and a chat started with `patch_spawn` on this host or another (`disabledTools` on `patch.spawn`). A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
+What a chat starts has the chat's list off too: a subagent, and a chat its agent starts, on this host or another, with `patch_spawn` (`disabledTools` on `patch.spawn`) or over the API. A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
 
 A job a chat creates or edits keeps the chat's list with it (`disabledTools` on the job, put there by the host), and every chat the job starts has those tools off. Each such write adds to the job's list and nothing takes from it. A job only a person wrote has none. A chat that continues another (`04-chats-and-folders.md` § Provider switches, § Moving to another host) starts with that chat's list, and the Manager takes its list to the host it moves to; the server sends both from its record of the chat. A host below protocol 25 would start these chats with every tool on, so it is not asked to: the job's run, the new chat or the move fails, saying to update it.
 

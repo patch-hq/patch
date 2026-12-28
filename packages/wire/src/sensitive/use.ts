@@ -22,12 +22,11 @@ export type ActionId = keyof typeof ACTIONS;
 export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[];
 export const ActionIdSchema = z.enum(ACTION_IDS as [ActionId, ...ActionId[]]);
 
-/** One thing an agent asks to do: an action and what it would be done to. `askedBy` names the subagent that asked. */
+/** One thing an agent asks to do: an action and what it would be done to. */
 export const SensitiveUse = z
   .object({
     action: ActionIdSchema,
     subject: z.unknown(),
-    askedBy: z.string().min(1).max(200).optional(),
   })
   .strict();
 export type SensitiveUse = z.infer<typeof SensitiveUse>;

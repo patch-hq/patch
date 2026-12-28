@@ -20,3 +20,6 @@ export const inLineage = (source: Lineage, target: Lineage): boolean =>
   target.chatId === source.chatId ||
   source.startedBy === target.chatId ||
   target.startedBy === source.chatId;
+
+/** The `sourceChatId` a host sends for a person at its command line, who is no chat and has no lineage. */
+export const HOST_CALLER_ID = 'cli';

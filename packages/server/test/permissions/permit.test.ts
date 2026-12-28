@@ -38,16 +38,18 @@ const why = (p: Permission): string => (p.ok ? 'ok' : p.refusal.error);
 describe('the chat a card is shown on', () => {
   const nested: Record<string, ChatSummary> = {
     ...rows,
-    deep: row('deep', { subagentOf: 'helper' }),
+    deep: row('deep', { subagentOf: 'helper', name: 'Digger' }),
     ring: row('ring', { subagentOf: 'ring2' }),
     ring2: row('ring2', { subagentOf: 'ring' }),
   };
   const asking = (r: ReturnType<typeof rig>, chatId: string) =>
     r.permissions.permit(send('other', 'x', as(chatId)));
 
-  it('is the one a person has open, past every subagent between, and so is what is allowed there', async () => {
+  it('is the one a person has open, past every subagent between, naming the one that asked; what is allowed there covers it', async () => {
     const r = permissionsRig((id) => nested[id]);
-    const { approvalId } = cardFrom(await asking(r, 'deep'));
+    const { approvalId, card } = cardFrom(await asking(r, 'deep'));
+    expect(card.askedBy).toBe('Digger');
+    expect(cardFrom(await asking(r, 'me')).card.askedBy).toBeUndefined();
     expect(r.approvals.waiting(approvalId)?.cardChatId).toBe('me');
     r.allowances.allow('me', 'other-chats');
     expect(await asking(r, 'deep')).toEqual({ ok: true });

@@ -51,7 +51,6 @@ async function setup() {
     serverApi: server.request,
     cards,
     isRestricted: () => restricted,
-    subagentLabel: (c) => d.chatState.get(c)?.subagent?.label,
     turnSignal: (c) => d.turnControl.signalOf(c),
     tell: (c, message) => void told.push(`${c}: ${message}`),
   });
@@ -240,7 +239,7 @@ describe('work an agent asks this host to do', () => {
   });
 
   it.each([1, 2, 3])(
-    'shows the card of a subagent %i deep on the chat the person has open, naming the subagent',
+    'shows the card of a subagent %i deep on the chat the person has open',
     async (depth) => {
       const t = await setup();
       let id = t.chatId;
@@ -251,7 +250,6 @@ describe('work an agent asks this host to do', () => {
       const asked = t.gate.run(id, work([]));
       const card = await t.card();
       expect(card.chatId).toBe(t.chatId);
-      expect(card.request.sensitive?.askedBy).toBe(t.daemon.chatState.require(id).subagent!.label);
       t.answer(card.requestId, 'approve');
       expect(await asked).toBe('did stop');
     },

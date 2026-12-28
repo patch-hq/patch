@@ -1,4 +1,4 @@
-// REST for what sits around webhooks (spec/08 § Addresses … § Chat access):
+// REST for what sits around webhooks (spec/08 § Addresses … § Agents and webhooks):
 // creating and deleting addresses, rotating a secret, groups, the request log and
 // subscriptions. The user's own surfaces call these; a chat's tools reach the same
 // service through the host.
