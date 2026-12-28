@@ -186,6 +186,9 @@ jobs:
               node scripts/verify.mjs "${args[@]}"
             fi
           }
+          # As for a host systemd starts. The runner's default is unlimited, and systemd-coredump
+          # then holds a crashed sandboxed renderer open, so its crash is never reported.
+          ulimit -Sc 0
           set -o pipefail
           gate 2>&1 | tee "$RUNNER_TEMP/gate.log" && exit 0
           [ "$GITHUB_EVENT_NAME" = push ] || exit 1
