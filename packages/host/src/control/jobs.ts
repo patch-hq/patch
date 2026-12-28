@@ -12,6 +12,9 @@ import {
   type JobPatchBody,
   type JobsStore,
 } from '../jobs-interface.js';
+import { reachesHostKeys } from '../keyGuard.js';
+import { patchHomeOf } from '../meta.js';
+import { prompts } from '../promptStore.js';
 import { planWebhookWatch } from '../webhookWatch.js';
 import {
   jobCreate,
@@ -105,7 +108,14 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   };
 
   /** The folder a job's command runs in when a chat writes it: a command run unasked, as a watch is. */
-  const commandFolder = (chatId: string, at: { hostId: string; folder: string }): string => {
+  const commandFolder = (
+    chatId: string,
+    at: { hostId: string; folder: string; command: string },
+  ): string => {
+    const guard = { patchHome: patchHomeOf(daemon.metaStore), cwd: at.folder };
+    if (reachesHostKeys('patch_job', { command: at.command }, guard)) {
+      throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
+    }
     try {
       return startUnder(
         'patch_watch',
