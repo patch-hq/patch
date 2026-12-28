@@ -25,6 +25,7 @@ import {
 } from '@patch/client';
 import { Group, LoadNote, Note, Row } from './ui.js';
 import { useQueryView } from '../../lib/useQueryView.js';
+import { Select } from '../../components/Select.js';
 
 function problemText(err: unknown): string {
   if (err instanceof ApiError && err.body && typeof err.body === 'object') {
@@ -237,14 +238,14 @@ function HookEditor({
       </label>
       <label className="set-field">
         <span className="set-row-title">Kind</span>
-        <select
+        <Select
           value={draft.kind}
           data-testid="hook-editor-kind"
           onChange={(e) => onChange({ ...draft, kind: e.target.value as HookKind })}
         >
           <option value="script">script</option>
           <option value="prompt">prompt</option>
-        </select>
+        </Select>
       </label>
       {draft.kind === 'script' ? (
         <label className="set-field">
@@ -268,7 +269,7 @@ function HookEditor({
           </label>
           <label className="set-field">
             <span className="set-row-title">Model</span>
-            <select
+            <Select
               value={draft.model}
               data-testid="hook-editor-model"
               onChange={(e) => onChange({ ...draft, model: e.target.value })}
@@ -279,7 +280,7 @@ function HookEditor({
                   {m.label}
                 </option>
               ))}
-            </select>
+            </Select>
             {modelHostId === null ? (
               <Note testid="hook-editor-model-error">
                 No host to read models from — gate the hook to a host first.

@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { accountChoice, accountRows } from '@patch/wire';
 import { formatReset } from '../../../lib/usage.js';
 import { Field } from './Field.js';
+import { Select } from '../../../components/Select.js';
 
 interface Props {
   hostId: string;
@@ -27,7 +28,7 @@ export function ModelField({ hostId, value, onChange, error }: Props): JSX.Eleme
         error ?? (catalog.status === 'error' ? (catalog.error ?? 'Models unavailable') : undefined)
       }
     >
-      <select
+      <Select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         data-testid="job-spawn-model"
@@ -38,7 +39,7 @@ export function ModelField({ hostId, value, onChange, error }: Props): JSX.Eleme
             {m.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }
@@ -70,7 +71,7 @@ export function AccountField({
   if (!choosable) return null;
   return (
     <Field label="Account">
-      <select
+      <Select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         data-testid="job-spawn-account"
@@ -80,7 +81,7 @@ export function AccountField({
             {o.detail ? `${o.label} · ${o.detail}` : o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }

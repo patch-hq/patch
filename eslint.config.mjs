@@ -17,6 +17,12 @@ const rosterReads = [
   },
 ];
 
+// Every dropdown looks the same because one component draws it; a list box (`multiple`) is not a dropdown.
+const webSelect = {
+  selector: "JSXOpeningElement[name.name='select']:not(:has(> JSXAttribute[name.name='multiple']))",
+  message: 'Use <Select> from components/Select.tsx.',
+};
+
 // Content an agent or a host wrote never runs in the app's origin, where the credential and the device key are stored.
 const rawFrames = [
   'JSXOpeningElement[name.name=/^(iframe|webview)$/]',
@@ -228,7 +234,7 @@ export default [
   {
     files: ['packages/web/src/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
-    rules: { 'no-restricted-syntax': ['error', ...rosterReads] },
+    rules: { 'no-restricted-syntax': ['error', ...rosterReads, webSelect] },
   },
   {
     files: ['apps/mobile/app/**/*.{ts,tsx}', 'apps/mobile/src/**/*.{ts,tsx}'],
@@ -286,7 +292,7 @@ export default [
       // Electron's <webview> for web pages, never agent files: a separate session the desktop hardens before it attaches (will-attach-webview).
       'packages/web/src/components/WebPane.tsx',
     ],
-    rules: { 'no-restricted-syntax': ['error', ...rosterReads, ...rawFrames] },
+    rules: { 'no-restricted-syntax': ['error', ...rosterReads, ...rawFrames, webSelect] },
   },
   {
     // Surfaces display the server's chat status and never derive it.

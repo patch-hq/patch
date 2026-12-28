@@ -23,13 +23,6 @@
 }
 .seq-cond {
   margin: 6px 0 6px 46px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
 }
 .seq-step {
   display: flex;

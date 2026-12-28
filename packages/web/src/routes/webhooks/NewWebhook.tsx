@@ -4,6 +4,7 @@ import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useWebhookWrite } from './hooks.js';
 import { SENDER_BEARER, justCreated, senderCreate, senderOptions } from './model.js';
 import { PageHead } from './PageHead.js';
+import { Select } from '../../components/Select.js';
 
 /**
  * A webhook before it exists: a name and who sends to it. Creating it opens its page on Settings,
@@ -45,7 +46,7 @@ export function NewWebhook({ tabId }: { tabId: string }): JSX.Element {
       >
         <label className="wh-fl">
           <span>Sender</span>
-          <select
+          <Select
             value={sender}
             data-testid="wh-new-sender"
             onChange={(e) => setSender(e.target.value)}
@@ -55,7 +56,7 @@ export function NewWebhook({ tabId }: { tabId: string }): JSX.Element {
                 {o.label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <div className="wh-bar">
           <button

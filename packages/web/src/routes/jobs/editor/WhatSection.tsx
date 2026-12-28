@@ -17,6 +17,7 @@ import { ModelField } from './ModelFields.js';
 import { FieldPicker } from './FieldPicker.js';
 import { useWebhookLast } from './useWebhookLast.js';
 import { useAddresses } from './useAddresses.js';
+import { Select } from '../../../components/Select.js';
 
 type Kind = 'chat' | 'script';
 
@@ -91,7 +92,7 @@ export function WhatSection({
       ) : (
         <>
           <Field label="Chat" error={problems.chat}>
-            <select
+            <Select
               value={mode}
               data-testid="job-chat-mode"
               onChange={(e) =>
@@ -104,7 +105,7 @@ export function WhatSection({
                 <option value="item">One chat per item</option>
               ) : null}
               <option value="existing">Existing chat…</option>
-            </select>
+            </Select>
           </Field>
           {action.type === 'continue' && action.key !== undefined ? (
             <FieldPicker
@@ -115,7 +116,7 @@ export function WhatSection({
           ) : null}
           {action.type === 'message' ? (
             <Field label="Recipient" error={problems.chat}>
-              <select
+              <Select
                 value={action.chatId}
                 data-testid="job-message-chat"
                 onChange={(e) => update((d) => withAction(d, { chatId: e.target.value }))}
@@ -125,7 +126,7 @@ export function WhatSection({
                 </option>
                 <optgroup label="Pinned">{pinned.map(option)}</optgroup>
                 <optgroup label="Other chats">{others.map(option)}</optgroup>
-              </select>
+              </Select>
             </Field>
           ) : (
             <>

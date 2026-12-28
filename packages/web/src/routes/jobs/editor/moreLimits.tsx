@@ -5,6 +5,7 @@ import { Toggle } from '../../../components/Toggle.js';
 import { Field, NumberField, type SectionProps } from './Field.js';
 import { timeZoneOptions } from './pickers.js';
 import { QueueingField } from './QueueingField.js';
+import { Select } from '../../../components/Select.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
@@ -68,7 +69,7 @@ function ActiveHours({ draft, update, problems }: SectionProps): JSX.Element {
             </div>
           </Field>
           <Field label="Time zone">
-            <select
+            <Select
               value={window.timezone}
               data-testid="job-window-timezone"
               onChange={(e) => set({ ...window, timezone: e.target.value })}
@@ -78,7 +79,7 @@ function ActiveHours({ draft, update, problems }: SectionProps): JSX.Element {
                   {zone}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         </>
       ) : null}

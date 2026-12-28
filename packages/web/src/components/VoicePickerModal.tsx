@@ -15,6 +15,7 @@ import { sendToHost } from '../routes/settings/hostWrite.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoicePickerStore } from '../stores/voicePickerStore.js';
 import { Modal } from './Modal.js';
+import { Select } from './Select.js';
 
 function sendToHostById(hostId: string, event: Parameters<typeof sendToHost>[1]): boolean {
   const host = usePresenceStore.getState().hosts[hostId];
@@ -93,7 +94,7 @@ function VoicePicker(): JSX.Element {
                 <span className="fs-choice-title">{c.title}</span>
                 <span className="fs-hint">{c.hint(hintTarget)}</span>
                 {on && c.voices.length > 0 ? (
-                  <select
+                  <Select
                     className="fs-voice"
                     aria-label="Voice"
                     data-testid="voice-picker-voice"
@@ -105,7 +106,7 @@ function VoicePicker(): JSX.Element {
                         {v.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 ) : null}
                 {on && c.needs.kind === 'key' ? (
                   <input
@@ -121,7 +122,7 @@ function VoicePicker(): JSX.Element {
                   />
                 ) : null}
                 {on && targets.length > 1 ? (
-                  <select
+                  <Select
                     className="fs-voice"
                     aria-label="Computer to download to"
                     data-testid="voice-picker-target"
@@ -133,7 +134,7 @@ function VoicePicker(): JSX.Element {
                         {t.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 ) : null}
               </span>
             </label>
