@@ -112,14 +112,14 @@ test('a read that fails keeps the recording; Retry lands every word once', async
   await page.waitForTimeout(4000);
   failNextRead = true;
   await mic(page).click();
-  const popup = page.getByTestId('dictation-popup');
-  await expect(popup).toContainText('Not read: the transcriber is not answering', {
-    timeout: 60_000,
-  });
+  // A read that failed is kept as an unread recording, with Retry and Discard (spec/07 § Nothing said is lost).
+  const kept = page.getByTestId('unread-recording');
+  await expect(kept).toHaveAttribute('data-state', 'refused', { timeout: 60_000 });
+  await expect(kept).toContainText('is kept');
   await page.screenshot({
     path: join(process.env['PATCH_SHOTS'] ?? test.info().outputDir, 'recording-kept.png'),
   });
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await kept.getByRole('button', { name: 'Retry' }).click();
   await expect
     .poll(async () => (await input(page).inputValue()).length, { timeout: 60_000 })
     .toBeGreaterThan(0);
