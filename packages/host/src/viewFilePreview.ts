@@ -13,7 +13,6 @@
 // NO FALLBACK: a previewable file whose conversion throws or whose page is too
 // big raises; the caller reports it in the ack as `previewError`.
 
-import { closeSync, openSync, readSync } from 'node:fs';
 import mammoth from 'mammoth';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -64,30 +63,29 @@ function page(title: string, body: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${PAGE_STYLE}</style></head><body>${body}</body></html>`;
 }
 
-function readHead(absPath: string, bytes: number): { text: string; truncated: boolean } {
-  const fd = openSync(absPath, 'r');
-  try {
-    const buf = Buffer.alloc(bytes + 1);
-    const n = readSync(fd, buf, 0, bytes + 1, 0);
-    const truncated = n > bytes;
-    return { text: buf.subarray(0, Math.min(n, bytes)).toString('utf8'), truncated };
-  } finally {
-    closeSync(fd);
-  }
+function head(content: Buffer): { text: string; truncated: boolean } {
+  return {
+    text: content.subarray(0, PREVIEW_TEXT_BYTES).toString('utf8'),
+    truncated: content.length > PREVIEW_TEXT_BYTES,
+  };
 }
 
-/** The preview page for a previewable file. Throws if it cannot be built. */
+/** How much of a file its preview needs: a document whole, a text one byte past what is shown. */
+export const previewBytes = (ext: string): number =>
+  ext === '.docx' ? Infinity : PREVIEW_TEXT_BYTES + 1;
+
+/** The preview page for what a previewable file holds. Throws if it cannot be built. */
 export async function buildPreviewHtml(
-  absPath: string,
+  content: Buffer,
   ext: string,
   name: string,
 ): Promise<string> {
   let html: string;
   if (ext === '.docx') {
-    const result = await mammoth.convertToHtml({ path: absPath });
+    const result = await mammoth.convertToHtml({ buffer: content });
     html = page(name, result.value);
   } else if (ext === '.md') {
-    const { text, truncated } = readHead(absPath, PREVIEW_TEXT_BYTES);
+    const { text, truncated } = head(content);
     const rendered = await markdownToHtmlFragment(text);
     html = page(
       name,
@@ -102,7 +100,7 @@ export async function buildPreviewHtml(
           : ''),
     );
   } else if (TEXT_EXTS.has(ext)) {
-    const { text, truncated } = readHead(absPath, PREVIEW_TEXT_BYTES);
+    const { text, truncated } = head(content);
     html = page(
       name,
       `<pre>${escapeHtml(text)}</pre>` +

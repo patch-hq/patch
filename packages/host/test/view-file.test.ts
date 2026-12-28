@@ -10,13 +10,13 @@
 //   2. Unlike patch_artifact it stamps NO `chat.artifact` card; the result
 //      renders inline where the call happened.
 //
-// NO FALLBACK: unknown chat, escaping path, unsupported extension, missing
+// NO FALLBACK: unknown chat, unsupported extension, missing
 // file, oversize and a failed publish are all loud errors that publish nothing.
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
@@ -346,7 +346,7 @@ describe('POST /internal/view_file (view_file)', () => {
         headers: chatAuth(chatId),
         payload: { file_path: join(sibling, 'x.png') },
       });
-      expect(bad.statusCode).toBe(400);
+      expect(bad.statusCode).toBe(403);
     } finally {
       await app.close();
     }
@@ -414,17 +414,21 @@ describe('POST /internal/view_file (view_file)', () => {
     }
   });
 
-  it('rejects a path escaping the chat folder', async () => {
-    const { app, chatId, published } = await setup();
+  it('asks about a path that climbs out of the chat folder', async () => {
+    const { app, chatId, folder, published, asked } = await setup();
     try {
+      const outside = `${folder}-beside.png`;
+      writeFileSync(outside, PNG_1X1);
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
         headers: chatAuth(chatId),
-        payload: { file_path: '../../etc/passwd.png' },
+        payload: { file_path: `../${basename(outside)}` },
       });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('invalid_input');
+      expect(res.statusCode).toBe(403);
+      expect(asked.map(({ uses }) => uses[0]?.subject)).toEqual([
+        { computer: 'd1', op: 'read', path: realpathSync(outside) },
+      ]);
       expect(published).toHaveLength(0);
     } finally {
       await app.close();

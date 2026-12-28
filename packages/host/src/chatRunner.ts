@@ -1,4 +1,4 @@
-import type { ChatFileRoots } from './artifacts.js';
+import type { ChatFileRoots } from './chatFiles.js';
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
 import { mcpHttpHeaders, resolveMcpSpec } from './mcpClient.js';
@@ -41,6 +41,8 @@ import type { AppendedPiece } from './chat/appendedPrompt.js';
 import { ContextCapture } from './context/capture.js';
 import { prompts } from './promptStore.js';
 import { ChatPermissions } from './chat/permissions.js';
+import { restrictedPatchHome } from './chat/restriction.js';
+import { reachesHostKeys } from './keyGuard.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
 import { ChatSnooze } from './chat/snooze.js';
 import { GoalRunner } from './chat/goalRunner.js';
@@ -888,7 +890,17 @@ export class Daemon implements ChatContext {
     const configDir = HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(
       chatDirOf(this.metaStore, chatId),
     );
-    return { folder: state.folder, extraRoots: configDir ? [configDir] : [] };
+    const { folder } = state;
+    const guard = {
+      patchHome: patchHomeOf(this.metaStore),
+      cwd: folder,
+      only: restrictedPatchHome(this, chatId),
+    };
+    return {
+      folder,
+      extraRoots: configDir ? [configDir] : [],
+      barred: (path) => reachesHostKeys('file', { path }, guard),
+    };
   }
 
   /**

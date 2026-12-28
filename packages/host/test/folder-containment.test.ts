@@ -5,19 +5,18 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { resolveArtifactPath, resolveViewFilePath } from '../src/artifacts.js';
+import { ownFile, pinFile } from '../src/chatFiles.js';
 import { bundleDir } from '../src/pads.js';
 
 describe('dot-dot prefixed names inside the chat folder', () => {
-  it('resolveArtifactPath accepts ..report.html and still refuses ../x.html', () => {
-    expect(resolveArtifactPath('/work', '..report.html').relPath).toBe('..report.html');
-    expect(() => resolveArtifactPath('/work', '../x.html')).toThrow(/inside the chat folder/);
-    expect(() => resolveArtifactPath('/work', '..')).toThrow();
-  });
-
-  it('resolveViewFilePath accepts ..shot.png and still refuses ../shot.png', () => {
-    expect(resolveViewFilePath('/work', '..shot.png').relPath).toBe('..shot.png');
-    expect(() => resolveViewFilePath('/work', '../shot.png')).toThrow(/inside the chat folder/);
+  it("a chat's own file may be called ..report.html, and ../x.html is not one", () => {
+    const base = mkdtempSync(join(tmpdir(), 'dots-'));
+    const roots = { folder: join(base, 'chat'), extraRoots: [], barred: () => false };
+    mkdirSync(roots.folder);
+    writeFileSync(join(roots.folder, '..report.html'), '<p>a</p>');
+    writeFileSync(join(base, 'x.html'), '<p>a</p>');
+    expect(ownFile(roots, pinFile(roots, '..report.html')).relPath).toBe('..report.html');
+    expect(() => ownFile(roots, pinFile(roots, '../x.html'))).toThrow(/inside the chat folder/);
   });
 
   it('bundleDir accepts a folder called ..assets and still refuses ..', () => {

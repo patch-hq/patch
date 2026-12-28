@@ -438,6 +438,7 @@ Where it is asked:
   asking is not seen.
 - `patch_watch`, and the command of a job or gate a chat writes: by the host, as
   it is started or saved, whichever agent asks.
+- A file a chat shows or publishes: by the host, of the real path, as it opens it.
 
 **What this does not stop.** It reads the call, not what the call does. A shell
 that sets out to reach a key still can: a path assembled at run time (from

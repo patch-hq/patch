@@ -13,7 +13,15 @@ import {
   type FeatureOffer,
 } from '@patch/wire';
 import { decide, decisions, offerFeature } from '@patch/wire/control';
-import { artifactIdFor, readViewFile, type PublishArtifact } from '../artifacts.js';
+import {
+  artifactIdFor,
+  pinView,
+  readView,
+  type PinnedView,
+  type PublishArtifact,
+  type ViewFileContent,
+} from '../artifacts.js';
+import { ownFile } from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
@@ -77,9 +85,11 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
 
       const read = cards.map((card, c) =>
         (card.images ?? []).map((path) => {
-          let file: ReturnType<typeof readViewFile>;
+          let file: PinnedView & ViewFileContent;
           try {
-            file = readViewFile(state.folder, path, []);
+            const roots = { ...daemon.chatFileRoots(callerChatId)!, extraRoots: [] };
+            const pinned = ownFile(roots, pinView(roots, path));
+            file = { ...pinned, ...readView(pinned) };
           } catch (err) {
             throw refuse(
               400,

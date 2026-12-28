@@ -50,6 +50,7 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - A terminal's credential cannot make itself an app. Once the account has an app, a new one signs in by approval from an app already signed in; a terminal pairs only the first. A local credential never answers a card. Someone who can read the server's own data folder already holds the account: that is outside this.
 - Whoever holds the facts names the actions; the server always decides. Only the host knows a start's or a job's resolved folder and mode, so it makes one check for those, and the server does not gate the message that follows from a host that can ask (`SENSITIVE_ACTIONS_PROTOCOL`).
 - The host's own key files stay a flat refusal: they are acting as someone else.
+- A file a chat shows, publishes or links with a preview is judged by its real path, in one place, and what is read is the file that was judged. Outside the chat's own folders it is a Computers action whose card shows the real path.
 - Always reaching its own chats does not let a chat widen its own freedom: a wider permission mode or trusting a folder asks, for its own chat too.
 - Where the old switch was the only thing stopping an agent, "open" means what an agent could do with it off.
 - An approved update or stop of a computer carries through the restart it causes: it runs once, and the chat that asked is told how it went. A repeat while an allowed update waits raises no second card.
