@@ -9,7 +9,14 @@ import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SideThreadsPanel, SideThreadsReconciler } from '../components/SideThreadsPanel.js';
-import { useChatStore, DRAFT_TAB_ID, type Connection } from '@patch/client';
+import { laneOf } from '@patch/outbox';
+import {
+  useChatStore,
+  usePresenceStore,
+  outbox,
+  DRAFT_TAB_ID,
+  type Connection,
+} from '@patch/client';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { openSideThreadDraft, openExistingSideThread } from '../lib/sideThreadActions.js';
 import { setActiveWs } from '../api/ws.js';
@@ -68,9 +75,13 @@ beforeEach(() => {
     poppedOut: false,
   });
   setActiveWs(null);
+  usePresenceStore.setState({ connection: 'connected', hasInternet: true });
   vi.mocked(api.getChatHistory).mockResolvedValue({ events: [] });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  for (const e of outbox.list()) outbox.discard(laneOf(e), e.localId);
+});
 
 describe('SideThreadsPanel', () => {
   it('renders nothing when the panel is closed', () => {
@@ -89,7 +100,7 @@ describe('SideThreadsPanel', () => {
     expect(screen.getByTestId('stp-draft-composer')).toBeTruthy();
   });
 
-  it('sending from the draft fires chat.side_request with the typed message and no branchId', () => {
+  it('sending from the draft fires chat.side_request with the typed message and no branchId', async () => {
     const ws = fakeWs();
     setActiveWs(ws as unknown as Connection);
     seedBranches('c1');
@@ -101,13 +112,15 @@ describe('SideThreadsPanel', () => {
     });
     fireEvent.click(screen.getByTestId('stp-draft-send'));
 
-    expect(ws.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.side_request',
-        chatId: 'c1',
-        seq: 4,
-        message: 'what did you mean?',
-      }),
+    await waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.side_request',
+          chatId: 'c1',
+          seq: 4,
+          message: 'what did you mean?',
+        }),
+      ),
     );
     const sent = ws.send.mock.calls[0]![0];
     expect(sent.branchId).toBeUndefined();
@@ -211,14 +224,18 @@ describe('SideThreadsPanel', () => {
       target: { value: 'follow-up' },
     });
     fireEvent.click(screen.getByTestId('stp-send-c1-b1'));
-    expect(ws.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.input',
-        chatId: 'c1',
-        branchId: 'c1-b1',
-        message: 'follow-up',
-      }),
+    await waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: 'c1',
+          branchId: 'c1-b1',
+          message: 'follow-up',
+        }),
+      ),
     );
+    // On screen until the thread's own transcript has it.
+    expect(screen.getByTestId('stp-unsent').textContent).toContain('follow-up');
 
     fireEvent.click(screen.getByTestId('stp-stop'));
     await waitFor(() =>
@@ -230,11 +247,44 @@ describe('SideThreadsPanel', () => {
     );
 
     fireEvent.click(screen.getByTestId('stp-send-back'));
-    expect(ws.send).toHaveBeenCalledWith({
-      type: 'chat.send_back_request',
-      chatId: 'c1',
-      branchId: 'c1-b1',
-    });
+    await waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith({
+        type: 'chat.send_back_request',
+        chatId: 'c1',
+        branchId: 'c1-b1',
+      }),
+    );
+  });
+
+  it('with no link, what is sent stays on screen saying what it waits for', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting', hasInternet: false });
+    seedBranches('c1', [
+      {
+        branchId: 'c1-b1',
+        parentBranchId: 'c1-b0',
+        forkFromSeq: 4,
+        label: 'side 1',
+        createdAt: 1,
+        sideThread: true,
+      },
+    ]);
+    openExistingSideThread('c1', 'c1-b1');
+    renderPanel('c1');
+    fireEvent.change(screen.getByTestId('stp-composer-c1-b1'), { target: { value: 'offline' } });
+    fireEvent.click(screen.getByTestId('stp-send-c1-b1'));
+    const row = await screen.findByTestId('stp-unsent');
+    expect(row.textContent).toContain('offline');
+    expect(row.textContent).toContain('Sends when you’re back online');
+
+    fireEvent.click(screen.getByTestId('stp-send-back'));
+    await waitFor(() => expect(screen.getByTestId('stp-send-back')).toBeDisabled());
+
+    act(() => openSideThreadDraft('c1', 4, 'q'));
+    fireEvent.change(screen.getByTestId('stp-draft-composer'), { target: { value: 'why?' } });
+    fireEvent.click(screen.getByTestId('stp-draft-send'));
+    await waitFor(() => expect(screen.getByTestId('stp-draft-send')).toBeDisabled());
+    expect(screen.getByTestId('stp-draft').textContent).toContain('Sends when you’re back online');
+    expect(screen.getByTestId('stp-draft-composer')).toHaveValue('why?');
   });
 
   it('"Send back to chat" is disabled once sentBack is true', async () => {

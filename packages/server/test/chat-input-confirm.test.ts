@@ -21,7 +21,7 @@ function send(opts: {
     connections: { sendToSurface },
     voiceTrustedDevices: () => [],
   } as unknown as ChatFrameDeps;
-  const handler = chatFrames(deps)['chat.input'] as (e: Input, c: unknown, l: unknown) => void;
+  const handler = chatFrames(deps)['chat.input'] as (e: Input, c: unknown, l: unknown) => unknown;
   const event = {
     type: 'chat.input',
     chatId: 'c1',
@@ -29,12 +29,13 @@ function send(opts: {
     localId: 'L1',
     ...opts.extra,
   } as Input;
-  handler(
+  const verdict = handler(
     event,
     { surfaceId: 's1', surfaceKind: opts.surfaceKind, watchedChats: new Set<string>() },
     { error: vi.fn() },
   );
   return {
+    verdict,
     ack,
     hostSend,
     sendToSurface,
@@ -91,6 +92,17 @@ describe('confirming a message', () => {
         error: expect.objectContaining({ code: 'input_not_saved' }),
       }),
     );
+  });
+
+  it('answers one sent as a change done only when it was taken, so its sender keeps the rest', () => {
+    const unwritable = (): never => {
+      throw new Error('disk full');
+    };
+    expect(send({}).verdict).toBeUndefined();
+    expect(send({ enqueue: () => true }).verdict).toBeUndefined();
+    expect(send({ hostSend: () => false }).verdict).toBe('later');
+    expect(send({ hostSend: unwritable }).verdict).toBe('later');
+    expect(send({ enqueue: unwritable }).verdict).toBe('later');
   });
 
   it('refuses by name words overheard by a screen that is not trusted', () => {

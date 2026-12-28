@@ -10,6 +10,9 @@ import {
   type TaskOp,
   type CallCommandEvent,
   type ChatForkRequestEvent,
+  type ChatInputEvent,
+  type ChatSendBackRequestEvent,
+  type ChatSideRequestEvent,
   type ChatPermissionResponseEvent,
   type ChatAccountRequestEvent,
   type ChatEffortRequestEvent,
@@ -49,6 +52,9 @@ const frame = changeFrames.send;
 /** The host's `chat.permission_response` echo is the answer's own done: the server's say-so is only that it holds it. */
 export const answerLane = (chatId: string | undefined, requestId: string): string =>
   `${chatId ?? 'chat'}/answer/${requestId}`;
+
+/** What a person sends to one side thread, in the order they sent it. */
+export const sideLane = (chatId: string, branchId: string): string => `${chatId}/side/${branchId}`;
 
 export const changeKinds = {
   /** A draft's text, or its removal, as the server should now hold it; the last edit in the lane is the one that matters. */
@@ -98,6 +104,24 @@ export const changeKinds = {
     lane: (b) => `${b.chatId}/fork`,
     idOf: (b) => b.localId,
     send: (b, signal, id) => frame(id, b, signal),
+  }),
+  /** Starts a side thread. Each has a lane of its own: one that is refused never holds another. */
+  'chat.side': kind<ChatSideRequestEvent>({
+    lane: (b) => `${b.chatId}/side/new/${b.localId}`,
+    idOf: (b) => b.localId,
+    send: (b, signal, id) => frame(id, b, signal),
+  }),
+  /** A message to a side thread. It draws no bubble in the main chat, so it is a change and not a turn. */
+  'chat.sideInput': kind<ChatInputEvent & { branchId: string }>({
+    lane: (b) => sideLane(b.chatId, b.branchId),
+    idOf: (b) => b.localId,
+    send: (b, signal, id) => frame(id, b, signal),
+  }),
+  /** A side thread's conclusion goes to its parent once, after what was sent to the thread before it. */
+  'chat.sendBack': kind<Omit<ChatSendBackRequestEvent, 'type'>>({
+    lane: (b) => sideLane(b.chatId, b.branchId),
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.send_back_request', ...b }, signal),
   }),
   /**
    * What a person does to a meeting (start, pause, resume, end, tune, name a voice, delete). Each is kept and sent in
