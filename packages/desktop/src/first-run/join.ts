@@ -11,7 +11,7 @@ import {
   sealTypedCode,
   type TypedCodeServer,
 } from '@patch/auth/typed-code';
-import { isLoopbackOrigin, lookupPairSlot, RelayClient, type WebSocketCtor } from '@patch/relay';
+import { lookupPairSlot, RelayClient, type WebSocketCtor } from '@patch/relay';
 import { parsePairingUri, parseShortCode } from '@patch/wire';
 import WebSocket from 'ws';
 import type { Connection } from './connection.js';
@@ -233,12 +233,11 @@ function missed({ wrong, gone, old, other }: Misses): SetupFailure {
  * in turn this runs a key exchange that proves both ends have the whole code
  * without either sending it; a server that cannot show it has the code is sent
  * nothing more. The device's key and the credential that answers it travel
- * sealed with the exchange's session key. Anyone can claim a slot, so an address
- * on this computer is tried only by a dev build.
+ * sealed with the exchange's session key.
  */
 export async function joinWithCode(
   typed: string,
-  opts: JoinOptions & { relayUrl: string; devBuild: boolean },
+  opts: JoinOptions & { relayUrl: string },
 ): Promise<Joined> {
   const parsed = parseShortCode(typed);
   const code = `${parsed.slot}${parsed.secret}`;
@@ -248,18 +247,13 @@ export async function joinWithCode(
     },
   );
   const relayUrl = opts.relayUrl.replace(/\/+$/, '');
-  const listed = [...new Set(direct.map((d) => d.server))];
-  const own = opts.devBuild ? [] : listed.filter(isLoopbackOrigin);
   const candidates = [
-    ...listed.filter((server) => !own.includes(server)).map(directCandidate),
+    ...[...new Set(direct.map((d) => d.server))].map(directCandidate),
     ...servers.map((s) => relayCandidate({ url: relayUrl, ...s }, opts.bridgePort ?? freePort)),
   ].slice(0, MAX_CANDIDATES);
   if (candidates.length === 0) {
     throw new SetupFailure(
       'No Patch is showing that code. Check it, or make a new one on your other device.',
-      own.length > 0
-        ? `The relay listed only addresses on this computer, which are not tried: ${own.join(', ')}`
-        : undefined,
     );
   }
   const device = {

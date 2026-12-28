@@ -176,9 +176,15 @@ function loadedSettingsEnv(
 export function sdkFlagSettings(
   opts: Pick<
     SdkRunOptions,
-    'bedrock' | 'cwd' | 'configDir' | 'settingSources' | 'inferenceProfile' | 'memoryEnabled'
+    | 'bedrock'
+    | 'cwd'
+    | 'configDir'
+    | 'settingSources'
+    | 'inferenceProfile'
+    | 'memoryEnabled'
+    | 'memory'
   >,
-): { env: Record<string, string>; autoMemoryEnabled?: boolean } {
+): { env: Record<string, string>; autoMemoryEnabled?: boolean; autoMemoryDirectory?: string } {
   const env = cloudSettingsEnv(opts);
   if (opts.bedrock !== undefined) {
     const absent: string[] = [...BEDROCK_ABSENT_ENV];
@@ -195,6 +201,7 @@ export function sdkFlagSettings(
   return {
     env,
     ...(opts.memoryEnabled !== undefined ? { autoMemoryEnabled: opts.memoryEnabled } : {}),
+    ...(opts.memory !== undefined ? { autoMemoryDirectory: opts.memory.dir } : {}),
   };
 }
 

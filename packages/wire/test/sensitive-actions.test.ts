@@ -186,6 +186,15 @@ describe('the list of sensitive actions', () => {
         [{ action: 'start.chat', subject: { kind: 'chat', model: 'claude-opus-5-5', account } }],
         names,
       );
+    const told = cardOf(
+      [{ action: 'start.hidden', subject: { kind: 'chat', prompt: 'p', goal: 'g', job: 'daily' } }],
+      names,
+    );
+    expect(told.details.slice(1)).toEqual([
+      { label: 'Prompt', value: 'p', kind: 'quote' },
+      { label: 'Goal', value: 'g', kind: 'quote' },
+      { label: 'Job', value: 'daily', kind: 'quote' },
+    ]);
     expect(start('a1').details).toEqual([
       { label: 'Starting', value: 'A chat', kind: 'text' },
       { label: 'Model', value: 'Opus 5.5', kind: 'text' },

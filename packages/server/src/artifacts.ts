@@ -147,8 +147,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   registerLibraryRoutes(app, { ...deps, links });
   links.registerRoutes(
     app,
-    (chatId, artifactId) =>
-      safeChatId(chatId) && ID_RE.test(artifactId) && artifactExists(chatId, artifactId),
+    (chatId, artifactId) => ID_RE.test(artifactId) && artifactExists(chatId, artifactId),
   );
 
   const unsub = deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
@@ -243,7 +242,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     Querystring: LinkQuery & { w?: string };
   }>('/api/chats/:chatId/artifact/:artifactId', { logLevel: 'warn' }, async (req, reply) => {
     const { chatId, artifactId } = req.params;
-    if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
+    if (!ID_RE.test(artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
     const moved = links.movedShare(req, chatId, artifactId);
@@ -363,7 +362,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   app.get(storagePath, { logLevel: 'warn' }, async (req: StorageReq, reply) => {
     storageCors(reply);
     const { chatId, artifactId } = req.params;
-    if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+    if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
     const access = links.access(req, chatId, artifactId);
@@ -381,7 +380,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     async (req: StorageReq, reply) => {
       storageCors(reply);
       const { chatId, artifactId } = req.params;
-      if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+      if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const access = links.access(req, chatId, artifactId);
@@ -421,7 +420,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   app.get(livePath, { logLevel: 'warn' }, async (req: LiveReq, reply) => {
     storageCors(reply);
     const { chatId, artifactId } = req.params;
-    if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+    if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
     const access = links.access(req, chatId, artifactId);
@@ -486,7 +485,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     async (req: StorageReq, reply) => {
       storageCors(reply);
       const { chatId, artifactId } = req.params;
-      if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+      if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const access = links.access(req, chatId, artifactId);
@@ -522,7 +521,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     { bodyLimit: MAX_REQUEST_BYTES },
     async (req, reply) => {
       const { chatId, artifactId } = req.params;
-      if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
+      if (!ID_RE.test(artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const parsed = PageAction.safeParse(req.body);

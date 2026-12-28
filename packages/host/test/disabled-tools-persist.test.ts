@@ -87,11 +87,8 @@ describe('a chat’s switched-off tools', () => {
     expect(chatStateFromMeta(metaStore.read(chatId)!).disabledTools).toEqual(['Bash']);
   });
 
-  it('stay off in a chat it spawns here, and are named to the host it spawns one on', async () => {
-    const { daemon, metaStore, folder, chatId } = await setup();
-    const child = await daemon.spawner.spawn({ folder, spawnedByChatId: chatId });
-    expect(metaStore.read(child)?.disabledTools).toEqual(['Bash']);
-
+  it('are named to the host it spawns a chat on', async () => {
+    const { daemon, folder, chatId } = await setup();
     const frames: WireEvent[] = [];
     const coordinator = createRemoteSpawnCoordinator({
       emit: (e) => {
@@ -176,5 +173,12 @@ describe('a chat’s switched-off tools', () => {
     const { id } = await daemon.delegates.prepare({ parentChatId: chatId, prompt: 'task' }).run();
     daemon.delegates.spinOff(chatId, id);
     expect(metaStore.read(id)?.disabledTools).toEqual(['Bash']);
+  });
+
+  it('stay off in a subagent an older host stored them on', async () => {
+    const { metaStore, chatId } = await setup();
+    const { disabledTools: _d, ...meta } = metaStore.read(chatId)!;
+    const subagent = { parentChatId: 'p', label: 'a', disallowedTools: ['Bash'] };
+    expect(chatStateFromMeta({ ...meta, subagent }).disabledTools).toEqual(['Bash']);
   });
 });

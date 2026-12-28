@@ -556,7 +556,7 @@ export class CascadeAdapter implements EngineAdapter {
       this.setState('listening');
       return;
     }
-    if (this.host.userSaid(text, turn && { turn })) {
+    if (this.host.userSaid(text, { finished: true, turn })) {
       // Kept for the model to know of, and answered by nobody.
       this.addHistory({ role: 'user', content: text });
       this.setState('listening');

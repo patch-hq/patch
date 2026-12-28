@@ -2,7 +2,7 @@
 //
 // Atomic writes (temp + fsync + rename), in-memory cache, chokidar watcher
 // for external edits (CLI, version control, the cross-chat tool's
-// `patch_job_*` flows that hop through this same interface).
+// `patch jobs …` flows that hop through this same interface).
 //
 // This is the canonical owner of job state for the server; cron scheduler,
 // webhook ingress, and REST routes all consume the same store.
@@ -385,6 +385,36 @@ export class JobStore implements JobsInterface {
    */
   preview(id: string, body: JobPatchBody): Job {
     return this.merge(id, body, { person: false }, true).job;
+  }
+
+  /**
+   * The account's time zone moved from `from` to `to`: every job whose schedule or run window is
+   * in `from` is in `to` now, and its schedule is registered again. Jobs in any other zone stay.
+   * Not an edit of what a job runs, so a job keeps its outside-access grant. One job at a time, each
+   * written whole, and a job already moved no longer matches, so a move cut short is finished by
+   * running it again. Returns how many jobs moved.
+   */
+  moveZone(from: string, to: string): number {
+    let moved = 0;
+    for (const job of this.list()) {
+      const t = job.trigger;
+      const triggerHere =
+        (t.type === 'cron' && (t.timezone ?? 'UTC') === from) ||
+        (t.type === 'recurrence' && t.timezone === from);
+      const windowHere = job.window?.timezone === from;
+      if (!triggerHere && !windowHere) continue;
+      const next: Job = {
+        ...job,
+        ...(triggerHere ? { trigger: { ...t, timezone: to } as JobTrigger } : {}),
+        ...(windowHere && job.window ? { window: { ...job.window, timezone: to } } : {}),
+        updatedAt: this.nowMs(),
+      };
+      this.writeAtomic(next);
+      this.cache.set(next.id, next);
+      this.emit({ type: 'updated', job: next });
+      moved += 1;
+    }
+    return moved;
   }
 
   // ---- Addresses (spec/08 § Addresses) ------------------------------------

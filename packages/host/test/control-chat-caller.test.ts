@@ -365,6 +365,7 @@ describe('jobs, called by a chat', () => {
     ['DELETE', '', undefined, 'job.change'],
     ['POST', '/enable', undefined, 'job.change'],
     ['POST', '/disable', undefined, 'job.change'],
+    ['POST', '/run', undefined, 'job.change'],
     ['GET', '/runs', undefined, 'job.read'],
     ['GET', '/webhooks', undefined, 'webhook.read'],
   ];
@@ -406,6 +407,40 @@ describe('jobs, called by a chat', () => {
       expect(t.asked()).toEqual([]);
     },
   );
+
+  const tryCheck = (t: World, headers: Record<string, string>, gate: object) =>
+    t.call(headers, 'POST', '/internal/jobs/gate-test', { gate });
+
+  it('tries a check for a person and for a chat that may run it, and holds the chat to what it may write', async () => {
+    const t = await setup('deny');
+    const gate = { hostId: 'd1', folder: t.folder, command: 'true' };
+    const person = await tryCheck(t, HOST, gate);
+    expect([person.statusCode, person.json().result]).toEqual([200, 'run']);
+    expect((await tryCheck(t, chatAuth(t.me), gate)).statusCode).toBe(200);
+    expect(t.jobs.tested).toEqual([gate, gate]);
+    const fromPlan = await tryCheck(t, chatAuth(t.child), gate);
+    expect([fromPlan.statusCode, t.asked()]).toEqual([403, [['start.wider-mode']]]);
+    const keys = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
+    const reading = await tryCheck(t, chatAuth(t.me), { ...gate, command: keys });
+    expect([reading.statusCode, reading.json().error]).toEqual([403, 'host_keys']);
+    const elsewhere = await tryCheck(t, chatAuth(t.me), { ...gate, folder: tmpdir() });
+    expect([elsewhere.statusCode, t.asked().length]).toEqual([403, 2]);
+    t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
+    const shellOff = await tryCheck(t, chatAuth(t.me), gate);
+    expect([shellOff.statusCode, shellOff.json().error]).toEqual([403, 'start_exceeds_parent']);
+    expect(t.jobs.tested).toHaveLength(2);
+  });
+
+  it('asks a person before a restricted chat runs a job or a check, its own job included', async () => {
+    const t = await setup('deny');
+    t.daemon.chatState.require(t.me).restricted = true;
+    const gate = { hostId: 'd1', folder: t.folder, command: 'true' };
+    const tried = await tryCheck(t, chatAuth(t.me), gate);
+    const ran = await t.call(chatAuth(t.me), 'POST', `/internal/jobs/${t.mine}/run`);
+    expect([tried.statusCode, ran.statusCode]).toEqual([403, 403]);
+    expect(t.asked()).toEqual([['job.restricted-command'], ['job.change']]);
+    expect([t.jobs.tested, t.jobs.ran]).toEqual([[], []]);
+  });
 
   const cron = { type: 'cron', expression: '0 0 * * *' } as const;
   const create = (t: World, headers: Record<string, string>, body: object) =>
@@ -481,6 +516,56 @@ describe('jobs, called by a chat', () => {
     expect(yes.jobs.list()).toHaveLength(4);
   });
 
+  it('says on the card all that a job tells the chats it starts and when, and all it sends another chat', async () => {
+    const t = await setup('deny');
+    const goals = {
+      goals: [
+        {
+          id: 'g1',
+          title: 'Green build',
+          instructions: 'All of it',
+          items: [{ id: 'i1', text: 'lint' }],
+        },
+      ],
+    };
+    const loop = { every: '10m', message: 'look again' };
+    await create(t, chatAuth(t.me), {
+      ...spawns(t, { folder: t.outside, skill: 'fix', goals, loop }),
+      autonomyPrompt: 'never stop',
+    });
+    const [start] = t.gate.asked[0]!.uses;
+    expect(start!.subject).toMatchObject({
+      name: 'j',
+      prompt: '/fix\ngo',
+      goal: 'Green build\nAll of it\n- lint',
+    });
+    const { job } = start!.subject as { job: string };
+    for (const said of ['0 0 * * *', 'look again', 'never stop']) expect(job).toContain(said);
+
+    await create(t, chatAuth(t.me), {
+      action: { type: 'message', chatId: t.stranger, skill: 'fix', prompt: 'p' },
+      ownerChatId: t.me,
+    });
+    const [send] = t.gate.asked[1]!.uses;
+    expect(send).toMatchObject({ action: 'chat.send', subject: { text: '/fix\np' } });
+    expect((send!.subject as { job: string }).job).toContain('0 0 * * *');
+  });
+
+  it("says a chat's goal and name on the card for starting it", async () => {
+    const t = await setup('deny');
+    await t.call(chatAuth(t.me), 'POST', '/internal/spawn', {
+      folder: t.outside,
+      name: 'Helper',
+      prompt: 'go',
+      goal: 'until it is green',
+    });
+    expect(t.gate.asked[0]!.uses[0]!.subject).toMatchObject({
+      name: 'Helper',
+      prompt: 'go',
+      goal: 'until it is green',
+    });
+  });
+
   it('resolves what its job starts to a real folder and its own mode', async () => {
     const t = await setup();
     const res = await create(t, chatAuth(t.me), spawns(t, { folder: 'pkg' }));
@@ -539,6 +624,30 @@ describe('jobs, called by a chat', () => {
       action: { type: 'message', chatId: t.me, prompt: 'p' },
     });
     expect(message.json().job).not.toHaveProperty('disabledTools');
+  });
+
+  it('refuses a job or gate that runs a command from a chat whose shell tool is off, on create and on edit', async () => {
+    const t = await setup();
+    const at = { hostId: 'd1', folder: t.folder, command: 'true' };
+    const script = { type: 'script', ...at };
+    const spawn = { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' };
+    t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
+    const as = chatAuth(t.me);
+    const edit = (body: object) => t.call(as, 'PATCH', `/internal/jobs/${t.ordinary}`, body);
+
+    const before = t.jobs.list();
+    for (const res of [
+      await create(t, as, { action: script }),
+      await create(t, as, { action: spawn, gate: at }),
+      await edit({ action: script }),
+      await edit({ gate: at }),
+    ]) {
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe('start_exceeds_parent');
+      expect(res.json().message).toContain('shell tool (Bash) is switched off');
+    }
+    expect(t.jobs.list()).toEqual(before);
+    expect((await create(t, HOST, { action: script })).statusCode).toBe(200);
   });
 
   it('refuses a chat’s job or gate whose command reads the host’s keys, and takes a person’s', async () => {

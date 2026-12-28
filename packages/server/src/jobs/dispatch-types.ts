@@ -104,6 +104,8 @@ export interface DispatcherOptions {
   promptText?: PromptText;
   /** How long the host has to answer before the fire is a dispatch-error (tests). */
   ackTimeoutMs?: number;
+  /** What the person calls a host, for the reasons they read. Absent (tests): its id. */
+  hostName?: (hostId: string) => string;
   /** Fires one host may have outstanding at once when releasing a backlog (default 3). */
   maxUnackedPerHost?: number;
   nowMs?: () => number;

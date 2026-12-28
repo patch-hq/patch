@@ -13,8 +13,13 @@ export const CHAT_ACTIONS = {
   'chat.send': action({
     area: 'other-chats',
     title: 'Send a message to another chat',
-    subject: strict({ chat: str, text: str }),
-    details: (s, n) => [...text('Chat', chatName(n, s.chat)), ...quote('Message', s.text)],
+    /** `job`: a job sends it, and the rest of that job, such as when. */
+    subject: strict({ chat: str, text: str, job: optStr }),
+    details: (s, n) => [
+      ...text('Chat', chatName(n, s.chat)),
+      ...quote('Message', s.text),
+      ...quote('Job', s.job),
+    ],
     chats: (s) => [s.chat],
   }),
   'chat.stop': action({

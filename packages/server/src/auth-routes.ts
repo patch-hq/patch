@@ -1,6 +1,6 @@
 // Auth + presence REST endpoints.
 
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { ulid } from 'ulid';
@@ -839,78 +839,68 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // sealed with the exchange's session key. NO bearer: the code is the
   // capability. Every start is a guess, and `ShortCodeStore` counts them.
   const CODE_GONE = 'That code has expired or been used. Make a new one on your other device.';
-  // Per caller, so that one caller's requests cannot use up another's minute.
-  const perCaller = {
-    max: PAIR_CODE_REQUESTS_PER_MINUTE,
-    timeWindow: '1 minute',
-    keyGenerator: (req: FastifyRequest) => callerKey(req.peer),
-  };
-  app.post(
-    '/api/auth/pair/code/start',
-    { config: { rateLimit: perCaller } },
-    async (req, reply) => {
-      const parsed = PairCodeStartBody.safeParse(req.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-      }
-      let begun;
-      try {
-        begun = await shortCodes.start(
-          parsed.data.slot,
-          parsed.data.request,
-          callerKey(req.peer),
-          now(),
-        );
-      } catch (e) {
-        deps.logger.warn(
-          { slot: parsed.data.slot, err: (e as Error).message },
-          'pairing code: bad message',
-        );
-        return reply.code(400).send({ error: 'not a pairing-code message' });
-      }
-      if (!begun) return reply.code(410).send({ error: CODE_GONE });
-      return reply.code(200).send(begun);
-    },
-  );
-
-  app.post(
-    '/api/auth/pair/code/finish',
-    { config: { rateLimit: perCaller } },
-    async (req, reply) => {
-      const parsed = PairCodeFinishBody.safeParse(req.body);
-      if (!parsed.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-      }
-      const proved = await shortCodes.finish(parsed.data.attempt, parsed.data.proof, now());
-      if (!proved.ok) {
-        deps.logger.warn({ reason: proved.reason }, 'pairing code refused');
-        return proved.reason === 'wrong'
-          ? reply.code(400).send({ error: 'That code is not right. Check it and try again.' })
-          : reply.code(410).send({ error: CODE_GONE });
-      }
-      let opened: unknown;
-      try {
-        opened = openTypedCode(proved.sessionKey, 'device', parsed.data.sealed);
-      } catch (e) {
-        deps.logger.warn({ err: (e as Error).message }, 'pairing code: the device key was altered');
-        return reply.code(400).send({ error: 'the message was altered on the way' });
-      }
-      const device = PairCodeDeviceBody.safeParse(opened);
-      if (!device.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: device.error.issues });
-      }
-      const out = await finishPairing({ ...device.data, nonce: proved.nonce }, () =>
-        shortCodes.drop(proved.slot),
+  const limits = {
+    rateLimit: { max: PAIR_CODE_REQUESTS_PER_MINUTE, timeWindow: '1 minute' },
+    boundsOwnTotal: true,
+  } as const;
+  app.post('/api/auth/pair/code/start', { config: limits }, async (req, reply) => {
+    const parsed = PairCodeStartBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+    }
+    let begun;
+    try {
+      begun = await shortCodes.start(
+        parsed.data.slot,
+        parsed.data.request,
+        callerKey(req.peer),
+        now(),
       );
-      return reply
-        .code(out.status)
-        .send(
-          out.status === 200
-            ? { sealed: sealTypedCode(proved.sessionKey, 'server', out.body) }
-            : out.body,
-        );
-    },
-  );
+    } catch (e) {
+      deps.logger.warn(
+        { slot: parsed.data.slot, err: (e as Error).message },
+        'pairing code: bad message',
+      );
+      return reply.code(400).send({ error: 'not a pairing-code message' });
+    }
+    if (!begun) return reply.code(410).send({ error: CODE_GONE });
+    return reply.code(200).send(begun);
+  });
+
+  app.post('/api/auth/pair/code/finish', { config: limits }, async (req, reply) => {
+    const parsed = PairCodeFinishBody.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+    }
+    const proved = await shortCodes.finish(parsed.data.attempt, parsed.data.proof, now());
+    if (!proved.ok) {
+      deps.logger.warn({ reason: proved.reason }, 'pairing code refused');
+      return proved.reason === 'wrong'
+        ? reply.code(400).send({ error: 'That code is not right. Check it and try again.' })
+        : reply.code(410).send({ error: CODE_GONE });
+    }
+    let opened: unknown;
+    try {
+      opened = openTypedCode(proved.sessionKey, 'device', parsed.data.sealed);
+    } catch (e) {
+      deps.logger.warn({ err: (e as Error).message }, 'pairing code: the device key was altered');
+      return reply.code(400).send({ error: 'the message was altered on the way' });
+    }
+    const device = PairCodeDeviceBody.safeParse(opened);
+    if (!device.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: device.error.issues });
+    }
+    const out = await finishPairing({ ...device.data, nonce: proved.nonce }, () =>
+      shortCodes.drop(proved.slot),
+    );
+    return reply
+      .code(out.status)
+      .send(
+        out.status === 200
+          ? { sealed: sealTypedCode(proved.sessionKey, 'server', out.body) }
+          : out.body,
+      );
+  });
 
   // ---- Sign-in by approval from another device (spec/10 § Surface linking) ----
   // The new device asks, a signed-in one allows and shows a six-digit code, the

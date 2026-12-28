@@ -52,7 +52,6 @@ const base = () => ({
   label: 'Test Mac',
   deviceId: 'machine-hash',
   relayUrl: 'ws://127.0.0.1:1',
-  devBuild: false,
   afterHandover: async () => null,
   startLocal: async () => assert.fail('no local server expected'),
   installHost: async () => assert.fail('no host install expected'),

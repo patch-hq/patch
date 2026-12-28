@@ -104,7 +104,7 @@ test.describe('job runs tab', () => {
     await expect(rows(page).nth(3).locator('.dot')).toHaveClass(/failed/);
   });
 
-  test('held fires sit behind a counted button', async ({ page }) => {
+  test('skipped fires sit behind a counted button', async ({ page }) => {
     await stub(page, {
       runs: [
         run(1),
@@ -114,10 +114,10 @@ test.describe('job runs tab', () => {
     });
     await page.goto(RUNS_URL);
     const toggle = page.getByTestId('runs-held-toggle');
-    await expect(toggle).toHaveText('Show 2 held', { timeout: 15_000 });
+    await expect(toggle).toHaveText('Show 2 skipped', { timeout: 15_000 });
     await expect(rows(page)).toHaveCount(1);
     await toggle.click();
-    await expect(toggle).toHaveText('Hide held');
+    await expect(toggle).toHaveText('Hide skipped');
     await expect(rows(page)).toHaveCount(3);
   });
 

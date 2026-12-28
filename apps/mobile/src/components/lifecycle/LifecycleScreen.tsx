@@ -21,11 +21,13 @@ import {
   selectedCount,
   targetOf,
   toggle,
+  useLoadView,
   withHeadings,
   type QueryItem,
   type Selection,
 } from '@patch/client';
 import type { CardPos } from '../../lib/chatList';
+import { NotLoaded } from '../NotLoaded';
 import { bulkChats } from '../../lib/bulkChats';
 import { EMPTY_STATES } from '../../lib/emptyStates';
 import { useGoBack } from '../../lib/goBack';
@@ -60,7 +62,10 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
   const [selection, setSelection] = React.useState<Selection>(NO_SELECTION);
   const [sheet, setSheet] = React.useState<'filter' | 'sort' | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const { rows, total, loadMore } = useChatQuery(viewQuery(kind, query));
+  const { rows, total, loadMore, loading, error, moreError, retry } = useChatQuery(
+    viewQuery(kind, query),
+  );
+  const load = useLoadView({ hasValue: total !== null, pending: loading, error });
   const by = sortOfView(kind, query).by;
   const selectable = view.bulk.length > 0;
   const count = selectedCount(selection);
@@ -115,7 +120,9 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
         onFilter={() => setSheet('filter')}
         onSort={() => setSheet('sort')}
       />
-      {total === 0 ? (
+      {load !== 'shown' ? (
+        <NotLoaded view={load} error={error} onRetry={retry} />
+      ) : total === 0 ? (
         <EmptyState icon={icon} title={none.title} body={none.body} />
       ) : (
         <FlatList
@@ -147,6 +154,11 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
           }}
           onEndReached={loadMore}
           onEndReachedThreshold={1}
+          ListFooterComponent={
+            moreError !== null ? (
+              <NotLoaded error={`Couldn’t load more chats: ${moreError}`} onRetry={retry} />
+            ) : undefined
+          }
         />
       )}
       {selecting ? (

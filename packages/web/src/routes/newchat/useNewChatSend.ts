@@ -7,6 +7,8 @@ import {
   pendingChatRow,
   submitChange,
   usePresenceStore,
+  discardChange,
+  spawnOutcome,
   useChatStore,
   useComposerDraftStore,
   useNewChatDraftStore,
@@ -15,7 +17,6 @@ import {
 } from '@patch/client';
 import { sendMessage } from '../../lib/outbox.js';
 import { startMeeting } from '../../lib/meetingControl.js';
-import { openRef } from '../../lib/open.js';
 import { ensureDraftChat } from '@patch/outbox';
 import { markUnsentNewChat } from '../../lib/unsentNewChat.js';
 import { startCall } from '../../lib/voiceController.js';
@@ -26,12 +27,7 @@ import { useMeetingStore } from '../../stores/meetingStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useDraftTaskStore } from '../../stores/draftTaskStore.js';
 import { useChosenTask } from './useChosenTask.js';
-import {
-  failureOf,
-  findSpawnRejection,
-  humanToast,
-  waitForSpawnRejection,
-} from './spawnRejection.js';
+import { humanToast } from './humanToast.js';
 import type { FolderChoice } from './useFolderChoice.js';
 import type { ModelChoice } from './useModelChoice.js';
 
@@ -221,27 +217,9 @@ export function useNewChatSend({
       return false; // composer restores the typed first message
     }
 
-    // A spawn rejection that has ALREADY landed (e.g. the host's chat.error
-    // raced ahead of, or alongside, the 202 while we awaited the create request
-    // above) — checked synchronously so a doomed spawn is caught before it is
-    // ever rendered, not after an optimistic message has already appeared.
-    const immediateRejection = findSpawnRejection(chatId);
-    if (immediateRejection !== null) {
-      // Clean up any partial chatStore state seeded by applyEvent for this id.
-      useChatStore.getState().removeChat(chatId);
-      useNewChatDraftStore.getState().commitChat(draftId, null);
-      setPendingFirst(null);
-      const human = errorCopy.fromCode(immediateRejection, 'spawn');
-      keepAsFailed(message, failureOf(human));
-      pushError(human.title, humanToast(human));
-      setSubmitting(false);
-      return false; // composer restores the typed first message
-    }
-
     // Optimistically render the user's OWN first message, and switch to the new
     // chat, IMMEDIATELY — before waiting on any WS-level spawn confirmation
-    // (see waitForSpawnRejection's comment for why that used to sit here and
-    // caused a blank frame). The host streams back only the assistant reply
+    // (waiting on the host here was a blank frame). The host streams back only the assistant reply
     // (never a live echo of the seq-0 user turn), so without this the
     // freshly-created transcript would open showing only the ASSISTANT bubble
     // (spec/14). Reconciled to its persisted seq-0 echo on the next replay via
@@ -263,30 +241,26 @@ export function useNewChatSend({
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
     useLayoutStore.getState().promote(tabId, { kind: 'chat', chatId });
 
-    // Guard against a LATE spawn rejection that slips past the server's
-    // synchronous-error window: the host can still refuse the chat (e.g.
-    // no_model_catalogue) after we've already shown it. Unwind rather than
-    // leaving a dead chat behind. Fire-and-forget: the user is already looking
-    // at their message and must not be blocked on this.
-    void waitForSpawnRejection(chatId).then((spawnErr) => {
-      if (spawnErr === null) return;
-      useChatStore.getState().removeChat(chatId);
-      const human = errorCopy.fromCode(spawnErr, 'spawn');
-      // The draft went with the send: bring the message back as a failed one
-      // and move the user onto it, off the chat that no longer exists.
-      const failedId = useNewChatDraftStore.getState().create(folder.trim());
-      useNewChatDraftStore.getState().update(failedId, {
-        ...(pickerHostId ? { hostId: pickerHostId } : {}),
-        ...(model !== null ? { model } : {}),
-      });
-      useNewChatDraftStore.getState().markFailed(failedId, message, failureOf(human));
-      // The chat is gone: close its tabs and put the failed draft where it was.
-      useLayoutStore.getState().closeWhere((r) => r.kind === 'chat' && r.chatId === chatId);
-      openRef({ kind: 'newChat', draft: failedId });
-      pushError(human.title, humanToast(human));
-    });
-
+    // The server owns the chat from here. A host that refuses it later is recorded on the chat as Not sent, and what
+    // was written is in a new-chat draft on every device (spec/12).
     return true;
+  }
+
+  // The chat the host has made, or the refusal said once: a call or editor needs the chat to exist on its host.
+  // Offline there is nothing to wait for; the call itself says it needs a connection.
+  async function spawnStarted(chatId: string): Promise<boolean> {
+    if (usePresenceStore.getState().connection !== 'connected') return true;
+    const outcome = await spawnOutcome(chatId);
+    if (outcome.ok) return true;
+    // The kept draft owns what was typed, so the failed spawn is not also left in the outbox with its own Send again.
+    // `detail` is the host's code and words, as the outbox already made them from the refusal.
+    if (!outcome.discarded) {
+      useChatStore.getState().removeChat(chatId);
+      discardChange(chatId, outcome.localId);
+      pushError(errorCopy.failed('create'), { detail: outcome.detail ?? outcome.message });
+    }
+    setSubmitting(false);
+    return false;
   }
 
   // Call on a NOT-YET-SPAWNED chat: same shape as a voice note starting a chat —
@@ -301,14 +275,7 @@ export function useNewChatSend({
     }
     const chatId = await resolveNewChatId();
     if (!chatId) return; // creation error already surfaced
-    const spawnErr = await waitForSpawnRejection(chatId);
-    if (spawnErr !== null) {
-      useChatStore.getState().removeChat(chatId);
-      const human = errorCopy.fromCode(spawnErr, 'spawn');
-      pushError(human.title, humanToast(human));
-      setSubmitting(false);
-      return;
-    }
+    if (!(await spawnStarted(chatId))) return;
     const typed = useNewChatDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId);
@@ -332,14 +299,7 @@ export function useNewChatSend({
     // can open a host session (e.g. the Editor tab's audio/dictation path)
     // against a chatId the host hasn't registered yet, which 404s as
     // "chat not found" (session_not_found) even though the chat looks open.
-    const spawnErr = await waitForSpawnRejection(chatId);
-    if (spawnErr !== null) {
-      useChatStore.getState().removeChat(chatId);
-      const human = errorCopy.fromCode(spawnErr, 'spawn');
-      pushError(human.title, humanToast(human));
-      setSubmitting(false);
-      return;
-    }
+    if (!(await spawnStarted(chatId))) return;
     // Whatever was typed here carries into the new chat's composer rather than
     // going with the draft.
     const typed = useNewChatDraftStore.getState().drafts[draftId]?.text ?? '';

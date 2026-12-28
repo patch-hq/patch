@@ -45,7 +45,10 @@ export interface SpawnStart {
 export function spawnStart(
   daemon: Pick<Daemon, 'chatState' | 'hostId'>,
   req: FastifyRequest,
-  body: Pick<SpawnInput, 'folder' | 'permissionMode' | 'hidden' | 'name' | 'prompt' | 'model'>,
+  body: Pick<
+    SpawnInput,
+    'folder' | 'permissionMode' | 'hidden' | 'name' | 'prompt' | 'goal' | 'model'
+  >,
   preferredAccountId: string | undefined,
   hostId: string = daemon.hostId,
 ): SpawnStart {

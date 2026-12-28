@@ -2,8 +2,9 @@
 // MMKV fails to initialise we throw — losing the credential silently
 // breaks pairing in non-obvious ways.
 
-import { createMMKV, type MMKV } from 'react-native-mmkv';
+import type { MMKV } from 'react-native-mmkv';
 import { JOBS_CACHE_KEY, OWNER_KEY, clearMediaLinks } from '@patch/client';
+import { openEncryptedStore } from './encryptedStore';
 
 const STORAGE_KEY = 'patch.credential.v1';
 const ACCOUNT_KEY = 'patch.accountId.v1';
@@ -21,10 +22,7 @@ export const SERVER_INFO_KEY = 'patch.serverInfo.v1';
 let _store: MMKV | null = null;
 
 export function store(): MMKV {
-  if (!_store) {
-    _store = createMMKV({ id: 'patch.mobile' });
-  }
-  return _store;
+  return (_store ??= openEncryptedStore());
 }
 
 export function loadCredential(): string | null {

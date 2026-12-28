@@ -5,7 +5,8 @@
 // asked: the call says the request aloud, and the next thing the user says, if
 // it is nothing but a yes, approves that request and no other. Anything else
 // said, by the user or by the voice, puts the question behind them, and the call
-// asks again. A no needs none of that: refusing runs nothing.
+// asks again. Words the engine cannot say are finished are never a yes, since more
+// may follow them. A no needs none of that: refusing runs nothing.
 
 import { DEFAULT_ADDRESS_WORD } from '@patch/wire/audio';
 import type { ChatPermissionRequestEvent } from '@patch/wire';
@@ -123,6 +124,8 @@ export class SpokenApproval {
   /** The request the call is saying, or has said with nothing said since. */
   private asked: { requestId: string; heard: boolean } | undefined;
   private readonly asks = new Map<string, number>();
+  /** The user's last words came finished, so a yes from them could count. */
+  private wordsFinish = true;
 
   constructor(
     private readonly d: {
@@ -136,16 +139,21 @@ export class SpokenApproval {
     },
   ) {}
 
-  /** The request to say now, taken as being said; null when one is already asked or none is left to ask. */
-  ask(): WaitingApproval | null {
+  /**
+   * The request to say now, taken as being said; null when one is already asked or none
+   * is left to ask. `onCard`: a spoken yes could not count, so it is said once, to be
+   * answered on its card.
+   */
+  ask(): (WaitingApproval & { onCard: boolean }) | null {
     if (this.d.gate.role !== 'owner') return null;
     const waiting = this.waiting();
     if (waiting.some((w) => w.requestId === this.asked?.requestId)) return null;
     const next = waiting.find((w) => (this.asks.get(w.requestId) ?? 0) < MAX_ASKS);
-    this.asked = next && { requestId: next.requestId, heard: false };
+    const onCard = !this.wordsFinish;
+    this.asked = next && !onCard ? { requestId: next.requestId, heard: false } : undefined;
     if (!next) return null;
-    this.asks.set(next.requestId, (this.asks.get(next.requestId) ?? 0) + 1);
-    return next;
+    this.asks.set(next.requestId, onCard ? MAX_ASKS : (this.asks.get(next.requestId) ?? 0) + 1);
+    return { ...next, onCard };
   }
 
   /** The user has been asked and has not answered. */
@@ -172,11 +180,12 @@ export class SpokenApproval {
   }
 
   /**
-   * The user's finished words. `leftMs`: how much of what the voice said is still
-   * to be heard. True when they were an answer and nothing more: they are used
-   * up, and go nowhere else.
+   * The user's words. `finished`: the engine knows no more of them follow. `leftMs`: how
+   * much of what the voice said is still to be heard. True when they were an answer and
+   * nothing more: they are used up, and go nowhere else.
    */
-  answer(words: string, leftMs: number): boolean {
+  answer(words: string, heard: { finished: boolean; leftMs: number }): boolean {
+    this.wordsFinish = heard.finished;
     if (this.d.gate.acting !== 'owner') return false;
     const asked = this.asked;
     this.drop();
@@ -188,9 +197,9 @@ export class SpokenApproval {
     const about = waiting.find((w) => w.requestId === asked?.requestId);
     if (!said.approve) {
       this.respond((about ?? newest).requestId, false);
-      return said.whole;
+      return said.whole && heard.finished;
     }
-    if (!about || !asked?.heard || leftMs > EARLY_ANSWER_MS) return false;
+    if (!heard.finished || !about || !asked?.heard || heard.leftMs > EARLY_ANSWER_MS) return false;
     this.respond(about.requestId, true);
     return true;
   }

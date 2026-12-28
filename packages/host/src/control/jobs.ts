@@ -1,6 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SensitiveUse } from '@patch/wire';
-import { toolsOffIn } from '../chat/confinement.js';
 import { FolderNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import {
@@ -17,7 +16,9 @@ import {
   jobDelete,
   jobDisable,
   jobEnable,
+  jobGateTest,
   jobPatch,
+  jobRun,
   jobRuns,
   jobsList,
   jobWebhooks,
@@ -34,7 +35,7 @@ import { refuse } from './errors.js';
 import { asks, open, type RouteKit } from './kit.js';
 
 export interface JobsDeps {
-  /** Jobs store backing patch_job_*. Production: RemoteJobsStore. Tests: MemoryJobsStore. */
+  /** Jobs store backing `patch jobs …`. Production: RemoteJobsStore. Tests: MemoryJobsStore. */
   jobs: JobsStore;
   daemon: Daemon;
 }
@@ -93,12 +94,16 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   };
 
   /** The job `id` names when it is somebody else's; undefined when the caller may change it: a person every job, a chat its own. */
-  const others = async (req: FastifyRequest, id: string): Promise<Job | undefined> => {
+  const others = async (
+    req: FastifyRequest,
+    id: string,
+    itsOwn = false,
+  ): Promise<Job | undefined> => {
     const caller = callerOf(req);
     if (caller.kind === 'host') return undefined;
     const job = await jobCall(() => deps.jobs.get(id));
     if (!job) throw refuse(404, 'job_not_found', `job not found: ${id}`);
-    return job.ownerChatId === caller.chatId ? undefined : job;
+    return job.ownerChatId === caller.chatId && !itsOwn ? undefined : job;
   };
 
   /**
@@ -113,13 +118,11 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     const caller = callerOf(req);
     if (caller.kind !== 'chat') return body;
     const starts = body.action === undefined || STARTS_A_CHAT.has(body.action.type);
-    const off = starts ? toolsOffIn(daemon.chatState.require(caller.chatId)) : [];
+    const off = starts ? daemon.chatState.require(caller.chatId).disabledTools : undefined;
     return {
       ...body,
       ...(daemon.permissionMode.restrictedNow(caller.chatId) ? { restricted: true as const } : {}),
-      ...(off.length > 0
-        ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] }
-        : {}),
+      ...(off ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] } : {}),
     };
   };
 
@@ -177,7 +180,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
         const held =
           caller.kind === 'host'
             ? { body, needs: [], pins: [] }
-            : heldJob(daemon, caller.chatId, body, body.name ?? job?.name);
+            : heldJob(daemon, caller.chatId, body, body.name ?? job?.name, job !== undefined);
         const needs = [...changes(job, 'Change it', saidWords(held.body)), ...held.needs];
         return write({ ...held, needs }, { op: 'patch', id }, async (patch) => ({
           job: await deps.jobs.patch(id, patch),
@@ -215,6 +218,34 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     app,
     jobDisable,
     asks(onJob('Turn it off', async (id) => ({ job: await deps.jobs.disable(id) }))),
+  );
+  kit.cliRoute(
+    app,
+    jobRun,
+    asks(async ({ params: { id }, req }) => {
+      const caller = callerOf(req);
+      // It runs at once, with no turn to hold to the restriction, so a restricted chat asks for its own too.
+      const restricted =
+        caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId);
+      return {
+        uses: changes(await others(req, id, restricted), 'Run it now'),
+        value: { change: 'Run it now', id },
+        run: () => jobCall(() => deps.jobs.run(id)),
+      };
+    }),
+  );
+  // A chat's check is held to what that chat may write into a job.
+  kit.cliRoute(
+    app,
+    jobGateTest,
+    asks(({ body: asked, req }) => {
+      const caller = callerOf(req);
+      const held =
+        caller.kind === 'host'
+          ? { body: asked, needs: [], pins: [] }
+          : heldJob(daemon, caller.chatId, asked, 'Try a check', true);
+      return write(held, { op: 'test-gate' }, ({ gate }) => deps.jobs.testGate(gate));
+    }),
   );
   // patch_watch_webhook*: a job that belongs to the calling chat.
   kit.route(

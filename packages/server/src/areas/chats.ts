@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
 import { createMediaLinks } from '../media-links.js';
+import { HeldSpawnStore } from '../held-spawns.js';
 import { loadLinkSecret } from '../artifact-links.js';
 import { registerContextRoutes } from '../context-routes.js';
 import type { ChatMove } from '../chat-rehome.js';
@@ -38,7 +39,14 @@ export function buildChatsArea(
 ): void {
   const { log, registry, idGenerator, chatState, hostLink } = core;
   const { hub, serverQueue, settings, drafts, artifacts } = deps;
-  const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
+  const heldSpawns = new HeldSpawnStore({
+    dataDir: core.accountDir,
+    logger: log.child({ component: 'held-spawns' }),
+  });
+  const dropHeld = (chatId: string): void => {
+    serverQueue.clear(chatId);
+    heldSpawns.forget(chatId);
+  };
   registerChatRoutes(app, {
     artifactsDir: artifacts.artifactsDir,
     live: artifacts.live,
@@ -54,6 +62,14 @@ export function buildChatsArea(
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
     dropHeld,
+    heldMessages: (chatId) => serverQueue.held(chatId),
+    heldRefusal: {
+      spawns: heldSpawns,
+      newChatDrafts: drafts.newChatDrafts,
+      newChatAttachments: drafts.newChatAttachments,
+      attachmentsDir: drafts.attachmentsDir,
+      newChatDraftAttachmentsDir: drafts.newChatDraftAttachmentsDir,
+    },
     rehome: deps.rehome,
     refuseAway: core.refuseAway,
     idGenerator,

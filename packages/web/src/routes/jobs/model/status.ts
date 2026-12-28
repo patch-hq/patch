@@ -1,6 +1,7 @@
 // The one-colour-dot state of a job. State is a dot, never a word; the tooltip
 // is where it gets named.
 
+import { RUN_LABEL } from '@patch/client';
 import type { Job, JobLatestRun, JobRunStatus } from '@patch/wire/jobs';
 
 export type JobDotState = 'ok' | 'failed' | 'running' | 'held';
@@ -19,21 +20,11 @@ const FAILED: ReadonlySet<JobRunStatus> = new Set([
   'gate-error',
 ]);
 
-export const STATUS_LABEL: Record<JobRunStatus, string> = {
-  ok: 'Succeeded',
-  'filter-rejected': 'Rejected by its filter',
-  'filter-error': 'Filter error',
-  'dispatch-error': 'Dispatch error',
-  buffered: 'Waiting for its chat',
-  queued: 'Queued',
-  'slot-timeout': 'Timed out waiting for a slot',
-  'chat-error': 'Chat error',
-  'gate-held': 'Held by its check command',
-  'gate-error': 'Check command error',
-};
+/** What each outcome is called: the shared form's words, so the list and the run rows agree. */
+export const STATUS_LABEL = RUN_LABEL;
 
 const WAITING: Partial<Record<JobRunStatus, string>> = {
-  'gate-held': 'Held by its check command',
+  'gate-held': STATUS_LABEL['gate-held'],
   queued: 'Queued behind its concurrency limit',
   buffered: 'Waiting for its chat',
 };

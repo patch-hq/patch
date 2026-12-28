@@ -1,12 +1,14 @@
 // What a chat may start without a person's leave: within its own permission mode and folder, on this
 // computer, shown. Anything else is worked out here as what it needs, and asked by `permission/gate.ts`.
-// The starting chat's switched-off tools are off in what it starts, whatever the person allows.
+// The starting chat's switched-off tools are off in what it starts, whatever the person allows, and a
+// chat with its shell tool off starts no command.
 // A person's own terminal starts things without a starting chat and is not subject to this.
 
 import { relative, resolve } from 'node:path';
 import { isWiderMode, type ActionId, type SensitiveUse } from '@patch/wire';
 import type { ChatState, SdkPermissionMode } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
+import { refuse } from '../control/refusal.js';
 import { escapesFolder } from '../pathEscape.js';
 import { pinFolder, type PinnedFolder } from '../permission/folder.js';
 
@@ -25,11 +27,6 @@ export type StartingChat = Pick<
   'chatId' | 'folder' | 'permissionMode' | 'disabledTools' | 'subagent'
 >;
 
-/** Every tool that is off in a chat: what a person switched off, and what a sub-agent was made without. */
-export const toolsOffIn = (chat: Pick<ChatState, 'disabledTools' | 'subagent'>): string[] => [
-  ...new Set([...(chat.disabledTools ?? []), ...(chat.subagent?.disallowedTools ?? [])]),
-];
-
 export interface StartRequest {
   kind: StartKind;
   permissionMode?: SdkPermissionMode | undefined;
@@ -40,6 +37,9 @@ export interface StartRequest {
   name?: string | undefined;
   /** What it is told, or the command it runs. */
   prompt?: string | undefined;
+  goal?: string | undefined;
+  /** The rest of the job that starts it, as its card says it. */
+  job?: string | undefined;
   model?: string | undefined;
   /** The id of the signed-in account it is locked to. */
   preferredAccountId?: string | undefined;
@@ -57,11 +57,23 @@ export interface Start {
   needs: SensitiveUse[];
 }
 
+/** Throws for a chat whose shell tool a person switched off: no approval turns it back on. */
+export function assertShellOn(chat: Pick<ChatState, 'disabledTools'>): void {
+  if (chat.disabledTools?.includes('Bash')) {
+    throw refuse(
+      403,
+      'start_exceeds_parent',
+      "the shell tool (Bash) is switched off in this chat, so it starts no command: not in a watch, a job or a job's gate. Nothing an agent does changes that.",
+    );
+  }
+}
+
 /** What `parent` starts when it asks for `request`, and what that needs. */
 export function startUnder(parent: StartingChat, request: StartRequest): Start {
   const { kind, computer } = request;
   const held = parent.permissionMode;
   if (held === undefined) throw new Error(`chat ${parent.chatId} carries no permission mode`);
+  if (kind === 'watch' || kind === 'job') assertShellOn(parent);
   const least = LEAST_MODE[kind];
   const permissionMode = request.permissionMode ?? (isWiderMode(least, held) ? least : held);
 
@@ -77,9 +89,12 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
 
   const about = {
     kind,
+    ...(request.name !== undefined ? { name: request.name } : {}),
     folder,
     ...(computer !== undefined ? { computer } : {}),
     ...(request.prompt ? { prompt: request.prompt } : {}),
+    ...(request.goal ? { goal: request.goal } : {}),
+    ...(request.job ? { job: request.job } : {}),
     ...(request.model !== undefined ? { model: request.model } : {}),
     ...(request.preferredAccountId !== undefined ? { account: request.preferredAccountId } : {}),
   };
@@ -89,7 +104,7 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
   };
   // Only a chat the person is in starts work unasked: what a sub-agent starts is out of their sight.
   if (parent.subagent !== undefined && (kind === 'chat' || kind === 'subagent')) {
-    need('start.chat', request.name !== undefined ? { name: request.name } : {});
+    need('start.chat');
   }
   if (computer !== undefined) need('start.other-computer');
   else if (escapesFolder(relative(own.path, folder))) need('start.outside-folder');
@@ -102,7 +117,9 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
     permissionMode,
     folder,
     ...(pinned !== undefined ? { pinned } : {}),
-    disallowedTools: [...new Set([...toolsOffIn(parent), ...(request.disallowedTools ?? [])])],
+    disallowedTools: [
+      ...new Set([...(parent.disabledTools ?? []), ...(request.disallowedTools ?? [])]),
+    ],
     needs,
   };
 }

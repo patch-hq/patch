@@ -6,22 +6,35 @@
 // `createMMKV()` would start empty), so the backing maps live in a
 // `globalThis`-keyed registry — untouched by resetModules(), which only
 // clears the module cache, not global object state.
-const registry: Map<string, Map<string, string | number | boolean>> = ((
-  globalThis as unknown as { __mmkvRegistry?: Map<string, Map<string, string | number | boolean>> }
-).__mmkvRegistry ??= new Map());
+import { __clearSecureStore, setItem } from './expo-secure-store';
+
+type Value = string | number | boolean;
+interface Options {
+  id?: string;
+  encryptionKey?: string;
+  encryptionType?: string;
+}
+type StoreFile = { values: Map<string, Value>; encrypted: boolean };
+const disk = globalThis as unknown as { __mmkvRegistry?: Map<string, StoreFile> };
+const firstLoad = disk.__mmkvRegistry === undefined;
+const registry = (disk.__mmkvRegistry ??= new Map());
 
 class MMKVStub {
-  private map: Map<string, string | number | boolean>;
-  constructor(opts?: { id?: string }) {
+  private map: Map<string, Value>;
+  constructor(opts?: Options) {
     const id = opts?.id ?? 'default';
-    let m = registry.get(id);
-    if (!m) {
-      m = new Map();
-      registry.set(id, m);
-    }
-    this.map = m;
+    const file = registry.get(id) ?? {
+      values: new Map<string, Value>(),
+      encrypted: opts?.encryptionKey !== undefined,
+    };
+    registry.set(id, file);
+    this.map = file.values;
   }
-  set(key: string, v: string | number | boolean): void {
+  importAllFrom(other: MMKVStub): number {
+    for (const [k, v] of other.map) this.map.set(k, v);
+    return other.map.size;
+  }
+  set(key: string, v: Value): void {
     this.map.set(key, v);
   }
   getString(key: string): string | undefined {
@@ -51,8 +64,25 @@ class MMKVStub {
 }
 
 export type MMKV = MMKVStub;
-export function createMMKV(opts?: { id?: string }): MMKV {
+export function createMMKV(opts?: Options): MMKV {
   return new MMKVStub(opts);
+}
+export function existsMMKV(id: string): boolean {
+  return registry.has(id);
+}
+export function deleteMMKV(id: string): boolean {
+  return registry.delete(id);
+}
+
+/** Test helper: every value readable from the phone's disk without a key. */
+export function __plainTextOnDisk(): Value[] {
+  return [...registry.values()].flatMap((f) => (f.encrypted ? [] : [...f.values.values()]));
+}
+
+/** Test helper: a phone Patch was never installed on — no stores and no key. */
+export function __factoryReset(): void {
+  registry.clear();
+  __clearSecureStore();
 }
 
 /** Test helper: wipe every MMKV-backed store (all ids). Call in afterEach/
@@ -69,7 +99,7 @@ export function createMMKV(opts?: { id?: string }): MMKV {
  * Composer-mounting suites need.
  */
 export function __clearAllMmkv(): void {
-  for (const m of registry.values()) m.clear();
+  for (const f of registry.values()) f.values.clear();
   seedRoute();
 }
 
@@ -80,9 +110,11 @@ export function __clearAllMmkv(): void {
  */
 export const TEST_SERVER_URL = 'https://patch.test';
 export function seedRoute(): void {
-  createMMKV({ id: 'patch.mobile' }).set(
+  setItem('patch.storeKey.v1', 'test-key');
+  createMMKV({ id: 'patch.mobile.encrypted', encryptionKey: 'test-key' }).set(
     'patch.route.v1',
     JSON.stringify({ kind: 'direct', url: TEST_SERVER_URL }),
   );
 }
-seedRoute();
+// Not on a re-import: a relaunch finds the disk as it was left.
+if (firstLoad) seedRoute();

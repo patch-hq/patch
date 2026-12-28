@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkReleaseFile, verifyRelease } from '../packages/auth/dist/release.js';
-import { replaceMacApp, signRelease } from './sign-release.mjs';
+import { replaceMacApp, signRelease, signStable } from './sign-release.mjs';
 
 const VERSION = '1.1.42';
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -322,6 +322,21 @@ test('a version that is not a release version is refused', async () => {
   const r = built();
   await refuses(r, { ...r.args, version: 'dev-1.1.42' }, /not a release version/);
   await refuses(r, { ...r.args, gitSha: '' }, /no commit given/);
+});
+
+test('a promoted release is signed as stable, and nothing else said of it changes', async () => {
+  const r = built();
+  await signRelease(r.args);
+  const verified = () =>
+    verifyRelease(
+      read(r, 'release.json'),
+      read(r, 'release.json.sig').toString(),
+      r.keys.releasePublic,
+    );
+  const dev = verified();
+  assert.equal(dev.channel, undefined);
+  signStable(r.args);
+  assert.deepEqual(verified(), { ...dev, channel: 'stable' });
 });
 
 /** A Mac app of `version` in `dir`, complete for `release`. */

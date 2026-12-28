@@ -63,7 +63,7 @@ export function makeHandsFree(
         addressed: (text) => {
           const entry = live();
           if (entry === undefined) return;
-          if (entry.session.userSaid(text)) {
+          if (entry.session.userSaid(text, { finished: true })) {
             io.sendAudio({ type: 'audio.state', sessionId, state: 'listening' });
             return;
           }

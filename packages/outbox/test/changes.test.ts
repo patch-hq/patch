@@ -307,6 +307,77 @@ describe('changes', () => {
   });
 });
 
+describe('a change that leaves the outbox is never sent', () => {
+  const fill = async (box: Outbox): Promise<void> => {
+    for (let i = 0; i < CHANGES_IN_FLIGHT + 2; i++) await box.submit(pin(`c${i}`, true));
+  };
+
+  it('one discarded while it waits for a slot stays unsent when a slot frees', async () => {
+    const w = world();
+    const box = w.make();
+    await fill(box);
+    expect(w.calls).toHaveLength(CHANGES_IN_FLIGHT);
+    const waiting = box.list().filter((e) => !w.calls.some((c) => c.entry === e));
+    box.discard(laneOf(waiting[0]!), waiting[0]!.localId);
+    w.calls[0]!.resolve();
+    await settle();
+    const sent = w.calls.map((c) => c.entry.localId);
+    expect(sent).not.toContain(waiting[0]!.localId);
+    expect(sent).toContain(waiting[1]!.localId);
+  });
+
+  it('everything waiting for a slot when the account is left is never sent', async () => {
+    const w = world();
+    const box = w.make();
+    await fill(box);
+    for (const e of box.list()) box.discard(laneOf(e), e.localId);
+    for (const c of [...w.calls]) c.resolve();
+    await settle();
+    expect(w.calls).toHaveLength(CHANGES_IN_FLIGHT);
+  });
+
+  it('only the later change in the lane is sent when an earlier one waiting was discarded', async () => {
+    const w = world();
+    const box = w.make();
+    await fill(box);
+    const waitingId = box.list().find((e) => !w.calls.some((c) => c.entry === e))!;
+    const lane = laneOf(waitingId);
+    box.discard(lane, waitingId.localId);
+    await box.submit({ name: 'chat.rename', lane, body: { chatId: lane, name: 'x' } });
+    for (const c of [...w.calls]) c.resolve();
+    await settle();
+    const inLane = w.calls.filter((c) => laneOf(c.entry) === lane);
+    expect(inLane.map((c) => c.entry.name)).toEqual(['chat.rename']);
+  });
+});
+
+describe('a failed storage write belongs to its own entry', () => {
+  it('does not fail the next unrelated submit, and says so in the log', async () => {
+    const w = world();
+    let failDelete = true;
+    const logged: unknown[] = [];
+    const box = w.make({
+      storage: {
+        set: (k: string, v: string) => void w.store.set(k, v),
+        delete: (k: string) => {
+          if (failDelete) {
+            failDelete = false;
+            throw new Error('disk gone');
+          }
+          w.store.delete(k);
+        },
+        entries: (prefix: string) => [...w.store].filter(([k]) => k.startsWith(prefix)),
+      },
+      writeFailed: (e: Error) => void logged.push(e),
+    });
+    await box.submit(pin('a', true));
+    w.calls[0]!.resolve();
+    await settle();
+    await expect(box.submit(pin('b', true))).resolves.toBeTypeOf('string');
+    expect(logged).toHaveLength(1);
+  });
+});
+
 describe('what is waiting is counted by what the person did', () => {
   const at = Date.now() * 1000;
   const change = (name: string, lane: string, n: number): ChangeEntry => ({

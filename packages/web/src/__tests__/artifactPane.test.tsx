@@ -8,7 +8,7 @@ import type { JSX } from 'react';
 import { api } from '../api/rest.js';
 import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { mediaApi } from '../../../client/dist/rest/endpoints/media.js';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
 import type { WireEvent } from '@patch/wire';
@@ -49,6 +49,23 @@ describe('ArtifactPane', () => {
     vi.spyOn(api, 'getChatArtifact').mockRejectedValue(new Error('gone'));
     render(pane);
     expect(await screen.findByTestId('artifact-pane-error')).toHaveTextContent('gone');
+  });
+
+  it('offers Retry when it cannot, and is waiting, not failed, with the link down', async () => {
+    const get = vi.spyOn(api, 'getChatArtifact').mockRejectedValueOnce(new Error('gone'));
+    render(pane);
+    await screen.findByTestId('artifact-pane-error');
+    act(() => usePresenceStore.getState().setConnection('offline'));
+    expect(screen.getByTestId('load-waiting')).toHaveTextContent("Opens when you're back online");
+    act(() => usePresenceStore.getState().setConnection('connected'));
+    get.mockImplementation(async (c, a) => ({
+      artifactId: a,
+      title: 'Bus times',
+      path: 'out/buses.html',
+      url: `/api/chats/${c}/artifact/${a}?sig=s`,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('artifact-pane-frame')).toBeInTheDocument();
   });
 
   it('shows title and file, and loads the linked artifact page in a sandboxed frame', async () => {
