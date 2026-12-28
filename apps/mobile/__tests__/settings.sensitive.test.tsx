@@ -65,7 +65,8 @@ describe('Sensitive actions (phone)', () => {
     expect(api.setPreferences).not.toHaveBeenCalled();
     await press(root, 'sensitive-actions-always');
     await answerAlert('Always allow');
-    expect(api.setPreferences).toHaveBeenCalledExactlyOnceWith({ sensitiveActions: 'always' });
+    expect(api.setPreferences).toHaveBeenCalledOnce();
+    expect(api.setPreferences).toHaveBeenCalledWith({ sensitiveActions: 'always' });
   });
 
   it('Off saves at once', async () => {

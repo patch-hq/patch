@@ -65,10 +65,8 @@ describe('a sensitive action’s card (phone)', () => {
     const row = findHost(show(), byTestId(`sensitive-${answer}`));
     expect(textOf(row)).toBe(label);
     row.props['onPress']();
-    expect(answerPermission).toHaveBeenCalledExactlyOnceWith(
-      { chatId: 'c1', requestId: 'r1' },
-      answer,
-    );
+    expect(answerPermission).toHaveBeenCalledOnce();
+    expect(answerPermission).toHaveBeenCalledWith({ chatId: 'c1', requestId: 'r1' }, answer);
   });
 
   it('has no Always row for a mint', () => {

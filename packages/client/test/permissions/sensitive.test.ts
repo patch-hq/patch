@@ -97,7 +97,8 @@ describe('chooseOption', () => {
     await chooseOption(always, 'ask', async () => false, save);
     expect(save).not.toHaveBeenCalled();
     await chooseOption(always, 'ask', async () => true, save);
-    expect(save).toHaveBeenCalledExactlyOnceWith('always');
+    expect(save).toHaveBeenCalledOnce();
+    expect(save).toHaveBeenCalledWith('always');
   });
 
   it('does not warn again about the option already on', async () => {
