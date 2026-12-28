@@ -2,9 +2,9 @@
 # twice:
 #
 #   pull request  the merge gate: the cheap layers (lint, types, the static
-#                 checks) and the unit, contract and integration suites of the
-#                 packages the diff can reach, sharded into slices of about
-#                 the same length. The `tests` check a PR needs to merge, and all
+#                 checks) and the unit, contract and integration tests the
+#                 diff can affect (scripts/affected-tests.mjs), in slices of
+#                 about the same length. The `tests` check a PR needs to merge, and all
 #                 it needs: no other run has to pass first
 #   push to main  the release gate: everything above for every package, plus
 #                 the slow layer no PR waits on: the browser layer in shards.
@@ -43,7 +43,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: What to run. A PR's own check already runs everything but the browser layer
+        description: What to run. A PR's own check runs the unit tests it affects and no browser layer
         type: choice
         options: [browser, all]
         default: browser
@@ -164,6 +164,7 @@ jobs:
           LAYERS: ${{ matrix.slice.layers }}
           PACKAGES: ${{ matrix.slice.packages }}
           UNIT_SHARD: ${{ matrix.slice.unitShard }}
+          PATCH_UNIT_TESTS: ${{ matrix.slice.tests }}
           SYSTEM: ${{ matrix.slice.system }}
           # Logs who sends any SIGKILL or group kill (scripts/ci-killtrace.cjs).
           NODE_OPTIONS: --require=${{ github.workspace }}/scripts/ci-killtrace.cjs

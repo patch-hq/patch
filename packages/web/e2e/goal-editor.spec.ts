@@ -170,34 +170,22 @@ test.describe('job editor', () => {
     },
   });
 
-  test('the editor sits under More options and an untouched one saves no goals', async ({
+  test('a goal the form does not draw is kept, and an untouched job saves no goals', async ({
     page,
   }) => {
-    const writes = await stubEditor(page, { jobs: [{ ...SPAWN }] });
+    const goals = {
+      goals: [{ id: 'g1', title: 'Keep the index fresh' }],
+    };
+    const writes = await stubEditor(page, {
+      jobs: [{ ...SPAWN, action: { ...(SPAWN['action'] as object), goals } }],
+    });
     await page.goto(editJob('j_goal'));
-    await page.getByTestId('job-more-toggle').click();
-    await expect(page.getByTestId('job-spawn-goal').getByTestId('goal-editor')).toBeVisible();
     await page.waitForTimeout(300);
+    await expect(page.getByTestId('goal-editor')).toHaveCount(0);
     await expect(page.getByTestId('job-editor-unsaved')).toHaveCount(0);
     await page.getByTestId('job-name').fill('Nightly sweep');
     await page.getByTestId('job-save').click();
     await expect.poll(() => writes.patches.length).toBe(1);
-    expect(JSON.stringify(writes.patches[0])).not.toContain('goals');
-  });
-
-  test('typing a goal saves goals on the action and marks the form unsaved', async ({ page }) => {
-    const writes = await stubEditor(page, { jobs: [{ ...SPAWN }] });
-    await page.goto(editJob('j_goal'));
-    await page.getByTestId('job-more-toggle').click();
-    await page.getByTestId('job-spawn-goal').getByTestId('goal-text').fill('Keep the index fresh');
-    await expect(page.getByTestId('job-editor-unsaved')).toBeVisible();
-    await expect(page.getByTestId('job-more-toggle')).toContainText('Goal');
-    await page.screenshot({ path: `${SHOTS}/desktop-job-goal.png` });
-    await page.getByTestId('job-save').click();
-    await expect.poll(() => writes.patches.length).toBe(1);
-    expect(
-      (writes.patches[0]!['action'] as { goals: { goals: { title: string }[] } }).goals.goals[0]!
-        .title,
-    ).toBe('Keep the index fresh');
+    expect(writes.patches[0]).toEqual({ name: 'Nightly sweep' });
   });
 });

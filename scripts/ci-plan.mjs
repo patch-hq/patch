@@ -7,18 +7,17 @@
 //   node scripts/ci-plan.mjs --browser           the browser layer alone: what a PR's
 //                                                own run leaves out
 //   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
-//                                                unit suites this diff reaches
+//                                                unit tests this diff can affect
 //
-// A PR's slices also have a `lane`. Each slice is {name, layers, packages, shard, unitShard, system}: the
-// verify.mjs --layers, --packages and --unit-shard it runs, its PATCH_BROWSER_SHARD, and whether the
-// runner needs Chromium, Xvfb and the keyring. Together a run's slices cover
-// every layer it is meant to run; no runner repeats another's work.
+// Each slice is {name, layers, packages, tests, shard, unitShard, system}: the verify.mjs
+// --layers, --packages and --unit-shard it runs, the test files it runs of other packages
+// (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD, and whether the runner needs Chromium, Xvfb and
+// the keyring. A PR's slices also have a `lane`. No runner repeats another's work.
 //
-// A PR runs the packages its diff touches and everything that depends on them
-// (turbo's --affected). Turbo does not count a change outside the workspace
-// packages: a lockfile bump, the root tsconfig or a vitest config "affects"
-// nothing by its reckoning. So any change outside packages/ and apps/ that is
-// not plain documentation runs every package. Main always runs everything.
+// A PR runs the tests its diff can affect: of the big suites, the files affected-tests.mjs
+// finds; of the small packages, the whole of each one the diff touches or that depends on it
+// (turbo's --affected). A change to what every test runs on, such as the lockfile, the root
+// tsconfig or this gate, runs everything. Main always runs everything, before it publishes.
 //
 // Runners are what a busy day runs out of (the account has 20 at once), and each one spends
 // a minute setting up. So a suite fills one runner with workers before it is given a second.
@@ -28,6 +27,7 @@
 // in around them.
 
 import { execFileSync } from 'node:child_process';
+import { affectedTests, reachesAll, repoGraph, suiteSizes } from './affected-tests.mjs';
 import { isMain } from './lib/is-main.mjs';
 
 // The suites big enough to want runners of their own, and how many each is split over by vitest
@@ -40,16 +40,6 @@ const OWN_RUNNERS = {
   '@patch/web': { shards: 1, system: false },
   '@patch/host': { shards: 1, system: true },
 };
-
-/** Root-level paths that cannot change a unit suite's result. */
-const DOC_ONLY = [/^spec\//, /^docs\//, /^design\//, /^[^/]+\.md$/];
-
-/** Does this diff reach outside the packages in a way turbo cannot attribute? */
-export function forcesAll(changedFiles) {
-  return changedFiles.some(
-    (f) => !/^(packages|apps)\/[^/]+\//.test(f) && !DOC_ONLY.some((re) => re.test(f)),
-  );
-}
 
 /** Split the packages to test into runner-sized groups: {name, packages, shards, system}. */
 export function buckets(packages) {
@@ -65,7 +55,14 @@ export function buckets(packages) {
 export const BROWSER_SHARDS = 4;
 
 /** One slice; what it does not set is empty. */
-const slice = (fields) => ({ packages: '', shard: '', unitShard: '', system: false, ...fields });
+const slice = (fields) => ({
+  packages: '',
+  tests: '',
+  shard: '',
+  unitShard: '',
+  system: false,
+  ...fields,
+});
 
 /** Every shard of a job split `n` ways: `1/n` to `n/n`. */
 const shardsOf = (n) => Array.from({ length: n }, (_, i) => `${i + 1}/${n}`);
@@ -94,8 +91,63 @@ export function unitSlices(packages) {
 
 export const CHECKS = slice({ name: 'checks', layers: 'lint,types,mock,personal,scripts' });
 
-/** What a PR waits for: the unit suites its diff reaches and the cheap layers. */
-export const prSlices = (packages) => [...unitSlices(packages), CHECKS];
+// How long all of a suite takes on one runner, to share out the files of several.
+const SUITE_SECONDS = {
+  '@patch/server': 814,
+  '@patch/web': 452,
+  '@patch/host': 349,
+  '@patch/mobile': 300,
+};
+const REST_SECONDS = 120;
+const SLICE_SECONDS = 420;
+
+/**
+ * What a PR waits for: the unit tests its diff reaches and the cheap layers.
+ *
+ * @param {Record<string, 'all' | string[]>} affected the big suites (affected-tests.mjs)
+ * @param {Record<string, number>} sizes how many test files each of them has
+ * @param {string[]} rest the small packages to test
+ */
+export function prSlices(affected, sizes, rest) {
+  const whole = [];
+  const files = [];
+  for (const [suite, seconds] of Object.entries(SUITE_SECONDS)) {
+    const tests = affected[suite];
+    // Most of a suite is run as the suite, in its usual slices.
+    if (tests === 'all' || tests.length > 0.8 * sizes[suite]) whole.push(suite);
+    else for (const file of tests) files.push({ suite, file, seconds: seconds / sizes[suite] });
+  }
+  if (files.length === 0) return [...unitSlices([...whole, ...rest]), CHECKS];
+
+  // The small packages ride with a suite that is on the shared runner, or else with the files.
+  const shared = whole.includes('@patch/mobile');
+  const extra = shared || rest.length === 0 ? 0 : REST_SECONDS;
+  const total = files.reduce((sum, f) => sum + f.seconds, extra);
+  const n = Math.ceil(total / SLICE_SECONDS);
+  const mixed = Array.from({ length: n }, (_, i) => ({
+    packages: i === n - 1 && extra > 0 ? rest.join(',') : '',
+    tests: {},
+  }));
+  let at = 0;
+  for (const { suite, file, seconds } of files) {
+    const { tests } = mixed[Math.min(n - 1, Math.floor((at * n) / total))];
+    (tests[suite] ??= []).push(file);
+    at += seconds;
+  }
+  return [
+    ...unitSlices(shared ? [...whole, ...rest] : whole),
+    ...mixed.map(({ packages, tests }, i) =>
+      slice({
+        name: n === 1 ? 'unit affected' : `unit affected ${i + 1}/${n}`,
+        layers: 'unit',
+        packages,
+        tests: JSON.stringify(tests),
+        system: Object.keys(tests).some((suite) => OWN_RUNNERS[suite]?.system),
+      }),
+    ),
+    CHECKS,
+  ];
+}
 
 // How many of the account's 20 runners pull requests may test on at once. GitHub hands out
 // runners in no order of importance, so without a limit a busy hour of pull requests holds up
@@ -104,10 +156,11 @@ export const PR_LANES = 12;
 
 /**
  * Give each slice of a PR a lane. One job runs in a lane at a time and the others wait their
- * turn (test.yml § verify). Runs take the lanes in rotation, so two in a row share none.
+ * turn (test.yml § verify). Each run starts five lanes on from the one before, so runs of a
+ * few slices spread over them all.
  */
 export const inLanes = (slices, runNumber) =>
-  slices.map((s, i) => ({ ...s, lane: ((runNumber % PR_LANES) * 6 + i) % PR_LANES }));
+  slices.map((s, i) => ({ ...s, lane: ((runNumber % PR_LANES) * 5 + i) % PR_LANES }));
 
 /** The release gate: every layer of every package. */
 export const allSlices = (packages) => [...unitSlices(packages), ...browserSlices(), CHECKS];
@@ -122,20 +175,30 @@ function turboLs(extraArgs, env) {
   return json.packages.items.map((i) => i.name);
 }
 
-/** The packages the diff from `base` can reach, and why. */
-function affectedBy(base) {
+/** The slices for the diff from `base`, and why. */
+function planFor(base) {
   const changed = execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], {
     encoding: 'utf8',
   })
     .split('\n')
     .filter(Boolean);
-  const outside = changed.filter((f) => forcesAll([f]));
-  return outside.length > 0
-    ? [`all packages: the diff changes ${outside.slice(0, 5).join(', ')}`, turboLs([])]
-    : [
-        `affected by ${changed.length} changed file(s)`,
-        turboLs(['--affected'], { TURBO_SCM_BASE: base }),
-      ];
+  const graph = repoGraph();
+  const affected = affectedTests(graph, changed);
+  // Turbo sees no change outside the packages, and the release scripts have tests in them.
+  const outside = changed.some((f) => reachesAll(f) || /^(scripts|\.github)\//.test(f));
+  const rest = (outside ? turboLs([]) : turboLs(['--affected'], { TURBO_SCM_BASE: base })).filter(
+    (p) => !(p in SUITE_SECONDS),
+  );
+  const sizes = suiteSizes(graph);
+  const counts = Object.entries(affected).map(
+    ([suite, tests]) =>
+      `${suite} ${tests === 'all' ? sizes[suite] : tests.length} of ${sizes[suite]}`,
+  );
+  const cause = changed.find(reachesAll);
+  return [
+    `${cause ? `everything, for ${cause}` : `${changed.length} changed file(s)`}: ${counts.join(', ')}; whole: ${rest.join(', ') || 'none'}`,
+    prSlices(affected, sizes, rest),
+  ];
 }
 
 function print(why, slices) {
@@ -151,10 +214,10 @@ if (isMain(import.meta.url)) {
   } else if (mode === '--browser') {
     print('the browser layer', browserSlices());
   } else if (mode === '--base' && argv[1]) {
-    const [why, packages] = affectedBy(argv[1]);
+    const [why, slices] = planFor(argv[1]);
     const run = Number(process.env['GITHUB_RUN_NUMBER'] || NaN);
     if (!Number.isInteger(run)) throw new Error('ci-plan: --base needs GITHUB_RUN_NUMBER');
-    print(`${why}: ${packages.join(', ') || 'none'}`, inLanes(prSlices(packages), run));
+    print(why, inLanes(slices, run));
   } else {
     throw new Error('ci-plan: pass --all, --browser or --base <ref>');
   }

@@ -4,6 +4,16 @@
 
 import { assertValidTimeZone } from './cron-tz.js';
 import { TIME_ZONES } from './time-zones.js';
+import { zoneFormatter } from './zoneFormatter.js';
+
+const wallClock = zoneFormatter('en-CA', {
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
 
 /** What a surface does about its device zone against the account's setting. */
 export type TimeZoneAction =
@@ -37,15 +47,7 @@ export function timeZoneOfferText(deviceName: string, zone: string): string {
 /** The wall clock `tz` shows at `at`: its calendar day (YYYY-MM-DD) and `HH:MM`. */
 export function wallClockIn(at: number, tz: string): { day: string; time: string } {
   assertValidTimeZone(tz);
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).formatToParts(new Date(at));
+  const parts = wallClock(tz).formatToParts(new Date(at));
   const get = (t: string): string => parts.find((p) => p.type === t)!.value;
   return {
     day: `${get('year')}-${get('month')}-${get('day')}`,

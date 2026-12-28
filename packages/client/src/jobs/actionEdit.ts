@@ -7,6 +7,7 @@
 import { permissionModesFor } from '@patch/wire';
 import type { JobAction } from '@patch/wire/jobs';
 import type { JobDraft } from './draft.js';
+import { followPlace } from './gate.js';
 
 /** Set `fields` on `value`; an `undefined` value removes the key. */
 export function setFields<T extends object>(value: T, fields: Record<string, unknown>): T {
@@ -21,10 +22,9 @@ export function setFields<T extends object>(value: T, fields: Record<string, unk
 export const setActionFields = (action: JobAction, fields: Record<string, unknown>): JobAction =>
   setFields(action, fields);
 
-export const withAction = (draft: JobDraft, fields: Record<string, unknown>): JobDraft => ({
-  ...draft,
-  action: setActionFields(draft.action, fields),
-});
+/** Edit the action. A check that sat where the action did goes with it when the host or folder changes. */
+export const withAction = (draft: JobDraft, fields: Record<string, unknown>): JobDraft =>
+  followPlace(draft, { ...draft, action: setActionFields(draft.action, fields) });
 
 /** What the "Chat" select offers. `script` is not a chat mode: it is the other half of "What". */
 export type ChatMode = 'spawn' | 'same' | 'item' | 'existing';
@@ -45,7 +45,14 @@ export function chatModeOf(action: JobAction): ChatMode {
  * whatever else the new shape can hold. `where` places a chat when the old
  * shape had none (coming from `message`, which has no folder of its own).
  */
-export function withChatMode(
+export const withChatMode = (
+  draft: JobDraft,
+  mode: ChatMode,
+  where: { hostId: string; folder: string },
+  itemKey: string,
+): JobDraft => followPlace(draft, chatModeChange(draft, mode, where, itemKey));
+
+function chatModeChange(
   draft: JobDraft,
   mode: ChatMode,
   where: { hostId: string; folder: string },
@@ -70,7 +77,13 @@ export function withChatMode(
 }
 
 /** Chat or script, the first choice under "What". */
-export function withActionKind(
+export const withActionKind = (
+  draft: JobDraft,
+  kind: 'chat' | 'script',
+  where: { hostId: string; folder: string },
+): JobDraft => followPlace(draft, actionKindChange(draft, kind, where));
+
+function actionKindChange(
   draft: JobDraft,
   kind: 'chat' | 'script',
   where: { hostId: string; folder: string },

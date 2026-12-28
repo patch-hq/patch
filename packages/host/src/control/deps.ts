@@ -25,8 +25,7 @@ export interface AppDeps {
    * terminal reads it.
    */
   localKey: string;
-  /** What each chat's token is derived from (`caller.ts`). */
-  chatTokenSecret: Buffer;
+  chatTokenFor: (chatId: string) => string | undefined;
   /** Why this host is not dialling its server, when it refuses the address it has (serverAddress.ts). */
   serverRefusal?: () => string | undefined;
   /** Test hook for the rate limiter. */

@@ -11,6 +11,7 @@ import {
   type DeviceSurfaceKind,
   type SurfaceKind,
 } from '@patch/auth';
+import type { ReachGate } from '../reach-gate.js';
 import type { Registry } from '../registry.js';
 
 export type Scope =
@@ -26,8 +27,14 @@ export type Scope =
   | 'voice'
   /** Hardware's own endpoints. */
   | 'device'
-  /** What a host or its agents may do. */
-  | 'host';
+  /** What a host may do: a person at its command line. */
+  | 'host'
+  /** What any chat's agent may do. */
+  | 'agent'
+  /** What acts across the account, so an agent may once `agentsControlChats` is on. */
+  | 'agent:account'
+  /** What an agent may do to a chat it reaches: the one the address names. */
+  | 'agent:chat';
 
 interface Held {
   scopes: readonly Scope[];
@@ -74,7 +81,7 @@ export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
 /**
  * A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones.
- * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person (`PERSONS_APP`).
+ * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person.
  */
 export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   terminal: ['account', 'revoke'],
@@ -86,11 +93,6 @@ export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   'voice-device': ['device'],
   tv: ['device'],
 };
-
-/** Whether a credential of kind `holder` may do everything one of kind `other` may. */
-export function kindCovers(holder: SurfaceKind, other: SurfaceKind): boolean {
-  return SURFACE_SCOPES[other].every((scope) => SURFACE_SCOPES[holder].includes(scope));
-}
 
 const publicCaller = (expired = false): PublicCaller => ({
   kind: 'public',
@@ -112,6 +114,7 @@ export const agentCaller = (accountId: string, hostId: string, chatId: string): 
   ...hostCaller(accountId, hostId),
   kind: 'agent',
   chatId,
+  scopes: ['agent', 'agent:account', 'agent:chat'],
 });
 
 const INTERNAL_SCHEME = 'Internal ';
@@ -120,6 +123,11 @@ const BEARER_SCHEME = 'Bearer ';
 /** Patch Voice: a surface whose credential opens the voice routes and nothing else. */
 export function isVoiceOnly(caller: Caller): boolean {
   return caller.kind === 'surface' && caller.surfaceKind === 'voice-app';
+}
+
+/** A person in the Patch app, rather than a credential an agent could be holding. */
+export function isPerson(caller: Pick<Caller, 'scopes'>): boolean {
+  return caller.scopes.includes('person');
 }
 
 /** A host or one of its agents: a caller with no person behind it. */
@@ -139,6 +147,8 @@ export function senderOf(caller: Exclude<Caller, PublicCaller>): string {
  */
 export class InternalCallers {
   private readonly tickets = new Map<string, Caller>();
+  /** What an agent may reach. Set once the account's settings are open; an agent comes only from here. */
+  gate: ReachGate | undefined;
 
   /** Runs `request` with an Authorization value that resolves to `caller`. */
   async as<T>(caller: Caller, request: (authorization: string) => Promise<T>): Promise<T> {

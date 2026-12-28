@@ -28,13 +28,6 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
   kit.route(app, delegateStart, async ({ body, req, reply }) => {
     const chatId = callerChat(req);
     const { prompt, title, model, folder, account, disallowedTools, wait, callId } = body;
-    if (daemon.delegates.isDelegate(chatId)) {
-      throw refuse(
-        403,
-        'forbidden',
-        'An agent cannot start agents or chats; only a chat the user is in can.',
-      );
-    }
     limit(`delegate:${chatId}`);
     const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
     const { id, label, result } = await viaChat(() =>

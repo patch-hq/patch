@@ -57,7 +57,9 @@ export function LastRequest({
         <>
           <p data-testid="job-last-line">
             {whenText(req.at)} ·{' '}
-            <span className={req.rejected ? 'je-error' : undefined}>{outcomeText(req, check)}</span>
+            <span className={req.rejected ? 'jf-problem-text' : undefined}>
+              {outcomeText(req, check)}
+            </span>
           </p>
           {advice ? <p className="je-muted">{advice}</p> : null}
           <Details req={req} />

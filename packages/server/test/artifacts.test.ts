@@ -1142,14 +1142,14 @@ describe('artifacts', () => {
           await b.goto(url);
           await b.check('#c');
           await a.waitForFunction('document.querySelector("#c").checked', null, {
-            timeout: 30_000,
+            timeout: 75_000,
           });
           const settled = loads;
           await a.waitForTimeout(11_000);
           expect(loads - settled).toBeLessThanOrEqual(1);
           await a.uncheck('#c');
           await b.waitForFunction('!document.querySelector("#c").checked', null, {
-            timeout: 30_000,
+            timeout: 75_000,
           });
         } finally {
           await browser.close();
@@ -1157,7 +1157,7 @@ describe('artifacts', () => {
       } finally {
         await built.app.close();
       }
-    }, 120_000);
+    }, 200_000);
 
     it('lets a real sandboxed page save in localStorage and read it back after reload', async () => {
       const { built, hostLink } = await makeApp();

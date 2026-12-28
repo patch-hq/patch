@@ -8,6 +8,7 @@ import { readArtifactData, type ArtifactDataFollower } from '../artifactData.js'
 import {
   ArtifactNotFoundError,
   artifactIdFor,
+  inChatRoots,
   readArtifactSource,
   readViewFile,
   resolveArtifactPath,
@@ -80,7 +81,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     idKey: string,
   ): Promise<{ previewUrl?: string; previewError?: string }> => {
     const ext = extname(absPath).toLowerCase();
-    if (!previewable(ext)) return {};
+    if (!previewable(ext) || !inChatRoots(fileRoots(chatId), absPath)) return {};
     try {
       const html = await buildPreviewHtml(absPath, ext, name);
       const published = await publishArtifact({
@@ -371,8 +372,8 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     };
   });
 
-  // link_file points the USER at a file on this host's disk: nothing is read, copied or
-  // published, and the desktop app opens it from the absolute path.
+  // link_file points the USER at a file on this host's disk, which the desktop app
+  // opens from the absolute path.
   kit.route(app, linkFile, async ({ body: { file_path: filePath }, req }) => {
     const callerChatId = callerChat(req);
     knownChat(callerChatId);

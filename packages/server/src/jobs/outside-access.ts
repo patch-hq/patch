@@ -2,10 +2,8 @@
 
 import type { WireEvent } from '@patch/wire';
 import type { WebhookAddressView, WebhookLast } from '@patch/wire/jobs';
+import { isPerson, type Caller } from '../caller/caller.js';
 import { withoutSecrets } from './webhook/redact.js';
-
-/** The surfaces a person drives. A terminal's credential is the one a host borrows. */
-export const PERSONS_APP: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', 'screen']);
 
 /** The first protocol on which a host restricts a run. An older one would run it unrestricted. */
 export const RESTRICTING_PROTOCOL = 21;
@@ -38,9 +36,9 @@ export function needsRestrictingHost(event: WireEvent): boolean {
 /** A webhook as this caller may see it: its existing secrets are a person's only, since holding one sends as the sender. */
 export function shownTo(
   address: WebhookAddressView,
-  auth: { surfaceKind: string },
+  auth: Pick<Caller, 'scopes'>,
 ): WebhookAddressView {
-  if (PERSONS_APP.has(auth.surfaceKind)) return address;
+  if (isPerson(auth)) return address;
   const { secret: _secret, previousSecret: _previous, ...rest } = address;
   return rest;
 }
@@ -49,9 +47,9 @@ export function shownTo(
 export function lastShownTo(
   last: WebhookLast,
   address: WebhookAddressView | null,
-  auth: { surfaceKind: string },
+  auth: Pick<Caller, 'scopes'>,
 ): WebhookLast {
-  if (PERSONS_APP.has(auth.surfaceKind)) return last;
+  if (isPerson(auth)) return last;
   return {
     ...(last.received ? { received: withoutSecrets(last.received, address) } : {}),
     ...(last.rejected ? { rejected: withoutSecrets(last.rejected, address) } : {}),

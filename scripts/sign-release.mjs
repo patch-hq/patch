@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Signs a built release (spec/11 § Release verification). Run by the `sign` job of
-// release.yml over the folder of files about to be published, and by the `publish` job
-// of mac-app.yml to put a Mac app into a release already signed; by nothing else.
+// release.yml over the folder of files about to be published, by the `publish` job of
+// mac-app.yml to put a Mac app into a release already signed, and by promote.yml to
+// sign one as stable; by nothing else.
 //
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
 //
 //   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234
 //   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir>
-//                                 (needs the release key alone)
+//   node scripts/sign-release.mjs <assets-dir> --stable
+//                                 (these two need the release key alone)
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
 //   PATCH_UPDATE_SIGNING_KEY     path to the phone's update key (RSA, PEM), whose certificate
@@ -97,11 +99,12 @@ export function sshSign(message, privateKey) {
   return `-----BEGIN SSH SIGNATURE-----\n${lines}\n-----END SSH SIGNATURE-----\n`;
 }
 
-function releaseKey(path, pinnedPublicKey) {
+function releaseKey(path, repoRoot) {
   if (!path) throw new Error('PATCH_RELEASE_SIGNING_KEY is not set: the release cannot be signed');
   const key = createPrivateKey(readFileSync(path, 'utf8'));
+  const pinned = readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8');
   const mine = `ssh-ed25519 ${sshPublicKeyBlob(key).toString('base64')}`;
-  if (mine !== pinnedPublicKey.trim().split(/\s+/).slice(0, 2).join(' ')) {
+  if (mine !== pinned.trim().split(/\s+/).slice(0, 2).join(' ')) {
     throw new Error(
       'PATCH_RELEASE_SIGNING_KEY is not the key in release/patch-release.pub: ' +
         'every install would refuse a release signed with it',
@@ -201,6 +204,7 @@ function render(manifest) {
   return (
     '{\n' +
     `  "version": ${JSON.stringify(manifest.version)},\n` +
+    (manifest.channel ? `  "channel": ${JSON.stringify(manifest.channel)},\n` : '') +
     `  "gitSha": ${JSON.stringify(manifest.gitSha)},\n` +
     `  "builtAt": ${JSON.stringify(manifest.builtAt)},\n` +
     `  "files": ${block(Object.entries(manifest.files))},\n` +
@@ -233,10 +237,7 @@ export async function signRelease({
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile()) throw new Error(`${entry.name} is not a file: a release is a flat folder`);
   }
-  const key = releaseKey(
-    releaseKeyPath,
-    readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8'),
-  );
+  const key = releaseKey(releaseKeyPath, repoRoot);
   const thirdParty = JSON.parse(
     readFileSync(join(repoRoot, 'release', 'third-party.json'), 'utf8'),
   );
@@ -283,10 +284,7 @@ const MAC_APP =
  * version, the commit and what is said of them do not change.
  */
 export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = REPO_ROOT }) {
-  const key = releaseKey(
-    releaseKeyPath,
-    readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8'),
-  );
+  const key = releaseKey(releaseKeyPath, repoRoot);
   const app = readdirSync(appDir).sort();
   const stray = app.filter((name) => !MAC_APP.test(name));
   if (stray.length > 0) throw new Error(`not part of a Mac app: ${stray.join(', ')}`);
@@ -314,6 +312,14 @@ export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = RE
   return { version: manifest.version, app: file };
 }
 
+/** Sign a release already signed as the stable one. Nothing else its manifest says changes. */
+export function signStable({ dir, releaseKeyPath, repoRoot = REPO_ROOT }) {
+  const key = releaseKey(releaseKeyPath, repoRoot);
+  const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
+  writeManifest(dir, { ...manifest, channel: 'stable' }, key);
+  return { version: manifest.version };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, ...rest] = process.argv.slice(2);
   const arg = (flag) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
@@ -323,6 +329,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (appDir) {
       const done = await replaceMacApp({ dir, appDir, releaseKeyPath });
       process.stdout.write(`sign-release: ${done.version} signed again with ${done.app}\n`);
+      process.exit(0);
+    }
+    if (rest.includes('--stable')) {
+      const { version } = signStable({ dir, releaseKeyPath });
+      process.stdout.write(`sign-release: ${version} signed as stable\n`);
       process.exit(0);
     }
     const done = await signRelease({

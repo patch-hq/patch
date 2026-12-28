@@ -48,7 +48,6 @@ export function buildChatsArea(
     heldSpawns.forget(chatId);
   };
   registerChatRoutes(app, {
-    gate,
     artifactsDir: artifacts.artifactsDir,
     live: artifacts.live,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
@@ -141,7 +140,6 @@ export function buildChatsArea(
     registry,
     hostLink,
     roster: core.store.roster,
-    gate,
     records: core.store.records,
     newChatDrafts: drafts.newChatDrafts,
     idGenerator,

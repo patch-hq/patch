@@ -26,7 +26,6 @@ export interface ControlDeps {
   lifecycle: Lifecycle;
   settings: HostSettings;
   localKey: ControlSocketDeps['localKey'];
-  chatTokenSecret: ControlSocketDeps['chatTokenSecret'];
   serverRefusal: () => string | undefined;
   daemon: ControlSocketDeps['daemon'];
   emit: ControlSocketDeps['emitWire'];
@@ -94,7 +93,7 @@ export async function assembleControl(d: ControlDeps) {
     }),
     daemon,
     localKey,
-    chatTokenSecret: d.chatTokenSecret,
+    chatTokenFor: (chatId) => daemon.chatTokenFor(chatId),
     serverRefusal: d.serverRefusal,
     jobs,
     webhooks,

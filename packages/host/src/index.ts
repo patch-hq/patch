@@ -802,7 +802,6 @@ async function startHost(
     lifecycle,
     settings,
     localKey,
-    chatTokenSecret,
     serverRefusal: () => endpoint.refusal(),
     daemon,
     emit,

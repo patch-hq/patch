@@ -8,6 +8,7 @@ import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@
 import { parseDateRangeFromFilter } from './dateRangeFilter.js';
 import { blankAddress, type AddressDraft } from './webhookCheck.js';
 import { scheduleUnreadable } from './schedule.js';
+import { blankForm, type FormState } from './formState.js';
 
 /** What a follow-up job waits for: the parent's success, or any outcome. */
 export type FollowCondition = 'success' | 'any';
@@ -49,6 +50,8 @@ export interface JobDraft {
   /** Disable after the first successful fire. */
   oneOff: boolean;
   carry: JobCarry;
+  /** What the form remembers between choices (see form.ts). Never sent, never an edit. */
+  form: FormState;
 }
 
 export const NEW_JOB_ID = 'new';
@@ -73,6 +76,7 @@ export function draftFromJob(job: Job): JobDraft {
     queueing: job.queueing ?? null,
     oneOff: job.oneOff ?? false,
     carry: {},
+    form: blankForm(),
   };
 }
 
@@ -96,6 +100,7 @@ export function newDraft(
     queueing: null,
     oneOff: false,
     carry: {},
+    form: blankForm(),
     ...init,
   };
 }
@@ -141,8 +146,8 @@ export function isDirty(draft: JobDraft, fresh?: JobDraft): boolean {
   if (scheduleUnreadable(draft)) return true;
   const from = draft.base ? draftFromJob(draft.base) : fresh;
   if (!from) throw new Error('isDirty: a new job needs the draft it started from');
-  const { schedule: _a, ...mine } = draft;
-  const { schedule: _b, ...theirs } = from;
+  const { schedule: _a, form: _f, ...mine } = draft;
+  const { schedule: _b, form: _g, ...theirs } = from;
   return !deepEqual(mine, theirs);
 }
 

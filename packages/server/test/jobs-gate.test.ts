@@ -177,7 +177,7 @@ describe('job gate', () => {
       action: Record<string, unknown>;
     };
     expect(entry.status).toBe('gate-error');
-    expect(entry.error).toContain('printed no reason');
+    expect(entry.error).toBe('Exited 1 without printing why. Print a reason to skip the run.');
     // The stderr that explains it is kept, even though it is not a verdict.
     expect(entry.action['output']).toContain('Failed to connect');
     expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(false);

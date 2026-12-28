@@ -36,6 +36,9 @@ export interface ChatFileRoots {
   extraRoots: readonly string[];
 }
 
+export const inChatRoots = ({ folder, extraRoots }: ChatFileRoots, absPath: string): boolean =>
+  [folder, ...extraRoots].some((root) => !escapesFolder(relative(resolve(root), absPath)));
+
 /**
  * Resolve `path` to an absolute file the chat may publish from: inside `folder`,
  * or inside one of `extraRoots` (the chat's own config dir, where its session
@@ -50,10 +53,9 @@ export function resolveChatFile(
   extraRoots: readonly string[],
 ): { absPath: string; relPath: string } {
   const absPath = resolve(folder, path);
-  const relPath = relative(resolve(folder), absPath);
-  if (!escapesFolder(relPath)) return { absPath, relPath };
-  if (extraRoots.some((r) => !escapesFolder(relative(resolve(r), absPath)))) {
-    return { absPath, relPath: absPath };
+  if (inChatRoots({ folder, extraRoots }, absPath)) {
+    const relPath = relative(resolve(folder), absPath);
+    return { absPath, relPath: escapesFolder(relPath) ? absPath : relPath };
   }
   const roots = [`the chat folder ${resolve(folder)}`, ...extraRoots.map((r) => resolve(r))];
   throw new ArtifactInputError(`path must resolve inside ${roots.join(' or ')} (got ${path})`);

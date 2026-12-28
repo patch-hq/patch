@@ -98,6 +98,8 @@ patch jobs create --cron <expr> --script <cmd>       # same, one-liner: folder =
 patch jobs update <id> <file.json>
 patch jobs delete <id>
 patch jobs enable <id> | disable <id>
+patch jobs run <id>                       # fire the job's action once, now (08-triggers-and-jobs.md § Manual run)
+patch jobs test-gate <id | file.json>     # run a job's check once, no run recorded, no action; a file holds a job or a bare gate. Exit 0 run, 10 skip, 20 broken, 1 the command itself failed (also a server too old to test checks); --json is one document {result, reason?, exitCode, stdout}
 patch jobs runs <id>                      # tail runs.jsonl for a job
 patch jobs hooks <id>                     # tail webhooks.jsonl (webhook jobs only)
 
@@ -132,7 +134,7 @@ patch doctor                              # server reachability, per-host status
                                           # webhook/cron backlog, failed-chat count
 ```
 
-All commands accept `--json` to emit machine-readable output (default is human-readable). Agents always pass `--json`.
+All commands accept `--json` to emit machine-readable output (default is human-readable). Agents always pass `--json`. A refused request body (`invalid body`) is printed with the server's issues, one `field.path: message` line each.
 
 ## Scope
 

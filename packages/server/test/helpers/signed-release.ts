@@ -6,15 +6,18 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // @ts-expect-error the signing script is plain JavaScript run by CI
-import { signRelease } from '../../../../scripts/sign-release.mjs';
+import { signRelease, signStable } from '../../../../scripts/sign-release.mjs';
 
 export type ReleaseFiles = Record<string, string | Buffer>;
 
 export interface ReleaseSigner {
   /** What `publicKey` options take so these releases verify. */
   publicKey: string;
-  /** `files` plus the release.json, signatures and host manifest fields signing adds. */
-  sign(files: ReleaseFiles, version: string): Promise<Record<string, Buffer>>;
+  /**
+   * `files` plus the release.json, signatures and host manifest fields signing adds:
+   * a development build's, or with `stable` a promoted one's.
+   */
+  sign(files: ReleaseFiles, version: string, stable?: 'stable'): Promise<Record<string, Buffer>>;
 }
 
 const sshString = (b: Buffer | string) => {
@@ -61,11 +64,11 @@ export function releaseSigner(root: string): ReleaseSigner {
 
   return {
     publicKey,
-    async sign(files, version) {
+    async sign(files, version, stable) {
       const dir = mkdtempSync(join(root, 'assets-'));
       try {
         for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
-        await signRelease({
+        const args = {
           dir,
           version,
           gitSha: 'abc1234',
@@ -74,7 +77,9 @@ export function releaseSigner(root: string): ReleaseSigner {
           updateKeyPath: join(root, 'update.key'),
           repoRoot: root,
           artifactPublicKey: raw(artifact.publicKey).toString('base64url'),
-        });
+        };
+        await signRelease(args);
+        if (stable) signStable(args);
         return Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n))]));
       } finally {
         rmSync(dir, { recursive: true, force: true });

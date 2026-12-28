@@ -18,7 +18,6 @@
 // userDataDir, nothing written to disk, so it leaves no cookies behind.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -859,14 +858,15 @@ export class BrowserManager {
   }
 
   private openVirtualDisplay(): Promise<VirtualDisplay> {
-    const probe = spawnSync('which', ['Xvfb']);
-    if (probe.status !== 0) {
+    const opening = startVirtualDisplay({ runDir: this.opts.runDir }).catch((err: unknown) => {
+      const { code, path } = err as NodeJS.ErrnoException;
+      if (code !== 'ENOENT' || path !== 'Xvfb') throw err;
       throw new BrowserNotInstalledError(
-        'this is a headless Linux host with no DISPLAY and no Xvfb to make one. ' +
-          'Install it (e.g. `apt install xvfb`) and try again.',
+        'this Linux host has no DISPLAY, and Xvfb, which makes one, is not installed. Install the ' +
+          'package that provides it (Debian and Ubuntu: `apt install xvfb`; Fedora: ' +
+          '`dnf install xorg-x11-server-Xvfb`) and try again.',
       );
-    }
-    const opening = startVirtualDisplay({ runDir: this.opts.runDir });
+    });
     const forget = (): void => {
       if (this.virtualDisplay === opening) this.virtualDisplay = null;
     };

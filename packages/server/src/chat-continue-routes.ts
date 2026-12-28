@@ -27,16 +27,12 @@ import type { NewChatDraftStore, NewChatDraft } from './new-chat-drafts.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { draftLinkedMessage } from './linked-chat.js';
 import { authed, called } from './http/authed.js';
-import { mayChange, refuseChange } from './chat-routes/shared.js';
-import type { ReachGate } from './reach-gate.js';
 
 export interface ChatContinueRoutesDeps {
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
   roster: Roster;
-  /** What an agent may reach: the same answer for a chat on any host. */
-  gate: Pick<ReachGate, 'mayReach'>;
   /** The source the first message is drafted from. */
   records: RecordStore;
   newChatDrafts: NewChatDraftStore;
@@ -158,13 +154,7 @@ export function registerChatContinueRoutes(
   );
   app.post(
     '/api/chats/:id/move',
-    called<{ Params: { id: string }; Body: Body }>(async (req, reply, caller) => {
-      const chat = await deps.roster.get(req.params.id);
-      if (chat && !(await mayChange(deps.gate, caller, chat))) {
-        return refuseChange(req, reply, req.params.id);
-      }
-      return route(req, reply, true);
-    }),
+    called<{ Params: { id: string }; Body: Body }>((req, reply) => route(req, reply, true)),
   );
 
   // The end of a host's start-up inventory. It holds its start-up work until it hears this.

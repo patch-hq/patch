@@ -30,7 +30,16 @@ describe('validateDraft', () => {
 
   it('puts a missing skill and prompt on instructions', () => {
     const p = validateDraft({ ...good, action: { type: 'spawn', hostId: 'h', folder: '/w' } }, []);
-    expect(p.instructions).toBeDefined();
+    expect(p.instructions).toBe('Write a prompt or choose a skill');
+  });
+
+  it('a check that runs where the job does leaves a missing folder to the folder field', () => {
+    const nowhere = { type: 'spawn', hostId: '', folder: '', prompt: 'x' } as const;
+    const p = validateDraft(
+      { ...good, action: nowhere, gate: { hostId: '', folder: '', command: 'true' } },
+      [],
+    );
+    expect(p).toEqual({ folder: 'Required' });
   });
 
   it('puts a webhook problem on the webhook field', () => {
