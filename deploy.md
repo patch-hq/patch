@@ -42,7 +42,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    and it installs no dependencies.
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
-   notarises and checks the new one, waits for the release to be out, and puts the
+   notarises and checks the new one, waits for the release to be out, gives way
+   to any release about to publish, and puts the
    app into the newest release (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
    being signed and checked. Its publishing job is the one other that can
