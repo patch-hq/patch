@@ -73,6 +73,7 @@ const text = (value: string): RpcObject => ({ type: 'text', text: value, text_el
 
 export class CodexSession implements ProviderSession {
   readonly takes = { steer: true, afterTurn: false };
+  readonly given: ReadonlySet<string>;
   readonly sessionId: string;
   private handler: (event: SessionEvent) => void = () => undefined;
   /** Handed over by the chat and not yet being given to app-server; the chat can still withdraw these. */
@@ -100,6 +101,7 @@ export class CodexSession implements ProviderSession {
     this.model = deps.model;
     this.handledUntil = deps.durable?.attaching ? deps.durable.handledBefore : 0;
     this.answered = deps.recovered?.answered ?? new Set();
+    this.given = deps.recovered?.given ?? new Set();
     const mode = deps.permissionMode ?? 'default';
     this.tracked = deps.chatId !== undefined ? trackLiveRun(deps.chatId, mode) : undefined;
     this.permission = this.tracked?.live ?? { mode };

@@ -819,6 +819,7 @@ export function mockSession(
 
   return {
     takes: { steer: true, afterTurn: true },
+    given: new Set(),
     onEvent(next) {
       handler = next;
     },
