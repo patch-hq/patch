@@ -167,7 +167,9 @@ provider: Claude, Codex and ACP differ only in the lines they speak. On start th
 host reads each branch's ledger (§ Chat sessions) against those directories. A
 process whose runner is still up, or which finished while no host was attached, is
 reattached: everything it said meanwhile is read back, what the previous host had
-already handled is skipped, and a permission it was waiting on is asked again. A
+already handled is skipped, a permission it was waiting on is asked again, and a message
+the ledger calls handed over that the record of what was said to it does not hold (the
+host went before it was written) is handed over again. A
 directory no ledger entry owes is ended and removed. Until the host has done this
 for a chat (start-up work waits for the server's `host.reconciled`), a message,
 wake or job reaching that chat is written to its ledger and given to the process

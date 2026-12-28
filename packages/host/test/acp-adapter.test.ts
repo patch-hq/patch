@@ -345,6 +345,7 @@ describe('recover', () => {
     expect(r.maxRequestId).toBe(3);
     expect(r.openPrompts).toEqual([{ id: 3, uuid: 'u2' }]);
     expect([...r.answered]).toEqual(['perm-1']);
+    expect([...r.given]).toEqual(['u1', 'u2']);
   });
 
   it('says so when the record is missing, rather than starting over', () => {
