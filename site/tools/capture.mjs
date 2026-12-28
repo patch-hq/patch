@@ -120,7 +120,6 @@ const JOBS = [
         'n=$(ls inbox | wc -l)\n[ "$n" -gt 0 ] || { echo "inbox empty"; exit 1; }\necho "$n new"',
     },
     window: { days: [1, 2, 3, 4, 5, 6, 0], start: '08:00', end: '22:00' },
-    wakeHost: true,
     filter: null,
     action: {
       type: 'spawn',

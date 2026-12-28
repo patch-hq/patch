@@ -493,13 +493,6 @@ describe('More options', () => {
       gate: { hostId: 'h1', folder: '/work', command: 'test -f ready' },
     });
   });
-
-  it('refuses wake host on a webhook', async () => {
-    serve([makeJob({ id: 'j5', trigger: { type: 'webhook', address: 'a' }, wakeHost: true })]);
-    mount('j5');
-    fireEvent.click(await screen.findByTestId('job-more-toggle'));
-    expect(await screen.findByText('Wake host needs a cron schedule')).toBeInTheDocument();
-  });
 });
 
 describe('the prompt tab', () => {

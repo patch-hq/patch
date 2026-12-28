@@ -28,7 +28,6 @@ export function optionChips(draft: JobDraft): string[] {
     draft.timeoutMinutes !== null && `Timeout ${draft.timeoutMinutes}m`,
     draft.queueing !== null && `Queueing ${draft.queueing.mode}`,
     draft.oneOff && 'One-off',
-    draft.wakeHost && 'Wake host',
     draft.gate !== null && 'Check command',
   ];
   return chips.filter((c): c is string => typeof c === 'string');
@@ -40,7 +39,6 @@ const HIDDEN_FIELDS: ReadonlyArray<keyof Problems> = [
   'concurrency',
   'timeout',
   'queueing',
-  'wakeHost',
   'gate',
   'loop',
   'goals',

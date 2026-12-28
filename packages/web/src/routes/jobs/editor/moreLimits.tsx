@@ -133,17 +133,6 @@ export function MoreLimits(props: SectionProps): JSX.Element {
         testid="job-one-off"
         onChange={(on) => update((d) => ({ ...d, oneOff: on }))}
       />
-      {draft.trigger.type === 'cron' || draft.wakeHost ? (
-        <>
-          <Toggle
-            checked={draft.wakeHost}
-            label="Wake host"
-            testid="job-wake-host"
-            onChange={(on) => update((d) => ({ ...d, wakeHost: on }))}
-          />
-          {problems.wakeHost ? <span className="je-error">{problems.wakeHost}</span> : null}
-        </>
-      ) : null}
     </div>
   );
 }

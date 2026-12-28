@@ -625,10 +625,6 @@ Enabling an expired job re-arms it — any write that sets `enabled: true` clear
 
 Expired jobs are kept, not deleted. Their run log and the chats their fire produced stay reachable (§ Logs); the web list simply folds them away (`14-design-web.md` § Jobs view).
 
-## Wake host
-
-A cron job may set `wakeHost`. While its host is awake the server asks it (`host.wake_request`) to be awake a minute before the job's next fire; it re-asks only when that time changes or the host reconnects. The host schedules the wake with `sudo -n pmset schedule wake`, and only on macOS on AC power. Whether it worked comes back as `host.wake_result`; a failure (not macOS, on battery, no passwordless sudo for `pmset`) raises a notification naming the job, the host and the reason. Nothing is assumed scheduled.
-
 ## Archived jobs
 
 A job may be archived: `archived: true` puts it away. Absent or false is an ordinary live job, and archiving is a client write like any other field — no server-established stamp, because it records what the user did rather than what a fire did.
