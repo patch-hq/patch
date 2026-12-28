@@ -128,6 +128,18 @@ export const jobsApi = {
       method: 'POST',
       repeatable: true,
     }),
+  /**
+   * Run a check once on its host, for a job that may not be saved yet. Nothing
+   * is recorded and nothing starts. Not repeatable: it runs a command.
+   */
+  testGate: (body: import('@patch/wire/jobs').JobGateTestBody, signal?: AbortSignal) =>
+    request<import('@patch/wire/jobs').JobGateTestResult>('/api/jobs/gate-test', {
+      method: 'POST',
+      body,
+      signal,
+      // The command may run for its whole time limit before the host answers.
+      timeoutMs: (body.gate.timeoutMs ?? 60_000) + 15_000,
+    }),
   jobWebhooks: (id: string) =>
     request<{ webhooks: unknown[]; last?: WebhookLast }>(
       `/api/jobs/${encodeURIComponent(id)}/webhooks?limit=1`,
