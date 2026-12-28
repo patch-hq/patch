@@ -32,6 +32,8 @@ vi.mock('node:child_process', () => ({
 }));
 
 const env = { HOME: '/srv/patch' };
+const runAs = (uid: number) =>
+  vi.spyOn(process as { getuid: () => number }, 'getuid').mockReturnValue(uid);
 const profiles = () => [...files].filter(([p]) => p.startsWith('/etc/apparmor.d/'));
 
 beforeEach(() => {
@@ -39,7 +41,7 @@ beforeEach(() => {
   files.set(RESTRICTED, '1\n');
   ran.length = 0;
   sudo = true;
-  vi.spyOn(process, 'getuid').mockReturnValue(1000);
+  runAs(1000);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -103,7 +105,7 @@ describe('chromiumSandboxRefusal', () => {
     expect(chromiumSandboxRefusal(new Error('Target closed'), executable)).toBeUndefined();
     files.delete(RESTRICTED);
     expect(chromiumSandboxRefusal(refused, executable)).toContain('user.max_user_namespaces');
-    vi.spyOn(process, 'getuid').mockReturnValue(0);
+    runAs(0);
     expect(chromiumSandboxRefusal(refused, executable)).toContain('other than root');
   });
 });
