@@ -8,5 +8,8 @@ import { hasDraftText } from './text.js';
  */
 export function sayReplaced(displaced: string | undefined, restore: () => void): void {
   if (displaced === undefined || !hasDraftText(displaced)) return;
-  platform().toast.error(errorCopy.title('draftReplaced'), { detail: displaced, retry: restore });
+  platform().toast.error(errorCopy.title('draftReplaced'), {
+    detail: displaced,
+    action: { label: 'Put back', run: restore },
+  });
 }

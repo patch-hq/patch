@@ -308,7 +308,7 @@ describe('a composer being typed in is never overwritten', () => {
       title: errorCopy.title('draftReplaced'),
       opts: { detail: 'their words' },
     });
-    toasts.errors.at(-1)?.opts?.retry?.();
+    toasts.errors.at(-1)?.opts?.action?.run();
     expect(getComposerDraft('c')).toBe('mine\ntheir words');
   });
 
