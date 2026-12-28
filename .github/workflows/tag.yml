@@ -15,10 +15,18 @@ on:
 permissions:
   contents: read
 
+# A download that has stalled is dropped after 20 seconds and tried again by the checkout
+# step, instead of holding its job until the job's own limit.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   tag:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    # Normally 25 seconds. The release cannot publish without the tag.
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
