@@ -27,7 +27,7 @@ import { speakableText } from '@patch/wire/speakable';
 import { unknownArgs, unknownArgsMessage } from '../toolArgs.js';
 import type { VoiceRelayInstructions } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
-import type { WaitingApproval } from './spokenApproval.js';
+import type { ChatApprovals } from './spokenApproval.js';
 import type { VoiceTurnSource } from './session.js';
 import { PROMPT_CATALOGUE, spokenNow, spokenTime } from '@patch/wire';
 import { prompts, type PromptStore } from '../promptStore.js';
@@ -297,7 +297,7 @@ export type SendToChatOutcome =
   | { ok: false; message: string };
 
 /** What a provider session asks of the host to run the voice agent's tools. */
-export interface VoiceAgentLink {
+export interface VoiceAgentLink extends ChatApprovals {
   /**
    * The chat as it stands, for the start of a call. Throws when the chat
    * cannot be read: a voice that knows nothing of its chat is a failure.
@@ -348,10 +348,6 @@ export interface VoiceAgentLink {
   }): Promise<SendToChatOutcome>;
   /** Where another chat stands, read for the call on `chatId`. */
   chatStatus(chatId: string, chat: string): Promise<string>;
-  /** The approvals the chat waits on, oldest first (spec/07 § Permission prompts during voice). */
-  waitingApprovals(chatId: string): WaitingApproval[];
-  /** The user's spoken answer to one of them (spokenApproval.ts decides what is one). */
-  answerApproval(requestId: string, approve: boolean): void;
   /**
    * An answer the call still owed lands after it ended (spec/07 § Answers after
    * hang-up): reach the user with it, in plain words. Never left only in the chat.

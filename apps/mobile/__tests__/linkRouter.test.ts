@@ -1,5 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect } from 'vitest';
+import { redirectSystemPath } from '../app/+native-intent';
 import { chatLinkRoute, routeLink } from '../src/lib/linkRouter';
+import { useUiStore } from '../src/stores/uiStore';
 
 const screen = (route: string) => ({ kind: 'screen', route });
 
@@ -45,17 +47,14 @@ describe('routeLink — everything else', () => {
     expect(routeLink('HTTP://example.com')).toEqual({ kind: 'browser', url: 'HTTP://example.com' });
   });
 
-  it('a credential link is a request to pair, naming its server, in a test build only', () => {
-    vi.stubEnv('EXPO_PUBLIC_PATCH_TEST_LINKS', 'on');
-    const link = 'patch://pair?credential=a.b.c&server=http%3A%2F%2F10.0.2.2%3A23000';
-    expect(routeLink(link)).toEqual({ kind: 'pair', link, server: 'http://10.0.2.2:23000' });
-    expect(routeLink('patch://pair?credential=a.b.c')).toMatchObject({
-      kind: 'pair',
-      server: null,
-    });
-    vi.unstubAllEnvs();
-    expect(routeLink(link)).toMatchObject({ kind: 'refused' });
-  });
+  it.each(['patch://pair', 'patch-voice://pair', 'other://x'])(
+    'a refused %s link is named without its query, which can carry a secret',
+    (link) => {
+      const { reason } = routeLink(`${link}?code=s3cret#s3cret`) as { reason: string };
+      expect(reason).toContain(link);
+      expect(reason).not.toContain('s3cret');
+    },
+  );
 
   it.each([
     'patch://hosts/h1/terminal?folder=/tmp&command=id',
@@ -87,6 +86,31 @@ describe('routeLink — everything else', () => {
     const decision = routeLink(url);
     expect(decision.kind).toBe('refused');
     expect((decision as { reason: string }).reason.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a link from the system', () => {
+  const errors = (): string[] => useUiStore.getState().errors.map((e) => e.message);
+  beforeEach(() => useUiStore.setState({ errors: [] }));
+
+  it('hands the router only a route from the allow-list', () => {
+    expect(redirectSystemPath({ path: 'patch://chats/c1', initial: true })).toBe('/chats/c1');
+    for (const path of ['patch:///call?chat=c1', 'patch://voice-note?chat=c1']) {
+      expect(redirectSystemPath({ path, initial: false })).toBe('/chats/c1');
+    }
+    expect(errors()).toEqual([]);
+  });
+
+  it('opens the start, saying nothing, when the app is launched with no link', () => {
+    expect(redirectSystemPath({ path: 'patch:///', initial: true })).toBe('/');
+    expect(errors()).toEqual([]);
+  });
+
+  it('refuses a link to the terminal, visibly, and opens the start when it launched the app', () => {
+    const path = 'patch://hosts/h1/terminal?folder=/tmp&command=id';
+    expect(redirectSystemPath({ path, initial: true })).toBe('/');
+    expect(errors()).toEqual(['Couldn’t open page']);
+    expect(redirectSystemPath({ path, initial: false })).toBeNull();
   });
 });
 

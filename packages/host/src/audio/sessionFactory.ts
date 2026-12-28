@@ -52,8 +52,6 @@ export type FactoryDeps = Pick<
   | 'tts'
   | 'makeVad'
   | 'submitUserTurn'
-  | 'waitingApprovals'
-  | 'answerApproval'
   | 'getTtsVoice'
   | 'getVoiceCatalog'
   | 'resolveSpeechToText'
@@ -231,8 +229,7 @@ function buildOwn(
       sendBinary: io.sendNative,
       gate,
       submitUserTurn: deps.submitUserTurn,
-      ...(deps.waitingApprovals ? { waitingApprovals: deps.waitingApprovals } : {}),
-      ...(deps.answerApproval ? { answerApproval: deps.answerApproval } : {}),
+      ...(deps.voiceAgentLink ? { approvals: deps.voiceAgentLink } : {}),
       ...(deps.getTtsVoice ? { getTtsVoice: deps.getTtsVoice } : {}),
     }),
   };
@@ -421,7 +418,6 @@ function buildHosted(
             table,
             log,
             hooks.onFatal,
-            gate,
           ),
         }
       : {}),

@@ -163,8 +163,6 @@ function main() {
       EXPO_PUBLIC_PATCH_VERSION: info.version,
       EXPO_PUBLIC_PATCH_GIT_SHA: info.gitSha,
       EXPO_PUBLIC_PATCH_BUILT_AT: info.builtAt,
-      // An update is always a release: it never takes a test pairing link (apps/mobile/src/lib/testLinks.ts).
-      EXPO_PUBLIC_PATCH_TEST_LINKS: '',
     };
     // `--clear`: Metro's transform cache is not keyed on EXPO_PUBLIC_* values,
     // and a cached transform once shipped the previous commit's stamps.
