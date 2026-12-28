@@ -1,15 +1,17 @@
 # The Mac app of a release, and its place in that release. release.yml starts this
-# once the host the app carries is signed, and publishes without waiting for it;
+# once the host the app carries is built, and publishes without waiting for it;
 # until the app lands the release carries the last one, which the server reports as
 # pending (packages/server/src/version-report.ts).
 #
 #   commit    refuses a commit that is not on main, or is not the one that run is for:
 #             everything below runs its code, some of it beside the keys
-#   build     the app, unsigned, around that run's signed host, and its first run
+#   build     the app, unsigned, around that run's unsigned host, and its first run
 #             through both answers to "where should your agents run?". Runs dependency
 #             code, so it holds no secret
-#   sign      the Developer ID signature and Apple's notarisation. With release.yml's
-#             `mac-sign`, the only job that holds the certificate; it installs nothing
+#   host      waits for release.yml's `mac-sign` to have signed that host
+#   sign      puts the signed host in the app; the Developer ID signature and Apple's
+#             notarisation. With `mac-sign`, the only job that holds the certificate; it
+#             installs nothing
 #   verify    a stranger's first run of the result, with no secret
 #   released  waits for the commit's own release. That exists only once its tests
 #             passed, so an app whose tests failed goes no further. Then gives way to a
@@ -17,10 +19,10 @@
 #   publish   puts the app into the newest release and signs that release's manifest
 #             again. Holds the release key and a write token, and installs nothing
 #
-# The release is replaced whole, never edited in place: the completed one is uploaded
-# as a draft, which nobody can see, and takes the old one's place on the same tag. A
-# server sees the same version with a new Mac app and takes it, checking the signature
-# and every file as it does for any release.
+# Only the files that changed go up, and the release is a draft, which nobody can see,
+# while they take the old ones' place (scripts/swap-mac-app.sh). A server sees the same
+# version with a new Mac app and takes it, checking the signature and every file as it
+# does for any release.
 #
 # One is built at a time and the newest waits, so on a busy day some releases never get an
 # app of their own: the next one built covers them. The next build starts while the last
@@ -33,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: The release.yml run whose signed host the app carries
+        description: The release.yml run whose host the app carries
         type: string
         required: true
       sha:
@@ -105,10 +107,11 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      # Where the desktop build picks the host up, laid out as build:host leaves it.
+      # Where the desktop build picks the host up, laid out as build:host leaves it. The
+      # unsigned one, as this app is itself: `sign` puts the signed one in its place.
       - uses: actions/download-artifact@v4
         with:
-          name: mac-host
+          name: mac-unsigned
           path: dist/host
           run-id: ${{ inputs.run }}
           github-token: ${{ github.token }}
@@ -137,6 +140,20 @@ jobs:
           # electron-builder's yml has a version but no git sha; this traces the binary to a commit.
           # `release` says which release this build completes: the server holds its Restart prompt until it matches.
           printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","dmg":"%s","release":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$ZIP" "$DMG" "$VERSION" > "$OUT/desktop-latest.json"
+      # What desktop-first-run.yml does on a branch, on the app just built, while a copy of it
+      # uploads. That copy was taken above, so nothing done here is in what is signed.
+      - name: Start on its first run
+        env:
+          PATCH_E2E_THIS_COMPUTER: '1'
+          PATCH_E2E_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          mkdir -p "$PATCH_E2E_SHOTS"
+          (
+            status=0
+            { codesign --force --deep --sign - packages/desktop/release/mac-arm64/Patch.app &&
+              pnpm --filter @patch/desktop e2e:first-run; } || status=$?
+            echo "$status" > "$RUNNER_TEMP/first-run.status"
+          ) > "$RUNNER_TEMP/first-run.log" 2>&1 &
       - uses: actions/upload-artifact@v4
         with:
           name: mac-app-unsigned
@@ -145,16 +162,14 @@ jobs:
           # The disk image is compressed already.
           compression-level: 0
           path: ${{ runner.temp }}/unsigned
-      # What desktop-first-run.yml does on a branch, on the app just built. After the
-      # upload, so nothing it does to this machine is in what is signed.
       - name: First run, both paths
-        env:
-          PATCH_E2E_THIS_COMPUTER: '1'
-          PATCH_E2E_SHOTS: ${{ runner.temp }}/shots
         run: |
-          mkdir -p "$PATCH_E2E_SHOTS"
-          codesign --force --deep --sign - packages/desktop/release/mac-arm64/Patch.app
-          pnpm --filter @patch/desktop e2e:first-run
+          for ((i = 0; i < 900; i++)); do
+            [ -s "$RUNNER_TEMP/first-run.status" ] && break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/first-run.log"
+          [ "$(cat "$RUNNER_TEMP/first-run.status")" = 0 ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -164,8 +179,30 @@ jobs:
             packages/desktop/test-results
           if-no-files-found: ignore
 
+  host:
+    needs: [commit]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    timeout-minutes: 45
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          set -euo pipefail
+          while :; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name == "mac-sign") | "\(.status) \(.conclusion)"') || state=unknown
+            case "$state" in
+              'completed success') exit 0 ;;
+              completed*) echo "::error::the host was not signed: $state"; exit 1 ;;
+            esac
+            sleep 15
+          done
+
   sign:
-    needs: [build]
+    needs: [build, host]
     environment:
       name: release
       deployment: false

@@ -640,7 +640,7 @@ jobs:
   # nothing until this run's release is out, so an app never outruns its tests.
   mac-app:
     if: needs.mac.outputs.build == 'true'
-    needs: [mac, mac-sign]
+    needs: [mac]
     runs-on: ubuntu-latest
     permissions:
       actions: write

@@ -136,13 +136,31 @@ test('the Mac app is published only once checked, and only after its own commit 
 test("the Mac app's first run passes before the app is signed", () => {
   const { build } = macJobs;
   assert.match(build, /PATCH_E2E_THIS_COMPUTER: '1'/);
-  assert.ok(build.indexOf('name: mac-app-unsigned') < build.indexOf('e2e:first-run'));
-  assert.deepEqual(needsOf(macJobs.sign), ['build']);
+  // It runs beside the upload of a copy taken before it, and the job ends with its result.
+  const steps = ['cp "$REL/$DMG" "$OUT/"', 'e2e:first-run', 'name: mac-app-unsigned'];
+  const at = [...steps, '[ "$(cat "$RUNNER_TEMP/first-run.status")" = 0 ]'].map((x) =>
+    build.indexOf(x),
+  );
+  assert.ok(at[0] > 0);
+  assert.deepEqual(
+    at,
+    at.toSorted((a, b) => a - b),
+  );
+  assert.deepEqual(needsOf(macJobs.sign), ['build', 'host']);
+});
+
+test('the app is built around the unsigned host, and signed only once that host is', () => {
+  assert.match(macJobs.build, /name: mac-unsigned\n/);
+  assert.doesNotMatch(macJobs.build, /name: mac-host\n/);
+  assert.match(macJobs.sign, /name: mac-host\n/);
+  assert.match(macJobs.host, /select\(\.name == "mac-sign"\)/);
+  assert.ok(jobs['mac-sign']);
 });
 
 test('mac-app.yml runs only a commit on main', () => {
   assert.deepEqual(needsOf(macJobs.build), ['commit']);
-  assert.deepEqual(needsOf(macJobs.sign), ['build']);
+  assert.deepEqual(needsOf(macJobs.host), ['commit']);
+  assert.deepEqual(needsOf(macJobs.sign), ['build', 'host']);
   assert.deepEqual(needsOf(macJobs.verify), ['sign']);
   const script = /\n        run: \|\n([\s\S]*)$/.exec(macJobs.commit)[1];
   const sha = 'a'.repeat(40);
@@ -233,7 +251,7 @@ test('one Mac app is built at a time, and the next does not wait for the last to
 });
 
 test("release.yml starts the Mac app's run from main only, and waits for none of it", () => {
-  assert.deepEqual(needsOf(jobs['mac-app']), ['mac', 'mac-sign']);
+  assert.deepEqual(needsOf(jobs['mac-app']), ['mac']);
   assert.match(jobs['mac-app'], /gh workflow run mac-app\.yml .*--ref main/);
   assert.ok(!needsOf(jobs.sign).some((need) => need.startsWith('mac-app')));
 });
