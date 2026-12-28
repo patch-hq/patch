@@ -412,7 +412,7 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     ...(meta.preferredAccountId !== undefined
       ? { preferredAccountId: meta.preferredAccountId }
       : {}),
-    disabledTools: undefined,
+    disabledTools: meta.disabledTools,
     nextSeq: meta.nextSeq,
     pinned: meta.pinned ?? false,
     pinnedAt: meta.pinnedAt ?? null,

@@ -5,12 +5,9 @@ sealed interface SetupStep {
     /** Already set up with exactly this. */
     object Unchanged : SetupStep
 
-    /** A first setup over an encrypted address. */
-    object Apply : SetupStep
-
     /**
-     * Only someone at the TV may allow it, having read [server]: the TV is already set up with
-     * something else, or the address is not encrypted ([plain]).
+     * Only someone at the TV may allow it, having read [server], a first setup included: nothing
+     * tells the setup command from another app. [plain] when the address is not encrypted.
      */
     data class Confirm(val server: String, val plain: Boolean) : SetupStep
 
@@ -25,7 +22,5 @@ fun setupStep(currentServer: String?, currentToken: String?, server: String, tok
         return SetupStep.Refuse("$server is not a server address.")
     }
     if (currentServer == server.trimEnd('/') && currentToken == token) return SetupStep.Unchanged
-    val plain = origin.startsWith("http://")
-    val setUp = currentServer != null || currentToken != null
-    return if (setUp || plain) SetupStep.Confirm(origin, plain) else SetupStep.Apply
+    return SetupStep.Confirm(origin, plain = origin.startsWith("http://"))
 }

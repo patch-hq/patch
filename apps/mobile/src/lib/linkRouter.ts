@@ -13,7 +13,7 @@
 //   patch://new-chat               → the new-chat sheet
 //   patch://settings/<page>        → a page of the settings registry
 //   http(s)://…                    → the browser
-//   patch://pair?credential=…      → a request to pair, which the user confirms
+//   patch://pair?credential=…      → refused; in a test build, a request to pair, which the user confirms
 //
 // Kept pure so it is testable without a renderer; src/lib/openLink.ts carries
 // a decision out.
@@ -21,11 +21,12 @@
 import * as Linking from 'expo-linking';
 import { settingsPage } from '@patch/wire/settings';
 import { parseCredentialLink } from './credentialLink';
+import { takesTestLinks } from './testLinks';
 
 export type LinkDecision =
   | { kind: 'screen'; route: string }
   | { kind: 'browser'; url: string }
-  /** `server` is the address the link names, or null when it names none. */
+  /** `server` is the origin of the server the link names, or null when it names none. */
   | { kind: 'pair'; link: string; server: string | null }
   | { kind: 'refused'; reason: string };
 
@@ -73,8 +74,15 @@ export function routeLink(url: string): LinkDecision {
   if (!/^patch:\/\//i.test(url)) {
     return { kind: 'refused', reason: `Patch does not open this kind of link: ${url}` };
   }
-  const pair = parseCredentialLink(url);
-  if (pair) return { kind: 'pair', link: url, server: pair.server };
+  try {
+    const pair = parseCredentialLink(url);
+    if (pair && !takesTestLinks()) {
+      return { kind: 'refused', reason: 'Pair by scanning a code, not from a link' };
+    }
+    if (pair) return { kind: 'pair', link: url, server: pair.server };
+  } catch (e) {
+    return { kind: 'refused', reason: (e as Error).message };
+  }
   const route = screenOf(url);
   return route === null
     ? { kind: 'refused', reason: `There is no screen at ${url}` }

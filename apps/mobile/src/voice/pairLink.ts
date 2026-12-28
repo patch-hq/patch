@@ -4,9 +4,9 @@
 // Pairing runs from the system-link hook (app/+native-intent.tsx), which has no
 // screen to navigate, so the outcome is announced and the root layout acts on it.
 
-import { sha256 } from '@noble/hashes/sha256';
-import { bytesToHex } from '@noble/hashes/utils';
 import { errorCopy, parsePairingUri } from '@patch/wire';
+import type { ServerRoute } from '../config';
+import { isVoiceApp } from '../lib/appVariant';
 import { confirmPairing } from '../lib/pairConfirm';
 import { pairWithCode } from '../lib/pairing';
 import { parseVoicePairLink } from '../lib/voiceLink';
@@ -21,22 +21,19 @@ export function onVoicePaired(listener: Listener): () => void {
   return () => paired.delete(listener);
 }
 
-/** The server a pairing code names, as the question before pairing says it. Throws on a bad code. */
-function serverNamed(code: string): string | null {
+/** The server a pairing code names. Throws on a bad code. */
+function serverNamed(code: string): ServerRoute {
   const { server, relay } = parsePairingUri(code);
-  if (relay === null) return server;
-  const fingerprint = bytesToHex(sha256(relay.serverKey))
-    .slice(0, 16)
-    .replace(/.{4}(?=.)/g, '$& ');
-  return `the server reached through ${relay.url} (key fingerprint ${fingerprint})`;
+  return relay === null ? { kind: 'direct', url: server as string } : { kind: 'relay', relay };
 }
 
 function sayRefused(e: Error): void {
   useUiStore.getState().pushError(errorCopy.title('pairingLinkRefused'), { detail: e.message });
 }
 
-/** Whether `url` is a Patch Voice pairing link; when it is, the user is asked about it. */
+/** Whether `url` is a pairing link and this is Patch Voice; when so, the user is asked about it. */
 export function takeVoicePairLink(url: string): boolean {
+  if (!isVoiceApp()) return false;
   const code = parseVoicePairLink(url);
   if (code === null) return false;
   try {

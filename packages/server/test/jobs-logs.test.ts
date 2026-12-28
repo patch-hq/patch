@@ -13,16 +13,14 @@ import {
   InvalidJobIdError,
   assertValidJobId,
   digestPayload,
-  JOB_ID_REGEX,
   JSONL_TAIL_WINDOW_BYTES,
   JsonlTailWindowError,
 } from '../src/jobs/logs.js';
 
 const VALID_ID = 'j_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
-describe('JOB_ID_REGEX / assertValidJobId', () => {
+describe('assertValidJobId', () => {
   it('accepts a well-formed j_<ulid> id', () => {
-    expect(JOB_ID_REGEX.test(VALID_ID)).toBe(true);
     expect(() => assertValidJobId(VALID_ID)).not.toThrow();
   });
 

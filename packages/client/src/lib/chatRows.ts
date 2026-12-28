@@ -35,6 +35,7 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     hidden: c.hidden,
     ...(c.folderUntrusted !== undefined ? { folderUntrusted: c.folderUntrusted } : {}),
     ...(c.folderCanUntrust !== undefined ? { folderCanUntrust: c.folderCanUntrust } : {}),
+    ...(c.disabledTools !== undefined ? { disabledTools: c.disabledTools } : {}),
     snoozedUntil: c.snoozedUntil,
     snoozeRecords: c.snoozeRecords,
     runningSince: c.runningSince,

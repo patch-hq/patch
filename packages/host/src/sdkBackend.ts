@@ -294,6 +294,11 @@ export interface SdkRunOptions {
    * goes in. Only meaningful alongside `mcpServer`.
    */
   patchMcpOff?: boolean | undefined;
+  /**
+   * Whether what the process does now is a restricted run's (spec/08 § Outside content). Asked as it
+   * works, since one process takes restricted messages and a person's.
+   */
+  restricted?: (() => boolean) | undefined;
   /** The built-in tools the run may use; absent means all of them. */
   tools?: string[] | undefined;
   /** Tools that run without asking, whatever the permission mode. */

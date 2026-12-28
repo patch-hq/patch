@@ -24,6 +24,8 @@ export function VoicePermissionBanner({
 }: VoicePermissionBannerProps): JSX.Element | null {
   const permission = useVoiceStore((s) => s.permission);
   const inVoice = useVoiceStore((s) => s.note !== null || s.call !== null);
+  // Only a call says the request aloud and takes a spoken yes; a note is not asked anything.
+  const inCall = useVoiceStore((s) => s.call !== null);
   const clear = useVoiceStore((s) => s.setPermission);
 
   // Keyboard parity with the voice answer: Y approves, N denies — same verbs
@@ -61,9 +63,11 @@ export function VoicePermissionBanner({
       <div className="vp-summary" data-testid="voice-permission-summary">
         {permission.summary}
       </div>
-      <div className="vp-voicehint" data-testid="voice-permission-voicehint">
-        say <strong>yes</strong> / <strong>no</strong>
-      </div>
+      {inCall ? (
+        <div className="vp-voicehint" data-testid="voice-permission-voicehint">
+          say <strong>yes</strong> / <strong>no</strong>
+        </div>
+      ) : null}
       <CardActions>
         <button
           type="button"

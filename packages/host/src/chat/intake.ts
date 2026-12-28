@@ -165,6 +165,9 @@ export class Intake {
           branchId: req.branchId,
           message: this.sideBranchMessage(req),
           localId: req.localId,
+          ...(isPersonsMessage(req) && req.from === undefined && req.disabledTools !== undefined
+            ? { disabledTools: req.disabledTools }
+            : {}),
         });
         return;
       }
@@ -184,16 +187,24 @@ export class Intake {
     message: string;
     localId: string;
     fork?: ForkRun;
+    disabledTools?: string[];
   }): Promise<void> {
     const { host } = this;
-    const { chatId, branchId, message, localId, fork } = req;
+    const { chatId, branchId, message, localId, fork, disabledTools } = req;
     host.chatState.require(chatId);
     if (!host.branches.graph(chatId).branches.some((b) => b.branchId === branchId)) {
       throw new Error(`sendToBranch: chat ${chatId} has no branch ${branchId}`);
     }
     const reminder = host.branches.consumeSendBacks(chatId, branchId);
     await host.sessionTurns.send(
-      { chatId, branchId, message, localId, ...(fork ? { fork } : {}) },
+      {
+        chatId,
+        branchId,
+        message,
+        localId,
+        ...(fork ? { fork } : {}),
+        ...(disabledTools !== undefined ? { disabledTools } : {}),
+      },
       reminder + message,
     );
   }

@@ -54,7 +54,15 @@ describe('a memory file', () => {
 
   it('is a markdown file that cannot climb out of its folder or be the index', () => {
     for (const ok of ['a.md', 'feedback_tests.md']) expect(isMemoryFileName(ok)).toBe(true);
-    for (const bad of ['MEMORY.md', '../a.md', 'a/b.md', 'a.txt', '.hidden.md']) {
+    for (const bad of [
+      'MEMORY.md',
+      '../a.md',
+      'a/b.md',
+      'a.txt',
+      '.hidden.md',
+      'a\nb.md',
+      'a\0.md',
+    ]) {
       expect(isMemoryFileName(bad)).toBe(false);
     }
   });
