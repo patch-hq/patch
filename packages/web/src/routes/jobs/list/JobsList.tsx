@@ -10,7 +10,7 @@ import { useAddresses } from '../editor/useAddresses.js';
 import { useCallback, useDeferredValue, useMemo, useState, type JSX, type MouseEvent } from 'react';
 import { ContextMenu, useContextMenu } from '../../../components/ContextMenu.js';
 import { LoadState } from '../../../components/LoadState.js';
-import { hasUnsetModelJob, jobModels } from '../../../lib/jobFilter.js';
+import { jobModelOptions } from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { ArchivedLinks } from './ArchivedLinks.js';
 import { JobRow } from './JobRow.js';
@@ -77,8 +77,7 @@ export function JobsList(): JSX.Element {
         setFilter={setFilter}
         sort={sort}
         setSort={setSort}
-        models={jobModels(jobs)}
-        hasUnsetModel={hasUnsetModelJob(jobs)}
+        models={jobModelOptions(jobs, filter.model)}
       />
       {load === 'shown' ? null : (
         <LoadState

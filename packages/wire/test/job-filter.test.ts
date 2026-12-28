@@ -1,18 +1,17 @@
-// filterJobs — structured narrowing on the Jobs list (spec/14 § Jobs view).
+// narrowJobs — structured narrowing on the Jobs list (spec/14 § Jobs view).
 // A filter: criteria in, list out.
 
 import { describe, it, expect } from 'vitest';
 import {
-  filterJobs,
-  hasUnsetModelJob,
-  jobModels,
+  narrowJobs,
+  jobModelOptions,
   UNSET_MODEL,
   JOB_STATUS_FILTERS,
   JOB_TRIGGER_FILTERS,
   NO_JOB_FILTER,
   type FilterableJob,
   type JobFilter,
-} from '../lib/jobFilter.js';
+} from '../src/job-filter.js';
 
 function job(name: string, enabled: boolean, trigger: string): FilterableJob & { name: string } {
   return { name, enabled, trigger: { type: trigger } };
@@ -47,68 +46,78 @@ describe('model filter', () => {
   ];
 
   it('narrows to one model', () => {
-    expect(names(filterJobs(MODELS, filter({ model: 'claude-opus-5' })))).toEqual(['opus']);
+    expect(names(narrowJobs(MODELS, filter({ model: 'claude-opus-5' })))).toEqual(['opus']);
   });
   it('narrows to jobs with no model set, excluding actions that carry none', () => {
-    expect(names(filterJobs(MODELS, filter({ model: UNSET_MODEL })))).toEqual(['unset']);
+    expect(names(narrowJobs(MODELS, filter({ model: UNSET_MODEL })))).toEqual(['unset']);
   });
   it('lists distinct pinned models and reports unset ones', () => {
-    expect(jobModels(MODELS)).toEqual(['claude-opus-5', 'claude-sonnet-5']);
-    expect(hasUnsetModelJob(MODELS)).toBe(true);
-    expect(hasUnsetModelJob([MODELS[0]!])).toBe(false);
+    const opus = { value: 'claude-opus-5', label: 'Opus 5' };
+    const sonnet = { value: 'claude-sonnet-5', label: 'Sonnet 5' };
+    const unset = { value: UNSET_MODEL, label: 'No model set' };
+    expect(jobModelOptions(MODELS, 'all')).toEqual([opus, sonnet, unset]);
+    expect(jobModelOptions([MODELS[0]!], 'all')).toEqual([opus]);
+  });
+  it('keeps offering the current choice when no job carries it any more', () => {
+    expect(jobModelOptions([], 'claude-opus-5')).toEqual([
+      { value: 'claude-opus-5', label: 'Opus 5' },
+    ]);
+    expect(jobModelOptions([], UNSET_MODEL)).toEqual([
+      { value: UNSET_MODEL, label: 'No model set' },
+    ]);
   });
 });
 
-describe('filterJobs', () => {
+describe('narrowJobs', () => {
   it('narrows nothing when both axes are "all"', () => {
-    expect(names(filterJobs(ALL, NO_JOB_FILTER))).toEqual(names(ALL));
+    expect(names(narrowJobs(ALL, NO_JOB_FILTER))).toEqual(names(ALL));
   });
 
   it('narrows to enabled jobs', () => {
-    expect(names(filterJobs(ALL, filter({ status: 'enabled' })))).toEqual(['cron-on', 'hook-on']);
+    expect(names(narrowJobs(ALL, filter({ status: 'enabled' })))).toEqual(['cron-on', 'hook-on']);
   });
 
   it('narrows to disabled jobs', () => {
-    expect(names(filterJobs(ALL, filter({ status: 'disabled' })))).toEqual([
+    expect(names(narrowJobs(ALL, filter({ status: 'disabled' })))).toEqual([
       'cron-off',
       'follows-off',
     ]);
   });
 
   it('narrows to each trigger type', () => {
-    expect(names(filterJobs(ALL, filter({ trigger: 'schedule' })))).toEqual([
+    expect(names(narrowJobs(ALL, filter({ trigger: 'schedule' })))).toEqual([
       'cron-on',
       'cron-off',
     ]);
-    expect(names(filterJobs(ALL, filter({ trigger: 'webhook' })))).toEqual(['hook-on']);
-    expect(names(filterJobs(ALL, filter({ trigger: 'follows' })))).toEqual(['follows-off']);
+    expect(names(narrowJobs(ALL, filter({ trigger: 'webhook' })))).toEqual(['hook-on']);
+    expect(names(narrowJobs(ALL, filter({ trigger: 'follows' })))).toEqual(['follows-off']);
   });
 
   it('composes the two axes by AND', () => {
     expect(
-      names(filterJobs(ALL, { status: 'disabled', trigger: 'schedule', model: 'all' })),
+      names(narrowJobs(ALL, { status: 'disabled', trigger: 'schedule', model: 'all' })),
     ).toEqual(['cron-off']);
-    expect(filterJobs(ALL, { status: 'enabled', trigger: 'follows', model: 'all' })).toEqual([]);
+    expect(narrowJobs(ALL, { status: 'enabled', trigger: 'follows', model: 'all' })).toEqual([]);
   });
 
   it('composes with a search that has already been applied (AND over both)', () => {
     // The route searches first and filters the survivors; the composition is
     // the intersection either way round.
     const searched = ALL.filter((j) => j.name.includes('cron'));
-    expect(names(filterJobs(searched, filter({ status: 'enabled' })))).toEqual(['cron-on']);
-    const filtered = filterJobs(ALL, filter({ status: 'enabled' }));
+    expect(names(narrowJobs(searched, filter({ status: 'enabled' })))).toEqual(['cron-on']);
+    const filtered = narrowJobs(ALL, filter({ status: 'enabled' }));
     expect(names(filtered.filter((j) => j.name.includes('cron')))).toEqual(['cron-on']);
   });
 
   it('preserves the incoming order', () => {
-    expect(names(filterJobs(ALL, filter({ status: 'enabled' })))).toEqual(
+    expect(names(narrowJobs(ALL, filter({ status: 'enabled' })))).toEqual(
       names(ALL.filter((j) => j.enabled)),
     );
   });
 
   it('does not mutate the list it was given', () => {
     const before = names(ALL);
-    filterJobs(ALL, filter({ status: 'enabled' }));
+    narrowJobs(ALL, filter({ status: 'enabled' }));
     expect(names(ALL)).toEqual(before);
   });
 });
