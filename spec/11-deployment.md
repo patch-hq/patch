@@ -73,7 +73,7 @@ built as a release and installed, the same way for every operator. The running s
 nothing done to source (a build, `git stash -u`, `git clean`) can reach what is
 live.
 
-Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`), and able to run Chromium's sandbox (`02-host.md` § Browser). A Send or a thumbnail on a host without either fails with that reason; nothing else depends on it.
+Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`), and able to run Chromium's sandbox (`02-host.md` § Browser). The server's installer sees to both, on install and on every update; what it cannot do, it warns about with the commands to run. A Send or a thumbnail on a host without either fails with that reason; nothing else depends on it.
 
 `pnpm build:server` builds one directory and a
 tarball of it:

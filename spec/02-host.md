@@ -921,9 +921,13 @@ replace sockets in, fails the launch with the reason.
 Chromium always runs with its own sandbox on, so a page that breaks out of the
 renderer is still not the host's user. On Linux that needs a host not running
 as root and unprivileged user namespaces; Ubuntu 23.10 and later restrict
-those until an AppArmor profile grants `userns` to the Chromium binary. Where
-the sandbox cannot start, opening a page fails saying so
-(`browser_sandbox_unavailable`, 503), never with the sandbox off.
+those until an AppArmor profile grants `userns` to the program. The installer
+adds one for Playwright's Chromium, on install and on every update, as it does
+for the agent sandbox's bubblewrap, and whether or not Chromium is there yet.
+Without passwordless sudo it reports the commands to run and the install carries
+on, since the browser is optional. Where the sandbox cannot start, opening a page
+fails with those same commands (`browser_sandbox_unavailable`, 503), never with
+the sandbox off.
 
 Computer use is off by default. `patch_browser_mouse` and
 `patch_browser_key` (acting by screen position) refuse to run until the user

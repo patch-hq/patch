@@ -42,6 +42,7 @@ import type {
   Response,
 } from 'playwright';
 import type { Logger } from 'pino';
+import { chromiumSandboxRefusal } from '@patch/wire/user-namespaces';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 import {
   PATCH_WEBDRIVER_INIT_SCRIPT,
@@ -65,13 +66,8 @@ export class BrowserNotInstalledError extends Error {
 /** Chromium refused to start with its sandbox on. NO FALLBACK: it is never launched without one. */
 export class BrowserSandboxError extends Error {
   readonly code = 'browser_sandbox_unavailable' as const;
-  constructor(executable: string, cause: Error) {
-    super(
-      "Chromium cannot start its sandbox on this host, and the agent's browser does not run without it. " +
-        'It needs the host to run as a user other than root, and unprivileged user namespaces. Where AppArmor ' +
-        `restricts those (Ubuntu 23.10 and later), add a profile for ${executable} that grants \`userns\`.`,
-      { cause },
-    );
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
     this.name = 'BrowserSandboxError';
   }
 }
@@ -601,8 +597,6 @@ const LAUNCH_OPTIONS = {
   chromiumSandbox: true,
   args: ['--disable-blink-features=AutomationControlled', '--disable-gpu'],
 };
-/** What Playwright, and Chromium run as root, say when the sandbox cannot start. */
-const SANDBOX_REFUSED = /Chromium sandboxing failed!|Running as root without --no-sandbox/;
 
 export class BrowserManager {
   private readonly tabsById = new Map<string, Tab>();
@@ -877,8 +871,8 @@ export class BrowserManager {
     try {
       return await start(chromium, { ...LAUNCH_OPTIONS, ...(env ? { env } : {}) });
     } catch (err) {
-      if (err instanceof Error && SANDBOX_REFUSED.test(err.message))
-        throw new BrowserSandboxError(chromium.executablePath(), err);
+      const refusal = chromiumSandboxRefusal(err, chromium.executablePath());
+      if (refusal !== undefined) throw new BrowserSandboxError(refusal, err);
       throw err;
     }
   }
