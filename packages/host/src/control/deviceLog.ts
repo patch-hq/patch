@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { deviceLog } from '@patch/wire/control';
-import type { DeviceLogPuller } from '../deviceLog.js';
-import { refuse } from './errors.js';
-import { asks, type RouteKit } from './kit.js';
+import { sinceToMs, type DeviceLogPuller } from '../deviceLog.js';
+import { askingChat } from './caller.js';
+import { Refusal, refuse } from './errors.js';
+import { serverDecides, type RouteKit } from './kit.js';
 
 export interface DeviceLogDeps {
   deviceLogs: DeviceLogPuller;
@@ -13,23 +14,16 @@ export function registerDeviceLog(app: FastifyInstance, kit: RouteKit, deps: Dev
   kit.route(
     app,
     deviceLog,
-    asks(({ body: { device, since } }) => ({
-      uses: [
-        {
-          action: 'computer.diagnostics',
-          subject: {
-            what: `Pull the developer log of device ${device}${since !== undefined ? ` for the last ${since}` : ''}`,
-          },
-        },
-      ],
-      value: { device, since },
-      run: async () => {
-        try {
-          return await deps.deviceLogs.pull(device, since);
-        } catch (err) {
-          throw refuse(502, 'device_log_unavailable', (err as Error).message);
-        }
-      },
-    })),
+    serverDecides(async ({ body: { device, since }, req, attempt }) => {
+      const sinceMs = sinceToMs(since, Date.now());
+      try {
+        return await attempt((asking) =>
+          deps.deviceLogs.pull(device, sinceMs, { ...askingChat(req), ...asking }),
+        );
+      } catch (err) {
+        if (err instanceof Refusal) throw err;
+        throw refuse(502, 'device_log_unavailable', (err as Error).message);
+      }
+    }),
   );
 }

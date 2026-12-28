@@ -8,12 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
-import type { ActionId } from '@patch/wire';
+import { ApprovalRequired, type ActionId } from '@patch/wire';
+import { deviceLog } from '@patch/wire/control';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { createMetaStore } from '../src/meta.js';
+import { ApprovalNeeded, type Asking } from '../src/permission/asking.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { needs as asksFor } from './helpers/approvalServer.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
 import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
@@ -77,6 +80,18 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   const archived: string[] = [];
   const askedAs: string[] = [];
   const snoozed: Array<{ sourceChatId: string; targetChatId: string }> = [];
+  const rang: string[] = [];
+  const windows: number[] = [];
+  let ran = 0;
+  /** The server's half: it asks for leave, and runs what comes with it. */
+  const decided = <T>(asking: Asking, answer: T): T => {
+    if (asking.approvalId === undefined) {
+      const use = { action: 'chat.voice', subject: { chat: 'T', what: 'w' } } as const;
+      throw new ApprovalNeeded(ApprovalRequired.parse(asksFor('a1', use)));
+    }
+    ran++;
+    return answer;
+  };
   const a = await buildControl(
     testControlDeps({
       localKey: LOCAL_KEY,
@@ -93,8 +108,18 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
         dropLink: () => false,
         floodBuffer: () => 0,
       },
-      endOpenCall: async () => false,
-      playCallClip: async () => 'no_call',
+      interruptOpenCall: async (_chat, _text, _caller, asking) => decided(asking, false),
+      endOpenCall: async (_chat, _goodbye, _caller, asking) => decided(asking, false),
+      playCallClip: async (_chat, _pcm, _caller, asking) => decided(asking, 'no_call' as const),
+      getHostLog: async (_caller, _target, _lines, asking) =>
+        decided(asking, { hostId: 'other', path: '/log', lines: [] }),
+      deviceLogs: {
+        pull: async (device, sinceMs, asker) => {
+          windows.push(sinceMs);
+          return decided(asker ?? {}, { device, path: '/log', lines: 0 });
+        },
+      },
+      emitWire: (event) => void rang.push(event.type),
     }),
   );
   app = a;
@@ -117,6 +142,9 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
     archived,
     askedAs,
     snoozed,
+    rang,
+    windows,
+    ran: () => ran,
     call,
   };
 }
@@ -147,15 +175,18 @@ const NAMING_A_CHAT: Array<
   ['GET', '/internal/files/T', undefined, 'chat.read'],
   ['GET', '/internal/diag/resume/T', undefined, 'chat.read'],
   ['POST', '/internal/call', { chatId: 'T' }, 'chat.voice'],
-  ['POST', '/internal/end_call', { chatId: 'T' }, 'chat.voice'],
-  ['POST', '/internal/play_call_audio', { chatId: 'T', source: CLIP }, 'chat.voice'],
 ];
 
-const TOOLS_OF_A_CHAT = new Set([
-  '/internal/call',
-  '/internal/end_call',
-  '/internal/play_call_audio',
-]);
+const TOOLS_OF_A_CHAT = new Set(['/internal/call']);
+
+/** Every request here that the server asks the person about, and this host does not. */
+const ASKED_BY_THE_SERVER: Array<[method: 'GET' | 'POST', url: string, body?: object]> = [
+  ['POST', '/internal/call', { chatId: 'T', message: 'hello' }],
+  ['POST', '/internal/end_call', { chatId: 'T' }],
+  ['POST', '/internal/play_call_audio', { chatId: 'T', source: CLIP }],
+  ['GET', '/internal/host-log?host=other'],
+  ['POST', deviceLog.path, { device: 'phone', since: '2h' }],
+];
 
 /** What a route answers once it runs, where a mock chat gives it nothing to work on: no query has run, and only a special thread can be turned off. */
 const RAN: Record<string, unknown[]> = {
@@ -226,6 +257,29 @@ describe('a route that names a chat', () => {
       const res = await t.call(chatAuth(t.me), method, asked.url, asked.body);
       expect(res.statusCode).toBe(200);
       expect(t.askedAs).toEqual([t.me]);
+    },
+  );
+
+  it.each(ASKED_BY_THE_SERVER)(
+    '%s %s is asked about by the server alone, and runs once with its leave',
+    async (method, url, body) => {
+      const no = await setup('deny');
+      const refused = naming(no.stranger, url, body).body;
+      const denied = await no.call(chatAuth(no.me), method, url, refused);
+      expect([denied.statusCode, denied.json().error]).toEqual([403, 'approval_denied']);
+      expect([no.ran(), no.rang]).toEqual([0, []]);
+      await app?.close();
+      daemon?.shutdown();
+
+      const yes = await setup('approve');
+      const allowed = naming(yes.stranger, url, body).body;
+      expect((await yes.call(chatAuth(yes.me), method, url, allowed)).statusCode).toBe(200);
+      expect(yes.ran()).toBe(1);
+      // No open call took the words, so what was allowed is rung with.
+      expect(yes.rang).toEqual(url === '/internal/call' ? ['patch.call'] : []);
+      // Asked again it is the same request to the digit, or the approval would not fit it.
+      expect(new Set(yes.windows).size).toBeLessThanOrEqual(1);
+      expect([...no.asked(), ...yes.asked()]).toEqual([]);
     },
   );
 

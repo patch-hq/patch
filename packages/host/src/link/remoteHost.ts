@@ -255,11 +255,17 @@ export function createRemoteHost(d: RemoteHostDeps) {
     },
     /** Act on a call another host runs: what came of it, `no_call` when there is none. */
     async callActionViaServer(
-      req: Target & { action: CallAction },
+      {
+        mayRingInstead,
+        ...req
+      }: Target & {
+        action: CallAction;
+        /** The caller may ring the chat unasked, so a server that cannot say a line into a call is no refusal. */
+        mayRingInstead?: true;
+      },
       asking: Asking,
     ): Promise<string> {
-      // Nothing is said into a call elsewhere through a server that cannot: the chat rings, as it did.
-      if (req.action.kind === 'say' && !movesCalls) return 'no_call';
+      if (mayRingInstead && req.action.kind === 'say' && !movesCalls) return 'no_call';
       assertServerMovesCalls('the call');
       return await callActions.call(
         (requestId) => ({ type: 'patch.call_action', requestId, ...req, ...asking }),

@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { HOST_CALLER_ID, type SensitiveUse, type WireEvent } from '@patch/wire';
+import type { FastifyInstance } from 'fastify';
+import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
 import {
   placeCall,
@@ -214,12 +213,11 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       }
       const said = message !== undefined && message.trim() !== '' ? message : undefined;
       return {
-        uses: onChat(
-          req,
-          targetChatId,
-          daemon,
-          chatVoice(targetChatId, said === undefined ? 'Ring from it' : `Ring from it: ${said}`),
-        ),
+        // Words are the server's to ask about, on their way to an open call; allowed, they are said or rung with.
+        uses:
+          said === undefined
+            ? onChat(req, targetChatId, daemon, chatVoice(targetChatId, 'Ring from it'))
+            : [],
         value: { targetChatId, message },
         run: async () => {
           if (daemon.chatState.get(targetChatId) === undefined) {
@@ -251,30 +249,17 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     }),
   );
 
-  /** What acting on `chatId`'s call needs here: nothing for a chat on another host, whose server decides. */
-  const onCallOf = (req: FastifyRequest, chatId: string, what: string): SensitiveUse[] =>
-    daemon.chatState.has(chatId) ? onChat(req, chatId, daemon, chatVoice(chatId, what)) : [];
-
   kit.route(
     app,
     endCall,
-    asks(({ body: { chatId, message }, req, attempt }) => {
+    serverDecides(async ({ body: { chatId, message }, req, attempt }) => {
       const callerChatId = callerChat(req);
-      const target = chatId ?? callerChatId;
       return {
-        uses: onCallOf(
-          req,
-          target,
-          message === undefined ? 'End it' : `End it, saying: ${message}`,
-        ),
-        value: { target, message },
-        run: async () => ({
-          ok: true,
-          ended: await attempt((asking) =>
-            deps.endOpenCall(target, message, callerChatId, asking),
-          ).catch((err: unknown) => {
-            throw err instanceof RemoteRelayError ? relayFailure(err) : err;
-          }),
+        ok: true,
+        ended: await attempt((asking) =>
+          deps.endOpenCall(chatId ?? callerChatId, message, callerChatId, asking),
+        ).catch((err: unknown) => {
+          throw err instanceof RemoteRelayError ? relayFailure(err) : err;
         }),
       };
     }),
@@ -283,9 +268,8 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(
     app,
     playCallAudio,
-    asks(async ({ body: { chatId, source }, req, attempt }) => {
+    serverDecides(async ({ body: { chatId, source }, req, attempt }) => {
       const callerChatId = callerChat(req);
-      const target = chatId ?? callerChatId;
       limit(`play-audio:${callerChatId}`);
       const pcm = await loadClip(source).catch((err: Error) => {
         throw refuse(
@@ -294,24 +278,18 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
           err instanceof ClipSourceError ? err.message : `could not read ${source}: ${err.message}`,
         );
       });
+      const outcome = await attempt((asking) =>
+        deps.playCallClip(chatId ?? callerChatId, pcm, callerChatId, asking),
+      ).catch((err: Error) => {
+        throw err instanceof Refusal ? err : refuse(409, 'audio_refused', err.message);
+      });
       return {
-        uses: onCallOf(req, target, `Play ${source} into it`),
-        value: { target, source, clip: createHash('sha256').update(pcm).digest('hex') },
-        run: async () => {
-          const outcome = await attempt((asking) =>
-            deps.playCallClip(target, pcm, callerChatId, asking),
-          ).catch((err: Error) => {
-            throw err instanceof Refusal ? err : refuse(409, 'audio_refused', err.message);
-          });
-          return {
-            ok: true,
-            played: outcome === 'played',
-            ...(outcome === 'no_call' ? { note: 'No voice call is open on this chat.' } : {}),
-            ...(outcome === 'cut_off'
-              ? { note: 'The user spoke over the clip, or the call ended.' }
-              : {}),
-          };
-        },
+        ok: true,
+        played: outcome === 'played',
+        ...(outcome === 'no_call' ? { note: 'No voice call is open on this chat.' } : {}),
+        ...(outcome === 'cut_off'
+          ? { note: 'The user spoke over the clip, or the call ended.' }
+          : {}),
       };
     }),
   );

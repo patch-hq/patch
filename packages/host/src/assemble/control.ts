@@ -1,4 +1,5 @@
-import { clipToBase64, runCallAction, type CallAction } from '../calls/callAction.js';
+import { createAskOfCall } from '../calls/askOfCall.js';
+import { clipToBase64 } from '../calls/callAction.js';
 import type { ClipOutcome } from '../audio/server.js';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
@@ -12,7 +13,6 @@ import type { AudioServerHandle } from '../audio/server.js';
 import type { createRemoteHost } from '../link/remoteHost.js';
 import type { createServerAsk } from '../serverAsk.js';
 import type { ServerApiClient } from '../accountsClient.js';
-import type { Asking } from '../permission/asking.js';
 import type { ApprovalGate } from '../permission/gate.js';
 import type { createServerLink } from '../serverLink.js';
 import type { assembleAccounts } from './accounts.js';
@@ -72,24 +72,12 @@ export async function assembleControl(d: ControlDeps) {
   const audioServer = d.audioServer;
   const meetings = d.meetings;
   const link = d.serverLink;
-  const actOnCall = async (
-    sourceChatId: string,
-    targetChatId: string,
-    action: CallAction,
-    asking: Asking,
-  ): Promise<string> => {
-    const here = await runCallAction(
-      { targetChatId, action },
-      { chatVoice: d.chatVoice, audioServer },
-    );
-    // A chat's call is run by the chat's host, so for a chat here that is the whole answer. A line to
-    // say goes to the call the user is on, whichever chat that is.
-    const answered =
-      here !== 'no_call' || (action.kind !== 'say' && daemon.chatState.has(targetChatId));
-    return !answered
-      ? await callActionViaServer({ sourceChatId, targetChatId, action }, asking)
-      : here;
-  };
+  const actOnCall = createAskOfCall({
+    daemon,
+    chatVoice: d.chatVoice,
+    audioServer,
+    callActionViaServer,
+  });
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
     logger: true,
