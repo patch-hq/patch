@@ -104,6 +104,8 @@ export class DetachedProcesses {
   private readonly start: (pid: number) => string | undefined;
   private readonly boot: () => number | undefined;
   private readonly spawnFn: typeof spawn;
+  /** Processes whose start time already matched their record, held while they stay alive: the poll asks again every few seconds and `ps` is a process spawn. */
+  private readonly confirmed = new Set<string>();
 
   constructor(deps: DetachedDeps = {}) {
     this.alive = deps.isAlive ?? isAlive;
@@ -129,10 +131,22 @@ export class DetachedProcesses {
     return this.start(pid);
   }
 
-  /** Alive AND the same process the record names. */
-  isOurs(ref: Pick<DetachedRef, 'pid' | 'pidStart'>): boolean {
-    if (!this.alive(ref.pid)) return false;
-    return ref.pidStart === undefined || this.start(ref.pid) === ref.pidStart;
+  /**
+   * Alive AND the same process the record names. A process that matched once is not asked of `ps` again while it stays
+   * alive (the start time of a live pid does not change, and a pid is not reused while its process lives); `fresh`
+   * asks `ps` regardless, for the one caller that acts on the answer.
+   */
+  isOurs(ref: Pick<DetachedRef, 'pid' | 'pidStart'>, fresh = false): boolean {
+    const key = `${ref.pid}:${ref.pidStart}`;
+    if (!this.alive(ref.pid)) {
+      this.confirmed.delete(key);
+      return false;
+    }
+    if (ref.pidStart === undefined) return true;
+    if (!fresh && this.confirmed.has(key)) return true;
+    if (this.start(ref.pid) !== ref.pidStart) return false;
+    this.confirmed.add(key);
+    return true;
   }
 
   stateOf(ref: DetachedRef): DetachedState {
@@ -155,7 +169,7 @@ export class DetachedProcesses {
   killGroup(ref: Pick<DetachedRef, 'pid' | 'pidStart'>, handle?: ChildProcess): void {
     const gone = handle
       ? handle.exitCode !== null || handle.signalCode !== null
-      : !this.isOurs(ref);
+      : !this.isOurs(ref, true);
     if (gone) return;
     try {
       process.kill(-ref.pid, 'SIGKILL');

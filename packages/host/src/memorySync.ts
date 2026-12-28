@@ -22,6 +22,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -79,6 +80,16 @@ export function createMemorySync(deps: MemorySyncDeps) {
     const tmp = `${manifestPath}.tmp`;
     writeFileSync(tmp, JSON.stringify(manifest), 'utf8');
     renameSync(tmp, manifestPath);
+  };
+  /**
+   * Files last found equal to the server's, by their size and mtime. This sync is their only owner: a file read again
+   * is one whose size or mtime moved, and a report that finds one unchanged skips reading it (every turn's end and every
+   * reconnect reads every file otherwise). A file reported as new or changed is not here, so it is read next time too.
+   */
+  const inStep = new Map<string, string>();
+  const stamp = (path: string): string => {
+    const st = statSync(path);
+    return `${st.size}:${st.mtimeMs}`;
   };
   const memoryDir = (dir: string): string => join(projectsRoot, dir, 'memory');
   const slot = (dir: string, file: string): string => `${dir}/${file}`;
@@ -216,10 +227,15 @@ export function createMemorySync(deps: MemorySyncDeps) {
     const present = new Set(filesIn(dir));
     const put: { id?: string; file: string; text: string }[] = [];
     for (const file of present) {
-      const text = readFileSync(join(memoryDir(dir), file), 'utf8');
-      const held = manifest.files[slot(dir, file)];
+      const path = join(memoryDir(dir), file);
+      const key = slot(dir, file);
+      const held = manifest.files[key];
+      const seen = stamp(path);
+      if (held !== undefined && inStep.get(key) === seen) continue;
+      const text = readFileSync(path, 'utf8');
       if (held === undefined) put.push({ file, text });
       else if (held.hash !== hashOf(text)) put.push({ id: held.id, file, text });
+      else inStep.set(key, seen);
     }
     const del = Object.entries(manifest.files)
       .filter(([k]) => k.startsWith(`${dir}/`) && !present.has(k.slice(dir.length + 1)))

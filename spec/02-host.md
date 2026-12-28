@@ -279,7 +279,7 @@ other chat's id (`03-wire-protocol.md`). The server's record, not this list,
 decides that a chat exists: a chat the host no longer lists stays on the server,
 and goes only when it is deleted or removed.
 
-Start-up offers the server the last few records of every loaded chat again,
+Start-up loads the chats a slice at a time and gives the event loop back between slices, so the number of chats never sets how long the host holds its main thread. A chat something names while start-up is between slices is loaded by that, and start-up passes it by. Start-up offers the server the last few records of every loaded chat again,
 for a host killed between writing a record and handing it to the outbox; the
 server drops a duplicate. It does so unless the previous run finished an orderly
 stop. A run marks that in its run record as the last act of the stop, after

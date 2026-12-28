@@ -312,13 +312,27 @@ function readOutputEnd(outputFile: string): { text: string; size: number; cut: b
 }
 
 export function readProgress(outputFile: string): WatchProgress {
+  return readProgressSince(outputFile).progress;
+}
+
+/** The output file's last line and time; a file whose size and mtime are those of `known` is not opened again. */
+export function readProgressSince(
+  outputFile: string,
+  known?: { progress: WatchProgress; size: number },
+): { progress: WatchProgress; size: number } {
   let st: ReturnType<typeof statSync>;
   try {
     st = statSync(outputFile);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { progress: {}, size: -1 };
     throw err;
   }
+  if (
+    known !== undefined &&
+    known.size === st.size &&
+    known.progress.lastOutputAt === Math.floor(st.mtimeMs)
+  )
+    return known;
   const len = Math.min(st.size, PROGRESS_TAIL_BYTES);
   const buf = Buffer.alloc(len);
   if (len > 0) {
@@ -339,8 +353,11 @@ export function readProgress(outputFile: string): WatchProgress {
     }
   }
   return {
-    ...(last !== undefined ? { lastLine: last } : {}),
-    lastOutputAt: Math.floor(st.mtimeMs),
+    progress: {
+      ...(last !== undefined ? { lastLine: last } : {}),
+      lastOutputAt: Math.floor(st.mtimeMs),
+    },
+    size: st.size,
   };
 }
 
@@ -366,7 +383,7 @@ export class WatchScheduler {
   private activeChats: Set<string> | null = null;
   private readonly records = new Map<string, Map<string, WatchRecord>>();
   /** Each watch's last output line and time as the tick (and every write) last saw them, so listing never reads a file. */
-  private readonly progress = new Map<string, WatchProgress>();
+  private readonly progress = new Map<string, { progress: WatchProgress; size: number }>();
 
   constructor(private readonly deps: WatchSchedulerDeps) {
     this.spawnFn = deps.spawnFn ?? spawn;
@@ -539,19 +556,22 @@ export class WatchScheduler {
    * is what notices it moved; an ended one is read once and kept.
    */
   progressOf(rec: WatchRecord): WatchProgress {
-    const held = this.progress.get(rec.taskId);
+    const held = this.progress.get(rec.taskId)?.progress;
     if (held !== undefined || rec.status === 'running') return held ?? {};
     return this.refreshProgress(rec);
   }
 
   /** Read the watch's output now and keep it; `moved` is whether it differs from what was kept. */
   private refreshProgress(rec: WatchRecord): WatchProgress & { moved: boolean } {
-    const next = readProgress(rec.outputFile);
     const was = this.progress.get(rec.taskId);
-    this.progress.set(rec.taskId, next);
+    const read = readProgressSince(rec.outputFile, was);
+    const next = read.progress;
+    this.progress.set(rec.taskId, read);
     return {
       ...next,
-      moved: was?.lastLine !== next.lastLine || was?.lastOutputAt !== next.lastOutputAt,
+      moved:
+        was?.progress.lastLine !== next.lastLine ||
+        was?.progress.lastOutputAt !== next.lastOutputAt,
     };
   }
 
