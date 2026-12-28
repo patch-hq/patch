@@ -16,9 +16,9 @@
 
 import type { Logger } from 'pino';
 import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
-import { JobCreateBody, JobPatchBody, type Job } from '@patch/wire/jobs';
+import { JOB_ID_REGEX, JobCreateBody, JobPatchBody, type Job } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
-import { JOB_ID_REGEX, type JobLogs } from './logs.js';
+import type { JobLogs } from './logs.js';
 import { JobValidationError } from './validate.js';
 import type { JobsInterface } from './types.js';
 

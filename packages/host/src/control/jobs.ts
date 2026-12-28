@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { agentsControlChatsOff } from '@patch/wire';
-import { startUnder } from '../chat/confinement.js';
+import { startUnder, toolsOffIn } from '../chat/confinement.js';
 import { FolderNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import {
@@ -12,6 +12,9 @@ import {
   type JobPatchBody,
   type JobsStore,
 } from '../jobs-interface.js';
+import { reachesHostKeys } from '../keyGuard.js';
+import { patchHomeOf } from '../meta.js';
+import { prompts } from '../promptStore.js';
 import { planWebhookWatch } from '../webhookWatch.js';
 import {
   jobCreate,
@@ -45,6 +48,8 @@ function parseRunsLimit(raw: string | number | undefined): number {
   }
   return Math.min(5000, n);
 }
+
+const STARTS_A_CHAT: ReadonlySet<JobAction['type']> = new Set(['spawn', 'continue']);
 
 /** The URL path a watch's sender posts to: its address, not the job. */
 function hookPathOf(job: { id: string; trigger: { type: string; address?: string } }): string {
@@ -105,7 +110,14 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   };
 
   /** The folder a job's command runs in when a chat writes it: a command run unasked, as a watch is. */
-  const commandFolder = (chatId: string, at: { hostId: string; folder: string }): string => {
+  const commandFolder = (
+    chatId: string,
+    at: { hostId: string; folder: string; command: string },
+  ): string => {
+    const guard = { patchHome: patchHomeOf(daemon.metaStore), cwd: at.folder };
+    if (reachesHostKeys('patch_job', { command: at.command }, guard)) {
+      throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
+    }
     try {
       return startUnder(
         'patch_watch',
@@ -124,6 +136,14 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       return { ...action, chatId: reaching(req, action.chatId, daemon) };
     }
     if (action.type === 'script') return { ...action, folder: commandFolder(chatId, action) };
+    // Another job's chat is outside the caller's lineage, and runs under its own mode.
+    if (
+      action.type === 'continue' &&
+      action.shareKey === true &&
+      !daemon.opts.agentsControlChats()
+    ) {
+      throw switchOff(req, 'a job that joins other jobs’ chats (shareKey)');
+    }
     const { folder, permissionMode } = {
       ...action,
       ...spawnStart(daemon, req, { ...action, hidden: action.startHidden }, action.hostId),
@@ -157,12 +177,26 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     return { ...written(req, body), ownerChatId: caller.chatId };
   };
 
-  /** A write by a restricted chat is marked so: the job's runs are restricted. */
-  const marked = <B extends object>(req: FastifyRequest, body: B): B & { restricted?: true } => {
+  /**
+   * A chat's write carries what holds that chat: a restricted one marks the job so, and its
+   * switched-off tools are off in every chat the job starts. An edit that names no action may
+   * still change what such a chat is told, so it carries them too.
+   */
+  const marked = <B extends Pick<JobPatchBody, 'action' | 'disabledTools' | 'restricted'>>(
+    req: FastifyRequest,
+    body: B,
+  ): B => {
     const caller = callerOf(req);
-    return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId)
-      ? { ...body, restricted: true as const }
-      : body;
+    if (caller.kind !== 'chat') return body;
+    const starts = body.action === undefined || STARTS_A_CHAT.has(body.action.type);
+    const off = starts ? toolsOffIn(daemon.chatState.require(caller.chatId)) : [];
+    return {
+      ...body,
+      ...(daemon.permissionMode.restrictedNow(caller.chatId) ? { restricted: true as const } : {}),
+      ...(off.length > 0
+        ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] }
+        : {}),
+    };
   };
 
   kit.cliRoute(app, jobsList, async ({ req }) => ({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChatSummary } from '@patch/wire';
+import { SENSITIVE_ACTIONS_PROTOCOL, type ChatSummary } from '@patch/wire';
 import type { Permission, Request } from '../../src/permissions/permit.js';
 import { use } from '../../src/permissions/stance.js';
 import { cardFrom, permissionsRig, surfaceCaller } from '../helpers/permissions-rig.js';
@@ -34,6 +34,32 @@ const send = (chat: string, text = 'hello', over: Partial<Request> = {}): Reques
 });
 const as = (chatId: string, over: object = {}) => ({ asker: { hostId: 'h1', chatId, ...over } });
 const why = (p: Permission): string => (p.ok ? 'ok' : p.refusal.error);
+
+describe('the chat a card is shown on', () => {
+  const nested: Record<string, ChatSummary> = {
+    ...rows,
+    deep: row('deep', { subagentOf: 'helper' }),
+    ring: row('ring', { subagentOf: 'ring2' }),
+    ring2: row('ring2', { subagentOf: 'ring' }),
+  };
+  const asking = (r: ReturnType<typeof rig>, chatId: string) =>
+    r.permissions.permit(send('other', 'x', as(chatId)));
+
+  it('is the one a person has open, past every subagent between, and so is what is allowed there', async () => {
+    const r = permissionsRig((id) => nested[id]);
+    const { approvalId } = cardFrom(await asking(r, 'deep'));
+    expect(r.approvals.waiting(approvalId)?.cardChatId).toBe('me');
+    r.allowances.allow('me', 'other-chats');
+    expect(await asking(r, 'deep')).toEqual({ ok: true });
+    const sees = await r.permissions.sees({ hostId: 'h1', chatId: 'deep' });
+    expect(sees(rows['other']!)).toBe(true);
+  });
+
+  it('is found even where the records go round in a ring', async () => {
+    const r = permissionsRig((id) => nested[id]);
+    expect(why(await asking(r, 'ring'))).toBe('approval_required');
+  });
+});
 
 describe('naming the chats a request reaches', () => {
   const title = 'A long title shared by both chats '.repeat(5).trim();
@@ -221,7 +247,7 @@ describe('answering', () => {
   it('counts only from an app a person drives', async () => {
     const r = rig();
     const { approvalId } = cardFrom(await r.permissions.permit(send('other')));
-    const cli = { surfaceId: 'terminal', protocol: 24 };
+    const cli = { surfaceId: 'terminal', protocol: SENSITIVE_ACTIONS_PROTOCOL };
     expect(r.answer(approvalId, 'approve', cli)).toHaveProperty('refused');
     expect(r.answer(approvalId, 'deny', cli)).toHaveProperty('refused');
     expect(r.approvals.waiting(approvalId)).toBeDefined();
@@ -235,7 +261,7 @@ describe('answering', () => {
     );
     const { approvalId, card } = cardFrom(await r.permissions.permit(mint()));
     expect(card.canAlways).toBe(false);
-    const tablet = { surfaceId: 'tablet', protocol: 24 };
+    const tablet = { surfaceId: 'tablet', protocol: SENSITIVE_ACTIONS_PROTOCOL };
     expect(r.answer(approvalId, 'approve', tablet)).toHaveProperty('refused');
     expect(r.answer(approvalId, 'approve_with_session_allow')).toHaveProperty('refused');
     expect(r.allowances.list()).toEqual([]);

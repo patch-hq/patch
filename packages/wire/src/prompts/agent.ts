@@ -342,4 +342,9 @@ Classifier response: {reason}`,
     title: 'Refused: a command that detaches',
     default: `Refused: this command starts something meant to outlive it (nohup, setsid, disown or a backgrounded subshell). Nothing would tell you when it finished or hand you its output. Use patch_watch(command, description, timeoutSec) instead: the host runs it, keeps it across restarts, shows what it has printed with patch_watch_output, and wakes this chat with the result when it ends. A plain \`&\` that only needs to live as long as this command is fine.`,
   }),
+  denial({
+    id: 'denial.host-keys',
+    title: "Refused: a call that reaches this host's keys",
+    default: `Refused: this call names or would read files in Patch's own folder that hold this computer's keys and sign-ins, or, in a run started by outside content, a part of that folder this chat is not given. No permission mode allows it. Do not look for another way to them. The patch command and the patch tools already work as this chat without them. If this was a search or copy over a wide folder, name a narrower one. If it only mentioned such a file in text, leave its path out.`,
+  }),
 ];

@@ -1,4 +1,3 @@
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { Request, Uses } from '../permit.js';
 import {
   field,
@@ -18,10 +17,6 @@ export const readChat =
   (what: 'recent' | 'history' | 'files' | 'diagnostics'): Subject =>
   (req) =>
     need('chat.read', { chat: chatOf(req), what });
-
-/** `patch_manager` reads the Manager's own row; any other chat's is a read of that chat. */
-export const readChatRow: Subject = (req, look) =>
-  chatOf(req) === SPECIAL_THREAD_IDS.manager ? 'open' : readChat('recent')(req, look);
 
 /** A change to the chat the route names, with everything the request says about it. */
 export const changeChat =

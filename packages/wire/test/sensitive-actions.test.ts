@@ -36,6 +36,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'chat.change': { chat: 'c1', change: 'Rename', value: 'v' },
   'chat.voice': { chat: 'c1', what: 'Speak' },
   'chat.call': { fromChat: 'c1', toChat: 'c2', text: 't' },
+  'job.read': { job: 'j', what: 'Its runs' },
   'job.change': { job: 'j', change: 'Disable', value: 'v' },
   'job.create-lasting': { name: 'n', trigger: 'daily', folder: '/f', does: 'd' },
   'job.create-hidden': { name: 'n', trigger: 'daily', folder: '/f', does: 'd' },

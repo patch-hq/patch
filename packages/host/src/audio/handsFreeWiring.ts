@@ -11,7 +11,7 @@ import type { WhisperBackend } from './whisper.js';
 
 export type HandsFreeDeps = Pick<
   AudioServerOptions,
-  'makeVad' | 'makeTimeline' | 'loadTurnDetector' | 'voiceAgentLink'
+  'makeVad' | 'makeTimeline' | 'loadTurnDetector'
 > & { transcriber: () => WhisperBackend };
 
 /**
@@ -74,7 +74,10 @@ export function makeHandsFree(
           turn.finish();
           io.sendAudio({ type: 'audio.transcript_final', sessionId, text });
           // A spoken yes / no answers a waiting permission.
-          if (gate.acting === 'owner') deps.voiceAgentLink?.answerPermission(chatId, text);
+          if (entry.session.answerPermission(text)) {
+            io.sendAudio({ type: 'audio.state', sessionId, state: 'listening' });
+            return;
+          }
           entry.session.injectTranscript(text).catch((err: Error) => {
             log.warn({ err: err.message }, 'audio: hands-free turn could not be handed on');
           });

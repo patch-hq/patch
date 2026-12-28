@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished } from 'vitest';
-import type { ChatSummary, SensitiveActionsMode } from '@patch/wire';
+import {
+  SENSITIVE_ACTIONS_PROTOCOL,
+  type ChatSummary,
+  type SensitiveActionsMode,
+} from '@patch/wire';
 import type { SurfaceCaller } from '../../src/caller/caller.js';
 import { Allowances } from '../../src/permissions/allowances.js';
 import { sensitiveAnswers } from '../../src/permissions/answers.js';
@@ -32,7 +36,7 @@ export function permissionsRig(
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const errors: unknown[] = [];
   const logger = { error: (...a: unknown[]) => void errors.push(a) } as never;
-  const state = { mode, protocol: 24, now: 1_000_000 };
+  const state = { mode, protocol: SENSITIVE_ACTIONS_PROTOCOL, now: 1_000_000 };
   /** The apps signed in now, by surface id. */
   const apps = new Map<string, SurfaceCaller>([['phone', surfaceCaller()]]);
   const allowances = new Allowances(join(dir, 'always-allowed.json'), logger);
@@ -69,7 +73,7 @@ export function permissionsRig(
         | 'deny'
         | 'approve_with_session_allow'
         | 'approve_with_edits' = 'approve',
-      from = { surfaceId: 'phone', protocol: 24 },
+      from = { surfaceId: 'phone', protocol: SENSITIVE_ACTIONS_PROTOCOL },
     ) =>
       answers(
         {

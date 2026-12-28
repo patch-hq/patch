@@ -89,6 +89,11 @@ const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   tv: ['device'],
 };
 
+/** Whether a credential of kind `holder` may do everything one of kind `other` may. */
+export function kindCovers(holder: SurfaceKind, other: SurfaceKind): boolean {
+  return SURFACE_SCOPES[other].every((scope) => SURFACE_SCOPES[holder].includes(scope));
+}
+
 const publicCaller = (expired = false): PublicCaller => ({
   kind: 'public',
   scopes: [],
@@ -130,7 +135,8 @@ export const hasPersonsWord = (caller: AuthedCaller): boolean =>
 export const isPerson = (caller: AuthedCaller): boolean =>
   isPersonsApp(caller) && onBehalfOf(caller) === undefined;
 
-const onBehalfOf = (caller: AuthedCaller): string | undefined =>
+/** The chat whose agent this is really from, when it runs as a person. */
+export const onBehalfOf = (caller: AuthedCaller): string | undefined =>
   caller.kind === 'surface' ? caller.onBehalfOf : undefined;
 
 /** The app a person drives with this surface id, while it is signed in: who an approval counts from. */

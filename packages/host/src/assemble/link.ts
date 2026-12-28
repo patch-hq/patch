@@ -217,7 +217,9 @@ export function assembleLink(d: LinkDeps) {
       'host.record_import_ack': (event) => {
         greeting.recordImportAck(event.chatId);
       },
-      'host.reconciled': () => daemon.startup.resumeAfterReconciliation(),
+      'host.reconciled': () => {
+        void daemon.startup.resumeAfterReconciliation().then(() => memories.resumed());
+      },
       'chat.queue_held': (event) =>
         daemon.pending.setQueueHeld(event.chats, event.complete === true),
       'memory.changes': (event) => memories.apply(event),

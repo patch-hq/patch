@@ -1144,6 +1144,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // POST /api/auth/signin/:id/approve — returns the code to type on the new device.
   app.post(
     '/api/auth/signin/:id/approve',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     authed(deps.registry, async (req, reply, auth) => {
       if (!hasPersonsWord(auth)) return reply.code(403).send(FROM_AN_APP);
       const { id } = req.params as { id: string };

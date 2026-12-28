@@ -9,6 +9,7 @@ const PLAIN: ChatMenuState = {
   archived: false,
   active: true,
   disabled: false,
+  hasGoal: false,
   noTasks: false,
   hasThreads: false,
 };
@@ -16,6 +17,13 @@ const ids = (chatId: string, over: Partial<ChatMenuState> = {}): string[] =>
   chatMenuItems(chatId, { ...PLAIN, ...over }).map((i) => i.id);
 
 describe('chatMenuItems', () => {
+  it('offers to edit a goal that is set, and to set one that is not', () => {
+    const goal = (hasGoal: boolean) =>
+      chatMenuItems('c1', { ...PLAIN, hasGoal }).find((i) => i.id === 'goal')?.label;
+    expect(goal(false)).toBe('Set goal…');
+    expect(goal(true)).toBe('Edit goal');
+  });
+
   it('a regular chat gets the lifecycle set in order, Delete last', () => {
     expect(ids('c1')).toEqual([
       'rename',

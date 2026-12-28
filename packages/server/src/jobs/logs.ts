@@ -23,17 +23,12 @@ import {
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { assertValidAddressId } from './webhook/addresses.js';
-import { WebhookLastRequest, type JobRunStatus, type WebhookLast } from '@patch/wire/jobs';
-
-/**
- * Canonical jobId format. JobStore.create generates `j_<ulid>` (Crockford
- * base32 ULID, 26 chars). We assert this on every leaf-level filesystem
- * touch so a path-traversal jobId can NEVER write outside the dataDir.
- *
- * NO FALLBACK: validators throw `InvalidJobIdError` rather than silently
- * coercing.
- */
-export const JOB_ID_REGEX = /^j_[0-9A-HJKMNP-TV-Z]{26}$/;
+import {
+  JOB_ID_REGEX,
+  WebhookLastRequest,
+  type JobRunStatus,
+  type WebhookLast,
+} from '@patch/wire/jobs';
 
 /**
  * Most rows a runs/webhooks read returns. The files are append-only and never
@@ -49,6 +44,7 @@ export class InvalidJobIdError extends Error {
   }
 }
 
+/** Asserted on every leaf-level filesystem touch, so no job id can write outside the data dir. */
 export function assertValidJobId(jobId: string): void {
   if (!JOB_ID_REGEX.test(jobId)) throw new InvalidJobIdError(jobId);
 }

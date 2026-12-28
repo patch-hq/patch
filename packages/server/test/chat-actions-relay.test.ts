@@ -6,7 +6,12 @@
 import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
-import { SPECIAL_THREAD_IDS, type SensitiveActionsMode, type WireEvent } from '@patch/wire';
+import {
+  SENSITIVE_ACTIONS_PROTOCOL,
+  SPECIAL_THREAD_IDS,
+  type SensitiveActionsMode,
+  type WireEvent,
+} from '@patch/wire';
 import { registerChatActionRelay } from '../src/chat-actions-relay.js';
 import type { ChatState } from '../src/chat-state.js';
 import type { HostLink } from '../src/host-link.js';
@@ -463,9 +468,23 @@ describe('patch.spawn', () => {
   } as unknown as WireEvent;
 
   it('carries a restricted chat’s restriction to another computer', async () => {
-    const h = harness({ protocol: 24 });
+    const h = harness({ protocol: SENSITIVE_ACTIONS_PROTOCOL });
     await h.feed(restricted);
     expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { restricted: true } }]);
+  });
+
+  it('starts nothing on a computer too old to keep the asking chat’s switched-off tools off', async () => {
+    const off = spawnFrame({ disabledTools: ['Bash'] });
+    const current = harness({ protocol: SENSITIVE_ACTIONS_PROTOCOL });
+    await current.feed(off);
+    expect(current.sent).toMatchObject([
+      { hostId: 'host-b', event: { type: 'patch.spawn', disabledTools: ['Bash'] } },
+    ]);
+    const old = harness({ protocol: 23 });
+    await old.feed(off);
+    expect(old.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, error: { code: 'capability_unsupported' } } },
+    ]);
   });
 
   it('starts nothing on a computer too old to restrict it', async () => {
@@ -585,7 +604,7 @@ describe('what an agent may do to another chat', () => {
   });
 
   it.each(actions)('%s outside the lineage runs once a person approves it', async (_, frame) => {
-    const h = harness({ chats, mode: 'ask', protocol: 24 });
+    const h = harness({ chats, mode: 'ask', protocol: SENSITIVE_ACTIONS_PROTOCOL });
     const event = { sourceChatId: 'me', targetChatId: 'stranger' };
     await h.feed(frame(event));
     const refused = h.sent[0]!.event as unknown as { sensitive: { approvalId: string } };
@@ -604,7 +623,7 @@ describe('what an agent may do to another chat', () => {
     const h = harness({
       chats: { ...chats, stranger: { hostId: 'host-b', status: 'archived' } },
       mode: 'ask',
-      protocol: 24,
+      protocol: SENSITIVE_ACTIONS_PROTOCOL,
     });
     const event = { sourceChatId: 'me', targetChatId: 'stranger', goal: 'win' };
     await h.feed(sendFrame(event));
@@ -634,7 +653,7 @@ describe('what an agent may do to another chat', () => {
 
   it("leaves a start to a host that asks about it itself, and says an older one's cannot be asked about", async () => {
     const start = spawnFrame({ sourceChatId: 'me' });
-    const asks = harness({ chats, mode: 'ask', protocol: 24 });
+    const asks = harness({ chats, mode: 'ask', protocol: SENSITIVE_ACTIONS_PROTOCOL });
     await asks.feed(start);
     expect(asks.sent).toMatchObject([{ hostId: 'host-b', event: start }]);
     asks.dispose();

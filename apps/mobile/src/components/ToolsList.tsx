@@ -15,7 +15,13 @@ import React from 'react';
 import { ScrollView, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { agentToolGroupOf, PROMPT_CATALOGUE } from '@patch/wire';
-import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreference } from '@patch/client';
+import {
+  TOOL_CATALOG,
+  type ToolCategory,
+  useDisabledTools,
+  useToolsStore,
+  usePreference,
+} from '@patch/client';
 import { promptHref } from './settings/rows/PromptRow';
 import { SettingsButton } from './settings/ui';
 import { space, textMin, typography, useTheme } from '../lib/theme';
@@ -60,9 +66,8 @@ function ToolPromptLink({ tool }: { tool: string }): React.ReactElement | null {
 
 export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
   const colors = useTheme();
-  const disabledByChat = useToolsStore((s) => s.disabledByChat);
+  const disabled = useDisabledTools(chatId);
   const toggle = useToolsStore((s) => s.toggle);
-  const disabled = disabledByChat[chatId] ?? [];
   // Groups of Patch's tools switched off for every chat (Settings → Tools).
   const groupsOff = usePreference((p) => p.agentToolGroupsOff);
 

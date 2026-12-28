@@ -19,6 +19,8 @@ export interface ConnectedSurface {
   surfaceKind: SurfaceKind;
   /** The wire protocol the app said in its hello. */
   protocol: number;
+  /** When its credential runs out (unix seconds) and the socket is closed; null for a screen's, which does not. */
+  expiresAt: number | null;
   /**
    * Chats this surface is actively watching for *detail-level* events
    * (chat.message / chat.tool_call / chat.tool_result). Populated by

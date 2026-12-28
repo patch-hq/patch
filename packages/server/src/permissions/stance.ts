@@ -80,7 +80,7 @@ export const textField = (body: unknown, name: string): string | undefined => {
   return typeof value === 'string' && value !== '' ? value : undefined;
 };
 
-const isRecord = (body: unknown): body is Record<string, unknown> =>
+export const isRecord = (body: unknown): body is Record<string, unknown> =>
   body !== null && typeof body === 'object' && !Array.isArray(body);
 
 /** A text as a card shows it: a card has no line for an empty one, and emptying something is a change. */

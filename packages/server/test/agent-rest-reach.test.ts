@@ -1,0 +1,189 @@
+// The server holds an agent to the account's sensitive actions setting on its REST routes itself
+// (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { callerRig } from './helpers/caller-rig.js';
+
+type Rig = Awaited<ReturnType<typeof callerRig>>;
+
+const HOST = 'host-a';
+const OTHER = 'host-b';
+const AGENT = 'agent-a';
+
+const ACROSS_ACCOUNT: Array<[method: string, path: string, body?: object]> = [
+  ...[HOST, OTHER].flatMap((h): Array<[string, string, object?]> => {
+    const files = `/api/hosts/${h}/files`;
+    return [
+      ['GET', `${files}?path=/tmp`],
+      ['GET', `${files}/content?path=/tmp/a`],
+      ['GET', `${files}/head?path=/tmp/a`],
+      ['GET', `${files}/status?path=/tmp/a`],
+      ['GET', `${files}/raw?path=/tmp/a.png`],
+      ['GET', `${files}/places`],
+      ['GET', `${files}/recent`],
+      ['PUT', `${files}/content`, { path: '/tmp/a', content: 'x', baseVersion: 'v' }],
+      ['POST', `${files}/create`, { path: '/tmp/a' }],
+      ['POST', `${files}/mkdir`, { path: '/tmp/d' }],
+      ['POST', `${files}/delete`, { path: '/tmp/a' }],
+      ['POST', `${files}/rename`, { path: '/tmp/a', to: '/tmp/b' }],
+      ['GET', `/api/folders/browse?hostId=${h}`],
+      ['POST', `/api/folders/create?hostId=${h}&dir=/tmp/new`],
+      ['POST', `/api/browser-use/${h}/stop`],
+    ];
+  }),
+  ['GET', '/api/browser-use'],
+  ['GET', '/api/memories'],
+  ['GET', '/api/memories/m1'],
+];
+
+describe('an agent’s REST calls, held to the account setting by the server', () => {
+  let rig: Rig;
+  let person: { authorization: string };
+
+  beforeAll(async () => {
+    rig = await callerRig({ hostAnswerWaitMs: 10, spawnErrorWaitMs: 10 });
+    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+    for (const host of [HOST, OTHER]) {
+      await rig.host(host);
+      rig.hostLink.addOnlineHost(host);
+    }
+    person = await rig.surface('web');
+    const chats: Array<[chatId: string, hostId: string, parentChatId?: string]> = [
+      [AGENT, HOST],
+      ['child', OTHER, AGENT],
+      ['stranger', HOST],
+      ['elsewhere', OTHER],
+    ];
+    for (const [chatId, hostId, parentChatId] of chats) {
+      await rig.hostLink.emit(
+        {
+          type: 'chat.spawned',
+          hostId,
+          chatId,
+          folder: '/tmp/chat',
+          ...(parentChatId === undefined ? {} : { parentChatId }),
+        } as WireEvent,
+        hostId,
+      );
+    }
+    await rig.chatState.settled();
+    await rig.store.records.append(
+      chats.map(
+        ([chatId], i) =>
+          ({
+            type: 'chat.message',
+            chatId,
+            seq: 0,
+            role: 'user',
+            content: `said in ${chatId}`,
+            createdAt: 2000 + i,
+          }) as WireEvent,
+      ),
+    );
+  });
+  afterAll(() => rig.close());
+
+  const setMode = async (sensitiveActions: 'off' | 'always') => {
+    const res = await rig.app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      headers: person,
+      payload: { sensitiveActions },
+    });
+    expect(res.statusCode).toBe(200);
+  };
+
+  const listed = async (from: string, asking?: string) => {
+    const res = await rig.bridge(from, 'GET', '/api/chats', undefined, asking);
+    expect(res.status).toBe(200);
+    return (res.body as { chats: { chatId: string }[] }).chats.map((c) => c.chatId).sort();
+  };
+  const activity = async (from: string, asking?: string) => {
+    const path = '/api/activity?since=1000&until=9000';
+    const res = await rig.bridge(from, 'GET', path, undefined, asking);
+    expect(res.status).toBe(200);
+    return (res.body as { messages: { chatId: string }[] }).messages.map((m) => m.chatId).sort();
+  };
+  const EVERY = [AGENT, 'child', 'elsewhere', 'stranger'];
+
+  it('off: files, folders, browser use and memories are refused, and no host is asked', async () => {
+    await setMode('off');
+    const before = rig.hostLink.sent.length;
+    for (const [method, path, body] of ACROSS_ACCOUNT) {
+      const res = await rig.bridge(HOST, method, path, body, AGENT);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.body, `${method} ${path}`).toMatchObject({ error: 'sensitive_off' });
+    }
+    const asked = rig.hostLink.sent.slice(before).map((s) => s.event.type);
+    expect(asked.filter((type) => type !== 'patch.api.response')).toEqual([]);
+  });
+
+  it('off: the chat list and activity show the agent its lineage and nothing else', async () => {
+    await setMode('off');
+    expect(await listed(HOST, AGENT)).toEqual([AGENT, 'child']);
+    expect(await activity(HOST, AGENT)).toEqual([AGENT, 'child']);
+    // The agent is on host-a: host-b naming it is shown nothing.
+    for (const path of ['/api/chats', '/api/activity']) {
+      const res = await rig.bridge(OTHER, 'GET', path, undefined, AGENT);
+      expect(res.body, path).toMatchObject({ error: 'never_for_agents' });
+    }
+  });
+
+  it('off: artifacts are listed for a chat the agent reaches and no other', async () => {
+    await setMode('off');
+    const list = (chatId: string) =>
+      rig.bridge(HOST, 'GET', `/api/chats/${chatId}/artifacts`, undefined, AGENT);
+    expect((await list('child')).status).toBe(200);
+    expect((await list('stranger')).status).toBe(403);
+    expect((await list('elsewhere')).status).toBe(403);
+  });
+
+  it('the host itself, and an agent where the setting is always, are shown the whole account', async () => {
+    await setMode('off');
+    expect(await listed(HOST)).toEqual(EVERY);
+    expect(await activity(HOST)).toEqual(EVERY);
+    expect((await rig.bridge(HOST, 'GET', '/api/memories')).status).toBe(200);
+    await setMode('always');
+    expect(await listed(HOST, AGENT)).toEqual(EVERY);
+    expect(await activity(HOST, AGENT)).toEqual(EVERY);
+    expect((await rig.bridge(HOST, 'GET', '/api/memories', undefined, AGENT)).status).toBe(200);
+  });
+
+  it('a chat and a job it starts over REST keep the tools off that a person switched off in its own', async () => {
+    await setMode('always');
+    await rig.hostLink.emit(
+      { type: 'chat.state', hostId: HOST, chatId: AGENT, disabledTools: ['Bash'] } as WireEvent,
+      HOST,
+    );
+    await rig.chatState.settled();
+    const before = rig.hostLink.sent.length;
+    const start = { hostId: OTHER, folder: '/tmp/chat', prompt: 'go' };
+    await rig.bridge(HOST, 'POST', '/api/chats', start, AGENT);
+    expect(rig.hostLink.sent.slice(before).map((s) => s.event)).toContainEqual(
+      expect.objectContaining({ type: 'chat.spawn_request', disabledTools: ['Bash'] }),
+    );
+
+    const job = {
+      name: 'nightly',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'spawn', ...start },
+    };
+    const made = await rig.bridge(HOST, 'POST', '/api/jobs', job, AGENT);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const { id } = made.body as { id: string };
+    expect(rig.jobs.get(id)?.disabledTools).toEqual(['Bash']);
+
+    const byPerson = await rig.app.inject({
+      method: 'POST',
+      url: '/api/jobs',
+      headers: person,
+      payload: job,
+    });
+    const theirs = (byPerson.json() as { id: string }).id;
+    expect(rig.jobs.get(theirs)?.disabledTools).toBeUndefined();
+    const edit = await rig.bridge(HOST, 'PATCH', `/api/jobs/${theirs}`, { name: 'mine' }, AGENT);
+    expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+    expect(rig.jobs.get(theirs)?.disabledTools).toEqual(['Bash']);
+  });
+});

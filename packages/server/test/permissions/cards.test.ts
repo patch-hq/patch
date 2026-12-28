@@ -130,6 +130,13 @@ describe('a card shows everything the request does', () => {
     });
   });
 
+  it('reading a job is asked for as that, by name', async () => {
+    const lines = async (what = '') => (await cardOf('GET', `/api/jobs/j-1${what}`)).lines;
+    expect(await lines()).toEqual(['Job: j-1', 'Reads: What it does and when']);
+    expect(await lines('/runs')).toEqual(['Job: j-1', 'Reads: Its past runs']);
+    expect(await lines('/queue')).toEqual(['Job: j-1', 'Reads: The runs waiting']);
+  });
+
   it('follows and stops a sign-in it was allowed to start without asking again', async () => {
     for (const [method, path, status] of [
       ['GET', '/api/accounts/claude-code/signin/s1', 410],
@@ -149,7 +156,9 @@ it('a job that runs a command is asked for as that when only the server knows ou
   const { permissions, restrictedTurns } = permissionsRig(
     (chatId) => ({ chatId, hostId: 'h1', name: 'Mine', status: 'active' }) as ChatSummary,
   );
-  const judge = agentJudge(permissions, {} as Lookups);
+  const judge = agentJudge(permissions, {
+    chat: async () => undefined,
+  } as Partial<Lookups> as Lookups);
   const cardFor = async (): Promise<string> => {
     const req = {
       method: 'POST',

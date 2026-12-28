@@ -104,7 +104,7 @@ export class Permissions {
     const source = await chats.open(asker.chatId);
     if (source?.hostId !== asker.hostId) return this.refuse('never_for_agents', uses);
 
-    const cardChatId = source.subagentOf ?? source.chatId;
+    const cardChatId = await this.personsChat(source);
     const restricted = this.isRestricted(asker);
     const chatIds = new Set(uses.flatMap(chatsOf));
     const reached = await this.rows(chatIds);
@@ -173,12 +173,25 @@ export class Permissions {
         mode: this.deps.mode(),
         mints: false,
         restricted: this.isRestricted(asker),
-        allowed: this.deps.allowances.allows(source.subagentOf ?? chatId, 'other-chats'),
+        allowed: this.deps.allowances.allows(await this.personsChat(source), 'other-chats'),
         inLineage: false,
       },
     ]);
     if (everyChat === 'allow') return () => true;
     return (row) => inLineage(lineageOf(source), lineageOf(row));
+  }
+
+  /** The chat a person has open for this one: itself, or the one its subagents hang from, however deep. */
+  private async personsChat({ chatId, subagentOf }: ChatSummary): Promise<string> {
+    const passed = new Set([chatId]);
+    let at = chatId;
+    let next = subagentOf;
+    while (next !== undefined && !passed.has(next)) {
+      at = next;
+      passed.add(at);
+      next = (await this.deps.chats.open(at))?.subagentOf;
+    }
+    return at;
   }
 
   refuse(error: SensitiveRefusalCode, uses: Uses, reason?: string): Permission & { ok: false } {

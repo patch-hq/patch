@@ -1,3 +1,4 @@
+import { NOT_A_CHAT_ID, safeChatId } from '../../chat-id.js';
 import type { RefuseAway } from '../../host-away-refusal.js';
 import { type WireEvent } from '@patch/wire';
 import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
@@ -241,6 +242,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.
       const chatId = event.chatId ?? deps.idGenerator();
+      if (!safeChatId(chatId)) {
+        sendControlError(conn, 'invalid_frame', NOT_A_CHAT_ID, chatId);
+        return;
+      }
       // The chat is filed under its task here; the host's schema does not know the field.
       // A task that has gone since the surface drew it is reported, and the chat still
       // starts (Unsorted) so what the user typed is not lost.
