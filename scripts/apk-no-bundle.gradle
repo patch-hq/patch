@@ -1,0 +1,10 @@
+// A gradle init script for the release lint without a release build (test.yml § phone). Lint asks
+// for the bundle's folder and nothing in it. A task left out with `-x` never counts as finished,
+// so whoever asks for its folder fails; one that is disabled does.
+
+gradle.beforeProject { project ->
+  if (project.path != ':app') return
+  project.tasks.configureEach { task ->
+    if (task.name ==~ /createBundle\w+ReleaseJsAndAssets/) task.enabled = false
+  }
+}
