@@ -37,7 +37,8 @@ test('shard 1/4 runs its slice of the browser specs, then the load targets alone
   const lines = plan('1/4');
   const browser = lines.findIndex((l) => l.startsWith('browser: '));
   const targets = lines.findIndex((l) => l.startsWith('load targets: '));
-  assert.match(lines[browser], /--project=chromium --shard=1\/4$/);
+  assert.match(lines[browser], /--project=chromium \/e2e\/\S+\.spec\.ts\$/);
+  assert.doesNotMatch(lines[browser], /--shard/);
   assert.match(lines[targets], /--project=load-targets$/);
   assert.ok(targets > browser);
 });
@@ -45,7 +46,7 @@ test('shard 1/4 runs its slice of the browser specs, then the load targets alone
 test('the other shards run their slice and no load targets', () => {
   for (const shard of ['2/4', '3/4', '4/4']) {
     const lines = plan(shard);
-    assert.ok(lines.some((l) => l.endsWith(`--project=chromium --shard=${shard}`)));
+    assert.ok(lines.some((l) => /--project=chromium \/e2e\/\S+\.spec\.ts\$$/.test(l)));
     assert.ok(!lines.some((l) => l.startsWith('load targets: ')));
   }
 });
