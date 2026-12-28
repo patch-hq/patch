@@ -3,7 +3,7 @@
 // is refused with the reason; nothing is let through for want of a better rule.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { WebhookCheck, WebhookRejection } from '@patch/wire/jobs';
+import type { WebhookCheck, WebhookRejection, WebhookSignatureDetail } from '@patch/wire/jobs';
 import { readSource, type WebhookRequest } from './source.js';
 
 /**
@@ -13,15 +13,9 @@ import { readSource, type WebhookRequest } from './source.js';
  */
 export const SIGNATURE_DETAIL_KEEP = 4 * 1024;
 
-/** Never the signature that was expected: it is a valid one for whatever body the caller sent. */
-export interface SignatureDetail {
-  received: string;
-  signedText: string;
-}
-
 export type Verdict =
   | { ok: true }
-  | { ok: false; rejection: WebhookRejection; signature?: SignatureDetail };
+  | { ok: false; rejection: WebhookRejection; signature?: WebhookSignatureDetail };
 
 const refuse = (code: WebhookRejection['code'], field?: string): Verdict => ({
   ok: false,

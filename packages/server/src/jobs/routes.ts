@@ -448,10 +448,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   app.put(
     '/api/jobs/:id/outside-access',
     rl,
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send(needsPerson('PUT /api/jobs/:id/outside-access'));
-      }
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
       const parsed = z.object({ full: z.boolean() }).strict().safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });

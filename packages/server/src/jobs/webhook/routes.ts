@@ -3,7 +3,6 @@
 // the chat access list and a chat's pending subscription. The user's own
 // surfaces call these; a chat's tools reach the same service through the host.
 
-import { needsPerson } from '@patch/wire';
 import { PERSONS_APP, shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -115,12 +114,9 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/addresses/:id/arm-handshake',
     rl,
-    authed<Id>(registry, async (req, reply, auth) => {
-      if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send(needsPerson('POST /api/addresses/:id/arm-handshake'));
-      }
-      return send(reply, () => service.armHandshake(req.params.id));
-    }),
+    authed<Id>(registry, async (req, reply) =>
+      send(reply, () => service.armHandshake(req.params.id)),
+    ),
   );
   app.put(
     '/api/addresses/:id/groups',
@@ -226,10 +222,7 @@ export function registerWebhookManagementRoutes(
   app.put(
     '/api/webhook-access',
     rl,
-    authed(registry, async (req, reply, auth) => {
-      if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send(needsPerson('PUT /api/webhook-access'));
-      }
+    authed(registry, async (req, reply) => {
       const parsed = WebhookAccess.safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
       return send(reply, () => service.setAccess(parsed.data));
@@ -274,16 +267,13 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/webhook-subscriptions/:jobId/allow',
     rl,
-    authed<Job>(registry, async (req, reply, auth) => {
-      if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send(needsPerson('POST /api/webhook-subscriptions/:jobId/allow'));
-      }
-      return send(reply, () => {
+    authed<Job>(registry, async (req, reply) =>
+      send(reply, () => {
         const r = service.allowSubscription(req.params.jobId);
         deps.onSubscriptionAnswered?.(r.chatId, req.params.jobId, true);
         return { state: 'allowed', chatId: r.chatId, access: r.access };
-      });
-    }),
+      }),
+    ),
   );
   app.post(
     '/api/webhook-subscriptions/:jobId/deny',
