@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SensitiveCard } from '@patch/wire';
 import { answerPermission, useChatStore, type ChatEventEntry } from '@patch/client';
 import { PermissionItem } from '../src/components/chat/timeline/PermissionCards';
+import { __setWindowDimensions } from './stubs/react-native';
 import {
   byTestId,
   findAllHost,
@@ -83,6 +84,19 @@ describe('a sensitive action’s card (phone)', () => {
     expect(findAllHost(details, (i) => i.type === 'Pressable')).toHaveLength(0);
     expect(textOf(findHost(root, byTestId('sensitive-title')))).toBe(CARD.title);
   });
+
+  it.each([
+    [1000, 420],
+    [740, 280],
+    [500, 96],
+  ])(
+    'on a screen %i high the values take at most %i, so the title and answers fit',
+    (height, most) => {
+      __setWindowDimensions({ height });
+      const details = findHost(show(), byTestId('sensitive-details'));
+      expect(details.props['style']).toEqual({ maxHeight: most });
+    },
+  );
 
   it('shows a way down while there is more to read, and none at the end', () => {
     const root = show();
