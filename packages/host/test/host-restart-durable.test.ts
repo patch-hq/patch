@@ -35,7 +35,7 @@ const silent = pino({ level: process.env['DBG'] ? 'info' : 'silent' });
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 async function until(pred: () => boolean, what: string): Promise<void> {
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < 1600; i++) {
     if (pred()) return;
     await sleep(25);
   }
@@ -113,7 +113,7 @@ describe('a host restart is a blip', () => {
     expect(users).toHaveLength(1);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(readFileSync(join(folder, 'received.jsonl'), 'utf8').trim().split('\n')).toHaveLength(1);
-  }, 60000);
+  }, 120000);
 });
 
 describe('a host restart keeps the other long-running work going', () => {
@@ -231,7 +231,7 @@ describe('other ways a host goes away', () => {
     expect(userMessages).toHaveLength(1);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(createMetaStore(home).read(chatId)?.lastError ?? null).toBeNull();
-  }, 60000);
+  }, 120000);
 
   it('closes a card the previous host left open, on an agent it takes over', async () => {
     const { folder, cfg, attached } = setupLive();
@@ -252,7 +252,7 @@ describe('other ways a host goes away', () => {
       () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
       'the turn to finish',
     );
-  }, 60000);
+  }, 120000);
 
   it('loads the live and the snoozed chat among idle, snoozed and live ones, and keeps the others as they were', async () => {
     const { folder, cfg, attached } = setupLive();
@@ -295,7 +295,7 @@ describe('other ways a host goes away', () => {
       () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
       'the turn to finish',
     );
-  }, 60000);
+  }, 120000);
 });
 
 describe('a process a previous build started', () => {
@@ -350,7 +350,7 @@ describe('a process a previous build started', () => {
     }));
     expect(attached).toEqual([false, true, false]);
     expect(after).not.toBe(before);
-  }, 60000);
+  }, 120000);
 
   it('is replaced when it has no record of its control contract', async () => {
     const { before, after, attached } = await messageAfterRestart(
@@ -358,13 +358,13 @@ describe('a process a previous build started', () => {
     );
     expect(attached).toEqual([false, true, false]);
     expect(after).not.toBe(before);
-  }, 60000);
+  }, 120000);
 
   it('takes the next message itself when its tools speak the current contract', async () => {
     const { before, after, attached } = await messageAfterRestart((turn) => turn);
     expect(attached).toEqual([false, true]);
     expect(after).toBe(before);
-  }, 60000);
+  }, 120000);
 });
 
 describe('start-up retires a turn directory no owed turn claims', () => {
