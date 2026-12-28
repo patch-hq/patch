@@ -193,7 +193,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         b.tabId,
         b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
       )
-    ).filter((d) => isShown(req, d.tabId)),
+    ).filter((d) => b.tabId !== undefined || isShown(req, d.tabId)),
   }));
   browserRoute(browserState, async ({ tabId, ...req }) => {
     const result = await browser().state(tabId, req);

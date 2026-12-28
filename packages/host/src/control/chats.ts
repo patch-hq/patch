@@ -9,7 +9,7 @@ import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
 import { sensitiveIn, throwIfSensitive } from '../permission/asking.js';
 import { shownChats } from '../permission/reach.js';
-import { chatChange, chatRead, diagnostics, onChat } from '../permission/uses.js';
+import { chatChange, chatRead, diagnostics, onChat, startsTurnIn } from '../permission/uses.js';
 import { unmoved } from '../permission/folder.js';
 import { freely, type Work } from '../permission/work.js';
 import { askingChat, callerId } from './caller.js';
@@ -140,7 +140,12 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   const onOwner = <T>(
     { params, req, attempt }: { params: { id: string }; req: FastifyRequest; attempt: Attempt },
     action: string,
-    here: (chatId: string) => { change: string; value?: string; run: () => T | Promise<T> },
+    here: (chatId: string) => {
+      change: string;
+      value?: string;
+      startsTurn?: true;
+      run: () => T | Promise<T>;
+    },
   ): Work<T> => {
     const chatId = chats.find(params.id);
     if (chatId === undefined) {
@@ -154,9 +159,10 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
         ),
       );
     }
-    const { change, value, run } = here(chatId);
+    const { change, value, startsTurn, run } = here(chatId);
+    const use = chatChange(chatId, change, value);
     return {
-      uses: onChat(req, chatId, daemon, chatChange(chatId, change, value)),
+      uses: startsTurn ? startsTurnIn(req, chatId, use) : onChat(req, chatId, daemon, use),
       value: { chatId, action, value },
       run: async () => {
         try {
@@ -211,6 +217,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     asks((ctx) =>
       onOwner(ctx, 'continue-turn', (chatId) => ({
         change: 'Continue its last turn',
+        startsTurn: true,
         run: async () => ({ ok: true, continued: await chats.continueTurn(chatId) }),
       })),
     ),

@@ -21,6 +21,19 @@ export const onChat = (
   return caller.kind === 'host' || isRelated(caller.chatId, chatId, daemon) ? [] : [use];
 };
 
+/**
+ * `use`, unless `chatId` is the caller itself: for what starts a turn there, which the server lets a related
+ * chat do only when no outside content is behind it.
+ */
+export const startsTurnIn = (
+  req: FastifyRequest,
+  chatId: string,
+  use: SensitiveUse,
+): SensitiveUse[] => {
+  const caller = callerOf(req);
+  return caller.kind === 'host' || caller.chatId === chatId ? [] : [use];
+};
+
 export const chatRead = (chat: string, what: ChatRead): SensitiveUse => ({
   action: 'chat.read',
   subject: { chat, what },

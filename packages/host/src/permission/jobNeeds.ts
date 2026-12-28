@@ -6,7 +6,6 @@ import { startUnder, type StartRequest } from '../chat/confinement.js';
 import type { Daemon } from '../chatRunner.js';
 import type { Job, JobAction, JobCreateBody, JobPatchBody } from '../jobs-interface.js';
 import type { PinnedFolder } from './folder.js';
-import { isRelated } from './reach.js';
 
 type Body = Pick<JobPatchBody, 'name' | 'trigger' | 'filter' | 'action' | 'gate'>;
 
@@ -66,7 +65,8 @@ export function heldJob<B extends Body>(
   const does = (asked: JobAction): JobAction => {
     if (asked.type === 'script') return command('script', asked);
     if (asked.type === 'message') {
-      if (!isRelated(chatId, asked.chatId, daemon)) {
+      // Sent for a related chat too: the server decides about those.
+      if (asked.chatId !== chatId) {
         needs.push({
           action: 'chat.send',
           subject: { chat: asked.chatId, text: asked.prompt ?? `/${asked.skill}` },

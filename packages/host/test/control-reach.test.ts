@@ -1,23 +1,43 @@
-// What a chat's token reaches on the control socket's own routes, the ones the server's reach
-// gate never sees (spec/03 § Cross-chat tools), which of them hand a chat not here to that gate,
-// and what a chat starts through them.
+// What a chat may do to another chat through the control socket's own routes, the ones the server
+// does not run (spec/03 § Cross-chat tools), which of them hand a chat not here to the server, and
+// what a chat starts through them. Reaching beyond its lineage needs a person's leave.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { FastifyInstance } from 'fastify';
-import { agentsControlChatsOff } from '@patch/wire';
+import type { ActionId } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 
 const LOCAL_KEY = 'local-secret';
+/** A tenth of a second of silence. */
+function wav(): Buffer {
+  const data = Buffer.alloc(4800);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVEfmt ', 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(24_000, 24);
+  head.writeUInt32LE(48_000, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
 const HOST = { authorization: `Bearer ${LOCAL_KEY}` };
 
 let app: FastifyInstance | undefined;
@@ -28,7 +48,8 @@ afterEach(async () => {
 });
 
 /** A host where `me` was started by `parent` and started `child`, beside a `stranger` in another folder. */
-async function setup(agentsControlChats = false) {
+async function setup(person: 'approve' | 'deny' = 'deny') {
+  const gate = testGate(person);
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-reach-')));
   const folder = join(root, 'own');
   const beneath = join(folder, 'pkg');
@@ -43,7 +64,6 @@ async function setup(agentsControlChats = false) {
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     generateChatId: () => `chat-${++id}`,
-    agentsControlChats: () => agentsControlChats,
   });
   daemon = d;
   const parent = await d.spawner.spawn({ folder, permissionMode: 'default' });
@@ -61,6 +81,7 @@ async function setup(agentsControlChats = false) {
     testControlDeps({
       localKey: LOCAL_KEY,
       daemon: d,
+      gate,
       serverApi: async (call) => {
         archived.push(call.path);
         askedAs.push(call.chatId ?? 'host');
@@ -73,6 +94,7 @@ async function setup(agentsControlChats = false) {
         floodBuffer: () => 0,
       },
       endOpenCall: async () => false,
+      playCallClip: async () => 'no_call',
     }),
   );
   app = a;
@@ -84,6 +106,7 @@ async function setup(agentsControlChats = false) {
   ) => a.inject({ method, url, headers, ...(payload ? { payload } : {}) });
   return {
     daemon: d,
+    asked: () => gate.asked.map(({ uses }) => uses.map((u) => u.action)),
     parent,
     me,
     child,
@@ -106,16 +129,40 @@ const HERE_OR_THROUGH_THE_SERVER: Array<[method: 'POST', url: string, body?: obj
   ['POST', '/chats/T/disable', { disabled: true }],
 ];
 
-/** Every route this host serves for a named chat without asking the server's gate. */
-const NAMING_A_CHAT: Array<[method: 'GET' | 'POST', url: string, body?: object]> = [
-  ...HERE_OR_THROUGH_THE_SERVER,
-  ['GET', '/internal/files/T'],
-  ['GET', '/internal/diag/resume/T'],
-  ['POST', '/internal/call', { chatId: 'T' }],
-  ['POST', '/internal/end_call', { chatId: 'T' }],
-  ['POST', '/internal/play_call_audio', { chatId: 'T', source: '/no/such/clip.wav' }],
-  ['POST', '/internal/switch_call', { chatId: 'T', chat: 'x' }],
+const CLIP = join(mkdtempSync(join(tmpdir(), 'patch-reach-clip-')), 'clip.wav');
+writeFileSync(CLIP, wav());
+
+/** Every route that acts on a chat this host has, and what it needs for one outside the caller's lineage. */
+const NAMING_A_CHAT: Array<
+  [method: 'GET' | 'POST', url: string, body: object | undefined, needs: ActionId]
+> = [
+  ...HERE_OR_THROUGH_THE_SERVER.map(
+    ([method, url, body]): [typeof method, string, object | undefined, ActionId] => [
+      method,
+      url,
+      body,
+      'chat.change',
+    ],
+  ),
+  ['GET', '/internal/files/T', undefined, 'chat.read'],
+  ['GET', '/internal/diag/resume/T', undefined, 'chat.read'],
+  ['POST', '/internal/call', { chatId: 'T' }, 'chat.voice'],
+  ['POST', '/internal/end_call', { chatId: 'T' }, 'chat.voice'],
+  ['POST', '/internal/play_call_audio', { chatId: 'T', source: CLIP }, 'chat.voice'],
 ];
+
+const TOOLS_OF_A_CHAT = new Set([
+  '/internal/call',
+  '/internal/end_call',
+  '/internal/play_call_audio',
+]);
+
+/** What a route answers once it runs, where a mock chat gives it nothing to work on: no query has run, and only a special thread can be turned off. */
+const RAN: Record<string, unknown[]> = {
+  '/internal/diag/resume/T': [404, 'no_query_run'],
+  '/chats/T/disable': [500, 'internal_error'],
+};
+const ran = (url: string) => RAN[url] ?? [200, undefined];
 
 const naming = (target: string, url: string, body?: object) => ({
   url: url.replace('/T', `/${target}`),
@@ -124,46 +171,52 @@ const naming = (target: string, url: string, body?: object) => ({
 
 describe('a route that names a chat', () => {
   it.each(NAMING_A_CHAT)(
-    '%s %s refuses a chat outside the caller’s lineage',
-    async (method, url, body) => {
-      const t = await setup();
-      const elsewhere = HERE_OR_THROUGH_THE_SERVER.some(([, u]) => u === url);
-      for (const target of elsewhere ? [t.stranger] : [t.stranger, 'no-such-chat']) {
-        const asked = naming(target, url, body);
-        const res = await t.call(chatAuth(t.me), method, asked.url, asked.body);
-        expect(res.statusCode).toBe(403);
-        expect(res.json().error).toBe('agents_control_chats_off');
-        expect(res.json().message).toContain(agentsControlChatsOff(''));
-      }
-      expect(t.archived).toEqual([]);
-      expect(t.daemon.chatState.require(t.stranger)).toMatchObject({
-        status: 'active',
-        snoozedUntil: null,
-      });
+    '%s %s runs for a chat outside the caller’s lineage only with a person’s leave',
+    async (method, url, body, needs) => {
+      const no = await setup('deny');
+      const asked = naming(no.stranger, url, body);
+      const before = { ...no.daemon.chatState.require(no.stranger) };
+      const denied = await no.call(chatAuth(no.me), method, asked.url, asked.body);
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json().error).toBe('approval_denied');
+      expect(no.asked()).toEqual([[needs]]);
+      expect(no.daemon.chatState.require(no.stranger)).toEqual(before);
+      await app?.close();
+      daemon?.shutdown();
+
+      const yes = await setup('approve');
+      const allowed = naming(yes.stranger, url, body);
+      const res = await yes.call(chatAuth(yes.me), method, allowed.url, allowed.body);
+      expect([res.statusCode, res.json().error]).toEqual(ran(url));
+      expect(yes.asked()).toEqual([[needs]]);
     },
   );
 
   it.each(NAMING_A_CHAT)(
-    '%s %s lets the caller through to its lineage, the switch on, or a person',
+    '%s %s asks nobody for the caller itself, its lineage or a person',
     async (method, url, body) => {
-      const off = await setup();
-      for (const target of [off.me, off.parent, off.child]) {
+      const t = await setup();
+      const targets = url.endsWith('/continue-turn') ? [t.me] : [t.me, t.parent, t.child];
+      for (const target of targets) {
         const asked = naming(target, url, body);
-        const res = await off.call(chatAuth(off.me), method, asked.url, asked.body);
-        expect(res.json().error).not.toBe('agents_control_chats_off');
+        const res = await t.call(chatAuth(t.me), method, asked.url, asked.body);
+        expect([res.statusCode, res.json().error]).toEqual(ran(url));
       }
-      const asked = naming(off.stranger, url, body);
-      const person = await off.call(HOST, method, asked.url, asked.body);
-      expect(person.json().error).not.toBe('agents_control_chats_off');
-      await app?.close();
-      daemon?.shutdown();
-
-      const on = await setup(true);
-      const allowed = naming(on.stranger, url, body);
-      const res = await on.call(chatAuth(on.me), method, allowed.url, allowed.body);
-      expect(res.json().error).not.toBe('agents_control_chats_off');
+      const asked = naming(t.stranger, url, body);
+      const person = await t.call(HOST, method, asked.url, asked.body);
+      // A tool that acts as the calling chat has nobody to act as from a terminal.
+      if (!TOOLS_OF_A_CHAT.has(url)) {
+        expect([person.statusCode, person.json().error]).toEqual(ran(url));
+      }
+      expect(t.asked()).toEqual([]);
     },
   );
+
+  it('continuing a related chat is put to the server, which allows it unless outside content is behind it', async () => {
+    const t = await setup();
+    await t.call(chatAuth(t.me), 'POST', `/chats/${t.child}/continue-turn`);
+    expect(t.asked()).toEqual([['chat.change']]);
+  });
 
   it.each(HERE_OR_THROUGH_THE_SERVER)(
     '%s %s on a chat not here asks the server, naming the chat that asks',
@@ -212,11 +265,6 @@ describe('a listing this host serves itself', () => {
     const folders = await t.call(chatAuth(t.me), 'GET', '/chats/folders');
     expect(folders.json().recents).toEqual([t.folder]);
   });
-
-  it('shows a chat every chat once the switch is on', async () => {
-    const t = await setup(true);
-    expect(await listed(t, chatAuth(t.me))).toHaveLength(4);
-  });
 });
 
 describe.each(['/internal/spawn', '/spawn-chat'])('a chat starting a chat through %s', (url) => {
@@ -237,25 +285,46 @@ describe.each(['/internal/spawn', '/spawn-chat'])('a chat starting a chat throug
   });
 
   type World = Awaited<ReturnType<typeof setup>>;
-  it.each([
-    ['a wider mode', () => ({ permissionMode: 'bypassPermissions' }), 'start_exceeds_parent'],
-    ['a hidden chat', () => ({ hidden: true }), 'start_exceeds_parent'],
-    ['a folder outside its own', (t: World) => ({ folder: t.outside }), 'agents_control_chats_off'],
-  ])('is refused %s', async (_, asking, code) => {
-    const t = await setup();
-    const before = t.daemon.listAll().length;
-    const res = await spawn(t, t.me, { folder: t.folder, ...asking(t) });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error).toBe(code);
-    expect(t.daemon.listAll()).toHaveLength(before);
+  it.each<[string, (t: World) => object, ActionId, object]>([
+    [
+      'a wider mode',
+      () => ({ permissionMode: 'bypassPermissions' }),
+      'start.wider-mode',
+      { permissionMode: 'bypassPermissions' },
+    ],
+    [
+      'a folder outside its own',
+      (t) => ({ folder: t.outside }),
+      'start.outside-folder',
+      { permissionMode: 'acceptEdits' },
+    ],
+  ])('needs leave for %s, and has what was allowed', async (_, asking, needs, made) => {
+    const no = await setup('deny');
+    const before = no.daemon.listAll().length;
+    const denied = await spawn(no, no.me, { folder: no.folder, ...asking(no) });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().error).toBe('approval_denied');
+    expect(no.asked()).toEqual([[needs]]);
+    expect(no.daemon.listAll()).toHaveLength(before);
+    await app?.close();
+    daemon?.shutdown();
+
+    const yes = await setup('approve');
+    const wanted = { folder: yes.folder, ...asking(yes) };
+    const res = await spawn(yes, yes.me, wanted);
+    expect(res.statusCode).toBe(200);
+    expect(yes.daemon.chatState.require(res.json().chatId)).toMatchObject({
+      folder: wanted.folder,
+      spawnedByChatId: yes.me,
+      ...made,
+    });
   });
 
-  it('starts outside its folder once the switch is on, still no wider than its mode', async () => {
-    const t = await setup(true);
-    const res = await spawn(t, t.me, { folder: t.outside });
-    expect(t.daemon.chatState.require(res.json().chatId).folder).toBe(t.outside);
-    const wider = await spawn(t, t.me, { folder: t.outside, permissionMode: 'auto' });
-    expect(wider.json().error).toBe('start_exceeds_parent');
+  it('needs leave for a hidden chat', async () => {
+    const t = await setup();
+    const res = await spawn(t, t.me, { folder: t.folder, hidden: true });
+    expect(res.statusCode).toBe(403);
+    expect(t.asked()).toEqual([['start.hidden']]);
   });
 
   it('passes a person’s own spawn through as asked', async () => {
@@ -272,21 +341,20 @@ describe.each(['/internal/spawn', '/spawn-chat'])('a chat starting a chat throug
   });
 });
 
-describe('a refused start on the sub-agent and watch routes', () => {
-  it('answers 403 with the rule’s own code', async () => {
+describe('a start on the sub-agent and watch routes', () => {
+  it('asks as a spawn does', async () => {
     const t = await setup();
     const agent = await t.call(chatAuth(t.me), 'POST', '/internal/delegate', {
       prompt: 'p',
       folder: t.outside,
     });
     expect(agent.statusCode).toBe(403);
-    expect(agent.json().error).toBe('agents_control_chats_off');
     const watch = await t.call(chatAuth(t.child), 'POST', '/internal/watch', {
       command: 'true',
       description: 'w',
       timeoutSec: 5,
     });
     expect(watch.statusCode).toBe(403);
-    expect(watch.json().error).toBe('start_exceeds_parent');
+    expect(t.asked()).toEqual([['start.outside-folder'], ['start.wider-mode']]);
   });
 });

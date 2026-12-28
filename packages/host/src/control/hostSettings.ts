@@ -112,7 +112,6 @@ export function registerHostSettings(
   kit: RouteKit,
   { host, daemon, onShutdown }: HostSettingsDeps,
 ): void {
-  const computer = daemon.hostId;
   kit.cliRoute(
     app,
     folderAccess,
@@ -137,7 +136,10 @@ export function registerHostSettings(
       const folder = refusing('folder_invalid', () => pinFolder(path));
       return {
         uses: [
-          { action: 'computer.folders', subject: { computer, folder: folder.path, op: 'add' } },
+          {
+            action: 'computer.folders',
+            subject: { computer: daemon.hostId, folder: folder.path, op: 'add' },
+          },
         ],
         value: { op: 'add', folder },
         run: () => {
@@ -154,7 +156,12 @@ export function registerHostSettings(
     asks(({ body }) => {
       const folder = expandHome(body.path);
       return {
-        uses: [{ action: 'computer.folders', subject: { computer, folder, op: 'remove' } }],
+        uses: [
+          {
+            action: 'computer.folders',
+            subject: { computer: daemon.hostId, folder, op: 'remove' },
+          },
+        ],
         value: { op: 'remove', folder },
         run: () => {
           if (!host.folders.remove(folder)) {
@@ -175,7 +182,7 @@ export function registerHostSettings(
         {
           action: 'computer.mcp',
           subject: {
-            computer,
+            computer: daemon.hostId,
             server: name,
             op: 'save',
             ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
@@ -199,7 +206,7 @@ export function registerHostSettings(
         {
           action: 'computer.mcp',
           subject: {
-            computer,
+            computer: daemon.hostId,
             server: name,
             op: 'remove',
             ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
@@ -235,7 +242,10 @@ export function registerHostSettings(
       entry,
       asks(({ body: { componentId } }) => ({
         uses: [
-          { action: 'computer.components', subject: { computer, component: componentId, op } },
+          {
+            action: 'computer.components',
+            subject: { computer: daemon.hostId, component: componentId, op },
+          },
         ],
         value: { op, componentId },
         run: () => {
@@ -251,7 +261,7 @@ export function registerHostSettings(
     app,
     hostUpdate,
     asks(({ reply }) => ({
-      uses: [{ action: 'computer.update', subject: { computer } }],
+      uses: [{ action: 'computer.update', subject: { computer: daemon.hostId } }],
       value: 'update',
       run: async () => {
         const result = await host.update();
@@ -270,7 +280,7 @@ export function registerHostSettings(
     app,
     hostStop,
     asks(() => ({
-      uses: [{ action: 'computer.stop', subject: { computer } }],
+      uses: [{ action: 'computer.stop', subject: { computer: daemon.hostId } }],
       value: 'stop',
       run: () => {
         // Reply first so the client gets a clean 200 before the process tears down.

@@ -1,17 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import pino from 'pino';
+import type { SensitiveUse } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { StartRefused } from '../src/chat/confinement.js';
 import type { SdkPermissionMode } from '../src/chatState.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
-async function setup(agentsControlChats: boolean, permissionMode: SdkPermissionMode = 'plan') {
+async function setup(permissionMode: SdkPermissionMode = 'plan') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-start-')));
   const folder = join(root, 'own');
   const beneath = join(folder, 'pkg');
@@ -29,23 +29,25 @@ async function setup(agentsControlChats: boolean, permissionMode: SdkPermissionM
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
     discoverMcpServers: () => [],
-    agentsControlChats: () => agentsControlChats,
   });
   const parentChatId = await daemon.spawner.spawn({ folder, permissionMode });
   return { daemon, metaStore, parentChatId, folder, beneath, outside };
 }
 
-const watch = { command: 'true', description: 'w', timeoutSec: 5 };
+const watch = { command: 'sleep 5', description: 'w', timeoutSec: 5 };
+const uses = (work: { uses: SensitiveUse[] }) => work.uses.map((u) => u.action);
 
 describe('a sub-agent starts under its parent', () => {
   it("takes the parent's mode and folder, and its switched-off tools with the request's", async () => {
-    const { daemon, metaStore, parentChatId, folder } = await setup(false);
+    const { daemon, metaStore, parentChatId, folder } = await setup();
     daemon.chatState.require(parentChatId).disabledTools = ['Bash'];
-    const { id } = await daemon.delegates.create({
+    const work = daemon.delegates.prepare({
       parentChatId,
       prompt: 'task',
       disallowedTools: ['Write', 'Bash'],
     });
+    expect(uses(work)).toEqual([]);
+    const { id } = await work.run();
     expect(metaStore.read(id)).toMatchObject({
       folder,
       permissionMode: 'plan',
@@ -54,58 +56,59 @@ describe('a sub-agent starts under its parent', () => {
     expect(daemon.disabledTools(id, undefined)).toEqual(expect.arrayContaining(['Bash', 'Write']));
   });
 
-  it("runs beneath the parent's folder, and outside it only with the switch", async () => {
-    const off = await setup(false);
-    const inside = await off.daemon.delegates.create({
-      parentChatId: off.parentChatId,
-      prompt: 'task',
-      folder: off.beneath,
-    });
-    expect(off.metaStore.read(inside.id)?.folder).toBe(off.beneath);
-    await expect(
-      off.daemon.delegates.create({
-        parentChatId: off.parentChatId,
-        prompt: 'task',
-        folder: off.outside,
-      }),
-    ).rejects.toMatchObject({ code: 'agents_control_chats_off' });
-
-    const on = await setup(true);
-    const { id } = await on.daemon.delegates.create({
-      parentChatId: on.parentChatId,
-      prompt: 'task',
-      folder: on.outside,
-    });
-    expect(on.metaStore.read(id)?.folder).toBe(on.outside);
+  it("runs beneath the parent's folder unasked, and outside it needs leave", async () => {
+    const { daemon, metaStore, parentChatId, beneath, outside } = await setup();
+    const inFolder = (folder: string) =>
+      daemon.delegates.prepare({ parentChatId, prompt: 'task', folder });
+    const inside = inFolder(beneath);
+    expect(uses(inside)).toEqual([]);
+    expect(metaStore.read((await inside.run()).id)?.folder).toBe(beneath);
+    const wider = inFolder(outside);
+    expect(uses(wider)).toEqual(['start.outside-folder']);
+    expect(metaStore.read((await wider.run()).id)?.folder).toBe(outside);
   });
 });
 
 describe('a watch starts under its chat', () => {
-  it("runs in the chat's folder or beneath it, and outside it only with the switch", async () => {
-    const off = await setup(false, 'default');
-    const { daemon, parentChatId: chatId } = off;
-    expect(daemon.watches.start(chatId, watch).cwd).toBe(off.folder);
-    expect(daemon.watches.start(chatId, { ...watch, cwd: 'pkg' }).cwd).toBe(off.beneath);
-    expect(() => daemon.watches.start(chatId, { ...watch, cwd: off.outside })).toThrow(
-      StartRefused,
-    );
-    expect(daemon.watches.list(chatId)).toHaveLength(2);
-
-    const on = await setup(true, 'default');
-    expect(on.daemon.watches.start(on.parentChatId, { ...watch, cwd: on.outside }).cwd).toBe(
-      on.outside,
-    );
-    for (const d of [off, on]) {
-      for (const rec of d.daemon.watches.list(d.parentChatId)) {
-        d.daemon.watches.stop(d.parentChatId, rec.taskId);
-      }
+  it("runs in the chat's folder or beneath it unasked, and outside it needs leave", async () => {
+    const { daemon, parentChatId: chatId, folder, beneath, outside } = await setup('default');
+    const cwds = [];
+    for (const [cwd, needs] of [
+      [undefined, []],
+      ['pkg', []],
+      [outside, ['start.outside-folder']],
+    ] as const) {
+      const work = daemon.watches.prepare(chatId, { ...watch, ...(cwd ? { cwd } : {}) });
+      expect(uses(work)).toEqual(needs);
+      cwds.push((await work.run()).cwd);
     }
+    expect(cwds).toEqual([folder, beneath, outside]);
+    for (const rec of daemon.watches.list(chatId)) daemon.watches.stop(chatId, rec.taskId);
   });
 
-  it('does not start for a chat in plan mode', async () => {
-    const { daemon, parentChatId } = await setup(true);
-    expect(() => daemon.watches.start(parentChatId, watch)).toThrow(
-      expect.objectContaining({ code: 'start_exceeds_parent' }),
+  it('needs leave from plan mode, starts nothing before it, and then keeps the mode allowed', async () => {
+    const { daemon, parentChatId } = await setup();
+    const work = daemon.watches.prepare(parentChatId, watch);
+    expect(uses(work)).toEqual(['start.wider-mode']);
+    expect(daemon.watches.list(parentChatId)).toEqual([]);
+    const rec = await work.run();
+    // What a run after a reboot goes by, with the chat still in plan mode.
+    expect(rec.approvedMode).toBe('default');
+    daemon.watches.stop(parentChatId, rec.taskId);
+  });
+
+  it('does not run in a folder that was swapped while the person was asked', async () => {
+    const { daemon, parentChatId, outside } = await setup('default');
+    const work = daemon.watches.prepare(parentChatId, { ...watch, cwd: outside });
+    renameSync(outside, `${outside}-was`);
+    mkdirSync(outside);
+    expect(() => work.run()).toThrow(
+      expect.objectContaining({ body: expect.objectContaining({ error: 'folder_changed' }) }),
+    );
+    rmSync(outside, { recursive: true });
+    symlinkSync(`${outside}-was`, outside);
+    expect(() => work.run()).toThrow(
+      expect.objectContaining({ body: expect.objectContaining({ error: 'folder_changed' }) }),
     );
     expect(daemon.watches.list(parentChatId)).toEqual([]);
   });
