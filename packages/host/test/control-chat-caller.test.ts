@@ -622,16 +622,16 @@ describe('a refusal from the server’s reach gate', () => {
 });
 
 describe('a chat starting a chat in a folder that does not exist', () => {
-  it.each([
-    ['/spawn-chat', 400],
-    ['/internal/spawn', 404],
-  ] as const)('%s answers folder_not_found with the status it always did', async (url, status) => {
-    const t = await setup();
-    for (const headers of [chatAuth(t.me), HOST]) {
-      const res = await t.call(headers, 'POST', url, { folder: join(t.folder, 'no-such') });
-      expect(res.json().error).toBe('folder_not_found');
-      expect(res.statusCode).toBe(status);
-      expect(res.json().message).toContain('no-such');
-    }
-  });
+  it.each([['/internal/spawn', 404]] as const)(
+    '%s answers folder_not_found with the status it always did',
+    async (url, status) => {
+      const t = await setup();
+      for (const headers of [chatAuth(t.me), HOST]) {
+        const res = await t.call(headers, 'POST', url, { folder: join(t.folder, 'no-such') });
+        expect(res.json().error).toBe('folder_not_found');
+        expect(res.statusCode).toBe(status);
+        expect(res.json().message).toContain('no-such');
+      }
+    },
+  );
 });

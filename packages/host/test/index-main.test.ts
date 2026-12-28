@@ -87,7 +87,6 @@ vi.mock('../src/registration.js', async (importOriginal) => {
 });
 import { registerHost } from '../src/registration.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
-import { chatToken } from '../src/control/caller.js';
 
 /**
  * The turn this test started has answered. A host sends no activity (the
@@ -734,10 +733,9 @@ async function bootMain(
   // The server has reconciled ownership with this host (`host.reconciled`): turns may start.
   ready.daemon.startup.resumeAfterReconciliation();
 
-  // A chat's token is derived from the secret the host keeps beside that key.
-  const chatTokenSecret = readFileSync(join(home, 'chat-token.secret'));
+  // The token the host gives the chat's agent now: a chat deleted and restored has a new one.
   const chatAuth = (chatId: string) => ({
-    authorization: `Bearer ${chatToken(chatTokenSecret, chatId)}`,
+    authorization: `Bearer ${ready.daemon.chatTokenFor(chatId)!}`,
   });
 
   return {
@@ -777,14 +775,7 @@ describe('src/index.ts main() — full host boot', () => {
     try {
       await boot.fakeServer.waitForHello();
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-main-hidden-')));
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, model: 'claude-opus-5' },
-      });
-      expect(spawnRes.statusCode).toBe(200);
-      const { chatId } = spawnRes.json() as { chatId: string };
+      const chatId = await boot.ready.daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
       await boot.ready.daemon.lifecycle.setHidden(chatId, true);
 
       boot.fakeServer.authNow();
@@ -804,14 +795,10 @@ describe('src/index.ts main() — full host boot', () => {
     const boot = await bootMain();
     try {
       await boot.fakeServer.waitForHello();
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder: makeProjectFolder(), model: 'claude-opus-5' },
+      const chatId = await boot.ready.daemon.spawner.spawn({
+        folder: makeProjectFolder(),
+        model: 'claude-opus-5',
       });
-      expect(spawnRes.statusCode).toBe(200);
-      const { chatId } = spawnRes.json() as { chatId: string };
 
       boot.fakeServer.authNow();
       await boot.fakeServer.waitForFrame((e) => e.type === 'folders.list' && e.hostId === 'd1');
@@ -834,14 +821,12 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForHello();
       const chatIds: string[] = [];
       for (let i = 0; i < 5; i++) {
-        const res = await boot.ready.app.inject({
-          method: 'POST',
-          url: '/spawn-chat',
-          headers: { authorization: `Bearer ${boot.localKey}` },
-          payload: { folder: makeProjectFolder(), model: 'claude-opus-5' },
-        });
-        expect(res.statusCode).toBe(200);
-        chatIds.push((res.json() as { chatId: string }).chatId);
+        chatIds.push(
+          await boot.ready.daemon.spawner.spawn({
+            folder: makeProjectFolder(),
+            model: 'claude-opus-5',
+          }),
+        );
       }
       boot.fakeServer.authNow();
       await boot.fakeServer.waitForFrame((e) => e.type === 'folders.list' && e.hostId === 'd1');
@@ -904,23 +889,14 @@ describe('src/index.ts main() — full host boot', () => {
       // spec/04 § Spawn — this host has never read a model catalogue (its
       // backend is logged out in this boot), so a spawn naming no model is
       // REFUSED saying exactly that rather than guessing a model id.
-      const noModelRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder },
+      await expect(boot.ready.daemon.spawner.spawn({ folder })).rejects.toMatchObject({
+        code: 'no_model_catalogue',
+        message: expect.stringContaining('d1'),
       });
-      expect(noModelRes.statusCode).toBe(409);
-      expect(noModelRes.json()).toMatchObject({ error: 'no_model_catalogue' });
-      expect((noModelRes.json() as { message: string }).message).toContain('d1');
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, model: 'claude-opus-5' },
+      const preExistingChatId = await boot.ready.daemon.spawner.spawn({
+        folder,
+        model: 'claude-opus-5',
       });
-      expect(spawnRes.statusCode).toBe(200);
-      const { chatId: preExistingChatId } = spawnRes.json() as { chatId: string };
 
       boot.fakeServer.authNow();
       // onAuthed publishes daemon.host, daemon.account, folders.list,
@@ -1313,15 +1289,7 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForAuthed();
       await answerDirectly(boot);
       const folder = makeFolder();
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        // Named: this boot has read no model catalogue, and a model-less spawn
-        // on such a host is refused rather than guessed (spec/04 § Spawn).
-        payload: { folder, model: 'claude-opus-5' },
-      });
-      const { chatId } = spawnRes.json() as { chatId: string };
+      const chatId = await boot.ready.daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
 
       const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dev-session-1`);
       await new Promise<void>((resolve, reject) => {
@@ -1437,13 +1405,7 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForAuthed();
       await giveAccountKeys(boot, CALL_KEYS);
       const folder = makeFolder();
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, model: 'claude-opus-5' },
-      });
-      const { chatId } = spawnRes.json() as { chatId: string };
+      const chatId = await boot.ready.daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
 
       const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/call-session-1`);
       await new Promise<void>((resolve, reject) => {
@@ -1518,13 +1480,10 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForAuthed();
       await giveAccountKeys(boot, CALL_KEYS);
       const spawn = async (): Promise<string> => {
-        const res = await boot.ready.app.inject({
-          method: 'POST',
-          url: '/spawn-chat',
-          headers: { authorization: `Bearer ${boot.localKey}` },
-          payload: { folder: makeFolder(), model: 'claude-opus-5' },
+        return await boot.ready.daemon.spawner.spawn({
+          folder: makeFolder(),
+          model: 'claude-opus-5',
         });
-        return (res.json() as { chatId: string }).chatId;
       };
       const chatA = await spawn();
       const chatB = await spawn();
@@ -1657,13 +1616,10 @@ describe('src/index.ts main() — full host boot', () => {
     try {
       await boot.fakeServer.waitForAuthed();
       await giveAccountKeys(boot, CALL_KEYS);
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder: makeFolder(), model: 'claude-opus-5' },
+      const chatId = await boot.ready.daemon.spawner.spawn({
+        folder: makeFolder(),
+        model: 'claude-opus-5',
       });
-      const { chatId } = spawnRes.json() as { chatId: string };
       const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/perm-call-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
@@ -1722,15 +1678,7 @@ describe('src/index.ts main() — full host boot', () => {
       await boot.fakeServer.waitForAuthed();
       await answerDirectly(boot);
       const folder = makeFolder();
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        // Named: this boot has read no model catalogue, and a model-less spawn
-        // on such a host is refused rather than guessed (spec/04 § Spawn).
-        payload: { folder, model: 'claude-opus-5' },
-      });
-      const { chatId } = spawnRes.json() as { chatId: string };
+      const chatId = await boot.ready.daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
 
       const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/mobile-session-1`);
       await new Promise<void>((resolve, reject) => {
@@ -2459,17 +2407,11 @@ describe('src/index.ts main() — full host boot', () => {
     const turn = async (): Promise<void> => {
       mockSdk.enqueue([{ type: 'assistant', content: 'Title' }]);
       mockSdk.enqueue([{ type: 'assistant', content: 'hi' }]);
-      const res = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: {
-          folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-main-order-'))),
-          model: 'claude-opus-5',
-          prompt: 'go',
-        },
+      await boot.ready.daemon.spawner.spawn({
+        folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-main-order-'))),
+        model: 'claude-opus-5',
+        prompt: 'go',
       });
-      expect(res.statusCode).toBe(200);
     };
     // A turn's run reaches the backend after the spawn answers; wait for that
     // run, not for the previous turn's account to still be showing.
@@ -3031,13 +2973,7 @@ describe('src/index.ts main() — full host boot', () => {
       ];
       mockSdk.enqueue(script);
       mockSdk.enqueue(script);
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, model: 'claude-opus-5', prompt: 'go' },
-      });
-      expect(spawnRes.statusCode).toBe(200);
+      await boot.ready.daemon.spawner.spawn({ folder, model: 'claude-opus-5', prompt: 'go' });
 
       const withUsage = await boot.fakeServer.waitForFrame(
         (e) => e.type === 'host.account' && e.hostId === 'd1' && 'usage' in e && !!e.usage,
@@ -3356,6 +3292,11 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       boot.fakeServer.authNow();
       // The link counts as up once its auth frame has landed.
       await new Promise((r) => setTimeout(r, 150));
+      await boot.ready.daemon.spawner.spawn({
+        folder: makeFolder(),
+        chatId: 'mgr',
+        model: 'claude-opus-5',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
@@ -3393,6 +3334,11 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       boot.fakeServer.authNow();
       // The link counts as up once its auth frame has landed.
       await new Promise((r) => setTimeout(r, 150));
+      await boot.ready.daemon.spawner.spawn({
+        folder: makeFolder(),
+        chatId: 'mgr',
+        model: 'claude-opus-5',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
@@ -3775,13 +3721,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
       expect(host).not.toHaveProperty('voiceKeys');
 
       const folder = makeFolder();
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, model: 'claude-opus-5' },
-      });
-      const { chatId } = spawnRes.json() as { chatId: string };
+      const chatId = await boot.ready.daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
       const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dict-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
@@ -3882,13 +3822,10 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
       const reported = boot.fakeServer.received.find((e) => e.type === 'host.host')!;
       expect(reported).not.toHaveProperty('voiceKeys');
       expect(reported).not.toHaveProperty('providerKeys');
-      const spawnRes = await boot.ready.app.inject({
-        method: 'POST',
-        url: '/spawn-chat',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder: makeFolder(), model: 'claude-opus-5' },
+      const chatId = await boot.ready.daemon.spawner.spawn({
+        folder: makeFolder(),
+        model: 'claude-opus-5',
       });
-      const { chatId } = spawnRes.json() as { chatId: string };
       // The key is a shared setting (spec/01 § Settings): it arrives in the
       // server's snapshot, with the voice config that needs it.
       const withKeys = (version: number, providerKeys: Record<string, string>): WireEvent => ({
@@ -4288,6 +4225,11 @@ describe('src/index.ts main() — cross-host patch_stop', () => {
       boot.fakeServer.authNow();
       // The link counts as up once its auth frame has landed.
       await new Promise((r) => setTimeout(r, 150));
+      await boot.ready.daemon.spawner.spawn({
+        folder: makeFolder(),
+        chatId: 'mgr',
+        model: 'claude-opus-5',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/stop/chat-on-host-b',

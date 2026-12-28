@@ -57,9 +57,16 @@ async function setup(agentsControlChats = false) {
   const archived: string[] = [];
   const askedAs: string[] = [];
   const snoozed: Array<{ sourceChatId: string; targetChatId: string }> = [];
+  const pulled: string[] = [];
   const a = await buildControl(
     testControlDeps({
       localKey: LOCAL_KEY,
+      deviceLogs: {
+        pull: async (device) => {
+          pulled.push(device);
+          return { device, path: '/logs/x', lines: 1 };
+        },
+      },
       daemon: d,
       serverApi: async (call) => {
         archived.push(call.path);
@@ -94,6 +101,7 @@ async function setup(agentsControlChats = false) {
     archived,
     askedAs,
     snoozed,
+    pulled,
     call,
   };
 }
@@ -219,7 +227,8 @@ describe('a listing this host serves itself', () => {
   });
 });
 
-describe.each(['/internal/spawn', '/spawn-chat'])('a chat starting a chat through %s', (url) => {
+describe('a chat starting a chat', () => {
+  const url = '/internal/spawn';
   const spawn = (t: Awaited<ReturnType<typeof setup>>, as: string, payload: object) =>
     t.call(chatAuth(as), 'POST', url, payload);
 
@@ -289,4 +298,32 @@ describe('a refused start on the sub-agent and watch routes', () => {
     expect(watch.statusCode).toBe(403);
     expect(watch.json().error).toBe('start_exceeds_parent');
   });
+});
+
+it('a chat is refused a folder listing by path; a person is not', async () => {
+  const t = await setup();
+  const url = `/chats/folders?path=${encodeURIComponent(`${t.folder}/`)}`;
+  expect((await t.call(chatAuth(t.me), 'GET', url)).json().error).toBe('host_only');
+  expect((await t.call(HOST, 'GET', url)).json().completions).toEqual([t.beneath]);
+});
+
+it.each([false, true])('a chat pulls a device’s log only with the switch on: %s', async (on) => {
+  const t = await setup(on);
+  const res = await t.call(chatAuth(t.me), 'POST', '/device-log', { device: 'phone' });
+  expect(res.statusCode).toBe(on ? 200 : 403);
+  expect(t.pulled).toEqual(on ? ['phone'] : []);
+});
+
+it.each([
+  ['/internal/send-to', { chatId: 'x', message: 'm' }],
+  ['/internal/notify', { channel: 'push', message: 'm' }],
+  ['/internal/call', { message: 'm' }],
+])('%s is refused to a sub-agent, whose tool for it is only hidden', async (url, body) => {
+  const t = await setup();
+  const agent = await t.daemon.spawner.spawn({
+    folder: t.folder,
+    subagent: { parentChatId: t.me, label: 'helper' },
+  });
+  const res = await t.call(chatAuth(agent), 'POST', url, body);
+  expect([res.statusCode, res.json().error]).toEqual([403, 'forbidden']);
 });
