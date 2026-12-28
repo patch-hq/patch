@@ -6,23 +6,24 @@ import {
   type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from 'react-native';
-import { ChevronDown } from 'lucide-react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { CARD_ARROW_SIZE } from '@patch/client';
 import { radii, space, useTheme } from '../../lib/theme';
 
-export const DOWN_ARROW_SIZE = 32;
-
 /** Follows the ScrollView given `props`: what part of it shows, whether it scrolls, and whether there is more below. */
-export function useScrollDown() {
+export function useScrollArea() {
   const view = React.useRef<ScrollViewInstance>(null);
   const [content, setContent] = React.useState(0);
   const [height, setHeight] = React.useState(0);
   const [top, setTop] = React.useState(0);
+  const to = (y: number): void => view.current?.scrollTo({ y, animated: true });
   return {
     top,
     height,
     scrolls: height > 0 && content - height > 1,
     more: height > 0 && content - height - top > 1,
-    down: () => view.current?.scrollTo({ y: top + height * 0.8, animated: true }),
+    to,
+    down: () => to(top + height * 0.8),
     props: {
       ref: view,
       nestedScrollEnabled: true,
@@ -36,26 +37,29 @@ export function useScrollDown() {
   };
 }
 
-export function DownArrow({
+export function ScrollArrow({
+  up = false,
   label,
   testID,
   onPress,
 }: {
+  up?: boolean;
   label: string;
   testID: string;
   onPress: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  const Icon = up ? ChevronUp : ChevronDown;
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`Scroll ${label.toLowerCase()}`}
+      accessibilityLabel={label}
       hitSlop={space.sm}
       onPress={onPress}
       style={{
-        width: DOWN_ARROW_SIZE,
-        height: DOWN_ARROW_SIZE,
+        width: CARD_ARROW_SIZE,
+        height: CARD_ARROW_SIZE,
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: radii.pill,
@@ -64,7 +68,7 @@ export function DownArrow({
         backgroundColor: colors.paperRaised,
       }}
     >
-      <ChevronDown size={18} color={colors.ink} />
+      <Icon size={18} color={colors.ink} />
     </Pressable>
   );
 }
