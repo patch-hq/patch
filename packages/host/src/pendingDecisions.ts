@@ -101,7 +101,7 @@ export function clearAllPendingDecisions(chatDir: string): void {
   writeAll(chatDir, []);
 }
 
-/** A question or permission the cut-off turn was blocked on died with its process: say each is denied, and forget them. */
+/** A question or permission the cut-off turn was blocked on died with its process: say each is withdrawn, and forget them. */
 export function abandonPendingDecisions(
   chatDir: string,
   chatId: string,
@@ -114,6 +114,7 @@ export function abandonPendingDecisions(
       requestId: rec.requestId,
       approve: false,
       decision: 'deny',
+      withdrawn: true,
     });
   }
   clearAllPendingDecisions(chatDir);

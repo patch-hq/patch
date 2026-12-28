@@ -676,12 +676,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
         jobs,
         getActivity: async (
           callerChatId,
-          since,
-          until,
-          messagesCursor,
-          limit,
-          includeSessions,
-          sessionsCursor,
+          { since, until, messagesCursor, limit, includeSessions, sessionsCursor },
         ) => {
           calls.push({ callerChatId, since, until, messagesCursor, limit });
           sessionCalls.push({ includeSessions, sessionsCursor });

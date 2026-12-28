@@ -24,7 +24,7 @@ const Approval = z
     chatId: z.string(),
     /** The chat the card is shown on: the asking chat, or the one its subagent belongs to. */
     cardChatId: z.string(),
-    /** Good until its hour ends, for the chat its card is on and that chat's subagents, not for one use. */
+    /** Good until that chat's turn or its hour ends, for the chat its card is on and that chat's subagents, not for one use. */
     lasts: z.literal(true).optional(),
     /** Of exactly what would run. */
     digest: z.string(),
@@ -132,10 +132,11 @@ export class Approvals {
     return found && this.spent(found);
   }
 
-  /** Nothing the chat was given for longer than one use counts any more. */
-  endLasting(cardChatId: string): void {
+  /** Nothing the chat was given for longer than one use counts any more. A question still open can be kept. */
+  endLasting(cardChatId: string, { keepOpen }: { keepOpen: boolean }): void {
     for (const a of [...this.byId.values()]) {
-      if (a.lasts && a.cardChatId === cardChatId) this.drop(a.id);
+      if (!a.lasts || a.cardChatId !== cardChatId) continue;
+      if (a.state !== 'waiting' || !keepOpen) this.drop(a.id);
     }
   }
 

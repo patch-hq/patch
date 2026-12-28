@@ -119,10 +119,30 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(asked.filter((type) => type !== 'patch.api.response')).toEqual([]);
   });
 
-  it('off: the chat list and activity show the agent its lineage and nothing else', async () => {
-    await setMode('off');
+  it('a list of every chat, job or message is asked about or refused, and never cut short', async () => {
+    const lists = ['/api/chats', '/api/activity?since=1000&until=9000', '/api/jobs'];
+    for (const path of lists) {
+      await setMode('off');
+      expect((await rig.bridge(HOST, 'GET', path, undefined, AGENT)).body, path).toMatchObject({
+        error: 'sensitive_off',
+      });
+      await setMode('ask');
+      const first = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
+      expect(first.body, path).toMatchObject({
+        error: 'approval_required',
+        card: { canAlways: true },
+      });
+      const more = path.includes('?') ? `${path}&messagesCursor=1500` : `${path}?limit=1`;
+      const next = await rig.bridge(HOST, 'GET', more, undefined, AGENT);
+      expect((next.body as { approvalId: string }).approvalId, more).toBe(
+        (first.body as { approvalId: string }).approvalId,
+      );
+    }
+    // A host too old to ask is shown the lineage, as it always was.
+    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL - 1;
     expect(await listed(HOST, AGENT)).toEqual([AGENT, 'child']);
     expect(await activity(HOST, AGENT)).toEqual([AGENT, 'child']);
+    rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
     // The agent is on host-a: host-b naming it is shown nothing.
     for (const path of ['/api/chats', '/api/activity']) {
       const res = await rig.bridge(OTHER, 'GET', path, undefined, AGENT);

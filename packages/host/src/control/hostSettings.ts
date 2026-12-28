@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type {
   ClaudeMcpOrigin,
@@ -145,7 +146,12 @@ export function registerHostSettings(
     app,
     foldersRemove,
     asks(({ body }) => {
-      const folder = expandHome(body.path);
+      // Added here a root is kept by its real path, added by an app as it was typed, and it may be gone by now.
+      const typed = expandHome(body.path);
+      const folder =
+        host.folders.snapshot().roots.includes(typed) || !existsSync(typed)
+          ? typed
+          : realpathSync(typed);
       return {
         uses: [
           {

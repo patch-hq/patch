@@ -13,8 +13,8 @@ export interface ActionDef {
   /** Creating a credential: asks every time, offers no "always", and ignores the setting's Always allow. */
   mints: boolean;
   /**
-   * One approval is good for every such request until its hour ends, from the chat its card is on and that chat's
-   * subagents. The subject names the turn, so another turn's request is another request.
+   * One approval is good for every such request until the turn ends, for an hour at most, from the chat its card
+   * is on and that chat's subagents. What it is good for is its subject and nothing else of the request.
    */
   lasts: boolean;
   /** Fixed wording. Never built from a request. */

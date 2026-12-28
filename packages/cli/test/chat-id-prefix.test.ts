@@ -17,9 +17,12 @@ function fake(
   kind: 'uds' | 'rest',
   chats: string[],
   names: Record<string, string> = {},
+  own: string[] = chats,
 ): Transport & { gets: string[] } {
   const gets: string[] = [];
-  const answer = () => ({ chats: chats.map((chatId) => ({ chatId, name: names[chatId] })) });
+  const answer = (from = chats) => ({
+    chats: from.map((chatId) => ({ chatId, name: names[chatId] })),
+  });
   const t = {
     kind,
     gets,
@@ -28,8 +31,9 @@ function fake(
       return answer() as T;
     },
     async call(entry: Parameters<typeof buildPath>[0], input: Parameters<typeof buildPath>[1]) {
-      gets.push(buildPath(entry, input));
-      return answer();
+      const path = buildPath(entry, input);
+      gets.push(path);
+      return answer(path.includes('unasked=true') ? own : chats);
     },
     post: async () => {
       throw new Error('unused');
@@ -47,7 +51,17 @@ function fake(
 test('a unique prefix resolves to the full id, archived chats included', async () => {
   const t = fake('uds', [A, C]);
   assert.equal(await resolveChatId(t, '01M3N32N'), A);
-  assert.deepEqual(t.gets, ['/internal/chats?scope=all']);
+  assert.deepEqual(t.gets, ['/internal/chats?scope=all&unasked=true']);
+});
+
+test('every chat is asked for only when the chat’s own do not hold the prefix or name', async () => {
+  const both = ['/internal/chats?scope=all&unasked=true', '/internal/chats?scope=all'];
+  const byPrefix = fake('uds', [A, C], {}, [A]);
+  assert.equal(await resolveChatId(byPrefix, '01M3N6CN'), C);
+  assert.deepEqual(byPrefix.gets, both);
+  const byName = fake('uds', [A, C], { [C]: 'Deploy watcher' }, [A]);
+  assert.equal(await resolveChatId(byName, 'deploy watcher'), C);
+  assert.deepEqual(byName.gets, both);
 });
 
 test('prefixes are case-insensitive and resolve over REST against the account list', async () => {

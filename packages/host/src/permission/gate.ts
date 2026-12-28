@@ -13,7 +13,7 @@ import type { ChatPermissions, PermissionResult } from '../chat/permissions.js';
 import { askServer } from '../control/errors.js';
 import { Refusal, refuse } from '../control/refusal.js';
 import { prompts } from '../promptStore.js';
-import { ApprovalNeeded, SensitiveRefused, type Asking } from './asking.js';
+import { ApprovalNeeded, SensitiveRefused, serverTooOld, type Asking } from './asking.js';
 import type { OpenCards } from './openCards.js';
 import { digestOf, type Work } from './work.js';
 
@@ -104,11 +104,7 @@ export class ApprovalGate {
       await askServer(this.d.serverApi, { method: 'POST', path: CHECK_PATH, body });
     } catch (err) {
       if (!(err instanceof Refusal) || err.status !== 404) throw err;
-      throw refuse(
-        409,
-        'server_too_old',
-        'The Patch server is too old to be asked whether this is allowed. It needs updating. Nothing ran.',
-      );
+      throw serverTooOld();
     }
   }
 

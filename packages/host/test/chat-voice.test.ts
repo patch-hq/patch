@@ -104,6 +104,8 @@ function setup(
   const startMessages = vi.fn(() => 10);
   const retargeted: Array<[string, string]> = [];
   const listing: ChatEntry[] = [];
+  const listed = async (_caller: string, scope: 'all' | 'open') =>
+    listing.filter((c) => scope === 'all' || c.status !== 'archived');
   const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
     chatId,
     statusSummary: `status of ${chatId}`,
@@ -194,8 +196,8 @@ function setup(
       : {}),
     startMessages,
     lookup: createChatLookup({
-      listChats: async () => listing,
-      listOpenChats: async () => listing.filter((c) => c.status !== 'archived'),
+      listChats: listed,
+      chatsUnasked: listed,
       peekChat,
     }),
     deliver,

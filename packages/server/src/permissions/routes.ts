@@ -62,7 +62,7 @@ export function registerPermissionRoutes(app: FastifyInstance, deps: PermissionR
     authed(registry, async (): Promise<PermissionAllowances> => {
       const listed = allowances.list().map(async ({ chatId, areas }) => {
         const row = await chats.open(chatId);
-        return { chatId, name: row?.name ?? chatId, areas };
+        return { chatId, ...(row?.name ? { name: row.name } : {}), areas };
       });
       return { allowances: await Promise.all(listed) };
     }),

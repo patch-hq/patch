@@ -72,6 +72,7 @@ function makeHost(overrides: Partial<ManagerVoiceHostDeps> = {}) {
     lookup: createChatLookup({
       now: () => NOW,
       listChats: async () => CHATS,
+      chatsUnasked: async () => CHATS,
       peekChat: async () => ({}),
     }),
     archiveChat: vi.fn(async () => null),
@@ -104,7 +105,8 @@ describe('archive_chat', () => {
     const { deps, tools } = makeHost({
       lookup: createChatLookup({
         now: () => NOW,
-        listChats: async () => [
+        listChats: async () => [],
+        chatsUnasked: async () => [
           { chatId: 'c-old', name: 'Old', folder: '/p/old', status: 'archived' },
         ],
         peekChat: async () => ({}),

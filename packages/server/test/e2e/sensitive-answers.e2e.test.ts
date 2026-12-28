@@ -82,6 +82,32 @@ it('asks again when the request repeated is not the one approved', async () => {
   expect(nameNow()).not.toBe('Barn');
 });
 
+it('keeps what was approved after its call had gone, whatever else the chat asks meanwhile, for one use', async () => {
+  const asked = rename('Kept');
+  const card = await w.app.card();
+  await asked.leave();
+  w.app.answer(card, 'approve');
+
+  for (const [other, decision] of [
+    ['Between', 'approve'],
+    ['Never', 'deny'],
+  ] as const) {
+    const { answer } = rename(other);
+    await w.app.answers(decision);
+    await answer;
+  }
+  expect(nameNow()).toBe('Between');
+
+  const shown = w.app.cards().length;
+  expect((await rename('Kept').answer).status).toBe(200);
+  expect(nameNow()).toBe('Kept');
+  expect(w.app.cards()).toHaveLength(shown);
+
+  const again = rename('Kept');
+  await w.app.answers('deny');
+  expect((await again.answer).status).toBe(403);
+});
+
 it('shows one card for two identical requests at once, and runs one of them', async () => {
   const shown = w.app.cards().length;
   const both = [spawnHidden('the same'), spawnHidden('the same')];
@@ -119,6 +145,17 @@ it('always allow asks no more about that area in that chat, until the person rem
   await w.app.answers('deny');
   expect((await again.answer).status).toBe(403);
   expect(nameNow()).toBe('Two');
+});
+
+it('starts a chat like its own over the API with no card, in the mode new chats get', async () => {
+  const shown = w.app.cards().length;
+  const own = { hostId: HOST, folder: w.folder, name: 'Helper', prompt: 'look around' };
+  const { status, body } = await w.server(agent, 'POST', '/api/chats', own).answer;
+  expect(status, JSON.stringify(body)).toBe(202);
+  expect(w.app.cards()).toHaveLength(shown);
+  expect(w.host().daemon.chatState.get(body['chatId'] as string)?.permissionMode).toBe(
+    w.host().daemon.chatState.get(agent)?.permissionMode,
+  );
 });
 
 it('Off refuses at once with no card, and leaves an agent its own work', async () => {
@@ -165,4 +202,29 @@ it('shows what a subagent asks on the chat the person has open, however deep, an
 
   // Always allow is the open chat's, so it covers every subagent under it.
   expect((await rename('Allowed', child).answer).status).toBe(200);
+});
+
+it('a list of the whole account waits for the person and is then whole, page after page, and denied is a refusal', async () => {
+  const stranger = await w.app.chat('Nothing to do with it');
+  const chats = (query: string) => w.server(agent, 'GET', `/api/chats${query}`);
+  const listed = ({ body }: { body: Record<string, unknown> }) =>
+    (body['chats'] as { chatId: string }[]).map((c) => c.chatId);
+
+  const denied = chats('');
+  const card = await w.app.answers('deny');
+  expect(card).toMatchObject({
+    chatId: agent,
+    request: { sensitive: { title: 'See all your chats', canAlways: true } },
+  });
+  const refused = await denied.answer;
+  expect(refused.status).toBe(403);
+  expect(refused.body).toMatchObject({ error: 'approval_denied' });
+  expect(refused.body['chats']).toBeUndefined();
+
+  const asked = chats('');
+  await w.app.answers('approve');
+  expect(listed(await asked.answer)).toContain(stranger);
+  const shown = w.app.cards().length;
+  expect((await chats('?limit=1').answer).status).toBe(200);
+  expect(w.app.cards()).toHaveLength(shown);
 });

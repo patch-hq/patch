@@ -358,6 +358,56 @@ describe('what a listing shows', () => {
   });
 });
 
+it('an answer is logged once with who gave it and to what, and nothing of what was asked', async () => {
+  const r = rig();
+  for (const decision of ['approve', 'deny'] as const) {
+    const { approvalId } = cardFrom(
+      await r.permissions.permit(send('other', `secret ${decision}`)),
+    );
+    r.answer(approvalId, decision);
+    r.answer(approvalId, decision);
+    expect(r.infos.splice(0)).toEqual([
+      { approvalId, actions: ['chat.send'], chatId: 'me', surfaceId: 'phone', decision },
+    ]);
+  }
+});
+
+describe('a list of the whole account', () => {
+  const list = (chatId: string, page: unknown, restricted?: true): Request => ({
+    asker: { hostId: 'h1', chatId, restricted },
+    uses: [use('chat.list', { what: 'chats' })],
+    runs: page,
+  });
+
+  it('is asked about once a turn, whatever the page or the words', async () => {
+    const r = rig();
+    const { approvalId, card } = cardFrom(await r.permissions.permit(list('me', { page: 1 })));
+    expect(card).toMatchObject({
+      area: 'other-chats',
+      title: 'See all your chats',
+      canAlways: true,
+    });
+    r.answer(approvalId);
+    for (const chat of ['me', 'helper']) {
+      expect(await r.permissions.permit(list(chat, { page: 2 }))).toMatchObject({ ok: true });
+    }
+    expect(why(await r.permissions.permit(list('other', null)))).toBe('approval_required');
+    const search: Request = { ...list('me', null), uses: [use('chat.list', { what: 'search' })] };
+    expect(why(await r.permissions.permit(search))).toBe('approval_required');
+    r.approvals.endLasting('me', { keepOpen: true });
+    expect(why(await r.permissions.permit(list('me', null)))).toBe('approval_required');
+  });
+
+  it('offers no Always allow to a turn outside content started, and takes none for it', async () => {
+    const r = rig();
+    const { approvalId, card } = cardFrom(await r.permissions.permit(list('me', null, true)));
+    expect(card.canAlways).toBe(false);
+    r.answer(approvalId, 'approve_with_session_allow');
+    expect(r.allowances.list()).toEqual([]);
+    expect(why(await r.permissions.permit(list('me', null, true)))).not.toBe('ok');
+  });
+});
+
 describe('an approval that lasts', () => {
   const onSite = (chatId: string, over: { site?: string; turn?: string } = {}): Request => ({
     asker: { hostId: 'h1', chatId, restricted: true },

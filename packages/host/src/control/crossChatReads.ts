@@ -6,7 +6,7 @@ import type { CrossChatDeps } from './crossChat.js';
 import { activity, history, hostLog, listChats, peek, searchChats } from '@patch/wire/control';
 import { callerChat, callerId } from './caller.js';
 import { Refusal, parse, refuse, relayFailure } from './errors.js';
-import { open, serverDecides, type RouteKit } from './kit.js';
+import { serverDecides, type RouteKit } from './kit.js';
 
 const PEEK_LIMIT = 50;
 const PAGE_CAP = 200;
@@ -126,10 +126,13 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   kit.route(
     app,
     listChats,
-    open(async ({ query, req }) => {
+    serverDecides(async ({ query, req, attempt }) => {
       const q = parse(listChats.query, query);
       const listed = await asked(
-        () => deps.listAccountChats(callerId(req), q.scope),
+        () =>
+          q.unasked
+            ? deps.listAccountChats(callerId(req), q.scope)
+            : attempt((asking) => deps.listAccountChats(callerId(req), q.scope, asking)),
         unavailable('server_unreachable'),
       );
       const chats = listed.map(linked);
@@ -145,11 +148,11 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   kit.route(
     app,
     searchChats,
-    open(async ({ query, req }) => {
+    serverDecides(async ({ query, req, attempt }) => {
       const q = parse(searchChats.query, query);
       const callerChatId = callerChat(req);
       const answer = await asked(
-        () => deps.searchAccountChats(callerChatId, q.query, q.limit),
+        () => attempt((asking) => deps.searchAccountChats(callerChatId, q.query, q.limit, asking)),
         unavailable('search_unavailable'),
       );
       // The agent reads a found chat by chatId, and peek/history route to its owner themselves;
@@ -192,21 +195,12 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   kit.route(
     app,
     activity,
-    open(async ({ query, req }) => {
-      const q = parse(activity.query, query);
+    serverDecides(async ({ query, req, attempt }) => {
+      const window = parse(activity.query, query);
       const callerChatId = callerChat(req);
       return spoken(
         await asked(
-          () =>
-            deps.getActivity(
-              callerChatId,
-              q.since,
-              q.until,
-              q.messagesCursor,
-              q.limit,
-              q.includeSessions,
-              q.sessionsCursor,
-            ),
+          () => attempt((asking) => deps.getActivity(callerChatId, window, asking)),
           unavailable('activity_unavailable'),
         ),
       );

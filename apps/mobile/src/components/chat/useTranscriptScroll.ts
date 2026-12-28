@@ -41,12 +41,15 @@ export function useTranscriptScroll({
   timeline,
   invertedRows,
   targetSeq,
+  waitingSeq,
   justCreated,
 }: {
   chatId: string;
   timeline: ChatEventEntry[];
   invertedRows: TimelineRow[];
   targetSeq: number | null;
+  /** The waiting card the end of the transcript does not show (`waitingCardAbove`). */
+  waitingSeq: number | null;
   justCreated: boolean;
 }) {
   // Opening a chat lands on the LATEST message, or restores where the user had scrolled to. `followRef` pins
@@ -77,6 +80,8 @@ export function useTranscriptScroll({
   const settledRef = React.useRef(false);
   const settleTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const openedAtRef = React.useRef(0);
+  // Until when this open may still land on a waiting card; 0 once it has.
+  const waitingUntilRef = React.useRef(0);
   // Jump-to (spec/03 § Chat search): the message this open should land on, until found or JUMP_WAIT_MS runs
   // out. Looked for on every content measurement, as the transcript hydrates over several frames. Never
   // writes chatScrollMemory: only the user's own scroll does. Once scrolled to, `key` is the row jumped to
@@ -149,6 +154,7 @@ export function useTranscriptScroll({
     settledRef.current = justCreated;
     setSettled(justCreated);
     openedAtRef.current = Date.now();
+    waitingUntilRef.current = openedAtRef.current + JUMP_WAIT_MS;
     // Also covers unmount, so a chat closed mid-settle never reveals into a torn-down screen.
     return () => {
       if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
@@ -164,6 +170,15 @@ export function useTranscriptScroll({
     setHighlightKey(null);
     if (restoredRef.current) tryJumpRef.current();
   }, [chatId, targetSeq]);
+
+  // A chat that would open at its newest message opens at the card it waits on, however it was opened.
+  React.useEffect(() => {
+    if (waitingSeq === null || targetSeq !== null || !followRef.current) return;
+    if (Date.now() > waitingUntilRef.current) return;
+    waitingUntilRef.current = 0;
+    jumpRef.current = { seq: waitingSeq, deadline: Date.now() + JUMP_WAIT_MS, highlight: true };
+    if (restoredRef.current) tryJumpRef.current();
+  }, [chatId, waitingSeq, targetSeq]);
 
   React.useEffect(() => {
     if (highlightKey === null) return;
@@ -432,6 +447,11 @@ export function useTranscriptScroll({
     scrollToNewest(true);
   }, [scrollToNewest]);
 
+  const goToWaiting = React.useCallback((): void => {
+    if (waitingSeq === null) goToNewest();
+    else jumpToSeq(waitingSeq);
+  }, [waitingSeq, goToNewest, jumpToSeq]);
+
   const goToBeginning = React.useCallback((): void => {
     followRef.current = false;
     listRef.current?.scrollToEnd({ animated: true });
@@ -445,6 +465,7 @@ export function useTranscriptScroll({
     showToBeginning,
     callOn,
     goToNewest,
+    goToWaiting,
     goToBeginning,
     jumpToSeq,
     listProps: {

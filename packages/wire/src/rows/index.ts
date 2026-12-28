@@ -1,11 +1,12 @@
 export * from './summary.js';
 export { userTurnLine } from './turnLine.js';
-export { stripVoicePrefix } from './fold.js';
+export { permissionEndOf, stripVoicePrefix } from './fold.js';
 export {
   isLogged,
   type Entry,
   type HeldEntry,
   type LocalEntry,
+  type PermissionEnd,
   type TurnAttempt,
 } from './entry.js';
 export type {

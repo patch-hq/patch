@@ -561,7 +561,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
     ).requestId;
     expect(
       second.events.find((e) => e.type === 'chat.permission_response' && e.chatId === chatId),
-    ).toMatchObject({ requestId: askedId, approve: false, decision: 'deny' });
+    ).toMatchObject({ requestId: askedId, approve: false, decision: 'deny', withdrawn: true });
   });
 
   it('a decision answered before the restart leaves nothing to resume specially', async () => {

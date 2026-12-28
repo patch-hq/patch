@@ -226,6 +226,42 @@ describe('jump to a search hit', () => {
     expect(jumps()).toEqual([{ index: 2, viewPosition: 0.5, animated: false }]);
   });
 
+  it('opens at the oldest waiting card when a later one was answered, and Review goes back to it', async () => {
+    const chatId = 'jump-waiting';
+    seedChat(chatId);
+    message(chatId, 1);
+    for (const seq of [2, 3]) {
+      useChatStore.getState().applyEvent({
+        type: 'chat.permission_request',
+        chatId,
+        seq,
+        requestId: `r${seq}`,
+        request: { tool: 'Bash', args: { command: `ls ${seq}` } },
+      } as never);
+    }
+    useChatStore.getState().resolvePermission(chatId, 'r3', 'approve');
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        [chatId]: {
+          ...s.chats[chatId]!,
+          chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+        },
+      },
+    }));
+    __setLocalSearchParams({ chatId });
+    useActiveChatStore.getState().setActiveChat(chatId);
+    const r = render(<ChatDetailScreen />);
+    await flushMicro();
+    // Newest-first: the answered card is index 0, the waiting one index 1.
+    expect(jumps().map((j) => j.index)).toEqual([1]);
+
+    __resetFlatListCalls();
+    actSync(() => findHost(r.root, byTestId('status-permission')).props['onPress']());
+    expect(jumps().map((j) => j.index)).toEqual([1]);
+    expect(scrolledToNewest()).toBe(false);
+  });
+
   it('ignores a seq param that is not a number', async () => {
     seedChat('jump-bad');
     message('jump-bad', 1);

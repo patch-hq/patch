@@ -141,6 +141,7 @@ export function PermissionCard({
       ref={cardRef}
       className={`permission${resolved ? ` resolved resolved-${resolved}` : ''}`}
       data-testid="permission"
+      data-seq={entry.seq}
       data-resolved={resolved ?? undefined}
       tabIndex={resolved ? -1 : 0}
       onKeyDown={onKeyDown}

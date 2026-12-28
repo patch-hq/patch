@@ -12,19 +12,23 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     const wants = typeof stance === 'string' ? stance : await stance(request, look);
     if (wants === 'never' || !(await permissions.isItself(agent))) return never;
     // A handler the table gives no host takes a surface.
-    if (wants === 'open') return { caller: scopes.includes('host') ? agent : allowedAgent(agent) };
+    const unasked = scopes.includes('host') ? agent : allowedAgent(agent);
+    if (wants === 'open') return { caller: unasked };
 
     if (wants.tells && permissions.isRestricted(agent)) return never;
+    if (wants.narrows && permissions.isTooOld(agent)) return { caller: agent };
 
     const { lineage } = wants;
     const rest = unshown(request.body, wants.shows);
-    const uses: Uses =
-      rest === undefined
-        ? wants.uses
-        : [
-            ...wants.uses,
-            use('account.interface', { method: req.method, path: req.url, body: rest }),
-          ];
+    const [first, ...more] = [
+      ...wants.uses,
+      ...(rest === undefined
+        ? []
+        : [use('account.interface', { method: req.method, path: req.url, body: rest })]),
+    ];
+    const given = wants.body === undefined ? {} : { body: wants.body };
+    if (first === undefined) return { caller: unasked, ...given };
+    const uses: Uses = [first, ...more];
     const invalid = invalidUse(uses);
     if (invalid !== undefined) {
       return { status: 400, refusal: { error: 'invalid_input', message: invalid } };
@@ -47,7 +51,7 @@ export function agentJudge(permissions: Permissions, look: Lookups): AgentJudge 
     if (!permission.ok) return { status: 403, refusal: permission.refusal };
     return {
       caller: forApps.length === 0 ? agent : allowedAgent(agent, permission.approver),
-      ...(wants.body === undefined ? {} : { body: wants.body }),
+      ...given,
     };
   };
 }

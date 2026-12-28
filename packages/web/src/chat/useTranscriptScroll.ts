@@ -60,11 +60,14 @@ export function useTranscriptScroll({
   chatId,
   timeline,
   initialSeq,
+  waitingSeq,
   onSeqConsumed,
 }: {
   chatId: string;
   timeline: readonly ChatEventEntry[];
   initialSeq: number | null;
+  /** The waiting card the end of the transcript does not show (`waitingCardAbove`). */
+  waitingSeq: number | null;
   onSeqConsumed?: () => void;
 }) {
   const timelineRef = useRef(timeline);
@@ -109,18 +112,25 @@ export function useTranscriptScroll({
   }
   function railJump(seq: number | undefined, first: boolean): void {
     if (seq === undefined) return;
+    jumpTo(first ? (timelineRef.current[0]?.seq ?? seq) : seq);
+    armRailHide();
+  }
+  function jumpTo(seq: number): void {
     followRef.current = false;
     setShowScrollDown(true);
     restoreAnchorRef.current = null;
     jumpRef.current = {
       chatId,
-      seq: first ? (timelineRef.current[0]?.seq ?? seq) : seq,
+      seq,
       found: false,
       settleUntil: 0,
       expireAt: Date.now() + SCROLL.jumpWaitMs,
     };
     tryJump();
-    armRailHide();
+  }
+  function goToWaiting(): void {
+    if (waitingSeq === null) followBottom();
+    else jumpTo(waitingSeq);
   }
   useEffect(
     () => () => {
@@ -205,6 +215,8 @@ export function useTranscriptScroll({
   // URL, because the param is cleared as soon as it is taken — so a later
   // re-render (or reopening the chat) never jumps again.
   const jumpRef = useRef<JumpTarget | null>(null);
+  // Until when this open may still land on a waiting card; 0 once it has, or has landed elsewhere.
+  const waitingUntilRef = useRef(0);
   // A restore that landed on an anchor message, re-applied by the ResizeObserver for
   // `restoreSettleMs` as late layout shifts height above it. Null once settled or overtaken by the user.
   const restoreAnchorRef = useRef<{
@@ -318,9 +330,7 @@ export function useTranscriptScroll({
       jumpRef.current = null;
       return false;
     }
-    const target = el.querySelector<HTMLElement>(
-      `[data-testid="msg"][data-seq="${String(jump.seq)}"]`,
-    );
+    const target = el.querySelector<HTMLElement>(`[data-seq="${String(jump.seq)}"]`);
     if (target === null) {
       ensureSeqMounted(jump.seq);
       return false;
@@ -387,6 +397,7 @@ export function useTranscriptScroll({
     scrolledUpSinceUserMsgRef.current = saved ? !saved.atBottom : false;
     lastScrollRef.current = { top: 0, maxTop: 0 };
     touchStartYRef.current = null;
+    waitingUntilRef.current = Date.now() + SCROLL.jumpWaitMs;
     applyInitialScroll();
   }, [chatId]);
 
@@ -400,6 +411,7 @@ export function useTranscriptScroll({
       return;
     }
     onSeqConsumed?.();
+    waitingUntilRef.current = 0;
     jumpRef.current = {
       chatId,
       seq: initialSeq,
@@ -409,6 +421,13 @@ export function useTranscriptScroll({
     };
     tryJump();
   }, [chatId, initialSeq, onSeqConsumed]);
+
+  // A chat that would open at its newest message opens at the card it waits on, however it was opened.
+  useEffect(() => {
+    if (waitingSeq === null || !followRef.current || Date.now() > waitingUntilRef.current) return;
+    waitingUntilRef.current = 0;
+    jumpTo(waitingSeq);
+  }, [chatId, waitingSeq]);
 
   // The timeline hydrates over several frames after an open; retry a jump
   // whose message has not rendered yet each time it grows.
@@ -594,6 +613,7 @@ export function useTranscriptScroll({
     armRailHide,
     railJump,
     followBottom,
+    goToWaiting,
     streamProps: {
       onScroll: onStreamScroll,
       onWheel: onStreamWheel,

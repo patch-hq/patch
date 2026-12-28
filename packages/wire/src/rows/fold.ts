@@ -1,6 +1,6 @@
 import { isTransientChatError, type WireEvent } from '../events.js';
 import { isTurnFailureCode } from '../turn-failure.js';
-import { isLogged, isTurnStart, type Entry, type HeldEntry } from './entry.js';
+import { isLogged, isTurnStart, type Entry, type HeldEntry, type PermissionEnd } from './entry.js';
 import { lineOf, sentFrom } from './lineOf.js';
 import { userTurnLine } from './turnLine.js';
 import {
@@ -488,17 +488,26 @@ function onPermissionRequest(w: Work, e: Of<'chat.permission_request'>): void {
   if (appendOnce(w, entry) && e.request.tool === ASK_USER_QUESTION) w.held.askCards.push(entry);
 }
 
+/** How a request nobody answered ended. */
+export const permissionEndOf = (
+  e: Pick<Of<'chat.permission_response'>, 'by' | 'withdrawn'>,
+): PermissionEnd | undefined =>
+  e.by === 'expiry' ? 'expired' : e.withdrawn ? 'withdrawn' : undefined;
+
 function onPermissionResponse(w: Work, e: Of<'chat.permission_response'>): void {
   const held = get(w, `p${e.requestId}`);
   if (!held) return;
   const decision = e.decision === 'deny' || e.approve === false ? 'deny' : 'approve';
+  const permissionEnded = permissionEndOf(e);
+  const ended = permissionEnded === undefined ? {} : { permissionEnded };
   replace(
     w,
     held,
     held.permissionResolved === 'approve' && decision === 'deny'
-      ? { ...held, permissionCancelled: true }
+      ? { ...held, ...ended, permissionCancelled: true }
       : {
           ...held,
+          ...ended,
           permissionResolved: decision,
           ...(e.answers !== undefined ? { permissionAnswers: e.answers } : {}),
         },

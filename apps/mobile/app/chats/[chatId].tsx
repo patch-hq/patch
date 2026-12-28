@@ -19,7 +19,13 @@ import { goHome } from '../../src/lib/goBack';
 import { parseSeqParam } from '../../src/lib/chatJump';
 import { useChatFind } from '../../src/components/chat/useChatFind';
 import { useChatOpen } from '../../src/components/chat/useChatOpen';
-import { useChatLookup, useChatStore, useReadEverything, type Subject } from '@patch/client';
+import {
+  useChatLookup,
+  useChatStore,
+  useReadEverything,
+  waitingCardAbove,
+  type Subject,
+} from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
 import { useReadAloud } from '../../src/lib/readAloud';
 import { useVoiceStore } from '../../src/stores/voiceStore';
@@ -93,11 +99,16 @@ function ChatTab(): React.ReactElement {
   // A live call reads the replies itself; a second reader would talk over it.
   const callLive = useVoiceStore((s) => s.activeSession !== null);
   useReadEverything(useReadAloud, chatId, transcript.timeline, callLive || !inFront);
+  const waitingSeq = React.useMemo(
+    () => waitingCardAbove(row, transcript.timeline),
+    [row, transcript.timeline],
+  );
   const scroll = useTranscriptScroll({
     chatId,
     timeline: transcript.timeline,
     invertedRows: transcript.invertedRows,
     targetSeq: parseSeqParam(params.seq),
+    waitingSeq,
     justCreated: params.justCreated === '1',
   });
   // Paging reshapes what sits below the turn: keep the turn the user is paging in view, not the newest end.
@@ -110,7 +121,7 @@ function ChatTab(): React.ReactElement {
     },
     [pageAttempt, jumpToSeq],
   );
-  const status = useChatStatus(chatId, row, scroll.goToNewest);
+  const status = useChatStatus(chatId, row, scroll.goToWaiting);
   const find = useChatFind(chatId, transcript.timeline, scroll.jumpToSeq);
 
   // The AI-generated name; until it lands, the folder basename, then "New chat" (spec/04 § Name).

@@ -54,12 +54,7 @@ export function isGeneratedId(s: string): boolean {
   return ULID_RE.test(t) || t.startsWith('chat_') || t.startsWith('thread_');
 }
 
-export function deriveChatTitle(row: {
-  name: string | null;
-  chatId: string;
-  folder: string;
-  preview?: string | null;
-}): string {
+export function deriveChatTitle(row: { name: string | null }): string {
   const name = row.name?.trim();
   if (name && name.length > 0 && !isGeneratedId(name)) return name;
 

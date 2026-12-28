@@ -46,7 +46,7 @@ export interface Asker {
 export interface Request {
   asker: Asker;
   uses: Uses;
-  /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. */
+  /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. One that lasts is for its subject alone. */
   runs: unknown;
   /**
    * Whether reaching a chat in the asker's lineage is reason enough. Not for what starts a turn there that
@@ -110,7 +110,7 @@ export class Permissions {
     const restricted = this.isRestricted(asker);
     const chatIds = new Set(uses.flatMap(chatsOf));
     const reached = await this.rows(chatIds);
-    const digest = digestOf({ uses, runs: request.runs, restricted });
+    const digest = digestOf({ uses, restricted, ...(lastsOf(uses) ? {} : { runs: request.runs }) });
     const use = { hostId: asker.hostId, chatId: asker.chatId, cardChatId, digest };
 
     const lineageCounts =
@@ -145,13 +145,16 @@ export class Permissions {
     const given = approvals.useGiven(use, (a) => this.approver(a) !== undefined);
     if (given) return this.approved(given, uses);
 
-    if ((this.deps.protocolOf(asker.hostId) ?? 0) < SENSITIVE_ACTIONS_PROTOCOL) {
+    if (this.isTooOld(asker)) {
       return this.refuse('host_too_old', uses);
     }
     return this.ask(
       request,
       use,
-      source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
+      {
+        askedBy: source.subagentOf === undefined ? undefined : (source.name ?? source.chatId),
+        everyTime: restricted,
+      },
       {
         chat: (id) => {
           const name = reached.get(id)?.name ?? undefined;
@@ -164,8 +167,8 @@ export class Permissions {
   }
 
   /**
-   * Which chats a listing may show this chat: its lineage, or every chat where reading any of them
-   * would not be asked about. A listing never asks.
+   * Which chats this chat is shown without anyone being asked: its lineage, or every chat where reading any of
+   * them would not be asked about. For a call's opening words, a lookup, and a host too old to ask.
    */
   async sees(asker: Asker): Promise<(row: ChatSummary) => boolean> {
     const { hostId, chatId } = asker;
@@ -183,6 +186,11 @@ export class Permissions {
     ]);
     if (everyChat === 'allow') return () => true;
     return (row) => inLineage(lineageOf(source), lineageOf(row));
+  }
+
+  /** Whether the host that speaks for the chat is from before cards. */
+  isTooOld({ hostId }: Asker): boolean {
+    return (this.deps.protocolOf(hostId) ?? 0) < SENSITIVE_ACTIONS_PROTOCOL;
   }
 
   /** The chat a person has open for this one: itself, or the one its subagents hang from, however deep. */
@@ -215,12 +223,12 @@ export class Permissions {
   private ask(
     { uses, scopes }: Request,
     asked: { hostId: string; chatId: string; cardChatId: string; digest: string },
-    askedBy: string | undefined,
+    how: Parameters<typeof cardOf>[2],
     names: Names,
   ): Permission {
     let card;
     try {
-      card = cardOf(uses, names, askedBy);
+      card = cardOf(uses, names, how);
     } catch (err) {
       if (err instanceof SensitiveTooLong)
         return this.refuse('approval_too_long', uses, err.message);

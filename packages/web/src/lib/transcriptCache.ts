@@ -33,6 +33,8 @@
 // does not stay in the browser until it ages out.
 
 import type { Span } from '@patch/wire';
+import type { PermissionEnd } from '@patch/wire/rows';
+import { addStep, type PermissionStep } from '@patch/client';
 
 const DB_NAME = 'patch-transcripts';
 const DB_VERSION = 2;
@@ -53,16 +55,10 @@ interface CachedChatMeta {
   span?: Span;
 }
 
-/** One decision taken on a question, in the order it was taken. */
-export interface CachedResolutionStep {
-  decision: 'approve' | 'deny';
-  answers?: Record<string, string>;
-}
-
 export interface CachedResolution {
   chatId: string;
   requestId: string;
-  steps: CachedResolutionStep[];
+  steps: PermissionStep[];
 }
 
 export interface CachedTranscript {
@@ -201,6 +197,7 @@ export async function saveResolution(
   requestId: string,
   decision: 'approve' | 'deny',
   answers?: Record<string, string>,
+  ended?: PermissionEnd,
 ): Promise<void> {
   try {
     const db = await openDb();
@@ -210,20 +207,8 @@ export async function saveResolution(
     if (!known) return;
     const store = tx.objectStore(RESOLUTIONS);
     const held = (await promisify(store.get([chatId, requestId]))) as CachedResolution | undefined;
-    const steps = held?.steps ?? [];
-    const last = steps[steps.length - 1];
-    if (
-      last &&
-      last.decision === decision &&
-      JSON.stringify(last.answers) === JSON.stringify(answers)
-    ) {
-      return;
-    }
-    store.put({
-      chatId,
-      requestId,
-      steps: [...steps, { decision, ...(answers !== undefined ? { answers } : {}) }],
-    } satisfies CachedResolution);
+    const steps = addStep(held?.steps ?? [], { decision, answers, ended });
+    if (steps) store.put({ chatId, requestId, steps } satisfies CachedResolution);
   } catch (err) {
     console.warn('[patch] transcript cache resolution write failed:', (err as Error).message);
   }

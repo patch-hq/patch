@@ -142,12 +142,17 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   kit.cliRoute(
     app,
     jobsList,
-    open(async ({ req }) => {
+    asks(async ({ query, req }) => {
       const caller = callerOf(req);
-      const jobs = await jobCall(() => deps.jobs.list());
+      const list = () => jobCall(() => deps.jobs.list());
+      const own = (jobs: Job[]) =>
+        jobs.filter((job) => caller.kind === 'host' || job.ownerChatId === caller.chatId);
+      const jobs = await list();
+      const all = own(jobs).length === jobs.length;
       return {
-        jobs:
-          caller.kind === 'host' ? jobs : jobs.filter((job) => job.ownerChatId === caller.chatId),
+        uses: all || query.unasked ? [] : [{ action: 'job.list', subject: {} }],
+        value: null,
+        run: async () => ({ jobs: query.unasked ? own(jobs) : all ? jobs : await list() }),
       };
     }),
   );

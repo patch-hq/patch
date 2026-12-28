@@ -85,8 +85,8 @@ describe('GET /internal/activity', () => {
         daemon,
         jobs,
         localKey: LOCAL_KEY,
-        getActivity: async (callerChatId, since, until, messagesCursor, limit) => {
-          calls.push({ callerChatId, since, until, messagesCursor, limit });
+        getActivity: async (callerChatId, window) => {
+          calls.push({ callerChatId, ...window });
           return {
             messages: [
               {
@@ -149,15 +149,7 @@ describe('GET /internal/activity', () => {
         daemon,
         jobs,
         localKey: LOCAL_KEY,
-        getActivity: async (
-          _callerChatId,
-          _since,
-          _until,
-          _messagesCursor,
-          _limit,
-          includeSessions,
-          sessionsCursor,
-        ) => {
+        getActivity: async (_callerChatId, { includeSessions, sessionsCursor }) => {
           calls.push({ includeSessions, sessionsCursor });
           return {
             ...EMPTY_RESULT,

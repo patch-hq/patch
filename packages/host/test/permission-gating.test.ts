@@ -10,7 +10,7 @@
 // implementation, so the same coverage is representative of the real SDK's
 // canUseTool wiring proven separately in sdkBackend-real.test.ts.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,6 +77,24 @@ describe('permission gating: blocking modes actually hold the tool call', () => 
     expect(events.some((e) => e.type === 'chat.tool_call' && e.tool === 'Bash')).toBe(true);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
   });
+
+  it.each([
+    ['stopped', (d: Daemon, chatId: string) => d.stopChat(chatId, 'user')],
+    ['archived', (d: Daemon, chatId: string) => d.lifecycle.setArchived(chatId, true)],
+  ] as const)(
+    'a request whose chat is %s is withdrawn, not denied by anyone',
+    async (_how, end) => {
+      const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });
+      const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
+      await vi.waitFor(() =>
+        expect(events.some((e) => e.type === 'chat.permission_request')).toBe(true),
+      );
+      await end(daemon, chatId);
+      const echo = events.find((e) => e.type === 'chat.permission_response');
+      expect(echo).toMatchObject({ chatId, approve: false, decision: 'deny', withdrawn: true });
+      expect(echo).not.toHaveProperty('by');
+    },
+  );
 
   it('denying the request under "default" stops the tool from ever running', async () => {
     const { daemon, events, folder } = setup({ permissionModeDefault: 'default' });

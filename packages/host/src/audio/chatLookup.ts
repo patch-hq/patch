@@ -179,6 +179,28 @@ function onlyCurrent(matches: ChatEntry[]): ChatEntry | undefined {
 
 const CHAT_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
+/** A chat known only by its id. Whether the caller may use it is asked when it does. */
+const unlisted = (chatId: string): ChatEntry => ({
+  chatId,
+  name: null,
+  folder: '',
+  status: 'active',
+  hidden: false,
+  snoozed: false,
+  job: false,
+});
+
+const calledExactly = (all: readonly ChatEntry[], name: string): ChatEntry[] =>
+  all.filter((c) => displayName(c).toLowerCase() === name.toLowerCase());
+
+/** The one chat with this id or exactly this name, if there is one. */
+function exactChat(all: readonly ChatEntry[], wanted: string): ChatEntry | undefined {
+  const byId = all.find((c) => c.chatId === wanted);
+  if (byId) return byId;
+  const exact = calledExactly(all, wanted);
+  return exact.length === 1 ? exact[0] : onlyCurrent(exact);
+}
+
 /**
  * The one chat a call means by an id or a spoken name (spec/07 § A call to the
  * Manager, § A call stays on its chat): an id or an exact name wins, otherwise
@@ -189,13 +211,9 @@ export function resolveChat(listing: ChatEntry[], chat: string, callerChatId?: s
   const all = namedChats(listing, callerChatId);
   const wanted = chat.trim();
   if (wanted === '') throw new ChatLookupError('Say which chat.');
-  const byId = all.find((c) => c.chatId === wanted);
-  if (byId) return byId;
-  const lower = wanted.toLowerCase();
-  const exact = all.filter((c) => displayName(c).toLowerCase() === lower);
-  if (exact.length === 1) return exact[0]!;
-  const exactCurrent = onlyCurrent(exact);
-  if (exactCurrent) return exactCurrent;
+  const found = exactChat(all, wanted);
+  if (found) return found;
+  const exact = calledExactly(all, wanted);
   const terms = words(wanted);
   const partial =
     exact.length > 1
@@ -207,18 +225,6 @@ export function resolveChat(listing: ChatEntry[], chat: string, callerChatId?: s
   if (partial.length === 1) return partial[0]!;
   const partialCurrent = onlyCurrent(partial);
   if (partialCurrent) return partialCurrent;
-  // A listing leaves out chats the caller has not started; naming one by its id is asked about when it is used.
-  if (CHAT_ID.test(wanted)) {
-    return {
-      chatId: wanted,
-      name: null,
-      folder: '',
-      status: 'active',
-      hidden: false,
-      snoozed: false,
-      job: false,
-    };
-  }
   if (partial.length === 0) {
     throw new ChatLookupError(`No chat matches "${wanted}".`);
   }
@@ -368,11 +374,16 @@ export function openChatsPageText(
   return chatListText(page.chats, now, [paging]);
 }
 
+type ListScope = 'all' | 'open';
+
 export interface ChatLookupDeps {
-  /** Every chat the account has, on every host, hidden, snoozed and archived included, from the server (`patch_list_chats`). */
-  listChats(callerChatId: string): Promise<ChatEntry[]>;
-  /** Every open chat (not archived, not deleted; hidden and snoozed included) on every host, from the server's chat registry. */
-  listOpenChats(callerChatId: string): Promise<ChatEntry[]>;
+  /**
+   * The account's chats on every host, hidden and snoozed included, from the server (`patch_list_chats`): `all`, or
+   * `open`, which leaves archived ones out. The person is asked for the caller to see them.
+   */
+  listChats(callerChatId: string, scope: ListScope): Promise<ChatEntry[]>;
+  /** The same, of the chats the caller is shown without anyone being asked. */
+  chatsUnasked(callerChatId: string, scope: ListScope): Promise<ChatEntry[]>;
   /** A chat as the server's record holds it, on any host (`patch_peek`'s `chat_state`), read on behalf of `callerChatId`. */
   peekChat(chatId: string, callerChatId: string): Promise<unknown>;
   now?: () => number;
@@ -405,15 +416,23 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
   // Only a successful read is kept; a failed one throws and is not cached.
   const rosterCache = new Map<string, { at: number; entries: ChatEntry[] }>();
 
-  const resolve = async (chat: string, callerChatId: string): Promise<ChatEntry> =>
-    resolveChat(await deps.listChats(callerChatId), chat, callerChatId);
+  // A name or an id that is exactly one of the caller's own is that chat, and an id says which chat by itself:
+  // only a name that is neither needs every chat.
+  const resolve = async (chat: string, callerChatId: string): Promise<ChatEntry> => {
+    const own = namedChats(await deps.chatsUnasked(callerChatId, 'all'), callerChatId);
+    const wanted = chat.trim();
+    const found = exactChat(own, wanted);
+    if (found) return found;
+    if (CHAT_ID.test(wanted)) return unlisted(wanted);
+    return resolveChat(await deps.listChats(callerChatId, 'all'), chat, callerChatId);
+  };
 
   return {
     resolve,
 
     async listOpenChats(callerChatId, offset = 0, limit = OPEN_CHATS_PAGE, filter = {}) {
       return openChatsPageText(
-        await deps.listOpenChats(callerChatId),
+        await deps.listChats(callerChatId, 'open'),
         offset,
         limit,
         now(),
@@ -425,7 +444,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const t = now();
       const hit = rosterCache.get(callerChatId);
       if (hit && t - hit.at < ROSTER_CACHE_MS) return openChatsRoster(hit.entries, t);
-      const entries = await deps.listOpenChats(callerChatId);
+      const entries = await deps.chatsUnasked(callerChatId, 'open');
       rosterCache.set(callerChatId, { at: t, entries });
       return openChatsRoster(entries, t);
     },
@@ -434,7 +453,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
       const wantedShelf = (c: ChatEntry): boolean => scope === 'all' || shelfOf(c) === 'active';
       if (words(query).length === 0) {
         // The open chats, ranked; the default scope leaves the others to a count.
-        const open = nameableChats(await deps.listOpenChats(callerChatId));
+        const open = nameableChats(await deps.listChats(callerChatId, 'open'));
         const others = open.filter((c) => !wantedShelf(c));
         const list = openChatsPageText(open.filter(wantedShelf), 0, OPEN_CHATS_PAGE, now());
         return others.length === 0
@@ -442,7 +461,7 @@ export function createChatLookup(deps: ChatLookupDeps): ChatLookup {
           : `${list}\nAlso ${shelfCounts(others)} open chats: call ${FIND_CHATS_TOOL_NAME} with scope all, or ${LIST_OPEN_CHATS_TOOL_NAME} to page them.`;
       }
       const terms = words(query);
-      const scored = namedChats(await deps.listChats(callerChatId), callerChatId)
+      const scored = namedChats(await deps.listChats(callerChatId, 'all'), callerChatId)
         .map((c) => {
           const hay = words(`${displayName(c)} ${projectOf(c)}`);
           const inProject = words(projectOf(c));

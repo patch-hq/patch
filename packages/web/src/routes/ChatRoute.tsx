@@ -4,7 +4,7 @@
 // land in group 19 (the Monaco editor right-rail).
 import { useChatRow } from '../lib/chatRows.js';
 import type { JSX } from 'react';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
@@ -16,6 +16,7 @@ import {
   useChatHistoryView,
   useChatStore,
   useReadEverything,
+  waitingCardAbove,
 } from '@patch/client';
 import { LoadState } from '../components/LoadState.js';
 import { useChatStatus } from '../chat/useChatStatus.js';
@@ -129,7 +130,8 @@ function ChatPane({
   const composerBlocked: boolean = disabledThread;
 
   const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row.snoozeRecords);
-  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, onSeqConsumed });
+  const waitingSeq = useMemo(() => waitingCardAbove(row, timeline), [row, timeline]);
+  const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, waitingSeq, onSeqConsumed });
   const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
   const meeting = useMeetingStore((s) => s.byChat[chatId]);
@@ -206,7 +208,12 @@ function ChatPane({
           {chatDrop.dropBlocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      <ChatBar row={row} status={status} onArchiveItem={archiveArtifact} />
+      <ChatBar
+        row={row}
+        status={status}
+        onArchiveItem={archiveArtifact}
+        onReview={scroll.goToWaiting}
+      />
       {/* Under the header, not across the top of the window: up there it sat
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}

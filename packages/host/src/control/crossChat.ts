@@ -5,6 +5,7 @@ import type { Daemon } from '../chatRunner.js';
 import { createChatDelivery, createSendTo } from '../chatDelivery.js';
 import type { RemoteHost } from '../link/remoteHost.js';
 import type { Asking } from '../permission/asking.js';
+import type { ActivityWindow } from '../serverAsk.js';
 import { RemoteRelayError } from '../remote-relay.js';
 import { sendBack, sendTo, snooze, stop } from '@patch/wire/control';
 import { callerChat, callerId } from './caller.js';
@@ -32,16 +33,18 @@ export interface CrossChatDeps {
     req: { sourceChatId: string; targetChatId: string; fromSeq?: number; limit?: number },
     asking: Asking,
   ) => Promise<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }>;
-  /** The account-wide chat list, each entry naming the host it lives on; only the server sees every host's chats. */
+  /** The account-wide chat list, each entry naming the host it lives on; only the server sees every host's chats. Without `asking`, what the chat is shown with nobody asked. */
   listAccountChats: (
     sourceChatId: string,
     scope?: 'archived' | 'all' | 'open',
+    asking?: Asking,
   ) => Promise<Array<{ chatId: string; hostId: string } & Record<string, unknown>>>;
   /** `patch_search_chats`: search every chat on the account, answered by the server from its chat index and record. */
   searchAccountChats: (
     sourceChatId: string,
     query: string,
-    limit?: number,
+    limit: number | undefined,
+    asking: Asking,
   ) => Promise<{
     results: unknown[];
     truncated: boolean;
@@ -57,12 +60,8 @@ export interface CrossChatDeps {
   /** `patch_activity` (spec/06 § Cross-chat toolset): the user's own messages for `[since, until]`, gathered server-side from every host's chat logs. */
   getActivity: (
     sourceChatId: string,
-    since: number,
-    until: number,
-    messagesCursor?: number,
-    limit?: number,
-    includeSessions?: boolean,
-    sessionsCursor?: number,
+    window: ActivityWindow,
+    asking: Asking,
   ) => Promise<{
     messages: unknown[];
     messagesTruncated: boolean;

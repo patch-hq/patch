@@ -1,4 +1,4 @@
-import { applyEvents, editEntry, editTimeline } from '@patch/wire/rows';
+import { applyEvents, editEntry, editTimeline, type PermissionEnd } from '@patch/wire/rows';
 import { chatPlatform } from './persistence.js';
 import type { WireEvent } from '@patch/wire';
 import type { ChatRow, PendingPermission } from './row.js';
@@ -18,8 +18,8 @@ export interface PermissionActions {
     requestId: string,
     decision: 'approve' | 'deny',
     answers?: Record<string, string>,
-    /** Set when replaying the device's own cache: do not write it back. */
-    opts?: { fromCache?: boolean },
+    /** `ended`: nobody answered, and why. `fromCache`: replaying the device's own cache, so do not write it back. */
+    opts?: { ended?: PermissionEnd | undefined; fromCache?: boolean },
   ): void;
   resolveSideThreadPermission(chatId: string, branchId: string, requestId: string): void;
   /** Move a question card's countdown to the host's reset deadline. */
@@ -55,7 +55,13 @@ export function permissionActions(
     resolvePermission(chatId, requestId, decision, answers, opts) {
       // `chat.permission_response` carries no seq, so the transcript cache keeps the answer beside the request.
       if (opts?.fromCache !== true)
-        chatPlatform().persistence.saveResolution(chatId, requestId, decision, answers);
+        chatPlatform().persistence.saveResolution(
+          chatId,
+          requestId,
+          decision,
+          answers,
+          opts?.ended,
+        );
       const row = get().chats[chatId];
       if (!row) return;
       commit({
@@ -72,6 +78,8 @@ export function permissionActions(
           approve: decision === 'approve',
           decision,
           answers,
+          ...(opts?.ended === 'expired' ? { by: 'expiry' } : {}),
+          ...(opts?.ended === 'withdrawn' ? { withdrawn: true } : {}),
         }),
       );
     },

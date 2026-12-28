@@ -19,8 +19,7 @@ export const webChatPersistence: ChatPersistence = {
     return loadTranscript(chatId);
   },
   saveEvents: (chatId, events, span) => void saveEvents(chatId, [...events], span),
-  saveResolution: (chatId, requestId, decision, answers) =>
-    void saveResolution(chatId, requestId, decision, answers),
+  saveResolution: (...answer) => void saveResolution(...answer),
   setBranch: (chatId, branchId) => void setBranch(chatId, branchId),
   dropTranscript: (chatId) => void dropTranscript(chatId),
   pruneTranscripts: (keep) => void pruneTranscripts(new Set(keep)),

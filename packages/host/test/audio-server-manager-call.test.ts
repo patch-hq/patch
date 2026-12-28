@@ -189,8 +189,8 @@ describe('audio server — a hosted call to the Manager', () => {
       },
     ];
     const lookup = createChatLookup({
-      listOpenChats: async () => account as never,
       listChats: async () => account as never,
+      chatsUnasked: async () => account as never,
       peekChat: async (chatId) => ({ chatId, lastMessages: [] }),
     });
     const managerVoice = createManagerVoiceTools({

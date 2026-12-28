@@ -1,7 +1,8 @@
-import { isWiderMode, PermissionMode } from '@patch/wire';
+import { isWiderMode, PermissionMode, type SensitiveUse } from '@patch/wire';
 import type { Request, Uses } from '../permit.js';
 import {
   field,
+  isRecord,
   meaningOf,
   need,
   textField,
@@ -18,6 +19,12 @@ export const readChat =
   (what: 'recent' | 'history' | 'files' | 'diagnostics'): Subject =>
   (req) =>
     need('chat.read', { chat: chatOf(req), what });
+
+/** A list of the whole account's: every page and every search of it is the one thing asked for. */
+export const listChats =
+  (what: 'chats' | 'activity'): Subject =>
+  () =>
+    need('chat.list', { what }, { narrows: true });
 
 /** A change to the chat the route names, with everything the request says about it. */
 export const changeChat =
@@ -101,9 +108,15 @@ export const useCall: Subject = (req, look) => {
   return need('chat.voice', { chat: chatId, what }, { shows: 'all' });
 };
 
-export const startChat: Subject = async ({ body, chatId }, look) => {
+/**
+ * Free where the chat's own tools start one unasked: in its own folder, on its own computer, in its own mode
+ * or a stricter one. A folder beneath its own may be a link out of it, which only that computer can tell.
+ */
+export const startChat: Subject = async ({ body, chatId, hostId }, look) => {
+  const model = textField(body, 'model');
+  const named = field(body, 'permissionMode');
   // A mode the route does not take starts nothing.
-  const mode = PermissionMode.safeParse(field(body, 'permissionMode')).data;
+  const mode = named === undefined ? look.newChatMode(model) : PermissionMode.safeParse(named).data;
   const start = {
     kind: 'chat',
     name: textField(body, 'name'),
@@ -111,22 +124,28 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
     folder: textField(body, 'folder'),
     mode,
     prompt: textField(body, 'prompt'),
-    model: textField(body, 'model'),
+    model,
     account: textField(body, 'preferredAccountId'),
   };
-  const uses: Uses = [
-    use('start.chat', {
-      ...start,
-      mode: mode ?? 'The usual one for new chats',
-    }),
-  ];
-  const ownMode = (await look.chat(chatId))?.permissionMode;
+  const own = await look.chat(chatId);
+  const ownMode = own?.permissionMode;
+  const continued = textField(body, 'continuedFrom');
+  const uses: SensitiveUse[] = [];
+  if (
+    own === undefined ||
+    own.subagentOf !== undefined ||
+    start.computer !== hostId ||
+    start.folder !== own.folder ||
+    mode === undefined ||
+    continued !== undefined
+  ) {
+    uses.push(use('start.chat', start));
+  }
   if (mode !== undefined && (ownMode === undefined || isWiderMode(mode, ownMode))) {
     uses.push(use('start.wider-mode', { ...start, ownMode: ownMode ?? 'Not known' }));
   }
   const hidden = field(body, 'hidden') === true;
   if (hidden) uses.push(use('start.hidden', start));
-  const continued = textField(body, 'continuedFrom');
   if (continued !== undefined) {
     uses.push(use('chat.change', { chat: continued, change: 'Carry it on in the new chat' }));
   }
@@ -136,6 +155,8 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
   }
   return {
     uses,
+    // The mode judged is the mode it starts in, whatever the account's choice is by then.
+    ...(isRecord(body) && mode !== undefined ? { body: { ...body, permissionMode: mode } } : {}),
     shows: [
       ...[
         'hostId',

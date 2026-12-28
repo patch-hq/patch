@@ -1,11 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PROVIDERS } from '@patch/wire';
-import {
-  HARNESS_TRAITS,
-  harnessModesInclude,
-  harnessOfSessionId,
-  harnessTraitsForModel,
-} from '../src/harnesses.js';
+import { HARNESS_TRAITS, harnessOfSessionId, harnessTraitsForModel } from '../src/harnesses.js';
 import { CodexTurnError } from '../src/codexTranslate.js';
 
 describe('harness traits', () => {
@@ -44,12 +39,6 @@ describe('harness traits', () => {
     const t = HARNESS_TRAITS.codex.turnRetrySafe;
     expect(t(new Error('x'))).toBe(false);
     expect(t(new CodexTurnError('x', true))).toBe(true);
-  });
-
-  it('codex cannot run auto; claude can', () => {
-    expect(harnessModesInclude('openai/gpt-5', 'auto')).toBe(false);
-    expect(harnessModesInclude('claude-opus-5', 'auto')).toBe(true);
-    expect(harnessModesInclude(undefined, 'auto')).toBe(true);
   });
 
   it('maps session ids to harnesses', () => {

@@ -21,6 +21,7 @@ describe('a card shows everything the request does', () => {
   beforeAll(async () => {
     rig = await callerRig({
       hostAnswerWaitMs: 10,
+      spawnErrorWaitMs: 10,
       validateClaudeToken: async () => ({ kind: 'valid', organizationId: 'org' }),
     });
     rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
@@ -34,11 +35,20 @@ describe('a card shows everything the request does', () => {
           hostId: 'host-a',
           chatId,
           folder: '/work',
+        } as WireEvent,
+        'host-a',
+      );
+      await rig.hostLink.emit(
+        {
+          type: 'chat.state',
+          hostId: 'host-a',
+          chatId,
           permissionMode: 'default',
         } as WireEvent,
         'host-a',
       );
     }
+    await rig.chatState.settled();
   });
   afterAll(() => rig.close());
 
@@ -85,6 +95,48 @@ describe('a card shows everything the request does', () => {
     expect(await says({ permissionMode: 'bypassPermissions' })).toContain(wider);
     expect(await says({ permissionMode: 'default' })).not.toContain(wider);
     expect(await says({ permissionMode: 'plan' })).not.toContain(wider);
+  });
+
+  it('a chat like its own needs no card, and one that would start wider names the mode it would get', async () => {
+    const choose = async (permissionModeDefault: string) =>
+      rig.app.inject({
+        method: 'PATCH',
+        url: '/api/settings',
+        headers: await rig.surface('web'),
+        payload: { permissionModeDefault },
+      });
+    const own = { ...START, hostId: 'host-a' };
+    const started = async (body: object) => {
+      const before = rig.hostLink.sent.length;
+      const res = await ask('POST', '/api/chats', body);
+      expect(res.body).not.toMatchObject({ error: 'approval_required' });
+      return rig.hostLink.sent.slice(before).map((s) => s.event);
+    };
+    const startedIn = (permissionMode: string) =>
+      expect.objectContaining({ type: 'chat.spawn_request', permissionMode });
+
+    await choose('auto');
+    const wider = await cardOf('POST', '/api/chats', own);
+    expect(wider.lines).toContain('Mode: auto');
+    expect(wider.lines).toContain('This chat: default');
+    // The provider cannot run the account's choice, so the chat would start in Ask first, which is its own.
+    expect(await started({ ...own, model: 'openai/gpt-5' })).toContainEqual(startedIn('default'));
+    expect(await started({ ...own, permissionMode: 'plan' })).toContainEqual(startedIn('plan'));
+    await choose('default');
+    expect(await started(own)).toContainEqual(startedIn('default'));
+
+    for (const elsewhere of [
+      { hostId: 'host-b' },
+      { folder: '/work/sub' },
+      { continuedFrom: AGENT },
+    ]) {
+      expect((await cardOf('POST', '/api/chats', { ...own, ...elsewhere })).lines).toContain(
+        'Mode: default',
+      );
+    }
+    expect((await cardOf('POST', '/api/chats', { ...own, surprise: 1 })).says).toContain(
+      'surprise',
+    );
   });
 
   it("a chat started as another's child is a change to that chat, and its own child is not", async () => {

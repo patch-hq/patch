@@ -23,7 +23,7 @@ import {
   type RouteInput,
 } from '@patch/wire/control';
 import { emitJson, emitText, fail, getTransport, parseLimit, run } from './_common.js';
-import { jobWebhookRows, listJobs } from './jobsApi.js';
+import { findJob, jobWebhookRows, listJobs } from './jobsApi.js';
 import { RestError } from '../transport/rest.js';
 
 /** A job file is sent as it is: the host (or server) validates it and a bad one is that service's 400. */
@@ -117,15 +117,6 @@ Exit codes (for scripts):
 --json prints one document: {result, reason?, exitCode, stdout}. Exit codes are the same.
 `;
 
-/** One job by id. The host socket has no route for one, so there it is found in the list. */
-async function oneJob(opts: CommonOpts, id: string): Promise<{ gate?: unknown }> {
-  const t = getTransport(opts);
-  if (t.kind !== 'uds') return t.get(`/api/jobs/${id}`);
-  const job = (await listJobs(t)).jobs.find((j) => j.id === id);
-  if (!job) throw new Error(`job not found: ${id}`);
-  return job;
-}
-
 /** The gate to test: from a job file, a bare gate file, or a saved job by id. */
 async function gateToTest(arg: string, opts: CommonOpts): Promise<unknown> {
   if (existsSync(arg)) {
@@ -142,7 +133,7 @@ async function gateToTest(arg: string, opts: CommonOpts): Promise<unknown> {
     return o;
   }
   if (arg.endsWith('.json') || arg.includes('/')) throw new Error(`${arg}: no such file`);
-  const job = await oneJob(opts, arg);
+  const job = await findJob(getTransport(opts), arg);
   if (job.gate === null || job.gate === undefined) throw new Error(`job ${arg} has no gate`);
   return job.gate;
 }
@@ -181,18 +172,9 @@ export function registerJobsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (id: string, opts: CommonOpts) => {
       await run(opts, async () => {
-        const t = getTransport(opts);
-        if (t.kind === 'uds') {
-          // No GET-by-id over UDS today — list and filter (still a primitive).
-          const job = (await listJobs(t)).jobs.find((j) => j.id === id);
-          if (!job) throw new Error(`job not found: ${id}`);
-          if (opts.json) emitJson(job);
-          else emitText(JSON.stringify(job, null, 2));
-        } else {
-          const job = await t.get<unknown>(`/api/jobs/${id}`);
-          if (opts.json) emitJson(job);
-          else emitText(JSON.stringify(job, null, 2));
-        }
+        const job = await findJob(getTransport(opts), id);
+        if (opts.json) emitJson(job);
+        else emitText(JSON.stringify(job, null, 2));
       });
     });
 

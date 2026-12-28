@@ -1,6 +1,7 @@
 // A person's answer to a sensitive card: recorded here when it arrives on their app's own connection, and
 // only then passed to the host. The host's word that a card was approved counts for nothing.
 
+import type { Logger } from 'pino';
 import { SENSITIVE_ACTIONS_PROTOCOL, type ChatPermissionResponseEvent } from '@patch/wire';
 import type { SurfaceCaller } from '../caller/caller.js';
 import type { Allowances } from './allowances.js';
@@ -19,8 +20,9 @@ export function sensitiveAnswers(deps: {
   approvals: Approvals;
   allowances: Allowances;
   personsApp: (surfaceId: string) => SurfaceCaller | undefined;
+  log: Pick<Logger, 'info'>;
 }): SensitiveAnswers {
-  const { approvals, allowances, personsApp } = deps;
+  const { approvals, allowances, personsApp, log } = deps;
 
   /** An app from before the card named an area meant this once by "allow for this session". */
   const always = (decision: string | undefined, protocol: number): boolean =>
@@ -34,8 +36,20 @@ export function sensitiveAnswers(deps: {
     // Answered already, or its hour is over: the host is told, and asks the server what the answer was.
     if (!open) return 'pass';
     const said = decision ?? (approve ? 'approve' : 'deny');
+    const logged = (): void =>
+      log.info(
+        {
+          approvalId: requestId,
+          actions: open.uses.map((u) => u.action),
+          chatId: open.chatId,
+          surfaceId: app.surfaceId,
+          decision: said,
+        },
+        'a sensitive action was answered',
+      );
     if (said === 'deny') {
       approvals.answer(requestId, 'denied');
+      logged();
       return 'pass';
     }
     if (said === 'approve_with_edits') {
@@ -49,6 +63,7 @@ export function sensitiveAnswers(deps: {
       allowances.allow(open.cardChatId, open.card.area);
     }
     approvals.answer(requestId, { approvedBy: app.surfaceId });
+    logged();
     return 'pass';
   };
 }

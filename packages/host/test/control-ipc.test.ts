@@ -1,11 +1,11 @@
 // C1: local control IPC (spec/02-host.md "Control IPC" table).
 //
-// Loopback UDS HTTP. Spec-named endpoints: GET /list,
+// Loopback UDS HTTP. Spec-named endpoints: GET /folders,
 // POST /stop-chat, POST /stop (shut host down). Auth-gated by the local
 // key (same host/user/loopback — the key fences the UDS).
 
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -135,25 +135,6 @@ function setup() {
   const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
   return { daemon, sdk, jobs, folder, home, events };
 }
-
-describe('C1 Control IPC: GET /list', () => {
-  it('returns active chats (auth required)', async () => {
-    const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
-    try {
-      const unauth = await app.inject({ method: 'GET', url: '/list' });
-      expect(unauth.statusCode).toBe(401);
-
-      const res = await app.inject({ method: 'GET', url: '/list', headers: AUTH });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as { chats: { chatId: string }[] };
-      expect(body.chats.map((c) => c.chatId)).toContain(chatId);
-    } finally {
-      await app.close();
-    }
-  });
-});
 
 describe('C1 Control IPC: POST /chats/:id/stop (no body)', () => {
   it('stops a chat with an empty body and no content-type (CLI no-body POST)', async () => {
@@ -937,7 +918,7 @@ describe('control.ts error handler', () => {
     });
     const app = await buildControl(testControlDeps({ daemon, localKey: LOCAL_KEY }));
     try {
-      const res = await app.inject({ method: 'GET', url: '/list', headers: AUTH });
+      const res = await app.inject({ method: 'GET', url: '/chats/folders', headers: AUTH });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toMatchObject({ error: 'internal_error' });
     } finally {
@@ -3349,7 +3330,7 @@ describe('checkAuth branches', () => {
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/list',
+        url: '/folders',
         headers: { authorization: 'Bearer anything' },
       });
       expect(res.statusCode).toBe(401);
@@ -3365,7 +3346,7 @@ describe('checkAuth branches', () => {
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/list',
+        url: '/folders',
         headers: { authorization: 'Bearer totally-wrong' },
       });
       expect(res.statusCode).toBe(401);
@@ -3814,6 +3795,37 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
         const res = await app.inject({ method: 'POST', url, headers: AUTH, payload: {} });
         expect([url, res.statusCode]).toEqual([url, 404]);
       }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('takes a project root off again by the path it was added with, though that is a link', async () => {
+    const { daemon, folder } = setup();
+    const link = join(mkdtempSync(join(tmpdir(), 'patch-ctl-link-')), 'link');
+    symlinkSync(folder, link);
+    const roots = new Set<string>();
+    const hooks = hostHooks();
+    hooks.host.folders = {
+      snapshot: () => ({ roots: [...roots], recent: [] }),
+      add: (p: string) => roots.add(p),
+      remove: (p: string) => roots.delete(p),
+    } as never;
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, ...hooks }));
+    const send = async (op: 'add' | 'remove') =>
+      (
+        await app.inject({
+          method: 'POST',
+          url: `/folders/${op}`,
+          headers: AUTH,
+          payload: { path: link },
+        })
+      ).statusCode;
+    try {
+      expect(await send('add')).toBe(200);
+      expect([...roots]).toEqual([folder]);
+      expect(await send('remove')).toBe(200);
+      expect([...roots]).toEqual([]);
     } finally {
       await app.close();
     }

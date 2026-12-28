@@ -107,6 +107,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
       jobs,
       onShutdown: (askedBy) => void done.push(`stop for ${askedBy ?? 'a person'}`),
       host: {
+        folders: { snapshot: () => ({ roots: [], recent: [] }) },
         owesUpdate: (chatId: string) => owed.has(chatId),
         update: async (forChat?: string) => {
           done.push(`update for ${forChat ?? 'a person'}`);
@@ -352,10 +353,20 @@ describe('jobs, called by a chat', () => {
       .map((j) => j.id)
       .sort();
 
-  it('lists its own jobs, and a person every job', async () => {
-    const t = await setup();
-    expect(await ids(t, chatAuth(t.me))).toEqual([t.mine]);
-    expect(await ids(t, HOST)).toEqual([t.mine, t.theirs, t.ordinary].sort());
+  it('lists every job or none: a chat is asked about when some are not its own', async () => {
+    const every = (t: World) => [t.mine, t.theirs, t.ordinary].sort();
+    const no = await setup();
+    expect(await ids(no, HOST)).toEqual(every(no));
+    const refused = await no.call(chatAuth(no.me), 'GET', '/internal/jobs');
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: 'approval_denied' });
+    expect(no.asked().at(-1)).toEqual(['job.list']);
+    // Looking one job up tries the chat's own first, and asks nobody.
+    const own = await no.call(chatAuth(no.me), 'GET', '/internal/jobs?unasked=true');
+    expect((own.json().jobs as { id: string }[]).map((j) => j.id)).toEqual([no.mine]);
+    expect(no.asked()).toHaveLength(1);
+    const yes = await setup('approve');
+    expect(await ids(yes, chatAuth(yes.me))).toEqual(every(yes));
   });
 
   const ON_A_JOB: Array<

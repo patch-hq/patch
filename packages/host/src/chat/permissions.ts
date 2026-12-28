@@ -405,6 +405,7 @@ export class ChatPermissions {
       decision,
       ...(answers !== undefined ? { answers: answers as Record<string, string> } : {}),
       ...(ans.by === 'expiry' ? { by: 'expiry' as const } : {}),
+      ...(ans.by === 'cancelled' ? { withdrawn: true as const } : {}),
     });
     // Running is read off the live session, never stored.
     this.host.chatState.setActivity(chatId, 'idle');

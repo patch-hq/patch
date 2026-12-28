@@ -64,6 +64,17 @@ export const askingFields = {
   restricted: z.literal(true).optional(),
 };
 
+/**
+ * On a request for a list of the whole account. One without `mayAsk` is answered with what the chat is shown
+ * without anyone being asked, which is all a host from before protocol 28 asks for.
+ */
+export const listAskingFields = {
+  /** Echoed on the answer. */
+  requestId: z.string().min(1).optional(),
+  mayAsk: z.literal(true).optional(),
+  ...askingFields,
+};
+
 /** On every answer to such a request: why `ok` is false, when it is about a sensitive action. */
 export const sensitiveAnswerField = {
   sensitive: z.union([ApprovalRequired, SensitiveRefusal]).optional(),
@@ -94,7 +105,12 @@ export const PermissionAllowances = z
   .object({
     allowances: z.array(
       z
-        .object({ chatId: z.string().min(1), name: z.string(), areas: z.array(Area).nonempty() })
+        .object({
+          chatId: z.string().min(1),
+          /** Absent for a chat with no name yet. */
+          name: z.string().optional(),
+          areas: z.array(Area).nonempty(),
+        })
         .strict(),
     ),
   })

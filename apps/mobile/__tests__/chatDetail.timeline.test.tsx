@@ -1207,6 +1207,23 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
   const optionsOn = (root: Parameters<typeof hasText>[0]): number =>
     findAllHost(root, (i) => i.type === 'Pressable').filter((p) => hasText(p, '1. Approve')).length;
 
+  it.each([
+    ['Denied', {}],
+    ['Expired', { by: 'expiry' }],
+    ['Withdrawn', { withdrawn: true }],
+  ] as const)('says %s of one that ended so', (words, how) => {
+    request('r0');
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId: 'r0',
+      approve: false,
+      ...how,
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    expect(hasText(findHost(r.root, byTestId('permission-outcome'))!, words)).toBe(true);
+  });
+
   it('tapping an option retires the card: outcome shown, options gone', () => {
     request('r1');
     const r = renderRN(<ChatDetailScreen />);

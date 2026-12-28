@@ -30,6 +30,10 @@ export function buildPermissionsArea(
   const approvals = new Approvals(join(accountDir, 'approvals'), now, log);
   const restrictedTurns = new RestrictedTurns();
   hostLink.watchSent?.((event) => restrictedTurns.delivered(event));
+  // A card answered after the turn that asked is for the turn the answer starts.
+  hostLink.onEvent((event) => {
+    if (event.type === 'chat.turn_ended') approvals.endLasting(event.chatId, { keepOpen: true });
+  });
   const appOf = (surfaceId: string) => personsApp(registry, surfaceId);
   const permissions = new Permissions({
     mode: () => settings.current().sensitiveActions,
@@ -45,7 +49,7 @@ export function buildPermissionsArea(
   });
   const unwatch = chatState.onSectionsMoved((moved) => {
     for (const { chatId, status } of moved) {
-      if (status !== 'active') approvals.endLasting(chatId);
+      if (status !== 'active') approvals.endLasting(chatId, { keepOpen: false });
       if (status !== 'deleted') continue;
       allowances.forget(chatId);
       restrictedTurns.forget(chatId);
@@ -56,6 +60,6 @@ export function buildPermissionsArea(
   return {
     permissions,
     allowances,
-    answers: sensitiveAnswers({ approvals, allowances, personsApp: appOf }),
+    answers: sensitiveAnswers({ approvals, allowances, personsApp: appOf, log }),
   };
 }

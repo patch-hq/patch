@@ -34,6 +34,13 @@ beforeEach(async () => {
 const rename = (hostName: string) =>
   w.server(agent, 'POST', '/api/hosts/rename', { hostId: HOST, hostName });
 const nameNow = () => w.registry.hostName(HOST);
+/** How every open app is told the card ended. */
+const endOf = async (requestId: string) => {
+  const found = () =>
+    w.app.seen.find((e) => e.type === 'chat.permission_response' && e.requestId === requestId);
+  await until(() => found() !== undefined, 5000, 'the card is ended');
+  return found();
+};
 
 it('runs nothing once the card has run out, says how to carry on, and takes no answer after', async () => {
   life.ms = 200;
@@ -45,6 +52,11 @@ it('runs nothing once the card has run out, says how to carry on, and takes no a
       error: 'approval_expired',
       message: PROMPT_CATALOGUE.get('denial.approval-expired').default,
     },
+  });
+
+  expect(await endOf(card.requestId)).toMatchObject({
+    approve: false,
+    by: 'expiry',
   });
 
   life.ms = HOUR;

@@ -9,6 +9,7 @@ import {
   useScreenSession,
   usePreferencesStore,
   requirePreferences,
+  notApprovedWord,
 } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 import { space } from '../../../lib/theme';
@@ -98,7 +99,7 @@ export function ScreenControlPermission({
     chip = <StateChip tone="ok">{callRunning ? 'Ready' : 'Approved'}</StateChip>;
     note = callRunning ? 'The agent is carrying on.' : undefined;
   } else {
-    chip = <StateChip tone="quiet">Denied</StateChip>;
+    chip = <StateChip tone="quiet">{notApprovedWord(entry)}</StateChip>;
   }
 
   return (
