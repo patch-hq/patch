@@ -7,6 +7,7 @@
 //   - bad auth → exit 1 with {error}
 //   - rest fall-through when host socket env unset
 
+import { startedByChat } from '../src/chatProcess.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -1133,7 +1134,7 @@ test('activity --json: over the host socket it asks /internal/activity as the ca
     writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
     assert.notEqual(bad.code, 0);
-    assert.match(bad.stdout, /needs PATCH_CHAT_BEARER/);
+    assert.match(bad.stdout, /PATCH_CHAT_BEARER/);
   } finally {
     await new Promise<void>((ok) => server.close(() => ok()));
     rmSync(dir, { recursive: true, force: true });
@@ -1258,14 +1259,12 @@ test('chats list, threads list, list and doctor over the host socket read the se
   });
   await new Promise<void>((ok) => server.listen(sock, ok));
   try {
-    // A terminal, not a chat: no PATCH_CHAT_BEARER, and none is needed.
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
+      PATCH_CHAT_BEARER: 'chat.c1.mac',
     };
-    writeFileSync(join(dir, 'local.key'), 'k');
-    delete env['PATCH_CHAT_BEARER'];
 
     const threads = await runCli(['threads', 'list'], env);
     assert.equal(threads.code, 0, `stderr=${threads.stderr}`);
@@ -1291,36 +1290,45 @@ test('chats list, threads list, list and doctor over the host socket read the se
   }
 });
 
-test('chats list --json: over the host socket it works from a plain terminal, with no calling chat', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'patch-cli-list-'));
-  writeFileSync(join(dir, 'machine.json'), JSON.stringify({ serverUrl: 'http://127.0.0.1:1' }));
-  const sock = join(dir, 'host.sock');
-  const seen: string[] = [];
-  const server: Server = createServer((req, res) => {
-    seen.push(req.url ?? '');
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(
-      JSON.stringify({ chats: [{ chatId: 'c1', name: 'one', chatStatus: { state: 'idle' } }] }),
-    );
-  });
-  await new Promise<void>((ok) => server.listen(sock, ok));
-  try {
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      PATCH_HOME: dir,
-      PATCH_HOST_SOCKET: sock,
-    };
-    writeFileSync(join(dir, 'local.key'), 'k');
-    delete env['PATCH_CHAT_BEARER'];
-    const r = await runCli(['chats', 'list', '--json'], env);
-    assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
-    assert.equal(seen.at(-1), '/internal/chats');
-    assert.equal((JSON.parse(r.stdout) as { chats: { chatId: string }[] }).chats[0]?.chatId, 'c1');
-  } finally {
-    await new Promise<void>((ok) => server.close(() => ok()));
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+// Under a chat's agent there is no plain terminal to run it from.
+const plainTerminal = { skip: startedByChat() && 'run by a chat' };
+test(
+  'chats list --json: over the host socket it works from a plain terminal, with no calling chat',
+  plainTerminal,
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-cli-list-'));
+    writeFileSync(join(dir, 'machine.json'), JSON.stringify({ serverUrl: 'http://127.0.0.1:1' }));
+    const sock = join(dir, 'host.sock');
+    const seen: string[] = [];
+    const server: Server = createServer((req, res) => {
+      seen.push(req.url ?? '');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({ chats: [{ chatId: 'c1', name: 'one', chatStatus: { state: 'idle' } }] }),
+      );
+    });
+    await new Promise<void>((ok) => server.listen(sock, ok));
+    try {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        PATCH_HOME: dir,
+        PATCH_HOST_SOCKET: sock,
+      };
+      writeFileSync(join(dir, 'local.key'), 'k');
+      delete env['PATCH_CHAT_BEARER'];
+      const r = await runCli(['chats', 'list', '--json'], env);
+      assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
+      assert.equal(seen.at(-1), '/internal/chats');
+      assert.equal(
+        (JSON.parse(r.stdout) as { chats: { chatId: string }[] }).chats[0]?.chatId,
+        'c1',
+      );
+    } finally {
+      await new Promise<void>((ok) => server.close(() => ok()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test('chats list: statuses read in the shared human words, never raw', async () => {
   await withSetup(

@@ -9,6 +9,7 @@ import { readFileSync, existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { startedByChat } from './chatProcess.js';
 
 export interface PatchConfig {
   serverUrl: string;
@@ -73,7 +74,7 @@ export function defaultLocalKeyPath(): string {
 }
 
 /** Load and resolve config, applying env overrides. */
-export function loadConfig(): ResolvedConfig {
+export function loadConfig(inChat: () => boolean = startedByChat): ResolvedConfig {
   let fileConfig: Partial<PatchConfig> = {};
   const path = configFilePath();
   if (existsSync(path)) {
@@ -143,6 +144,11 @@ export function loadConfig(): ResolvedConfig {
   if (hostBearer === null) {
     const keyPath = defaultLocalKeyPath();
     if (existsSync(keyPath)) {
+      if (inChat()) {
+        throw new Error(
+          'config: this command was started by a chat but PATCH_CHAT_BEARER is not set, so it cannot call as that chat, and only a person may use local.key',
+        );
+      }
       const value = readFileSync(keyPath, 'utf8').trim();
       // An empty file means a rotation is mid-flight or the host is gone.
       // Leaving it null makes the socket call fail with a clear 401 rather
