@@ -10,7 +10,6 @@ import { createChatCommands } from '../link/chatCommands.js';
 import { sensitiveIn, throwIfSensitive } from '../permission/asking.js';
 import { shownChats } from '../permission/reach.js';
 import { chatChange, chatRead, diagnostics, onChat, startsTurnIn } from '../permission/uses.js';
-import { unmoved } from '../permission/folder.js';
 import { freely, type Work } from '../permission/work.js';
 import { askingChat, callerId, callerOf } from './caller.js';
 import { askServer, linkFailure, refuse, relayFailure } from './errors.js';
