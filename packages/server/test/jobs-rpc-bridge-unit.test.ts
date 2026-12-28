@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { attachJobsRpcBridge } from '../src/jobs/rpc-bridge.js';
+import type { JobGateTestResult } from '@patch/wire/jobs';
+import { attachJobsRpcBridge, type AttachOptions } from '../src/jobs/rpc-bridge.js';
 import { JobStore } from '../src/jobs/store.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -43,7 +44,64 @@ describe('attachJobsRpcBridge — every op branch', () => {
     jobs = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     logs = new JobLogs(dir);
     link = new InProcessHostLink();
-    unsub = attachJobsRpcBridge({ link, jobs, logs, logger: silentLogger });
+    dispatched = [];
+    answerCheck = null;
+    unsub = attachJobsRpcBridge({ link, jobs, logs, dispatcher, logger: silentLogger });
+  });
+
+  let dispatched: Array<{ id: string; trigger: string }>;
+  let answerCheck: ((r: JobGateTestResult) => void) | null;
+  const dispatcher: AttachOptions['dispatcher'] = {
+    dispatch: async (job, _payload, trigger) => {
+      dispatched.push({ id: job.id, trigger });
+      return { status: 'sent', id: 'f1' };
+    },
+    testGate: () => new Promise((resolve) => (answerCheck = resolve)),
+  };
+  const settle = () => new Promise((r) => setImmediate(r));
+
+  it('op=run fires the job by hand and answers with its fire; a job that is not there is not_found', async () => {
+    const job = jobs.create({
+      name: 'by hand',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
+    });
+    await link.emit({ type: 'patch.jobs.run.request', requestId: 'r1', op: 'run', jobId: job.id });
+    await link.emit({
+      type: 'patch.jobs.run.request',
+      requestId: 'r2',
+      op: 'run',
+      jobId: 'j_nope',
+    });
+    await link.emit({ type: 'patch.jobs.run.request', requestId: 'r3', op: 'run' });
+    await settle();
+    expect(findResponse(link, 'r1').result).toEqual({ status: 'sent', fireId: 'f1' });
+    expect(dispatched).toEqual([{ id: job.id, trigger: 'manual' }]);
+    expect(findResponse(link, 'r2').error?.code).toBe('not_found');
+    expect(findResponse(link, 'r3').error?.code).toBe('invalid_input');
+  });
+
+  it('op=testGate answers when the check does, and does not hold up the frames behind it', async () => {
+    const gate = { hostId: 'd1', folder: '/x', command: 'true' };
+    await link.emit({
+      type: 'patch.jobs.run.request',
+      requestId: 'r-t',
+      op: 'testGate',
+      body: { gate },
+    });
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-l', op: 'list' });
+    expect(findResponse(link, 'r-l').ok).toBe(true);
+    expect(() => findResponse(link, 'r-t')).toThrow();
+    const answer = { result: 'skip', reason: 'nothing new', exitCode: 1, stdout: '' } as const;
+    answerCheck?.(answer);
+    await settle();
+    expect(findResponse(link, 'r-t').result).toEqual(answer);
+  });
+
+  it('op=testGate refuses a body that is not a check', async () => {
+    await link.emit({ type: 'patch.jobs.run.request', requestId: 'r-b', op: 'testGate', body: {} });
+    await settle();
+    expect(findResponse(link, 'r-b').error?.code).toBe('invalid_input');
   });
 
   afterEach(async () => {
@@ -538,6 +596,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
       link: throwingLink,
       jobs: throwingJobs,
       logs,
+      dispatcher,
       logger: silentLogger,
     });
     try {

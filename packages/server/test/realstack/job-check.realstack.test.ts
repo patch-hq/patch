@@ -82,3 +82,37 @@ check('JC3', 'testing a check runs it on the host and leaves no row', 'job-check
   });
   expect(broken.body).toMatchObject({ result: 'broken', exitCode: 7 });
 });
+
+// The command line and a chat's tools ask the host, which asks over the link the check's own answer
+// comes back on: waiting for one must not stop the other.
+check(
+  'JC4',
+  'a chat on the host tests a check and runs a job through its own host',
+  'job-check',
+  async (c) => {
+    const { st } = c;
+    const chat = await st.spawnChat();
+    const tried = await st.hostControl<{ result: string; reason: string }>(
+      chat,
+      'POST',
+      '/internal/jobs/gate-test',
+      { gate: { hostId: st.hostId, folder: st.folder, command: 'echo not yet; exit 1' } },
+    );
+    c.note('tried', tried);
+    expect(tried.status).toBe(200);
+    expect(tried.body).toMatchObject({ result: 'skip', reason: 'not yet' });
+
+    const id = await createJob(c, 'sleep 2; echo "5 new photos"');
+    const fired = await st.hostControl<{ fireId: string }>(
+      chat,
+      'POST',
+      `/internal/jobs/${id}/run`,
+    );
+    c.note('fired', fired);
+    expect(fired.status).toBe(200);
+    expect(fired.body.fireId).toBeTruthy();
+    await until('the chat the job starts to be given the check’s output', 90_000, () =>
+      st.received().some((r) => r.text.includes('Photos waiting: 5 new photos')),
+    );
+  },
+);

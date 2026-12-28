@@ -1257,6 +1257,12 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'r1',
     op: 'list',
   },
+  'patch.jobs.run.request': {
+    type: 'patch.jobs.run.request',
+    requestId: 'r1',
+    op: 'run',
+    jobId: 'j1',
+  },
   'patch.jobs.response': {
     type: 'patch.jobs.response',
     requestId: 'r1',

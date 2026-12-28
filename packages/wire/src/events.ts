@@ -8274,6 +8274,24 @@ export const PatchJobsRequestEvent = z
   .strict();
 export type PatchJobsRequestEvent = z.infer<typeof PatchJobsRequestEvent>;
 
+/**
+ * Ask the server to run something now: a job's action (`run`), or a check on its own (`testGate`).
+ * An event of its own because `patch.jobs.request` has a closed list of ops, which an older server
+ * would refuse to see grow. Answered by `patch.jobs.response`.
+ */
+export const PatchJobsRunRequestEvent = z
+  .object({
+    type: z.literal('patch.jobs.run.request'),
+    requestId: z.string().min(1),
+    op: openEnum(['run', 'testGate']),
+    /** For run: the target jobId. */
+    jobId: z.string().min(1).optional(),
+    /** For testGate: `{ gate }`. */
+    body: z.unknown().optional(),
+  })
+  .strict();
+export type PatchJobsRunRequestEvent = z.infer<typeof PatchJobsRunRequestEvent>;
+
 export const PatchJobsResponseEvent = z
   .object({
     type: z.literal('patch.jobs.response'),
@@ -11982,6 +12000,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchJobDeleteEvent,
   PatchJobToggleEvent,
   PatchJobsRequestEvent,
+  PatchJobsRunRequestEvent,
   PatchJobsResponseEvent,
   PatchWebhooksRequestEvent,
   PatchWebhooksResponseEvent,
@@ -12356,6 +12375,7 @@ export const EVENT_SCHEMAS = {
   'patch.job_delete': PatchJobDeleteEvent,
   'patch.job_toggle': PatchJobToggleEvent,
   'patch.jobs.request': PatchJobsRequestEvent,
+  'patch.jobs.run.request': PatchJobsRunRequestEvent,
   'patch.jobs.response': PatchJobsResponseEvent,
   'patch.webhooks.request': PatchWebhooksRequestEvent,
   'patch.webhooks.response': PatchWebhooksResponseEvent,

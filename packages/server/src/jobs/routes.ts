@@ -447,9 +447,9 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
 
   // Try a check once, for a job that may not be saved (spec/08 § Gate). It is the same request and the
   // same reading of the answer a real fire gets, and it is open to exactly who may run a job draft: the
-  // route table gives it the same scope as `POST /api/jobs/:id/run`, so a host, an agent or a
-  // restricted chat reaching the server through one is refused before this runs. No run row, no
-  // action, no fire budget.
+  // route table gives it the same scope as `POST /api/jobs/:id/run`. A host asks over its link instead
+  // (rpc-bridge.ts), having held its chats to what each may write into a job. No run row, no action,
+  // no fire budget.
   app.post(
     '/api/jobs/gate-test',
     rl,
