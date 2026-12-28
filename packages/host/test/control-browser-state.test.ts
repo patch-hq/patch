@@ -138,6 +138,7 @@ describe('patch_browser_state while agents may not reach other chats', () => {
     expect(got.status).toBe(200);
     expect(names(got.body.state)).toEqual(['own', 'shared']);
     expect(got.body.state.origins).toEqual([origin('https://app.mine.example')]);
+    expect(got.body.covers).toContain('only the sites');
     const asked = await t.state({ action: 'get', domain: 'bank.example' });
     expect(asked.body.state).toEqual({ cookies: [], origins: [] });
   });
@@ -189,7 +190,9 @@ describe('patch_browser_state while agents may not reach other chats', () => {
 
   it('gives a person’s own terminal the whole profile', async () => {
     const t = await setup();
-    expect(names((await t.state({ action: 'get' }, PERSON)).body.state)).toHaveLength(5);
+    const got = await t.state({ action: 'get' }, PERSON);
+    expect(names(got.body.state)).toHaveLength(5);
+    expect(got.body.covers).toBeUndefined();
   });
 });
 

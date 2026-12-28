@@ -197,9 +197,14 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   };
 
   browserRoute(browserState, async ({ tabId, ...asked }, req) => {
-    const result = await browser().state(tabId, asked, stateHeldTo(req));
-    // `get` returns the state itself; everything else a small summary.
-    return asked.action === 'get' ? { state: result } : result;
+    const heldTo = stateHeldTo(req);
+    const result = await browser().state(tabId, asked, heldTo);
+    return {
+      // `get` returns the state itself; everything else a small summary.
+      ...(asked.action === 'get' ? { state: result } : (result as object)),
+      // What was left out is said, or an agent takes a short list for the whole profile.
+      ...(heldTo !== undefined ? { covers: "only the sites this chat's own tabs are on" } : {}),
+    };
   });
   browserRoute(browserEval, (b) =>
     manager().evaluate(b.tabId, b.expression, b.frameUrl ? { frameUrl: b.frameUrl } : {}),
