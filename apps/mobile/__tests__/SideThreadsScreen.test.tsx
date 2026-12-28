@@ -394,6 +394,42 @@ describe('SideThreadsScreen', () => {
     expect(() => findHost(r.root, byTestId('side-threads-msg-4'))).toThrow();
   });
 
+  it('an answer that lands between polls shows in the open thread, and so does a turn that failed', async () => {
+    const thread = {
+      branchId: 'c1-b1',
+      parentBranchId: 'c1-b0',
+      forkFromSeq: 4,
+      label: 'side 1',
+      createdAt: 1,
+      sideThread: true,
+    };
+    const question = { type: 'chat.message', seq: 10, role: 'user', content: 'side question' };
+    const answer = { type: 'chat.message', seq: 11, role: 'assistant', content: 'the answer' };
+    const failure = {
+      type: 'chat.error',
+      seq: 12,
+      error: { code: 'folder_missing', message: 'the folder is gone' },
+    };
+    apiMocks.getChatHistory.mockResolvedValue({ events: [question] });
+    seedBranches('c1', [thread]);
+    openExistingSideThread('c1', 'c1-b1');
+    const r = renderRN(<SideThreadsScreen chatId="c1" />);
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('side-threads-msg-11'))).toHaveLength(0);
+
+    // The turn came and went: the graph is stated again, no longer running.
+    apiMocks.getChatHistory.mockResolvedValue({ events: [question, answer] });
+    actSync(() => seedBranches('c1', [thread]));
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('side-threads-msg-11'))).toHaveLength(1);
+
+    apiMocks.getChatHistory.mockResolvedValue({ events: [question, answer, failure] });
+    actSync(() => seedBranches('c1', [thread]));
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('turn-error'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('side-threads-msg-12'))).toHaveLength(0);
+  });
+
   it('long-pressing a message inside a tab opens a draft with fromBranchId set to that tab', async () => {
     apiMocks.getChatHistory.mockResolvedValue({
       events: [{ seq: 10, role: 'assistant', content: 'the answer' }],

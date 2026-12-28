@@ -10,8 +10,8 @@
 // A side branch's content is PULL-based, not push-based (spec/04 §
 // Parallel branches — "no surface renders a second track" until this panel):
 // nothing broadcasts it live, so each tab polls `GET /api/chats/:id/history`
-// for its own branch while that branch is `running`, and once on open
-// otherwise. The branch's `running`/name/sentBack fields DO arrive live on
+// for its own branch while that branch is `running`, and reads it on open and
+// on every `chat.branches`. The branch's `running`/name/sentBack fields DO arrive live on
 // `chat.branches` — that is what drives the tab's status dot without polling.
 
 import {
@@ -36,6 +36,7 @@ import {
   stopBranch,
   sendBackToChat,
   ownThreadEvents,
+  threadError,
   useBranchSends,
   useDeliveryState,
   useDraftSend,
@@ -43,6 +44,7 @@ import {
   type BranchSend,
 } from '@patch/client';
 import { DeliveryLine } from '../chat/timeline/DeliveryStatus.js';
+import { TurnError } from '../chat/timeline/TurnError.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSideThreadsStore, orderTabs } from '../stores/sideThreadsStore.js';
@@ -137,6 +139,21 @@ export function SideThreadsReconciler(): null {
     const newId = sideIds.find((id) => !seen.has(id));
     if (newId) openThread(chatId, newId);
   }, [chatId, branchGraph, pendingNewTab, openThread]);
+  // Every `chat.branches` says a thread may have moved on: a turn started or settled, or the link came back.
+  // Reading only while one is `running` would miss a turn's last words, and a quick turn altogether.
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      useChatStore.subscribe(({ branchGraphs: now }, { branchGraphs: before }) => {
+        if (now === before) return;
+        for (const id of Object.keys(now)) {
+          if (now[id] !== before[id]) {
+            void queryClient.invalidateQueries({ queryKey: ['side-thread-history', id] });
+          }
+        }
+      }),
+    [queryClient],
+  );
   return null;
 }
 
@@ -447,23 +464,27 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
         </div>
       ) : null}
       <div className="stp-stream" data-testid={`stp-stream-${branchId}`}>
-        {events.map((e) => (
-          <div key={e.seq} className={`msg msg-${e.role}`} data-testid="stp-msg">
-            <div className="content md">
-              <Markdown content={e.content} />
+        {events.map((e) => {
+          const failed = threadError(e);
+          if (failed) return <TurnError key={e.seq} chatId={chatId} entry={failed} />;
+          return (
+            <div key={e.seq} className={`msg msg-${e.role}`} data-testid="stp-msg">
+              <div className="content md">
+                <Markdown content={e.content} />
+              </div>
+              <button
+                type="button"
+                className="stp-branch-again"
+                title="Open side thread"
+                aria-label="Open side thread"
+                data-testid={`stp-branch-again-${e.seq}`}
+                onClick={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
+              >
+                <GitFork size={13} aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              className="stp-branch-again"
-              title="Open side thread"
-              aria-label="Open side thread"
-              data-testid={`stp-branch-again-${e.seq}`}
-              onClick={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
-            >
-              <GitFork size={13} aria-hidden="true" />
-            </button>
-          </div>
-        ))}
+          );
+        })}
         {unsent.map((s) => (
           <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}

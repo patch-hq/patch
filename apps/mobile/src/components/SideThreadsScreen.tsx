@@ -7,7 +7,7 @@
 //
 // A side branch's content is pull-based (spec/04 § Parallel branches — not
 // broadcast live), so the active tab polls `GET /api/chats/:id/history`
-// while its branch is `running`.
+// while its branch is `running`, and reads it again on every `chat.branches`.
 
 import React from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -24,6 +24,7 @@ import {
   stopBranch,
   sendBackToChat,
   ownThreadEvents,
+  threadError,
   useBranchSends,
   useDeliveryState,
   useDraftSend,
@@ -37,6 +38,7 @@ import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { SensitiveCard } from './chat/SensitiveCard';
 import { DeliveryLine } from './chat/timeline/MessageFooter';
+import { TurnErrorRow } from './chat/timeline/TurnErrorRow';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { NotLoaded } from './NotLoaded';
@@ -62,9 +64,18 @@ function useBranchHistory(
   // While the thread is running it is read again every two seconds.
   React.useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => void read.retry(), 2000);
+    const t = setInterval(() => void read.refresh(), 2000);
     return () => clearInterval(t);
-  }, [running, read.retry]);
+  }, [running, read.refresh]);
+  // Every `chat.branches` says the thread may have moved on: a turn started or settled, or the link came back.
+  // Reading only while it is `running` would miss a turn's last words, and a quick turn altogether.
+  const graph = useChatStore((s) => s.branchGraphs[chatId]);
+  const readFor = React.useRef(graph);
+  React.useEffect(() => {
+    if (readFor.current === graph) return;
+    readFor.current = graph;
+    void read.retry();
+  }, [graph, read.retry]);
   const events = React.useMemo(
     () => ownThreadEvents(read.value ?? [], forkFromSeq),
     [read.value, forkFromSeq],
@@ -379,25 +390,29 @@ function ThreadPane({
             onRetry={() => void read.retry()}
           />
         ) : null}
-        {events.map((e) => (
-          <Pressable
-            key={e.seq}
-            testID={`side-threads-msg-${e.seq}`}
-            onLongPress={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
-            delayLongPress={350}
-            style={{
-              alignSelf: e.role === 'user' ? 'flex-end' : 'stretch',
-              maxWidth: e.role === 'user' ? '85%' : '100%',
-              marginBottom: space.sm,
-              backgroundColor: e.role === 'user' ? colors.accentTint : undefined,
-              borderRadius: e.role === 'user' ? radii.lg : 0,
-              paddingHorizontal: e.role === 'user' ? space.md : 0,
-              paddingVertical: e.role === 'user' ? space.sm : 0,
-            }}
-          >
-            <ChatMarkdown content={e.content} color={colors.ink} selectable={false} />
-          </Pressable>
-        ))}
+        {events.map((e) => {
+          const failed = threadError(e);
+          if (failed) return <TurnErrorRow key={e.seq} chatId={chatId} entry={failed} />;
+          return (
+            <Pressable
+              key={e.seq}
+              testID={`side-threads-msg-${e.seq}`}
+              onLongPress={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
+              delayLongPress={350}
+              style={{
+                alignSelf: e.role === 'user' ? 'flex-end' : 'stretch',
+                maxWidth: e.role === 'user' ? '85%' : '100%',
+                marginBottom: space.sm,
+                backgroundColor: e.role === 'user' ? colors.accentTint : undefined,
+                borderRadius: e.role === 'user' ? radii.lg : 0,
+                paddingHorizontal: e.role === 'user' ? space.md : 0,
+                paddingVertical: e.role === 'user' ? space.sm : 0,
+              }}
+            >
+              <ChatMarkdown content={e.content} color={colors.ink} selectable={false} />
+            </Pressable>
+          );
+        })}
         {unsent.map((s) => (
           <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
