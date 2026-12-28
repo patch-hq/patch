@@ -361,6 +361,7 @@ describe('what a stored grant is tied to', () => {
         'autonomyPrompt',
         'concurrency',
         'createdAt',
+        'disabledTools',
         'enabled',
         'expiredAt',
         'expiresAt',

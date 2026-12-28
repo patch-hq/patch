@@ -65,6 +65,8 @@ export interface LaunchOptions {
   deviceId: string;
   /** The relay a typed code is looked up at. */
   relayUrl: string;
+  /** The app is run from source, where a typed code may name a server on this computer. */
+  devBuild: boolean;
   /** Bring up the local server and host; `existing` is what was remembered, if anything. */
   startLocal(
     existing: SavedConnection | null,
@@ -161,7 +163,11 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
         paired?.key === key
           ? paired.joined
           : choice.kind === 'code'
-            ? await joinWithCode(choice.code, { ...who, relayUrl: opts.relayUrl })
+            ? await joinWithCode(choice.code, {
+                ...who,
+                relayUrl: opts.relayUrl,
+                devBuild: opts.devBuild,
+              })
             : await joinServer(choice.input, who);
       paired = { key, joined };
       const launched = await resume(joined, opts);

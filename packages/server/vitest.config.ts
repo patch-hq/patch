@@ -11,6 +11,9 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     // The real-stack checklist is its own run (`pnpm test:realstack`), and so is the scale run (`pnpm test:scale`).
     exclude: [...configDefaults.exclude, 'test/realstack/**', 'test/scale/**'],
+    // The tests mostly wait (sockets, file watchers), so a four-core CI runner takes six files
+    // at once.
+    ...(process.env.CI ? { minWorkers: 1, maxWorkers: 6 } : {}),
     testTimeout: 10_000,
     // Same load as above: the e2e harness start/close hooks (real server + host
     // + WebSocket) blow the 10s default on a loaded CI runner, in a different

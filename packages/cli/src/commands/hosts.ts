@@ -265,7 +265,9 @@ export function registerHostsCommands(program: Command): void {
 
   hosts
     .command('add')
-    .description('Mint a registration code for a new host, with the install command')
+    .description(
+      "Mint a registration code for a new host (needs a person's app; refused to a CLI sign-in)",
+    )
     .option('--json', 'JSON output')
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {

@@ -6,6 +6,7 @@ import {
   callView,
   chatView,
   formatClock,
+  pageAskView,
   readingMs,
   type ArtifactProps,
   type ChatProps,
@@ -217,5 +218,25 @@ describe('artifactView', () => {
     expect(named(root, 'Speak').getAttribute('aria-pressed')).toBe('false');
     named(root, 'Speak').click();
     expect(setSpeaks).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('pageAskView', () => {
+  it('shows what the page asks to send only while its page does, and sends on Send', () => {
+    const send = vi.fn();
+    const v = pageAskView(send, vi.fn());
+    expect(v.root.hidden).toBe(true);
+    const actions = [{ id: '1', at: '', text: 'Step done <b>1</b>' }];
+    v.show({ actions, ready: false });
+    expect(v.root.hidden).toBe(false);
+    expect(v.root.querySelector('.page-ask-text')!.textContent).toBe('Step done <b>1</b>');
+    const go = [...v.root.querySelectorAll('button')].find((b) => b.textContent === 'Send')!;
+    go.click();
+    expect(send).not.toHaveBeenCalled();
+    v.show({ actions, ready: true });
+    go.click();
+    expect(send).toHaveBeenCalledTimes(1);
+    v.away(true);
+    expect(v.root.hidden).toBe(true);
   });
 });

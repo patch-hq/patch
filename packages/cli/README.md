@@ -46,10 +46,13 @@ Env overrides:
 # 1. On the server's own machine, make the account (only the FIRST surface ever does this).
 PATCH_LOCAL_SECRET="$(patch-server local-secret)" patch auth bootstrap --server http://127.0.0.1:3970 --json
 
-# 2. Spawn a chat in a folder that exists on the host.
+# 2. Link the first app: it adds hosts, links devices and writes hooks, which a CLI sign-in may not.
+patch-server pair
+
+# 3. Spawn a chat in a folder that exists on the host.
 patch chats spawn /tmp/work --json
 
-# 3. Send a message into that chat (works over UDS or REST).
+# 4. Send a message into that chat (works over UDS or REST).
 patch chats send-to <chatId> --message 'hello' --json
 ```
 

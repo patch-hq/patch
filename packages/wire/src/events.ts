@@ -5395,6 +5395,11 @@ export const ChatSpawnRequestEvent = z
      */
     preferredAccountId: z.string().min(1).optional(),
     /**
+     * Tools the chat starts with switched off (spec/02 § Tools switched off): the list of the job
+     * that starts it, or of the chat it continues. Set by the server (protocol 25).
+     */
+    disabledTools: z.array(z.string().min(1)).optional(),
+    /**
      * Set the chat's goals (spec/04 § Goals) the moment it is created — a job's
      * `spawn`/`continue` action's own `goals` field (spec/08 ## Action).
      * Optional; a user-initiated spawn never sets it.
@@ -8665,7 +8670,9 @@ export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
  * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
  * host's default. `track` is the chat's branch list and active branch as the server holds them, so the
  * new host continues on the same branch; absent for a chat the server holds no row for (it starts on
- * its main branch). Sessions are per host and not carried.
+ * its main branch). `disabledTools` is the chat's switched-off tools as the server holds them, which
+ * replace any the new host kept from before; absent: unchanged (protocol 25). Sessions are per host
+ * and not carried.
  */
 export const ChatMovedEvent = z
   .object({
@@ -8678,6 +8685,7 @@ export const ChatMovedEvent = z
       .object({ branches: z.array(ChatBranch).min(1), activeBranchId: z.string().min(1) })
       .strict()
       .optional(),
+    disabledTools: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;
@@ -9531,16 +9539,31 @@ export const PatchHostFilesResponseEvent = z
 export type PatchHostFilesResponseEvent = z.infer<typeof PatchHostFilesResponseEvent>;
 
 /**
+ * The files open in an editor on this host, as a whole list that replaces the last one: from a
+ * surface, its own; from the server to the host, those of every connected surface together. The
+ * host watches exactly these (spec/02 § Open files).
+ */
+export const PatchHostFilesOpenEvent = z
+  .object({
+    type: z.literal('patch.host_files.open'),
+    ...hostIdField,
+    /** Absolute, normalised. */
+    paths: z.array(z.string().min(1)),
+  })
+  .strict();
+export type PatchHostFilesOpenEvent = z.infer<typeof PatchHostFilesOpenEvent>;
+
+/**
  * Host → every surface of the account: a create, write, rename (sent for both
- * paths) or delete went through the service. A surface holding the path or its
- * folder re-reads it.
+ * paths) or delete went through the service, or an open file changed on disk. A
+ * surface holding the path or its folder re-reads it.
  */
 export const PatchHostFileChangedEvent = z
   .object({
     type: z.literal('patch.host_file_changed'),
     ...hostIdField,
     path: z.string().min(1),
-    /** A write's new `version`: a surface already holding that content has nothing to re-read. */
+    /** The file's `version` now: a surface already holding that content has nothing to re-read. */
     version: z.string().optional(),
     at: z.number(),
   })
@@ -11738,6 +11761,7 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'patch.terminal.open',
   'patch.folders.browse.request',
   'patch.host_files.request',
+  'patch.host_files.open',
   'patch.mcp_app.request',
   'patch.host_search.request',
   'patch.host_search.close',
@@ -12020,6 +12044,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchFoldersBrowseResponseEvent,
   PatchHostFilesRequestEvent,
   PatchHostFilesResponseEvent,
+  PatchHostFilesOpenEvent,
   PatchMcpAppRequestEvent,
   PatchMcpAppResponseEvent,
   PatchVoiceprintRequestEvent,
@@ -12394,6 +12419,7 @@ export const EVENT_SCHEMAS = {
   'patch.folders.browse.response': PatchFoldersBrowseResponseEvent,
   'patch.host_files.request': PatchHostFilesRequestEvent,
   'patch.host_files.response': PatchHostFilesResponseEvent,
+  'patch.host_files.open': PatchHostFilesOpenEvent,
   'patch.mcp_app.request': PatchMcpAppRequestEvent,
   'patch.mcp_app.response': PatchMcpAppResponseEvent,
   'patch.voiceprint.request': PatchVoiceprintRequestEvent,
@@ -12793,6 +12819,7 @@ export const EVENT_DIRECTIONS = {
   'patch.folders.browse.response': HOST_TO_SERVER,
   'patch.host_files.request': SERVER_TO_HOST,
   'patch.host_files.response': HOST_TO_SERVER,
+  'patch.host_files.open': SURFACE_TO_HOST,
   'patch.mcp_app.request': SERVER_TO_HOST,
   'patch.mcp_app.response': HOST_TO_SERVER,
   'patch.voiceprint.request': SERVER_TO_HOST,

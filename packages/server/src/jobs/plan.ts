@@ -75,6 +75,7 @@ export function planFire(
       hidden: a.startHidden === true,
       ...(a.permissionMode !== undefined ? { permissionMode: a.permissionMode } : {}),
       ...(a.preferredAccountId !== undefined ? { preferredAccountId: a.preferredAccountId } : {}),
+      ...(job.disabledTools?.length ? { disabledTools: job.disabledTools } : {}),
       ...(a.goals !== undefined ? { goals: a.goals } : {}),
       ...(a.loop !== undefined ? { loop: a.loop } : {}),
     };

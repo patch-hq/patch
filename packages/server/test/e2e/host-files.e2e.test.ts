@@ -2,9 +2,10 @@
 // the real host link and the real host handler, and acts on a real folder.
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { startHarness, type E2EHarness } from './harness.js';
+import type { WireEvent } from '@patch/wire';
+import { record, startHarness, until, type E2EHarness } from './harness.js';
 
 let h: E2EHarness | undefined;
 afterEach(async () => {
@@ -98,4 +99,46 @@ describe('e2e host files', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: 'path_invalid' });
   });
+
+  it('tells every surface when an open file is changed by something other than Patch', async () => {
+    const { call, q, folder } = await boot();
+    const path = join(folder, 'open.md');
+    writeFileSync(path, 'one');
+    const editor = await h!.connectSurface('editor');
+    const other = await h!.connectSurface('other');
+    const heard = record(editor, ['patch.host_file_changed']);
+    const heardByOther = record(other, ['patch.host_file_changed']);
+    const versions = (events: WireEvent[]) =>
+      events.map((e) => (e.type === 'patch.host_file_changed' ? e.version : undefined));
+    const diskVersion = async () =>
+      (await call('GET', `/files/content${q(path)}`)).json().version as string;
+    const told = async (label: string) => {
+      const version = await diskVersion();
+      await until(
+        () => versions(heard).includes(version) && versions(heardByOther).includes(version),
+        5000,
+        label,
+      );
+    };
+
+    editor.send({ type: 'patch.host_files.open', hostId: h!.hostId, paths: [path] });
+    await told('announced on opening');
+    writeFileSync(path, 'two');
+    await told('a write');
+    writeFileSync(`${path}.tmp`, 'three');
+    renameSync(`${path}.tmp`, path);
+    await told('a replacement');
+
+    await h!.restartHost();
+    writeFileSync(path, 'four');
+    await told('a change after the host restarted');
+
+    editor.close();
+    await until(() => [...h!.built.connections.allConns()].length === 1, 5000, 'editor gone');
+    await new Promise((r) => setTimeout(r, 200));
+    const before = heardByOther.length;
+    writeFileSync(path, 'five');
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(heardByOther).toHaveLength(before);
+  }, 30_000);
 });

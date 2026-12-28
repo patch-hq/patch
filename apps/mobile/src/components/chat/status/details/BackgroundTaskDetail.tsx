@@ -12,12 +12,12 @@ const LOG_POLL_MS = 3_000;
 
 function useWatchLog(chatId: string, taskId: string, running: boolean) {
   const read = useScreenLoad(`${chatId}:${taskId}`, () => api.watchOutput(chatId, taskId));
-  const { retry } = read;
+  const { refresh } = read;
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => void retry(), LOG_POLL_MS);
+    const timer = setInterval(() => void refresh(), LOG_POLL_MS);
     return () => clearInterval(timer);
-  }, [retry, running]);
+  }, [refresh, running]);
   return read;
 }
 

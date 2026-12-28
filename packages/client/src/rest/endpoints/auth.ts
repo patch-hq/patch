@@ -88,6 +88,12 @@ export const authApi = {
       '/api/auth/pair/start',
       short ? { method: 'POST', body: { short: true } } : { method: 'POST' },
     ),
+  /** A code only Patch Voice can redeem (spec/10 § Surface linking). */
+  voiceAppPairStart: () =>
+    request<{ nonce: string; expiresAt: number; uri?: string }>('/api/auth/pair/start', {
+      method: 'POST',
+      body: { clientType: 'surface-voice-app' },
+    }),
 };
 
 /** The sign-in approval's calls (`useSignInStore`'s `allow` / `deny` / `cancel` / `refresh`). */

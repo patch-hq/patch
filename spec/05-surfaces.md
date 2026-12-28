@@ -298,7 +298,7 @@ A linked surface shows a single-use pairing nonce as a QR and a short code; the 
 
 ### Canonical QR payload
 
-Every surface-pairing QR — wherever it is generated (web Link a device, the phone's Link a device, `patch-server pair`, or `patch auth pair` on the CLI) — encodes the same payload: a `patch-pair://` URI. Adding a host uses the separate daemon-registration nonce (`10-auth.md` § Host registration), which a QR and a short code render identically and which the installer submits.
+Every surface-pairing QR — wherever it is generated (web Link a device, the phone's Link a device, or `patch-server pair`) — encodes the same payload: a `patch-pair://` URI. Adding a host uses the separate daemon-registration nonce (`10-auth.md` § Host registration), which a QR and a short code render identically and which the installer submits.
 
 ```
 patch-pair://<host>?nonce=<nonce>[&s=http]

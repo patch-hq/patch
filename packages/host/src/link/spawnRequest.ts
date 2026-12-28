@@ -111,6 +111,7 @@ export async function handleSpawnRequest(
       ...(event.preferredAccountId !== undefined
         ? { preferredAccountId: event.preferredAccountId }
         : {}),
+      ...(event.disabledTools !== undefined ? { disabledTools: event.disabledTools } : {}),
     },
     async (spawnedChatId) => {
       if (event.goals !== undefined) {

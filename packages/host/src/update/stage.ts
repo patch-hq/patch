@@ -10,8 +10,12 @@ import { checkForUpdate, type ReleaseSource } from './manifest.js';
 const STAGED_READY = '.staged-ready';
 const stagedRoot = (patchHome: string): string => join(patchHome, 'staged');
 
+/** Whether `version` is one. It names a folder under the Patch home, and it arrives from the server. */
+export const isVersion = (version: string): boolean => compareVersions(version, version) !== null;
+
 /** The unpacked, verified build staged for `version`, or null when there is none. */
 export function stagedBuild(patchHome: string, version: string): string | null {
+  if (!isVersion(version)) return null;
   const dir = join(stagedRoot(patchHome), version);
   if (!existsSync(join(dir, STAGED_READY))) return null;
   const sub = readdirSync(dir).find((n) => n !== STAGED_READY);
@@ -43,8 +47,7 @@ export async function stageUpdate(
     version: string;
   },
 ): Promise<{ staged: boolean; message: string }> {
-  // The version names a folder under the Patch home, and it arrives from the server.
-  if (compareVersions(opts.version, opts.version) === null) {
+  if (!isVersion(opts.version)) {
     return { staged: false, message: `staging refused: ${opts.version} is not a version` };
   }
   if (stagedBuild(opts.patchHome, opts.version)) {

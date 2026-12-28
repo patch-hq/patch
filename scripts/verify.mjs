@@ -146,9 +146,15 @@ const ALL_STEPS = [
       PACKAGES === null
         ? ['pnpm', 'run', 'test']
         : [
+            // `pnpm run test`, but a CI runner has nothing else to do and takes four
+            // packages at once.
             'pnpm',
+            'exec',
+            'turbo',
             'run',
             'test',
+            `--concurrency=${process.env['CI'] ? 4 : 1}`,
+            '--env-mode=loose',
             ...PACKAGES.map((p) => `--filter=${p}`),
             ...(UNIT_ARGS.length === 0 ? [] : ['--', ...UNIT_ARGS]),
           ],

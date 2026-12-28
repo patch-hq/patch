@@ -13,12 +13,10 @@ import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import {
-  defaultHostId,
   hostNameOf,
   useChatList,
   usePresenceStore,
-  useHostModels,
-  useLoadView,
+  useModelOptions,
   blankHookDraft,
   draftFromHook,
   draftToBody,
@@ -166,27 +164,6 @@ export function HooksGroups(): JSX.Element {
   );
 }
 
-/** What the Model row says until the host's models are here: the link, loading, slow, or why they could not be read. */
-export function ModelsNote({
-  catalog,
-}: {
-  catalog: ReturnType<typeof useHostModels>;
-}): JSX.Element | null {
-  const view = useLoadView({
-    hasValue: catalog.status === 'ready',
-    pending: catalog.status === 'loading' || catalog.status === 'idle',
-    error: catalog.status === 'error' ? (catalog.error ?? 'unknown error') : null,
-  });
-  return (
-    <LoadNote
-      view={view}
-      failed={`Couldn’t load models: ${catalog.error ?? 'unknown error'}`}
-      onRetry={catalog.reload}
-      testid="hook-editor-model-error"
-    />
-  );
-}
-
 function HookEditor({
   draft,
   busy,
@@ -203,9 +180,7 @@ function HookEditor({
   const hosts = usePresenceStore((st) => st.hosts);
   const chats = useChatList();
   const folderData = useProjects();
-  // The first host the hook is gated to, else the account default. No host means no list — said, not guessed.
-  const modelHostId = draft.hosts[0] ?? defaultHostId(hosts);
-  const modelCatalog = useHostModels(draft.kind === 'prompt' ? modelHostId : null);
+  const models = useModelOptions(draft.model);
 
   const hostOptions = Object.values(hosts).flatMap((h) => {
     const label = hostNameOf(h);
@@ -229,10 +204,6 @@ function HookEditor({
     value: c.chatId,
     label: c.name ?? c.folder ?? c.chatId,
   }));
-  const modelOptions = modelCatalog.models.map((m) => ({ value: m.id, label: m.label }));
-  if (draft.model !== '' && !modelOptions.some((m) => m.value === draft.model)) {
-    modelOptions.unshift({ value: draft.model, label: draft.model });
-  }
 
   const canSave =
     draft.name.trim() !== '' &&
@@ -296,19 +267,15 @@ function HookEditor({
               onChange={(e) => onChange({ ...draft, model: e.target.value })}
             >
               <option value="">Select a model…</option>
-              {modelOptions.map((m) => (
-                <option key={m.value} value={m.value}>
+              {models.options.map((m) => (
+                <option key={m.id} value={m.id}>
                   {m.label}
                 </option>
               ))}
             </select>
-            {modelHostId === null ? (
-              <Note testid="hook-editor-model-error">
-                No host to read models from — gate the hook to a host first.
-              </Note>
-            ) : (
-              <ModelsNote catalog={modelCatalog} />
-            )}
+            {models.problem ? (
+              <Note testid="hook-editor-model-error">{models.problem.text}</Note>
+            ) : null}
           </label>
         </>
       )}

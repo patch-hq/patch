@@ -22,7 +22,8 @@ import {
   flush,
 } from './testUtils/render';
 import { serveLinks } from './testUtils/mediaLinks';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { PAGE_ACTIONS_READ_MS, useChatStore, usePresenceStore } from '@patch/client';
+import { __injected } from './stubs/webview';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __resetArtifactViewer } from '../src/components/ArtifactViewer';
@@ -129,6 +130,36 @@ describe('Artifact card', () => {
     expect(__getLinkingOpenedUrls()).toEqual([
       `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
     ]);
+  });
+
+  it("what the page asks to send goes only when Send is pressed on the app's own control", async () => {
+    const sent = vi.fn(
+      async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 }),
+    );
+    serveLinks((url, init) =>
+      url.endsWith('/action') ? sent(url, init) : Promise.reject(new Error(`unexpected ${url}`)),
+    );
+    useChatStore.getState().applyEvent(artifactEvent('a1', 'Dinner', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
+    const action = { id: 'x1', at: '2026-01-01T10:00:00+00:00', text: 'Step done' };
+    const data = JSON.stringify({ type: 'patch:artifact-action', ...action });
+    actSync(() =>
+      findHost(r.root, byTestId('artifact-viewer-webview')).props.onMessage({
+        nativeEvent: { data },
+      }),
+    );
+    expect(hasText(findHost(r.root, byTestId('page-ask')), 'Step done')).toBe(true);
+    await actAsync(() => new Promise((done) => setTimeout(done, PAGE_ACTIONS_READ_MS + 50)));
+    expect(sent).not.toHaveBeenCalled();
+    actSync(() => findHost(r.root, byTestId('page-ask-send')).props.onPress());
+    await flush();
+    const [url, init] = sent.mock.calls[0]!;
+    expect(url).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1/action`);
+    expect(JSON.parse(init!.body as string)).toEqual(action);
+    expect(queryHost(r.root, byTestId('page-ask'))).toBeNull();
+    expect(__injected.at(-1)).toContain('"id":"x1","ok":true');
   });
 
   it('a published artifact opens in the browser at the address that needs sign-in', async () => {

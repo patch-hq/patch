@@ -18,7 +18,6 @@ import { JobTickBar } from '../components/JobTickBar.js';
 import { PadPane } from '../components/PadPane.js';
 import { RunsTab } from '../routes/jobs/runs/RunsTab.js';
 import { AccessTab } from '../routes/webhooks/AccessTab.js';
-import { ModelsNote } from '../routes/settings/HooksGroups.js';
 import { IdentityStatusRow } from '../routes/settings/IdentityRows.js';
 
 const WAITING = "Opens when you're back online";
@@ -133,28 +132,6 @@ describe('AccessTab before the setting is here', () => {
     wrap(<AccessTab />);
     expect(screen.getByTestId('load-loading')).toBeTruthy();
     expect(screen.queryByTestId('wh-access-mode')).toBeNull();
-  });
-});
-
-describe('the hook editor Model row', () => {
-  const catalog = (status: 'idle' | 'loading' | 'ready' | 'error', error?: string) =>
-    ({ models: [], status, ...(error ? { error } : {}), reload: vi.fn() }) as never;
-
-  it('says it is loading, is waiting with the link down, and offers Retry when refused', () => {
-    const { rerender } = render(<ModelsNote catalog={catalog('loading')} />);
-    expect(screen.getByTestId('hook-editor-model-error')).toHaveTextContent('Loading…');
-    act(() => usePresenceStore.getState().setConnection('offline'));
-    expect(screen.getByTestId('hook-editor-model-error')).toHaveTextContent(WAITING);
-    act(() => usePresenceStore.getState().setConnection('connected'));
-    const reload = vi.fn();
-    rerender(
-      <ModelsNote catalog={{ ...(catalog('error', 'refused') as object), reload } as never} />,
-    );
-    expect(screen.getByTestId('hook-editor-model-error')).toHaveTextContent('refused');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(reload).toHaveBeenCalled();
-    rerender(<ModelsNote catalog={catalog('ready')} />);
-    expect(screen.queryByTestId('hook-editor-model-error')).toBeNull();
   });
 });
 

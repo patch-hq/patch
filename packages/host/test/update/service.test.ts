@@ -13,7 +13,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { verifyRelease } from '@patch/auth';
-import { UPDATE_STUCK_AFTER_MS, describeUpdateStatus } from '@patch/wire';
+import {
+  UPDATE_STUCK_AFTER_MS,
+  describeUpdateStatus,
+  restartingReason,
+  restartingVersion,
+} from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT } from '../../src/installer/exitCodes.js';
 import type { InstallerExit } from '../../src/update/apply.js';
@@ -400,6 +405,25 @@ describe('an unattended update and the server', () => {
     writeFileSync(join(dir, 'build', 'install'), '');
     svc.swapToStaged('1.0.1');
     await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
+  });
+
+  it('a restart notice naming a folder instead of a version runs nothing from it', async () => {
+    const outside = join(home, 'outside');
+    mkdirSync(join(outside, 'build'), { recursive: true });
+    writeFileSync(join(outside, '.staged-ready'), '');
+    writeFileSync(join(outside, 'build', 'install'), '');
+    const error = vi.fn();
+    const { svc, ran } = service({
+      server: '1.0.0',
+      logger: { ...(quietLogger as object), error } as never,
+    });
+    const version = restartingVersion(restartingReason('../outside'));
+    expect(version).toBe('../outside');
+    svc.swapToStaged(version);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ran).not.toHaveBeenCalled();
+    expect(rec().wanted).toBeUndefined();
+    expect(error).toHaveBeenCalledWith({ version }, expect.stringMatching(/not a version/));
   });
 });
 
