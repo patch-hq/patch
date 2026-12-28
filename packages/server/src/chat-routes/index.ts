@@ -5,7 +5,8 @@
 
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import type { ChatStateEvent, ReportedBackend } from '@patch/wire';
+import type { ChatInputEvent, ChatStateEvent, ReportedBackend } from '@patch/wire';
+import type { HeldRefusalDeps } from '../held-refusal.js';
 import type { ChatMove } from '../chat-rehome.js';
 import type { Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
@@ -45,6 +46,10 @@ export interface ChatRoutesDeps {
   attachmentsDir: string;
   /** Drop the messages and requests the server holds for a chat that was deleted. */
   dropHeld: (chatId: string) => void;
+  /** The messages the server holds for a chat, read without taking them. */
+  heldMessages: (chatId: string) => readonly ChatInputEvent[];
+  /** Where a refused first message goes so it is not lost, and what the spawn that was refused asked for. */
+  heldRefusal: HeldRefusalDeps;
   /** Where artifacts (and their archived-state) live. */
   artifactsDir: string;
   /** The data of open pages, and what is done on them. */

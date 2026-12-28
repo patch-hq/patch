@@ -8,6 +8,7 @@ import { laneOf, phaseOf, type QueueEntry } from '@patch/outbox';
 import { submitChange } from '../changes/submit.js';
 import { outbox } from '../delivery/outbox.js';
 import { platform } from '../platform.js';
+import { draftRefused, storageWorked } from '../lib/storageRefused.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
 /** How long after the last edit the server is told. */
@@ -57,9 +58,7 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
   const flush = (id: string): void => {
     storing.set(id, (storing.get(id) ?? 0) + 1);
     submitChange('draft.sync', { lane: lane(id), event: event(id) })
-      .catch((err: unknown) =>
-        platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: err as Error }),
-      )
+      .then(storageWorked, (err: unknown) => draftRefused(err, 'draftNotSavedToServer'))
       .finally(() => {
         const left = (storing.get(id) ?? 1) - 1;
         if (left > 0) storing.set(id, left);
