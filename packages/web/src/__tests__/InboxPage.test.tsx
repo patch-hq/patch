@@ -103,7 +103,9 @@ beforeEach(() => {
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('d1', true);
   setActiveWs(null);
+  openReports();
   useChatStore.setState({
+    hydrated: true,
     chats: {
       a: row('a', 'first chat', 10),
       b: row('b', 'second chat', 20, {

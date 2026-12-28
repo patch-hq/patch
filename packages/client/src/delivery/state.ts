@@ -9,6 +9,7 @@ import {
   type QueueEntry,
 } from '@patch/outbox';
 import { useEffect, useMemo, useState } from 'react';
+import type { ChatRow } from '../chat/row.js';
 import { useChatStore } from '../chat/store.js';
 import { useOutboxVersion } from '../changes/hooks.js';
 import { useStatusLine, type StatusLine } from '../lib/link.js';
@@ -165,6 +166,11 @@ export function deliveryIdOf(entry: {
   return entry.role === 'user' && entry.localId && (entry.seq === undefined || entry.queued)
     ? entry.localId
     : undefined;
+}
+
+/** What a message sent to this chat now would wait for, or null when it would go at once. */
+export function useHoldLine(row: Pick<ChatRow, 'hostId' | 'chatStatus'>): string | null {
+  return holdLine(useStatusLine(row.chatStatus), useHostName(row.hostId));
 }
 
 /**
