@@ -632,7 +632,7 @@ If the chat the voice session is on becomes waiting for the user on a permission
 
 A spoken yes runs a tool, so it is held to the question it answers, on every engine (`packages/host/src/audio/spokenApproval.ts`):
 
-- It approves only the request the call has just said, heard to its end (a yes over the last second counts). Once the user or the voice has said anything else, the question is behind them: a later yes approves nothing, and the call says the request again, three times at most; after that it is answered on its card.
+- It approves only the request the call has just said, heard to its end (a yes over the last second counts). Once the user or the voice has said anything else, words that could not be read included, the question is behind them: a later yes approves nothing, and the call says the request again, three times at most; after that it is answered on its card.
 - It must be the whole utterance: a few words that are only a yes ("yes", "okay, go ahead"), after the address word if there is one. "Okay, and also…" is the user talking, and goes on as any other words do.
 - A no is easy to give: it is heard anywhere in what was said, needs no question first, and refuses the request the call last said, or the newest one waiting.
 - Words that were only an answer are used up: they are written in the chat as said, but start no turn and are not passed to the agent. A hosted voice agent hears the audio itself, so a hand-off it makes from those words is refused. A refusal with more in it ("no, use the other file") refuses and is passed on too.

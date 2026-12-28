@@ -9,12 +9,20 @@
 
 import { DEFAULT_ADDRESS_WORD } from '@patch/wire/audio';
 import type { ChatPermissionRequestEvent } from '@patch/wire';
+import type { SpeakerGate } from './deviceVoice.js';
 
 /** An approval the chat is waiting on, as the call says it. */
 export interface WaitingApproval {
   requestId: string;
   /** What the agent wants to do, in words to read out. */
   request: string;
+}
+
+/** The chat's approvals, as a call reads and answers them. */
+export interface ChatApprovals {
+  /** The approvals the chat waits on, oldest first. */
+  waitingApprovals(chatId: string): WaitingApproval[];
+  answerApproval(requestId: string, approve: boolean): void;
 }
 
 /** How often one call says the same request before leaving it to its card. */
@@ -118,16 +126,20 @@ export class SpokenApproval {
 
   constructor(
     private readonly d: {
-      /** The approvals waiting on the call's chat, oldest first. */
-      waiting: () => WaitingApproval[];
-      respond: (requestId: string, approve: boolean) => void;
+      approvals: ChatApprovals;
+      /** The chat the call is on. */
+      chatId: () => string;
+      /** Only the owner is asked, and only the owner's words answer. */
+      gate: Pick<SpeakerGate, 'role' | 'acting'>;
+      log: (event: string, fields: Record<string, unknown>) => void;
       addressWord?: string | undefined;
     },
   ) {}
 
   /** The request to say now, taken as being said; null when one is already asked or none is left to ask. */
   ask(): WaitingApproval | null {
-    const waiting = this.d.waiting();
+    if (this.d.gate.role !== 'owner') return null;
+    const waiting = this.waiting();
     if (waiting.some((w) => w.requestId === this.asked?.requestId)) return null;
     const next = waiting.find((w) => (this.asks.get(w.requestId) ?? 0) < MAX_ASKS);
     this.asked = next && { requestId: next.requestId, heard: false };
@@ -151,6 +163,11 @@ export class SpokenApproval {
   /** The user spoke over the voice. `finished`: over a reply already made in full, `leftMs` before its end. */
   replyCut(cut: { finished: boolean; leftMs: number }): void {
     if (this.asked?.heard && cut.finished && cut.leftMs <= EARLY_ANSWER_MS) return;
+    this.drop();
+  }
+
+  /** The question is behind them, whatever they say next. */
+  drop(): void {
     this.asked = undefined;
   }
 
@@ -160,20 +177,30 @@ export class SpokenApproval {
    * up, and go nowhere else.
    */
   answer(words: string, leftMs: number): boolean {
+    if (this.d.gate.acting !== 'owner') return false;
     const asked = this.asked;
-    this.asked = undefined;
-    const waiting = this.d.waiting();
+    this.drop();
+    const waiting = this.waiting();
     const newest = waiting.at(-1);
     if (newest === undefined) return false;
     const said = parseSpokenAnswer(words, this.d.addressWord);
     if (said === null) return false;
     const about = waiting.find((w) => w.requestId === asked?.requestId);
     if (!said.approve) {
-      this.d.respond((about ?? newest).requestId, false);
+      this.respond((about ?? newest).requestId, false);
       return said.whole;
     }
     if (!about || !asked?.heard || leftMs > EARLY_ANSWER_MS) return false;
-    this.d.respond(about.requestId, true);
+    this.respond(about.requestId, true);
     return true;
+  }
+
+  private waiting(): WaitingApproval[] {
+    return this.d.approvals.waitingApprovals(this.d.chatId());
+  }
+
+  private respond(requestId: string, approve: boolean): void {
+    this.d.log('spoken permission answer', { chatId: this.d.chatId(), requestId, approve });
+    this.d.approvals.answerApproval(requestId, approve);
   }
 }

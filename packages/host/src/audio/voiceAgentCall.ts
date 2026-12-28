@@ -160,11 +160,10 @@ export class VoiceAgentCall {
       this.pushes.push(...opts.carry.pushes);
     }
     this.approval = new SpokenApproval({
-      waiting: () => opts.link.waitingApprovals(this.chat),
-      respond: (requestId, approve) => {
-        this.log('spoken permission answer', { requestId, approve });
-        opts.link.answerApproval(requestId, approve);
-      },
+      approvals: opts.link,
+      chatId: () => this.chat,
+      gate: opts.gate,
+      log: (event, fields) => this.log(event, fields),
       addressWord: opts.addressWord,
     });
   }
@@ -433,7 +432,6 @@ export class VoiceAgentCall {
 
   /** With nothing else to say, put a waiting approval to the owner: the last thing said before they answer. */
   private askApproval(engine: VoiceAgentEngine): void {
-    if (this.opts.gate.role !== 'owner') return;
     const waiting = this.approval.ask();
     if (!waiting) return;
     this.log('asking for a permission', { requestId: waiting.requestId });
