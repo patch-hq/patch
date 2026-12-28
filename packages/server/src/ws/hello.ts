@@ -16,6 +16,7 @@ import {
   type ConnectedSurface,
   type SurfaceConnections,
 } from '../areas/connections.js';
+import { SURFACE_SCOPES } from '../caller/caller.js';
 import type { PresenceTracker } from '../presence.js';
 import type { Registry } from '../registry.js';
 import { sendGreeting, type GreetingDeps } from './greeting.js';
@@ -30,7 +31,7 @@ export interface HelloGateDeps extends GreetingDeps {
     'getAccount' | 'surfaceCredentialRefusal' | 'recordDevice' | 'touchSurface'
   >;
   presence: Pick<PresenceTracker, 'online'>;
-  connections: Pick<SurfaceConnections, 'addConn' | 'terminateSurface'>;
+  connections: Pick<SurfaceConnections, 'addConn'>;
   hostHello: Pick<HostHello, 'hello'>;
   tooOld: TooOldLog;
   /** Override clock for tests (returns unix seconds). */
@@ -110,9 +111,8 @@ export async function authenticate(
     return null;
   }
 
-  // Of the hardware kinds only a screen, a tablet a person uses, has the account's socket.
-  // A voice device or a TV keeps to its own (`/device/control`).
-  if (isDeviceSurfaceKind(claims.surface_kind) && claims.surface_kind !== 'screen') {
+  // Hardware with endpoints of its own (`/device/control`) has no account socket.
+  if (SURFACE_SCOPES[claims.surface_kind].includes('device')) {
     log.warn(
       { surfaceId: claims.surface_id, surfaceKind: claims.surface_kind },
       'hello rejected: hardware credential',
@@ -148,18 +148,10 @@ export async function authenticate(
       serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
       return null;
     }
-    const { merged, kept } = deps.registry.recordDevice(
-      claims.surface_id,
-      hello.deviceId,
-      hello.deviceName,
-    );
-    for (const id of merged) {
-      log.info({ surfaceId: claims.surface_id, merged: id }, 'device listed twice: merged');
-      deps.connections.terminateSurface(id, 'surface merged into the same device');
-    }
-    if (kept.length > 0) {
+    const holder = deps.registry.recordDevice(claims.surface_id, hello.deviceId, hello.deviceName);
+    if (holder !== undefined) {
       log.warn(
-        { surfaceId: claims.surface_id, kept },
+        { surfaceId: claims.surface_id, holder },
         'device id already held by another sign-in: that one is kept',
       );
     }

@@ -94,11 +94,6 @@ export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   tv: ['device'],
 };
 
-/** Whether a credential of kind `holder` may do everything one of kind `other` may. */
-export function kindCovers(holder: SurfaceKind, other: SurfaceKind): boolean {
-  return SURFACE_SCOPES[other].every((scope) => SURFACE_SCOPES[holder].includes(scope));
-}
-
 const publicCaller = (expired = false): PublicCaller => ({
   kind: 'public',
   scopes: [],
