@@ -1,30 +1,34 @@
 // Install a new APK from inside the app (spec/11 § Mobile updates).
 //
 // A release whose native code changed cannot arrive over the air, so the phone
-// has to install it. Before this the only way was Settings → Updates →
-// "Download APK", which opened the browser to download it and left the install
-// to the Downloads app. Here the app downloads it itself, shows the progress,
-// and hands the file to Android's installer — which still asks the user to
-// confirm, as Android requires for anything installed outside a store.
+// has to install it. The app downloads it, holds the file to the signed release
+// and has Android install it over this app and no other
+// (plugins/native/PatchApkInstallerModule.kt). Android asks the user to confirm.
 //
 // The app also downloads a new build on its own as soon as it hears of one
 // (stageApk) and notifies, so Install is usually instant.
 //
 // NO FALLBACK: every failure lands in `error` and is pushed to the user.
 
+import { checkReleaseFile } from '@patch/auth/release';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as IntentLauncher from 'expo-intent-launcher';
 import * as Notifications from 'expo-notifications';
 import { createDeviceStore } from '@patch/client';
-import { apkStem, appName } from './appVariant';
+import { appName } from './appVariant';
 import { store } from './credential';
 import { noteInstallAborted, noteInstallStarting } from './exitLog';
+import { requireNative } from './nativeModule';
+import type { PublishedApk } from './updateCheck';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
 
-/** `Intent.FLAG_GRANT_READ_URI_PERMISSION`: lets the installer read our file. */
-const FLAG_GRANT_READ_URI_PERMISSION = 1;
-const APK_MIME = 'application/vnd.android.package-archive';
+interface ApkInstaller {
+  /** The file's sha256, in hex. */
+  sha256(uri: string): Promise<string>;
+  /** Installs the file over this app. Resolves if the user declines. */
+  install(uri: string): Promise<void>;
+}
+const installer = (): ApkInstaller => requireNative<ApkInstaller>('PatchApkInstaller');
 
 type ApkInstallState =
   | { phase: 'idle' }
@@ -48,10 +52,10 @@ const NOTIFIED_KEY = 'patch.apk.notifiedVersion';
 
 /** Download the APK into the cache, or return it if a finished copy is already
  *  there. Written as `.part` and renamed, so a half-file is never taken for it. */
-async function downloadApk(url: string, version: string): Promise<string> {
+async function downloadApk({ url, file, version }: PublishedApk): Promise<string> {
   const dir = FileSystem.cacheDirectory;
   if (!dir) throw new Error('no cache directory to download into');
-  const target = `${dir}${apkStem()}-${version}.apk`;
+  const target = `${dir}${file}`;
   // Claim the phase before the first await: the in-progress guards in
   // installApk/stageApk read it, so a second caller arriving while we check the
   // cache must already see 'downloading' or it would write the same .part file.
@@ -76,24 +80,31 @@ async function downloadApk(url: string, version: string): Promise<string> {
   return target;
 }
 
-/** Download `url` (the APK for `version`) and open Android's installer on it.
+/** The downloaded APK, new or already in the cache, once its bytes are the signed ones. */
+async function signedApk(apk: PublishedApk): Promise<string> {
+  const uri = await downloadApk(apk);
+  try {
+    checkReleaseFile(apk.release, apk.file, await installer().sha256(uri));
+  } catch (err) {
+    await FileSystem.deleteAsync(uri, { idempotent: true });
+    throw err;
+  }
+  return uri;
+}
+
+/** Download the published build and have Android install it.
  *  A copy staged in the background (stageApk) is installed without downloading. */
-export async function installApk(url: string, version: string): Promise<void> {
+export async function installApk(apk: PublishedApk): Promise<void> {
+  const { version } = apk;
   const now = useApkInstallStore.getState().state;
   if (now.phase === 'downloading' || now.phase === 'installing') return;
   try {
-    const uri = await downloadApk(url, version);
+    const uri = await signedApk(apk);
     set({ phase: 'installing', version });
-    const contentUri = await FileSystem.getContentUriAsync(uri);
-    // Resolves when the installer screen closes, whatever the user chose there:
-    // a completed install replaces this app before that, so reaching the next
-    // line means it was not installed and the offer stays open.
+    // A completed install replaces this app, so reaching the next line means the
+    // user declined it and the offer stays open.
     noteInstallStarting();
-    await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-      data: contentUri,
-      flags: FLAG_GRANT_READ_URI_PERMISSION,
-      type: APK_MIME,
-    });
+    await installer().install(uri);
     noteInstallAborted();
     set({ phase: 'idle' });
   } catch (err) {
@@ -115,12 +126,13 @@ export async function installApk(url: string, version: string): Promise<void> {
  * opened. Notifies once per version — tapping the notification opens the
  * Updates page, where the staged file installs (notificationLink `app-update`).
  */
-export async function stageApk(url: string, version: string): Promise<void> {
+export async function stageApk(apk: PublishedApk): Promise<void> {
+  const { version } = apk;
   const now = useApkInstallStore.getState().state;
   if (now.phase === 'downloading' || now.phase === 'installing') return;
   if (store().getString(NOTIFIED_KEY) === version) return;
   try {
-    await downloadApk(url, version);
+    await signedApk(apk);
     set({ phase: 'idle' });
     await Notifications.scheduleNotificationAsync({
       identifier: `app-update-${version}`,

@@ -8274,6 +8274,24 @@ export const PatchJobsRequestEvent = z
   .strict();
 export type PatchJobsRequestEvent = z.infer<typeof PatchJobsRequestEvent>;
 
+/**
+ * Ask the server to run something now: a job's action (`run`), or a check on its own (`testGate`).
+ * An event of its own because `patch.jobs.request` has a closed list of ops, which an older server
+ * would refuse to see grow. Answered by `patch.jobs.response`.
+ */
+export const PatchJobsRunRequestEvent = z
+  .object({
+    type: z.literal('patch.jobs.run.request'),
+    requestId: z.string().min(1),
+    op: openEnum(['run', 'testGate']),
+    /** For run: the target jobId. */
+    jobId: z.string().min(1).optional(),
+    /** For testGate: `{ gate }`. */
+    body: z.unknown().optional(),
+  })
+  .strict();
+export type PatchJobsRunRequestEvent = z.infer<typeof PatchJobsRunRequestEvent>;
+
 export const PatchJobsResponseEvent = z
   .object({
     type: z.literal('patch.jobs.response'),
@@ -9539,16 +9557,31 @@ export const PatchHostFilesResponseEvent = z
 export type PatchHostFilesResponseEvent = z.infer<typeof PatchHostFilesResponseEvent>;
 
 /**
+ * The files open in an editor on this host, as a whole list that replaces the last one: from a
+ * surface, its own; from the server to the host, those of every connected surface together. The
+ * host watches exactly these (spec/02 § Open files).
+ */
+export const PatchHostFilesOpenEvent = z
+  .object({
+    type: z.literal('patch.host_files.open'),
+    ...hostIdField,
+    /** Absolute, normalised. */
+    paths: z.array(z.string().min(1)),
+  })
+  .strict();
+export type PatchHostFilesOpenEvent = z.infer<typeof PatchHostFilesOpenEvent>;
+
+/**
  * Host → every surface of the account: a create, write, rename (sent for both
- * paths) or delete went through the service. A surface holding the path or its
- * folder re-reads it.
+ * paths) or delete went through the service, or an open file changed on disk. A
+ * surface holding the path or its folder re-reads it.
  */
 export const PatchHostFileChangedEvent = z
   .object({
     type: z.literal('patch.host_file_changed'),
     ...hostIdField,
     path: z.string().min(1),
-    /** A write's new `version`: a surface already holding that content has nothing to re-read. */
+    /** The file's `version` now: a surface already holding that content has nothing to re-read. */
     version: z.string().optional(),
     at: z.number(),
   })
@@ -11742,6 +11775,7 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'patch.terminal.open',
   'patch.folders.browse.request',
   'patch.host_files.request',
+  'patch.host_files.open',
   'patch.mcp_app.request',
   'patch.host_search.request',
   'patch.host_search.close',
@@ -11982,6 +12016,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchJobDeleteEvent,
   PatchJobToggleEvent,
   PatchJobsRequestEvent,
+  PatchJobsRunRequestEvent,
   PatchJobsResponseEvent,
   PatchWebhooksRequestEvent,
   PatchWebhooksResponseEvent,
@@ -12024,6 +12059,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchFoldersBrowseResponseEvent,
   PatchHostFilesRequestEvent,
   PatchHostFilesResponseEvent,
+  PatchHostFilesOpenEvent,
   PatchMcpAppRequestEvent,
   PatchMcpAppResponseEvent,
   PatchVoiceprintRequestEvent,
@@ -12356,6 +12392,7 @@ export const EVENT_SCHEMAS = {
   'patch.job_delete': PatchJobDeleteEvent,
   'patch.job_toggle': PatchJobToggleEvent,
   'patch.jobs.request': PatchJobsRequestEvent,
+  'patch.jobs.run.request': PatchJobsRunRequestEvent,
   'patch.jobs.response': PatchJobsResponseEvent,
   'patch.webhooks.request': PatchWebhooksRequestEvent,
   'patch.webhooks.response': PatchWebhooksResponseEvent,
@@ -12398,6 +12435,7 @@ export const EVENT_SCHEMAS = {
   'patch.folders.browse.response': PatchFoldersBrowseResponseEvent,
   'patch.host_files.request': PatchHostFilesRequestEvent,
   'patch.host_files.response': PatchHostFilesResponseEvent,
+  'patch.host_files.open': PatchHostFilesOpenEvent,
   'patch.mcp_app.request': PatchMcpAppRequestEvent,
   'patch.mcp_app.response': PatchMcpAppResponseEvent,
   'patch.voiceprint.request': PatchVoiceprintRequestEvent,
@@ -12755,6 +12793,7 @@ export const EVENT_DIRECTIONS = {
   'patch.job_delete': UNSENT,
   'patch.job_toggle': UNSENT,
   'patch.jobs.request': HOST_TO_SERVER,
+  'patch.jobs.run.request': HOST_TO_SERVER,
   'patch.jobs.response': SERVER_TO_HOST,
   'patch.webhooks.request': HOST_TO_SERVER,
   'patch.webhooks.response': SERVER_TO_HOST,
@@ -12797,6 +12836,7 @@ export const EVENT_DIRECTIONS = {
   'patch.folders.browse.response': HOST_TO_SERVER,
   'patch.host_files.request': SERVER_TO_HOST,
   'patch.host_files.response': HOST_TO_SERVER,
+  'patch.host_files.open': SURFACE_TO_HOST,
   'patch.mcp_app.request': SERVER_TO_HOST,
   'patch.mcp_app.response': HOST_TO_SERVER,
   'patch.voiceprint.request': SERVER_TO_HOST,

@@ -15,6 +15,7 @@ import {
 import { handleDelegateControlRequest } from '../delegateControlRequests.js';
 import { createAiJobs } from '../aiJobs.js';
 import { handleHostFilesRequest } from '../hostFiles/handler.js';
+import { fileChanged, type OpenFiles } from '../hostFiles/openFiles.js';
 import { McpApps } from '../mcpApps.js';
 import { handleBlobRequest } from '../blobFetch.js';
 import {
@@ -48,6 +49,7 @@ export interface RequestFramesDeps {
   mcpApps: McpApps;
   routedBackend: SdkBackend;
   describeHost: () => HostInfoEvent;
+  openFiles: Pick<OpenFiles, 'set'>;
 }
 
 export function createRequestFrames(d: RequestFramesDeps): FrameTables {
@@ -138,16 +140,10 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
           projects: () => folderRegistry.list(),
           recentChanges: () => daemon.agentChanges.list(),
-          changed: (path, version) =>
-            daemon.events.emit({
-              type: 'patch.host_file_changed',
-              hostId: selfHostId,
-              path,
-              ...(version !== undefined ? { version } : {}),
-              at: daemon.now(),
-            }),
+          changed: (path, version) => daemon.events.emit(fileChanged(selfHostId, path, version)),
           saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),
         }),
+      'patch.host_files.open': (event, sender) => d.openFiles.set(event.paths, sender),
       'patch.mcp_app.request': (event, sender) => void mcpApps.handle(event, sender, selfHostId),
       'patch.blob.request': (event, sender) =>
         handleBlobRequest(event, daemon, sender, logger, selfHostId),

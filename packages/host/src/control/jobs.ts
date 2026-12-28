@@ -21,7 +21,9 @@ import {
   jobDelete,
   jobDisable,
   jobEnable,
+  jobGateTest,
   jobPatch,
+  jobRun,
   jobRuns,
   jobsList,
   jobWebhooks,
@@ -225,6 +227,26 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   kit.cliRoute(app, jobDisable, async ({ params, req }) => ({
     job: await jobCall(async () => deps.jobs.disable(await managed(req, params.id))),
   }));
+  /** Firing a job or trying a check runs something at once, with no turn to clamp: not a restricted chat's to ask for. */
+  const notRestricted = (req: FastifyRequest): void => {
+    const caller = callerOf(req);
+    if (caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId)) {
+      throw refuse(
+        403,
+        'restricted_chat',
+        'a restricted chat cannot run a job or test a check; ask a person to do it',
+      );
+    }
+  };
+  kit.cliRoute(app, jobRun, async ({ params, req }) => {
+    notRestricted(req);
+    return jobCall(async () => deps.jobs.run(await managed(req, params.id)));
+  });
+  // A chat's check is held to what that chat may write into a job.
+  kit.cliRoute(app, jobGateTest, async ({ body, req }) => {
+    notRestricted(req);
+    return jobCall(() => deps.jobs.testGate(written(req, body).gate));
+  });
   // patch_watch_webhook*: a job that belongs to the calling chat.
   kit.route(app, webhookWatch, async ({ body, req }) => {
     let plan: ReturnType<typeof planWebhookWatch>;

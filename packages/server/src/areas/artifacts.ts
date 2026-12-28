@@ -75,6 +75,7 @@ export function buildArtifactsArea(
     live,
     library,
     roster: core.store.roster,
+    presence: core.presence,
     logger: log.child({ component: 'artifacts' }),
     hostLink,
     artifactsDir,

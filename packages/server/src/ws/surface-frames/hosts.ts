@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { HostLink } from '../../host-link.js';
 import type { Registry } from '../../registry.js';
 import type { HostReports } from '../host-reports.js';
+import type { OpenFiles } from '../open-files.js';
 import type { TerminalRoutes } from '../terminal-routes.js';
 import { rows, sendControlError, type FrameTable } from './table.js';
 
@@ -10,6 +11,7 @@ export interface HostFrameDeps {
   registry: Pick<Registry, 'setHostName'>;
   hostLink: Pick<HostLink, 'sendTo'>;
   reports: Pick<HostReports, 'republish'>;
+  openFiles: Pick<OpenFiles, 'set'>;
   terminals: Pick<
     TerminalRoutes,
     'openSession' | 'hostOfSession' | 'closeSession' | 'openSearch' | 'takeSearch'
@@ -57,6 +59,7 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
         deps.hostLink.sendTo(event.hostId, conn.surfaceId, event);
       },
     ),
+    'patch.host_files.open': (event, conn) => deps.openFiles.set(conn, event.hostId, event.paths),
     // `open` is the only terminal frame that names a host, so it records the session's host for every later one.
     'patch.terminal.open': (event, conn) => {
       deps.terminals.openSession(event.sessionId, event.hostId, conn.surfaceId);

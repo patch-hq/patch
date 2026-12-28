@@ -16,8 +16,16 @@
 
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { JOB_ID_REGEX, JobCreateBody, JobPatchBody, type Job } from '@patch/wire/jobs';
+import {
+  JOB_ID_REGEX,
+  JobCreateBody,
+  JobGateTestBody,
+  JobPatchBody,
+  type Job,
+  type JobManualRun,
+} from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
+import type { JobDispatcher } from './dispatcher.js';
 import type { JobLogs } from './logs.js';
 import { JobValidationError } from './validate.js';
 import type { JobsInterface } from './types.js';
@@ -30,13 +38,14 @@ export interface AttachOptions {
   link: HostLink;
   jobs: JobsInterface;
   logs: JobLogs;
+  dispatcher: Pick<JobDispatcher, 'dispatch' | 'testGate'>;
   logger: Logger;
 }
 
 export function attachJobsRpcBridge(opts: AttachOptions): () => void {
   const { link, logger } = opts;
   const unsub = link.onEvent((event, fromHostId) => {
-    if (event.type !== 'patch.jobs.request') return;
+    if (event.type !== 'patch.jobs.request' && event.type !== 'patch.jobs.run.request') return;
     // `patch.jobs.response` names neither a host nor a chat, so the reply is
     // addressed to the host that asked.
     if (fromHostId === null) {
@@ -46,7 +55,10 @@ export function attachJobsRpcBridge(opts: AttachOptions): () => void {
       );
       return;
     }
-    return handle(event, opts, fromHostId);
+    const handled = handle(event, opts, fromHostId);
+    // A check's answer can come back over this same link, so waiting for one must not hold up the
+    // frames behind the question. `handle` answers its own failures.
+    return event.type === 'patch.jobs.run.request' ? undefined : handled;
   });
   return unsub;
 }
@@ -61,8 +73,8 @@ function runsCommand(...parts: Array<{ action?: Job['action']; gate?: Job['gate'
 }
 
 async function handle(
-  event: Extract<WireEvent, { type: 'patch.jobs.request' }>,
-  { jobs, logs, link, logger }: AttachOptions,
+  event: Extract<WireEvent, { type: 'patch.jobs.request' | 'patch.jobs.run.request' }>,
+  { jobs, logs, dispatcher, link, logger }: AttachOptions,
   fromHostId: string,
 ): Promise<void> {
   const send = (response: Omit<Extract<WireEvent, { type: 'patch.jobs.response' }>, 'type'>) =>
@@ -78,7 +90,29 @@ async function handle(
     reply(await run(jobId));
   };
 
+  const runNow = async (asked: Extract<WireEvent, { type: 'patch.jobs.run.request' }>) => {
+    switch (asked.op) {
+      case 'run': {
+        if (!asked.jobId) return refuse('invalid_input', 'missing jobId');
+        const job = await jobs.get(asked.jobId);
+        if (!job) return refuse('not_found', `job not found: ${asked.jobId}`);
+        // The payload a scheduled fire carries, as REST's Run now sends (spec/08 § Manual run).
+        const payload = { payload: { firedAt: new Date().toISOString() } };
+        const { status, id } = await dispatcher.dispatch(job, payload, 'manual');
+        return reply({ status, fireId: id } satisfies JobManualRun);
+      }
+      case 'testGate': {
+        const parsed = JobGateTestBody.safeParse(asked.body);
+        if (!parsed.success) return refuse('invalid_input', parsed.error.message);
+        return reply(await dispatcher.testGate(parsed.data.gate));
+      }
+      default:
+        return refuse('invalid_input', `unknown op: ${asked.op}`);
+    }
+  };
+
   try {
+    if (event.type === 'patch.jobs.run.request') return await runNow(event);
     switch (event.op) {
       case 'list':
         return reply(await jobs.list());
@@ -120,8 +154,8 @@ async function handle(
         }
         return reply(logs.readWebhooks(event.jobId, event.limit ?? 50));
       default: {
-        const unknown: never = event.op;
-        refuse('invalid_input', `unknown op: ${String(unknown)}`);
+        const unknown: never = event;
+        refuse('invalid_input', `unknown op: ${(unknown as { op: string }).op}`);
       }
     }
   } catch (err) {

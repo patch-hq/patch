@@ -15,11 +15,15 @@
 // and jobs-interface.test.ts use it). It is NOT used in production paths.
 
 import {
+  GATE_DEFAULT_TIMEOUT_MS,
   JobCreateBody as JobCreateBodySchema,
   JobPatchBody as JobPatchBodySchema,
   type AsyncJobsInterface,
   type Job,
   type JobCreateBody,
+  type JobGate,
+  type JobGateTestResult,
+  type JobManualRun,
   type JobPatchBody,
 } from '@patch/wire/jobs';
 import { PatchJobsResponseEvent, type PatchJobsOp, type WireEvent } from '@patch/wire';
@@ -54,7 +58,15 @@ export type JobUpdate = JobPatchBody;
 
 /** The jobs a host reaches, with the run and webhook history every host store answers. */
 export type JobsStore = AsyncJobsInterface &
-  Required<Pick<AsyncJobsInterface, 'runs' | 'webhooks'>>;
+  Required<Pick<AsyncJobsInterface, 'runs' | 'webhooks'>> & {
+    /** Fire a job's action once, now. */
+    run(id: string): Promise<JobManualRun>;
+    /** Run a check once, recording nothing. */
+    testGate(gate: JobGate): Promise<JobGateTestResult>;
+  };
+
+/** How long past a check's own time limit its test may take to be answered; the server allows 20s of it. */
+const GATE_TEST_SLACK_MS = 30_000;
 
 export class JobNotFoundError extends Error {
   constructor(jobId: string) {
@@ -128,19 +140,28 @@ export class RemoteJobsStore implements JobsStore {
     op: PatchJobsOp,
     payload: { jobId?: string; body?: unknown; limit?: number },
   ): Promise<T> {
+    return this.request<T>(op, (requestId) => ({
+      type: 'patch.jobs.request',
+      requestId,
+      op,
+      ...(payload.jobId !== undefined ? { jobId: payload.jobId } : {}),
+      ...(payload.body !== undefined ? { body: payload.body } : {}),
+      ...(payload.limit !== undefined ? { limit: payload.limit } : {}),
+    }));
+  }
+
+  private request<T>(
+    op: string,
+    frame: (requestId: string) => WireEvent,
+    timeoutMs?: number,
+  ): Promise<T> {
     return this.pending.send<T>(
-      (requestId) => ({
-        type: 'patch.jobs.request',
-        requestId,
-        op,
-        ...(payload.jobId !== undefined ? { jobId: payload.jobId } : {}),
-        ...(payload.body !== undefined ? { body: payload.body } : {}),
-        ...(payload.limit !== undefined ? { limit: payload.limit } : {}),
-      }),
+      frame,
       {
         offline: () => new JobsLinkOfflineError(),
         timeout: (ms) => new Error(`jobs: ${op} timed out after ${ms}ms`),
       },
+      timeoutMs,
     );
   }
 
@@ -173,6 +194,26 @@ export class RemoteJobsStore implements JobsStore {
       jobId: id,
       ...(limit !== undefined ? { limit } : {}),
     });
+  }
+  run(id: string): Promise<JobManualRun> {
+    return this.request<JobManualRun>('run', (requestId) => ({
+      type: 'patch.jobs.run.request',
+      requestId,
+      op: 'run',
+      jobId: id,
+    }));
+  }
+  testGate(gate: JobGate): Promise<JobGateTestResult> {
+    return this.request<JobGateTestResult>(
+      'testGate',
+      (requestId) => ({
+        type: 'patch.jobs.run.request',
+        requestId,
+        op: 'testGate',
+        body: { gate },
+      }),
+      (gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS) + GATE_TEST_SLACK_MS,
+    );
   }
 }
 
@@ -265,5 +306,18 @@ export class MemoryJobsStore implements JobsStore {
   }
   webhooks(): unknown[] {
     return [];
+  }
+
+  /** The jobs fired and the checks tried, for a test to read: this store runs neither. */
+  readonly ran: string[] = [];
+  readonly tested: JobGate[] = [];
+  async run(id: string): Promise<JobManualRun> {
+    if (!this.jobs.has(id)) throw new JobNotFoundError(id);
+    this.ran.push(id);
+    return { status: 'sent', fireId: `f_${this.ran.length}` };
+  }
+  async testGate(gate: JobGate): Promise<JobGateTestResult> {
+    this.tested.push(gate);
+    return { result: 'run', exitCode: 0, stdout: '' };
   }
 }

@@ -81,6 +81,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.1
         version: 1.8.0
+      '@patch/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
       '@patch/client':
         specifier: workspace:*
         version: link:../../packages/client
@@ -138,9 +141,6 @@ importers:
       expo-image-picker:
         specifier: ~58.0.10
         version: 58.0.10(expo@58.1.2)
-      expo-intent-launcher:
-        specifier: ~58.0.3
-        version: 58.0.3(expo@58.1.2)
       expo-keep-awake:
         specifier: ~58.0.4
         version: 58.0.4(expo@58.1.2)(react@19.3.0)
@@ -5560,11 +5560,6 @@ packages:
 
   expo-image-picker@58.0.10:
     resolution: {integrity: sha512-yqQC9UYMWSUxk6U0jaS1vE1w+b9Ru0FJmQ3KjUf9Q9oVg5xBxmg8+Ts+usazMAuPoskNIXJ++VZ+uK6br9yUGQ==}
-    peerDependencies:
-      expo: '*'
-
-  expo-intent-launcher@58.0.3:
-    resolution: {integrity: sha512-m+InwjvC5z9mAEqNhOmen5TkAFU6vqGdr+CSL9XSQmEpT1YfanJsHg9mc8P5g5mCepKk39If7v9vz8v9iekrsg==}
     peerDependencies:
       expo: '*'
 
@@ -14393,10 +14388,6 @@ snapshots:
     dependencies:
       expo: 58.1.2(@babel/core@7.29.0)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@4.0.1(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0)))(expo-router@58.0.35)(react-dom@19.2.5(react@19.3.0))(react-native-webview@14.0.1(@types/react@19.3.3)(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native-worklets@0.14.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
       expo-image-loader: 58.0.3(expo@58.1.2)
-
-  expo-intent-launcher@58.0.3(expo@58.1.2):
-    dependencies:
-      expo: 58.1.2(@babel/core@7.29.0)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@4.0.1(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0)))(expo-router@58.0.35)(react-dom@19.2.5(react@19.3.0))(react-native-webview@14.0.1(@types/react@19.3.3)(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native-worklets@0.14.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.0)(@react-native/metro-config@0.88.2(@babel/core@7.29.0))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
 
   expo-json-utils@58.0.1: {}
 

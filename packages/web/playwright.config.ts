@@ -40,6 +40,9 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: true,
+  // On a four-core CI runner. A browser takes more than one core: four at once are hardly
+  // faster than three, and slow the heaviest pages past their budgets.
+  ...(process.env.CI ? { workers: 3 } : {}),
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,

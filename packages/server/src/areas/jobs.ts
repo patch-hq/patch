@@ -198,6 +198,7 @@ export function buildJobsArea(
     link: hostLink,
     jobs: legacyJobs,
     logs: jobLogs,
+    dispatcher: jobDispatcher,
     logger: log.child({ component: 'jobs-rpc-bridge' }),
   });
 

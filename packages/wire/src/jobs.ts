@@ -668,6 +668,10 @@ export const JobGateTestResult = z
   .strict();
 export type JobGateTestResult = z.infer<typeof JobGateTestResult>;
 
+/** What `Run now` answers: how the fire was taken, and its id in the run history. */
+export const JobManualRun = z.object({ status: z.string(), fireId: z.string() }).strict();
+export type JobManualRun = z.infer<typeof JobManualRun>;
+
 /** What a gate is given when the job names no timeout. Gates are meant to be quick. */
 export const GATE_DEFAULT_TIMEOUT_MS = 60_000;
 

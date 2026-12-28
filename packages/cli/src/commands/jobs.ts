@@ -16,7 +16,9 @@ import {
   jobDelete,
   jobDisable,
   jobEnable,
+  jobGateTest,
   jobPatch,
+  jobRun,
   jobRuns,
   type RouteInput,
 } from '@patch/wire/control';
@@ -115,6 +117,15 @@ Exit codes (for scripts):
 --json prints one document: {result, reason?, exitCode, stdout}. Exit codes are the same.
 `;
 
+/** One job by id. The host socket has no route for one, so there it is found in the list. */
+async function oneJob(opts: CommonOpts, id: string): Promise<{ gate?: unknown }> {
+  const t = getTransport(opts);
+  if (t.kind !== 'uds') return t.get(`/api/jobs/${id}`);
+  const job = (await listJobs(t)).jobs.find((j) => j.id === id);
+  if (!job) throw new Error(`job not found: ${id}`);
+  return job;
+}
+
 /** The gate to test: from a job file, a bare gate file, or a saved job by id. */
 async function gateToTest(arg: string, opts: CommonOpts): Promise<unknown> {
   if (existsSync(arg)) {
@@ -131,9 +142,7 @@ async function gateToTest(arg: string, opts: CommonOpts): Promise<unknown> {
     return o;
   }
   if (arg.endsWith('.json') || arg.includes('/')) throw new Error(`${arg}: no such file`);
-  const job = await getTransport({ ...opts, remote: true }).get<{ gate?: unknown }>(
-    `/api/jobs/${arg}`,
-  );
+  const job = await oneJob(opts, arg);
   if (job.gate === null || job.gate === undefined) throw new Error(`job ${arg} has no gate`);
   return job.gate;
 }
@@ -515,10 +524,11 @@ export function registerJobsCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (id: string, opts: CommonOpts) => {
       await run(opts, async () => {
-        const res = await getTransport({ ...opts, remote: true }).post<{
-          status?: string;
-          fireId?: string;
-        }>(`/api/jobs/${id}/run`, {});
+        const t = getTransport(opts);
+        const res =
+          t.kind === 'uds'
+            ? await t.call(jobRun, { params: { id } })
+            : await t.post<{ status?: string; fireId?: string }>(`/api/jobs/${id}/run`, {});
         if (opts.json) emitJson(res);
         else emitText(`${res.status ?? 'sent'}${res.fireId ? `  fire ${res.fireId}` : ''}`);
       });
@@ -535,11 +545,11 @@ export function registerJobsCommands(program: Command): void {
         const gate = await gateToTest(arg, opts);
         try {
           const body = { gate } as JobGateTestBody;
+          const t = getTransport(opts);
           res = JobGateTestResult.parse(
-            await getTransport({ ...opts, remote: true }).post<unknown>(
-              '/api/jobs/gate-test',
-              body,
-            ),
+            t.kind === 'uds'
+              ? await t.call(jobGateTest, { body })
+              : await t.post<unknown>('/api/jobs/gate-test', body),
           );
         } catch (err) {
           // An older server has no such route: say so, not a bare 404.

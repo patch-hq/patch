@@ -32,13 +32,18 @@ export class PendingRequests {
   }
 
   /** Emits `frame(requestId)` and resolves with whatever `settle` is given for that id. */
-  send<T>(frame: (requestId: string) => WireEvent, failures: RequestFailures): Promise<T> {
+  send<T>(
+    frame: (requestId: string) => WireEvent,
+    failures: RequestFailures,
+    /** For a request that may take longer than the rest. */
+    timeoutMs = this.o.timeoutMs,
+  ): Promise<T> {
     if (!this.o.isLinkOnline()) return Promise.reject(failures.offline());
     const requestId = this.idGen();
     return new Promise<T>((resolve, reject) => {
-      const cancel = deadline(this.o.timeoutMs, () => {
+      const cancel = deadline(timeoutMs, () => {
         this.waiters.delete(requestId);
-        reject(failures.timeout(this.o.timeoutMs));
+        reject(failures.timeout(timeoutMs));
       });
       this.waiters.set(requestId, { resolve: (v) => resolve(v as T), reject, cancel });
       this.o.emit(frame(requestId));

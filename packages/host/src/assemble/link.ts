@@ -13,6 +13,7 @@ import { createHostAdmin } from '../link/hostAdmin.js';
 import type { CredentialBroker } from '../credentialBroker.js';
 import type { ClaudeUsageReading } from '@patch/auth';
 import { createRequestFrames } from '../link/requestFrames.js';
+import { OpenFiles } from '../hostFiles/openFiles.js';
 import { detach, rows } from '../link/router.js';
 import { handleSendTo, handleSnooze, handleSpawn, handleStop } from '../link/spawnRequest.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
@@ -144,6 +145,7 @@ export function assembleLink(d: LinkDeps) {
     watchOutput: (chatId: string, taskId: string, tail?: number) =>
       daemon.watch.output(chatId, taskId, tail),
   };
+  const openFiles = new OpenFiles(selfHostId);
   greeting.attach({
     describeHost,
     accountReports: () => [
@@ -159,6 +161,7 @@ export function assembleLink(d: LinkDeps) {
     warmModelCatalog,
     recordImports,
     memories,
+    openFiles,
     failPending: () => {
       serverEventsClient.endAll('host→server link dropped');
       remote.failReplies('the link to the Patch server dropped before the reply came');
@@ -205,6 +208,7 @@ export function assembleLink(d: LinkDeps) {
     mcpApps,
     routedBackend,
     describeHost,
+    openFiles,
   });
   router.attach({
     open: {

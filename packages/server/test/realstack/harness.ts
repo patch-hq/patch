@@ -799,7 +799,10 @@ export class RealStack {
           socketPath: this.socketPath,
           path,
           method,
-          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+          headers: {
+            authorization: `Bearer ${key}`,
+            ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+          },
         },
         (res) => {
           let text = '';

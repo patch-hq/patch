@@ -266,7 +266,8 @@ async function withRelayedServer(
   }
 }
 
-const opts = (relayUrl: string) => ({ label: 'Studio', deviceId: 'd', relayUrl });
+// A dev build, since the servers here are on this computer.
+const opts = (relayUrl: string) => ({ label: 'Studio', deviceId: 'd', relayUrl, devBuild: true });
 
 test('a typed code finds its server through the relay and pairs without sending the code', async () => {
   await withRelayedServer(async ({ relayUrl, identity }) => {
@@ -351,6 +352,23 @@ test('a typed code for a public-address server pairs with it directly, not throu
   });
 });
 
+test('a slot claim naming this computer is sent nothing outside a dev build', async () => {
+  await withDirectory(async (relayUrl) => {
+    await claimAt(relayUrl, '7KQ', origin);
+    await show('7KQM4X2P', { server: origin });
+    await assert.rejects(
+      joinWithCode('7KQ-M4X2P', { ...opts(relayUrl), devBuild: false }),
+      (e: Error) => {
+        assert.ok(e instanceof SetupFailure);
+        assert.match(e.message, /No Patch is showing that code/);
+        assert.match(String(e.detail), /http:\/\/127\.0\.0\.1:\d+/);
+        return true;
+      },
+    );
+    assert.deepEqual(requests, []);
+  });
+});
+
 test('a server passing the exchange on to the one showing the code gets nothing', async () => {
   await withDirectory(async (relayUrl) => {
     // The code is shown by a server elsewhere; this address forwards to it.
@@ -388,15 +406,12 @@ test('a public-address server that is not there is named, and a wrong code is st
 });
 
 test('a relay that cannot be reached while typing a code says what happened, not a bare "fetch failed"', async () => {
-  await assert.rejects(
-    joinWithCode('7kq-m4x2p', { label: 'x', deviceId: 'd', relayUrl: 'ws://127.0.0.1:1' }),
-    (e: Error) => {
-      assert.ok(e instanceof SetupFailure);
-      assert.match(e.message, /Couldn’t reach your other Patch through the relay/);
-      assert.match(e.message, /internet connection/);
-      assert.doesNotMatch(e.message, /^fetch failed$/);
-      assert.ok(e.detail && e.detail.length > 0);
-      return true;
-    },
-  );
+  await assert.rejects(joinWithCode('7kq-m4x2p', opts('ws://127.0.0.1:1')), (e: Error) => {
+    assert.ok(e instanceof SetupFailure);
+    assert.match(e.message, /Couldn’t reach your other Patch through the relay/);
+    assert.match(e.message, /internet connection/);
+    assert.doesNotMatch(e.message, /^fetch failed$/);
+    assert.ok(e.detail && e.detail.length > 0);
+    return true;
+  });
 });

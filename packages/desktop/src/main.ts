@@ -2186,6 +2186,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       home: app.getPath('home'),
       resources: process.resourcesPath,
       relayUrl: process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
+      devBuild: !app.isPackaged,
       label: machineName(),
       deviceId: machineId(),
       ui,

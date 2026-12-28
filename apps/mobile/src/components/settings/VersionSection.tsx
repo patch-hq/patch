@@ -215,7 +215,7 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
         testID="install-apk"
         label={installing ? 'Installing…' : 'Update'}
         disabled={installing}
-        onPress={() => void installApk(apk.url, apk.version)}
+        onPress={() => void installApk(apk)}
       />
     );
   } else if (onlineBehind.length > 0) {

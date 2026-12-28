@@ -7,6 +7,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type * as Updates from './stubs/expo-updates';
 import { activeUpdateSource } from './testUtils/updateSource';
+import { serveRelease, signedRelease } from './helpers/signedRelease';
+
+vi.mock('@patch/auth/release', async () =>
+  (await import('./helpers/signedRelease')).trustTestKey(),
+);
 
 beforeEach(() => {
   vi.resetModules();
@@ -163,152 +168,36 @@ describe('runUpdateCheck', () => {
   });
 });
 
-// The published-APK check answers the question OTA cannot: "is there a native
-// build I don't have?" It matters most exactly when OTA is broken (an APK with
-// no channel), so it must not depend on the OTA path working.
 describe('fetchPublishedApk', () => {
-  const sidecar = {
-    version: '0.1.540',
-    gitSha: 'abc1234',
-    builtAt: '2026-08-17T10:00:00.000Z',
-    file: 'patch-abc1234.apk',
-    runtimeVersion: '0.1.6',
-  };
+  afterEach(() => vi.doUnmock('../src/lib/buildInfo'));
 
-  it('returns null when the box publishes no APK sidecar', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ status: 404, ok: false })),
-    );
+  async function published(running: string, runtimeVersion: string) {
+    vi.doMock('../src/lib/buildInfo', () => ({ mobileBuildInfo: () => ({ version: running }) }));
+    serveRelease({ runtimeVersion }, signedRelease('0.1.540', { 'patch-0.1.540.apk': 'apk' }));
+    return (await import('../src/lib/updateCheck')).fetchPublishedApk();
+  }
+
+  it('needs installing when it is newer and on another runtime', async () => {
+    expect(await published('0.1.500', '0.1.7')).toMatchObject({
+      version: '0.1.540',
+      url: expect.stringContaining('/api/download/patch-0.1.540.apk'),
+      needsInstall: true,
+    });
+  });
+
+  it.each([
+    ['is on this phone’s own runtime, so comes over the air', '0.1.500', '0.1.6'],
+    ['is the one running', '0.1.540', '0.1.7'],
+    ['is older than the bundle an over-the-air update brought', '0.1.600', '0.1.7'],
+  ])('does not need installing when it %s', async (_, running, runtime) => {
+    expect(await published(running, runtime)).toMatchObject({ needsInstall: false });
+  });
+
+  it('is null when the server publishes no APK, and throws on any other failure', async () => {
     const { fetchPublishedApk } = await import('../src/lib/updateCheck');
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
     expect(await fetchPublishedApk()).toBeNull();
-  });
-
-  it('flags a published build this phone is not running, with a download URL', async () => {
-    vi.doMock('../src/lib/buildInfo', () => ({
-      mobileBuildInfo: () => ({ version: '0.1.500', gitSha: 'old9999' }),
-    }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ status: 200, ok: true, json: async () => sidecar })),
-    );
-    const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-    const apk = await fetchPublishedApk();
-    expect(apk).toMatchObject({ version: '0.1.540', gitSha: 'abc1234', newer: true });
-    expect(apk?.url).toContain('/api/download/patch-abc1234.apk');
-    vi.doUnmock('../src/lib/buildInfo');
-  });
-
-  it('does NOT flag a build whose commit is already running', async () => {
-    // The running sha comes from an EXPO_PUBLIC_* literal Metro inlines at build
-    // time, which is absent under vitest — so stub buildInfo to stand in for a
-    // phone already running this exact APK.
-    vi.doMock('../src/lib/buildInfo', () => ({
-      mobileBuildInfo: () => ({ version: '0.1.540', gitSha: 'abc1234' }),
-    }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ status: 200, ok: true, json: async () => sidecar })),
-    );
-    const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-    expect((await fetchPublishedApk())?.newer).toBe(false);
-    vi.doUnmock('../src/lib/buildInfo');
-  });
-
-  // The healthy, ordinary case: an OTA has moved this phone's JS ahead of the
-  // native shell it launched under, so the running commit legitimately differs
-  // from — and postdates — the last APK build. A bare sha comparison would
-  // wrongly flag this as "something to install"; the build-time comparison
-  // does not.
-  it('does NOT flag a build this phone has already moved past via OTA, even with a different commit', async () => {
-    vi.doMock('../src/lib/buildInfo', () => ({
-      mobileBuildInfo: () => ({
-        version: '0.1.600',
-        gitSha: 'running9',
-        builtAt: '2026-08-20T00:00:00.000Z', // after sidecar.builtAt
-      }),
-    }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ status: 200, ok: true, json: async () => sidecar })),
-    );
-    const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-    expect((await fetchPublishedApk())?.newer).toBe(false);
-    vi.doUnmock('../src/lib/buildInfo');
-  });
-
-  // The bug this comparison exists to catch: a phone stuck on an old native
-  // runtime, where OTA has gone silent — the published APK is genuinely more
-  // recent than what this phone last built, so it must be flagged even though
-  // this phone's own OTA path reports nothing wrong.
-  it('flags a build genuinely more recent than this phone has ever run', async () => {
-    vi.doMock('../src/lib/buildInfo', () => ({
-      mobileBuildInfo: () => ({
-        version: '0.1.500',
-        gitSha: 'stale999',
-        builtAt: '2026-08-10T00:00:00.000Z', // before sidecar.builtAt
-      }),
-    }));
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ status: 200, ok: true, json: async () => sidecar })),
-    );
-    const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-    expect((await fetchPublishedApk())?.newer).toBe(true);
-    vi.doUnmock('../src/lib/buildInfo');
-  });
-
-  // NO FALLBACK: a server error must not read as "up to date".
-  it('throws on a non-404 error rather than reporting no update', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ status: 500, ok: false })),
-    );
-    const { fetchPublishedApk } = await import('../src/lib/updateCheck');
+    vi.stubGlobal('fetch', async () => new Response('', { status: 500 }));
     await expect(fetchPublishedApk()).rejects.toThrow('HTTP 500');
-  });
-
-  // spec/11 § Mobile updates: a newer build on THIS runtime arrives over the
-  // air; only one on another runtime has to be installed.
-  describe('needsInstall', () => {
-    const newerBuild = { ...sidecar, gitSha: 'new0001', builtAt: '2099-01-01T00:00:00.000Z' };
-    beforeEach(() => {
-      vi.doMock('../src/lib/buildInfo', () => ({
-        mobileBuildInfo: () => ({
-          version: '0.1.540',
-          gitSha: 'abc1234',
-          builtAt: '2026-08-17T10:00:00.000Z',
-        }),
-      }));
-    });
-    afterEach(() => {
-      vi.doUnmock('../src/lib/buildInfo');
-    });
-    const serve = (body: object) =>
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
-      );
-
-    it('is set for a newer build on another runtime', async () => {
-      serve({ ...newerBuild, runtimeVersion: '0.1.7' });
-      const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-      expect(await fetchPublishedApk()).toMatchObject({
-        runtimeVersion: '0.1.7',
-        needsInstall: true,
-      });
-    });
-
-    it('is not set for a newer build on this phone’s own runtime — that one comes over the air', async () => {
-      serve({ ...newerBuild, runtimeVersion: '0.1.6' });
-      const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-      expect(await fetchPublishedApk()).toMatchObject({ newer: true, needsInstall: false });
-    });
-
-    it('is not set for an older build on another runtime', async () => {
-      serve({ ...sidecar, builtAt: '2000-01-01T00:00:00.000Z', runtimeVersion: '0.1.5' });
-      const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-      expect(await fetchPublishedApk()).toMatchObject({ needsInstall: false });
-    });
   });
 });
