@@ -15,9 +15,9 @@ import { z } from 'zod';
 import { AudioSessionRole, draftDictationHostId, VoiceAgentSetting } from '@patch/wire/audio';
 import { needsPerson } from '@patch/wire';
 
-/** Mints a voice token with the account key; built once from the registry. */
+/** Mints a voice token with the account key; built once from the registry, which says whether the surface is shared. */
 export type MintVoice = (
-  args: Omit<MintVoiceTokenOptions, 'privateKey'>,
+  args: Omit<MintVoiceTokenOptions, 'privateKey' | 'shared'>,
 ) => Promise<{ token: string; claims: VoiceTokenClaims }>;
 
 export interface VoiceTokenRouteOpts {
@@ -34,7 +34,7 @@ export interface VoiceTokenRouteOpts {
   mintVoice: MintVoice;
   /** Whether a host is connected — scopes a `draft:<hostId>` dictation preview (no chat yet). */
   isHostOnline: (hostId: string) => boolean;
-  /** The wire protocol the host speaks, while it is linked: what of a voice token it can read. */
+  /** The wire protocol the host speaks, while it is linked. */
   hostProtocol: (hostId: string) => number | undefined;
   /**
    * Records which host this session belongs to, so the `/audio/:sessionId`
@@ -53,19 +53,12 @@ export interface VoiceTokenRouteOpts {
   jtiFactory?: () => string;
 }
 
-/** The first host protocol that reads a voice token's `shared` claim. */
-const SPEAKER_VERDICT_PROTOCOL = 21;
-
 /** The first host protocol that settles a dictation's words (`audio.dictation_confirmed`) for a surface that asks. */
 const RESUMABLE_DICTATION_PROTOCOL = 22;
 
 /** Only a host that said it speaks it: a host not linked right now is not promised a feature it may lack. */
 const settlesDictation = (protocol: number | undefined): boolean =>
   protocol !== undefined && protocol >= RESUMABLE_DICTATION_PROTOCOL;
-
-/** A host not linked right now has not said what it reads: it is told, and an older one refuses the token. */
-const readsShared = (protocol: number | undefined): boolean =>
-  protocol === undefined || protocol >= SPEAKER_VERDICT_PROTOCOL;
 
 const MintRequestBody = z
   .object({
@@ -134,12 +127,6 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
         sessionId,
         chatId: parsed.data.chatId,
         ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
-        // A screen or a voice device is spoken into by whoever is near it, so the host is told to
-        // judge who speaks. A host before protocol 21 refuses a claim it does not know, and judges
-        // nobody.
-        ...(caller.kind === 'device' && readsShared(opts.hostProtocol(chat.hostId))
-          ? { shared: true as const }
-          : {}),
         nowMs: now,
         ...(opts.jtiFactory ? { jti: opts.jtiFactory() } : {}),
       });
