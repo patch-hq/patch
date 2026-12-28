@@ -48,8 +48,12 @@ export interface LiveSide {
   data: unknown;
   /** The page's own address, which its `live` stream and `actions` hang off. */
   base: string;
-  /** Whether what is done here may be sent to the chat: false for whoever only holds a share link. */
-  acts: boolean;
+  /**
+   * How an action reaches the chat: `surface` asks the app showing the page, which sends it when
+   * the user says so; `self` posts it by the page's own link (surfaces below protocol 24); `none`
+   * is for whoever only holds a share link.
+   */
+  acts: 'surface' | 'self' | 'none';
 }
 
 /**
@@ -60,12 +64,16 @@ export interface LiveSide {
  * one that does not wake is only a note that the state moved, so the state is all that is sent.
  * On a screen it tells the display the colour at its foot, which the app carries on behind the system's navigation bar.
  * It holds one event stream while the page is in view (a browser allows few per server); each time that opens the page is given
- * whatever changed meanwhile. An action is held, in order, until the server has it.
+ * whatever changed meanwhile. What the page sends itself is held, in order, until the server has it; an action
+ * put to the surface is held by the surface.
  */
 export function liveShim(side: LiveSide): string {
   const json = JSON.stringify(side).replace(/</g, '\\u003c');
   return `<script>(function(){
-var side=${json},q=location.search,on={data:[],saved:[],sent:[]},queue=[],posting=false,again=null,wait=1000,es=null,dial=null,seen=false;
+var side=${json},q=location.search,on={data:[],saved:[],sent:[]},queue=[],posting=false,again=null,wait=1000,es=null,dial=null,seen=false,asked={};
+function surface(){var n=window.ReactNativeWebView;return n?function(m){n.postMessage(JSON.stringify(m))}:parent!==window?function(m){parent.postMessage(m,'*')}:null}
+function waiting(){return queue.length+Object.keys(asked).length}
+function acts(){return side.acts==='self'||(side.acts==='surface'&&!!surface())}
 if(window.name==='patch-screen'){document.documentElement.dataset.patch='screen';
 var foot=function(){var n=document.elementFromPoint(innerWidth/2,innerHeight-2),c;for(;n;n=n.parentElement){if(n.getBoundingClientRect().width<innerWidth*.9)continue;c=getComputedStyle(n).backgroundColor;if(/^rgb\\(/.test(c)){parent.postMessage({type:'patch-foot',color:c},'*');return}}};
 addEventListener('load',foot);addEventListener('resize',foot);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){requestAnimationFrame(foot)})}
@@ -75,16 +83,20 @@ function reload(){if(typing())setTimeout(reload,1000);else location.reload()}
 function stamp(){var d=new Date(),z=-d.getTimezoneOffset(),p=function(n){return String(n).padStart(2,'0')};return new Date(d.getTime()+z*60000).toISOString().slice(0,19)+(z<0?'-':'+')+p(Math.floor(Math.abs(z)/60))+':'+p(Math.abs(z)%60)}
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),function(x){return x.toString(16).padStart(2,'0')}).join('')}
 function send(last){if(posting&&!last||!queue.length)return;clearTimeout(again);again=null;posting=true;var one=queue[0];
-fetch(side.base+'/ui'+q,{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify(one.body),keepalive:!!last}).then(function(r){if(r.ok)return;return r.text().then(function(t){var e=new Error('HTTP '+r.status+' '+t);e.refused=r.status>=400&&r.status<500&&r.status!==429;throw e})}).then(function(){queue=queue.filter(function(a){return a!==one});one.done();wait=1000},function(e){if(e.refused){queue=queue.filter(function(a){return a!==one});one.fail(e)}else{console.warn('artifact action not sent yet',e);again=setTimeout(send,wait);wait=Math.min(wait*2,30000)}}).then(function(){posting=false;tell('sent',queue.length);if(!again)send()})}
-function add(method,params){if(!side.acts)return Promise.reject(new Error('This link can only read the page.'));
+fetch(side.base+'/ui'+q,{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify(one.body),keepalive:!!last}).then(function(r){if(r.ok)return;return r.text().then(function(t){var e=new Error('HTTP '+r.status+' '+t);e.refused=r.status>=400&&r.status<500&&r.status!==429;throw e})}).then(function(){queue=queue.filter(function(a){return a!==one});one.done();wait=1000},function(e){if(e.refused){queue=queue.filter(function(a){return a!==one});one.fail(e)}else{console.warn('artifact action not sent yet',e);again=setTimeout(send,wait);wait=Math.min(wait*2,30000)}}).then(function(){posting=false;tell('sent',waiting());if(!again)send()})}
+function add(method,params){if(side.acts==='none')return Promise.reject(new Error('This link can only read the page.'));
 if(method==='ui/update-model-context')queue=queue.filter(function(a,i){if(a.body.method!==method||(i===0&&posting))return true;a.done();return false});
-var p=new Promise(function(done,fail){queue.push({done:done,fail:fail,body:{jsonrpc:'2.0',id:id(),method:method,params:params}})});p.catch(function(e){console.error('artifact action refused',e)});tell('sent',queue.length);send();return p}
+var p=new Promise(function(done,fail){queue.push({done:done,fail:fail,body:{jsonrpc:'2.0',id:id(),method:method,params:params}})});p.catch(function(e){console.error('artifact action refused',e)});tell('sent',waiting());send();return p}
+function ask(text){var to=surface();if(!to)return Promise.reject(new Error('Open this page in Patch to send this.'));var i=id();
+var p=new Promise(function(done,fail){asked[i]={done:done,fail:fail}});p.catch(function(e){console.error('artifact action not sent',e)});to({type:'patch:artifact-action',id:i,at:stamp(),text:text});tell('sent',waiting());return p}
+addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-action-answer'||!asked[d.id]||(e.source!==parent&&e.source!==window))return;var a=asked[d.id];delete asked[d.id];if(d.ok)a.done();else a.fail(new Error(d.error));tell('sent',waiting())});
+function line(detail){return JSON.stringify(detail).replace(/[\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]/g,function(c){return '\\\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')})}
 function declared(name){var s=document.getElementById('patch-actions');if(!s)throw new Error('patch.act: the page declares no actions (a JSON script with id "patch-actions")');var a=JSON.parse(s.textContent);if(!Object.prototype.hasOwnProperty.call(a,name))throw new Error('patch.act: "'+name+'" is not declared in patch-actions');return a[name]}
-var patch={get data(){return side.data},get acts(){return side.acts},get waiting(){return queue.length},
+var patch={get data(){return side.data},get acts(){return acts()},get waiting(){return waiting()},
 on:function(k,f){if(!on[k])throw new Error('patch.on: no such event '+k);on[k].push(f);return function(){on[k]=on[k].filter(function(g){return g!==f})}},
 state:function(s){return add('ui/update-model-context',{structuredContent:s})},
 act:function(name,detail){if(!declared(name).wake)return Promise.resolve();if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return Promise.reject(new Error('Only something the user did can wake the agent.'));
-return add('ui/message',{role:'user',content:[{type:'text',text:name+(detail===undefined?'':' '+JSON.stringify(detail))}],_meta:{at:stamp()}})}};
+var text=name+(detail===undefined?'':' '+line(detail));return side.acts==='surface'?ask(text):add('ui/message',{role:'user',content:[{type:'text',text:text}],_meta:{at:stamp()}})}};
 Object.defineProperty(window,'patch',{value:patch,configurable:true});
 addEventListener('patch-redraw',function(e){if(on.saved.length)e.preventDefault()});
 addEventListener('patch-saved',function(){tell('saved')});

@@ -51,6 +51,8 @@ export interface PresenceRecord {
   lastFocusedChatId?: string;
   /** Build the client reported at hello. Absent only for pre-check-in clients. */
   build?: ClientBuildInfo;
+  /** The wire protocol it last said hello with. */
+  protocol?: number;
   /** When the user last touched this computer, per the surface's last `surface.input`. */
   lastInputAt?: number;
   /** When that report arrived — a surface that stops reporting says nothing. */
@@ -151,6 +153,7 @@ export class PresenceTracker {
     surfaceKind: SurfaceKind,
     nowMs: number = Date.now(),
     build?: ClientBuildInfo,
+    protocol?: number,
   ): void {
     const prev = this.records.get(key(accountId, surfaceId));
     // A second hello from a surface that is still connected (another window, a
@@ -165,7 +168,13 @@ export class PresenceTracker {
       status: 'online',
       lastHeartbeat: nowMs,
       ...(build ? { build } : carried?.build ? { build: carried.build } : {}),
+      ...(protocol !== undefined ? { protocol } : {}),
     });
+  }
+
+  /** Undefined for a surface that has not connected since the server started. */
+  protocolOf(accountId: string, surfaceId: string): number | undefined {
+    return this.records.get(key(accountId, surfaceId))?.protocol;
   }
 
   offline(accountId: string, surfaceId: string): void {

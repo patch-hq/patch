@@ -51,6 +51,8 @@ import {
   el,
   iconButton,
   idleView,
+  pageAskView,
+  type PageAskView,
   pageView,
   timerView,
   type BarProps,
@@ -74,6 +76,8 @@ import {
   formatDuration,
   listedRows,
   pageLink,
+  PageActionsGate,
+  sendPageAction,
   requirePreferences,
   useChatStore,
   type ChatRow,
@@ -549,6 +553,7 @@ function sendStates(): void {
 
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
   if (artifact && e.source === artifact.frame.contentWindow) {
+    artifact.gate.receive(e.data);
     const color = footColor(e.data);
     if (color !== null) {
       artifact.foot = color;
@@ -608,16 +613,32 @@ let artifact: {
   updatedAt: number;
   frame: HTMLIFrameElement;
   foot: string | null;
+  /** What the page asks to put to its agent, and Patch's own control over it that sends it. */
+  gate: PageActionsGate;
+  ask: PageAskView;
 } | null = null;
 
 function syncArtifact(open: ChatArtifact | null): void {
   if (open && artifact?.url !== open.url) {
     artifact?.frame.remove();
+    artifact?.gate.close();
+    artifact?.ask.root.remove();
     const frame = createContentFrame();
     // Tells the page it is on a screen, whose bar already shows the time (http/content-shim.ts).
     frame.name = 'patch-screen';
-    boxEl.append(frame);
-    artifact = { url: open.url, updatedAt: open.updatedAt, frame, foot: null };
+    const { url } = open;
+    const ask = pageAskView(
+      () => void gate.send(),
+      () => gate.discard(),
+    );
+    const gate = new PageActionsGate({
+      send: (action) => sendPageAction(url, action),
+      reply: (answer) => frame.contentWindow?.postMessage(answer, '*'),
+      changed: (asked) => ask.show(asked),
+      failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
+    });
+    boxEl.append(frame, ask.root);
+    artifact = { url, updatedAt: open.updatedAt, frame, foot: null, gate, ask };
     loadArtifact(artifact);
   } else if (open && artifact && open.updatedAt > artifact.updatedAt) {
     artifact.updatedAt = open.updatedAt;
@@ -626,6 +647,7 @@ function syncArtifact(open: ChatArtifact | null): void {
   if (!artifact) return;
   reportFootToApp(open && artifact.foot);
   artifact.frame.hidden = open === null;
+  artifact.ask.away(open === null);
   if (open) artifact.frame.title = open.title;
 }
 
