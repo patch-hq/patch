@@ -19,6 +19,7 @@ import {
   CredentialVerificationError,
   CredentialMissingExpError,
   CredentialFutureIatError,
+  PairingKindRefusedError,
   PairingNonceExpiredError,
   PairingNonceUnknownError,
   type PairingNonceStore,
@@ -92,6 +93,7 @@ function isClientPairingError(e: unknown): boolean {
     e instanceof CredentialVerificationError ||
     e instanceof CredentialMissingExpError ||
     e instanceof CredentialFutureIatError ||
+    e instanceof PairingKindRefusedError ||
     e instanceof PairingNonceExpiredError ||
     e instanceof PairingNonceUnknownError
   );
@@ -155,7 +157,13 @@ function serverPublicUrl(): string {
   );
 }
 
-const PairStartBody = z.object({ short: z.boolean().optional() }).strict();
+const PairStartBody = z
+  .object({
+    short: z.boolean().optional(),
+    /** The only client type the code may pair. Absent (any opener that does not know, and older apps): any. */
+    clientType: ClientTypeSchema.optional(),
+  })
+  .strict();
 
 const PairCompleteBody = z
   .object({
@@ -531,9 +539,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     message: 'Sign in on the new device, and approve it from an app that is already signed in.',
   };
 
-  /** Opens a pairing window, and says what the new device is shown. */
-  const openPairing = ({ nonce, expiresAt }: ReturnType<typeof createPairingNonce>) => {
-    nonceStore.put({ nonce, expiresAt });
+  /** Opens a pairing window, for one kind of app when `surfaceKind` is given, and says what the new device is shown. */
+  const openPairing = (
+    { nonce, expiresAt }: ReturnType<typeof createPairingNonce>,
+    surfaceKind?: SurfaceKind,
+  ) => {
+    nonceStore.put({ nonce, expiresAt, ...(surfaceKind ? { surfaceKind } : {}) });
     deps.logger.info({ nonce: nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
     // The whole `patch-pair://` code, when the server knows how a new device
     // should reach it: its public address, else its relay. A surface that
@@ -566,15 +577,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     authed(deps.registry, async (req, reply, auth) => {
       if (!mayLetIn(auth)) return reply.code(403).send(FROM_AN_APP);
-      const wantsShort = PairStartBody.safeParse(req.body ?? {});
-      if (!wantsShort.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: wantsShort.error.issues });
+      const asked = PairStartBody.safeParse(req.body ?? {});
+      if (!asked.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: asked.error.issues });
       }
       const created = createPairingNonce({ nowMs: now() });
       // A short code (spec/10 § Surface linking) is for a device that types it, and
       // reaches this server through the relay: with no relay there is nothing for it to resolve through.
       let shortCode: string | undefined;
-      if (wantsShort.data.short) {
+      if (asked.data.short) {
         // Held through the relay channel when the server has one, else at its public
         // address. The code is registered to whichever of the two a device connects to.
         const publicAddress = serverPublicUrl();
@@ -608,9 +619,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           }
         }
       }
-      return reply
-        .code(200)
-        .send({ ...openPairing(created), ...(shortCode ? { code: shortCode } : {}) });
+      const { clientType } = asked.data;
+      return reply.code(200).send({
+        ...openPairing(created, clientType && CLIENT_TYPE_TO_SURFACE_KIND[clientType]),
+        ...(shortCode ? { code: shortCode } : {}),
+      });
     }),
   );
 
@@ -1181,9 +1194,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      // Ending someone else's credential takes the scope that mints them; without it a caller signs itself out and nothing else.
+      // Ending someone else's credential takes its own scope; without it a caller signs itself out and nothing else.
       const self = parsed.data.id === auth.surfaceId && parsed.data.kind !== 'host';
-      if (!self && !auth.scopes.includes('mint')) {
+      if (!self && !auth.scopes.includes('revoke')) {
         return replyForbidden(req, reply);
       }
       // Unnamed, it is the surface of that id when there is one, else the host.

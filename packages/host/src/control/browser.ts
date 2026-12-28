@@ -13,6 +13,7 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
+import { SiteNotOpenError } from '../browserSites.js';
 import { isRelated } from '../permission/reach.js';
 import { chatChange, onChat } from '../permission/uses.js';
 import { saidWords } from '../permission/words.js';
@@ -59,6 +60,7 @@ function browserFailure(err: unknown): Refusal {
   if (err instanceof BrowserNotInstalledError || err instanceof AppBrowserUnavailableError) {
     return refuse(503, err.code, err);
   }
+  if (err instanceof SiteNotOpenError) return refuse(403, err.code, err);
   if (err instanceof TabNotFoundError || err instanceof RefNotFoundError) {
     return refuse(404, err.code, err);
   }
@@ -196,10 +198,32 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       )
     ).filter((d) => b.tabId !== undefined || isShown(req, d.tabId)),
   }));
-  browserRoute(browserState, async ({ tabId, ...req }) => {
-    const result = await browser().state(tabId, req);
-    // `get` returns the state itself; everything else a small summary.
-    return req.action === 'get' ? { state: result } : result;
+  /**
+   * The chat a state call is held to the open sites of, or undefined for the whole profile. The
+   * profile is every chat's sign-ins, so a restricted run gets none of it.
+   */
+  const stateHeldTo = (req: FastifyRequest): string | undefined => {
+    const caller = callerOf(req);
+    if (caller.kind === 'host') return undefined;
+    if (daemon.permissionMode.restrictedNow(caller.chatId)) {
+      throw refuse(
+        403,
+        'restricted_run',
+        'patch_browser_state is not available to a run started by outside content: the browser profile holds the sign-ins of every chat on this computer.',
+      );
+    }
+    return caller.chatId;
+  };
+
+  browserRoute(browserState, async ({ tabId, ...asked }, req) => {
+    const heldTo = stateHeldTo(req);
+    const result = await browser().state(tabId, asked, heldTo);
+    return {
+      // `get` returns the state itself; everything else a small summary.
+      ...(asked.action === 'get' ? { state: result } : (result as object)),
+      // What was left out is said, or an agent takes a short list for the whole profile.
+      ...(heldTo !== undefined ? { covers: "only the sites this chat's own tabs are on" } : {}),
+    };
   });
   browserRoute(browserEval, (b) =>
     manager().evaluate(b.tabId, b.expression, b.frameUrl ? { frameUrl: b.frameUrl } : {}),

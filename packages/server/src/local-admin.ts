@@ -41,12 +41,12 @@ export function localAdminTokenMatches(expected: string, presented: unknown): bo
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** A stable surface id per label, so re-issuing renews one device instead of adding another. */
 /** Whether a surface id is a local credential's (`localSurfaceId`). */
 export function isLocalSurfaceId(surfaceId: string): boolean {
   return surfaceId.startsWith('local-');
 }
 
+/** A stable surface id per label, so re-issuing renews one device instead of adding another. */
 export function localSurfaceId(label: string): string {
   const slug = label
     .toLowerCase()

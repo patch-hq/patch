@@ -10,7 +10,7 @@
 // device shows and signs in on the sixth digit.
 //
 // The very first sign-in has no other device to ask, so a credential token (a
-// JWT from `patch auth bootstrap`) can still be pasted; it signs in as soon as
+// JWT from `patch-server credential`) can still be pasted; it signs in as soon as
 // a well-formed one is in the box.
 
 import type { ClipboardEvent, JSX } from 'react';

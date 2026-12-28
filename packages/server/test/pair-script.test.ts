@@ -3,13 +3,14 @@
 // makes the account, so a fresh install needs no other tool.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { parsePairingUri } from '@patch/wire';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
+import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
 import { pairNewSurface, recoverPairing } from '../src/pair-admin.js';
 
 describe('pairNewSurface', () => {
@@ -124,12 +125,54 @@ describe('pairNewSurface', () => {
     expect(parsePairingUri(again.uri).nonce).toBeTruthy();
   });
 
-  it('says plainly when the server already has an owner this host is not', async () => {
-    await pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' });
-    rmSync(join(dir, 'admin.credential'));
-    await expect(
-      pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' }),
-    ).rejects.toThrow(/already has an owner/);
+  it('pairs on a server whose account the CLI made', async () => {
+    const res = await fetch(`${base}/api/auth/account`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
+      },
+      body: JSON.stringify({
+        clientType: 'surface-cli',
+        deviceId: 'cli',
+        devicePublicKey: generateUserKeypair().publicKey,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const out = await pairNewSurface({
+      baseUrl: base,
+      dataDir: dir,
+      publicUrl: 'https://patch.example.com',
+    });
+    expect(out.createdAccount).toBe(false);
+    expect(parsePairingUri(out.uri).nonce).toBeTruthy();
+  });
+
+  it('replaces the CLI-kind credential an earlier release kept, which may not pair', async () => {
+    const res = await fetch(`${base}/api/auth/account`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
+      },
+      body: JSON.stringify({
+        clientType: 'surface-cli',
+        deviceId: 'server-admin:old',
+        devicePublicKey: generateUserKeypair().publicKey,
+        label: 'server-admin',
+      }),
+    });
+    const { credential } = (await res.json()) as { credential: string };
+    const file = join(dir, 'admin.credential');
+    writeFileSync(file, credential, { mode: 0o600 });
+    const pair = () =>
+      pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' });
+    expect(parsePairingUri((await pair()).uri).nonce).toBeTruthy();
+    const kept = readFileSync(file, 'utf8');
+    expect(kept).not.toBe(credential);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    await pair();
+    expect(readFileSync(file, 'utf8')).toBe(kept);
   });
 
   it('refuses a stale credential rather than making a second account', async () => {

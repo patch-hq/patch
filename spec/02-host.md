@@ -977,7 +977,13 @@ State. `patch_browser_state` reads, writes, saves, loads and clears the
 profile's cookies and localStorage, so an agent can use a saved sign-in. Saving
 writes a mode-600 file on the host and returns only counts, keeping secrets out of
 the conversation; getting returns the values. The `'logged-in'` profile is shared,
-so state set in it is visible to every chat on the host.
+so state set in it is visible to every chat on the host. While agents may not reach
+other chats (`03-wire-protocol.md` § Cross-chat tools), a chat's call covers only
+the sites its own open tabs are on in that profile: get, save and clear leave the
+rest out, and set or load naming any other site is refused whole
+(`agents_control_chats_off`); the answer says it was held (`covers`). A restricted chat or turn (`08-triggers-and-jobs.md`
+§ Outside content) is refused every action (`restricted_run`), whatever that switch
+says. A person's own terminal has the whole profile.
 
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
@@ -2030,6 +2036,8 @@ after the last deploy is selectable and a retired one stops being offered. A
 chat's chosen model determines which provider runs it.
 
 The Claude entry is read with a subscription or API-key account only; a Bedrock account has no token, so Anthropic is never asked with none, and a host whose only Claude accounts are on Bedrock has no Claude catalogue and says so: its Claude entry is the error that no account can read it, never an empty list or a built-in one. A missing or expired credential, or a non-2xx from a provider, is returned as an error against that provider, and the surface shows that error in the picker (`14-design-web.md` § Model selector) while models from the providers that answered stay selectable. A cached catalogue is served for its TTL even if a later refresh fails.
+
+The server keeps each host's latest good catalogue (`01-server.md` § Responsibilities), so a host that is asleep still has a model menu. It asks a host for its catalogue each time the host reports its accounts (on every link and whenever an account changes, which is when the list changes) and on every read while the host is online. An answer with any model replaces the saved list; an answer of errors alone never does, and its errors go to the reader beside the saved models and their `fetchedAt`. A host that is offline, or online and not answering, is read from the saved list, which `fetchedAt` dates; the silence is logged. A host with nothing saved that cannot be asked is a `504 daemon_timeout`.
 
 ## Self-upgrade
 

@@ -36,14 +36,14 @@ function setKey(r: ReturnType<typeof renderRN>, v: string) {
   findHost(r.root, byTestId('job-ensure-key')).props.onChangeText(v);
 }
 
-import { clearDeviceCopies } from '@patch/client';
+import { clearDeviceCopies, resetModelCatalog } from '@patch/client';
+const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
 import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
   api: {
     deleteJob: vi.fn(),
     skills: vi.fn(),
-    models: vi.fn(),
     listAddresses: vi.fn(),
   },
 }));
@@ -60,7 +60,9 @@ beforeEach(() => {
   storedJob.mockReset();
   createJobSpy.mockReset().mockResolvedValue({});
   patchJobSpy.mockReset().mockResolvedValue({});
+  resetModelCatalog();
   mockClientApi({
+    models: modelsSpy,
     createJob: createJobSpy,
     patchJob: patchJobSpy,
     listJobs: async () => {
@@ -72,7 +74,7 @@ beforeEach(() => {
   putSettings({ preferences: { timezone: 'Europe/London' } });
   vi.mocked(api.deleteJob).mockReset();
   vi.mocked(api.skills).mockReset().mockResolvedValue({ skills: [] });
-  vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
+  modelsSpy.mockReset().mockResolvedValue({ models: [] });
   listJobsSpy.mockReset().mockResolvedValue({ jobs: [] });
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   __resetRouterMock();
@@ -405,43 +407,59 @@ describe('JobEditor — Enabled switch + Name field', () => {
 
 // Model picker (spec/15 § Job editor). The catalogue is per host and live, so
 // what matters here is that it is fetched for the host the job will actually
-// fire on, and that `Host default` — storing NO model — stays reachable.
+// fire on, and that `Job default` — storing NO model — stays reachable.
+const pickModel = (r: ReturnType<typeof renderRN>, id: string): void => {
+  openPicker(r, 'job-spawn-model');
+  findHost(r.root, byTestId(id)).props.onPress();
+};
+
 describe('JobEditor — Model picker', () => {
-  it('fetches the chosen host’s catalogue and shows Host default active', async () => {
+  it('fetches the chosen host’s catalogue and shows Job default active', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.models).mockResolvedValue({
+    modelsSpy.mockResolvedValue({
       models: [{ id: 'claude-opus-5', label: 'Opus 5' }],
     });
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(api.models).toHaveBeenCalledWith(HOST);
-    expect(pickerLabel(r, 'job-spawn-model')).toBe('Host default'); // a new job pins nothing
+    expect(modelsSpy).toHaveBeenCalledWith(HOST);
+    expect(pickerLabel(r, 'job-spawn-model')).toBe('Job default · Opus 5'); // a new job pins nothing
     openPicker(r, 'job-spawn-model');
-    expect(findAllHost(r.root, byTestId('job-spawn-model-option-claude-opus-5')).length).toBe(1);
+    expect(findAllHost(r.root, byTestId('new-chat-model-option-claude-opus-5')).length).toBe(1);
+    expect(findAllHost(r.root, byTestId('model-lead')).length).toBe(1);
   });
 
-  it('picking a model activates it, and Host default takes it back', async () => {
+  it('picking a model activates it, and Job default takes it back', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.models).mockResolvedValue({
+    modelsSpy.mockResolvedValue({
       models: [{ id: 'claude-opus-5', label: 'Opus 5' }],
     });
     const r = renderRN(<JobEditor />);
     await flush();
-    pickOption(r, 'job-spawn-model', 'claude-opus-5');
+    pickModel(r, 'new-chat-model-option-claude-opus-5');
     expect(pickerLabel(r, 'job-spawn-model')).toBe('Opus 5');
-    pickOption(r, 'job-spawn-model', '');
-    expect(pickerLabel(r, 'job-spawn-model')).toBe('Host default');
+    pickModel(r, 'model-lead');
+    expect(pickerLabel(r, 'job-spawn-model')).toBe('Job default · Opus 5');
+  });
+
+  it('keeps Job default choosable when the list failed to load', async () => {
+    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
+    modelsSpy.mockRejectedValue(new Error('daemon_timeout'));
+    const r = renderRN(<JobEditor />);
+    await flush();
+    openPicker(r, 'job-spawn-model');
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-error')))).toBe('Host not answering');
+    expect(findAllHost(r.root, byTestId('model-lead')).length).toBe(1);
   });
 
   it('offers a Codex model only the permission modes Codex can run, resetting `auto`', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.models).mockResolvedValue({
+    modelsSpy.mockResolvedValue({
       models: [{ id: 'openai/gpt-5', label: 'GPT-5' }],
     });
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-spawn-permission-mode', 'Auto');
-    pickOption(r, 'job-spawn-model', 'openai/gpt-5');
+    pickModel(r, 'new-chat-model-option-openai/gpt-5');
     const group = findHost(r.root, byTestId('job-spawn-permission-mode'));
     const pill = (label: string) =>
       findAllHost(group, (i) => i.type === 'Pressable' && hasText(i, label)).length;
@@ -484,7 +502,7 @@ describe('JobEditor — Model picker', () => {
     usePresenceStore.setState({ hosts: {} });
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(api.models).not.toHaveBeenCalled();
+    expect(modelsSpy).not.toHaveBeenCalled();
     expect(hasText(r.root, 'Pick a folder first — models are per host.')).toBe(true);
   });
 });

@@ -20,8 +20,12 @@ import type { AgentRoute } from './routes.js';
 export const SCOPES = [
   /** The account's ordinary API. */
   'account',
-  /** Creating credentials and codes: device tokens, join codes, pairing approval, revoking others. */
+  /** Letting something new hold the account: device tokens, join codes, pairing, approving a sign-in, moving the server. */
   'mint',
+  /** Ending another device's or host's credential. */
+  'revoke',
+  /** What needs a person in the Patch app, though the credential mints nothing: writing hooks, which run on every host. */
+  'person',
   /** What Patch Voice may do. */
   'voice',
   /** Hardware's own endpoints. */
@@ -77,14 +81,17 @@ export type Caller = PublicCaller | KnownCaller;
 /** A person's app or a piece of hardware: the callers that hold a surface credential. */
 export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
-/** A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones. */
-const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
-  terminal: ['account', 'mint'],
-  web: ['account', 'mint'],
-  desktop: ['account', 'mint'],
-  mobile: ['account', 'mint'],
+/**
+ * A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones.
+ * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person.
+ */
+export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
+  terminal: ['account', 'revoke'],
+  web: ['account', 'mint', 'revoke', 'person'],
+  desktop: ['account', 'mint', 'revoke', 'person'],
+  mobile: ['account', 'mint', 'revoke', 'person'],
   'voice-app': ['voice'],
-  screen: ['account'],
+  screen: ['account', 'person'],
   'voice-device': ['device'],
   tv: ['device'],
 };
@@ -116,15 +123,12 @@ export const agentCaller = (accountId: string, asker: Asker): AgentCaller => ({
   kind: 'agent',
 });
 
-/** The surfaces a person drives. A terminal's credential is a file, which an agent on that computer may read. */
-const PERSONS_APPS: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', 'screen']);
-
 /** Whether this surface is an app with a person at it. A credential made from the data folder is a file too. */
-export const isPersonsApp = (s: { surfaceKind: string; surfaceId: string }): boolean =>
-  PERSONS_APPS.has(s.surfaceKind) && !isLocalSurfaceId(s.surfaceId);
+export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
+  SURFACE_SCOPES[s.surfaceKind].includes('person') && !isLocalSurfaceId(s.surfaceId);
 
 /** Whether this surface is an app someone signed in to, Patch Voice included: no terminal, file or piece of hardware. */
-export const isApp = (s: { surfaceKind: string; surfaceId: string }): boolean =>
+export const isApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
   isPersonsApp(s) || s.surfaceKind === 'voice-app';
 
 /** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */

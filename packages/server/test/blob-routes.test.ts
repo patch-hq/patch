@@ -33,17 +33,18 @@ class FakeBlobHost extends InProcessHostLink {
   ) {
     super();
   }
-  override sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
-    super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.blob.request') return;
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (event.type !== 'patch.blob.request') return sent;
     this.asked.push(event);
     const r = this.respond(event);
-    if (r === null) return; // never answers
+    if (r === null) return sent; // never answers
     const from = this.answerAs ?? hostId;
     this.emit(
       { type: 'patch.blob.response', requestId: event.requestId, hostId: from, ...r },
       from,
     );
+    return sent;
   }
 }
 
@@ -203,6 +204,29 @@ describe('blob routes', () => {
       });
       expect(bad.statusCode, `w=${w}`).toBe(400);
     }
+  });
+
+  it('?w= refuses an image with too many pixels to decode; the original is still served', async () => {
+    const bomb = await sharp({
+      create: { width: 9000, height: 6000, channels: 3, background: '#c33' },
+    })
+      .png()
+      .toBuffer();
+    const built = await boot(
+      new FakeBlobHost(() => ({ ok: true, mime: 'image/png', data: bomb.toString('base64') })),
+    );
+    const url = `/api/chats/c1/blob/${SHA}`;
+    const thumb = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `${url}?w=480`,
+    });
+    expect(thumb.statusCode).toBe(413);
+    expect(thumb.json()).toMatchObject({ error: 'too_large' });
+
+    const full = await built.app.inject({ method: 'GET', headers: built.auth, url });
+    expect(full.statusCode).toBe(200);
+    expect(full.rawPayload.equals(bomb)).toBe(true);
   });
 
   it('rejects a sha that is not a content hash before touching anything', async () => {

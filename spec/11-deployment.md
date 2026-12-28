@@ -137,7 +137,10 @@ layout, for machines without a service manager. The launcher points the server a
 `<home>/current/patch-server pair` asks the running server for a pairing code
 and prints it as a QR and as text. The first run on a fresh server also makes
 the account, keeping the credential it was given in `data/admin.credential`
-(0600) to open the next pairing window.
+(0600) to open the next pairing window. Where the account was made another way
+(`patch auth bootstrap`), or the kept credential is a CLI's from an earlier
+release, it takes a local credential (`10-auth.md` § Local credentials) and
+keeps that.
 
 ### One command
 
@@ -430,7 +433,10 @@ between versions. A release therefore costs each host one drop, not two:
 - When the server restarts into that release, its going-away notice carries the
   target version (`server restarting into <version>`). A host with exactly that
   version staged installs it at once, from the staged copy, without contacting
-  the server (which is down). The server and the host come back together.
+  the server (which is down). The server and the host come back together. The
+  notice is not trusted: a target that is not a version (`<major>.<minor>.<patch>`)
+  is refused and logged as an error, so it can name only a build this host staged,
+  which was checked against the signed release when it was staged.
 - A host without it staged (offline, failed download) updates on reconnect: when the server's verdict is `too_old` (`03-wire-protocol.md` § Version verdict) and the host build the channel publishes is the server's own version, the server sends `host.update`. A host inside the supported range updates itself when idle, but never past the server: an unattended update installs only a build no newer than the version in the server's greeting (and waits while that is unknown), so a newer published build is taken through the staged path when the server restarts into it, or by the next check once the server runs it. A manual Update goes straight through. A host ahead of the server, or too old with no matching build published, is not sent anything and the server logs it at info. With auto-update on no surface shows a version gap; see `03-wire-protocol.md` § Version verdict.
 - The swap does not wait for running turns: every turn and other piece of
   host work survives a host restart (`02-host.md` § Host restarts).

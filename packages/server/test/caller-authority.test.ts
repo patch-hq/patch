@@ -16,6 +16,7 @@ import {
   registeredRoutes,
   routeKey,
 } from '../src/caller/authority.js';
+import { SURFACE_SCOPES, type Scope } from '../src/caller/caller.js';
 import { ROUTES } from '../src/caller/routes.js';
 import { authed, called, hostAuthed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
@@ -177,6 +178,59 @@ describe('each kind of caller', () => {
       expect(refused.json()).toEqual({ error: 'forbidden' });
     }
     expect(rig.registry.isSurfaceRevoked('srf-other')).toBe(false);
+  });
+
+  it('a CLI sign-in: the account, but no hook, code, device or server move', async () => {
+    const cli = await rig.surface('terminal');
+    await rig.surface('web', 'srf-lost');
+    expect((await call(cli, 'GET', '/api/chats')).statusCode).toBe(200);
+    expect((await call(cli, 'GET', '/api/hooks')).statusCode).toBe(200);
+    for (const [method, url, route] of [
+      ['POST', '/api/hooks', 'POST /api/hooks'],
+      ['PATCH', '/api/hooks/h1', 'PATCH /api/hooks/:id'],
+      ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id'],
+      ['POST', '/api/hooks/h1/enable', 'POST /api/hooks/:id/enable'],
+      ['POST', '/api/hooks/h1/disable', 'POST /api/hooks/:id/disable'],
+      ['POST', '/api/auth/pair/start', 'POST /api/auth/pair/start'],
+      ['POST', '/api/auth/signin/s1/approve', 'POST /api/auth/signin/:id/approve'],
+      ['POST', '/api/auth/daemon/pair/start', 'POST /api/auth/daemon/pair/start'],
+      ['POST', '/api/auth/daemon/join/start', 'POST /api/auth/daemon/join/start'],
+      ['POST', '/api/devices', 'POST /api/devices'],
+      ['POST', '/api/server-move', 'POST /api/server-move'],
+      ['POST', '/api/server-move/confirm', 'POST /api/server-move/confirm'],
+    ] as const) {
+      const refused = await call(cli, method, url, {});
+      expect(refused.statusCode, route).toBe(403);
+      expect(refused.json()).toEqual({
+        error: NEEDS_PERSON_ERROR,
+        message: `${route} needs a person in the Patch app: a CLI sign-in cannot do this`,
+      });
+    }
+    // `patch surfaces revoke` and `patch hosts remove` still work.
+    const revoked = await call(cli, 'POST', '/api/auth/revoke', { id: 'srf-lost' });
+    expect(revoked.statusCode).toBe(200);
+  });
+
+  it('a server move starts and is confirmed from an app that may mint, not from a screen', async () => {
+    const screen = await rig.surface('screen');
+    for (const url of ['/api/server-move', '/api/server-move/confirm']) {
+      const refused = await call(screen, 'POST', url, { targetHostId: 'host-a' });
+      expect(refused.statusCode, url).toBe(403);
+      expect(refused.json()).toEqual({ error: 'forbidden' });
+      expect(accessOf('POST', url)).toMatchObject({ scopes: ['mint'] });
+    }
+    // Admitted, and answered by the handler.
+    const web = await rig.surface('web');
+    expect((await call(web, 'POST', '/api/server-move', {})).statusCode).toBe(400);
+  });
+
+  it("only a person's app holds the scopes that need one", () => {
+    const holding = (scope: Scope) =>
+      Object.entries(SURFACE_SCOPES)
+        .filter(([, scopes]) => scopes.includes(scope))
+        .map(([kind]) => kind);
+    expect(holding('person').sort()).toEqual(['desktop', 'mobile', 'screen', 'web']);
+    expect(holding('mint').sort()).toEqual(['desktop', 'mobile', 'web']);
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {

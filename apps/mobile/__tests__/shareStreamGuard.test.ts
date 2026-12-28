@@ -11,7 +11,9 @@ const source = readFileSync(resolve(__dirname, '../plugins/native/PatchShareModu
 describe('PatchShare streams', () => {
   it('refuses a URI naming private files before opening it', () => {
     const copy = source.slice(source.indexOf('private fun copyToCache('));
-    const check = copy.indexOf('SharedUri.refusal(uri.scheme, uri.authority, ownAuthorities())');
+    const check = copy.indexOf(
+      'SharedUri.refusal(uri.scheme, uri.authority, SharedUri.ownAuthorities(ctx))',
+    );
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(copy.indexOf('resolver.getType('));
     expect(check).toBeLessThan(copy.indexOf('openInputStream('));

@@ -9,6 +9,7 @@ import type { ChatStateEvent, ReportedBackend } from '@patch/wire';
 import type { ChatMove } from '../chat-rehome.js';
 import type { Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
+import type { ModelCatalogues } from '../model-catalogues.js';
 import type { Roster } from '../roster.js';
 import type { ChatState } from '../chat-state.js';
 import type { RefuseAway } from '../host-away-refusal.js';
@@ -29,6 +30,7 @@ export interface ChatRoutesDeps {
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
+  modelCatalogues: Pick<ModelCatalogues, 'read'>;
   roster: Roster;
   chatState: ChatState;
   records: RecordStore;
@@ -61,7 +63,7 @@ export interface ChatRoutesDeps {
 
 export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   const calls = hostCalls(deps.hostLink, deps.idGenerator);
-  registerSpawnRoutes(app, deps, calls);
+  registerSpawnRoutes(app, deps);
   registerDetailRoutes(app, deps);
   registerArtifactRoutes(app, deps);
   registerRunningRoutes(app, deps, calls);

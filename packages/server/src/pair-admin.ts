@@ -3,16 +3,16 @@
 // pairing code. The first call also makes the account, so a freshly installed
 // server needs no other tool.
 //
-// The administrator is a surface like any other: it holds a credential of its
-// own in `<data>/admin.credential`, minted when it made the account, and uses it
-// to open each pairing window. Making the account takes the data folder's
-// local-admin secret, which is what shows this is the server's own machine.
+// The administrator keeps a local credential (spec/10 § Local credentials) in
+// the data folder and uses it to open each pairing window. Making the account
+// and being given that credential both take the data folder's local-admin
+// secret, which is what shows this is the server's own machine.
 
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
-import { encodePairingUri } from '@patch/wire';
+import { encodePairingUri, NEEDS_PERSON_ERROR } from '@patch/wire';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from './local-admin.js';
 
 export interface PairAdminOptions {
@@ -47,6 +47,7 @@ interface Opened {
 }
 
 const CREDENTIAL_FILE = 'admin.credential';
+const LABEL = 'server-admin';
 
 const NO_APP_LEFT =
   'If you have no app left to use, run this again with --recover: it signs every app out, then pairs one.';
@@ -85,48 +86,69 @@ async function call<T>(
   return { status: res.status, json: (await res.json()) as T };
 }
 
+/** Makes the account, unless there is one. Its first sign-in is ended: the administrator uses a local credential. */
+async function makeAccount(baseUrl: string, secret: Record<string, string>): Promise<boolean> {
+  const { publicKey } = generateUserKeypair();
+  const made = await call<{ credential?: string; surfaceId?: string }>(
+    baseUrl,
+    '/api/auth/account',
+    {
+      clientType: 'surface-cli',
+      deviceId: `${LABEL}:${publicKey}`,
+      devicePublicKey: publicKey,
+      label: LABEL,
+    },
+    secret,
+  );
+  if (made.status === 409) return false;
+  if (made.status !== 200) {
+    throw new Error(`making the account failed: ${made.status} ${JSON.stringify(made.json)}`);
+  }
+  const ended = await call<unknown>(
+    baseUrl,
+    '/api/auth/revoke',
+    { id: made.json.surfaceId },
+    { authorization: `Bearer ${made.json.credential}` },
+  );
+  if (ended.status !== 200) {
+    throw new Error(
+      `ending its first sign-in failed: ${ended.status} ${JSON.stringify(ended.json)}`,
+    );
+  }
+  return true;
+}
+
 export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminResult> {
   const file = join(opts.dataDir, CREDENTIAL_FILE);
-  let credential: string;
-  let createdAccount = false;
-  if (existsSync(file)) {
-    credential = readFileSync(file, 'utf8').trim();
-  } else {
-    const kp = generateUserKeypair();
-    const made = await call<{ credential?: string; error?: string }>(
+  const secret = () => ({ [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) });
+  const renew = async (): Promise<string> => {
+    const issued = await call<{ credential?: string }>(
       opts.baseUrl,
-      '/api/auth/account',
-      {
-        clientType: 'surface-cli',
-        // The server's own admin: one per data folder, named by its key.
-        deviceId: `server-admin:${kp.publicKey}`,
-        devicePublicKey: kp.publicKey,
-        label: 'server-admin',
-      },
-      { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
+      '/api/auth/local/credential',
+      { label: LABEL },
+      secret(),
     );
-    if (made.status === 409) {
+    if (issued.status !== 200 || !issued.json.credential) {
       throw new Error(
-        'This server already has an owner, and it is not this host. Pair a new device from one that is already linked (Settings → Devices → Link a device). ' +
-          NO_APP_LEFT,
+        `the server gave its administrator no credential: ${issued.status} ${JSON.stringify(issued.json)}. ${NO_APP_LEFT}`,
       );
     }
-    if (made.status !== 200 || !made.json.credential) {
-      throw new Error(`making the account failed: ${made.status} ${JSON.stringify(made.json)}`);
-    }
-    credential = made.json.credential;
-    // Written before anything else is asked of the server, so a failure after
-    // this point can be repeated without a second account being refused.
-    writeFileSync(file, credential, { mode: 0o600 });
+    writeFileSync(file, issued.json.credential, { mode: 0o600 });
     chmodSync(file, 0o600);
-    createdAccount = true;
-  }
-  const started = await call<Opened>(
-    opts.baseUrl,
-    '/api/auth/pair/start',
-    {},
-    { authorization: `Bearer ${credential}` },
-  );
+    return issued.json.credential;
+  };
+  const start = (credential: string) =>
+    call<Opened>(
+      opts.baseUrl,
+      '/api/auth/pair/start',
+      {},
+      { authorization: `Bearer ${credential}` },
+    );
+  const kept = existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined;
+  const createdAccount = kept === undefined && (await makeAccount(opts.baseUrl, secret()));
+  let started = await start(kept ?? (await renew()));
+  // Kept by a release that signed the administrator in as a CLI, which may not pair.
+  if (started.json.error === NEEDS_PERSON_ERROR) started = await start(await renew());
   if (started.status === 401) {
     throw new Error(
       `The credential in ${file} is no longer accepted by the server (revoked, or from another server). Delete it and pair from a device that is already linked. ${NO_APP_LEFT}`,

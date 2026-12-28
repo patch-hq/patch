@@ -46,6 +46,10 @@ export interface ModelPickerProps {
   active?: boolean;
   /** Read the model by its short name ("Opus 5.5") — the composer's row has no room for more (spec/14 § Composer). */
   compact?: boolean;
+  /** A first choice that stores no model; the pill reads its label while `selected` is null. */
+  lead?: { label: string; onPick: () => void };
+  /** Grey out models whose provider is out of credit (default); a job leaves them choosable. */
+  withholdSpent?: boolean;
 }
 
 export function ModelPicker({
@@ -66,13 +70,16 @@ export function ModelPicker({
   active = false,
   compact = false,
   lockedAccountId = null,
+  lead,
+  withholdSpent = true,
 }: ModelPickerProps): JSX.Element {
   const catalog = useHostModels(hostId);
   // The short name, with or without a catalogue (absent until an AI is
   // connected). An id with no short form shows as itself — surfaced, never blanked.
   const catalogueLabel =
     selected === null ? undefined : catalog.models.find((m) => m.id === selected)?.label;
-  const label = selected === null ? placeholder : compactModelLabel(selected, catalogueLabel);
+  const label =
+    selected === null ? (lead?.label ?? placeholder) : compactModelLabel(selected, catalogueLabel);
   const rawId = selected !== null && label === selected;
 
   return (
@@ -109,6 +116,8 @@ export function ModelPicker({
             lockedAccountId={lockedAccountId}
             note={note}
             onSelect={onSelect}
+            lead={lead}
+            withholdSpent={withholdSpent}
           />
         </Popover>
       ) : null}
