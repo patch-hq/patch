@@ -37,6 +37,7 @@ import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { LOCAL_TTS_TASK, downloadLocalTtsModel } from '../../lib/localTtsModel.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
 import { CatalogLine, SoundControls } from './VoiceAgentGroup.js';
+import { Select } from '../../components/Select.js';
 
 /** A choice from a provider's list. A stored one the list no longer has stays shown. */
 function ListSelect({
@@ -55,7 +56,7 @@ function ListSelect({
   onChange: (v: string) => void;
 }): JSX.Element {
   return (
-    <select
+    <Select
       aria-label={label}
       data-testid={testid}
       value={value ?? ''}
@@ -72,7 +73,7 @@ function ListSelect({
           {labelOf?.(o) ?? o}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 

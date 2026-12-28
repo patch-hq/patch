@@ -14,6 +14,7 @@ import {
   type JobFilter,
 } from '../../../lib/jobFilter.js';
 import { Tag } from '../../../components/Tag.js';
+import { Select } from '../../../components/Select.js';
 
 interface Props {
   filter: JobFilter;
@@ -38,7 +39,7 @@ function Segmented<T extends string>({
   return (
     <div className="jf-group">
       <span className="jf-label">{label}</span>
-      <div className="sidebar-sort-seg" role="radiogroup" aria-label={label}>
+      <div className="set-seg" role="radiogroup" aria-label={label}>
         {options.map((o) => (
           <button
             key={o.value}
@@ -109,9 +110,8 @@ export function FilterMenu({
             <label className="jf-label" htmlFor="jobs-filter-model">
               Model
             </label>
-            <select
+            <Select
               id="jobs-filter-model"
-              className="jf-select"
               data-testid="jobs-filter-model"
               value={filter.model}
               onChange={(e) => setFilter({ ...filter, model: e.target.value })}
@@ -125,7 +125,7 @@ export function FilterMenu({
               {hasUnsetModel || filter.model === UNSET_MODEL ? (
                 <option value={UNSET_MODEL}>None set</option>
               ) : null}
-            </select>
+            </Select>
           </div>
           {active > 0 ? (
             <button

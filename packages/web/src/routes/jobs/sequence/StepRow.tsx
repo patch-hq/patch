@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import type { FollowCondition } from '@patch/client';
 import { type SequenceStep } from '../model/sequences.js';
+import { Select } from '../../../components/Select.js';
 
 interface Props {
   step: SequenceStep;
@@ -32,7 +33,7 @@ export function StepRow({
   const { job } = step;
   return (
     <li className="seq-item" style={{ ['--indent' as string]: indent }}>
-      <select
+      <Select
         className="seq-cond"
         aria-label={`When ${job.name} runs`}
         data-testid={`step-cond-${job.id}`}
@@ -44,7 +45,7 @@ export function StepRow({
             {c.label}
           </option>
         ))}
-      </select>
+      </Select>
       <div className="seq-step" data-testid={`step-${job.id}`}>
         <span className="seq-n">{step.number + 1}</span>
         <OpenableLink opens={{ kind: 'jobRuns', jobId: job.id }} className="seq-name">

@@ -16,6 +16,7 @@ import { Toggle } from '../../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../../lib/approvalModes.js';
 import { Field, type SectionProps } from './Field.js';
 import { AccountField } from './ModelFields.js';
+import { Select } from '../../../components/Select.js';
 
 /**
  * The goals a fire sets on its new chat. The editor's own state lives here; the draft holds what
@@ -74,7 +75,7 @@ export function MoreChat({ draft, update, problems }: SectionProps): JSX.Element
     <div className="je-sub" data-testid="more-chat">
       <h3>Chat</h3>
       <Field label="Permission mode">
-        <select
+        <Select
           value={action.permissionMode ?? 'auto'}
           data-testid="job-spawn-permission-mode"
           onChange={(e) => set({ permissionMode: e.target.value })}
@@ -84,7 +85,7 @@ export function MoreChat({ draft, update, problems }: SectionProps): JSX.Element
               {permissionModeLabel(m)}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
       <AccountField
         hostId={action.hostId}

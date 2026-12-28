@@ -500,18 +500,6 @@
   padding: var(--space-md) var(--space-lg);
   border-top: 1px solid var(--line-soft);
 }
-.wh-add select,
-.wh-form select {
-  box-sizing: border-box;
-  max-width: 100%;
-  padding: 9px var(--space-md);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink);
-}
 
 /* Settings */
 .wh-form {
@@ -527,7 +515,7 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.wh-form select {
+.wh-form .select {
   width: 100%;
 }
 .wh-with-link {
@@ -579,7 +567,7 @@
   gap: 10px;
   font-size: var(--text-sm);
 }
-.wh-form .wh-rot-l select {
+.wh-form .wh-rot-l .select {
   width: auto;
 }
 .wh-bar {

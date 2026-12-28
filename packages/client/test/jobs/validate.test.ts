@@ -89,13 +89,6 @@ describe('validateDraft', () => {
     expect(p.queueing).toBeDefined();
   });
 
-  it('refuses wake host on anything but a cron schedule', () => {
-    const hook = { type: 'webhook' as const, address: 'a' };
-    expect(validateDraft({ ...good, wakeHost: true, trigger: hook }, []).wakeHost).toBeDefined();
-    expect(validateDraft({ ...good, wakeHost: true }, []).wakeHost).toBeUndefined();
-    expect(validateDraft({ ...good, trigger: hook }, []).wakeHost).toBeUndefined();
-  });
-
   it('refuses queueing limits the wire rejects', () => {
     const queue = { mode: 'queue' as const, concurrency: 0 };
     expect(validateDraft({ ...good, queueing: queue }, []).queueing).toBeDefined();

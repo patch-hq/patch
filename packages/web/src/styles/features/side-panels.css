@@ -286,7 +286,7 @@
 }
 
 /* "What the agent received" — the Tools column's frame, with its own rows. */
-.ctx-panel select {
+.ctx-panel .select {
   width: 100%;
   margin-bottom: var(--space-sm);
 }

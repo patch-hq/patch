@@ -97,7 +97,6 @@ export function toBody(draft: JobDraft): JobBody {
         ...(draft.timeoutMinutes !== null ? { timeoutMinutes: draft.timeoutMinutes } : {}),
         ...(draft.queueing ? { queueing: draft.queueing } : {}),
         ...(draft.oneOff ? { oneOff: true } : {}),
-        ...(draft.wakeHost ? { wakeHost: true } : {}),
         ...draft.carry,
       },
     };
@@ -116,7 +115,6 @@ export function toBody(draft: JobDraft): JobBody {
   if (draft.timeoutMinutes !== was.timeoutMinutes) body.timeoutMinutes = draft.timeoutMinutes;
   if (!deepEqual(draft.queueing, was.queueing)) body.queueing = draft.queueing;
   if (draft.oneOff !== was.oneOff) body.oneOff = draft.oneOff;
-  if (draft.wakeHost !== was.wakeHost) body.wakeHost = draft.wakeHost;
   return { kind: 'patch', id: base.id, body, ...(address ? { address } : {}) };
 }
 

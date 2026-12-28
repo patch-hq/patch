@@ -54,11 +54,17 @@ export function buildFolderGroups(input: {
   }
   if (input.includeHostId) add(input.includeHostId);
   // A host the list has not named has nothing to be called here, so it is not offered.
-  return Array.from(byHost.entries()).flatMap(([hostId, folders]) => {
+  const named = Array.from(byHost.entries()).flatMap(([hostId, folders]) => {
     const name = input.hostNames[hostId];
-    if (!name) return [];
-    return [{ hostId, label: name !== hostId ? `${name} (${hostId})` : name, folders }];
+    return name ? [{ hostId, name, folders }] : [];
   });
+  // The id tells apart two hosts of the same name, and is noise otherwise.
+  const shared = (name: string): boolean => named.filter((h) => h.name === name).length > 1;
+  return named.map(({ hostId, name, folders }) => ({
+    hostId,
+    label: shared(name) ? `${name} (${hostId})` : name,
+    folders,
+  }));
 }
 
 /**

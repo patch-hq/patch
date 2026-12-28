@@ -40,6 +40,7 @@ import { refreshPads, usePad } from '../lib/pads.js';
 import { errorCopy } from '@patch/wire';
 import { registerPadMic } from '../lib/padMic.js';
 import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
+import { Select } from './Select.js';
 
 export function PadPane({ padId }: { padId: string }): JSX.Element {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -282,7 +283,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
         <div className="pad-share" data-testid="pad-share-panel">
           <label className="pad-share-label">
             Who can view
-            <select
+            <Select
               className="jobs-control"
               data-testid="pad-share-mode"
               value={pad.share?.mode ?? 'private'}
@@ -294,7 +295,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
               <option value="private">Only me</option>
               <option value="link">Anyone with the link</option>
               <option value="public">Public</option>
-            </select>
+            </Select>
           </label>
           {pad.share ? (
             <>

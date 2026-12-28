@@ -22,6 +22,7 @@ import {
   senderPatch,
 } from './model.js';
 import { randomSecret } from '@patch/client';
+import { Select } from '../../components/Select.js';
 
 const MASK = '•'.repeat(24);
 
@@ -43,7 +44,7 @@ function RotatePanel({
       <div className="wh-rot-h">Rotate secret</div>
       <label className="wh-rot-l">
         Keep the old secret working for
-        <select
+        <Select
           value={keep}
           data-testid="wh-rotate-keep"
           onChange={(e) => setKeep(e.target.value as KeepOldFor)}
@@ -53,7 +54,7 @@ function RotatePanel({
               {label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <div className="wh-actions">
         <button type="button" className="btn btn-lg" onClick={() => onDone()}>
@@ -176,13 +177,13 @@ export function SettingsTab({ address }: { address: WebhookAddressView }): JSX.E
     >
       <label className="wh-fl">
         <span>Sender</span>
-        <select value={sender} data-testid="wh-sender" onChange={(e) => setSender(e.target.value)}>
+        <Select value={sender} data-testid="wh-sender" onChange={(e) => setSender(e.target.value)}>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <div className="wh-fl">
         <span>URL</span>

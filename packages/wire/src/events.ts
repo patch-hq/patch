@@ -10295,12 +10295,8 @@ export const JobExecResultEvent = z
 export type JobExecResultEvent = z.infer<typeof JobExecResultEvent>;
 
 // ---------------------------------------------------------------------------
-// Wake host (spec/08 § Wake host)
-//
-// A job with `wakeHost` asks its macOS host to schedule a wake-from-sleep a
-// minute before the job's next fire, so a closed lid on AC power does not hold
-// the fire for hours. The server sends the request while the host is awake; the
-// host schedules it with `pmset` and says whether that worked.
+// Wake host. Retired: jobs no longer wake a sleeping host. Both events are kept
+// so a build that still sends one is accepted and ignored rather than refused.
 
 export const HostWakeRequestEvent = z
   .object({
