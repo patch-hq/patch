@@ -7,6 +7,7 @@ import {
   PAIRING_NONCE_TTL_MS,
   verifySurfaceCredential,
   CredentialVerificationError,
+  PairingKindRefusedError,
   PairingNonceExpiredError,
   PairingNonceUnknownError,
   type PairingNonceStore,
@@ -116,6 +117,25 @@ describe('QR pairing flow (server-as-credential-authority)', () => {
         nonceStore: new InMemoryPairingNonceStore(),
       }),
     ).rejects.toBeInstanceOf(PairingNonceUnknownError);
+  });
+
+  it('a nonce opened for one kind mints no other, and still pairs the kind it was opened for', async () => {
+    const account = generateUserKeypair(() => new Uint8Array(32).fill(14));
+    const device = generateUserKeypair(() => new Uint8Array(32).fill(15));
+    const t0 = 1_700_000_000_000;
+    const store = new InMemoryPairingNonceStore();
+    store.put({ nonce: 'N', expiresAt: t0 + PAIRING_NONCE_TTL_MS, surfaceKind: 'voice-app' });
+    const pairAs = (kind: 'mobile' | 'voice-app') =>
+      completePairing({
+        nonce: 'N',
+        devicePublicKey: device.publicKey,
+        surface: { kind, label: 'b', surfaceId: 's' },
+        accountPrivateKey: account.privateKey,
+        nonceStore: store,
+        nowMs: t0,
+      });
+    await expect(pairAs('mobile')).rejects.toBeInstanceOf(PairingKindRefusedError);
+    expect((await pairAs('voice-app')).surfaceId).toBe('s');
   });
 
   it('rejects a malformed device public key (does not burn the nonce)', async () => {
