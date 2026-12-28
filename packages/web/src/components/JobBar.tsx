@@ -34,12 +34,12 @@ export function JobBar({
     queryFn: () => api.getJob(jobId) as Promise<Job>,
   });
   const { data, error } = read;
-  const { view } = useQueryView(read);
+  const { view, retry } = useQueryView(read);
   if (hidden) return null;
   const label = data
     ? `Run by "${data.name}" job · ${formatDateTime(at)}`
     : view === 'failed'
-      ? `Failed to load job: ${(error as Error).message}`
+      ? `Could not load this job: ${(error as Error).message}`
       : waitWords(view, 'Loading job…');
   return (
     <Banner
@@ -48,6 +48,16 @@ export function JobBar({
       testId="job-bar"
       actions={
         <>
+          {data === undefined && (view === 'failed' || view === 'slow') ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              data-testid="job-bar-retry"
+              onClick={retry}
+            >
+              Retry
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm"

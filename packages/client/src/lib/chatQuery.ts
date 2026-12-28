@@ -67,7 +67,11 @@ export interface ChatQueryState {
   loadingMore: boolean;
   hasMore: boolean;
   error: string | null;
+  /** Why the page the reader scrolled to could not be read; the rows held stay (spec/12 § Loading). */
+  moreError: string | null;
   loadMore(): void;
+  /** Ask again: the first page if none came, the page that failed if one did, else every page held. */
+  retry(): void;
 }
 
 export interface ChatQuerySource {
@@ -107,9 +111,12 @@ export function useChatQuery(query: ChatQuery, source: ChatQuerySource): ChatQue
   const [loaded, setLoaded] = useState<Loaded>(NONE);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'more'>('loading');
   const [error, setError] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const inFlight = useRef<{ ctl: AbortController } | null>(null);
   const held = useRef(loaded);
   held.current = loaded;
+  const moreFailed = useRef(false);
+  moreFailed.current = moreError !== null;
   const queryChats = useRef(source.queryChats);
   queryChats.current = source.queryChats;
 
@@ -156,11 +163,13 @@ export function useChatQuery(query: ChatQuery, source: ChatQuerySource): ChatQue
           if (ctl.signal.aborted) return;
           setLoaded(next);
           setError(null);
+          setMoreError(null);
           finish();
         },
         (e: unknown) => {
           if (ctl.signal.aborted || isAbort(e)) return;
           setError((e as Error).message);
+          if (kind === 'more') setMoreError((e as Error).message);
           finish();
         },
       );
@@ -169,7 +178,10 @@ export function useChatQuery(query: ChatQuery, source: ChatQuerySource): ChatQue
   );
 
   useEffect(() => {
+    // Another query is another ask: the last one's failure is not this one's.
     setLoaded(NONE);
+    setError(null);
+    setMoreError(null);
     run('loading', (signal) => fromStart(1, signal));
     return () => inFlight.current?.ctl.abort();
   }, [fromStart, run]);
@@ -188,6 +200,16 @@ export function useChatQuery(query: ChatQuery, source: ChatQuerySource): ChatQue
     run('more', (signal) => page(held.current, held.current.cursor, signal));
   }, [page, run]);
 
+  const retry = useCallback(() => {
+    const pages = Math.ceil(held.current.rows.length / QUERY_PAGE_SIZE);
+    setError(null);
+    setMoreError(null);
+    if (held.current.total === null) run('loading', (signal) => fromStart(1, signal));
+    else if (moreFailed.current && held.current.cursor !== null)
+      run('more', (signal) => page(held.current, held.current.cursor, signal));
+    else run('refresh', (signal) => fromStart(pages, signal));
+  }, [fromStart, page, run]);
+
   return {
     query: effective,
     rows: loaded.rows,
@@ -196,6 +218,8 @@ export function useChatQuery(query: ChatQuery, source: ChatQuerySource): ChatQue
     loadingMore: phase === 'more',
     hasMore: loaded.cursor !== null,
     error,
+    moreError,
     loadMore,
+    retry,
   };
 }
