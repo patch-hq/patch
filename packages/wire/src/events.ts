@@ -8316,8 +8316,8 @@ export type PatchJobsResponseEvent = z.infer<typeof PatchJobsResponseEvent>;
 // Webhooks RPC bridge (spec/08 § Webhook tools).
 //
 // A chat's webhook tools reach the host, and the host asks the server, which
-// owns addresses, groups, the request log and the access list. `chatId` is the
-// calling chat: the server checks it against the access list. `body` is the
+// owns addresses, groups and the request log, and decides what a person must
+// allow (spec/10 § Callers). `chatId` is the calling chat. `body` is the
 // tool's arguments with webhooks and groups named as the chat named them.
 
 export const PatchWebhooksOp = z.enum([

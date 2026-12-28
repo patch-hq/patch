@@ -589,14 +589,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_list_chats",
-      "description": "List all chats the user has. Each entry has chatId, hostId (only to pass to patch_spawn's `host`), name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
-      "blurb": "Lists every chat the user has.",
+      "description": "List the user's chats. You are shown your own chat, the one that started it and those it started, or every chat if the user allows that: a chat missing here may still exist. Each entry has chatId, hostId (only to pass to patch_spawn's `host`), name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
+      "blurb": "Lists the user's chats.",
       "signature": "scope?: string",
       "params": []
     },
     {
       "name": "patch_list_open_chats",
-      "description": "List EVERY open chat: not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed; most hidden chats are job chats, so filter with hidden and jobs (both optional, true or false) to see only the chats a person works in. Active chats first, then snoozed, then hidden, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId (only to pass to patch_spawn as `host`), name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.",
+      "description": "List every open chat you may see (as patch_list_chats): not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed; most hidden chats are job chats, so filter with hidden and jobs (both optional, true or false) to see only the chats a person works in. Active chats first, then snoozed, then hidden, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId (only to pass to patch_spawn as `host`), name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.",
       "blurb": "Lists every open chat on the account, newest activity first, a page at a time.",
       "signature": "offset?: number, limit?: number, hidden?: boolean, jobs?: boolean",
       "params": [
@@ -853,7 +853,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_search_chats",
-      "description": "Search every chat on the account through the Patch server. Case-insensitive match on chat name, chat id and message text (message text from 3 characters). Returns { results, truncated, chatsWithoutLog, indexing }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. indexing is present while the server is still building its search index, when message matches are partial. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.",
+      "description": "Search the chats you may see (as patch_list_chats) through the Patch server. Case-insensitive match on chat name, chat id and message text (message text from 3 characters). Returns { results, truncated, chatsWithoutLog, indexing }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. indexing is present while the server is still building its search index, when message matches are partial. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.",
       "blurb": "Searches every chat on the account by name, folder, summary and message text.",
       "signature": "query: string, limit?: number",
       "params": [
@@ -968,8 +968,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_snooze",
-      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents reach other chats, folders and computers' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
-      "blurb": "Snoozes or unsnoozes another chat, when you have allowed agents to control chats.",
+      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+      "blurb": "Snoozes or unsnoozes another chat.",
       "signature": "chatId: string, until: string",
       "params": [
         {
@@ -1015,7 +1015,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_subscribe",
-      "description": "Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.",
+      "description": "Wake this chat with each matching request. May ask the user first. Lasts until you unsubscribe.",
       "blurb": "Wakes this chat when a webhook or group gets a matching request.",
       "signature": "webhook?: string, group?: string, filter: string, description: string",
       "params": [
@@ -1465,7 +1465,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "show_secret",
-          "description": "Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret."
+          "description": "Include the secret. Asks the user first. To get a new one, use patch_webhook_rotate_secret."
         }
       ]
     },
@@ -1554,7 +1554,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_webhook_request",
-      "description": "One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.",
+      "description": "One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret).",
       "blurb": "Reads one request in full, with why it was turned away if it was.",
       "signature": "id: string",
       "params": [

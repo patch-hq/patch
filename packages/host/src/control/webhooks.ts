@@ -8,7 +8,7 @@ import { refuse } from './errors.js';
 import { serverDecides, type RouteKit } from './kit.js';
 
 export interface WebhooksDeps {
-  /** The server's webhooks: addresses, groups, the request log and the access list. */
+  /** The server's webhooks: addresses, groups, subscriptions and the request log. */
   webhooks: WebhooksClient;
 }
 

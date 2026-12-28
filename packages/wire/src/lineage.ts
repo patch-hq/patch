@@ -1,4 +1,4 @@
-// Which chats a chat always reaches (spec/03 § Cross-chat tools): itself, the chat that started it and the
+// Which chats a chat always reaches (spec/10 § Callers): itself, the chat that started it and the
 // chats it started. The server and every host read this one rule.
 
 import type { ChatSummary } from './chat-summary.js';
