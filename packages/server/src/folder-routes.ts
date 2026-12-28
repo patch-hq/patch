@@ -6,8 +6,7 @@
 // how `GET /api/chats` exposes the ChatState. Live updates still
 // arrive over the WS (`folders.list` / `folders.updated` fan-out).
 //
-// Open to a person and to any host of the account, for any host (spec/10 § Callers);
-// browsing and creating are an agent's only once `agentsControlChats` is on.
+// Open to a person and to any host of the account, for any host (spec/10 § Callers).
 // NO FALLBACK — missing/invalid/revoked → 401.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -18,8 +17,6 @@ import type { FolderRegistry } from './folder-registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { called } from './http/authed.js';
-import { mayReachAccount } from './chat-routes/shared.js';
-import type { ReachGate } from './reach-gate.js';
 import { senderOf } from './caller/caller.js';
 
 export interface FolderRoutesDeps {
@@ -28,8 +25,6 @@ export interface FolderRoutesDeps {
   folderRegistry: FolderRegistry;
   hostLink: HostLink;
   idGenerator: () => string;
-  /** Whether an agent may browse or make folders. */
-  gate: Pick<ReachGate, 'switchOn'>;
 }
 
 /** How long GET /api/folders/browse blocks waiting for the host RPC. */
@@ -76,7 +71,6 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
         reply: FastifyReply,
         caller,
       ) => {
-        if (!mayReachAccount(deps.gate, req, reply, caller)) return reply;
         // Browsing is addressed to ONE host — the surface must say which, because
         // it is never the surface's own filesystem being browsed (spec/04 §
         // Browsing).

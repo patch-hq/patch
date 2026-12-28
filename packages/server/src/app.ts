@@ -222,8 +222,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
   const gate = reachGate(core.chatState, () => settings.current().agentsControlChats);
+  core.internalCallers.gate = gate;
   const activity = buildActivityArea(app, core, gate);
-  buildMemoriesArea(app, core, gate);
+  buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
@@ -244,7 +245,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
-    gate,
     downloadsDir: downloads.dir,
   });
   buildMoveArea(app, opts, core, { hub });
