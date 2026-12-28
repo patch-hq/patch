@@ -113,7 +113,8 @@ export class Admission {
     }
   }
 
-  private ack(chatId: string, localId: string): void {
+  /** The message is written down: the server is told, and whoever waits for it to be accepted. */
+  ack(chatId: string, localId: string): void {
     this.host.events.emit({ type: 'chat.input_ack', chatId, localId });
     this.acceptWaiters.get(this.key(chatId, localId))?.();
   }

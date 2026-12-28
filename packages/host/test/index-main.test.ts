@@ -883,6 +883,47 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
+  // spec/02 § Host inbox: production incident 2026-12-28, a new chat's first message overtook its own spawn on a
+  // host that had just come back and was refused as "chat not found".
+  it('takes a new chat and its first message in order, however long the chat takes to make', async () => {
+    const boot = await bootMain();
+    try {
+      await boot.fakeServer.waitForAuthed();
+      const { daemon } = boot.ready;
+      const credential = daemon.backendCredential.bind(daemon);
+      let checked!: () => void;
+      const slow = new Promise<void>((resolve) => (checked = resolve));
+      vi.spyOn(daemon, 'backendCredential').mockImplementation(async (...args) => {
+        await slow;
+        return credential(...args);
+      });
+      const chatId = 'held-chat';
+      const owed = [
+        {
+          type: 'chat.spawn_request',
+          hostId: 'd1',
+          chatId,
+          folder: boot.home,
+          model: 'claude-fable-5-2',
+        },
+        { type: 'chat.input', chatId, message: 'first words', localId: 'L1' },
+      ];
+      owed.forEach((event, position) =>
+        boot.fakeServer.send({ type: 'host.inbox', epoch: 'e1', position, event } as WireEvent),
+      );
+      await vi.waitFor(() => expect(daemon.backendCredential).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 100));
+      const { received } = boot.fakeServer;
+      expect(received.filter((e) => e.type === 'host.inbox_ack')).toEqual([]);
+      checked();
+      await boot.fakeServer.waitForFrame((e) => e.type === 'chat.input_ack' && e.localId === 'L1');
+      await boot.fakeServer.waitForFrame((e) => e.type === 'host.inbox_ack' && e.through === 1);
+      expect(received.filter((e) => e.type === 'chat.error')).toEqual([]);
+    } finally {
+      await boot.cleanup();
+    }
+  });
+
   it('boots control UDS + healthz + audio WSS, dials the server link, and dispatches every server->host RPC frame type', async () => {
     const boot = await bootMain();
     try {
