@@ -16,8 +16,6 @@ function Details({ req }: { req: WebhookLastRequest }): JSX.Element {
         <dl className="je-facts">
           <dt>Signature received</dt>
           <dd data-testid="job-last-received-sig">{signature.received}</dd>
-          <dt>Signature expected</dt>
-          <dd data-testid="job-last-expected-sig">{signature.expected}</dd>
           <dt>Signed text</dt>
           <dd>
             <pre>{signature.signedText.slice(0, BODY_SHOWN)}</pre>

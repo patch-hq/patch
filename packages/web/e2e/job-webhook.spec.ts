@@ -46,7 +46,7 @@ const REJECTED = {
     method: 'POST',
     headers: { 'x-todoist-hmac-sha256': '••••', 'content-type': 'application/json' },
     body: '{"event_name":"item:added","event_data":{"id":"6X7r","project_id":"p1"}}',
-    signature: { received: 'abc=', expected: 'def=', signedText: '{"event_name":"item:added"}' },
+    signature: { received: 'abc=', signedText: '{"event_name":"item:added"}' },
   },
 };
 
@@ -244,7 +244,6 @@ test.describe('webhook', () => {
     await expect(page.getByTestId('job-last-received-sig')).toBeHidden();
     await page.getByTestId('job-last-details').locator('> summary').click();
     await expect(page.getByTestId('job-last-received-sig')).toHaveText('abc=');
-    await expect(page.getByTestId('job-last-expected-sig')).toHaveText('def=');
   });
 
   test('a retired listener shows its problem and cannot be enabled as it is', async ({ page }) => {

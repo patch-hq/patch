@@ -182,7 +182,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect(terminal.statusCode).toBe(403);
         expect(terminal.json()).toEqual({
           error: 'needs_person',
-          message: expect.stringContaining('needs a person on a surface'),
+          message: expect.stringContaining('needs a person in the Patch app'),
         });
         expect((await built.app.inject({ method: 'POST', url })).statusCode).toBe(401);
         // A chat's tools have no such operation: the request is not one the server answers as done.
@@ -243,6 +243,31 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         };
         expect(await read('web')).toContain('first-secret');
         expect(await read('terminal')).not.toContain('first-secret');
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('takes full access from the jobs it reaches when a handshake sets the secret', async () => {
+      const { built, api, send } = await setup();
+      try {
+        const made = await api('POST', '/api/addresses', {
+          name: 'Notion',
+          check,
+          handshake: notion,
+        });
+        const { id } = made.body.address;
+        const job = built.jobs.create({
+          name: 'on notion',
+          trigger: { type: 'webhook', address: id },
+          action: ACTION,
+        });
+        built.jobs.setOutsideAccess(job.id, 'granted');
+        // Anyone who knows the URL can be first in the window.
+        const offer = await send(`/api/webhooks/${id}`, { verification_token: 'theirs' });
+        expect(offer.json()).toEqual({ status: 'handshake' });
+        expect(built.jobs.getAddress(id)?.secret).toBe('theirs');
+        expect(built.jobs.get(job.id)?.outsideAccess).toBeUndefined();
       } finally {
         await built.app.close();
       }

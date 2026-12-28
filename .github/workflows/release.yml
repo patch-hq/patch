@@ -25,7 +25,10 @@
 # tag.yml as the commit lands. Only the `mac-sign` job sees the
 # Developer ID certificate and the Apple key, and it too installs nothing.
 #
-# Secrets:
+# Every secret is held in a GitHub environment only main may use (deploy.md § Secrets).
+# On another branch a run builds and tests, and signs, publishes and deploys nothing.
+#
+# Secrets, in `release` but for Cloudflare's, which are in `relay`:
 #   PATCH_RELEASE_SIGNING_KEY        the project release key: signs release.json, which every
 #                                    updater verifies against release/patch-release.pub
 #   PATCH_ARTIFACT_SIGNING_KEY       the ed25519 key hosts from before release.json verify
@@ -47,15 +50,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      rehearsal:
-        description: Build, sign with the real keys and verify, but publish and deploy nothing
-        type: boolean
-        default: false
-      without_mac:
-        description: In a rehearsal only, skip the Mac job (for when no macOS runner is to be had)
-        type: boolean
-        default: false
 
 # What every job gets unless it says otherwise: enough to check the commit out.
 permissions:
@@ -64,10 +58,9 @@ permissions:
 # One release runs at a time and is never cancelled. Of the pushes that land
 # meanwhile only the newest waits (GitHub replaces a waiting run with a newer
 # one), so the release that follows is always for the newest commit and
-# everything in between is collapsed into it. A rehearsal publishes nothing, so
-# it queues only behind rehearsals of its own branch.
+# everything in between is collapsed into it. Another branch queues only behind itself.
 concurrency:
-  group: ${{ inputs.rehearsal && format('rehearsal-{0}', github.ref) || 'release' }}
+  group: ${{ github.ref == 'refs/heads/main' && 'release' || github.ref }}
   cancel-in-progress: false
 
 # A download that has stalled is dropped after 20 seconds and tried again by the checkout
@@ -447,7 +440,7 @@ jobs:
   # the uploads take a quarter of an hour, and nothing else waits for them. Until the
   # app lands, this release carries the last one (the `sign` job).
   mac:
-    if: github.repository == 'patch-hq/patch' && !(inputs.rehearsal && inputs.without_mac)
+    if: github.repository == 'patch-hq/patch'
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     # Builds the host unsigned: this job runs dependency code, so it holds no
     # certificate. `mac-sign` signs what it uploads. Reads the previous release, to
@@ -524,7 +517,11 @@ jobs:
   # mac-app.yml's `sign` hold. It installs nothing and runs one script, which uses
   # Node and Apple's tools only. It does not wait for the tests: what is published does.
   mac-sign:
+    if: github.ref == 'refs/heads/main'
     needs: [mac]
+    environment:
+      name: release
+      deployment: false
     # A job of its own, in its own throwaway VM on main, so no dependency code runs
     # where the certificate is.
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
@@ -592,7 +589,7 @@ jobs:
   # Starts the Mac app's own run, when something inside the app changed. It publishes
   # nothing until this run's release is out, so an app never outruns its tests.
   mac-app:
-    if: github.repository == 'patch-hq/patch' && !inputs.rehearsal && github.ref == 'refs/heads/main' && needs.mac.outputs.build == 'true'
+    if: needs.mac.outputs.build == 'true'
     needs: [mac, mac-sign]
     runs-on: ubuntu-latest
     permissions:
@@ -601,21 +598,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run mac-app.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID" -f "sha=$GITHUB_SHA"
-
-  # A rehearsal takes the app through the same workflow, as part of its own run.
-  mac-app-rehearsal:
-    if: github.repository == 'patch-hq/patch' && inputs.rehearsal && !inputs.without_mac
-    needs: [mac, mac-sign]
-    # What mac-app.yml's jobs ask for: a run that grants less does not start.
-    permissions:
-      contents: write
-      actions: read
-    uses: ./.github/workflows/mac-app.yml
-    secrets: inherit
-    with:
-      run: ${{ github.run_id }}
-      sha: ${{ github.sha }}
-      rehearsal: true
 
   # The Linux desktop app: one x86_64 AppImage carrying the server release and
   # the linux-x64 host build from the `host` job, so "On this computer" works with
@@ -767,14 +749,17 @@ jobs:
   # changed, because a deploy restarts every channel and drops each relayed
   # connection once (both ends redial). Then /healthz has to answer every time,
   # not once, and the relay's behaviour tests run against the live address. Only
-  # main deploys: a run dispatched on another branch must not put that branch live,
-  # and a rehearsal deploys nothing. It waits for the update proof, so a release the
+  # main deploys: a run dispatched on another branch must not put that branch live.
+  # It waits for the update proof, so a release the
   # proof stops deploys nothing; the change rides on the next release, which compares
   # with the last one published.
   #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
   relay:
-    if: github.repository == 'patch-hq/patch' && !inputs.rehearsal && github.ref == 'refs/heads/main'
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
     needs: [tests, proof]
+    environment:
+      name: relay
+      deployment: false
     runs-on: ubuntu-latest
     # Reads the releases, to find the commit the relay was last deployed from.
     permissions:
@@ -846,25 +831,8 @@ jobs:
   # being released that imports only Node's own modules. What it signs is then
   # checked with the runner's own ssh-keygen and sha256sum against the committed
   # public key, and nothing is added to the folder after that.
-  #
-  # Only main publishes. A rehearsal (the `rehearsal` input, on any branch) does
-  # all of it with the real keys, signing under a namespace no updater accepts,
-  # and stops before `gh release create` — how a
-  # change to the release itself is proved before it merges.
   sign:
-    # Every build and the update proof must have succeeded. The one exception is
-    # the Mac job a rehearsal was asked to skip, and a rehearsal publishes nothing.
-    if: >-
-      !cancelled() && github.repository == 'patch-hq/patch' &&
-      (github.ref == 'refs/heads/main' || inputs.rehearsal) &&
-      needs.tests.result == 'success' && needs.server.result == 'success' &&
-      needs.proof.result == 'success' &&
-      needs.host.result == 'success' && needs.linux-desktop.result == 'success' &&
-      needs.android.result == 'success' && needs.tv.result == 'success' &&
-      needs.mobile-update.result == 'success' &&
-      ((needs.mac.result == 'success' && needs.mac-sign.result == 'success' &&
-        needs.mac-verify.result == 'success') ||
-       (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
     needs:
       [
         tests,
@@ -879,12 +847,15 @@ jobs:
         tv,
         mobile-update,
       ]
+    environment:
+      name: release
+      deployment: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
     # Never while mac-app.yml is putting an app into the release before this one.
     concurrency:
-      group: publish${{ inputs.rehearsal && format('-{0}', github.run_id) || '' }}
+      group: publish
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -914,7 +885,6 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "NAMESPACE=${{ inputs.rehearsal && 'patch-release-rehearsal' || 'patch-release' }}" >> "$GITHUB_ENV"
       # Each artifact into its own folder, then only the ones named here into
       # assets/. The run also holds artifacts kept for reading a failed run
       # (screenshots, the unsigned Mac build, the tests' own), never release files.
@@ -967,7 +937,7 @@ jobs:
           fetch "$zip" "$zip.blockmap" "$dmg"
           for name in "$zip" "$zip.blockmap" "$dmg"; do test -f "$name"; done
           grep -qF "$zip" latest-mac.yml
-          (cd "$GITHUB_WORKSPACE" && bash scripts/check-release.sh "$RUNNER_TEMP/carried" "${prev#dev-}" patch-release)
+          (cd "$GITHUB_WORKSPACE" && bash scripts/check-release.sh "$RUNNER_TEMP/carried" "${prev#dev-}")
           rm release.json release.json.sig
           if [ "$APP_CHANGED" = false ]; then
             jq -c --arg release "$VERSION" '.release = $release' desktop-latest.json > stamped && mv stamped desktop-latest.json
@@ -1040,21 +1010,10 @@ jobs:
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
           PATCH_ARTIFACT_SIGNING_KEY="$keys/artifact.key" \
           PATCH_UPDATE_SIGNING_KEY="$keys/update.key" \
-          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$GITHUB_SHA" \
-            ${{ inputs.rehearsal && '--rehearsal' || '' }}
+          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$GITHUB_SHA"
       - name: Verify the signature and every file against the committed key
-        run: bash scripts/check-release.sh assets "$VERSION" "$NAMESPACE"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ inputs.rehearsal }}
-        with:
-          name: rehearsal-signed
-          if-no-files-found: error
-          path: |
-            assets/release.json
-            assets/release.json.sig
-            assets/host-latest-*.json
+        run: bash scripts/check-release.sh assets "$VERSION"
       - name: Publish the release
-        if: ${{ !inputs.rehearsal }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
