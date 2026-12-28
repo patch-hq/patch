@@ -1,4 +1,4 @@
-Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.
+Wake this chat with each matching request. May ask the user first. Lasts until you unsubscribe.
 [param] webhook: Webhook name.
 [param] webhook: Webhook name.
 [param] group: Group name.
