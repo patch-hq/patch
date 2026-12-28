@@ -76,11 +76,8 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
     called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
       async (req, reply, caller) => {
         const withState = req.query.saved === 'true';
-        // What the user put on a page is for whoever may change the chat.
-        const row = withState
-          ? await chatToChange(deps, req, reply, caller, req.params.id)
-          : await knownChat(deps, reply, req.params.id);
-        if (!row) return reply;
+        // An agent reads the pages of the chats it reaches, as it may change them.
+        if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
         const wantArchived = req.query.archived === 'true';
         const archivedState = readArchived(deps.artifactsDir, req.params.id);
         const artifacts = [...(await latestArtifacts(deps.records, req.params.id)).values()]
