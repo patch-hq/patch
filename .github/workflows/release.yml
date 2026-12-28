@@ -6,8 +6,8 @@
 # Each push to main is tested and built in the same run: the builds start with
 # the tests rather than after them, and nothing is signed, published or deployed
 # until that commit's tests have passed.
-#   stable   `node scripts/promote.mjs <version>` re-publishes a dev release,
-#            unchanged, as v<version>
+#   stable   promote.yml publishes a dev release's files again as v<version>,
+#            signed as stable
 #
 # Servers follow a channel (`patch-server channel dev|stable`), mirror its
 # newest release and update themselves; hosts, the desktop app and the phone

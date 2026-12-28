@@ -90,20 +90,25 @@ patch-server channel stable    # only promoted releases (the default)
 patch-server channel off       # follow nothing
 ```
 
-To mark a dev build stable — the same files, re-published, no rebuild:
+To mark a dev build stable — the same files, published again and signed as stable, no rebuild:
 
 ```sh
-node scripts/promote.mjs 1.1.42    # or no argument for the newest dev build
+v=1.1.42 api=repos/patch-hq/patch/git
+gh api $api/refs -f ref=refs/tags/v$v -f sha="$(gh api $api/ref/tags/dev-$v --jq .object.sha)"
+gh workflow run promote.yml -R patch-hq/patch -f version=$v
 ```
+
+Then approve the run: it waits for the `stable` environment's reviewer. The tag is
+made here because GitHub does not let a workflow tag a commit whose workflow files
+differ from main's. If the run fails, start it again; the tag stays.
 
 A build whose own Mac app has not landed yet is not promoted.
 
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:
 `Patch-mac-arm64.zip`, `Patch-mac-arm64.dmg`, `Patch-linux-x86_64.AppImage`,
-`Patch-android.apk` and `install.sh`. A release missing one, or missing
-`release.json` or `release.json.sig`, is not promoted. The signature made for
-the dev build covers the stable release too, because the files are the same.
+`Patch-android.apk` and `install.sh`. A release missing one, or whose signature
+does not verify, is not promoted.
 
 To try a change to the release itself: `gh workflow run release.yml --ref <branch>`.
 It builds everything and runs the tests and the update proof. Only main signs, so the signing jobs first run when the change merges.
@@ -129,8 +134,9 @@ anything secret-shaped in the files a push changes.
 ## Secrets
 
 The release workflow's secrets are listed at the top of `release.yml`. Each is held
-in a GitHub environment (`release`, `relay`, `ios`) whose deployment rule is the
-`main` branch alone: `gh secret set <NAME> --env <environment>`, never without
+in a GitHub environment (`release`, `stable`, `relay`, `ios`) whose deployment rule is the
+`main` branch alone (`stable` holds a second copy of `PATCH_RELEASE_SIGNING_KEY`, and
+also needs its reviewer's approval): `gh secret set <NAME> --env <environment>`, never without
 `--env`, because a workflow on any pushed branch can read a repository secret.
 Copies of
 every signing key are in the operator's password manager; losing the Android
