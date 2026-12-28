@@ -1,14 +1,5 @@
 import type { ComponentProps, JSX } from 'react';
-import {
-  parseDecisionTurn,
-  type TrackNav,
-  QUEUE_EDIT_LABEL,
-  QUEUE_PROMOTE_LABEL,
-  QUEUE_REMOVE_LABEL,
-  creditPause,
-  queueChip,
-  type CreditPause,
-} from '@patch/wire';
+import { parseDecisionTurn, type TrackNav, creditPause, type CreditPause } from '@patch/wire';
 import { DecisionRecordCard } from './DecisionRecordCard.js';
 import { useMemo, useState } from 'react';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
@@ -40,9 +31,7 @@ import {
   Quote,
   Mic,
   Pencil,
-  ArrowUp,
 } from 'lucide-react';
-import { CloseIcon } from '../../components/icons.js';
 import { MessageAttachments } from './MessageAttachments.js';
 import { CallMark } from './NoticeLines.js';
 import {
@@ -58,6 +47,7 @@ import {
 } from './messageParts.js';
 import { openPath } from '../../lib/open.js';
 import { DeliveryLine } from './DeliveryStatus.js';
+import { QueuedTools } from './QueuedTools.js';
 
 /**
  * One message turn. Only a turn this device sent and the log has not taken (or the server holds) follows the
@@ -154,9 +144,6 @@ function MessageEntryBody({
     () => (pauseKey === undefined ? null : (JSON.parse(pauseKey) as CreditPause)),
     [pauseKey],
   );
-  // A message held for an away host is said once, by its delivery line; the chip keeps what only it says.
-  const heldDelivery = entry.delivery?.reason === 'host_away' ? undefined : entry.delivery;
-  const chip = queueChip({ position: queuePos ?? 1, delivery: heldDelivery, pause });
   // Hover button + right-click "Open side thread" on ANY message, user or agent.
   const sideThreadMenu = useContextMenu();
   // What "Send to new chat" carries: the selection made inside this message when the menu was opened, else the whole message.
@@ -431,55 +418,16 @@ function MessageEntryBody({
       ) : null}
       {/* A parked turn shows a chip saying when it goes in. */}
       {entry.queued ? (
-        <div
-          className="queued-tools"
-          data-testid="queued-tools"
-          data-tone={chip.tone}
-          role="group"
-          aria-label={chip.text}
-          title={chip.title}
-        >
-          {entry.localId && onPromote ? (
-            <button
-              type="button"
-              className="queued-icon queued-promote"
-              data-testid="queued-promote"
-              aria-label={QUEUE_PROMOTE_LABEL}
-              title={QUEUE_PROMOTE_LABEL}
-              onClick={() => onPromote(entry.localId!)}
-              onMouseEnter={() => onPromoteHover?.(entry.localId!)}
-              onMouseLeave={() => onPromoteHover?.(null)}
-              onFocus={() => onPromoteHover?.(entry.localId!)}
-              onBlur={() => onPromoteHover?.(null)}
-            >
-              <ArrowUp size={16} aria-hidden="true" />
-            </button>
-          ) : null}
-          {isQueuedEdit && draft === null ? (
-            <button
-              type="button"
-              className="queued-icon queued-edit"
-              data-testid="queued-edit"
-              aria-label={QUEUE_EDIT_LABEL}
-              title={QUEUE_EDIT_LABEL}
-              onClick={() => setDraft(entry.content ?? '')}
-            >
-              <Pencil size={15} aria-hidden="true" />
-            </button>
-          ) : null}
-          {entry.localId && onUnqueue ? (
-            <button
-              type="button"
-              className="queued-icon queued-remove"
-              data-testid="queued-remove"
-              aria-label={QUEUE_REMOVE_LABEL}
-              title={QUEUE_REMOVE_LABEL}
-              onClick={() => onUnqueue(entry.localId!)}
-            >
-              <CloseIcon />
-            </button>
-          ) : null}
-        </div>
+        <QueuedTools
+          entry={entry}
+          queuePos={queuePos}
+          delivery={delivery}
+          pause={pause}
+          onPromote={onPromote}
+          onPromoteHover={onPromoteHover}
+          onEdit={isQueuedEdit && draft === null ? () => setDraft(entry.content ?? '') : undefined}
+          onUnqueue={onUnqueue}
+        />
       ) : null}
       {delivery && deliveryId ? (
         <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />

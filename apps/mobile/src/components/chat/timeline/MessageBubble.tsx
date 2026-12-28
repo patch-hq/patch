@@ -20,7 +20,7 @@ import { MessageBody } from './MessageBody';
 import { DecisionRecordCard } from './DecisionRecordCard';
 import { MessageFooter } from './MessageFooter';
 import type { QueuedActions } from '../../MessageActions';
-import { promoteMessage, unqueueMessage } from '@patch/client';
+import { canSendNow, promoteMessage, unqueueMessage } from '@patch/client';
 
 /**
  * One message: a user's turn is a bubble, the assistant's reply plain text at full width. Only a turn this
@@ -95,9 +95,10 @@ function MessageBubbleBody({
   const queued: QueuedActions | undefined =
     entry.queued && queuePos !== undefined && localId !== undefined
       ? {
-          promote: modelHasCapability(model, 'interrupt')
-            ? () => promoteMessage(chatId, localId)
-            : undefined,
+          promote:
+            modelHasCapability(model, 'interrupt') && canSendNow(entry, delivery)
+              ? () => promoteMessage(chatId, localId)
+              : undefined,
           edit:
             onQueuedDraft && queuedDraft === undefined
               ? () => onQueuedDraft(localId, entry.content ?? '')
