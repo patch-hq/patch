@@ -72,7 +72,11 @@ export function deriveBadge(row: BadgeRow): DisplayBadge {
     case 'running':
       return 'working';
   }
-  if (isHostAway(row.chatStatus)) return 'away';
+  return isHostAway(row.chatStatus) ? 'away' : badgeAtRest(row);
+}
+
+/** The badge once no turn needs the user or is running: also what a chat had left when its host went away. */
+export function badgeAtRest(row: BadgeRow): DisplayBadge {
   // A chat that does not need the user (settled above) but has a goal still open is still working.
   if (goalSetOpen(row.goalSet)) return 'working';
   // Only a positive count is work in flight; null is "nobody measured". A chat
