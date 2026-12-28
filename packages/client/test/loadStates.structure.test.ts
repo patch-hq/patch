@@ -65,7 +65,6 @@ const OWN_FAILURE = new Set([
   'packages/web/src/components/ArtifactShare.tsx',
   // A card in the transcript: it says what it could not read and its click still opens the thing.
   'packages/web/src/components/ViewCard.tsx',
-  'packages/web/src/chat/timeline/WebhookSubscriptionCard.tsx',
   'packages/web/src/chat/timeline/messageParts.tsx',
   // Background reads that draw nothing of their own (counts, menus, the shell's own queries).
   'packages/web/src/AppShell.tsx',
