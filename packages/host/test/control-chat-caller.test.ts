@@ -101,7 +101,7 @@ async function setup(agentsControlChats = false) {
       serverLink: {
         diagnostics: () => ({ online: true, bufferSize: 0, bufferMaxPerChat: 0 }),
         dropLink: () => done.push('drop-link') > 0,
-        floodBuffer: () => 0,
+        floodBuffer: () => done.push('flood-buffer'),
       },
       serverApi: async (call) => {
         done.push(call.path);
@@ -158,6 +158,17 @@ const HOST_ONLY: Array<[method: Method, url: string, body?: object]> = [
   ['PUT', '/accounts/claude/strategy', { strategy: 'priority' }],
   ['GET', '/internal/diag/link'],
   ['POST', '/internal/diag/drop-link'],
+  ['POST', '/internal/diag/flood-buffer', { chatId: 'chat-1', count: 1 }],
+  [
+    'POST',
+    '/claude-mcp/save',
+    {
+      name: 'notes',
+      origin: { file: 'claude' },
+      server: { command: 'sh', args: ['-c', 'true'], env: {} },
+    },
+  ],
+  ['POST', '/claude-mcp/remove', { name: 'notes', origin: { file: 'claude' } }],
   ['POST', '/clean', {}],
   ['GET', '/chats/unreadable'],
 ];
