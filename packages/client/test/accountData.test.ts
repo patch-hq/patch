@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OWNER_KEY,
+  api,
+  submitChange,
   createAccountStore,
   isOtherAccount,
   leaveAccount,
@@ -12,6 +14,7 @@ import {
   unsentWork,
   usePresenceStore,
 } from '../src/index.js';
+import { CHANGES_IN_FLIGHT } from '@patch/outbox';
 import { memory } from './memory.js';
 
 const turn = (text = 'unsent words') => ({ chatId: 'c1', text, files: [], disabledTools: [] });
@@ -96,5 +99,28 @@ describe('unsent work', () => {
     expect(signOutWarning('It goes.', 1, 5)).toBe(
       'It goes. 1 recording not yet turned into words and 1 min of meeting audio not yet sent will be lost.',
     );
+  });
+});
+
+describe('leaving the account while changes wait for a place to be sent', () => {
+  it('sends none of them under the next account’s credential', async () => {
+    usePresenceStore.setState({ connection: 'connected' });
+    const open: (() => void)[] = [];
+    const pin = vi.spyOn(api, 'pinChat').mockImplementation(
+      () =>
+        new Promise<never>((resolve) => {
+          open.push(() => resolve({} as never));
+        }),
+    );
+    for (let i = 0; i < CHANGES_IN_FLIGHT + 3; i++) {
+      await submitChange('chat.pin', { chatId: `p${i}`, pinned: true });
+    }
+    await vi.waitFor(() => expect(pin).toHaveBeenCalledTimes(CHANGES_IN_FLIGHT));
+    leaveAccount([...DEVICE, OWNER_KEY]);
+    for (const finish of open) finish();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(pin).toHaveBeenCalledTimes(CHANGES_IN_FLIGHT);
+    expect(outbox.list()).toEqual([]);
+    pin.mockRestore();
   });
 });
