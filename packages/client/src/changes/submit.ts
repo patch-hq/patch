@@ -1,6 +1,6 @@
-import { errorCopy, type ChatForkRequestEvent } from '@patch/wire';
-import { platform } from '../platform.js';
+import type { ChatForkRequestEvent } from '@patch/wire';
 import { outbox } from '../delivery/outbox.js';
+import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { changeFrames } from './frames.js';
 import { answerLane, changeKinds, type ChangeBody, type ChangeName } from './kinds.js';
 
@@ -29,9 +29,7 @@ export function submitChange<N extends ChangeName>(name: N, body: ChangeBody<N>)
 
 /** Make a change nobody waits on: if the device cannot even store it, say so. */
 export function changeNow<N extends ChangeName>(name: N, body: ChangeBody<N>): void {
-  submitChange(name, body).catch((e: unknown) =>
-    platform().toast.error(errorCopy.failed('send'), { detail: e as Error }),
-  );
+  submitChange(name, body).then(storageWorked, sendRefused);
 }
 
 /** The host echoed an answer: it is done, whichever surface sent it and whether or not this run was waiting on it. */

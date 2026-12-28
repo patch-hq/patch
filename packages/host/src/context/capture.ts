@@ -20,8 +20,7 @@ import type { AppendedPiece } from '../chat/appendedPrompt.js';
 import { joinAppended } from '../chat/appendedPrompt.js';
 import type { ChatPart } from '../chat/context.js';
 import type { TurnRun } from '../chat/turnRun.js';
-import { chatDirOf, patchHomeOf } from '../meta.js';
-import { chatClaudeDir } from '../claudeSessionStore.js';
+import { patchHomeOf } from '../meta.js';
 import { mcpServerInstructions } from '../mcpClient.js';
 import { discoverSkills, skillCatalogueText } from '../projectSkills.js';
 import type { ExtraMcpServer } from '../providers/claude/env.js';
@@ -116,7 +115,7 @@ export class ContextCapture {
     const { chatId } = run;
     const provider = providerForModel(input.options.model);
     try {
-      const base = this.gather(provider, input, chatId);
+      const base = this.gather(provider, input);
       const prior = this.chats.get(chatId);
       const init = base.traits.reportsInit ? prior?.init : undefined;
       this.chats.set(chatId, { base, init });
@@ -145,7 +144,7 @@ export class ContextCapture {
   }
 
   /** What the manifest needs from this turn, read now. Throws only for what cannot be a section. */
-  private gather(provider: ProviderId, input: TurnCapture, chatId: string): CaptureInputs {
+  private gather(provider: ProviderId, input: TurnCapture): CaptureInputs {
     const { options, pieces } = input;
     const { context: traits } = harnessTraitsForModel(options.model);
     // The text each provider is actually sent: some change it on the way (Codex drops sentences that are Claude Code's).
@@ -158,10 +157,9 @@ export class ContextCapture {
     const reads = traits.loadsUserFiles
       ? readUserFiles({
           configDir: realClaudeConfigDir(),
-          chatConfigDir: chatClaudeDir(chatDirOf(this.host.metaStore, chatId)),
+          memoryDir: options.memory?.dir,
           cwd: options.cwd,
           projectFolder: projectFolder(options),
-          memoryOff: options.memoryEnabled === false,
         })
       : { files: [], failures: [] };
     let skillCatalogue: string | undefined;

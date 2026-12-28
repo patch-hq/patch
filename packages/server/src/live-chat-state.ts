@@ -268,6 +268,11 @@ export class LiveChatState implements ChatState {
     return this.refresh(chatId, facts, { tell: false, own: true });
   }
 
+  async refuseHeldSpawn(chatId: string, message: string): Promise<ChatStateEvent | null> {
+    if (!(await this.edits.releaseHeldSpawn(chatId))) return null;
+    return this.markHeldExpired(chatId, message);
+  }
+
   onStatus(listener: (event: ChatStateEvent) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);

@@ -105,6 +105,61 @@ describe('a new chat held on the device', () => {
   });
 });
 
+describe('a refused change to a chat the server has', () => {
+  it('leaves the row as the server has it, with the line, Send again and Discard', async () => {
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'old1',
+        hostId: 'd1',
+        name: 'Kept',
+        folder: '/p',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        lastUpdated: 1,
+      } as never,
+    ]);
+    const archiveChat = vi.fn().mockRejectedValue(new Error('folder_not_found'));
+    mockClientApi({ archiveChat });
+    usePresenceStore.setState({ connection: 'connected' });
+    await submitChange('chat.archive', { chatId: 'old1', archived: true });
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure).toBeDefined());
+    const r = renderRN(<ChatRowItem chatId="old1" />);
+    await actAsync(flush);
+    expect(refreshRoster).toHaveBeenCalled();
+    expect(textOf(findHost(r.root, byTestId('row-note-old1')))).toMatch(/^Not sent/);
+    await actAsync(async () =>
+      findHost(r.root, byTestId('row-send-again-old1')).props['onPress'](),
+    );
+    await vi.waitFor(() => expect(archiveChat).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure).toBeDefined());
+    await actAsync(async () => findHost(r.root, byTestId('row-discard-old1')).props['onPress']());
+    expect(outbox.list()).toHaveLength(0);
+  });
+
+  it('brings the server’s row back when its hour runs out, which no event announces', async () => {
+    vi.useFakeTimers();
+    try {
+      await submitChange('chat.archive', { chatId: 'old1', archived: true });
+      expect(refreshRoster).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(61 * 60_000);
+      expect(refreshRoster).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not ask for the chat list when a message, not a change, is refused', async () => {
+    await sendMessage('old1', 'hello');
+    const turn = outbox.list()[0]!;
+    outbox.refuse('old1', turn.localId, 'Host refused', 'nope');
+    await actAsync(flush);
+    expect(outbox.list()[0]?.failure).toBeDefined();
+    expect(refreshRoster).not.toHaveBeenCalled();
+  });
+});
+
 describe('a change that is dropped', () => {
   it('asks the server for the chat list again, so its rows come back', async () => {
     await submitChange('chat.pin', { chatId: 'a', pinned: true });

@@ -702,11 +702,13 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
         cwd: '/tmp',
         abortController: ac,
         oauthAccessToken: 'tok',
-        memoryEnabled: false,
+        memoryEnabled: true,
+        memory: { dir: '/chat/memory', restricted: () => false },
       }),
     );
     expect(calls[1]!.options['settings']).toMatchObject({
-      autoMemoryEnabled: false,
+      autoMemoryEnabled: true,
+      autoMemoryDirectory: '/chat/memory',
     });
   });
 

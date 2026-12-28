@@ -17,6 +17,7 @@ import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
+import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { useChatStore } from '../chat/store.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
@@ -48,8 +49,12 @@ export function asOutboxFailure(e: unknown, site: 'spawn' | 'host', canHold = tr
 }
 
 /** A chat the server has never heard of or no longer holds: the change has nothing left to apply to. */
-const goneOnNotFound = (entry: { name: string }): boolean =>
+const chatGone = (entry: { name: string }): boolean =>
   entry.name.startsWith('chat.') && entry.name !== 'chat.spawn';
+
+/** Something whose removal was asked for is already not there. */
+const alreadyDeleted = (entry: { name: string }): boolean =>
+  (changeKinds[entry.name as ChangeName] as { deletes?: true } | undefined)?.deletes === true;
 
 export const outbox = new Outbox({
   storage: {
@@ -93,10 +98,14 @@ export const outbox = new Outbox({
       const answer = await kind.send(entry.body, signal, entry.localId);
       changeLanded.emit({ name: entry.name, body: entry.body, answer, gone: false });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404 && goneOnNotFound(entry)) {
-        useChatStore.getState().removeChat(entry.lane);
-        changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
-        return;
+      // The server's own not-found code, never a bare 404: a proxy answers those, and must not drop a chat.
+      if (e instanceof ApiError && e.isNotFound) {
+        if (chatGone(entry)) {
+          useChatStore.getState().removeChat(entry.lane);
+          changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
+          return;
+        }
+        if (alreadyDeleted(entry)) return;
       }
       throw e instanceof TryLater
         ? e
@@ -199,12 +208,14 @@ export async function sendTurn(
 ): Promise<string | null> {
   try {
     const edit = useToolsStore.getState().takeEdit(turn.chatId);
-    return await outbox.enqueue(
+    const id = await outbox.enqueue(
       { disabledTools: edit ?? [], ...(edit ? { toolsChanged: true as const } : {}), ...turn },
       localId,
     );
+    storageWorked();
+    return id;
   } catch (err) {
-    platform().toast.error(errorCopy.failed('send'), { detail: err as Error });
+    sendRefused(err);
     return null;
   }
 }

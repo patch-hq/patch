@@ -8,7 +8,6 @@ import { ledgerAdd, type Draft } from './draft.js';
 export function shouldIgnore(d: Draft, event: WireEvent): boolean {
   const id = 'chatId' in event && typeof event.chatId === 'string' ? event.chatId : undefined;
   if (id === undefined) return false;
-  if (d.ledger.retracted.has(id)) return true;
   if (event.type === 'chat.error' && id === 'pending-spawn') return true;
 
   const rostered = d.ledger.rostered.has(id);

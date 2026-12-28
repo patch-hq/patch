@@ -2,7 +2,7 @@
 // (spec/03 § Cross-chat tools), so a host that relays an agent's request without checking opens nothing.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { WireEvent } from '@patch/wire';
+import { NEEDS_PERSON_ERROR, type WireEvent } from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -134,6 +134,20 @@ describe('an agent’s REST calls, held to the account switch by the server', ()
     expect((await list('child')).status).toBe(200);
     expect((await list('stranger')).status).toBe(403);
     expect((await list('elsewhere')).status).toBe(403);
+  });
+
+  it('switch on: jobs are still closed to an agent here, so its host holds every job it writes', async () => {
+    await setSwitch(true);
+    for (const [method, path] of [
+      ['POST', '/api/jobs'],
+      ['PATCH', '/api/jobs/j1'],
+      ['POST', '/api/jobs/j1/enable'],
+      ['POST', '/api/jobs/j1/run'],
+    ] as const) {
+      const res = await rig.bridge(HOST, method, path, {}, AGENT);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.body, `${method} ${path}`).toMatchObject({ error: NEEDS_PERSON_ERROR });
+    }
   });
 
   it('the host itself, and an agent with the switch on, are shown the whole account', async () => {
