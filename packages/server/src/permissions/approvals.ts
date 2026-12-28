@@ -57,7 +57,7 @@ export class Approvals {
     private readonly now: () => number,
     logger: Pick<Logger, 'error'>,
   ) {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    mkdirSync(dir, { recursive: true });
     const found: Approval[] = [];
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
