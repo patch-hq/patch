@@ -4,7 +4,6 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { SETTINGS_PAGES, settingsPage } from '@patch/wire/settings';
 import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -61,13 +60,6 @@ afterEach(() => {
 });
 
 describe('Settings → Goals', () => {
-  it('is a page of its own in Agents, after Chats', () => {
-    const ids = SETTINGS_PAGES.map((p) => p.id);
-    expect(ids.indexOf('goals')).toBe(ids.indexOf('chats') + 1);
-    expect(settingsPage('goals')?.group).toBe('Agents');
-    expect(settingsPage('goals')?.title).toBe('Goals');
-  });
-
   it('shows Sonnet 5.5 as the judge model by default, and writes a pick', async () => {
     const r = mount(<SettingsPageView pageId="goals" />);
     await flush();

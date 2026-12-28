@@ -4,12 +4,12 @@
    chat panel) then leaked `padding: 12px; margin: 12px 0; border-radius:
    var(--radius)` onto the 8px sidebar dot — a 32px blob over the row title.
    Keep the `badge-` prefix so a future bare `.working`/`.done`/`.read` rule
-   cannot do the same. Guarded by e2e/status-badge-size.spec.ts. */
+   cannot do the same. Guarded by the class-name contract in StatusBadge.test.tsx. */
 .badge {
   /* ONE FOOTPRINT (spec/14 § Status badges). Every state occupies the same
      16px box, so the sidebar's status column reads as a line of equal marks
      that differ by hue and shape only. The three dot states are a 10px disc
-     (the element itself, measured by e2e/status-badge-size.spec.ts); the drawn
+     (the element itself); the drawn
      states override to the full box and centre a glyph whose outer size matches
      the disc. A badge that grows its own box pushes the row title out of place
      and stops reading as a status marker, which is how the sidebar came to show

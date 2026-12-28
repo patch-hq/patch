@@ -3,7 +3,16 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -79,6 +88,18 @@ test('the sign job installs nothing and runs one script', () => {
     'node scripts/sign-release.mjs',
   ]);
   for (const uses of jobs.sign.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+});
+
+test('the signing script runs with no other file of the repository beside it', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'patch-sign-alone-')));
+  try {
+    const script = join(dir, 'sign-release.mjs');
+    copyFileSync(new URL('./sign-release.mjs', import.meta.url), script);
+    const run = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    assert.match(run.stderr, /^sign-release: /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('an app is published only under the certificate installed apps have', () => {

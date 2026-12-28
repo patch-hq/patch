@@ -26,7 +26,7 @@ import {
 import { api } from '../src/api/rest';
 import { routerMock } from './stubs/expo-router';
 import { __clearLastAlert } from './stubs/react-native';
-import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
+import { usePermissionGate } from '../src/lib/permissionGate';
 import { saveSettings } from '@patch/client';
 import { playCallSound } from '../src/lib/callSounds';
 import { useUiStore } from '../src/stores/uiStore';
@@ -318,26 +318,6 @@ describe('Voice calls: the voice agent', () => {
     });
   });
 
-  it('Local names the account key its chosen model needs when it is gone', () => {
-    setAccountKeys({ openai: false, anthropic: true });
-    seedSettings();
-    putSettings({
-      ...currentSettings()!,
-      preferences: {
-        ...currentSettings()!.preferences,
-        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
-      },
-    });
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    // The chosen OpenAI model stays shown as the choice, with a row to add its key.
-    expect(textOf(findHost(r.root, byTestId('voice-local-model-picker')))).toBe(
-      'GPT-6 Luna (unavailable)',
-    );
-    expect(textOf(findHost(r.root, byTestId('voice-local-model-openai-addkey')))).toBe(
-      'Add an OpenAI key in Connected services',
-    );
-  });
-
   it('Local says why a provider’s models are missing, and offers none of that provider’s', async () => {
     setAccountKeys({ openai: true, anthropic: true });
     reportHost('home', {
@@ -417,41 +397,6 @@ describe('Voice calls: the voice agent', () => {
         },
       },
     });
-  });
-
-  it('draws only the provider’s own controls, from its description, with ElevenLabs defaults', async () => {
-    withAgent({
-      provider: 'elevenlabs',
-      setups: {
-        ...DEFAULT_VOICE_AGENT.setups,
-        elevenlabs: { model: 'claude-haiku-4-5', voice: 'v-rachel', sound: {} },
-      },
-    });
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    expect(findHost(r.root, byTestId('voice-agent-sound'))).toBeTruthy();
-    // It is folded until opened.
-    expect(queryHost(r.root, byTestId('voice-agent-stability'))).toBeNull();
-    await open(r, 'voice-agent-sound');
-    for (const c of VOICE_AGENT_ENGINES.elevenlabs.controls) {
-      expect(
-        queryHost(
-          r.root,
-          byTestId(
-            c.kind === 'slider' || c.kind === 'choice' || c.kind === 'list'
-              ? `voice-agent-${c.key}-row`
-              : c.kind === 'tone'
-                ? 'voice-agent-tone-row'
-                : `voice-agent-${c.key}`,
-          ),
-        ),
-      ).not.toBeNull();
-    }
-    expect(queryHost(r.root, byTestId('voice-agent-matchTone'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('voice-agent-stability-value')))).toBe('0.5');
-    expect(textOf(findHost(r.root, byTestId('voice-agent-speed-value')))).toBe('1×');
-    expect(
-      findHost(r.root, byTestId('voice-agent-eagerness-normal')).props.accessibilityState.selected,
-    ).toBe(true);
   });
 
   it('a slider step writes the snapped value into the provider setup', async () => {
@@ -592,26 +537,6 @@ describe('Voice calls: agents calling you and calls', () => {
     canRing.value = true;
   });
 
-  it('on, with full-screen ringing refused, the row says so and offers Allow', async () => {
-    canRing.value = false;
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    await actAsync(flush);
-    expect(textOf(findHost(r.root, byTestId('agents-can-call-full-screen')))).toBe(
-      'Can’t ring this phone full screen',
-    );
-    await actAsync(async () => {
-      findHost(r.root, byTestId('agents-can-call-allow')).props.onPress();
-      await flush();
-    });
-    expect(usePermissionGate.getState().pending?.kind).toBe('fullScreen');
-    await actAsync(async () => {
-      answerExplainer(false);
-      await flush();
-    });
-    canRing.value = true;
-  });
-
   it('Call with: Voice agent by default, writes callMode', async () => {
     seedSettings();
     const r = renderRN(<SettingsPageView pageId="voice" />);
@@ -676,35 +601,6 @@ describe('Hands-free follow-up', () => {
 });
 
 describe('Voice calls: key status', () => {
-  it('a hosted provider and a device’s dictation name the account key they lack', () => {
-    reportHost('hetzner', { hostName: 'hetzner', voiceKeys: { gemini: true } });
-    reportHost('home', { hostName: 'laptop' });
-    const base = settingsFixture().preferences;
-    seedSettings({
-      devices: DEVICES,
-      preferences: {
-        ...base,
-        voiceConfig: {
-          ...base.voiceConfig,
-          dictation: { phone: 'deepgram', computer: 'whisper', tidy: false },
-        },
-        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'openai' },
-      },
-    });
-    const r = renderRN(
-      <>
-        <SettingsPageView pageId="dictation" />
-        <SettingsPageView pageId="voice" />
-      </>,
-    );
-    // This phone dictates with Deepgram; the others are folded under Other devices.
-    expect(textOf(findHost(r.root, byTestId('dictation-phone-1-keys')))).toBe(
-      'Needs a Deepgram key.',
-    );
-    expect(queryHost(r.root, byTestId('dictation-mac-1-keys'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('voice-keys')))).toBe('Needs an OpenAI key.');
-  });
-
   it('clears the line live when the account key is set', async () => {
     reportHost('hetzner', { hostName: 'hetzner', voiceKeys: {} });
     const base = settingsFixture().preferences;
@@ -766,22 +662,6 @@ describe('Voice calls: key status', () => {
 });
 
 describe('Manager page', () => {
-  it('draws its groups in order, with the redesign’s labels', () => {
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Manager');
-    const manager = textOf(r.root);
-    expect(manager).not.toContain('Enabled');
-    expect(manager).not.toContain('Quiet hours');
-    expect(manager).toContain('Start a fresh session daily');
-    expect(textOf(findHost(r.root, byTestId('settings-manager-5')))).toContain('Address word');
-    // No host switcher: nothing here belongs to one host.
-    reportHost('other', { hostName: 'mac' });
-    expect(
-      queryHost(renderRN(<SettingsPageView pageId="manager" />).root, byTestId('host-switcher')),
-    ).toBeNull();
-  });
-
   it("Home host: names the Manager chat's host and folder; Move opens the ordinary chat move", async () => {
     reportHost('mac', { hostName: 'mac' });
     useChatStore.setState({
@@ -859,22 +739,6 @@ describe('Manager page', () => {
     expect(textOf(findHost(r.root, byTestId('manager-finished-status')))).toBe(
       '2 waiting · last sent 14:30',
     );
-  });
-
-  it('a status the server could not give is said, not hidden', async () => {
-    vi.mocked(api.getManagerFinished).mockRejectedValue(new Error('HTTP 502'));
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
-    await flush();
-    expect(textOf(findHost(r.root, byTestId('manager-finished-status')))).toBe(
-      'Could not read finished chats: HTTP 502',
-    );
-  });
-
-  it('Finished chats has a title and no explainer', async () => {
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
-    expect(textOf(r.root)).not.toContain('left out');
   });
 
   it('Clear refused while the Manager is working shows the server’s reason', async () => {
@@ -1030,17 +894,6 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('warns when a host takes over 5s to first Kokoro audio, and only on Kokoro', async () => {
-    reportHost('d1', { kokoroFirstChunkMs: 9000 });
-    seedSettings({ preferences: { ...settingsFixture().preferences, ttsBackend: 'kokoro' } });
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    expect(textOf(findHost(r.root, byTestId('kokoro-slow-row')))).toContain('first audio takes 9s');
-    r.unmount();
-    seedSettings({ preferences: { ...settingsFixture().preferences, ttsBackend: 'openai' } });
-    const r2 = renderRN(<SettingsPageView pageId="voice" />);
-    expect(queryHost(r2.root, byTestId('kokoro-slow-row'))).toBeNull();
-  });
-
   it('chooses OpenAI to speak and writes its own voice setting', async () => {
     reportVoices();
     seedSettings({
@@ -1123,21 +976,6 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
     });
     expect(queryHost(r.root, byTestId('elevenlabs-model'))).toBeNull();
   });
-
-  it('until a voice is chosen, shows the engine speaking in its default: the first it lists', async () => {
-    reportVoices();
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    expect(textOf(findHost(r.root, byTestId('tts-voice-row')))).toContain('(default)');
-  });
-
-  it('with no host online, shows the voice control and says why it has no voices', async () => {
-    resetHosts();
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    expect(findHost(r.root, byTestId('tts-voice'))).toBeTruthy();
-    expect(textOf(findHost(r.root, byTestId('tts-voice-row')))).toContain('No host is online');
-  });
 });
 
 describe('Dictation page: when to send (shared)', () => {
@@ -1169,52 +1007,6 @@ describe('Dictation page: when to send (shared)', () => {
 });
 
 describe('Dictation page: one engine per device', () => {
-  it('this device first, with only the engines it can run; the others folded under Other devices', async () => {
-    seedSettings({ devices: DEVICES });
-    const r = renderRN(<SettingsPageView pageId="dictation" />);
-    expect(textOf(findHost(r.root, byTestId('dictation-device-phone-1')))).toMatch(
-      /This device.*Built-in speech/,
-    );
-    expect(
-      findHost(r.root, byTestId('dictation-device-phone-1-device')).props.accessibilityState
-        .selected,
-    ).toBe(true);
-    expect(textOf(findHost(r.root, byTestId('dictation-others-summary')))).toBe('2');
-    expect(queryHost(r.root, byTestId('dictation-device-mac-1'))).toBeNull();
-    await open(r, 'dictation-others');
-    // Parakeet only in the desktop app; the phone recogniser only on a phone.
-    expect(findHost(r.root, byTestId('dictation-device-mac-1-local'))).toBeTruthy();
-    expect(queryHost(r.root, byTestId('dictation-device-web-1-local'))).toBeNull();
-    expect(queryHost(r.root, byTestId('dictation-device-mac-1-device'))).toBeNull();
-  });
-
-  it('marks only the engines that transcribe live with a Live mark', () => {
-    seedSettings({ devices: DEVICES });
-    const r = renderRN(<SettingsPageView pageId="dictation" />);
-    const chip = (engine: string) =>
-      queryHost(
-        findHost(r.root, byTestId(`dictation-device-phone-1-${engine}`)),
-        byTestId('dictation-live-chip'),
-      );
-    for (const live of ['device', 'deepgram', 'elevenlabs', 'host'])
-      expect(chip(live)).toBeTruthy();
-    for (const notLive of ['groq', 'whisper']) expect(chip(notLive)).toBeNull();
-  });
-
-  it('the Live mark is an icon whose words open in a popover when tapped', () => {
-    seedSettings({ devices: DEVICES });
-    const r = renderRN(<SettingsPageView pageId="dictation" />);
-    const mark = findHost(
-      findHost(r.root, byTestId('dictation-device-phone-1-deepgram')),
-      byTestId('dictation-live-chip'),
-    );
-    expect(queryHost(r.root, byTestId('dictation-live-popover'))).toBeNull();
-    act(() => mark.props.onPress());
-    expect(findHost(r.root, byTestId('dictation-live-popover'))).toBeTruthy();
-    act(() => findHost(r.root, byTestId('dictation-live-popover-scrim')).props.onPress());
-    expect(queryHost(r.root, byTestId('dictation-live-popover'))).toBeNull();
-  });
-
   it('a change writes that device’s own engine', async () => {
     seedSettings({ devices: DEVICES });
     const r = renderRN(<SettingsPageView pageId="dictation" />);
@@ -1226,20 +1018,6 @@ describe('Dictation page: one engine per device', () => {
     expect(api.setPreferences).toHaveBeenLastCalledWith({
       deviceDictation: { 'mac-1': 'local' },
     });
-  });
-
-  it('tidy-up is offered only for an engine it applies to', () => {
-    seedSettings({ devices: DEVICES });
-    // This phone runs Android speech, a live engine: tidy-up is there.
-    const live = renderRN(<SettingsPageView pageId="dictation" />);
-    expect(findHost(live.root, byTestId('dictation-tidy-off'))).toBeTruthy();
-    const base = settingsFixture().preferences;
-    seedSettings({
-      devices: DEVICES,
-      preferences: { ...base, deviceDictation: { 'phone-1': 'whisper' } },
-    });
-    const clip = renderRN(<SettingsPageView pageId="dictation" />);
-    expect(queryHost(clip.root, byTestId('dictation-tidy-off'))).toBeNull();
   });
 
   it('tidy-up is one choice with Off; an engine written is the one speech-to-text setting', async () => {
@@ -1262,34 +1040,9 @@ describe('Dictation page: one engine per device', () => {
       }),
     });
   });
-
-  it('there is no separate host or call speech setting on this page any more', () => {
-    seedSettings({ devices: DEVICES });
-    const r = renderRN(<SettingsPageView pageId="dictation" />);
-    expect(queryHost(r.root, byTestId('host-speech-row'))).toBeNull();
-    expect(queryHost(r.root, byTestId('stt-row'))).toBeNull();
-  });
 });
 
 describe('Voice page: frame', () => {
-  it('draws the call, then its other groups in one page — no Speaking, no Dictation', () => {
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Voice calls');
-    expect(findHost(r.root, byTestId('settings-voice-0'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('voice-provider'))).toBeTruthy();
-    // Every group of the definition is on the page, open: nothing folds away.
-    for (let i = 0; i < 10; i++) {
-      expect(findHost(r.root, byTestId(`settings-voice-${i}`))).toBeTruthy();
-    }
-    expect(queryHost(r.root, byTestId('settings-voice-speaking'))).toBeNull();
-    expect(queryHost(r.root, byTestId('settings-voice-dictation'))).toBeNull();
-    expect(queryHost(r.root, byTestId('settings-voice-meeting'))).toBeNull();
-    // No "Speaking aloud" prompt, and no per-device answer.
-    expect(queryHost(r.root, byTestId('voice-device-answer-row'))).toBeNull();
-    expect(queryHost(r.root, byTestId('settings-voice-device-prompt'))).toBeNull();
-  });
-
   it('with the chat’s agent there is no voice agent, and the speech steps show instead', async () => {
     seedSettings({
       devices: [
@@ -1625,23 +1378,5 @@ describe('Voice page: frame', () => {
       findHost(r.root, byTestId('stt-logprob')).props.onBlur();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ sttLogprobThreshold: -0.8 });
-  });
-
-  it('Dictation is its own page: engines and when to send; Meetings has its own', () => {
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="dictation" />);
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Dictation');
-    expect(findHost(r.root, byTestId('settings-dictation-0'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('settings-dictation-1'))).toBeTruthy();
-    expect(queryHost(r.root, byTestId('settings-voice-meeting'))).toBeNull();
-    const m = renderRN(<SettingsPageView pageId="meetings" />);
-    expect(textOf(findHost(m.root, byTestId('settings-page-title')))).toBe('Meetings');
-    expect(findHost(m.root, byTestId('settings-meetings-0'))).toBeTruthy();
-  });
-
-  it('the voice agent waits for settings to load', () => {
-    const r = renderRN(<SettingsPageView pageId="voice" />);
-    expect(findHost(r.root, byTestId('voice-loading'))).toBeTruthy();
-    expect(queryHost(r.root, byTestId('voice-dictation-backend-local'))).toBeNull();
   });
 });

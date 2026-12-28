@@ -18,12 +18,18 @@ describe('defineCallAwakeTask', () => {
   });
 
   it('never settles by itself, so only the native side ends it', async () => {
-    defineCallAwakeTask();
-    const task = registered.get(CALL_AWAKE_TASK)!();
-    const settled = await Promise.race([
-      task({}).then(() => 'settled'),
-      new Promise((r) => setTimeout(() => r('pending'), 50)),
-    ]);
-    expect(settled).toBe('pending');
+    vi.useFakeTimers();
+    try {
+      defineCallAwakeTask();
+      const task = registered.get(CALL_AWAKE_TASK)!();
+      let settled = false;
+      void task({}).then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(settled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

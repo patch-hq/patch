@@ -61,38 +61,6 @@ test.describe('hovering a message shows the real time it arrived', () => {
 
     // Part of the hover meta strip, not a bubble of its own.
     await expect(page.getByTestId('msg-meta').getByTestId('msg-time')).toHaveCount(1);
-    await expect(time).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  });
-
-  test('the meta strip names the host and model', async ({ page }) => {
-    // chat_bus lives on host `dev-host` and runs `claude-sonnet-4-6`.
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await page.clock.setFixedTime(CREATED_AT);
-    await applyEvent(page, { ...assistantMessage(9100, CREATED_AT), chatId: 'chat_bus' });
-
-    const meta = page.getByTestId('msg-meta').last();
-    const host = meta.getByTestId('msg-meta-host');
-    const model = meta.getByTestId('msg-meta-model');
-    await expect(host).toHaveText('dev-host');
-    await expect(model).toHaveText('claude-sonnet-4-6');
-    const [h, m] = await Promise.all([host.boundingBox(), model.boundingBox()]);
-    expect(m!.x).toBeGreaterThan(h!.x);
-  });
-
-  test('a user message shows its time but not the host or model', async ({ page }) => {
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await page.clock.setFixedTime(CREATED_AT);
-    await applyEvent(page, {
-      ...assistantMessage(9101, CREATED_AT),
-      chatId: 'chat_bus',
-      role: 'user',
-      content: 'a question from me',
-    } as unknown as WireEvent);
-
-    const bubble = page.getByTestId('msg').filter({ hasText: 'a question from me' });
-    await expect(bubble.getByTestId('msg-time')).toHaveCount(1);
-    await expect(bubble.getByTestId('msg-meta-host')).toHaveCount(0);
-    await expect(bubble.getByTestId('msg-meta-model')).toHaveCount(0);
   });
 
   test('the date is prepended when the turn was not from today', async ({ page }) => {
@@ -124,4 +92,90 @@ test.describe('hovering a message shows the real time it arrived', () => {
     // The strip still holds the message's tools; it just carries no time.
     await expect(page.getByTestId('msg-meta').last()).not.toContainText(/\d:\d\d/);
   });
+});
+
+// The meta strip's layout: on a wide panel it stacks in the gutter beside the
+// turn, on a narrow one it sits under it, and the side-thread / copy / retry
+// tools share it.
+test.describe('the meta strip sits beside or under the message', () => {
+  async function show(
+    page: import('@playwright/test').Page,
+    width: number,
+    content: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(HARNESS);
+    await page.clock.setFixedTime(CREATED_AT);
+    await applyEvent(page, {
+      type: 'chat.message',
+      chatId: CHAT_ID,
+      content,
+      seq: 9100,
+      createdAt: CREATED_AT,
+      role: 'assistant',
+      ...extra,
+    } as unknown as WireEvent);
+  }
+
+  for (const [label, width, inGutter] of [
+    ['wide', 1600, true],
+    ['narrow', 900, false],
+  ] as const) {
+    test(`${label} panel: meta strip ${inGutter ? 'beside' : 'under'} the message, tools inside it`, async ({
+      page,
+    }) => {
+      await show(page, width, 'here is the answer', { branchable: true });
+      const msg = page.getByTestId('msg').filter({ hasText: 'here is the answer' });
+      const meta = msg.getByTestId('msg-meta');
+      await expect(meta).toHaveCSS('opacity', '0');
+      await msg.locator('.content').hover();
+      await expect(meta).toHaveCSS('opacity', '1');
+      const m = await meta.boundingBox();
+      const content = await msg.locator('.content').boundingBox();
+      if (!m || !content) throw new Error('missing boxes');
+
+      if (inGutter) {
+        expect(m.x).toBeGreaterThanOrEqual(content.x + content.width);
+        expect(m.y).toBeLessThan(content.y + 40);
+        const host = await meta.getByTestId('msg-meta-host').boundingBox();
+        const model = await meta.getByTestId('msg-meta-model').boundingBox();
+        if (!host || !model) throw new Error('missing host/model');
+        expect(model.y).toBeGreaterThanOrEqual(host.y + host.height - 1);
+        expect(model.x + model.width).toBeLessThanOrEqual(m.x + m.width + 1);
+        expect(m.x + m.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      } else {
+        expect(m.y).toBeGreaterThanOrEqual(content.y + content.height - 1);
+      }
+
+      for (const id of ['msg-side-thread-trigger', 'msg-copy-trigger']) {
+        const b = await meta.getByTestId(id).boundingBox();
+        if (!b) throw new Error(`${id} is not inside the meta strip`);
+        expect(b.x).toBeGreaterThanOrEqual(m.x - 1);
+        expect(b.x + b.width).toBeLessThanOrEqual(m.x + m.width + 1);
+      }
+      const copy = await meta.getByTestId('msg-copy-trigger').boundingBox();
+      const time = await meta.getByTestId('msg-time').boundingBox();
+      if (!copy || !time) throw new Error('missing boxes');
+      if (inGutter) {
+        expect(time.y).toBeGreaterThanOrEqual(copy.y + copy.height - 1);
+      } else {
+        expect(Math.abs(copy.y + copy.height / 2 - (time.y + time.height / 2))).toBeLessThan(6);
+      }
+    });
+  }
+
+  for (const role of ['user', 'assistant'] as const) {
+    test(`wide panel: a short ${role} message shows its whole meta strip`, async ({ page }) => {
+      await show(page, 1600, 'ok', { role, seq: 9200 });
+      const msg = page
+        .getByTestId('msg')
+        .filter({ has: page.locator('.content', { hasText: /^ok$/ }) });
+      await msg.locator('.content').hover();
+      const box = await msg.boundingBox();
+      const meta = await msg.getByTestId('msg-meta').boundingBox();
+      if (!box || !meta) throw new Error('missing boxes');
+      expect(meta.y + meta.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
+    });
+  }
 });

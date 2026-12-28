@@ -10,6 +10,7 @@
 
 import React from 'react';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
+import { landDictatedWords } from '../src/lib/dictationWords';
 import { Keyboard, __setWindowDimensions } from 'react-native';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -35,6 +36,12 @@ import { seedDictation, settingsFixture, putSettings } from './testUtils/setting
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
+
+const transcribe = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/dictation', async (orig) => ({
+  ...(await orig<typeof dictationModule>()),
+  transcribeReading: transcribe,
+}));
 
 vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), uploadAttachment: vi.fn() },
@@ -372,5 +379,104 @@ describe('Composer — a phone with no room', () => {
     expect(finish).toHaveBeenCalledWith(false);
     expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('No space to record');
     expect(queryHost(r.root, byTestId('dictation-level'))).toBeNull();
+  });
+});
+
+describe('Composer — caret after dictation', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    seedDictation('whisper');
+  });
+
+  function factoryFor(outcome: DictationOutcome): typeof dictationModule.startDictation {
+    return vi.fn(
+      (
+        _chat: string,
+        _onPartial: unknown,
+        _onError: unknown,
+        _onPreviewError: unknown,
+        options: { onFrame?: (pcm: Int16Array) => void },
+      ): DictationHandle => {
+        // What the microphone gave: a partial or failed ending is read from it.
+        options.onFrame?.(new Int16Array(16_000).fill(3));
+        return { finish: vi.fn(async () => outcome) };
+      },
+    ) as unknown as typeof dictationModule.startDictation;
+  }
+
+  const input = (r: ReturnType<typeof renderRN>) => findHost(r.root, byType('TextInput'));
+
+  async function dictate(r: ReturnType<typeof renderRN>): Promise<void> {
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+  }
+
+  it('sits at the end of dictated words in an empty draft', async () => {
+    const r = renderRN(
+      <Composer
+        chatId="c1"
+        folder="work"
+        dictationFactory={factoryFor({ kind: 'text', text: 'hello there' })}
+      />,
+    );
+    await dictate(r);
+    expect(input(r).props['value']).toBe('hello there');
+    expect(input(r).props['selection']).toEqual({ start: 11, end: 11 });
+  });
+
+  it('sits at the end after words appended to existing text', async () => {
+    useComposerDraftStore.getState().setDraft('c1', 'typed');
+    const r = renderRN(
+      <Composer
+        chatId="c1"
+        folder="work"
+        dictationFactory={factoryFor({ kind: 'text', text: 'more' })}
+      />,
+    );
+    await dictate(r);
+    expect(input(r).props['value']).toBe('typed more');
+    expect(input(r).props['selection']).toEqual({ start: 10, end: 10 });
+  });
+
+  it('follows the words read from the device after a partial ending', async () => {
+    transcribe.mockResolvedValue('half heard');
+    const r = renderRN(
+      <Composer
+        chatId="c1"
+        folder="work"
+        dictationFactory={factoryFor({ kind: 'partial', text: 'half heard', reason: 'died' })}
+      />,
+    );
+    await dictate(r);
+    expect(input(r).props['value']).toBe('half heard');
+    expect(input(r).props['selection']).toEqual({ start: 10, end: 10 });
+  });
+
+  it('follows words delivered through the word sink', async () => {
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    await actAsync(() => {
+      landDictatedWords('c1', false, 'from the pill');
+    });
+    expect(input(r).props['value']).toBe('from the pill');
+    expect(input(r).props['selection']).toEqual({ start: 13, end: 13 });
+  });
+
+  it('hands control back once the user types or moves the cursor', async () => {
+    const r = renderRN(
+      <Composer
+        chatId="c1"
+        folder="work"
+        dictationFactory={factoryFor({ kind: 'text', text: 'abc' })}
+      />,
+    );
+    await dictate(r);
+    await actAsync(() => {
+      input(r).props['onSelectionChange']({ nativeEvent: { selection: { start: 1, end: 1 } } });
+    });
+    expect(input(r).props['selection']).toBeUndefined();
   });
 });

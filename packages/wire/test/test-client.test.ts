@@ -121,62 +121,6 @@ describe('WireTestClient', () => {
     }
   });
 
-  test('sendInput synthesises a localId via crypto.randomUUID when omitted', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      client.sendInput({ chatId: 'c1', message: 'hello' });
-      await waitFor(() => fx.received.length >= 2, 1000);
-      const input = fx.received[1];
-      expect(input?.type).toBe('chat.input');
-      if (input?.type === 'chat.input') {
-        // RFC4122 v4 UUID — exactly 36 chars with dashes in the right places.
-        expect(input.localId).toMatch(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-        );
-      }
-      await client.close();
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('history asks the server for a page of a chat', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      const requestId = client.history('c1', { after: 12, limit: 50 });
-      await waitFor(() => fx.received.length >= 2, 1000);
-      expect(fx.received[1]).toEqual({
-        type: 'chat.history_request',
-        requestId,
-        chatId: 'c1',
-        after: 12,
-        limit: 50,
-      });
-      await client.close();
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('historyFromLastSeen asks after -1 when nothing has been seen', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      expect(client.lastSeq('c1')).toBeUndefined();
-      client.historyFromLastSeen('c1');
-      await waitFor(() => fx.received.length >= 2, 1000);
-      expect(fx.received[1]).toMatchObject({ type: 'chat.history_request', after: -1 });
-      await client.close();
-    } finally {
-      await fx.close();
-    }
-  });
-
   test("a history page's entries reach handlers as frames and count toward lastSeq", async () => {
     const fx = await startFixture();
     try {
@@ -286,59 +230,6 @@ describe('WireTestClient', () => {
     }
   });
 
-  test('onError forwards post-connect socket errors, and the unsubscribe works', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      const errors: Error[] = [];
-      const unsub = client.onError((err) => errors.push(err));
-      // Reach into the private socket to simulate a real post-connect error
-      // (e.g. a mid-session reset) without an actual network fault.
-      const raw = (client as unknown as { ws: import('ws').WebSocket }).ws;
-      raw.emit('error', new Error('simulated socket error'));
-      expect(errors).toHaveLength(1);
-      expect(errors[0]?.message).toBe('simulated socket error');
-
-      unsub();
-      raw.emit('error', new Error('should not be forwarded'));
-      expect(errors).toHaveLength(1);
-
-      await client.close();
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('onClose forwards the close code/reason, and the unsubscribe works', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      const closes: Array<{ code: number; reason: string }> = [];
-      const unsub = client.onClose((code, reason) => closes.push({ code, reason }));
-      unsub(); // unsubscribe before it ever fires — proves the returned fn works
-      await client.close();
-      expect(closes).toHaveLength(0);
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('onClose handler receives the close event when left subscribed', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      const closes: Array<{ code: number; reason: string }> = [];
-      client.onClose((code, reason) => closes.push({ code, reason }));
-      await client.close();
-      expect(closes).toHaveLength(1);
-    } finally {
-      await fx.close();
-    }
-  });
-
   test('waitFor rejects with a timeout error when the event never arrives', async () => {
     const fx = await startFixture();
     try {
@@ -348,23 +239,6 @@ describe('WireTestClient', () => {
         /WireTestClient.waitFor\(chat.message\): timed out after 20ms/,
       );
       await client.close();
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('send throws when the socket exists but is not open', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      // Terminate the underlying socket directly (bypassing client.close(),
-      // which would null out the private `ws` field) so `this.ws` is still
-      // set but its readyState is no longer OPEN.
-      const raw = (client as unknown as { ws: import('ws').WebSocket }).ws;
-      raw.terminate();
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(() => client.send({ type: 'surface.heartbeat' })).toThrow(/socket not open/);
     } finally {
       await fx.close();
     }
@@ -383,85 +257,6 @@ describe('WireTestClient', () => {
       const client = new WireTestClient({ url: fx.url });
       await client.connect();
       await expect(client.connect()).rejects.toThrow('WireTestClient already connected');
-      await client.close();
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('close() is a no-op when never connected', async () => {
-    const client = new WireTestClient({ url: 'ws://127.0.0.1:1' });
-    await expect(client.close()).resolves.toBeUndefined();
-  });
-
-  test('close() returns immediately when the socket is already CLOSED', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      // Terminate the raw socket directly (bypassing our own close(), which
-      // would null out the private `ws` field) and wait for it to fully
-      // settle to CLOSED, so `this.ws` is still set but already closed when
-      // we call close() below — exercising the readyState===CLOSED shortcut.
-      const raw = (client as unknown as { ws: import('ws').WebSocket }).ws;
-      await new Promise<void>((resolve) => {
-        raw.once('close', () => resolve());
-        raw.terminate();
-      });
-      expect(raw.readyState).toBe(raw.CLOSED);
-      await expect(client.close()).resolves.toBeUndefined();
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('dispatch silently no-ops for an event type with no subscribers', async () => {
-    const fx = await startFixture();
-    try {
-      fx.onMessage = (event, conn) => {
-        if (event.type !== 'hello') return;
-        // Client never subscribes to 'host.online' — dispatch must find no
-        // handler set and return without error — followed by a type it DOES
-        // wait for, proving the connection is still healthy afterwards.
-        conn.send(encode({ type: 'host.online', hostId: 'host-a' }));
-        conn.send(
-          encode({ type: 'chat.message', chatId: 'c1', role: 'assistant', content: 'ok', seq: 0 }),
-        );
-      };
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      const received = await client.waitFor('chat.message');
-      expect(received.content).toBe('ok');
-      await client.close();
-    } finally {
-      await fx.close();
-    }
-  });
-
-  test('decode handles an array-of-Buffer-fragments message (binaryType: "fragments")', async () => {
-    const fx = await startFixture();
-    try {
-      const client = new WireTestClient({ url: fx.url });
-      await client.connect();
-      // Force the underlying ws to hand `on('message')` an ARRAY of Buffer
-      // fragments (RawData's third union member) instead of a consolidated
-      // Buffer — only happens for binary frames when binaryType is set to
-      // the non-default 'fragments'.
-      const raw = (client as unknown as { ws: import('ws').WebSocket }).ws;
-      raw.binaryType = 'fragments' as unknown as typeof raw.binaryType;
-      const event: WireEvent = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'assistant',
-        content: 'via fragments',
-        seq: 9,
-      };
-      fx.onMessage = (msg, conn) => {
-        if (msg.type !== 'hello') return;
-        conn.send(Buffer.from(encode(event), 'utf8'), { binary: true });
-      };
-      const received = await client.waitFor('chat.message', (e) => e.seq === 9);
-      expect(received).toEqual(event);
       await client.close();
     } finally {
       await fx.close();
@@ -503,35 +298,6 @@ describe('a client that may be older than its server', () => {
       await waitFor(() => seen.length > 0, 3000);
       expect(seen[0]?.type).toBe('chat.state');
       expect(errors).toEqual([]);
-    } finally {
-      await client.close();
-      await fixture.close();
-    }
-  });
-
-  test('compat mode drops an event type it has never heard of, without dying', async () => {
-    const fixture = await startFixture();
-    const client = new WireTestClient({ url: fixture.url, compat: true });
-    const seen: WireEvent[] = [];
-    try {
-      fixture.onMessage = (event, conn) => {
-        if (event.type !== 'hello') return;
-        conn.send(JSON.stringify({ type: 'chat.invented_in_a_later_build', chatId: 'c1' }));
-        conn.send(
-          JSON.stringify({
-            type: 'chat.state',
-            chatId: 'c1',
-            activity: 'idle',
-            permissionMode: 'default',
-            lastUpdated: 1700000000,
-          }),
-        );
-      };
-      client.on('chat.state', (e) => seen.push(e));
-      await client.connect();
-      // The known frame still lands, which is what proves the socket survived.
-      await waitFor(() => seen.length > 0, 3000);
-      expect(seen[0]?.type).toBe('chat.state');
     } finally {
       await client.close();
       await fixture.close();

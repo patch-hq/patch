@@ -71,6 +71,10 @@ describe('creditPause', () => {
     expect(creditPauseText(offline!)).toBe('no connection');
     expect(creditPause(undefined)).toBeNull();
   });
+  it('carries the stated reset time of a credit wait', () => {
+    const row = { chatStatus: { state: 'paused', reason: 'session', resetsAt: 5_000 } };
+    expect(creditPause(row)).toEqual({ kind: 'limit', scope: 'session', resetsAt: 5_000 });
+  });
   it('never promises a reset that has passed, nor one a person must act on', () => {
     expect(creditPauseText({ kind: 'limit', scope: 'week', resetsAt: NOW - 1 }, NOW)).toBe(
       'waiting for credit · resuming…',

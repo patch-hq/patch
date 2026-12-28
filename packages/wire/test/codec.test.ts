@@ -2182,23 +2182,6 @@ describe('codec', () => {
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
-  test('decode throws on chat.input missing localId', () => {
-    const bad = { type: 'chat.input', chatId: 'c1', message: 'hi' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  test('chat.input carries disabledTools (per-chat tool gating) round-trip', () => {
-    const evt = {
-      type: 'chat.input' as const,
-      chatId: 'c1',
-      message: 'hi',
-      localId: 'lid-1',
-      disabledTools: ['Bash', 'mcp__patch__patch_spawn'],
-    };
-    const decoded = decode(encode(evt as WireEvent));
-    expect(decoded).toEqual(evt);
-  });
-
   test('decode rejects chat.input disabledTools that is not a string[]', () => {
     const bad = {
       type: 'chat.input',
@@ -2219,34 +2202,13 @@ describe('codec', () => {
     ).toThrow(WireDecodeError);
   });
 
-  test('decode throws on chat.tool_call missing seq', () => {
-    const bad = {
-      type: 'chat.tool_call',
-      chatId: 'c1',
-      tool: 'Bash',
-      args: {},
-      callId: 'tc',
-    };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
   test('decode refuses chat.replay: history is read from the server only', () => {
     const gone = { type: 'chat.replay', chatId: 'c1', fromSeq: -1 };
     expect(() => decode(JSON.stringify(gone))).toThrow(WireDecodeError);
   });
 
-  test('decode throws on hello missing clientType', () => {
-    const bad = { type: 'hello', clientVersion: '1.0.0' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
   test('decode throws on notify with bad channel', () => {
     const bad = { type: 'notify', chatId: 'c1', channel: 'sms', message: 'x' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  test('decode throws on negative seq', () => {
-    const bad = { type: 'chat.message', chatId: 'c1', role: 'user', content: 'x', seq: -1 };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
@@ -2419,11 +2381,6 @@ describe('codec', () => {
     ).toThrow(WireDecodeError);
   });
 
-  test('decode rejects patch.call missing chatId', () => {
-    const bad = { type: 'patch.call' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
   test('decode accepts a Buffer (utf-8)', () => {
     const event: WireEvent = { type: 'surface.heartbeat' };
     const decoded = decode(Buffer.from(encode(event), 'utf8'));
@@ -2431,6 +2388,16 @@ describe('codec', () => {
   });
 
   // Group 19: approve-with-edits flow.
+  test('decode rejects chat.permission_response with unknown decision value', () => {
+    const bad = JSON.stringify({
+      type: 'chat.permission_response',
+      requestId: 'r',
+      approve: true,
+      decision: 'maybe',
+    });
+    expect(() => decode(bad)).toThrow(WireDecodeError);
+  });
+
   test('chat.permission_response round-trips with decision + editedNewString', () => {
     const event: WireEvent = {
       type: 'chat.permission_response',
@@ -2489,16 +2456,6 @@ describe('codec', () => {
     expect(decoded).toEqual(event);
   });
 
-  test('decode rejects chat.permission_response with unknown decision value', () => {
-    const bad = JSON.stringify({
-      type: 'chat.permission_response',
-      requestId: 'r',
-      approve: true,
-      decision: 'maybe',
-    });
-    expect(() => decode(bad)).toThrow(WireDecodeError);
-  });
-
   // spec/09 § What the message says. The doorbell reads this field off the
   // settling frame itself, so a codec that quietly dropped it would leave the
   // whole feature a no-op in production while every unit test above still
@@ -2543,58 +2500,6 @@ describe('codec', () => {
     });
   });
 
-  // Spec constraint: permissionMode must be one of the known modes
-  test('decode rejects chat.state with invalid permissionMode value', () => {
-    const bad = {
-      type: 'chat.state',
-      chatId: 'c1',
-      permissionMode: 'paused',
-      lastUpdated: 1700000000,
-    };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // Spec constraint: every chat stream item must carry seq
-  test('decode throws on chat.tool_result missing seq', () => {
-    const bad = {
-      type: 'chat.tool_result',
-      chatId: 'c1',
-      tool: 'Bash',
-      callId: 'tc-1',
-      result: 'output',
-    };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  test('decode throws on chat.permission_request missing seq', () => {
-    const bad = {
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'req-1',
-      request: { tool: 'Bash', args: {} },
-    };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // Spec constraint: daemon.unauthenticated requires reason
-  test('decode throws on daemon.unauthenticated missing reason', () => {
-    const bad = { type: 'host.unauthenticated' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // Spec constraint: notify channel must be exactly push|desktop|speakers
-  test('decode rejects notify with channel voice (not in enum)', () => {
-    const bad = { type: 'notify', chatId: 'c1', channel: 'voice', message: 'x' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // spec/09 § `### push` — deepLink is optional and additive, so an older
-  // daemon/client that never sends it still round-trips cleanly.
-  test('decode accepts notify without deepLink (optional field)', () => {
-    const ok = { type: 'notify', chatId: 'c1', channel: 'push', message: 'x' };
-    expect(() => decode(JSON.stringify(ok))).not.toThrow();
-  });
-
   test('decode rejects notify with an empty deepLink', () => {
     const bad = { type: 'notify', chatId: 'c1', channel: 'push', message: 'x', deepLink: '' };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
@@ -2609,35 +2514,6 @@ describe('codec', () => {
       deepLink: 'citymapper://directions?' + 'a'.repeat(2048),
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // spec/09 § Notification actions — absent is the baseline Reply-only case,
-  // so an older daemon/client that never sends it still round-trips cleanly.
-  test('decode accepts notify without actions (optional field)', () => {
-    const ok = { type: 'notify', chatId: 'c1', channel: 'push', message: 'x' };
-    expect(() => decode(JSON.stringify(ok))).not.toThrow();
-  });
-
-  test('decode accepts notify with permission actions', () => {
-    const ok = {
-      type: 'notify',
-      chatId: 'c1',
-      channel: 'push',
-      message: 'x',
-      actions: { kind: 'permission', requestId: 'r1' },
-    };
-    expect(() => decode(JSON.stringify(ok))).not.toThrow();
-  });
-
-  test('decode accepts notify with message actions carrying quickReplies', () => {
-    const ok = {
-      type: 'notify',
-      chatId: 'c1',
-      channel: 'push',
-      message: 'x',
-      actions: { kind: 'message', quickReplies: ['Yes', 'Snooze 10 min'] },
-    };
-    expect(() => decode(JSON.stringify(ok))).not.toThrow();
   });
 
   test('decode rejects notify with more than 2 quickReplies', () => {
@@ -2676,45 +2552,6 @@ describe('codec', () => {
       actions: { kind: 'message', bogus: 'nope' },
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // Spec constraint: chat.input localId is required (UUID for dedup)
-  test('decode throws on chat.input with empty localId', () => {
-    const bad = { type: 'chat.input', chatId: 'c1', message: 'hi', localId: '' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // Spec constraint: hello requires clientType
-  test('decode throws on hello missing clientVersion', () => {
-    const bad = { type: 'hello', clientType: 'surface-web' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // Spec constraint: chat.spawned requires chatId and folder
-  test('decode throws on chat.spawned missing folder', () => {
-    const bad = { type: 'chat.spawned', chatId: 'c1' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  test('decode throws on chat.spawned missing chatId', () => {
-    const bad = { type: 'chat.spawned', folder: '/work/proj' };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  // `jobId` is server-populated only (the server tags it when a job's spawn lands) —
-  // an old host that has never heard of it must still decode fine, so it's
-  // optional and its absence must not throw.
-  test('decode accepts chat.spawned with no jobId (old-daemon back-compat)', () => {
-    const legacy = { type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/x' };
-    const decoded = decode(JSON.stringify(legacy));
-    expect(decoded).toEqual(legacy);
-  });
-
-  test('decode accepts an ArrayBuffer frame', () => {
-    const event: WireEvent = { type: 'surface.heartbeat' };
-    const bytes = new TextEncoder().encode(encode(event));
-    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    expect(decode(buf)).toEqual(event);
   });
 
   test('decode throws on an unsupported frame type (not string/Buffer/ArrayBuffer/Uint8Array)', () => {

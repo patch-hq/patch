@@ -1,14 +1,12 @@
-// spec/08 § Recurrence — the natural-language → RRULE translator. Mirrors
-// titleGen.test.ts's structure: the sanitizer's own coverage, then the
-// one-shot generator's behaviour given a credential (model/folder/token
-// wiring, the UNSURE escape hatch, error propagation, OAuth failure, abort).
+// spec/08 § Recurrence — the natural-language → RRULE translator.
 
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
-import { sanitizeRecurrenceRule, makeRecurrenceTranslator } from '../src/recurrenceTranslate.js';
+import { makeRecurrenceTranslator } from '../src/recurrenceTranslate.js';
 import type { RunOnAccountWithCredit } from '../src/accounts/oneShots.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
+import { answers } from './support/answers.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -33,64 +31,12 @@ const runWith =
     return await run(resolved.accessToken);
   };
 
-describe('sanitizeRecurrenceRule', () => {
-  it('passes a clean RRULE through unchanged', () => {
-    expect(sanitizeRecurrenceRule('FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0')).toBe(
-      'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
-    );
-  });
-
-  it('strips a defensive leading RRULE: label', () => {
-    expect(sanitizeRecurrenceRule('RRULE:FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0')).toBe(
-      'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
-    );
-  });
-
-  it('strips surrounding quotes/backticks', () => {
-    expect(sanitizeRecurrenceRule('"FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0"')).toBe(
-      'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
-    );
-  });
-
-  it('takes only the first non-empty line of a multi-line reply', () => {
-    expect(
-      sanitizeRecurrenceRule('FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0\nThat should do it.'),
-    ).toBe('FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0');
-  });
-
-  it('takes the rule from inside a markdown code fence, not the fence line', () => {
-    expect(sanitizeRecurrenceRule('```\nFREQ=MONTHLY;BYDAY=SU;BYSETPOS=3\n```')).toBe(
-      'FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3',
-    );
-    expect(sanitizeRecurrenceRule('```text\nFREQ=MONTHLY\n```')).toBe('FREQ=MONTHLY');
-  });
-
-  it('collapses internal whitespace the model sometimes adds around semicolons', () => {
-    expect(sanitizeRecurrenceRule('FREQ=WEEKLY; BYDAY=SU; BYHOUR=9; BYMINUTE=0')).toBe(
-      'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
-    );
-  });
-
-  it('returns null for empty / whitespace-only input', () => {
-    expect(sanitizeRecurrenceRule('')).toBeNull();
-    expect(sanitizeRecurrenceRule('   ')).toBeNull();
-  });
-});
-
 describe('makeRecurrenceTranslator', () => {
   const okOAuth = (): OAuthCheckResult => ({ ok: true, accessToken: 'tok-123' });
 
-  it('uses the translate model, the daemon-home folder, OAuth token, and returns the sanitized rrule', async () => {
+  it('uses the translate model, the daemon-home folder, OAuth token, and returns the rule', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant_delta', content: 'FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;' },
-      { type: 'assistant_delta', content: 'BYMONTH=5,6,7,8;BYHOUR=9;BYMINUTE=0' },
-      {
-        type: 'assistant',
-        content: 'FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYMONTH=5,6,7,8;BYHOUR=9;BYMINUTE=0',
-      },
-      { type: 'result', sessionId: 'sess-1' },
-    ]);
+    sdk.enqueue(answers('FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYMONTH=5,6,7,8;BYHOUR=9;BYMINUTE=0'));
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
       sdkBackend: withSessions(sdk),
@@ -109,28 +55,9 @@ describe('makeRecurrenceTranslator', () => {
     expect(opts?.prompt).toContain(baseInput.phrase);
   });
 
-  it('falls back to assembled delta text when no final assistant message arrives', async () => {
+  it('resolves to null when the phrase cannot be said as a rule', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant_delta', content: 'FREQ=WEEKLY;BYDAY=SU;' },
-      { type: 'assistant_delta', content: 'BYHOUR=9;BYMINUTE=0' },
-      { type: 'result', sessionId: 'sess-2' },
-    ]);
-    const translate = makeRecurrenceTranslator({
-      smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: withSessions(sdk),
-      runOnAccountWithCredit: runWith(okOAuth),
-      logger: silent,
-    });
-    expect(await translate(baseInput)).toBe('FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0');
-  });
-
-  it("honours the model's own UNSURE — resolves to null, not a stripped-down guess", async () => {
-    const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: 'UNSURE' },
-      { type: 'result', sessionId: 'sess-3' },
-    ]);
+    sdk.enqueue(answers(null));
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
       sdkBackend: withSessions(sdk),
@@ -138,21 +65,6 @@ describe('makeRecurrenceTranslator', () => {
       logger: silent,
     });
     expect(await translate({ ...baseInput, phrase: 'sometime, whenever' })).toBeNull();
-  });
-
-  it('treats UNSURE case-insensitively and with surrounding whitespace', async () => {
-    const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: '  unsure  ' },
-      { type: 'result', sessionId: 'sess-3b' },
-    ]);
-    const translate = makeRecurrenceTranslator({
-      smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: withSessions(sdk),
-      runOnAccountWithCredit: runWith(okOAuth),
-      logger: silent,
-    });
-    expect(await translate(baseInput)).toBeNull();
   });
 
   it('rejects with the SDK error envelope rather than reporting an empty answer', async () => {
@@ -222,10 +134,7 @@ describe('makeRecurrenceTranslator', () => {
 
   it('asks the host for a credential and names no account — a translation has none of its own', async () => {
     const sdk = createMockSdkBackend();
-    sdk.enqueue([
-      { type: 'assistant', content: 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0' },
-      { type: 'result', sessionId: 'sess-acct' },
-    ]);
+    sdk.enqueue(answers('FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0'));
     const resolveOAuth = vi.fn((): OAuthCheckResult => ({ ok: true, accessToken: 'tok' }));
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
@@ -258,14 +167,15 @@ describe('makeRecurrenceTranslator', () => {
         },
       };
       const translate = makeRecurrenceTranslator({
-        smallJobModels: () => ['set-model', 'failover-model'],
+        smallJobModels: () => ['set-model'],
         sdkBackend: withSessions(backend),
         runOnAccountWithCredit: runWith(okOAuth),
         logger: silent,
       });
       const promise = translate(baseInput);
+      const failed = expect(promise).rejects.toThrow('no answer within 20s');
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(await promise).toBeNull();
+      await failed;
     } finally {
       vi.useRealTimers();
     }

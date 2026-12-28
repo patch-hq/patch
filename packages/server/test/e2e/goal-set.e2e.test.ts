@@ -28,7 +28,7 @@ const GOALS: GoalSetInput = {
   ],
 };
 
-/** The goal judge scripted: each check calls `give_verdict` with the next of `verdicts`; the agent runs on the mock. */
+/** The goal judge scripted: each check reads the working chat, then calls `give_verdict` with the next of `verdicts`; the agent runs on the mock. */
 function judgedBy(verdicts: unknown[], judged: SdkRunOptions[]) {
   return (mock: MockSdkBackend): Pick<SdkBackend, 'run'> => ({
     run: (o) => {
@@ -37,6 +37,8 @@ function judgedBy(verdicts: unknown[], judged: SdkRunOptions[]) {
       const verdict = verdicts[judged.length - 1];
       return (async function* () {
         if (verdict === undefined) throw new Error(`unexpected check ${judged.length}`);
+        const { daemon } = h!;
+        daemon.goals.reads.charge(o.chatId!, {}, daemon.delegates.parentOf(o.chatId!));
         o.answerTool!.reply!(verdict);
         yield { type: 'assistant' as const, content: 'judged', sessionId: `j${judged.length}` };
         yield { type: 'result' as const, sessionId: `j${judged.length}` };

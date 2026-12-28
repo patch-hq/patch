@@ -6,10 +6,10 @@
 //
 // Backed by /api/auth/me, /api/settings and the live per-host reports.
 
-import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
+import { usePresenceStore, usePreferencesStore, requirePreferences, api } from '@patch/client';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+import { screen, waitFor, fireEvent, act, within, render } from '@testing-library/react';
+import { DEFAULT_MANAGER_PROMPT, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { SETTINGS_PAGES } from '@patch/wire/settings';
 import { reportHost } from './presenceHelpers.js';
@@ -22,6 +22,8 @@ import {
   resetSettingsState,
 } from './settingsHarness.js';
 import { loadShared } from './sharedHelpers.js';
+import { SettingsPageFrame, spySave } from './helpers/settingsFrame.js';
+import { SettingsGate } from '../components/SettingsGate.js';
 import { toastText } from './helpers/errorTitle.js';
 
 /** Each page's own testid, so a test can say which page is showing. */
@@ -544,5 +546,80 @@ describe('Settings → Manager (account-wide)', () => {
     expect(select.value).toBe('claude-sonnet-5');
     fireEvent.change(select, { target: { value: 'claude-opus-5' } });
     await waitFor(() => expect(server.writes).toEqual([{ specialThreadModel: 'claude-opus-5' }]));
+  });
+});
+
+function renderModelsInput(): HTMLInputElement {
+  render(<SettingsPageFrame pageId="chats" />);
+  return screen.getByTestId('small-job-models-input') as HTMLInputElement;
+}
+
+describe('Settings → Chats → Models', () => {
+  it('shows the saved list in order and writes an edited one', () => {
+    const spy = spySave();
+    loadShared({ settings: { smallJobModels: ['m1', 'm2'] } });
+    const input = renderModelsInput();
+    expect(input.value).toBe('m1, m2');
+    fireEvent.change(input, { target: { value: 'm2, m1, m3' } });
+    fireEvent.blur(input);
+    expect(spy).toHaveBeenCalledWith({ smallJobModels: ['m2', 'm1', 'm3'] });
+  });
+
+  it('refuses an empty entry or a repeat, says why, and reverts', () => {
+    const spy = spySave();
+    const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
+    loadShared({ settings: { smallJobModels: ['m1', 'm2'] } });
+    const input = renderModelsInput();
+    fireEvent.change(input, { target: { value: 'm1, ' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('m1, m2');
+    fireEvent.change(input, { target: { value: 'm1, m1' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('m1, m2');
+    expect(spy).not.toHaveBeenCalled();
+    expect(pushError).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not write when nothing changed', () => {
+    const spy = spySave();
+    loadShared({ settings: { smallJobModels: ['m1'] } });
+    fireEvent.blur(renderModelsInput());
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+const answer = {
+  devices: [],
+  push: { tokenCount: 0 },
+  preferences: DEFAULT_SHARED_SETTINGS,
+} as never;
+
+describe('SettingsGate', () => {
+  let read: MockInstance<(typeof api)['settings']>;
+
+  beforeEach(() => {
+    usePreferencesStore.getState().forget();
+    read = vi.spyOn(api, 'settings');
+  });
+  afterEach(() => usePreferencesStore.getState().forget());
+
+  it('holds the app back until the first answer, and says why when there is none', async () => {
+    read.mockRejectedValueOnce(new Error('offline'));
+    render(<SettingsGate>app</SettingsGate>);
+    await waitFor(() => expect(screen.getByTestId('settings-error')).toHaveTextContent('offline'));
+    expect(screen.queryByText('app')).toBeNull();
+
+    read.mockResolvedValueOnce(answer);
+    fireEvent.click(screen.getByText('Retry'));
+    await waitFor(() => expect(screen.getByText('app')).toBeInTheDocument());
+  });
+
+  it('lets the app through on kept settings while the refresh fails', async () => {
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
+    read.mockRejectedValueOnce(new Error('offline'));
+    await usePreferencesStore.getState().load();
+    render(<SettingsGate>app</SettingsGate>);
+    expect(usePreferencesStore.getState().error).toBe('offline');
+    expect(screen.getByText('app')).toBeInTheDocument();
   });
 });

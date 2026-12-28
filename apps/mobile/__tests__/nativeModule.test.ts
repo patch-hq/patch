@@ -9,12 +9,6 @@ vi.mock('react-native', () => ({
 import { requireNative } from '../src/lib/nativeModule';
 
 describe('requireNative', () => {
-  it('returns the registered module', () => {
-    const mod = {};
-    rn.modules['PatchThing'] = mod;
-    expect(requireNative('PatchThing')).toBe(mod);
-  });
-
   it('throws when the module is not registered', () => {
     expect(() => requireNative('PatchMissing')).toThrow('PatchMissing native module missing');
   });

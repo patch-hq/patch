@@ -71,3 +71,46 @@ describe('chatStore — order is the seq', () => {
     expect(rows()).toEqual([[2, 'One.\n\nTwo.']]);
   });
 });
+
+const snapshotRow = (
+  chatId: string,
+  lastUserActivity: number | undefined,
+  lastUpdated = 5_000,
+) => ({
+  chatId,
+  name: chatId,
+  hostId: 'h',
+  folder: '/p',
+  permissionMode: 'auto' as const,
+  chatStatus: { state: 'idle', since: 0 },
+  status: 'active' as const,
+  pinned: false,
+  pinnedAt: null,
+  disabled: false,
+  lastUpdated,
+  lastActivityAt: lastUpdated,
+  jobId: null,
+  ...(lastUserActivity !== undefined ? { lastUserActivity } : {}),
+});
+
+describe('sidebar sort key from REST snapshots', () => {
+  beforeEach(() => useChatStore.getState()._reset());
+
+  it('hydrate keeps the snapshot value', () => {
+    useChatStore.getState().hydrate([snapshotRow('a', 1_000)]);
+    expect(useChatStore.getState().chats['a']!.lastUserActivity).toBe(1_000);
+  });
+
+  it('a snapshot older than the live value does not pull the row back down', () => {
+    useChatStore.getState().hydrate([snapshotRow('a', 1_000)]);
+    useChatStore.getState().hydrate([snapshotRow('a', 2_000)]);
+    useChatStore.getState().hydrate([snapshotRow('a', 1_000)]);
+    expect(useChatStore.getState().chats['a']!.lastUserActivity).toBe(2_000);
+  });
+
+  it('mergeChats carries it too', () => {
+    useChatStore.getState().hydrate([]);
+    useChatStore.getState().mergeChats([snapshotRow('b', 3_000)]);
+    expect(useChatStore.getState().chats['b']!.lastUserActivity).toBe(3_000);
+  });
+});

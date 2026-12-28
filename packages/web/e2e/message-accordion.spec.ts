@@ -48,18 +48,16 @@ test.describe('a long user message collapses behind an accordion toggle', () => 
     await expect(longMsg).toHaveClass(/collapsed/);
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
+});
 
-  test('a short user message and a long assistant reply never collapse', async ({ page }) => {
-    await page.goto(HARNESS);
-
-    const userBubbles = page.locator('.msg-user');
-    await expect(userBubbles).toHaveCount(2);
-    const shortMsg = userBubbles.nth(1);
-    await expect(shortMsg).not.toHaveClass(/collapsible/);
-    await expect(shortMsg.locator('[data-testid="msg-collapse-toggle"]')).toHaveCount(0);
-
-    const assistantMsg = page.locator('.msg-assistant').first();
-    await expect(assistantMsg).not.toHaveClass(/collapsible/);
-    await expect(assistantMsg.locator('[data-testid="msg-collapse-toggle"]')).toHaveCount(0);
-  });
+test('single newlines in a user message render as separate lines', async ({ page }) => {
+  await page.goto('/app/dev-harness.html?chat=chat_user_newlines');
+  const bubble = page.locator('.msg-user .content').first();
+  await expect(bubble).toBeVisible();
+  const lineHeight = await bubble.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+  const height = await bubble
+    .locator('p')
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().height);
+  expect(height).toBeGreaterThanOrEqual(lineHeight * 3 - 1);
 });

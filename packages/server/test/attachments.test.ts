@@ -5,7 +5,7 @@
 // ref's URL streams the stored file back with its mime type. Plus the NO
 // FALLBACK error paths (unknown chat, missing auth, host error).
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,11 +68,14 @@ describe('composer attachments', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function makeApp(opts: { hostOk?: boolean; hostReply?: boolean; logger?: object } = {}) {
+  async function makeApp(
+    opts: { hostOk?: boolean; hostReply?: boolean; logger?: object; dir?: string } = {},
+  ) {
+    const dataDir = opts.dir ?? dir;
     const hostOk = opts.hostOk ?? true;
     const hostReply = opts.hostReply ?? true;
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
-    const registry = Registry.load(dir);
+    const registry = Registry.load(dataDir);
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
       surfaceId: 'srf-web-1',
@@ -127,7 +130,7 @@ describe('composer attachments', () => {
       registry,
       hostLink,
       storeRequests,
-      attachmentsDir: join(dir, 'attachments'),
+      attachmentsDir: join(dataDir, 'attachments'),
     };
   }
 
@@ -181,8 +184,12 @@ describe('composer attachments', () => {
       expect(body.ref.mimeType).toBe('image/png');
       expect(body.ref.url).toBe(`/api/chats/c1/attachment/${body.ref.id}`);
 
-      // Serve it back — no auth (like the APK download), correct content-type.
-      const get = await built.app.inject({ method: 'GET', url: body.ref.url });
+      // Serve it back, with the correct content-type.
+      const get = await built.app.inject({
+        method: 'GET',
+        url: body.ref.url,
+        headers: { authorization: `Bearer ${credential}` },
+      });
       expect(get.statusCode).toBe(200);
       expect(get.headers['content-type']).toBe('image/png');
       expect(get.rawPayload.equals(PNG)).toBe(true);
@@ -276,7 +283,11 @@ describe('composer attachments', () => {
       const body = res.json() as { ref: { name: string; url: string } };
       expect(body.ref.name).toBe(name);
 
-      const get = await built.app.inject({ method: 'GET', url: body.ref.url });
+      const get = await built.app.inject({
+        method: 'GET',
+        url: body.ref.url,
+        headers: { authorization: `Bearer ${credential}` },
+      });
       expect(get.statusCode).toBe(200);
       expect(get.rawPayload.equals(PNG)).toBe(true);
       const cd = String(get.headers['content-disposition']);
@@ -288,9 +299,9 @@ describe('composer attachments', () => {
     }
   });
 
-  // The serve-back is unauthenticated and sits on the app's hostname, and the
-  // type is whatever the uploader's multipart part claimed. `serveContent`
-  // puts every scriptable type in an opaque origin.
+  // The serve-back sits on the app's hostname, and the type is whatever the
+  // uploader's multipart part claimed. `serveContent` puts every scriptable
+  // type in an opaque origin.
   describe('what the serve-back is willing to call a content type', () => {
     it('serves an uploaded HTML file sandboxed, as a download', async () => {
       const { built, credential } = await makeApp();
@@ -308,7 +319,11 @@ describe('composer attachments', () => {
         expect(res.statusCode).toBe(200);
         const url = (res.json() as { ref: { url: string } }).ref.url;
 
-        const get = await built.app.inject({ method: 'GET', url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.statusCode).toBe(200);
         expect(get.headers['content-security-policy']).toBe(CONTENT_CSP);
         expect(get.headers['content-disposition']).toContain('attachment');
@@ -335,7 +350,11 @@ describe('composer attachments', () => {
           payload: mp.payload,
         });
         const url = (res.json() as { ref: { url: string } }).ref.url;
-        const get = await built.app.inject({ method: 'GET', url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.headers['content-type']).toBe('image/svg+xml');
         expect(get.headers['content-disposition']).toContain('inline');
         expect(get.headers['content-security-policy']).toBe(CONTENT_CSP);
@@ -356,7 +375,11 @@ describe('composer attachments', () => {
           payload: mp.payload,
         });
         const url = (res.json() as { ref: { url: string } }).ref.url;
-        const get = await built.app.inject({ method: 'GET', url });
+        const get = await built.app.inject({
+          method: 'GET',
+          url,
+          headers: { authorization: `Bearer ${credential}` },
+        });
         expect(get.headers['content-type']).toBe('image/png');
         expect(get.headers['content-disposition']).toContain('inline');
         expect(get.headers['x-content-type-options']).toBe('nosniff');
@@ -475,9 +498,21 @@ describe('composer attachments', () => {
     }
   });
 
-  it('rejects an unknown chat with 404 (NO FALLBACK)', async () => {
-    const { built, credential } = await makeApp();
-    try {
+  // These refuse before anything is written (no stored file, no chat or registry
+  // change), so one boot serves them all.
+  describe('refusals that change nothing', () => {
+    let shared: Awaited<ReturnType<typeof makeApp>>;
+    const groupDir = mkdtempSync(join(tmpdir(), 'patch-attach-group-'));
+    beforeAll(async () => {
+      shared = await makeApp({ dir: groupDir });
+    });
+    afterAll(async () => {
+      await shared.built.app.close();
+      rmSync(groupDir, { recursive: true, force: true });
+    });
+
+    it('rejects an unknown chat with 404 (NO FALLBACK)', async () => {
+      const { built, credential } = shared;
       const mp = multipart('shot.png', 'image/png', PNG);
       const res = await built.app.inject({
         method: 'POST',
@@ -486,14 +521,10 @@ describe('composer attachments', () => {
         payload: mp.payload,
       });
       expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
+    });
 
-  it('rejects a missing bearer with 401', async () => {
-    const { built } = await makeApp();
-    try {
+    it('rejects a missing bearer with 401', async () => {
+      const { built } = shared;
       const mp = multipart('shot.png', 'image/png', PNG);
       const res = await built.app.inject({
         method: 'POST',
@@ -502,9 +533,103 @@ describe('composer attachments', () => {
         payload: mp.payload,
       });
       expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
+    });
+
+    it('serves 404 for an unknown attachment id', async () => {
+      const { built, credential } = shared;
+      const get = await built.app.inject({
+        method: 'GET',
+        url: '/api/chats/c1/attachment/DOESNOTEXIST',
+        headers: { authorization: `Bearer ${credential}` },
+      });
+      expect(get.statusCode).toBe(404);
+    });
+
+    it('rejects a JWT that fails signature verification with 401 (distinct from missing bearer)', async () => {
+      const { built } = shared;
+      const mp = multipart('shot.png', 'image/png', PNG);
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/attachment',
+        headers: { authorization: 'Bearer not-a-real-jwt', ...mp.headers },
+        payload: mp.payload,
+      });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('rejects a non-multipart body with 400', async () => {
+      const { built, credential } = shared;
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/attachment',
+        headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+        payload: { not: 'multipart' },
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toBe('expected multipart/form-data');
+    });
+
+    it('serves 404 for an id containing characters outside the ULID charset', async () => {
+      const { built, credential } = shared;
+      const res = await built.app.inject({
+        method: 'GET',
+        url: '/api/chats/c1/attachment/not$valid!',
+        headers: { authorization: `Bearer ${credential}` },
+      });
+      expect(res.statusCode).toBe(404);
+      expect((res.json() as { error: string }).error).toBe('not found');
+    });
+
+    it('rejects an empty chatId (double-slash URL) with 400', async () => {
+      const { built, credential } = shared;
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats//attachment',
+        headers: {
+          authorization: `Bearer ${credential}`,
+          'content-type': 'multipart/form-data; boundary=x',
+        },
+        payload: Buffer.from(''),
+      });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: string }).error).toBe('chatId is required');
+    });
+
+    it('ignores a patch.attachment.store_response frame with an unmatched requestId', async () => {
+      const { built, hostLink } = shared;
+      await hostLink.emit({
+        type: 'patch.attachment.store_response',
+        requestId: 'no-such-request-id',
+        ok: true,
+        path: '/nowhere',
+      });
+      const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('serves 404 for a chatId containing a smuggled slash or embedded ".."', async () => {
+      const { built, credential } = shared;
+      // A bare '..' path SEGMENT gets resolved away by the router before it
+      // ever reaches our handler (not a real vector), but a single chatId
+      // segment can still smuggle a literal '/' (percent-encoded) or contain
+      // '..' as a substring — the route's own defence-in-depth check catches
+      // both before touching the filesystem.
+      const slash = await built.app.inject({
+        method: 'GET',
+        url: '/api/chats/foo%2Fbar/attachment/VALIDID0000000000000001',
+        headers: { authorization: `Bearer ${credential}` },
+      });
+      expect(slash.statusCode).toBe(404);
+      expect((slash.json() as { error: string }).error).toBe('not found');
+
+      const dots = await built.app.inject({
+        method: 'GET',
+        url: '/api/chats/..embedded/attachment/VALIDID0000000000000001',
+        headers: { authorization: `Bearer ${credential}` },
+      });
+      expect(dots.statusCode).toBe(404);
+      expect((dots.json() as { error: string }).error).toBe('not found');
+    });
   });
 
   it('surfaces a host store failure as 502 (NO FALLBACK)', async () => {
@@ -518,36 +643,6 @@ describe('composer attachments', () => {
         payload: mp.payload,
       });
       expect(res.statusCode).toBe(502);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('serves 404 for an unknown attachment id', async () => {
-    const { built, credential } = await makeApp();
-    try {
-      const get = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c1/attachment/DOESNOTEXIST',
-        headers: { authorization: `Bearer ${credential}` },
-      });
-      expect(get.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects a JWT that fails signature verification with 401 (distinct from missing bearer)', async () => {
-    const { built } = await makeApp();
-    try {
-      const mp = multipart('shot.png', 'image/png', PNG);
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/attachment',
-        headers: { authorization: 'Bearer not-a-real-jwt', ...mp.headers },
-        payload: mp.payload,
-      });
-      expect(res.statusCode).toBe(401);
     } finally {
       await built.app.close();
     }
@@ -583,22 +678,6 @@ describe('composer attachments', () => {
         payload: mp.payload,
       });
       expect(res.statusCode).toBe(401);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects a non-multipart body with 400', async () => {
-    const { built, credential } = await makeApp();
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/c1/attachment',
-        headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
-        payload: { not: 'multipart' },
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('expected multipart/form-data');
     } finally {
       await built.app.close();
     }
@@ -737,49 +816,6 @@ describe('composer attachments', () => {
     }
   }, 35_000);
 
-  it('serves 404 for an id containing characters outside the ULID charset', async () => {
-    const { built, credential } = await makeApp();
-    try {
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c1/attachment/not$valid!',
-        headers: { authorization: `Bearer ${credential}` },
-      });
-      expect(res.statusCode).toBe(404);
-      expect((res.json() as { error: string }).error).toBe('not found');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('serves 404 for a chatId containing a smuggled slash or embedded ".."', async () => {
-    const { built, credential } = await makeApp();
-    try {
-      // A bare '..' path SEGMENT gets resolved away by the router before it
-      // ever reaches our handler (not a real vector), but a single chatId
-      // segment can still smuggle a literal '/' (percent-encoded) or contain
-      // '..' as a substring — the route's own defence-in-depth check catches
-      // both before touching the filesystem.
-      const slash = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/foo%2Fbar/attachment/VALIDID0000000000000001',
-        headers: { authorization: `Bearer ${credential}` },
-      });
-      expect(slash.statusCode).toBe(404);
-      expect((slash.json() as { error: string }).error).toBe('not found');
-
-      const dots = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/..embedded/attachment/VALIDID0000000000000001',
-        headers: { authorization: `Bearer ${credential}` },
-      });
-      expect(dots.statusCode).toBe(404);
-      expect((dots.json() as { error: string }).error).toBe('not found');
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('serves 404 when the sidecar metadata file is corrupt JSON', async () => {
     const { built, credential, attachmentsDir } = await makeApp();
     try {
@@ -803,41 +839,6 @@ describe('composer attachments', () => {
       });
       expect(get.statusCode).toBe(404);
       expect((get.json() as { error: string }).error).toBe('attachment not found');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('rejects an empty chatId (double-slash URL) with 400', async () => {
-    const { built, credential } = await makeApp();
-    try {
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats//attachment',
-        headers: {
-          authorization: `Bearer ${credential}`,
-          'content-type': 'multipart/form-data; boundary=x',
-        },
-        payload: Buffer.from(''),
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('chatId is required');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('ignores a patch.attachment.store_response frame with an unmatched requestId', async () => {
-    const { built, hostLink } = await makeApp();
-    try {
-      await hostLink.emit({
-        type: 'patch.attachment.store_response',
-        requestId: 'no-such-request-id',
-        ok: true,
-        path: '/nowhere',
-      });
-      const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
-      expect(res.statusCode).toBe(200);
     } finally {
       await built.app.close();
     }

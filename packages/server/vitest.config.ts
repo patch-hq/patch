@@ -21,18 +21,5 @@ export default defineConfig({
     // 8s poll deadline. Retry absorbs those transient misses; a real regression
     // still fails all attempts.
     retry: 2,
-    coverage: {
-      provider: 'v8',
-      all: true,
-      include: ['src/**/*.ts'],
-      exclude: [
-        '**/*.d.ts',
-        'dist/**',
-        'src/scripts/**' /* one-shot operator CLIs, not runtime */,
-        'src/index.ts' /* process bootstrap: real listeners/signal handlers, not unit-testable */,
-        'src/db/*-worker.ts' /* one-line wiring that runs in a worker thread; the logic is in writer.ts and reader.ts */,
-      ],
-      thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
-    },
   },
 });

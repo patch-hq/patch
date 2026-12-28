@@ -21,6 +21,7 @@ import {
   update,
   actAsync,
   flush,
+  flushMicrotasks,
 } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { lightColors as colors } from '../src/lib/theme';
@@ -31,7 +32,11 @@ import { captureSends } from './testUtils/outbox';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
-  api: { skills: skillsSpy, uploadAttachment: vi.fn() },
+  api: {
+    skills: skillsSpy,
+    uploadAttachment: vi.fn(),
+    models: vi.fn().mockResolvedValue({ models: [] }),
+  },
 }));
 
 import { Composer } from '../src/components/Composer';
@@ -462,5 +467,36 @@ describe('Composer — + menu Skill entry', () => {
     update(r, <Composer chatId="c1" folder="work" />);
     expect(findHost(r.root, byType('TextInput')).props['value'] ?? '').toContain('/');
     expect(findHost(r.root, byTestId('skill-menu'))).toBeTruthy();
+  });
+});
+
+// New chat: no chat row exists yet, so the `/` list must fetch against the
+// setup's host (Todoist 6hwqxJc4ppw6hPjc — it never loaded).
+describe('Composer — skill list on a new chat', () => {
+  it('fetches the folder skills from the setup host when `/` is typed', async () => {
+    skillsSpy.mockResolvedValue({ skills: ['deploy'] });
+    const el = (
+      <Composer
+        chatId="draft-1"
+        folder="/home/tom/work"
+        sendTarget={async () => null}
+        setup={{
+          hostId: 'h1',
+          model: null,
+          onModel: vi.fn(),
+          mode: 'default',
+          onMode: vi.fn(),
+          effort: null,
+          onEffort: vi.fn(),
+          accountId: null,
+          onAccount: vi.fn(),
+        }}
+      />
+    );
+    const r = renderRN(el);
+    findHost(r.root, byType('TextInput')).props['onChangeText']('/');
+    update(r, el);
+    await flushMicrotasks();
+    expect(skillsSpy).toHaveBeenCalledWith('/home/tom/work', 'h1');
   });
 });

@@ -103,7 +103,7 @@ export interface HarnessOptions {
    */
   generateTitle?: (input: {
     chatId: string;
-    firstUserMessage: string;
+    userMessage: string;
     folder: string;
   }) => Promise<string | null>;
   /**
@@ -268,13 +268,13 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
   let titleCalls = 0;
   const generateTitle =
     opts.generateTitle ??
-    (async (input: { firstUserMessage: string }) => {
+    (async (input: { userMessage: string }) => {
       titleCalls++;
-      return `AI: ${input.firstUserMessage.slice(0, 20)}`;
+      return `AI: ${input.userMessage.slice(0, 20)}`;
     });
   const wrappedTitle = async (input: {
     chatId: string;
-    firstUserMessage: string;
+    userMessage: string;
     folder: string;
   }): Promise<string | null> => {
     if (!opts.generateTitle) return generateTitle(input);

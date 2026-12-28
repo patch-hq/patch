@@ -7,12 +7,22 @@
 
 import { describe, test, expect } from 'vitest';
 import { z } from 'zod';
+import type { ZodIssue } from 'zod';
 import {
+  CronTrigger,
+  Job,
   JobAction,
   JobCreateBody,
+  JobGate,
+  JobListEntry,
   JobPatchBody,
+  JobWithCounts,
   ensureChatId,
   ensureChatKeySlug,
+  gateVerdict,
+  jobAutonomyPrompt,
+  jobFires,
+  jobInertReason,
 } from '../src/jobs.js';
 import { PermissionMode } from '../src/events.js';
 
@@ -37,80 +47,27 @@ const ContinueActionBeforeHidden = z
   .strict();
 
 describe('JobAction skill/prompt invariant (at least one)', () => {
-  test('spawn with skill only → valid', () => {
-    expect(
-      JobAction.safeParse({ type: 'spawn', hostId: 'host-a', folder: '/tmp', skill: 'foo' })
-        .success,
-    ).toBe(true);
-  });
+  const CHAT_ACTIONS = {
+    spawn: { type: 'spawn', hostId: 'host-a', folder: '/tmp' },
+    continue: { type: 'continue', hostId: 'host-a', folder: '/tmp' },
+    message: { type: 'message', chatId: 'c1' },
+  } as const;
 
-  test('spawn with prompt only → valid', () => {
-    expect(
-      JobAction.safeParse({ type: 'spawn', hostId: 'host-a', folder: '/tmp', prompt: 'x' }).success,
-    ).toBe(true);
-  });
-
-  test('message with skill only → valid', () => {
-    expect(JobAction.safeParse({ type: 'message', chatId: 'c1', skill: 'foo' }).success).toBe(true);
-  });
-
-  test('message with prompt only → valid', () => {
-    expect(JobAction.safeParse({ type: 'message', chatId: 'c1', prompt: 'x' }).success).toBe(true);
-  });
-
-  test('spawn with NEITHER skill nor prompt → rejected (no-op job)', () => {
-    const res = JobAction.safeParse({ type: 'spawn', hostId: 'host-a', folder: '/tmp' });
-    expect(res.success).toBe(false);
-    if (!res.success) {
-      expect(res.error.issues.some((i) => /a skill, a prompt, or both/.test(i.message))).toBe(true);
-    }
-  });
-
-  test('message with NEITHER skill nor prompt → rejected (no-op job)', () => {
-    const res = JobAction.safeParse({ type: 'message', chatId: 'c1' });
-    expect(res.success).toBe(false);
-    if (!res.success) {
-      expect(res.error.issues.some((i) => /a skill, a prompt, or both/.test(i.message))).toBe(true);
-    }
-  });
-
-  test('spawn with BOTH skill and prompt → valid (skill runs with the prompt)', () => {
-    const res = JobAction.safeParse({
-      type: 'spawn',
-      hostId: 'host-a',
-      folder: '/tmp',
-      skill: 'foo',
-      prompt: 'x',
-    });
-    expect(res.success).toBe(true);
-  });
-
-  test('message with BOTH skill and prompt → valid', () => {
-    const res = JobAction.safeParse({ type: 'message', chatId: 'c1', skill: 'foo', prompt: 'x' });
-    expect(res.success).toBe(true);
-  });
-
-  test('ensure with BOTH skill and prompt → valid', () => {
-    const res = JobAction.safeParse({
-      type: 'continue',
-      hostId: 'host-a',
-      folder: '/tmp',
-      skill: 'foo',
-      prompt: 'x',
-    });
-    expect(res.success).toBe(true);
-  });
-
-  test('empty-string skill/prompt counts as absent → rejected', () => {
-    const res = JobAction.safeParse({
-      type: 'spawn',
-      hostId: 'host-a',
-      folder: '/tmp',
-      skill: '',
-      prompt: '',
-    });
-    expect(res.success).toBe(false);
-  });
+  test.each(Object.entries(CHAT_ACTIONS))(
+    '%s takes a skill, a prompt or both, and not neither',
+    (_n, base) => {
+      expect(JobAction.safeParse({ ...base, skill: 'foo' }).success).toBe(true);
+      expect(JobAction.safeParse({ ...base, prompt: 'x' }).success).toBe(true);
+      expect(JobAction.safeParse({ ...base, skill: 'foo', prompt: 'x' }).success).toBe(true);
+      for (const empty of [{}, { skill: '', prompt: '' }]) {
+        const res = JobAction.safeParse({ ...base, ...empty });
+        expect(res.success).toBe(false);
+        expect(res.error?.issues.some((i) => /a skill, a prompt, or both/.test(i.message))).toBe(
+          true,
+        );
+      }
+    },
+  );
 
   test('JobCreateBody enforces the invariant through the action field', () => {
     const neither = JobCreateBody.safeParse({
@@ -621,5 +578,185 @@ describe('continue shareKey', () => {
       shareKey: true,
     });
     expect(res.success).toBe(true);
+  });
+});
+
+// What a stored job may carry besides its trigger and action, and what a client may write.
+const SPAWN = { type: 'spawn', hostId: 'host-a', folder: '/tmp', prompt: 'go' } as const;
+const CRON = { type: 'cron', expression: '0 9 * * *' } as const;
+const STORED_JOB = {
+  id: 'j_1',
+  name: 'parcel watch',
+  enabled: true,
+  trigger: CRON,
+  filter: null,
+  action: SPAWN,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+function refusedKeys(issues: ZodIssue[]): string[] {
+  return issues.flatMap((i) => (i.code === 'unrecognized_keys' ? i.keys : []));
+}
+
+describe('optional job fields', () => {
+  // Job is strict and stored jobs written before a field existed must keep parsing.
+  test.each([
+    { field: 'archived', valid: [true, false], invalid: ['yes', 1] },
+    { field: 'oneOff', valid: [true], invalid: ['yes'] },
+    { field: 'group', valid: ['Home', ''], invalid: [1, true, null] },
+    { field: 'autonomyPrompt', valid: ['Stay quiet and just do it.'], invalid: ['', 1, null] },
+    { field: 'expiredAt', valid: [1717], invalid: ['2026-08-28', 1.5] },
+  ])(
+    'Job.$field: a job without it parses, a value survives, a wrong type is refused',
+    ({ field, valid, invalid }) => {
+      expect(Job.safeParse(STORED_JOB).success).toBe(true);
+      for (const v of valid) {
+        const res = Job.safeParse({ ...STORED_JOB, [field]: v });
+        expect(res.success).toBe(true);
+        expect((res.data as Record<string, unknown>)[field]).toBe(v);
+      }
+      for (const v of invalid)
+        expect(Job.safeParse({ ...STORED_JOB, [field]: v }).success).toBe(false);
+    },
+  );
+
+  test('the write bodies refuse what the server establishes, naming the key', () => {
+    const create = { name: 'parcel watch', trigger: CRON, action: SPAWN };
+    for (const [body, key, res] of [
+      ['create', 'archived', JobCreateBody.safeParse({ ...create, archived: true })],
+      ['create', 'expiredAt', JobCreateBody.safeParse({ ...create, expiredAt: 1717 })],
+      ['patch', 'expiredAt', JobPatchBody.safeParse({ expiredAt: 1717 })],
+    ] as const) {
+      expect(res.success, `${body} ${key}`).toBe(false);
+      expect(refusedKeys(res.error?.issues ?? []), `${body} ${key}`).toContain(key);
+    }
+  });
+
+  test('a patch takes null to clear the autonomy prompt, and refuses an empty or non-string one', () => {
+    expect(JobPatchBody.safeParse({ autonomyPrompt: null }).success).toBe(true);
+    expect(JobPatchBody.safeParse({ autonomyPrompt: '' }).success).toBe(false);
+    expect(JobPatchBody.safeParse({ autonomyPrompt: 42 }).success).toBe(false);
+  });
+});
+
+describe('does a job fire', () => {
+  test('an enabled, unarchived job fires; a disabled one is inert and says so', () => {
+    expect(jobInertReason({ enabled: true })).toBeNull();
+    expect(jobFires({ enabled: true })).toBe(true);
+    expect(jobInertReason({ enabled: false })).toBe('disabled');
+  });
+
+  test('an archived job is inert whatever its enabled flag says, and archived is the reason given', () => {
+    expect(jobFires({ enabled: true, archived: true })).toBe(false);
+    expect(jobInertReason({ enabled: false, archived: true })).toBe('archived');
+  });
+});
+
+describe('jobAutonomyPrompt', () => {
+  test('a job override wins; without one the account prompt is used', () => {
+    expect(jobAutonomyPrompt({ autonomyPrompt: 'Be quick.' }, 'House rule.')).toBe('Be quick.');
+    expect(jobAutonomyPrompt({ autonomyPrompt: undefined }, 'House rule.')).toBe('House rule.');
+  });
+});
+
+describe('CronTrigger.timezone', () => {
+  test('is optional and stays absent; an IANA zone round-trips verbatim', () => {
+    const plain = CronTrigger.parse(CRON);
+    expect('timezone' in plain).toBe(false);
+    expect(CronTrigger.parse({ ...CRON, timezone: 'Europe/London' }).timezone).toBe(
+      'Europe/London',
+    );
+  });
+
+  test('refuses an unknown or empty zone loudly rather than falling back to UTC', () => {
+    const res = CronTrigger.safeParse({ ...CRON, timezone: 'Europe/Landon' });
+    expect(res.success).toBe(false);
+    expect(JSON.stringify(res.error?.issues)).toContain('invalid IANA timezone');
+    expect(CronTrigger.safeParse({ ...CRON, timezone: '' }).success).toBe(false);
+    expect(
+      JobCreateBody.safeParse({
+        name: 'daily',
+        trigger: { ...CRON, timezone: 'Mars/Olympus' },
+        action: SPAWN,
+      }).success,
+    ).toBe(false);
+  });
+
+  test('stays strict: an unknown sibling key is refused', () => {
+    expect(CronTrigger.safeParse({ ...CRON, tz: 'Europe/London' }).success).toBe(false);
+  });
+});
+
+describe('JobGate', () => {
+  const GATE = { hostId: 'd1', folder: '/work', command: 'exit 1' };
+
+  test('needs a host, a folder and a command, and is refused on the way in when it lacks one', () => {
+    expect(JobGate.safeParse(GATE).success).toBe(true);
+    for (const missing of ['folder', 'hostId', 'command'] as const) {
+      const partial: Record<string, unknown> = { ...GATE };
+      delete partial[missing];
+      expect(JobGate.safeParse(partial).success).toBe(false);
+    }
+    expect(JobPatchBody.safeParse({ gate: { command: 'true' } }).success).toBe(false);
+  });
+
+  test('is strict, and bounds its timeout at both ends', () => {
+    expect(JobGate.safeParse({ ...GATE, timeout: 5000 }).success).toBe(false);
+    expect(JobGate.safeParse({ ...GATE, timeoutMs: 1000 }).success).toBe(true);
+    expect(JobGate.safeParse({ ...GATE, timeoutMs: 999 }).success).toBe(false);
+    expect(JobGate.safeParse({ ...GATE, timeoutMs: 600_001 }).success).toBe(false);
+  });
+});
+
+// A gate stands between a watcher and spending money, so "could not tell what it decided"
+// must never resolve to run or hold on its own.
+describe('gateVerdict', () => {
+  test('0 runs the action and 1 with a reason holds', () => {
+    expect(gateVerdict(0, '')).toBe('run');
+    expect(gateVerdict(1, 'not due (next wake in 420s) — holding\n')).toBe('hold');
+  });
+
+  test('1 with nothing to say is a fault, not a hold', () => {
+    expect(gateVerdict(1, '')).toBe('fault');
+    expect(gateVerdict(1, '   \n\n')).toBe('fault');
+  });
+
+  test('any other code, or no code at all, is a fault', () => {
+    for (const code of [2, 3, 7, 126, 127, 255]) {
+      expect(gateVerdict(code, 'whatever it said')).toBe('fault');
+    }
+    expect(gateVerdict(null, 'half a thought')).toBe('fault');
+  });
+});
+
+// A client that parses a server response parses JobWithCounts or JobListEntry; the stored Job
+// stays without the runtime state, and a genuinely unknown key is a disagreement that must fail loudly.
+describe('a job as the server hands it out', () => {
+  test('the counts are non-negative integers, and an unknown key is refused', () => {
+    expect(JobWithCounts.safeParse({ ...STORED_JOB, queued: -1 }).success).toBe(false);
+    expect(JobWithCounts.safeParse({ ...STORED_JOB, inFlight: 1.5 }).success).toBe(false);
+    const r = JobWithCounts.safeParse({ ...STORED_JOB, inFlight: 0, nonsense: true });
+    expect(refusedKeys(r.error?.issues ?? [])).toContain('nonsense');
+  });
+
+  test('the stored Job does not gain the counts, and JobWithCounts does not gain latestRun', () => {
+    const stored = Job.safeParse({ ...STORED_JOB, inFlight: 1, queued: 0 });
+    expect(refusedKeys(stored.error?.issues ?? [])).toEqual(
+      expect.arrayContaining(['inFlight', 'queued']),
+    );
+    const single = JobWithCounts.safeParse({ ...STORED_JOB, latestRun: { ts: 1, status: 'ok' } });
+    expect(refusedKeys(single.error?.issues ?? [])).toContain('latestRun');
+  });
+
+  test('the list entry refuses an unknown key on the latest run and an outcome that is not a status', () => {
+    const extra = JobListEntry.safeParse({
+      ...STORED_JOB,
+      latestRun: { ts: 1, status: 'ok', nonsense: true },
+    });
+    expect(refusedKeys(extra.error?.issues ?? [])).toContain('nonsense');
+    expect(
+      JobListEntry.safeParse({ ...STORED_JOB, latestRun: { ts: 1, status: 'exploded' } }).success,
+    ).toBe(false);
   });
 });

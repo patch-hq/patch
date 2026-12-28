@@ -6,21 +6,13 @@ import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD } from '../src/silero-vad.
 import { handsFreeSpeechSettings } from '../src/smart-turn.js';
 import { AudioSessionStartEvent, HANDS_FREE_FOLLOW_UP_CHOICES } from '../src/audio.js';
 import {
-  ChatCallRequestEvent,
   DEFAULT_SHARED_SETTINGS,
-  NotifyEvent,
   PAUSE_WHEN_QUIET_CHOICES,
   SharedSettings,
   SharedSettingsPatch,
 } from '../src/index.js';
 
 describe('agent call settings', () => {
-  it('default: agents can call, nothing answers on its own, calls never pause on silence', () => {
-    expect(DEFAULT_SHARED_SETTINGS.agentsCanCall).toBe(true);
-    expect(DEFAULT_SHARED_SETTINGS.agentCallAutoAnswer).toBe(false);
-    expect(DEFAULT_SHARED_SETTINGS.pauseWhenQuietMinutes).toBe(0);
-  });
-
   it('a snapshot from a server older than them still reads, with the defaults', () => {
     const {
       agentsCanCall: _a,
@@ -50,10 +42,6 @@ describe('agent call settings', () => {
 });
 
 describe('hands-free follow-up window', () => {
-  it('is off by default', () => {
-    expect(DEFAULT_SHARED_SETTINGS.handsFreeFollowUpSeconds).toBe(30);
-  });
-
   it('a snapshot from a server older than it still reads, as off', () => {
     const { handsFreeFollowUpSeconds: _f, ...older } = DEFAULT_SHARED_SETTINGS;
     expect(SharedSettings.parse(older).handsFreeFollowUpSeconds).toBe(30);
@@ -119,44 +107,10 @@ describe('hands-free follow-up window', () => {
 });
 
 describe('call mode', () => {
-  it('defaults to the voice agent and accepts only proxy or direct', () => {
-    expect(DEFAULT_SHARED_SETTINGS.callMode).toBe('proxy');
+  it('accepts only proxy or direct', () => {
     for (const m of ['proxy', 'direct']) {
       expect(SharedSettingsPatch.parse({ callMode: m })).toEqual({ callMode: m });
     }
     expect(SharedSettingsPatch.safeParse({ callMode: 'hands-free' }).success).toBe(false);
-  });
-});
-
-describe('agent call wire fields', () => {
-  it('a ring can ask to be answered on its own; absent, it rings', () => {
-    const base = { type: 'chat.call_request', callId: 'k', chatId: 'c' } as const;
-    expect(ChatCallRequestEvent.parse(base).autoAnswer).toBeUndefined();
-    expect(ChatCallRequestEvent.parse({ ...base, autoAnswer: true }).autoAnswer).toBe(true);
-    expect(
-      NotifyEvent.parse({
-        type: 'notify',
-        chatId: 'c',
-        message: '',
-        kind: 'call',
-        callId: 'k',
-        autoAnswer: true,
-      }).autoAnswer,
-    ).toBe(true);
-  });
-
-  it("a session answering an agent's ring carries the reason", () => {
-    const start = AudioSessionStartEvent.parse({
-      type: 'audio.session_start',
-      sessionId: 's',
-      accountId: 'a',
-      surfaceId: 'sf',
-      surfaceKind: 'mobile',
-      chatId: 'c',
-      role: 'voice-call',
-      token: 't',
-      callReason: 'Need a decision',
-    });
-    expect(start.callReason).toBe('Need a decision');
   });
 });

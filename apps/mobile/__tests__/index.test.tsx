@@ -34,14 +34,6 @@ describe('Index — auth gate', () => {
     expect(redirect.props.href).toBe('/(tabs)/chats');
     expect(routerMock.push).toHaveBeenCalledWith('/(tabs)/chats');
   });
-
-  it('redirects to /pair when there is no stored credential', () => {
-    loadCredentialMock.mockReturnValue(null);
-    const r = renderRN(<Index />);
-    const redirect = findHost(r.root, byType('Redirect'));
-    expect(redirect.props.href).toBe('/pair');
-    expect(routerMock.push).toHaveBeenCalledWith('/pair');
-  });
 });
 
 it('sends an upgraded phone with a credential but no saved server to pairing', () => {

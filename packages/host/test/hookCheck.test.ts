@@ -211,7 +211,7 @@ describe('handleHookCheck — prompt', () => {
     });
     const result = await run(event, {
       sdkBackend: withSessions(sdk),
-      resolveOAuth: () => ({ ok: true, accessToken: 't' }),
+      resolveOAuth: () => ({ ok: true, accessToken: 't', accountId: 'acc-1' }),
       logger: silentLogger,
     });
     expect(result.status).toBe('ok');
@@ -220,6 +220,7 @@ describe('handleHookCheck — prompt', () => {
     const opts = sdk.lastOptions();
     expect(opts?.inferenceProfile).toBe('classifier');
     expect(opts?.model).toBe('claude-haiku-4-5-20251001');
+    expect(opts?.accountId).toBe('acc-1');
     expect(opts?.permissionMode).toBe('bypassPermissions');
   });
 

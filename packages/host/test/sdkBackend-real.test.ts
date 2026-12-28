@@ -20,6 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { buildSdkEnv } from '../src/providers/claude/env.js';
+import { MCP_CONNECT_WAIT_MS } from '../src/mcpSupervisor.js';
 
 type QueryFactory = (args: { prompt: unknown; options: Record<string, unknown> }) => unknown;
 
@@ -209,29 +211,6 @@ describe('createRealSdkBackend — one-shot path: translateSdkMessage branches',
     expect((out[23] as { rateLimit?: unknown }).rateLimit).toBeUndefined();
   });
 
-  it('reuses the cached SDK module across two run() calls (loadSdk cache branch)', async () => {
-    const { createRealSdkBackend } = await loadRealBackend(() => {
-      return (async function* () {
-        yield { type: 'result', session_id: 's' };
-      })();
-    });
-    const backend = createRealSdkBackend();
-    const ac = new AbortController();
-    const out1 = await drain(
-      backend.run({ prompt: 'a', cwd: '/tmp', abortController: ac, oauthAccessToken: 'tok' }),
-    );
-    const out2 = await drain(
-      backend.run({ prompt: 'b', cwd: '/tmp', abortController: ac, oauthAccessToken: 'tok' }),
-    );
-    expect(out1).toHaveLength(1);
-    expect(out2).toHaveLength(1);
-  });
-
-  // A live tool call (Bash, AskUserQuestion, etc.) must reach the surface as it
-  // happens, not only be recoverable retroactively from the JSONL transcript on
-  // reconnect/replay (history.ts's `jsonlLineToWire`). One SDK `assistant`
-  // message can carry narration text AND a `tool_use` block — both must come
-  // out, in order, as separate envelopes.
   it('splits an assistant message into a text envelope + a tool_use envelope, in order', async () => {
     const { createRealSdkBackend } = await loadRealBackend(() => {
       return (async function* () {
@@ -479,6 +458,37 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
     });
   });
 
+  it('has Claude Code enforce the answer schema, with one more turn to fill it in', async () => {
+    const calls: Array<{ options: Record<string, unknown> }> = [];
+    const { createRealSdkBackend } = await loadRealBackend((args) => {
+      calls.push(args as { options: Record<string, unknown> });
+      return (async function* () {
+        yield { type: 'result', session_id: 's', structured_output: { answer: 'Photo triage' } };
+      })();
+    });
+    const schema = { type: 'object' };
+    const said = await drain(
+      createRealSdkBackend().run({
+        prompt: 'Name this chat',
+        inferenceProfile: 'classifier',
+        answerSchema: schema,
+        cwd: '/tmp',
+        abortController: new AbortController(),
+        oauthAccessToken: 'tok',
+        permissionMode: 'bypassPermissions',
+      }),
+    );
+    expect(calls[0]!.options).toMatchObject({
+      tools: [],
+      maxTurns: 2,
+      outputFormat: { type: 'json_schema', schema },
+    });
+    expect(calls[0]!.options['systemPrompt']).not.toContain('Do not use tools');
+    expect(said).toContainEqual(
+      expect.objectContaining({ type: 'result', structured: { answer: 'Photo triage' } }),
+    );
+  });
+
   it("sends a turn's message under the id Patch records for it, and a new session under the chosen id", async () => {
     const calls: Array<{ prompt: unknown; options: Record<string, unknown> }> = [];
     const { createRealSdkBackend } = await loadRealBackend((args) => {
@@ -599,25 +609,22 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
     );
     expect(calls[1]!.options['model']).toBe('claude-opus');
     expect(calls[1]!.options['permissionMode']).toBe('plan');
-    // `patch` (this host's own tools) FIRST, then the host's enabled MCP
-    // servers in list order (Settings → MCP), each as a stdio server.
     const servers = calls[1]!.options['mcpServers'] as Record<string, unknown>;
-    // One carrying environment values goes by private file, off the command line.
-    expect(Object.keys(servers)).toEqual(['patch', 'playwright']);
+    // The host's enabled MCP servers (Settings → MCP) go by private file, off the command line.
     const file = (calls[1]!.options['extraArgs'] as Record<string, string>)['mcp-config']!;
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
       mcpServers: {
+        playwright: {
+          type: 'stdio',
+          command: 'npx',
+          args: ['@playwright/mcp@latest', '--headless'],
+          env: {},
+        },
         'my-tools': { type: 'stdio', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
       },
     });
     expect(servers).toEqual({
       patch: { type: 'stdio', command: 'node', args: ['server.js'], env: { FOO: 'bar' } },
-      playwright: {
-        type: 'stdio',
-        command: 'npx',
-        args: ['@playwright/mcp@latest', '--headless'],
-        env: {},
-      },
     });
   });
 
@@ -701,28 +708,6 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
     expect(calls[1]!.options['settings']).toMatchObject({
       autoMemoryEnabled: false,
     });
-  });
-
-  it('passes opts.settingSources through to the SDK query options on the one-shot path', async () => {
-    const calls: Array<{ prompt: unknown; options: Record<string, unknown> }> = [];
-    const { createRealSdkBackend } = await loadRealBackend((args) => {
-      calls.push(args as { prompt: unknown; options: Record<string, unknown> });
-      return (async function* () {
-        yield { type: 'result', session_id: 's' };
-      })();
-    });
-    const backend = createRealSdkBackend();
-    const ac = new AbortController();
-    const base = { cwd: '/tmp', abortController: ac, oauthAccessToken: 'tok' };
-
-    await drain(backend.run({ prompt: 'a', ...base }));
-    expect('settingSources' in calls[0]!.options).toBe(false);
-
-    await drain(backend.run({ prompt: 'b', ...base, settingSources: [] }));
-    expect(calls[1]!.options['settingSources']).toEqual([]);
-
-    await drain(backend.run({ prompt: 'c', ...base, settingSources: ['user', 'project'] }));
-    expect(calls[2]!.options['settingSources']).toEqual(['user', 'project']);
   });
 
   it('omits canUseTool when onPermissionRequest is unset; wires it and translates allow/deny when set', async () => {
@@ -878,31 +863,6 @@ describe('createRealSdkBackend — where the agent backend comes from', () => {
 });
 
 describe('realRun — one-shot vs persistent dispatch', () => {
-  it('uses oneShotRun when PATCH_PERSISTENT_SESSIONS is unset', async () => {
-    delete process.env['PATCH_PERSISTENT_SESSIONS'];
-    const calls: Array<{ prompt: unknown }> = [];
-    const { createRealSdkBackend } = await loadRealBackend((args) => {
-      calls.push(args as { prompt: unknown });
-      return (async function* () {
-        yield { type: 'result', session_id: 's' };
-      })();
-    });
-    const backend = createRealSdkBackend();
-    const ac = new AbortController();
-    await drain(
-      backend.run({
-        prompt: 'a',
-        cwd: '/tmp',
-        chatId: 'c1',
-        abortController: ac,
-        oauthAccessToken: 'tok',
-      }),
-    );
-    // oneShotRun passes the raw prompt STRING; persistentRun passes an async
-    // generator. A string here proves the one-shot path was taken.
-    expect(calls[0]!.prompt).toBe('a');
-  });
-
   it('ignores the retired PATCH_PERSISTENT_SESSIONS flag and always uses oneShotRun', async () => {
     process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
     const calls: Array<{ prompt: unknown }> = [];
@@ -954,408 +914,6 @@ describe('realRun — one-shot vs persistent dispatch', () => {
   });
 });
 
-// ---- persistentRun / openPersistSession ------------------------------------
-//
-// The persistent-session `input()` async generator only progresses when
-// something actually iterates the `prompt` passed to `query()`. Each fake
-// query below performs a "read-ahead": after consuming the currently-queued
-// user message it immediately requests the NEXT one from `prompt` too (this is
-// exactly what a real streaming-input SDK does — it keeps its stdin reader
-// primed). That read-ahead call suspends inside `input()`'s
-// `await new Promise((r) => (notify = r))`, so the FOLLOWING `push()` (next
-// turn) or `end()` (session teardown) genuinely exercises the `notify?.()`
-// branch, not just the always-null case.
-describe.skip('retired persistent-session implementation', () => {
-  it('passes opts.settingSources through to the SDK query options on the persistent path', async () => {
-    process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
-    vi.useFakeTimers();
-    const openedOptions: Array<Record<string, unknown>> = [];
-    const { createRealSdkBackend } = await loadRealBackend((args) => {
-      openedOptions.push(args.options);
-      const capturedPrompt = args.prompt as AsyncGenerator<unknown>;
-      return {
-        interrupt: vi.fn(async () => undefined),
-        next: async () => {
-          await capturedPrompt.next();
-          return { done: false, value: { type: 'result', session_id: 's' } };
-        },
-      };
-    });
-    const backend = createRealSdkBackend();
-    const run = (chatId: string, extra: Record<string, unknown>) =>
-      drain(
-        backend.run({
-          prompt: 'p',
-          cwd: '/tmp/a',
-          chatId,
-          abortController: new AbortController(),
-          oauthAccessToken: 'tok',
-          ...extra,
-        }),
-      );
-
-    await run('chat-unset', {});
-    expect('settingSources' in openedOptions[0]!).toBe(false);
-
-    await run('chat-empty', { settingSources: [] });
-    expect(openedOptions[1]!['settingSources']).toEqual([]);
-
-    await run('chat-some', { settingSources: ['project'] });
-    expect(openedOptions[2]!['settingSources']).toEqual(['project']);
-  });
-
-  it('opens fresh, reuses same-cwd, reopens on cwd change, and the idle timer closes stale sessions (both branches of the delete-on-timeout guard)', async () => {
-    process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
-    vi.useFakeTimers();
-
-    let opens = 0;
-    const openedOptions: Array<Record<string, unknown>> = [];
-    const queryFactory: QueryFactory = (args) => {
-      opens += 1;
-      openedOptions.push(args.options);
-      const sessionIndex = opens;
-      const capturedPrompt = args.prompt as AsyncGenerator<unknown>;
-      let turn = 0;
-      let pending: Promise<IteratorResult<unknown>> | null = null;
-      return {
-        interrupt: vi.fn(async () => undefined),
-        next: async () => {
-          const p = pending ?? capturedPrompt.next();
-          pending = null;
-          await p;
-          turn += 1;
-          // Read-ahead so the NEXT push()/end() on this session hits `notify`.
-          pending = capturedPrompt.next();
-          return {
-            done: false,
-            value: { type: 'result', session_id: `sess-${sessionIndex}-${turn}` },
-          };
-        },
-      };
-    };
-    const { createRealSdkBackend } = await loadRealBackend(queryFactory);
-    const backend = createRealSdkBackend();
-
-    // Turn 1: fresh session, cwd A.
-    const out1 = await drain(
-      backend.run({
-        prompt: 'turn1',
-        cwd: '/tmp/a',
-        chatId: 'chat-1',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-      }),
-    );
-    expect(opens).toBe(1);
-    expect(out1).toEqual([
-      { type: 'result', sessionId: 'sess-1-1', content: undefined, raw: expect.anything() },
-    ]);
-
-    // Turn 2: SAME cwd → reused, no new query() call.
-    const out2 = await drain(
-      backend.run({
-        prompt: 'turn2',
-        cwd: '/tmp/a',
-        chatId: 'chat-1',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-      }),
-    );
-    expect(opens).toBe(1);
-    expect(out2).toEqual([
-      { type: 'result', sessionId: 'sess-1-2', content: undefined, raw: expect.anything() },
-    ]);
-
-    // Turn 3: DIFFERENT cwd → old session ended, a new one opened. Also passes
-    // `model`, covering openPersistSession's `opts.model !== undefined` branch
-    // (turn 1 already covered the undefined/omitted case).
-    const out3 = await drain(
-      backend.run({
-        prompt: 'turn3',
-        cwd: '/tmp/b',
-        chatId: 'chat-1',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-        model: 'claude-opus',
-      }),
-    );
-    expect(opens).toBe(2);
-    expect(out3).toEqual([
-      { type: 'result', sessionId: 'sess-2-1', content: undefined, raw: expect.anything() },
-    ]);
-    expect(openedOptions[0]!['model']).toBeUndefined();
-    expect('model' in openedOptions[0]!).toBe(false);
-    expect(openedOptions[1]!['model']).toBe('claude-opus');
-
-    // Advance past PERSIST_IDLE_MS (120_000ms): fires the dangling idle timer
-    // left over from session #1 (its `persistSessions.get(chatId) === s` check
-    // is now FALSE, since the map holds session #2 — false branch) AND session
-    // #2's own idle timer (still the current session → TRUE branch → deleted).
-    await vi.advanceTimersByTimeAsync(120_001);
-
-    // Turn 4 on the ORIGINAL cwd: the old session is gone either way, and the
-    // map is now empty (session #2 was deleted by its own idle timer) → opens fresh.
-    const out4 = await drain(
-      backend.run({
-        prompt: 'turn4',
-        cwd: '/tmp/a',
-        chatId: 'chat-1',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-      }),
-    );
-    expect(opens).toBe(3);
-    expect(out4).toEqual([
-      { type: 'result', sessionId: 'sess-3-1', content: undefined, raw: expect.anything() },
-    ]);
-  });
-
-  it('wires the same mcpServers (patch + the enabled extras) into openPersistSession as the one-shot path', async () => {
-    process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
-    const openedOptions: Array<Record<string, unknown>> = [];
-    const queryFactory: QueryFactory = (args) => {
-      openedOptions.push(args.options);
-      const capturedPrompt = args.prompt as AsyncGenerator<unknown>;
-      return {
-        interrupt: vi.fn(async () => undefined),
-        next: async () => {
-          await capturedPrompt.next();
-          return { done: false, value: { type: 'result', session_id: 'sess-1' } };
-        },
-      };
-    };
-    const { createRealSdkBackend } = await loadRealBackend(queryFactory);
-    const backend = createRealSdkBackend();
-
-    await drain(
-      backend.run({
-        prompt: 'hi',
-        cwd: '/tmp',
-        chatId: 'chat-mcp',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-        mcpServer: { command: 'node', args: ['server.js'], env: { FOO: 'bar' } },
-        extraMcpServers: [
-          {
-            name: 'playwright',
-            command: 'npx',
-            args: ['@playwright/mcp@latest', '--headless'],
-            env: {},
-          },
-          { name: 'my-tools', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
-        ],
-      }),
-    );
-    expect(openedOptions[0]!['mcpServers']).toEqual({
-      patch: { type: 'stdio', command: 'node', args: ['server.js'], env: { FOO: 'bar' } },
-      playwright: {
-        type: 'stdio',
-        command: 'npx',
-        args: ['@playwright/mcp@latest', '--headless'],
-        env: {},
-      },
-      'my-tools': { type: 'stdio', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
-    });
-  });
-
-  it('a session that ends (done:true) without ever emitting a result is dropped, not reused', async () => {
-    process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
-    let opens = 0;
-    const queryFactory: QueryFactory = (args) => {
-      opens += 1;
-      const capturedPrompt = args.prompt as AsyncGenerator<unknown>;
-      let served = false;
-      return {
-        interrupt: vi.fn(async () => undefined),
-        next: async () => {
-          if (!served) {
-            served = true;
-            await capturedPrompt.next();
-            return {
-              done: false,
-              value: {
-                type: 'assistant',
-                message: { role: 'assistant', content: [{ type: 'text', text: 'partial' }] },
-              },
-            };
-          }
-          return { done: true, value: undefined };
-        },
-      };
-    };
-    const { createRealSdkBackend } = await loadRealBackend(queryFactory);
-    const backend = createRealSdkBackend();
-
-    const out = await drain(
-      backend.run({
-        prompt: 'hi',
-        cwd: '/tmp',
-        chatId: 'chat-done',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-      }),
-    );
-    expect(opens).toBe(1);
-    expect(out).toEqual([
-      { type: 'assistant', content: 'partial', sessionId: undefined, raw: expect.anything() },
-    ]);
-
-    // Same chatId + cwd again: since the prior session was dropped on `done`,
-    // this MUST open a fresh one rather than reuse.
-    await drain(
-      backend.run({
-        prompt: 'again',
-        cwd: '/tmp',
-        chatId: 'chat-done',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-      }),
-    );
-    expect(opens).toBe(2);
-  });
-
-  it('a query.next() rejection drops the session and rethrows (caller sees the error)', async () => {
-    process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
-    let opens = 0;
-    const boom = new Error('sdk exploded');
-    const queryFactory: QueryFactory = (args) => {
-      opens += 1;
-      const capturedPrompt = args.prompt as AsyncGenerator<unknown>;
-      return {
-        interrupt: vi.fn(async () => undefined),
-        next: async () => {
-          await capturedPrompt.next();
-          throw boom;
-        },
-      };
-    };
-    const { createRealSdkBackend } = await loadRealBackend(queryFactory);
-    const backend = createRealSdkBackend();
-
-    await expect(
-      drain(
-        backend.run({
-          prompt: 'hi',
-          cwd: '/tmp',
-          chatId: 'chat-err',
-          abortController: new AbortController(),
-          oauthAccessToken: 'tok',
-        }),
-      ),
-    ).rejects.toThrow('sdk exploded');
-    expect(opens).toBe(1);
-
-    // Broken session was dropped: the next turn on the same chat reopens.
-    await expect(
-      drain(
-        backend.run({
-          prompt: 'again',
-          cwd: '/tmp',
-          chatId: 'chat-err',
-          abortController: new AbortController(),
-          oauthAccessToken: 'tok',
-        }),
-      ),
-    ).rejects.toThrow('sdk exploded');
-    expect(opens).toBe(2);
-  });
-
-  it('aborting mid-turn calls query.interrupt() (and swallows a rejected interrupt) without killing the process', async () => {
-    process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
-    const interrupt = vi.fn(async () => {
-      throw new Error('interrupt failed');
-    });
-    let resolveNext!: (v: { done: boolean; value: unknown }) => void;
-    const hanging = new Promise<{ done: boolean; value: unknown }>((r) => {
-      resolveNext = r;
-    });
-    let nextCalled = false;
-    const queryFactory: QueryFactory = () => ({
-      interrupt,
-      next: () => {
-        nextCalled = true;
-        return hanging;
-      },
-    });
-    const { createRealSdkBackend } = await loadRealBackend(queryFactory);
-    const backend = createRealSdkBackend();
-    const ac = new AbortController();
-
-    const gen = backend.run({
-      prompt: 'hi',
-      cwd: '/tmp',
-      chatId: 'chat-abort',
-      abortController: ac,
-      oauthAccessToken: 'tok',
-    });
-    const resultPromise = gen.next();
-
-    // Let the generator body run up to the (hanging) `s.query.next()` call —
-    // the abort listener is registered BEFORE that call, so once `next()` has
-    // been invoked we know the listener is live. Getting there crosses a real
-    // dynamic `import()` (loadSdk()) the first time, which needs actual
-    // event-loop ticks, not just microtasks — so poll with a macrotask yield
-    // (bounded, to fail fast instead of hanging if something regresses).
-    for (let i = 0; i < 200 && !nextCalled; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    expect(nextCalled).toBe(true);
-    ac.abort();
-    // Give the fire-and-forget `interrupt().catch(...)` a microtask to settle.
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(interrupt).toHaveBeenCalledTimes(1);
-
-    // Unblock the hanging next() so the turn completes and the test can end.
-    resolveNext({ done: true, value: undefined });
-    const settled = await resultPromise;
-    expect(settled.done).toBe(true);
-  });
-
-  it('wires canUseTool into openPersistSession the same way as the one-shot path', async () => {
-    process.env['PATCH_PERSISTENT_SESSIONS'] = '1';
-    const openedOptions: Array<Record<string, unknown>> = [];
-    const queryFactory: QueryFactory = (args) => {
-      openedOptions.push(args.options);
-      const capturedPrompt = args.prompt as AsyncGenerator<unknown>;
-      return {
-        interrupt: vi.fn(async () => undefined),
-        next: async () => {
-          await capturedPrompt.next();
-          return { done: false, value: { type: 'result', session_id: 'sess-1' } };
-        },
-      };
-    };
-    const { createRealSdkBackend } = await loadRealBackend(queryFactory);
-    const backend = createRealSdkBackend();
-
-    await drain(
-      backend.run({
-        prompt: 'hi',
-        cwd: '/tmp',
-        chatId: 'chat-canusetool',
-        abortController: new AbortController(),
-        oauthAccessToken: 'tok',
-        onPermissionRequest: async () => ({ approve: true }),
-      }),
-    );
-    expect(typeof openedOptions[0]!['canUseTool']).toBe('function');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Permission-mode downgrade (spec/02 § Permission mode)
-//
-// Claude Code resolves `--permission-mode` against gates patch cannot see (the
-// server-side auto-mode circuit breaker; whether the model supports the mode)
-// and, where the mode is unavailable, SUBSTITUTES `default` without saying so.
-// `default` asks for approval on every tool call, which for an unattended job
-// chat is not a degraded mode but a dead one — it stalls forever in a chat
-// nobody is watching. The `system`/`init` message carries the mode Claude Code
-// actually resolved, so the substitution is detectable on the very first
-// message, before any tool has run. Patch fails the turn there.
-// ---------------------------------------------------------------------------
 describe('createRealSdkBackend — permission mode is honoured or the turn dies', () => {
   const initWith = (mode: string): unknown => ({
     type: 'system',
@@ -1546,21 +1104,6 @@ describe('createRealSdkBackend — permission mode is honoured or the turn dies'
     });
   });
 
-  it('compares against the `auto` default when the turn named no mode', async () => {
-    const { createRealSdkBackend } = await loadRealBackend(() => {
-      async function* gen(): AsyncGenerator<unknown> {
-        yield initWith('default');
-      }
-      return gen();
-    });
-    const backend = createRealSdkBackend();
-    const ac = new AbortController();
-    const err = await drain(
-      backend.run({ prompt: 'hi', cwd: '/tmp', abortController: ac, oauthAccessToken: 'tok' }),
-    ).catch((e: unknown) => e as Error & { requested: string });
-    expect(err.requested).toBe('auto');
-  });
-
   it('stays silent when the CLI reports no mode at all — unknown is not a mismatch', async () => {
     const { createRealSdkBackend } = await loadRealBackend(() => {
       async function* gen(): AsyncGenerator<unknown> {
@@ -1686,11 +1229,6 @@ describe('createRealSdkBackend — an error result is a failed turn, not a quiet
     });
     expect(out.some((e) => e.type === 'result')).toBe(true);
   });
-
-  it('leaves a result with no is_error and no subtype alone (older CLIs)', async () => {
-    const out = await runWith({ type: 'result', session_id: 's', result: 'all done' });
-    expect(out.some((e) => e.type === 'result')).toBe(true);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1782,18 +1320,6 @@ describe('createRealSdkBackend — an injected assistant error is a failed turn'
     expect(out.some((e) => e.type === 'result')).toBe(true);
   });
 
-  it('leaves a <synthetic> message alone when it is not a failure', async () => {
-    const out = await runWith({
-      type: 'assistant',
-      message: {
-        role: 'assistant',
-        model: '<synthetic>',
-        content: [{ type: 'text', text: 'Context compacted.' }],
-      },
-    });
-    expect(out.some((e) => e.type === 'result')).toBe(true);
-  });
-
   it('leaves an ordinary assistant message alone', async () => {
     const out = await runWith({
       type: 'assistant',
@@ -1845,17 +1371,6 @@ describe('assistantErrorText — the structural checks stand on their own', () =
   it('catches it on quotaLimits alone', async () => {
     const { assistantErrorText } = await load();
     expect(assistantErrorText(bare({ quotaLimits: { monthly: 'exceeded' } }))).toBe('some prose');
-  });
-
-  it('needs NONE of the wording for any of those — prose it has never seen still fails', async () => {
-    // The wording could change tomorrow; these do not care.
-    const { assistantErrorText } = await load();
-    const odd = {
-      type: 'assistant',
-      error: 'unknown',
-      message: { content: [{ type: 'text', text: 'Something entirely new went wrong.' }] },
-    };
-    expect(assistantErrorText(odd)).toBe('Something entirely new went wrong.');
   });
 
   it('the text-reading arm requires BOTH synthetic and zero model input', async () => {
@@ -2004,5 +1519,79 @@ describe('createRealSdkBackend — ExitPlanMode returns the session to the reque
       }),
     );
     expect(setPermissionMode).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildSdkEnv — what the agent process is and is not told', () => {
+  const base = {
+    prompt: 'x',
+    cwd: '/tmp',
+    oauthAccessToken: 'tok',
+    abortController: new AbortController(),
+  };
+
+  const withHostEnv = <T>(vars: Record<string, string | undefined>, fn: () => T): T => {
+    const prior: Record<string, string | undefined> = {};
+    for (const [k, v] of Object.entries(vars)) {
+      prior[k] = process.env[k];
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      return fn();
+    } finally {
+      for (const [k, v] of Object.entries(prior)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+
+  it('switches off what would let a run escape the host’s bookkeeping, whatever the host has', () => {
+    const { env } = withHostEnv(
+      {
+        OP_BIOMETRIC_UNLOCK_ENABLED: 'true',
+        CLAUDE_CODE_SLEEP_COMPACT: '1',
+        CLAUDE_CODE_SLEEP_COMPACT_AFTER_MS: '1000',
+      },
+      () => buildSdkEnv(base),
+    );
+    expect(env['OP_BIOMETRIC_UNLOCK_ENABLED']).toBe('false');
+    expect(env['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']).toBe('1');
+    expect(env['CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND']).toBe('1');
+    expect(env['CLAUDE_CODE_SLEEP_COMPACT']).toBeUndefined();
+    expect(env['CLAUDE_CODE_SLEEP_COMPACT_AFTER_MS']).toBeUndefined();
+  });
+
+  it('keeps idle compaction out of reach but leaves window-fill auto-compaction alone', () => {
+    const { env } = buildSdkEnv(base);
+    expect(Number(env['CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS'])).toBeGreaterThan(10_000_000);
+    expect(env['DISABLE_AUTO_COMPACT']).toBeUndefined();
+    expect(env['CLAUDE_CODE_AUTO_COMPACT_WINDOW']).toBeUndefined();
+  });
+
+  it('holds a turn for its MCP servers only a few seconds', () => {
+    const { env } = withHostEnv({ MCP_TIMEOUT: undefined }, () => buildSdkEnv(base));
+    expect(env['MCP_TIMEOUT']).toBe(String(MCP_CONNECT_WAIT_MS));
+    expect(MCP_CONNECT_WAIT_MS).toBeLessThanOrEqual(10_000);
+  });
+
+  it('gives the chat’s own tools this run’s chat id and token, never ones the host inherited', () => {
+    const inherited = { PATCH_CHAT_ID: 'from-elsewhere', PATCH_CHAT_BEARER: 'from-elsewhere' };
+    const none = withHostEnv(inherited, () => buildSdkEnv(base));
+    expect(none.env['PATCH_CHAT_ID']).toBeUndefined();
+    expect(none.env['PATCH_CHAT_BEARER']).toBeUndefined();
+
+    const chat = withHostEnv(inherited, () =>
+      buildSdkEnv({
+        ...base,
+        chatId: '01CHAT',
+        chatToken: 'chat.01CHAT.mac',
+        mcpServer: { command: 'node', args: ['mcp.js'], env: {} },
+      }),
+    );
+    expect(chat.env['PATCH_CHAT_ID']).toBe('01CHAT');
+    expect(chat.env['PATCH_CHAT_BEARER']).toBe('chat.01CHAT.mac');
+    expect(JSON.stringify(chat.mcpServers)).not.toContain('chat.01CHAT.mac');
   });
 });

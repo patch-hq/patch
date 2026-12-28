@@ -28,6 +28,7 @@ import {
   HostUnauthenticatedEvent,
   EVENT_SCHEMAS,
   FoldersListEvent,
+  FoldersUpdatedEvent,
   HOST_ADDRESSED_SURFACE_EVENTS,
   isHostAddressedSurfaceEvent,
   HostBackendUsageRefreshEvent,
@@ -47,53 +48,19 @@ import {
   type WireEvent,
 } from '../src/index.js';
 
-/** The zod issue paths a failed parse complains about. */
-function issuePaths(res: {
+type ParseOutcome = {
   success: boolean;
   error?: { issues: { path: (string | number)[] }[] };
-}) {
+};
+
+/** The zod issue paths a failed parse complains about. */
+function issuePaths(res: ParseOutcome) {
   return res.success ? [] : (res.error?.issues ?? []).map((i) => i.path.join('.'));
 }
 
 describe('a frame that names no host is rejected, not defaulted', () => {
-  it('rejects a spawn request with no hostId', () => {
-    // spec/04 § Spawn: "the host to run on. Required." The same folder string
-    // on two hosts is two different directories, so a spawn without a host has
-    // nowhere correct to go.
-    const res = ChatSpawnRequestEvent.safeParse({
-      type: 'chat.spawn_request',
-      folder: '/work/proj',
-      prompt: 'go',
-    });
-    expect(res.success).toBe(false);
-    expect(issuePaths(res)).toContain('hostId');
-  });
-
-  it('rejects a cross-chat spawn with no hostId', () => {
-    // An agent spawning a chat is choosing a host whether it realises it or
-    // not. The contract makes it say which.
-    const res = PatchSpawnEvent.safeParse({
-      type: 'patch.spawn',
-      sourceChatId: 'c1',
-      folder: '/work/proj',
-      prompt: 'go',
-    });
-    expect(res.success).toBe(false);
-    expect(issuePaths(res)).toContain('hostId');
-  });
-
-  it('rejects a terminal-open with no hostId', () => {
-    const res = PatchTerminalOpenEvent.safeParse({
-      type: 'patch.terminal.open',
-      sessionId: 's1',
-      folder: '/work/proj',
-    });
-    expect(res.success).toBe(false);
-    expect(issuePaths(res)).toContain('hostId');
-  });
-
   it('rejects every host control that names no host', () => {
-    const cases: Array<[string, { safeParse: (v: unknown) => { success: boolean } }, object]> = [
+    const cases: Array<[string, { safeParse: (v: unknown) => ParseOutcome }, object]> = [
       ['host.rename', HostRenameEvent, { type: 'host.rename', hostName: 'hetzner' }],
       ['host.settings', HostSettingsEvent, { type: 'host.settings' }],
       [
@@ -107,9 +74,45 @@ describe('a frame that names no host is rejected, not defaulted', () => {
         HostBackendUsageRefreshEvent,
         { type: 'host.backend_usage_refresh', backendId: 'claude-code' },
       ],
+      [
+        'chat.spawn_request',
+        ChatSpawnRequestEvent,
+        { type: 'chat.spawn_request', folder: '/work/proj', prompt: 'go' },
+      ],
+      [
+        'patch.spawn',
+        PatchSpawnEvent,
+        { type: 'patch.spawn', sourceChatId: 'c1', folder: '/work/proj', prompt: 'go' },
+      ],
+      [
+        'patch.terminal.open',
+        PatchTerminalOpenEvent,
+        { type: 'patch.terminal.open', sessionId: 's1', folder: '/work/proj' },
+      ],
+      [
+        'patch.folders.browse.request',
+        PatchFoldersBrowseRequestEvent,
+        { type: 'patch.folders.browse.request', requestId: 'b1', dir: '/work' },
+      ],
+      [
+        'patch.folders.browse.response',
+        PatchFoldersBrowseResponseEvent,
+        {
+          type: 'patch.folders.browse.response',
+          requestId: 'b1',
+          ok: true,
+          dir: '/work',
+          entries: [],
+        },
+      ],
+      // One host's registry must not overwrite another's in a surface's picker.
+      ['folders.list', FoldersListEvent, { type: 'folders.list', roots: [], recent: [] }],
+      ['folders.updated', FoldersUpdatedEvent, { type: 'folders.updated', roots: [], recent: [] }],
     ];
     for (const [name, schema, payload] of cases) {
-      expect(schema.safeParse(payload).success, `${name} must require hostId`).toBe(false);
+      const res = schema.safeParse(payload);
+      expect(res.success, `${name} must require hostId`).toBe(false);
+      expect(issuePaths(res), name).toContain('hostId');
     }
   });
 });
@@ -185,25 +188,24 @@ describe('model is optional at every spawn site', () => {
   // protocol (spec/04 § Spawn). The contract must not oblige any caller to
   // supply one — a surface that has never read a catalogue still has to be
   // able to start a chat.
-  it('accepts a surface spawn request with no model', () => {
-    const res = ChatSpawnRequestEvent.safeParse({
-      type: 'chat.spawn_request',
-      hostId: 'd1',
-      folder: '/work/proj',
-    });
-    expect(res.success).toBe(true);
-  });
-
-  it('accepts a cross-chat spawn with no model', () => {
-    const res = PatchSpawnEvent.safeParse({
-      type: 'patch.spawn',
-      hostId: 'd1',
-      sourceChatId: 'c1',
-      folder: '/work/proj',
-      prompt: 'go',
-      requestId: 'req-1',
-    });
-    expect(res.success).toBe(true);
+  it('accepts a surface spawn and a cross-chat spawn with no model', () => {
+    expect(
+      ChatSpawnRequestEvent.safeParse({
+        type: 'chat.spawn_request',
+        hostId: 'd1',
+        folder: '/work/proj',
+      }).success,
+    ).toBe(true);
+    expect(
+      PatchSpawnEvent.safeParse({
+        type: 'patch.spawn',
+        hostId: 'd1',
+        sourceChatId: 'c1',
+        folder: '/work/proj',
+        prompt: 'go',
+        requestId: 'req-1',
+      }).success,
+    ).toBe(true);
   });
 });
 
@@ -459,27 +461,6 @@ describe('the cross-chat listing names each chat’s host', () => {
     });
     expect(res.success).toBe(false);
     expect(issuePaths(res)).toContain('chats.0.hostId');
-  });
-});
-
-describe('directory browse is addressed to one host at a time', () => {
-  it('requires a hostId on both the request and the response', () => {
-    expect(
-      PatchFoldersBrowseRequestEvent.safeParse({
-        type: 'patch.folders.browse.request',
-        requestId: 'b1',
-        dir: '/work',
-      }).success,
-    ).toBe(false);
-    const res = PatchFoldersBrowseResponseEvent.safeParse({
-      type: 'patch.folders.browse.response',
-      requestId: 'b1',
-      ok: true,
-      dir: '/work',
-      entries: [],
-    });
-    expect(res.success).toBe(false);
-    expect(issuePaths(res)).toContain('hostId');
   });
 });
 

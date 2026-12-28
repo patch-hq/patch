@@ -25,14 +25,14 @@ export interface FrameTarget {
 }
 
 export class ChatFrames {
-  private readonly applied = new WeakMap<object, Promise<void>>();
+  private readonly applied = new WeakMap<object, Promise<ChatSummary | undefined>>();
   /** The row each `chat.state` frame made, with a person's outstanding changes kept over the host's values. */
   private readonly made = new WeakMap<object, ChatSummary>();
 
   constructor(private readonly t: FrameTarget) {}
 
-  /** Resolves once the row holds the frame; the same promise to whoever asks again, so a late caller can wait on it. */
-  observe(event: WireEvent): Promise<void> {
+  /** Resolves to the row the frame made, once stored; the same promise to whoever asks again, so a late caller can wait on it. */
+  observe(event: WireEvent): Promise<ChatSummary | undefined> {
     const done = this.applied.get(event);
     if (done) return done;
     const written = this.apply(event);
@@ -40,13 +40,14 @@ export class ChatFrames {
     return written;
   }
 
-  private apply(event: WireEvent): Promise<void> {
+  private async apply(event: WireEvent): Promise<ChatSummary | undefined> {
     switch (event.type) {
       case 'folders.list':
         this.t.hosts().synced(event.hostId);
-        return Promise.resolve();
+        return undefined;
       case 'host.chat_facts':
-        return this.t.hosts().snapshot(event.hostId, event.chats, event.complete === true);
+        await this.t.hosts().snapshot(event.hostId, event.chats, event.complete === true);
+        return undefined;
       case 'chat.spawned':
         return this.spawned(event);
       case 'chat.branches':
@@ -58,11 +59,10 @@ export class ChatFrames {
       case 'chat.state':
         return this.stateOf(event);
       case 'chat.error':
-        return SPAWN_TIME_ERROR_CODES.has(event.error.code)
-          ? this.t.remove(event.chatId)
-          : Promise.resolve();
+        if (SPAWN_TIME_ERROR_CODES.has(event.error.code)) await this.t.remove(event.chatId);
+        return undefined;
       default:
-        return Promise.resolve();
+        return undefined;
     }
   }
 
@@ -98,12 +98,13 @@ export class ChatFrames {
     return out;
   }
 
-  private async spawned(event: Extract<WireEvent, { type: 'chat.spawned' }>): Promise<void> {
+  private async spawned(event: Extract<WireEvent, { type: 'chat.spawned' }>): Promise<ChatSummary> {
     const jobId = this.t.takeSpawnJob(event.chatId);
-    if (this.t.held(event.chatId)) return;
+    const held = this.t.held(event.chatId);
+    if (held) return held;
     const row = spawnedRow(event, jobId, this.t.now());
     // A spawn owed its first turn is born running, not idle.
-    await this.t.put(
+    return this.t.put(
       withStatus(row, this.t.factsOf(event.chatId), this.t.look(), this.t.now(), {
         own: true,
         logger: this.t.logger,
@@ -114,19 +115,21 @@ export class ChatFrames {
   private async changeHeld(
     chatId: string,
     change: (row: ChatSummary) => ChatSummary,
-  ): Promise<void> {
+  ): Promise<ChatSummary | undefined> {
     const row = this.t.held(chatId);
-    if (row) await this.t.put(change(row));
+    return row && this.t.put(change(row));
   }
 
-  private async stateOf(event: Extract<WireEvent, { type: 'chat.state' }>): Promise<void> {
+  private async stateOf(
+    event: Extract<WireEvent, { type: 'chat.state' }>,
+  ): Promise<ChatSummary | undefined> {
     const was = this.t.held(event.chatId);
     if (!was) {
       this.t.logger.warn(
         { chatId: event.chatId, type: 'chat.state' },
         'chat-state: ignoring chat.state for a chat with no row',
       );
-      return;
+      return undefined;
     }
     const held = this.t.look().heldFields(was.hostId, event.chatId, event.inboxApplied);
     const row = rowOnState(was, event, this.t.now(), held);
@@ -140,6 +143,6 @@ export class ChatFrames {
       ...(event.stoppedBy !== undefined ? { stoppedBy: event.stoppedBy } : {}),
       ...(event.turnSummary !== undefined ? { turnSummary: event.turnSummary } : {}),
     };
-    await this.t.put(next, turn);
+    return this.t.put(next, turn);
   }
 }

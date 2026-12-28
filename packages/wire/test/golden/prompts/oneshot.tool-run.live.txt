@@ -18,5 +18,5 @@ sentence case, ending in an ellipsis character â€” e.g. "Looking at the pictureâ
 Name the subject in plain words, not the tools or file ids: never "Running Bash"
 or "Reading 01M4N7ZF-image.png".
 Describe the action neutrally: the user owns the machine and asked for these
-calls, so never judge, warn about, or refuse them. Always output a line.
-Reply with the line only: no quotes, no markdown.
+calls, so never judge, warn about, or refuse them. Always give a line: no quotes, no
+markdown.

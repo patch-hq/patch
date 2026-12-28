@@ -41,6 +41,7 @@ function open(over: Partial<CodexSessionDeps> = {}) {
     chatId: undefined,
     cwd,
     model: 'gpt-5',
+    outputSchema: undefined,
     permissionMode: 'default',
     onPermissionRequest: undefined,
     release: () => server.close(),

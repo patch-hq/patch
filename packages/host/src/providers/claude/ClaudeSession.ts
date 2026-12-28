@@ -151,11 +151,14 @@ export class ClaudeSession implements ProviderSession {
   }
 
   async settings(live: LiveSettings): Promise<void> {
-    if (live.model !== undefined) await this.query.setModel(live.model);
+    // Both are written before the message that follows them, so its turn starts with both.
+    const told: Promise<void>[] = [];
+    if (live.model !== undefined) told.push(this.query.setModel(live.model));
     if (live.permissionMode !== undefined) {
       this.live.mode = live.permissionMode as LiveRun['mode'];
-      await this.query.setPermissionMode(this.live.mode);
+      told.push(this.query.setPermissionMode(this.live.mode));
     }
+    await Promise.all(told);
   }
 
   outputBytes(): number {
@@ -247,11 +250,9 @@ export class ClaudeSession implements ProviderSession {
     if (cost !== undefined) this.opts.onResultCost?.(cost);
     if (skillsMissingFromInit(msg, projectFolder(this.opts)).length > 0)
       void this.query.reloadPlugins();
-    const mismatch = permissionModeMismatch(msg, this.opts.permissionMode ?? 'auto');
+    const mismatch = permissionModeMismatch(msg, this.live.mode);
     if (mismatch !== undefined)
-      envelopes.unshift(
-        permissionModeMismatchEnvelope(this.opts.permissionMode ?? 'auto', mismatch),
-      );
+      envelopes.unshift(permissionModeMismatchEnvelope(this.live.mode, mismatch));
     try {
       this.limitEvents.assertNotAnError(msg);
     } catch (error) {

@@ -215,6 +215,7 @@ async function runPromptHook(
       model: prompt.model,
       accessToken: auth.accessToken,
       bedrock: auth.bedrock,
+      accountId: auth.accountId,
       timeoutMs: event.timeoutMs,
       errorFallback: 'hook prompt check: SDK error envelope',
       abortController,

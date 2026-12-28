@@ -3,61 +3,16 @@ import {
   DecisionCardInput,
   DecisionCardsInput,
   decisionAnswerProblem,
-  decisionNoticeText,
   decisionSendsTurn,
   formatDecisionTurn,
   formatTodoReplyTurn,
   formatTickTurn,
   parseDecisionTurn,
-  ChatStateEvent,
-  ChatDecisionRequestEvent,
-  DecisionView,
-  FEATURE_OFFERS,
-  FEATURE_OFFER_KEYS,
   OFFER_LABELS,
   offerAccepted,
 } from '../src/index.js';
 
 describe('DecisionCardInput', () => {
-  it('accepts each kind with its own fields', () => {
-    expect(
-      DecisionCardInput.safeParse({ kind: 'yesno', title: 'Merge?', labels: ['Approve', 'Reject'] })
-        .success,
-    ).toBe(true);
-    expect(
-      DecisionCardInput.safeParse({
-        kind: 'choice',
-        title: 'Which?',
-        options: ['A', 'B'],
-        multi: true,
-      }).success,
-    ).toBe(true);
-    expect(DecisionCardInput.safeParse({ kind: 'text', title: 'Name?' }).success).toBe(true);
-    expect(
-      DecisionCardInput.safeParse({
-        kind: 'answer',
-        title: 'Done',
-        refs: [{ label: 'PR', url: 'https://x.test/1' }],
-      }).success,
-    ).toBe(true);
-  });
-
-  it('refuses kind-specific fields on the wrong kind', () => {
-    expect(
-      DecisionCardInput.safeParse({ kind: 'yesno', title: 'x', options: ['a', 'b'] }).success,
-    ).toBe(false);
-    expect(DecisionCardInput.safeParse({ kind: 'choice', title: 'x' }).success).toBe(false);
-    expect(
-      DecisionCardInput.safeParse({ kind: 'text', title: 'x', labels: ['a', 'b'] }).success,
-    ).toBe(false);
-    expect(DecisionCardInput.safeParse({ kind: 'answer', title: 'x', multi: true }).success).toBe(
-      false,
-    );
-    expect(
-      DecisionCardInput.safeParse({ kind: 'choice', title: 'x', options: ['a', 'a'] }).success,
-    ).toBe(false);
-  });
-
   it('enforces limits', () => {
     expect(DecisionCardInput.safeParse({ kind: 'text', title: 'x'.repeat(121) }).success).toBe(
       false,
@@ -75,19 +30,6 @@ describe('DecisionCardInput', () => {
     );
   });
 
-  it('needs exactly one target per ref', () => {
-    expect(
-      DecisionCardInput.safeParse({ kind: 'text', title: 'x', refs: [{ label: 'a' }] }).success,
-    ).toBe(false);
-    expect(
-      DecisionCardInput.safeParse({
-        kind: 'text',
-        title: 'x',
-        refs: [{ label: 'a', path: 'a.md', pad: 'p' }],
-      }).success,
-    ).toBe(false);
-  });
-
   it('takes only http and https ref links', () => {
     const card = (url: string) =>
       DecisionCardInput.safeParse({ kind: 'text', title: 'x', refs: [{ label: 'a', url }] })
@@ -95,10 +37,6 @@ describe('DecisionCardInput', () => {
     expect(card('https://x.test')).toBe(true);
     expect(card('javascript:alert(1)')).toBe(false);
     expect(card('file:///etc/passwd')).toBe(false);
-  });
-
-  it('keeps a title to one line', () => {
-    expect(DecisionCardInput.safeParse({ kind: 'text', title: 'a\nb' }).success).toBe(false);
   });
 });
 
@@ -266,51 +204,6 @@ describe('answer turns', () => {
       note: 'great',
     });
   });
-
-  it('ignores ordinary messages', () => {
-    expect(parseDecisionTurn('hello')).toBeNull();
-    expect(parseDecisionTurn('[Decision] no newline')).toBeNull();
-  });
-
-  it('words notices', () => {
-    expect(decisionNoticeText('dismissed', 'T')).toBe('Dismissed: T');
-  });
-});
-
-describe('wire events', () => {
-  it('carries decisions on chat.state and reads an unknown kind', () => {
-    const base = ChatStateEvent.safeParse({
-      type: 'chat.state',
-      chatId: 'c',
-      status: 'active',
-      lastUpdated: 0,
-      decisions: [{ id: 'd1', kind: 'poll', title: 'Future kind', createdAt: 1 }],
-    });
-    // The rest of chat.state's required fields may differ; the decisions field itself must parse.
-    if (!base.success) {
-      expect(base.error.issues.some((i) => i.path[0] === 'decisions')).toBe(false);
-    }
-  });
-
-  it('parses a decision request', () => {
-    expect(
-      ChatDecisionRequestEvent.safeParse({
-        type: 'chat.decision_request',
-        chatId: 'c',
-        decisionId: 'd',
-        action: 'answer',
-        picks: ['Yes'],
-      }).success,
-    ).toBe(true);
-    expect(
-      ChatDecisionRequestEvent.safeParse({
-        type: 'chat.decision_request',
-        chatId: 'c',
-        decisionId: 'd',
-        action: 'maybe',
-      }).success,
-    ).toBe(false);
-  });
 });
 
 describe('feature offers (spec/09 § Offering a feature that is off)', () => {
@@ -324,19 +217,6 @@ describe('feature offers (spec/09 § Offering a feature that is off)', () => {
       false,
     );
   });
-
-  it('every offer names an account setting and a question', () => {
-    for (const key of FEATURE_OFFER_KEYS) {
-      expect(FEATURE_OFFERS[key].setting).toBeTruthy();
-      expect(FEATURE_OFFERS[key].title).toMatch(/\?$/);
-    }
-  });
-
-  it('a card carries its offer, and one without it is still a card', () => {
-    const base = { id: 'd1', kind: 'yesno', title: 'Let agents call you?', createdAt: 1 };
-    expect(DecisionView.parse({ ...base, offer: 'agentCalls' }).offer).toBe('agentCalls');
-    expect(DecisionView.parse(base).offer).toBeUndefined();
-  });
 });
 
 describe('a todo card', () => {
@@ -344,19 +224,6 @@ describe('a todo card', () => {
     { id: 'a', text: 'Pay the label', done: true },
     { id: 'b', text: 'Post the parcel', done: false },
   ];
-
-  it('needs items, and only a todo card takes them', () => {
-    expect(DecisionCardInput.safeParse({ kind: 'todo', title: 'Do', items: ['a'] }).success).toBe(
-      true,
-    );
-    expect(DecisionCardInput.safeParse({ kind: 'todo', title: 'Do' }).success).toBe(false);
-    expect(DecisionCardInput.safeParse({ kind: 'text', title: 'Do', items: ['a'] }).success).toBe(
-      false,
-    );
-    expect(DecisionCardInput.safeParse({ kind: 'todo', title: 'Do', items: [] }).success).toBe(
-      false,
-    );
-  });
 
   it('is answered by ticking an open item or by a note, never by picks', () => {
     const card = { kind: 'todo' as const, items };

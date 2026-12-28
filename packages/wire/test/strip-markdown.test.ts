@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { stripMarkdown } from '../src/strip-markdown.js';
+import { splitQuoteLines } from '../src/index.js';
 
 describe('stripMarkdown', () => {
   it('flattens emphasis, headings and links', () => {
@@ -49,5 +50,18 @@ describe('stripMarkdown', () => {
     expect(stripMarkdown('wait --- what')).toBe('wait --- what');
     expect(stripMarkdown('above\n\n---\n\nbelow')).toBe('above below');
     expect(stripMarkdown('| a | b |\n| --- | :---: |\n| 1 | 2 |')).toBe('a b 1 2');
+  });
+});
+
+describe('splitQuoteLines', () => {
+  it('groups consecutive > lines and strips the marker', () => {
+    expect(splitQuoteLines('a\n> b\n>c\nd')).toEqual([
+      { quote: false, text: 'a' },
+      { quote: true, text: 'b\nc' },
+      { quote: false, text: 'd' },
+    ]);
+  });
+  it('leaves text without quotes as one run', () => {
+    expect(splitQuoteLines('x\ny')).toEqual([{ quote: false, text: 'x\ny' }]);
   });
 });

@@ -80,3 +80,10 @@ test('the phone APK gets a versionCode that rises with the build, so an older on
   const gradle = readFileSync('apps/mobile/android/app/build.gradle', 'utf8');
   assert.match(gradle, /versionCode\(\(findProperty\('PATCH_VERSION_CODE'\)/);
 });
+
+test('a release without its signing properties is signed with nothing and fails, not built unsigned', () => {
+  const gradle = readFileSync('apps/mobile/android/app/build.gradle', 'utf8');
+  for (const name of ['STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD']) {
+    assert.ok(gradle.includes(`findProperty('PATCH_RELEASE_${name}') ?: ''\n`), name);
+  }
+});

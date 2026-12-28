@@ -226,6 +226,22 @@ function chat(
 
 const ledgerAt = (): Ledger => new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
 
+describe('one prompt answered by Codex', () => {
+  it('sends the answer schema with the turn and returns the last message in that shape', async () => {
+    release('Name');
+    const answerSchema = { type: 'object' };
+    const { durableTurn: _none, ...options } = runOptions();
+    const said = [];
+    for await (const env of backend.run({ ...options, prompt: 'Name this chat', answerSchema }))
+      said.push(env);
+    expect(received()[0]).toMatchObject({
+      method: 'turn/start',
+      params: { outputSchema: answerSchema },
+    });
+    expect(said.at(-1)).toMatchObject({ type: 'result', structured: { answer: 'Photo triage' } });
+  });
+});
+
 describe('a Codex chat session over a real runner', () => {
   it('runs three messages sent milliseconds apart in one turn of one process and settles once', async () => {
     const ledger = ledgerAt();

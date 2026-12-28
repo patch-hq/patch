@@ -35,11 +35,11 @@ export class HeldRows {
   }
 
   /**
-   * The row held, or else read from the roster, once the chat's writes have landed. Once stopped, a read
-   * that needs the database never settles, as a write does not.
+   * The row held, which is newer than any write of it still on its way, or else read from the roster once
+   * those have landed. Once stopped, a read that needs the database never settles, as a write does not.
    */
   async open(chatId: string): Promise<ChatSummary | undefined> {
-    await this.tails.get(chatId);
+    if (!this.rows.has(chatId)) await this.tails.get(chatId);
     const known = this.rows.get(chatId);
     if (known) return this.hold(chatId, known).row;
     if (this.stopped) return new Promise(() => undefined);
@@ -109,8 +109,13 @@ export class HeldRows {
     });
   }
 
+  /** Resolves once every write begun so far has landed. */
+  async landed(): Promise<void> {
+    await Promise.all([...this.inflight]);
+  }
+
   async settled(): Promise<void> {
-    while (this.inflight.size > 0) await Promise.all([...this.inflight]);
+    while (this.inflight.size > 0) await this.landed();
     if (this.dropped > 0) {
       // A warning, not an error: the stop was deliberate and the hosts send their state again on reconnect,
       // so this is not a bug in Patch (an error line is filed as one).

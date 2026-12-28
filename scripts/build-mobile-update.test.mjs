@@ -140,3 +140,15 @@ test('two asset paths with identical bytes are one release file', () => {
   const names = files.map((f) => f.name);
   assert.equal(new Set(names).size, names.length);
 });
+
+// The patch is native: only a phone proves it works, and nothing else notices if the
+// workspace stops applying it. The phone would then lose the relaunch fix and the
+// rule that an older signed update is not served again.
+test('the workspace applies the expo-updates patch', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.match(
+    read('pnpm-workspace.yaml'),
+    /expo-updates@58\.0\.23:\s*patches\/expo-updates@58\.0\.23\.patch/,
+  );
+  assert.match(read('pnpm-lock.yaml'), /patchedDependencies:\s*\n\s*expo-updates@58\.0\.23:/);
+});

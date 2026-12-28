@@ -254,20 +254,14 @@ export interface HostOptions {
   /** The shell PATH a turn runs under: a turn waits until it has been read, and is refused only when it cannot be. */
   userEnv?: { refusal(): string | undefined; untilRead(): Promise<void> };
   /**
-   * Optional AI title summariser (spec/04 § Name). When set, the host fires
-   * it ONCE per chat as soon as the chat's first user message is accepted —
-   * asynchronously and non-blocking, before the turn itself even starts, so a
-   * long-running first turn never delays the title landing — to turn that
-   * message into a short human-readable title. It is deliberately OPTIONAL and
-   * defaults to undefined: the existing host tests never provide it, so they
-   * never touch the SDK for a title and are wholly unaffected. On success the
-   * host sets `state.name`, persists it, and re-emits `chat.state`; on
-   * null/failure the name stays null (NO FALLBACK to dumping the first user
-   * message — the client shows "New chat"/folder).
+   * Names a chat or side branch from what was said (spec/04 § Name). Null when
+   * that does not say what it is about yet; throws on failure. Either way it
+   * stays unnamed. Optional so existing host tests never touch the SDK.
    */
   generateTitle?: (input: {
     chatId: string;
-    firstUserMessage: string;
+    userMessage: string;
+    reply?: string;
     folder: string;
     chatModel?: string;
   }) => Promise<string | null>;
@@ -359,12 +353,6 @@ export interface HostOptions {
    * unaffected. Production wires this on.
    */
   checkAgentResponseHooks?: boolean;
-  /**
-   * Delay before `maybeGenerateTitle`'s retry attempt, in ms. Defaults to
-   * `TITLE_GEN_RETRY_DELAY_MS`. Tests override this to keep the retry-path
-   * assertions fast.
-   */
-  titleGenRetryDelayMs?: number;
   /**
    * Per-host harness config (Task 3). When set, overrides the SDK query
    * options for every turn on this host. `skills` controls which skills are visible.

@@ -57,28 +57,6 @@ for (const [name, viewport] of [
       });
     });
 
-    test('numbered cards, checklist rows, + Add goal', async ({ page }) => {
-      const posted = await captureGoalPosts(page);
-      await page.goto(chat('chat_goal_sequence'));
-      await page.getByTestId('goal-chip').click();
-      await page.getByTestId('goal-edit-link').click();
-      const cards = page.getByTestId('goal-card');
-      await expect(cards).toHaveCount(2);
-      await expect(cards.nth(0).getByTestId('goal-item')).toHaveCount(3);
-      await page.getByTestId('goal-add').click();
-      await expect(cards).toHaveCount(3);
-      await cards.nth(2).getByTestId('goal-text').fill('Release');
-      await cards.nth(2).getByTestId('goal-add-item').click();
-      await cards.nth(2).getByTestId('goal-item').fill('Notes written');
-      await page.screenshot({ path: `${SHOTS}/${name}-editor-advanced.png` });
-      await page.getByTestId('goal-confirm').click();
-      await expect.poll(() => posted.length).toBe(1);
-      const goals = (posted[0] as { goals: { goals: { title: string; items: unknown[] }[] } }).goals
-        .goals;
-      expect(goals.map((g) => g.items.length)).toEqual([3, 2, 1]);
-      expect(goals[2]!.title).toBe('Release');
-    });
-
     test('the goal chip opens the editor; a refused save says so', async ({ page }) => {
       await page.route('**/api/chats/*/goal', (r) =>
         r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"nope"}' }),

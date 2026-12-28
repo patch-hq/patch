@@ -454,3 +454,35 @@ test('at phone width the card fills the screen and nothing overflows', async ({ 
     ),
   ).toBe(0);
 });
+
+test('the expanded model list is never cut off; the last model and Continue can be reached', async ({
+  page,
+}) => {
+  const models = [
+    'fable-5-2',
+    'opus-5-5',
+    'sonnet-5-5',
+    'haiku-5-5',
+    'opus-5',
+    'sonnet-5',
+    'haiku-4-5',
+    'opus-4-5',
+    'sonnet-4-5',
+  ].map((m) => ({ id: `claude-${m}`, label: m }));
+  await page.setViewportSize({ width: 960, height: 640 });
+  await stub(page, {
+    secrets: { claude: [{ id: 'c1', label: 'Claude 1', connected: true }] } as never,
+  });
+  await page.route('**/api/models*', (r) =>
+    r.fulfill({ json: { models, fetchedAt: CATALOGUE.fetchedAt } }),
+  );
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
+  await page.getByTestId('welcome-next').click();
+  await page.getByTestId('welcome-next').click();
+  await page.getByTestId('welcome-model-more').click();
+  const last = page.getByTestId('welcome-model-claude-sonnet-4-5');
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await page.getByTestId('welcome-next').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('welcome-next')).toBeInViewport();
+});

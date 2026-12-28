@@ -4,7 +4,7 @@
 // position is acknowledged only when it was recorded, and what a person says to a
 // host goes through the numbered, persisted inbox.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,12 +37,26 @@ const silentLogger = pino({ level: 'silent' });
 class FakeSocket extends EventEmitter {
   sent: unknown[] = [];
   closeShouldThrow = false;
+  readonly OPEN = 1;
+  readyState = 1;
+  /** What the host does with a protocol ping. */
+  onPing: () => void = () => {};
   send(data: unknown): void {
     this.sent.push(data);
   }
-  close(): void {
+  ping(): void {
+    this.onPing();
+  }
+  terminate(): void {
+    this.readyState = 3;
+    this.emit('close', 1006, Buffer.from(''));
+  }
+  frames(): Array<Record<string, unknown>> {
+    return this.sent.map((f) => JSON.parse(String(f)) as Record<string, unknown>);
+  }
+  close(code = 1000, reason = ''): void {
     if (this.closeShouldThrow) throw new Error('fake close failure');
-    this.emit('close');
+    this.emit('close', code, Buffer.from(reason));
   }
 }
 function fakeSocket(): FakeSocket {
@@ -94,6 +108,7 @@ describe('InboundHostLink', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     if (link) await link.close();
     for (const s of sockets) {
       if (s.readyState === s.OPEN) s.close();
@@ -123,38 +138,38 @@ describe('InboundHostLink', () => {
   });
 
   it('a pong that is late but inside the silence timeout never drops the host', async () => {
+    vi.useFakeTimers();
     link = newLink({ keepalive: { pingIntervalMs: 20, pongTimeoutMs: 300 } });
     const statuses: string[] = [];
     link.onHostStatus((_h, st) => statuses.push(st));
-    const { server, client } = await makePair(wss, url, { autoPong: false });
-    sockets.push(client);
-    link.attach(server, 'd1', EPOCH);
+    const host = fakeSocket();
     // Answers every ping, but 150 ms late, like a host stalled by load.
-    client.on('ping', () => setTimeout(() => client.pong(), 150));
-    await new Promise((r) => setTimeout(r, 900));
+    host.onPing = () => void setTimeout(() => host.emit('pong'), 150);
+    link.attach(host as unknown as WebSocket, 'd1', EPOCH);
+    await vi.advanceTimersByTimeAsync(900);
     expect(link.isOnline('d1')).toBe(true);
     expect(statuses).toEqual(['online']);
   });
 
   it('a stall in the server itself never counts as the host being silent', async () => {
+    vi.useFakeTimers();
     link = newLink({ keepalive: { pingIntervalMs: 20, pongTimeoutMs: 100 } });
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    link.attach(server, 'd1', EPOCH);
-    const until = Date.now() + 400;
-    while (Date.now() < until) {
-      // the whole loop is busy: no tick runs and no pong is read
-    }
-    await new Promise((r) => setTimeout(r, 150));
+    const host = fakeSocket();
+    host.onPing = () => void queueMicrotask(() => host.emit('pong'));
+    link.attach(host as unknown as WebSocket, 'd1', EPOCH);
+    // The whole loop is busy for 400 ms: no tick runs and no pong is read.
+    vi.setSystemTime(Date.now() + 400);
+    await vi.advanceTimersByTimeAsync(150);
     expect(link.isOnline('d1')).toBe(true);
   });
 
   it('keeps a responsive host online across many ping intervals', async () => {
+    vi.useFakeTimers();
     link = newLink({ keepalive: { pingIntervalMs: 30, pongTimeoutMs: 100 } });
-    const { server, client } = await makePair(wss, url);
-    sockets.push(client);
-    link.attach(server, 'd1', EPOCH);
-    await new Promise((r) => setTimeout(r, 400));
+    const host = fakeSocket();
+    host.onPing = () => void queueMicrotask(() => host.emit('pong'));
+    link.attach(host as unknown as WebSocket, 'd1', EPOCH);
+    await vi.advanceTimersByTimeAsync(400);
     expect(link.isOnline('d1')).toBe(true);
   });
 
@@ -330,6 +345,16 @@ describe('InboundHostLink', () => {
       seq,
     }) as WireEvent;
 
+  /** Everything the host sent before this has been handled once a frame sent after it has. */
+  async function roundTrip(l: InboundHostLink, client: WsClient): Promise<void> {
+    let seen = false;
+    l.onEvent((e) => {
+      if (e.type === 'host.restarting') seen = true;
+    });
+    client.send(encode({ type: 'host.restarting', hostId: 'd1', reason: 'restart' } as WireEvent));
+    await waitFor(() => seen, 1000);
+  }
+
   async function attached(l: InboundHostLink, id = 'd1') {
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
@@ -345,28 +370,35 @@ describe('InboundHostLink', () => {
     link = newLink({ logger: logger as never });
     const { client, frames } = await attached(link);
     client.send(JSON.stringify({ type: 'chat.stop_request', chatId: 'c1' }));
-    await new Promise((r) => setTimeout(r, 50));
+    await roundTrip(link, client);
     expect(errors).toEqual([]);
     expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
   });
 
   describe('host outbox: what is acknowledged', () => {
     it('acknowledges a position only once the record has answered for every position below it', async () => {
+      vi.useFakeTimers();
       link = newLink();
       let answer!: () => void;
       link.onEvent((e) =>
         (e as { seq?: number }).seq === 0 ? new Promise<void>((r) => (answer = r)) : undefined,
       );
-      const { client, frames } = await attached(link);
-      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(0) }));
-      client.send(JSON.stringify({ type: 'host.outbox', position: 1, event: say(1) }));
-      await new Promise((r) => setTimeout(r, 3 * OUTBOX_ACK_DELAY_MS));
-      expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
+      const host = fakeSocket();
+      link.attach(host as unknown as WebSocket, 'd1', EPOCH);
+      const acks = () => host.frames().filter((f) => f.type === 'host.outbox_ack');
+      host.emit(
+        'message',
+        Buffer.from(JSON.stringify({ type: 'host.outbox', position: 0, event: say(0) })),
+      );
+      host.emit(
+        'message',
+        Buffer.from(JSON.stringify({ type: 'host.outbox', position: 1, event: say(1) })),
+      );
+      await vi.advanceTimersByTimeAsync(3 * OUTBOX_ACK_DELAY_MS);
+      expect(acks()).toEqual([]);
       answer();
-      await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
-      expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([
-        { type: 'host.outbox_ack', through: 1 },
-      ]);
+      await vi.advanceTimersByTimeAsync(3 * OUTBOX_ACK_DELAY_MS);
+      expect(acks()).toEqual([{ type: 'host.outbox_ack', through: 1 }]);
     });
 
     it('refuses a transcript event sent outside the outbox without closing the link', async () => {
@@ -487,6 +519,7 @@ describe('InboundHostLink', () => {
     });
 
     it('acknowledges nothing at or past a frame it could neither keep nor set aside, and takes no more on that socket', async () => {
+      vi.useFakeTimers();
       const { ingest, dir } = withDeadLetters();
       // The dead-letter folder cannot be made: a file stands where it should be.
       writeFileSync(join(dir, 'host-dead-letter'), 'not a folder');
@@ -494,15 +527,20 @@ describe('InboundHostLink', () => {
       link.onEvent((e) => ((e as { seq?: number }).seq === 7 ? 'refused' : undefined));
       const events: WireEvent[] = [];
       link.onEvent((e) => void events.push(e));
-      const { client, frames } = await attached(link);
-      const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
-      client.send(JSON.stringify({ type: 'host.outbox', position: 6, event: say(6) }));
-      client.send(JSON.stringify({ type: 'host.outbox', position: 7, event: say(7) }));
-      client.send(JSON.stringify({ type: 'host.outbox', position: 8, event: say(8) }));
-      await closed;
-      await new Promise((r) => setTimeout(r, 250));
+      const host = fakeSocket();
+      link.attach(host as unknown as WebSocket, 'd1', EPOCH);
+      let closed = false;
+      host.once('close', () => (closed = true));
+      for (const position of [6, 7, 8]) {
+        host.emit(
+          'message',
+          Buffer.from(JSON.stringify({ type: 'host.outbox', position, event: say(position) })),
+        );
+      }
+      await vi.advanceTimersByTimeAsync(250);
+      expect(closed).toBe(true);
       // No position from 7 up is acknowledged or taken.
-      expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
+      expect(host.frames().filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
       expect(ingest.alreadyTaken('d1', 7)).toBe(false);
       expect(ingest.alreadyTaken('d1', 8)).toBe(false);
       rmSync(dir, { recursive: true, force: true });
@@ -618,19 +656,26 @@ describe('InboundHostLink', () => {
     });
 
     it('sends it again until the host acknowledges, and then stops', async () => {
+      vi.useFakeTimers();
       const inbox = new HostInbox({ logger: silentLogger });
       link = newLink({ inbox, resolveChatHost: () => 'd1', inboxResendMs: 30 });
-      const { client, frames } = await attached(link);
+      const host = fakeSocket();
+      link.attach(host as unknown as WebSocket, 'd1', EPOCH);
       link.send('srf-1', input('L1'));
       // A host that took the first frame and lost it: nothing came back.
-      await waitFor(() => frames.length >= 3, 2000);
-      client.send(
-        JSON.stringify({ type: 'host.inbox_ack', epoch: inbox.epochOf('d1'), through: 0 }),
+      await vi.advanceTimersByTimeAsync(100);
+      expect(host.frames().length).toBeGreaterThanOrEqual(3);
+      host.emit(
+        'message',
+        Buffer.from(
+          JSON.stringify({ type: 'host.inbox_ack', epoch: inbox.epochOf('d1'), through: 0 }),
+        ),
       );
-      await waitFor(() => inbox.pending('d1').length === 0, 1000);
-      const seen = frames.length;
-      await new Promise((r) => setTimeout(r, 150));
-      expect(frames.length).toBe(seen);
+      await vi.advanceTimersByTimeAsync(30);
+      expect(inbox.pending('d1')).toHaveLength(0);
+      const seen = host.frames().length;
+      await vi.advanceTimersByTimeAsync(150);
+      expect(host.frames().length).toBe(seen);
     });
 
     it('holds a message for a host that is away, and sends it when the host attaches', async () => {
@@ -650,9 +695,9 @@ describe('InboundHostLink', () => {
         throw new Error('disk full');
       };
       link = newLink({ inbox, resolveChatHost: () => 'd1' });
-      const { frames } = await attached(link);
+      const { client, frames } = await attached(link);
       expect(() => link!.send('srf-1', input('L1'))).toThrow('disk full');
-      await new Promise((r) => setTimeout(r, 50));
+      await roundTrip(link, client);
       expect(frames).toEqual([]);
     });
 
@@ -669,8 +714,8 @@ describe('InboundHostLink', () => {
       link.send('srf-1', { type: 'chat.stop_request', chatId: 'c1' });
       expect(inbox.pending('d1')).toEqual([]);
       expect(warned.some((m) => m.includes('not sent'))).toBe(true);
-      const { frames } = await attached(link);
-      await new Promise((r) => setTimeout(r, 50));
+      const { client, frames } = await attached(link);
+      await roundTrip(link, client);
       expect(frames).toEqual([]);
     });
 

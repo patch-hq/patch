@@ -7,13 +7,13 @@
 // the calls plus the prose around them and writes that line. The host stamps
 // it into the stream as `chat.tool_run_summary`.
 //
-// NO FALLBACK: a failure — no account with credit, SDK error, timeout, empty
-// reply — THROWS, and the host stamps the failure itself, so the surface marks
+// NO FALLBACK: a failure — no account with credit, SDK error, timeout, no
+// label — THROWS, and the host stamps the failure itself, so the surface marks
 // the run as unsummarised instead of quietly showing something else.
 
 import { prompts, type PromptStore } from './promptStore.js';
 import type { SdkBackend } from './sdkBackend.js';
-import { oneShotText } from './oneShotText.js';
+import { shortAnswer } from './shortAnswer.js';
 import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 import { runSmallJob } from './smallJobModels.js';
 import type { Logger } from 'pino';
@@ -23,7 +23,7 @@ const TOOL_RUN_TIMEOUT_MS = 30_000;
 /** Each call spawns a harness process; a busy turn must not spawn dozens at once. */
 const MAX_CONCURRENT = 2;
 /** The row is one line. */
-const MAX_SUMMARY_LEN = 80;
+const MAX_SUMMARY_LEN = 100;
 const MAX_CALLS = 40;
 const ARGS_SNIPPET_LEN = 300;
 const OUTCOME_SNIPPET_LEN = 160;
@@ -84,23 +84,6 @@ export function buildToolRunPrompt(
   });
 }
 
-/** A refusal or injection warning is not a label; the caller treats null as a failure. */
-const REFUSAL_RE =
-  /\b(i can'?t|i cannot|i'?m (unable|not able|sorry)|i am (unable|not able)|i won'?t|i need to (stop|pause)|appears? to be an attempt|prompt[- ]injection|injection attempt|unauthori[sz]ed)\b/i;
-
-/** First non-empty line, stripped of quotes/markdown/trailing stop, capped. */
-export function parseToolRunSummary(raw: string): string | null {
-  const first = (raw.split(/\r?\n/).find((l) => l.trim() !== '') ?? '').trim();
-  const cleaned = first
-    .replace(/^[-*#>\s]+/, '')
-    .replace(/^["'“‘`]+|["'”’`]+$/g, '')
-    .replace(/\*\*/g, '')
-    .replace(/(?<!…)[.\s]+$/, '')
-    .trim();
-  if (cleaned === '' || REFUSAL_RE.test(cleaned)) return null;
-  return cleaned.length > MAX_SUMMARY_LEN ? `${cutAt(cleaned, MAX_SUMMARY_LEN - 1)}…` : cleaned;
-}
-
 export function makeToolRunSummarizer(
   opts: MakeToolRunSummarizerOptions,
 ): (input: GenerateToolRunSummaryInput) => Promise<string> {
@@ -126,20 +109,19 @@ export function makeToolRunSummarizer(
         opts,
         `tool run summary ${input.chatId}`,
         async (accessToken, model, bedrock) => {
-          const parsed = parseToolRunSummary(
-            await oneShotText({
-              sdkBackend: opts.sdkBackend,
-              prompt: buildToolRunPrompt(input),
-              cwd: input.folder,
-              model,
-              accessToken,
-              bedrock,
-              timeoutMs: TOOL_RUN_TIMEOUT_MS,
-              errorFallback: 'tool run summary: SDK error envelope',
-            }),
-          );
-          if (parsed === null) throw new Error('the model returned an empty summary');
-          return parsed;
+          const label = await shortAnswer({
+            what: 'tool run label',
+            maxLength: MAX_SUMMARY_LEN,
+            sdkBackend: opts.sdkBackend,
+            prompt: buildToolRunPrompt(input),
+            cwd: input.folder,
+            model,
+            accessToken,
+            bedrock,
+            timeoutMs: TOOL_RUN_TIMEOUT_MS,
+          });
+          if (label === null) throw new Error('the model had no label for these calls');
+          return label;
         },
       );
       if (summary === null) throw new Error('no Claude account with credit could answer');

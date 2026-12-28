@@ -487,10 +487,11 @@ describe('JobEditor — save', () => {
 });
 
 describe('JobEditor — delete', () => {
-  it('the Delete icon asks for confirmation; confirming calls deleteJob and navigates back', async () => {
+  it('the Delete icon asks for confirmation; confirming queues the delete and navigates back at once', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     storedJob.mockResolvedValue(baseJob);
-    vi.mocked(api.deleteJob).mockResolvedValue(undefined);
+    const deleteSpy = vi.fn().mockReturnValue(new Promise(() => {}));
+    mockClientApi({ deleteJob: deleteSpy });
     const r = renderRN(<JobEditor />);
     await flush();
     findHost(r.root, byLabel('Delete')).props.onPress();
@@ -501,27 +502,8 @@ describe('JobEditor — delete', () => {
       alert!.buttons!.find((b) => b.text === 'Delete')!.onPress!();
       await flush();
     });
-    expect(api.deleteJob).toHaveBeenCalledWith('job-1');
+    expect(deleteSpy).toHaveBeenCalledWith('job-1', expect.anything());
     expect(routerMock.back).toHaveBeenCalled();
-  });
-
-  it('a failed delete surfaces an Alert and does not navigate back', async () => {
-    __setLocalSearchParams({ id: 'job-1' });
-    storedJob.mockResolvedValue(baseJob);
-    vi.mocked(api.deleteJob).mockRejectedValue(new Error('cannot delete'));
-    const r = renderRN(<JobEditor />);
-    await flush();
-    findHost(r.root, byLabel('Delete')).props.onPress();
-    const alert = __getLastAlert();
-    await actAsync(async () => {
-      alert!.buttons!.find((b) => b.text === 'Delete')!.onPress!();
-      await flush();
-    });
-    expect(lastFailure()).toEqual({
-      title: 'Delete failed',
-      message: 'cannot delete',
-    });
-    expect(routerMock.back).not.toHaveBeenCalled();
   });
 });
 

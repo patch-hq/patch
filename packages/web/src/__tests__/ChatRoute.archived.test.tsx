@@ -18,9 +18,13 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
+import { shownPath } from './layoutFixtures.js';
+import { mockClientApi } from './mockClientApi.js';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
+
+vi.mock('../lib/voiceController.js', () => ({ startVoiceCall: vi.fn(async () => {}) }));
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -178,5 +182,172 @@ describe('ChatRoute — main states', () => {
     hasShell();
     expect(screen.getByTestId('archived-banner')).toBeInTheDocument();
     expect(screen.getByTestId('unarchive-btn')).toBeInTheDocument();
+  });
+});
+
+describe('ChatRoute — snoozed chat panel', () => {
+  const NOW = 1_700_000_000_000;
+  let snooze: MockInstance<(typeof sharedApi)['snoozeChat']>;
+
+  function seedSnoozed(snoozedUntil: number | null): void {
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'c1',
+        hostId: 'd1',
+        permissionMode: 'bypassPermissions' as const,
+        name: 'fix layout',
+        folder: 'foo',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: 0,
+        lastActivityAt: 0,
+        snoozedUntil,
+      },
+    ]);
+  }
+
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    useUiStore.getState().clearToasts();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    setActiveWs(null);
+    snooze = vi.spyOn(sharedApi, 'snoozeChat').mockResolvedValue(undefined as never);
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  });
+  afterEach(() => {
+    cleanup();
+    resetOutbox();
+    setActiveWs(null);
+    vi.restoreAllMocks();
+  });
+
+  it('shows a Snoozed banner naming the wake time, and keeps the composer', () => {
+    seedSnoozed(NOW + 3_600_000);
+    renderChat();
+    expect(screen.getByTestId('snoozed-banner')).toHaveTextContent(/Snoozed until/);
+    // Snoozing is not muting — the chat still sends.
+    expect(screen.getByTestId('composer')).toBeInTheDocument();
+  });
+
+  it('Unsnooze clears the snooze via the API', async () => {
+    seedSnoozed(NOW + 3_600_000);
+    renderChat();
+    fireEvent.click(screen.getByTestId('unsnooze-banner-btn'));
+    await waitFor(() => expect(snooze.mock.lastCall?.slice(0, 2)).toEqual(['c1', null]));
+  });
+
+  it('a chat whose snooze has lapsed shows no banner', () => {
+    seedSnoozed(NOW - 1);
+    renderChat();
+    expect(screen.queryByTestId('snoozed-banner')).toBeNull();
+  });
+});
+
+describe('ChatRoute — a provider session that is gone', () => {
+  const GONE =
+    "The model's memory of this chat ends here: its session is no longer on this host. The next message starts a new session.";
+
+  function seedGone(extra: Record<string, unknown> = {}): void {
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'c1',
+        hostId: 'd1',
+        permissionMode: 'bypassPermissions' as const,
+        name: 'test chat',
+        folder: '/tmp/foo',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: 0,
+        lastActivityAt: 0,
+        goalSet: null,
+        reminder: null,
+        ...extra,
+      },
+    ]);
+    act(() => {
+      useChatStore.getState().applyEvents([
+        { type: 'chat.message', chatId: 'c1', role: 'user', content: 'earlier ask', seq: 1 },
+        {
+          type: 'chat.message',
+          chatId: 'c1',
+          role: 'assistant',
+          content: 'earlier reply',
+          seq: 2,
+        },
+        {
+          type: 'chat.message',
+          chatId: 'c1',
+          role: 'system',
+          content: GONE,
+          sessionGone: true,
+          line: { type: 'session_gone' },
+          seq: 3,
+        },
+      ]);
+    });
+  }
+
+  let continueChat: MockInstance<(typeof sharedApi)['continueChat']>;
+
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
+    useUiStore.getState().clearToasts();
+    usePresenceStore.getState().setConnection('connected');
+    usePresenceStore.getState().setHostOnline('d1', true);
+    setActiveWs(null);
+    mockClientApi({
+      getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+      markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
+      skills: vi.fn(async () => ({ skills: [] })),
+      models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
+      continueChat: vi.fn(async () => ({
+        draft: {
+          id: 'draft-linked-g',
+          hostId: 'd1',
+          folder: '/tmp/foo',
+          text: 'This continues "test chat"',
+          continuedFrom: 'c1',
+          updatedAt: 1,
+        },
+      })),
+    });
+    continueChat = vi.mocked(sharedApi.continueChat);
+  });
+  afterEach(() => {
+    cleanup();
+    resetOutbox();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the record readable and says plainly where the memory ends', () => {
+    seedGone();
+    renderChat();
+    expect(screen.getByText('earlier reply')).toBeTruthy();
+    expect(document.querySelector('[data-line-type="session_gone"]')?.textContent).toContain(
+      'Session expired',
+    );
+  });
+
+  it('Start a linked chat drafts one on the same model and opens it', async () => {
+    seedGone();
+    renderChat();
+    fireEvent.click(screen.getByTestId('session-gone-linked-chat'));
+    expect(continueChat).toHaveBeenCalledWith('c1', {});
+    await waitFor(() => expect(shownPath()).toBe('/chats/new?draft=draft-linked-g'));
+  });
+
+  it('a chat already continued offers no second linked chat', () => {
+    seedGone({ continuedIn: 'c2' });
+    renderChat();
+    expect(document.querySelector('[data-line-type="session_gone"]')).toBeTruthy();
+    expect(screen.queryByTestId('session-gone-linked-chat')).toBeNull();
   });
 });

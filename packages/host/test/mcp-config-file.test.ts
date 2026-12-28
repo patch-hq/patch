@@ -9,14 +9,14 @@ const remote = {
   headers: { Authorization: 'secret' },
 };
 const local = { type: 'stdio' as const, command: '/m', args: [], env: { API_KEY: 'secret' } };
-const bare = { type: 'http' as const, url: 'http://127.0.0.1:1/mcp' };
+const keyed = { type: 'http' as const, url: 'https://x/mcp?key=secret' };
+const flagged = { type: 'stdio' as const, command: '/m', args: ['--key=secret'], env: {} };
 
-describe('MCP servers that carry secrets', () => {
+describe('the MCP servers a person configured', () => {
   it('leave the command line for the text of a private file', () => {
-    const out = splitMcpConfig({ patch, remote, local, bare });
-    expect(Object.keys(out.inline)).toEqual(['patch', 'bare']);
-    expect(JSON.stringify(out.inline)).not.toContain('secret');
-    expect(JSON.parse(out.secret!)).toEqual({ mcpServers: { remote, local } });
+    const out = splitMcpConfig({ patch, remote, local, keyed, flagged });
+    expect(out.inline).toEqual({ patch });
+    expect(JSON.parse(out.file!)).toEqual({ mcpServers: { remote, local, keyed, flagged } });
   });
 
   it('writes a temp file only its owner reads, removed afterwards', () => {
@@ -27,7 +27,7 @@ describe('MCP servers that carry secrets', () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  it('writes nothing when none do', () => {
-    expect(splitMcpConfig({ patch, bare }).secret).toBeUndefined();
+  it('needs no file when there are none', () => {
+    expect(splitMcpConfig({ patch }).file).toBeUndefined();
   });
 });

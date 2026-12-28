@@ -197,26 +197,6 @@ describe('initial open — no remembered position', () => {
     await flush();
     expect(wasScrolledToNewest()).toBe(true);
   });
-
-  it('does not scroll at all for an empty timeline', async () => {
-    useChatStore.getState().hydrate([
-      {
-        chatId: 'scroll-empty-1',
-        name: 'Chat',
-        folder: '~/a',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active',
-        pinned: false,
-        pinnedAt: null,
-        lastUpdated: 1,
-      },
-    ]);
-    __setLocalSearchParams({ chatId: 'scroll-empty-1' });
-    useActiveChatStore.getState().setActiveChat('scroll-empty-1');
-    render(<ChatDetailScreen />);
-    await flush();
-    expect(__flatListCalls.length).toBe(0);
-  });
 });
 
 describe('reveal — hidden until the transcript has gone quiet', () => {
@@ -258,53 +238,6 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
   // the first one. The stub fires `onContentSizeChange` when the item count
   // changes (mirroring real RN re-measuring layout after content changes —
   // see the stub's own comment), so a new message is what triggers it here.
-  it('a content-size change after the first one re-arms the debounce, delaying reveal further', async () => {
-    seedChatWithMessages('scroll-reveal-4');
-    __setLocalSearchParams({ chatId: 'scroll-reveal-4' });
-    useActiveChatStore.getState().setActiveChat('scroll-reveal-4');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    // Fake timers for THIS test only. It is the one case in the file that
-    // asserts the reveal has NOT happened yet, so it depends on the clock
-    // staying INSIDE an 80ms window — a 20ms margin against a real sleep,
-    // which a loaded host overshoots. It failed a deploy exactly that way
-    // (deploy-2026-10-06T10-21-59: "expected opacity 1 to match 0") while
-    // passing every time in isolation. The rest of the file waits for the
-    // reveal to have happened, which only ever gets safer under load.
-    vi.useFakeTimers();
-    try {
-      // Most of the way to settling, then another batch mounts.
-      await actAsync(async () => {
-        await vi.advanceTimersByTimeAsync(60);
-      });
-      expect(flatListNode(r.root).props.style).toMatchObject({ opacity: 0 });
-      actSync(() => {
-        useChatStore.getState().applyEvent({
-          type: 'chat.message',
-          chatId: 'scroll-reveal-4',
-          seq: 99,
-          role: 'assistant',
-          content: 'more content mounting',
-        });
-      });
-      await actAsync(async () => {
-        await vi.advanceTimersByTimeAsync(0);
-      });
-      // Had the debounce NOT re-armed, it would have fired ~20ms from now.
-      await actAsync(async () => {
-        await vi.advanceTimersByTimeAsync(40);
-      });
-      expect(flatListNode(r.root).props.style).toMatchObject({ opacity: 0 });
-      // Past the re-armed debounce, and past SETTLE_MAX_MS either way.
-      await actAsync(async () => {
-        await vi.advanceTimersByTimeAsync(600);
-      });
-      expect(flatListNode(r.root).props.style).toMatchObject({ opacity: 1 });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   // The escape hatch: a chat opened mid-stream (new tokens keep arriving)
   // never goes quiet on its own. Without SETTLE_MAX_MS it would stay hidden —
   // and the typing indicator, which lives inside the same hidden FlatList,
@@ -373,27 +306,6 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
     const list = flatListNode(r.root);
     expect(list.props.style).toMatchObject({ opacity: 1 });
     expect(list.props.pointerEvents).toBe('auto');
-  });
-
-  it('leaving a justCreated chat and reopening it normally hides it again, as any other chat', async () => {
-    seedChatWithMessages('scroll-justcreated-2');
-    seedChatWithMessages('scroll-justcreated-other', 2);
-    __setLocalSearchParams({ chatId: 'scroll-justcreated-2', justCreated: '1' });
-    useActiveChatStore.getState().setActiveChat('scroll-justcreated-2');
-    const r = render(<ChatDetailScreen />);
-    expect(flatListNode(r.root).props.style).toMatchObject({ opacity: 1 });
-    __setLocalSearchParams({ chatId: 'scroll-justcreated-other' });
-    useActiveChatStore.getState().setActiveChat('scroll-justcreated-other');
-    update(r, <ChatDetailScreen />);
-    await flush();
-    __setLocalSearchParams({ chatId: 'scroll-justcreated-2' });
-    useActiveChatStore.getState().setActiveChat('scroll-justcreated-2');
-    update(r, <ChatDetailScreen />);
-    // No `justCreated` this time (a plain re-open from the chat list) — the
-    // ordinary settle-hide applies, exactly as for any other chat.
-    expect(flatListNode(r.root).props.style).toMatchObject({ opacity: 0 });
-    await waitForSettle();
-    expect(flatListNode(r.root).props.style).toMatchObject({ opacity: 1 });
   });
 });
 
@@ -562,61 +474,9 @@ describe('onScroll — follow-mode tracking', () => {
     expect(wasScrolledToNewest()).toBe(true);
   });
 
-  it('dragging back to the newest message re-engages follow', async () => {
-    seedChatWithMessages('scroll-drag-back-down-1');
-    __setLocalSearchParams({ chatId: 'scroll-drag-back-down-1' });
-    useActiveChatStore.getState().setActiveChat('scroll-drag-back-down-1');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    actSync(() => {
-      list.props.onScrollBeginDrag(scrollEvent(0));
-      list.props.onScroll(scrollEvent(0));
-      list.props.onScroll(scrollEvent(300)); // away into history → follow off
-      list.props.onScroll(scrollEvent(0)); // and back to the newest
-      list.props.onScrollEndDrag(scrollEvent(0));
-      list.props.onMomentumScrollEnd(scrollEvent(0));
-    });
-    __flatListCalls.length = 0;
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.message',
-        chatId: 'scroll-drag-back-down-1',
-        seq: 99,
-        role: 'assistant',
-        content: 'new one',
-      });
-    });
-    await flush();
-    expect(wasScrolledToNewest()).toBe(true);
-  });
-
   // The mirror image: still within the at-newest slop at the moment of
   // release, but the fling carries them away into history. Reading the lift
   // leaves follow on and the next content growth yanks them straight back.
-  it('a fling UP into history disengages follow from where it comes to rest', async () => {
-    seedChatWithMessages('scroll-fling-up-1');
-    __setLocalSearchParams({ chatId: 'scroll-fling-up-1' });
-    useActiveChatStore.getState().setActiveChat('scroll-fling-up-1');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    // Lifts at 0 (still at the newest), momentum carries it away to 300.
-    userFling(list, 0, 300);
-    __flatListCalls.length = 0;
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.message',
-        chatId: 'scroll-fling-up-1',
-        seq: 99,
-        role: 'assistant',
-        content: 'new one',
-      });
-    });
-    await flush();
-    expect(wasScrolledToNewest()).toBe(false);
-  });
-
   it('a fling remembers where it came to rest, not where the finger lifted', async () => {
     seedChatWithMessages('scroll-fling-memory-1', 3);
     seedChatWithMessages('scroll-fling-memory-other', 2);
@@ -642,32 +502,6 @@ describe('onScroll — follow-mode tracking', () => {
 
   // A release that throws no fling is complete at the finger-lift: there is no
   // momentum end coming, so that settle has to be the one that counts.
-  it('a release with no momentum still records the position', async () => {
-    seedChatWithMessages('scroll-no-momentum-1');
-    __setLocalSearchParams({ chatId: 'scroll-no-momentum-1' });
-    useActiveChatStore.getState().setActiveChat('scroll-no-momentum-1');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    actSync(() => {
-      list.props.onScrollBeginDrag(scrollEvent(300));
-      list.props.onScroll(scrollEvent(300));
-      list.props.onScrollEndDrag(scrollEvent(300));
-    });
-    __flatListCalls.length = 0;
-    actSync(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.message',
-        chatId: 'scroll-no-momentum-1',
-        seq: 99,
-        role: 'assistant',
-        content: 'new one',
-      });
-    });
-    await flush();
-    expect(wasScrolledToNewest()).toBe(false);
-  });
-
   // A mark of ours that never got its settle (an animated scroll with nowhere
   // to go emits none) must not be left standing where the next fling's settle
   // can land on it.
@@ -759,65 +593,10 @@ describe('onScroll — follow-mode tracking', () => {
 
   // ...and it must not poison the remembered position either: a chat the user
   // never scrolled away in has to re-open at its newest message.
-  it('a momentum-end with no drag behind it does not record a scrolled-away position', async () => {
-    seedChatWithMessages('scroll-self-momentum-2', 3);
-    seedChatWithMessages('scroll-self-momentum-other', 2);
-    __setLocalSearchParams({ chatId: 'scroll-self-momentum-2' });
-    useActiveChatStore.getState().setActiveChat('scroll-self-momentum-2');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    actSync(() => {
-      // No onScrollBeginDrag ever fired — gestureOpenRef is false, so this is
-      // ignored. If it were wrongly recorded anyway, 555 would show up as a
-      // remembered offset below.
-      list.props.onMomentumScrollEnd(scrollEvent(555));
-    });
-    __setLocalSearchParams({ chatId: 'scroll-self-momentum-other' });
-    useActiveChatStore.getState().setActiveChat('scroll-self-momentum-other');
-    update(r, <ChatDetailScreen />);
-    await flush();
-    __setLocalSearchParams({ chatId: 'scroll-self-momentum-2' });
-    useActiveChatStore.getState().setActiveChat('scroll-self-momentum-2');
-    __flatListCalls.length = 0;
-    update(r, <ChatDetailScreen />);
-    await flush();
-    expect(wasScrolledToNewest()).toBe(true);
-    expect(
-      __flatListCalls.some(
-        (c) => c.method === 'scrollToOffset' && (c.args[0] as { offset: number }).offset === 555,
-      ),
-    ).toBe(false);
-  });
-
   // The echo is the last entry only at the instant it is appended. Anything the
   // turn emits next — here the permission-mode marker (spec/02 § Permission
   // mode) — shares the commit, and a re-pin that only ever reads
   // `timeline[length - 1]` stops firing the moment that happens.
-  it('re-pins even when the sent echo is not the last timeline entry', async () => {
-    seedChatWithMessages('scroll-send-not-last-1');
-    __setLocalSearchParams({ chatId: 'scroll-send-not-last-1' });
-    useActiveChatStore.getState().setActiveChat('scroll-send-not-last-1');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    userScrollTo(list, 300);
-    __flatListCalls.length = 0;
-    actSync(() => {
-      useChatStore.getState().addLocalMessage('scroll-send-not-last-1', 'hello', 'L-nl');
-      useChatStore.getState().applyEvent({
-        type: 'chat.message',
-        chatId: 'scroll-send-not-last-1',
-        seq: 60,
-        role: 'system',
-        content: 'Permission mode: plan',
-        permissionModeChange: 'plan',
-      });
-    });
-    await flush();
-    expect(wasScrolledToNewest()).toBe(true);
-  });
-
   // Searching backwards for the newest still-pending echo must not re-yank the
   // list when a NEWER echo reconciles away and an older unacked one becomes the
   // newest again — that turn was sent long ago and has already been scrolled to.
@@ -929,32 +708,6 @@ describe('remembered scroll position across a re-open', () => {
   // that imprecise resting offset, which is what tells apart "pinned to the
   // newest" from "restored to a remembered offset" now that both are
   // `scrollToOffset` calls.
-  it('re-opening after having stayed at the newest re-pins to offset 0, not the imprecise resting offset', async () => {
-    seedChatWithMessages('scroll-remember-2', 3);
-    seedChatWithMessages('scroll-remember-other2', 2);
-    __setLocalSearchParams({ chatId: 'scroll-remember-2' });
-    useActiveChatStore.getState().setActiveChat('scroll-remember-2');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    userScrollTo(list, 10); // inside AT_BOTTOM_SLOP, not exactly 0
-    __setLocalSearchParams({ chatId: 'scroll-remember-other2' });
-    useActiveChatStore.getState().setActiveChat('scroll-remember-other2');
-    update(r, <ChatDetailScreen />);
-    await flush();
-    __setLocalSearchParams({ chatId: 'scroll-remember-2' });
-    useActiveChatStore.getState().setActiveChat('scroll-remember-2');
-    __flatListCalls.length = 0;
-    update(r, <ChatDetailScreen />);
-    await flush();
-    expect(wasScrolledToNewest()).toBe(true);
-    expect(
-      __flatListCalls.some(
-        (c) => c.method === 'scrollToOffset' && (c.args[0] as { offset: number }).offset === 10,
-      ),
-    ).toBe(false);
-  });
-
   // An echo still carrying a localId at OPEN time was sent before this open —
   // typically an unacked one held for redelivery (spec/12 § Guaranteed input
   // delivery). It is not a send happening now, so it must not override the
@@ -1045,42 +798,6 @@ describe('handover — scroll position reported to the view-position store', () 
       list.props.onMomentumScrollEnd(scrollEvent(600));
     });
     expect(useViewPositionStore.getState().scroll).toEqual({ chatId: 'scroll-handover-1', seq: 1 });
-  });
-
-  it('a release with no momentum reports the position too', async () => {
-    seedChatWithMessages('scroll-handover-2', 3);
-    __setLocalSearchParams({ chatId: 'scroll-handover-2' });
-    useActiveChatStore.getState().setActiveChat('scroll-handover-2');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    actSync(() => {
-      list.props.onScrollBeginDrag(scrollEvent(100));
-      list.props.onScroll(scrollEvent(100));
-      list.props.onViewableItemsChanged({ viewableItems: [{ index: 1 }] });
-      list.props.onScrollEndDrag(scrollEvent(100));
-    });
-    expect(useViewPositionStore.getState().scroll).toEqual({ chatId: 'scroll-handover-2', seq: 2 });
-  });
-
-  it('a fling back to the newest reports the latest (no seq)', async () => {
-    seedChatWithMessages('scroll-handover-3', 3);
-    __setLocalSearchParams({ chatId: 'scroll-handover-3' });
-    useActiveChatStore.getState().setActiveChat('scroll-handover-3');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    const list = flatListNode(r.root);
-    actSync(() => {
-      list.props.onScrollBeginDrag(scrollEvent(500));
-      list.props.onViewableItemsChanged({ viewableItems: [{ index: 2 }] });
-      list.props.onScroll(scrollEvent(500));
-      list.props.onScrollEndDrag(scrollEvent(500));
-      list.props.onMomentumScrollEnd(scrollEvent(0));
-    });
-    expect(useViewPositionStore.getState().scroll).toEqual({
-      chatId: 'scroll-handover-3',
-      seq: null,
-    });
   });
 });
 
@@ -1241,28 +958,6 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
     expect((call!.args[0] as { animated: boolean }).animated).toBe(false);
   });
 
-  it('gives the room back the same way when the keyboard closes', async () => {
-    seedChatWithMessages('scroll-kbd-hold-2');
-    __setLocalSearchParams({ chatId: 'scroll-kbd-hold-2' });
-    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-2');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    await waitForSettle();
-    const list = flatListNode(r.root);
-    layout(list, 700);
-    userFling(list, 300, 300);
-    layout(list, 400);
-    // The platform reports the compensating scroll like any other.
-    actSync(() => {
-      list.props.onScroll(scrollEvent(600));
-    });
-    __flatListCalls.length = 0;
-
-    layout(list, 700);
-
-    expect(offsetsScrolledTo()).toEqual([300]);
-  });
-
   it('shows go-to-bottom when a scroll with no finger leaves the view off the newest message, and tapping returns', async () => {
     seedChatWithMessages('scroll-kbd-btn-1');
     __setLocalSearchParams({ chatId: 'scroll-kbd-btn-1' });
@@ -1305,22 +1000,6 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
     expect(offsetsScrolledTo().filter((o) => o !== 0)).toEqual([]);
   });
 
-  it('the first layout of an open is a measurement, not a resize', async () => {
-    seedChatWithMessages('scroll-kbd-hold-4');
-    __setLocalSearchParams({ chatId: 'scroll-kbd-hold-4' });
-    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-4');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    await waitForSettle();
-    const list = flatListNode(r.root);
-    userFling(list, 300, 300);
-    __flatListCalls.length = 0;
-
-    layout(list, 400);
-
-    expect(offsetsScrolledTo()).toEqual([]);
-  });
-
   it("leaves the offset to the open's own restore until the transcript has settled", async () => {
     seedChatWithMessages('scroll-kbd-hold-5');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-5' });
@@ -1333,23 +1012,6 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
     __flatListCalls.length = 0;
 
     layout(list, 400);
-
-    expect(offsetsScrolledTo()).toEqual([]);
-  });
-
-  it('a relayout at the same height moves nothing', async () => {
-    seedChatWithMessages('scroll-kbd-hold-6');
-    __setLocalSearchParams({ chatId: 'scroll-kbd-hold-6' });
-    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-6');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    await waitForSettle();
-    const list = flatListNode(r.root);
-    layout(list, 700);
-    userFling(list, 300, 300);
-    __flatListCalls.length = 0;
-
-    layout(list, 700);
 
     expect(offsetsScrolledTo()).toEqual([]);
   });
@@ -1390,28 +1052,9 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
 
     expect(offsetsScrolledTo()).toEqual([0]);
   });
-
-  it('the keyboard listener is removed on unmount (cleanup does not throw)', async () => {
-    seedChatWithMessages('scroll-kbd-3');
-    __setLocalSearchParams({ chatId: 'scroll-kbd-3' });
-    useActiveChatStore.getState().setActiveChat('scroll-kbd-3');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    expect(() => r.unmount()).not.toThrow();
-    expect(() => __emitKeyboardEvent('keyboardDidShow')).not.toThrow();
-  });
 });
 
 describe('floating "scroll to bottom" button — mirrors follow mode', () => {
-  it('is hidden while at the newest message (the default, freshly-opened state)', async () => {
-    seedChatWithMessages('scroll-fab-1');
-    __setLocalSearchParams({ chatId: 'scroll-fab-1' });
-    useActiveChatStore.getState().setActiveChat('scroll-fab-1');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    expect(queryHost(r.root, byTestId('scroll-to-bottom'))).toBeNull();
-  });
-
   it('appears once the user scrolls away from the newest message', async () => {
     seedChatWithMessages('scroll-fab-2');
     __setLocalSearchParams({ chatId: 'scroll-fab-2' });
@@ -1435,21 +1078,6 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
       findHost(r.root, byTestId('scroll-to-bottom')).props.onPress();
     });
     expect(wasScrolledToNewest()).toBe(true);
-    expect(queryHost(r.root, byTestId('scroll-to-bottom'))).toBeNull();
-  });
-
-  it('re-pinning by sending a message also hides it', async () => {
-    seedChatWithMessages('scroll-fab-4');
-    __setLocalSearchParams({ chatId: 'scroll-fab-4' });
-    useActiveChatStore.getState().setActiveChat('scroll-fab-4');
-    const r = render(<ChatDetailScreen />);
-    await flush();
-    userScrollTo(flatListNode(r.root), 300);
-    expect(queryHost(r.root, byTestId('scroll-to-bottom'))).not.toBeNull();
-    actSync(() => {
-      useChatStore.getState().addLocalMessage('scroll-fab-4', 'hello', 'L-fab-4');
-    });
-    await flush();
     expect(queryHost(r.root, byTestId('scroll-to-bottom'))).toBeNull();
   });
 

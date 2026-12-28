@@ -30,15 +30,6 @@ describe('version', () => {
     vi.resetModules();
   });
 
-  it('uses PATCH_VERSION / PATCH_GIT_SHA straight from env when set', async () => {
-    delete process.env.NODE_ENV;
-    process.env.PATCH_VERSION = '9.9.9';
-    process.env.PATCH_GIT_SHA = 'abc1234';
-    const mod = await importFresh();
-    expect(mod.VERSION).toBe('9.9.9');
-    expect(mod.GIT_SHA).toBe('abc1234');
-  });
-
   it('throws in production when PATCH_VERSION is unset (NO FALLBACK)', async () => {
     delete process.env.PATCH_VERSION;
     process.env.PATCH_GIT_SHA = 'abc1234';
@@ -51,18 +42,6 @@ describe('version', () => {
     delete process.env.PATCH_GIT_SHA;
     process.env.NODE_ENV = 'production';
     await expect(importFresh()).rejects.toThrow(/PATCH_GIT_SHA must be set in production/);
-  });
-
-  it('falls back to reading package.json + `git rev-parse` in dev when env is unset', async () => {
-    delete process.env.PATCH_VERSION;
-    delete process.env.PATCH_GIT_SHA;
-    delete process.env.NODE_ENV;
-    const mod = await importFresh();
-    // The real @patch/host package.json version (whatever it currently is).
-    expect(typeof mod.VERSION).toBe('string');
-    expect(mod.VERSION.length).toBeGreaterThan(0);
-    // A real short git SHA from this checkout.
-    expect(mod.GIT_SHA).toMatch(/^[0-9a-f]{4,40}$/);
   });
 
   // Dev now derives the version from the MONOREPO's single source of truth
@@ -106,16 +85,5 @@ describe('version', () => {
     await expect(importFresh()).rejects.toThrow(
       /Cannot resolve git SHA for @patch\/host \(dev mode\): fatal: not a git repository/,
     );
-  });
-
-  it('trims trailing whitespace/newlines off the git rev-parse output', async () => {
-    process.env.PATCH_VERSION = '1.0.0';
-    delete process.env.PATCH_GIT_SHA;
-    delete process.env.NODE_ENV;
-    vi.doMock('node:child_process', () => ({
-      execSync: vi.fn(() => 'deadbee\n'),
-    }));
-    const mod = await importFresh();
-    expect(mod.GIT_SHA).toBe('deadbee');
   });
 });

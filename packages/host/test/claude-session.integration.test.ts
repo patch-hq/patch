@@ -211,6 +211,53 @@ describe('a turn the provider refuses for want of credit', () => {
   }, 30_000);
 });
 
+describe('the permission mode of a process that serves many turns', () => {
+  async function turns(
+    ...modes: NonNullable<SdkRunOptions['permissionMode']>[]
+  ): Promise<ReturnType<typeof newSeen>> {
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
+    const seen = newSeen();
+    const wanted = (entry: { localId: string }) => ({ permissionMode: modes[+entry.localId]! });
+    const session = new ChatSession({
+      chatId: 'chat1',
+      ledger,
+      admit: () => Promise.resolve({ accountId: undefined }),
+      start: async () => ({
+        provider: await ClaudeSession.start({ ...runOptions(), permissionMode: modes[0]! }),
+        spec,
+        live: { permissionMode: modes[0]! },
+      }),
+      wantedSpec: () => spec,
+      wantedLive: wanted,
+      inLog: () => false,
+      observer: observer(seen),
+      now: () => Date.now(),
+      keepWarm: () => true,
+    });
+    for (const i of modes.keys()) {
+      release(`turn${i}`);
+      await session.send({ localId: String(i), content: `turn${i} please` });
+      await until(() => seen.settles + seen.failed.length === i + 1, `the end of turn ${i}`);
+    }
+    await session.close('shutdown');
+    return seen;
+  }
+
+  it('runs a turn held to auto in a bypass chat, and the bypass turn after it', async () => {
+    const seen = await turns('bypassPermissions', 'auto', 'bypassPermissions');
+    expect(seen.failed).toEqual([]);
+    expect(seen.texts).toEqual(['done turn0', 'done turn1', 'done turn2']);
+  }, 30_000);
+
+  it('still refuses a mode Claude Code swapped for another after the process was moved to it', async () => {
+    writeFileSync(join(cwd, 'no-auto'), '');
+    const seen = await turns('bypassPermissions', 'auto');
+    expect((seen.failed[0] as { error: Error }).error.message).toBe(
+      "Claude Code changed permission mode 'auto' to 'default'. Turn refused.",
+    );
+  }, 30_000);
+});
+
 describe('a chat session over a real runner', () => {
   it('runs three messages sent milliseconds apart in one process and settles once', async () => {
     const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());

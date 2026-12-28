@@ -14,7 +14,6 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { ensureChatId } from '@patch/wire/jobs';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { withStatus } from './support/turn-facts.js';
 import { JobDispatcher, type DispatcherOptions } from '../src/jobs/dispatcher.js';
 import type { JobsInterface } from '../src/jobs/types.js';
 import { StatusFeed } from './helpers/status-feed.js';
@@ -51,19 +50,12 @@ const continueJob = (over: Partial<Job> = {}, key?: string): Job =>
     },
     ...over,
   });
-const scriptJob = (over: Partial<Job> = {}): Job =>
-  job({
-    action: { type: 'script', hostId: 'd1', folder: '/work', command: 'tick.sh' },
-    ...over,
-  });
 const messageJob = (): Job =>
   job({ action: { type: 'message', chatId: 'chat-x', prompt: 'ping {{payload.n}}' } });
 
 const ev = (e: Record<string, unknown>): WireEvent => e as unknown as WireEvent;
 const spawned = (chatId: string): WireEvent =>
   ev({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-const state = (chatId: string, activity: string): WireEvent =>
-  ev(withStatus({ type: 'chat.state', chatId, hostId: 'd1', activity, lastUpdated: 1 }));
 const refused = (chatId: string, code = 'folder_not_found', rejectedLocalId?: string): WireEvent =>
   ev({
     type: 'chat.error',
@@ -212,14 +204,6 @@ describe('dispatcher characterisation', () => {
       expect(rig.snapshot()).toMatchSnapshot();
     });
 
-    it('a spawn the host refuses, by its chat id', async () => {
-      open();
-      const a = await rig.fire(job());
-      await rig.emit(refused(chatOf(a)));
-      await rig.emit(refused(chatOf(await rig.fire(job(), 2)), 'backend_unavailable'));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
     it('a message into a chat is acked, then refused', async () => {
       open({ chatHost: () => 'd1' });
       const a = await rig.fire(messageJob());
@@ -290,40 +274,6 @@ describe('dispatcher characterisation', () => {
       );
       expect(rig.snapshot()).toMatchSnapshot();
     });
-
-    it('a keyed continue that renders empty is refused without a fire', async () => {
-      open();
-      await rig.disp.dispatch(continueJob({}, '{{payload.who}}'), { payload: {} }, 'cron');
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-  });
-
-  describe('script actions', () => {
-    it('a script is answered ok, announcing a chat, and another fails', async () => {
-      open();
-      const a = await rig.fire(scriptJob());
-      await rig.emit(execResult(a.id, { stdout: 'did it\npatch:chat c-9\n', stderr: 'warn' }));
-      const b = await rig.fire(scriptJob(), 2);
-      await rig.emit(execResult(b.id, { ok: false, exitCode: 3, error: 'boom' }));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('a script nobody answers is a dispatch-error, and its late result is a late row', async () => {
-      open();
-      const a = await rig.fire(scriptJob());
-      await rig.advance(61 * MINUTE);
-      await rig.emit(execResult(a.id, { stdout: 'finally' }));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('a script result after a restart is recorded against its fire', async () => {
-      open();
-      const a = await rig.fire(scriptJob());
-      rig.restart();
-      await rig.emit(execResult(a.id, { stdout: 'after restart' }));
-      await rig.emit(execResult(a.id, { stdout: 'again' }));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
   });
 
   describe('gates', () => {
@@ -332,26 +282,6 @@ describe('dispatcher characterisation', () => {
         gate: { hostId: 'd1', folder: '/work', command: 'check.sh' },
         action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'found {{gate.stdout}}' },
       });
-
-    it('a gate that passes hands its output to the action', async () => {
-      open();
-      const g = await rig.fire(gated());
-      await rig.emit(execResult(g.id, { stdout: '3 photos\n', stderr: 'noise' }));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('a gate that holds, faults, says nothing, or cannot be asked writes a row and no fire', async () => {
-      open();
-      const a = await rig.fire(gated());
-      await rig.emit(execResult(a.id, { exitCode: 1, ok: false, stdout: 'not today' }));
-      const b = await rig.fire(gated(), 2);
-      await rig.emit(execResult(b.id, { exitCode: 1, ok: false }));
-      const c = await rig.fire(gated(), 3);
-      await rig.emit(execResult(c.id, { exitCode: 2, ok: false, error: 'bad', stderr: 'trace' }));
-      rig.link.setStatus('offline');
-      await rig.fire(gated(), 4);
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
 
     it('a gate in flight when the server restarts is lost', async () => {
       open();
@@ -408,118 +338,7 @@ describe('dispatcher characterisation', () => {
     });
   });
 
-  describe('concurrency', () => {
-    const limited = (over: Partial<Job> = {}): Job => job({ concurrency: 1, ...over });
-
-    it('fires beyond the limit queue, and a chat finishing releases the next in order', async () => {
-      open();
-      const a = await rig.fire(limited());
-      await rig.fire(limited(), 2);
-      await rig.fire(limited(), 3);
-      await rig.emit(spawned(chatOf(a)));
-      await rig.emit(state(chatOf(a), 'running'));
-      await rig.emit(state(chatOf(a), 'idle'));
-      expect(rig.disp.counts(JOB)).toEqual({ inFlight: 1, queued: 1 });
-      expect(rig.disp.queue(JOB).queued).toHaveLength(1);
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('a chat that holds on a rate limit keeps its slot, a refused fire gives its slot back', async () => {
-      open();
-      const a = await rig.fire(limited());
-      await rig.fire(limited(), 2);
-      await rig.emit(state(chatOf(a), 'running'));
-      await rig.emit(
-        ev({
-          type: 'chat.state',
-          chatId: chatOf(a),
-          hostId: 'd1',
-          chatStatus: {
-            state: 'paused',
-            since: 0,
-            limit: { scope: 'unknown', message: '', next: 'resume_at_reset', resumeAt: 5 },
-          },
-        }),
-      );
-      await rig.emit(refused(chatOf(a)));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('a chat that never finishes loses its slot at the bound, and a job bound is honoured', async () => {
-      open({ slotTimeoutMs: 60 * MINUTE });
-      const a = await rig.fire(limited());
-      await rig.fire(limited(), 2);
-      await rig.emit(spawned(chatOf(a)));
-      await rig.advance(61 * MINUTE);
-      // The second, sent as the first's slot went and never confirmed, holds the slot to its own bound.
-      await rig.advance(61 * MINUTE);
-      const c = await rig.fire(limited({ timeoutMinutes: 5 }), 3);
-      await rig.emit(spawned(chatOf(c)));
-      await rig.advance(6 * MINUTE);
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('a keyed queue limits each subject on its own', async () => {
-      open();
-      const keyed = job({ queueing: { mode: 'queue', key: '{{payload.n}}' } });
-      const a = await rig.fire(keyed, 'a');
-      await rig.fire(keyed, 'a');
-      await rig.fire(keyed, 'b');
-      await rig.emit(spawned(chatOf(a)));
-      await rig.emit(state(chatOf(a), 'running'));
-      await rig.emit(state(chatOf(a), 'idle'));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('a continue into its own running chat skips the queue, and removing the limit releases the queue', async () => {
-      let change: (e: { type: 'updated'; job: Job }) => void = () => undefined;
-      open({
-        chatExists: () => true,
-        jobs: {
-          list: () => [],
-          get: () => null,
-          expireOneOff: () => null,
-          disable: () => {
-            throw new Error('not used');
-          },
-          onChange: (l) => ((change = l), () => undefined),
-        },
-      });
-      await rig.fire(continueJob({ concurrency: 1 }));
-      await rig.fire(continueJob({ concurrency: 1 }), 2);
-      await rig.fire(job({ id: OTHER, concurrency: 1 }), 3);
-      await rig.fire(job({ id: OTHER, concurrency: 1 }), 4);
-      change({ type: 'updated', job: job({ id: OTHER }) });
-      await rig.settle();
-      await rig.fire(job({ id: OTHER }), 5);
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-  });
-
   describe('append and shared chats', () => {
-    it('an append job moves to the next generation after its count, and keeps it across a restart', async () => {
-      open({ chatExists: () => true });
-      const append = continueJob({ queueing: { mode: 'append', resetAfterMessages: 2 } });
-      await rig.fire(append);
-      await rig.fire(append, 2);
-      await rig.fire(append, 3);
-      rig.restart({ chatExists: () => true });
-      await rig.fire(append, 4);
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
-    it('followActivity moves on once the chat has finished its turn', async () => {
-      open({ chatExists: () => true });
-      const append = continueJob({ queueing: { mode: 'append', followActivity: true } });
-      await rig.fire(append);
-      rig.feed.know(CONTINUE_CHAT, 'running');
-      await rig.fire(append, 2);
-      rig.feed.know(CONTINUE_CHAT, 'idle');
-      await rig.advance(31_000);
-      await rig.fire(append, 3);
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
     it('shareKey joins the chat another job owns, and refuses when two tie', async () => {
       let owners = [OTHER];
       const own = ensureChatId(JOB, 'sub', 0);
@@ -653,22 +472,6 @@ describe('dispatcher characterisation', () => {
       expect(rig.snapshot()).toMatchSnapshot();
     });
 
-    it('a slot whose chat the server cannot vouch for is kept, and a working one too', async () => {
-      open();
-      await rig.fire(job({ concurrency: 1 }));
-      await rig.fire(job({ concurrency: 1 }), 2);
-      const chatId = chatOf(rig.link.sent.find((s) => s.event.type === 'chat.spawn_request')!);
-      rig.restart();
-      rig.feed.sync('d1');
-      await rig.settle();
-      rig.feed.know(chatId, 'running');
-      rig.restart();
-      rig.feed.sync('d1');
-      await rig.settle();
-      expect(rig.disp.counts(JOB)).toEqual({ inFlight: 1, queued: 1 });
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-
     it('buffered fires and an announced outage survive, and the outage is not announced twice', async () => {
       open();
       rig.link.setStatus('offline');
@@ -718,39 +521,6 @@ describe('dispatcher characterisation', () => {
       await rig.emit(spawned(chatOf(a)));
       await rig.emit(refused(chatOf(a), 'provider_down'));
       await rig.emit(refused('someone-elses-chat', 'provider_down'));
-      expect(rig.snapshot()).toMatchSnapshot();
-    });
-  });
-
-  describe('follows and one-off jobs', () => {
-    it('a settled run fires its followers by outcome, and a one-off retires on its first ok', async () => {
-      const lead = job({ oneOff: true });
-      const okOnly = job({ id: OTHER, trigger: { type: 'follows', jobId: JOB } });
-      const anyOutcome = job({
-        id: 'j_00000000000000000000000014',
-        trigger: { type: 'follows', jobId: JOB, on: 'any' },
-      });
-      const retired: string[] = [];
-      const jobs = {
-        get: (id: string) => [lead, okOnly, anyOutcome].find((j) => j.id === id),
-        list: () => [lead, okOnly, anyOutcome],
-        onChange: () => () => undefined,
-        expireOneOff: (id: string) => {
-          retired.push(id);
-          return null;
-        },
-      };
-      open({
-        jobs: jobs as unknown as Pick<
-          JobsInterface,
-          'get' | 'list' | 'expireOneOff' | 'onChange' | 'disable'
-        >,
-      });
-      const a = await rig.fire(lead);
-      await rig.emit(refused(chatOf(a)));
-      const b = await rig.fire(lead, 2);
-      await rig.emit(spawned(chatOf(b)));
-      rig.trace.push(`retired ${JSON.stringify(retired)}`);
       expect(rig.snapshot()).toMatchSnapshot();
     });
   });

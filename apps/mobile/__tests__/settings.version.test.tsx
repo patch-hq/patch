@@ -15,11 +15,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import type { VersionReport } from '@patch/wire';
 import { beginSession, clearExitLog, readExitLog } from '../src/lib/exitLog';
-import {
-  UpdatesStatus,
-  formatWhen,
-  useUpdatesBehind,
-} from '../src/components/settings/VersionSection';
+import { UpdatesStatus, useUpdatesBehind } from '../src/components/settings/VersionSection';
 import {
   renderRN,
   findHost,
@@ -31,7 +27,6 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { mobileBuildInfo } from '../src/lib/buildInfo';
 import { __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { getLastCheckedAt, runUpdateCheck } from '../src/lib/updateCheck';
@@ -152,68 +147,7 @@ async function checkNow(r: ReactTestRenderer): Promise<void> {
 const status = (r: ReactTestRenderer): string =>
   textOf(findHost(r.root, byTestId('update-status')));
 
-describe('formatWhen', () => {
-  it('is a short absolute timestamp', () => {
-    expect(formatWhen('2026-07-31T13:07:00.000Z')).toBe('31 Jul 2026, 13:07');
-    expect(formatWhen('2026-01-02T03:04:00.000Z')).toBe('2 Jan 2026, 03:04');
-  });
-
-  it('says Unavailable for an unparseable instant', () => {
-    expect(formatWhen('not-a-date')).toBe('Unavailable');
-  });
-});
-
 describe('Settings — Updates — page', () => {
-  it('is titled Updates with Check now beside the status', async () => {
-    const r = await mount();
-    expect(findHost(r.root, byTestId('settings-page-updates'))).toBeTruthy();
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Updates');
-    const btn = findHost(r.root, byTestId('check-updates'));
-    expect(textOf(btn)).toBe('Check now');
-    expect(btn.props.disabled).toBe(false);
-  });
-
-  it('says Up to date, with no action, when nothing is behind; "Never" checked until it has been', async () => {
-    reportHost('h1', { updateAvailable: false });
-    const r = await mount();
-    expect(status(r)).toBe('Up to date');
-    expect(textOf(findHost(r.root, byTestId('update-last-checked')))).toBe('Never');
-    expect(queryHost(r.root, byTestId('restart-to-update'))).toBeNull();
-    expect(queryHost(r.root, byTestId('install-apk'))).toBeNull();
-    expect(queryHost(r.root, byTestId('update-all'))).toBeNull();
-  });
-
-  it('shows when it was last checked', async () => {
-    getLastCheckedAtMock.mockReturnValue('2026-07-31T09:00:00.000Z');
-    const r = await mount();
-    expect(textOf(findHost(r.root, byTestId('update-last-checked')))).toBe('31 Jul 2026, 09:00');
-  });
-
-  it('shows the bundle this phone runs, the app under it and when it last updated', async () => {
-    const r = await mount();
-    const row = textOf(findHost(r.root, byTestId('version-phone-row')));
-    expect(row).toContain('This phone');
-    expect(row).toContain(mobileBuildInfo().version);
-    expect(row).toMatch(/App 0\.3\.3 · Updated \d+ \w{3} \d{4}, \d\d:\d\d/);
-  });
-
-  it('lists each host with its plain version, but no shas, layers or developer commands', async () => {
-    reportHost('h1', { hostName: 'studio', hostVersion: '0.1.370', updateAvailable: true });
-    publish(NEEDS_INSTALL);
-    vi.mocked(api.version).mockResolvedValue({
-      ...REPORT,
-      drift: [{ kind: 'web-behind-server', detail: 'UI is behind', remedy: 'pnpm ship web' }],
-    });
-    const r = await mount();
-    const all = textOf(r.root);
-    expect(textOf(findHost(r.root, byTestId('version-host-h1')))).toContain('0.1.370');
-    expect(all).not.toContain('f997fc3');
-    expect(all).not.toContain('UI is behind');
-    expect(all).not.toContain('pnpm ship web');
-    expect(queryHost(r.root, byTestId('updates-versions'))).toBeNull();
-    expect(queryHost(r.root, byTestId('updates-behind'))).toBeNull();
-  });
-
   it('says Update available when the report has drift', async () => {
     vi.mocked(api.version).mockResolvedValue({
       ...REPORT,

@@ -8,8 +8,8 @@
 // screenshot of a loop can't tell "in sync" from "caught mid-cycle", so the
 // wiring is locked here against the source of index.css.
 //
-// Asserts on the raw source rather than a brace-parsing helper, for the reasons
-// scrollbarStyles.test.ts documents (nested @media blocks mis-parse).
+// Asserts on the raw source rather than a brace-parsing helper (nested @media
+// blocks mis-parse).
 
 import { describe, it, expect } from 'vitest';
 import { readAppCss } from '../styles/readAppCss.js';

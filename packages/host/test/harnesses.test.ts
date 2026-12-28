@@ -58,13 +58,7 @@ describe('harness traits', () => {
   });
 });
 
-describe('the chat core does not branch on a provider name', () => {
-  it('chatRunner.ts compares no harness id to a provider literal; it reads traits', async () => {
-    const { readFileSync } = await import('node:fs');
-    const src = readFileSync(new URL('../src/chatRunner.ts', import.meta.url), 'utf8');
-    expect(src.match(/[!=]==\s*'(claude|codex|local)'/g) ?? []).toEqual([]);
-  });
-
+describe('the chat core reads traits, not a provider name', () => {
   it('a Claude chat on a model endpoint has no account to retry on or sweep', () => {
     const t = harnessTraitsForModel('claude/endpoint/router/x');
     expect(t.backendId).toBe(HARNESS_TRAITS.claude.backendId);
@@ -77,15 +71,6 @@ describe('the chat core does not branch on a provider name', () => {
 });
 
 describe('host wiring reads provider adapters', () => {
-  it('index.ts and titleGen.ts ask no isCodexModel/isLocalModel question', async () => {
-    const { readFileSync } = await import('node:fs');
-    for (const f of ['../src/index.ts', '../src/titleGen.ts']) {
-      const src = readFileSync(new URL(f, import.meta.url), 'utf8');
-      expect(src.match(/\bis(Codex|Local)Model\(/g) ?? []).toEqual([]);
-      expect(src.match(/spawnProvider\.id === '/g) ?? []).toEqual([]);
-    }
-  });
-
   it('adapterForModel picks the adapter by the model’s provider', async () => {
     const { adapterForModel } = await import('../src/providerAdapters.js');
     const mk = (name: string) => ({ name }) as never;

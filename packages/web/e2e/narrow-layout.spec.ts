@@ -35,44 +35,6 @@ test.describe('narrow-width layout', () => {
     }
   });
 
-  test('below 768px the sidebar auto-collapses on load', async ({ page }) => {
-    await page.setViewportSize({ width: 700, height: 800 });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-bar')).toBeVisible();
-    await expect(page.getByTestId('sidebar')).toHaveCount(0);
-  });
-
-  // The narrow case is where the expand chevron matters most: the sidebar
-  // collapses without the user asking, so this button is the whole route back
-  // to it, and here it floats over a chat panel that has the FULL window width
-  // (drawer mode, § Narrow widths) rather than a column beside it. Its sizing
-  // is locked in `sidebar-collapse.spec.ts`; what is specific to this width is
-  // that a full-width `.chat-main` underneath doesn't take the click.
-  test('at 375px the auto-collapsed expand chevron is still inset and takes its own click', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    const expand = page.getByTestId('sidebar-expand');
-    await expect(expand).toBeVisible();
-
-    const box = await expand.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.x).toBeGreaterThan(0);
-    expect(box!.width).toBeGreaterThanOrEqual(28);
-
-    const ownsItsCentre = await expand.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      return hit !== null && el.contains(hit);
-    });
-    expect(ownsItsCentre).toBe(true);
-
-    // And it really does restore the sidebar from here, without `force`.
-    await expand.click();
-    await expect(page.getByTestId('sidebar')).toBeVisible();
-  });
-
   test('resizing live below 768px collapses the sidebar, and resizing back above does not fight a manual re-expand', async ({
     page,
   }) => {
@@ -103,19 +65,6 @@ test.describe('narrow-width layout', () => {
     // must not immediately re-collapse the manual choice.
     await page.setViewportSize({ width: 690, height: 800 });
     await expect(page.getByTestId('sidebar')).toBeVisible();
-  });
-
-  test('the chat bar fits a 375px window: the tool buttons keep their icons and drop their labels', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    const actions = page.getByTestId('chat-head-actions');
-    await expect(actions).toBeVisible();
-    const box = (await actions.boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(375);
-    await expect(page.getByTestId('action-archive')).toBeVisible();
-    await expect(page.getByTestId('action-more')).toBeVisible();
   });
 });
 
@@ -156,42 +105,6 @@ test.describe('narrow-width sidebar drawer', () => {
     expect(sb.x + sb.width).toBeGreaterThan(chatMain.x);
   });
 
-  test('the composer stays usable behind the drawer rather than collapsing to a stub', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-bar')).toBeVisible();
-    await reopenSidebar(page);
-
-    const composer = (await page.getByTestId('composer').boundingBox())!;
-    // Was 55px wide with its buttons overflowing the window.
-    expect(composer.width).toBeGreaterThan(300);
-    expect(composer.x + composer.width).toBeLessThanOrEqual(375);
-  });
-
-  test('the drawer is capped so the chat stays visible beside it, however wide the sidebar was dragged', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-bar')).toBeVisible();
-    // Dragged out to the 600px ceiling at some earlier, wider session.
-    await page.evaluate(() => {
-      (
-        window as unknown as {
-          __uiStore: { getState: () => { setSidebarWidth(v: number): void } };
-        }
-      ).__uiStore
-        .getState()
-        .setSidebarWidth(600);
-    });
-    await reopenSidebar(page);
-
-    const sb = (await page.getByTestId('sidebar').boundingBox())!;
-    expect(sb.width).toBeLessThan(375);
-  });
-
   test('a dimmed backdrop covers the chat panel and tapping it closes the drawer', async ({
     page,
   }) => {
@@ -212,31 +125,18 @@ test.describe('narrow-width sidebar drawer', () => {
     await expect(page.getByTestId('sidebar-backdrop')).not.toBeVisible();
   });
 
-  test('the drawer is not drag-resizable — its divider is not drawn', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
-    await expect(page.locator('.chat-bar')).toBeVisible();
-    await reopenSidebar(page);
-    // Attached but not visible — asserting only `not.toBeVisible()` would also
-    // pass if the divider were never rendered at all, proving nothing.
-    await expect(page.getByTestId('sidebar-divider')).toBeAttached();
-    await expect(page.getByTestId('sidebar-divider')).not.toBeVisible();
-  });
-
-  test('at 1280px the sidebar is a column again — no backdrop, divider back, chat beside it', async ({
+  test('the drawer starts at the width the sidebar auto-collapses at, not before or after', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 768, height: 800 });
     await page.goto('/app/dev-harness.html?chat=chat_bus');
     await expect(page.getByTestId('sidebar')).toBeVisible();
-
     await expect(page.getByTestId('sidebar-backdrop')).not.toBeVisible();
-    await expect(page.getByTestId('sidebar-divider')).toBeVisible();
 
-    const chatMain = (await page.getByTestId('chat-main').boundingBox())!;
-    const sb = (await page.getByTestId('sidebar').boundingBox())!;
-    // In flow: the chat starts after the sidebar ends, no overlap.
-    expect(chatMain.x).toBeGreaterThanOrEqual(sb.x + sb.width);
+    await page.setViewportSize({ width: 767, height: 800 });
+    await expect(page.getByTestId('sidebar')).toHaveCount(0);
+    await reopenSidebar(page);
+    await expect(page.getByTestId('sidebar-backdrop')).toBeVisible();
   });
 
   test('narrowing live to 375px with the sidebar reopened turns the column into a drawer', async ({

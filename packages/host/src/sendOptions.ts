@@ -19,6 +19,8 @@ export interface SpawnChatOptions {
    * ids in those cases).
    */
   chatId?: string;
+  /** The seq the chat's first entry takes: past what the server's record of it holds. */
+  nextSeq?: number;
   /** Idempotency key for spawn — host dedupes (localId) within a window. */
   localId?: string;
   /**
@@ -82,7 +84,7 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
         ? { voicePrefix }
         : {}),
     ...(event.source !== undefined ? { source: event.source } : {}),
-    ...(event.restricted ? { restricted: true as const } : {}),
+    ...restrictedOf(event),
     ...(event.reveal ? { fromAgent: true } : {}),
     ...(event.drawnAtSeq !== undefined ? { deliverDrawn: event.drawnAtSeq } : {}),
     ...(event.fork ? { fork: event.fork } : {}),
@@ -259,8 +261,11 @@ export interface SendInputOptions {
   jobTrigger?: boolean;
   /** The job's fire, from `chat.input.source`, so a turn handed back to the queue keeps it: the host draws and frames the turn from it. */
   job?: JobSource;
-  /** A restricted chat or turn sent or scheduled this (spec/08 § Outside content). */
-  restricted?: true;
+  /**
+   * Whether a restricted chat or turn sent or scheduled this (spec/08 § Outside content). A sender
+   * that keeps its own mark says either way; left out, intake decides.
+   */
+  restricted?: boolean;
   /** The Pad, view or MCP app that wrote this, from `chat.input.source`: the host draws and frames the turn from it. */
   panel?: PanelSource;
   /** The chat that sent this, as the server stamped it (`source` kind `chat`): the host draws and frames the turn from it. */
@@ -318,6 +323,14 @@ export interface SendInputOptions {
    * non-active branch runs on its own line (`SideTurns`).
    */
   branchId?: string;
+}
+
+/** A job, a chat and a trigger carry their own mark, so its absence says unrestricted. */
+function restrictedOf(event: ChatInputEvent): { restricted?: boolean } {
+  if (event.restricted) return { restricted: true };
+  const marks =
+    event.source?.kind === 'job' || event.source?.kind === 'chat' || event.trigger !== undefined;
+  return marks ? { restricted: false } : {};
 }
 
 function panelOf(source: ChatInputSource | undefined): PanelSource | undefined {

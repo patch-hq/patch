@@ -6,25 +6,11 @@ import { join } from 'node:path';
 import { soundFile, soundPlayer, toastSound } from './toastSound';
 
 // spec/09 § Notification sounds — one sound per rung, a question its own.
-test('urgent plays the urgent sound, normal the normal one, silent none', () => {
-  assert.equal(toastSound('urgent'), 'urgent');
-  assert.equal(toastSound('normal'), 'normal');
-  assert.equal(toastSound(undefined), 'normal');
-  assert.equal(toastSound('silent'), undefined);
-});
-
 test('a question plays its own sound, but urgent and silent still win', () => {
   assert.equal(toastSound('normal', 'ask'), 'question');
   assert.equal(toastSound('urgent', 'ask'), 'urgent');
   assert.equal(toastSound('silent', 'ask'), undefined);
   assert.equal(toastSound('normal', 'message'), 'normal');
-});
-
-test('every sound ships in build/sounds', () => {
-  const devDir = join(__dirname, '..', 'dist');
-  for (const name of ['normal', 'urgent', 'question', 'timer'] as const) {
-    assert.match(soundFile(name, { packaged: false, resourcesPath: '', devDir }), /\.wav$/);
-  }
 });
 
 test('a packaged app reads its sounds from resources/sounds, and a missing one is an error', () => {

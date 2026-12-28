@@ -747,13 +747,10 @@ Serving. `GET /api/chats/:chatId/artifact/:artifactId` returns the stored
 HTML (`01-server.md` § Endpoints). Never public: it needs a surface bearer, or a
 link (`01-server.md` § Links), so knowing or guessing the ids is not enough. The
 URL the server returns at publish, and which the card carries, is that bare
-address once `MIN_SURFACE_PROTOCOL` is 21. A plain `<webview>`/`<iframe>`/`<img>`
+address. A plain `<webview>`/`<iframe>`/`<img>`
 cannot attach a bearer header, so a surface asks for a link with its credential
 before it loads one. A missing, wrong or tampered link is a 401, never a
-fallback to open access. While a surface below protocol 21 may connect, the
-publish URL also carries `?sig=`, which opens the artifact and may save its
-state until sharing is turned off for it; from then on it answers
-`link_revoked`. A page or a `raw` image/file is served as content
+fallback to open access. A page or a `raw` image/file is served as content
 (`01-server.md` § Serving content): sandboxed into an opaque origin, so
 agent-authored script can neither read the SPA's stored credential nor make
 same-origin API calls with it, while a `target=_blank` link still opens a

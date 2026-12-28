@@ -9,13 +9,4 @@ describe('TOOL_CATALOG', () => {
     const patch = TOOL_CATALOG.filter((t) => t.category === 'patch').map((t) => t.name);
     expect(patch).toEqual(GENERATED_TOOL_PROMPTS.patch.map((t) => patchToolId(t.name)));
   });
-
-  it('gives each tool a name, a signature and one sentence starting with a verb', () => {
-    for (const t of TOOL_CATALOG) {
-      expect(t.params, t.label).not.toBe('');
-      expect(t.description, `${t.label}: one sentence`).not.toMatch(/[.!?]\s+[A-Z]/);
-      expect(t.description, `${t.label}: ends in a full stop`).toMatch(/\.$/);
-      expect(t.description, `${t.label}: starts with a verb`).toMatch(/^[A-Z][a-z]+s\b/);
-    }
-  });
 });

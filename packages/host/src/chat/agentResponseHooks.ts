@@ -122,9 +122,6 @@ export class AgentResponseHooks {
         message: buildBlockMessage(blocking),
         localId: randomUUID(),
         origin: 'machine',
-        ...(this.host.permissionMode.restrictedNow(event.chatId)
-          ? { restricted: true as const }
-          : {}),
         hookTrigger: { hooks: blocking.map((b) => ({ hookId: b.hookId, hookName: b.hookName })) },
       })
       .catch((err: unknown) =>

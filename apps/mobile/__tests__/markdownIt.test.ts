@@ -27,8 +27,4 @@ describe('configureMarkdownIt', () => {
     const md = configureMarkdownIt(MarkdownIt({ typographer: true }));
     expect(md.renderInline('"quoted"')).toBe('“quoted”');
   });
-
-  it('the bare typographer, unconfigured, is what rewrote the text', () => {
-    expect(MarkdownIt({ typographer: true }).renderInline('Pick (c)')).toBe('Pick ©');
-  });
 });

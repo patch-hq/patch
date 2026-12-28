@@ -4,18 +4,11 @@
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { MIN_SURFACE_PROTOCOL } from '@patch/wire';
 import type { ArtifactLinks } from './artifact-links.js';
 import { createLinks } from './links.js';
 
 export const MEDIA_LINK_WINDOW_MS = 12 * 60 * 60 * 1000;
 const MAX_PATHS = 200;
-
-/**
- * Surfaces below protocol 21 load a file by its bare address (an attachment) or
- * by `?sig=` (an artifact), so both stay open while one of them may connect.
- */
-export const oldFileAddresses = (): boolean => MIN_SURFACE_PROTOCOL < 21;
 
 /** The files a link is made for. */
 const FILE_PATH_RES = [
@@ -30,8 +23,7 @@ const Body = z.object({ paths: z.array(z.string().max(1024)).min(1).max(MAX_PATH
 export type MayRead = 'ok' | 'unauthenticated' | 'expired';
 
 export interface MediaLinks {
-  /** A surface credential, or a `?link=` made for exactly this request's path; also a bare
-   * address while `oldFileAddresses()`. */
+  /** A surface credential, or a `?link=` made for exactly this request's path. */
   mayRead(req: FastifyRequest): MayRead;
   registerRoutes(app: FastifyInstance, artifacts: ArtifactLinks): void;
 }
@@ -48,8 +40,6 @@ export function createMediaLinks(secret: Buffer): MediaLinks {
         return req.caller.scopes.includes('account') ? 'ok' : 'unauthenticated';
       }
       const { link } = req.query as { link?: unknown };
-      // A link that does not open is refused; only an address with none is the old form.
-      if (link === undefined && oldFileAddresses()) return 'ok';
       if (typeof link !== 'string') return 'unauthenticated';
       const verdict = links.check(link, resource(req.url.split('?')[0]!), 0, Date.now());
       if ('scope' in verdict) return 'ok';

@@ -20,6 +20,7 @@ import type * as dictationModule from '../src/lib/dictation';
 import { registerReveal, registerWordSink } from '../src/lib/dictationWords';
 import { dictationTargetRoute } from '../src/lib/dictationTarget';
 import { splitLiveWords } from '@patch/client';
+import { useVoiceStore } from '../src/stores/voiceStore';
 
 const st = () => useDictationSessionStore.getState();
 let onPartial: (t: string) => void = () => {};
@@ -165,5 +166,38 @@ describe('dictation pill helpers', () => {
     expect(dictationTargetRoute({ key: 'd1', draft: true, label: '' })).toBe(
       '/new-chat?draftId=d1',
     );
+  });
+
+  it('stands aside for the voice-note overlay while that note is being sent, and comes back when the overlay goes', () => {
+    const r = renderRN(<DictationPill />);
+    actSync(() =>
+      useDictationSessionStore.setState({
+        session: {
+          id: 9,
+          target: { key: 'c1', draft: false, label: 'Puppy Care' },
+          phase: 'transcribing',
+          partial: '',
+          notice: null,
+          error: null,
+          reading: null,
+          startedAt: 0,
+          sendAfter: false,
+          row: null,
+          editor: false,
+          handle: null,
+          recording: {
+            id: 'n1',
+            log: null,
+            note: { localId: 'l', chatId: 'c1', prefix: '', format: 'pcm', bytes: 4 },
+          },
+        },
+      }),
+    );
+    expect(textOf(findHost(r.root, byTestId('dictation-pill')))).toContain('Into Puppy Care');
+    actSync(() => useVoiceStore.getState().startVoiceNote('c1', 'tap'));
+    actSync(() => useVoiceStore.getState().setVoiceNoteState('sending'));
+    expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
+    actSync(() => useVoiceStore.getState().endVoiceNote());
+    expect(queryHost(r.root, byTestId('dictation-pill'))).not.toBeNull();
   });
 });

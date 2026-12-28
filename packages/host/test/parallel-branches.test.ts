@@ -34,7 +34,7 @@ function setup(
     onTurnEnd?: (chatId: string, accountId: string | undefined) => void;
     generateTitle?: (input: {
       chatId: string;
-      firstUserMessage: string;
+      userMessage: string;
       folder: string;
     }) => Promise<string | null>;
     summarizeBranchSendBack?: (input: {
@@ -255,7 +255,7 @@ describe('spec/04 § Branching — parallel branches', () => {
 
   it('a side branch is named from its first message, like a chat', async () => {
     const { daemon, events, folder } = setup({
-      generateTitle: async ({ firstUserMessage }) => `Re: ${firstUserMessage.slice(0, 20)}`,
+      generateTitle: async ({ userMessage }) => `Re: ${userMessage.slice(0, 20)}`,
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });

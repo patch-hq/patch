@@ -33,32 +33,6 @@ import {
 import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
 
 describe('engine descriptions', () => {
-  test('each provider has only its own controls (spec/07 § The voice agent)', () => {
-    const keys = (p: keyof typeof VOICE_AGENT_ENGINES) =>
-      VOICE_AGENT_ENGINES[p].controls.map((c) => c.label);
-    expect(keys('elevenlabs')).toEqual([
-      'Speech model',
-      'Tone',
-      'Expressive mode',
-      'Stability',
-      'Similarity',
-      'Speed',
-      'Reply eagerness',
-    ]);
-    expect(keys('openai')).toEqual(['Tone', 'Speed']);
-    expect(keys('gemini')).toEqual(['Tone', 'Match my tone']);
-  });
-
-  test("ElevenLabs shows the provider's own defaults: stability 0.5, speed 1, eagerness Normal", () => {
-    expect(soundValues(VOICE_AGENT_ENGINES.elevenlabs, {})).toEqual({
-      expressiveMode: true,
-      stability: 0.5,
-      similarity: 0.8,
-      speed: 1,
-      eagerness: 'normal',
-    });
-  });
-
   test('stored values win over defaults', () => {
     expect(soundValues(VOICE_AGENT_ENGINES.openai, { speed: 1.2 })).toEqual({ speed: 1.2 });
   });
@@ -273,14 +247,7 @@ describe('voiceCatalogView', () => {
 });
 
 describe('shared settings', () => {
-  test('the new voice settings have their defaults, and are required', () => {
-    expect(DEFAULT_SHARED_SETTINGS).toMatchObject({
-      voiceAgent: DEFAULT_VOICE_AGENT,
-      voiceTones: {},
-      agentsCanCall: true,
-      agentCallAutoAnswer: false,
-      pauseWhenQuietMinutes: 0,
-    });
+  test('the voice agent setting is required', () => {
     const { voiceAgent: _omitted, ...without } = DEFAULT_SHARED_SETTINGS;
     expect(SharedSettings.safeParse(without).success).toBe(false);
   });

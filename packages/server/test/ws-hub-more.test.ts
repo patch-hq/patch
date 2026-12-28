@@ -22,7 +22,7 @@
 
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +37,8 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import pino from 'pino';
 import { PresenceTracker } from '../src/presence.js';
 import { newPieces } from './helpers/new-hub.js';
+
+const GRACE_MS = 150;
 
 interface Harness {
   url: string;
@@ -87,6 +89,22 @@ async function makeAuthedClient(
   await client.connect();
   await client.waitFor('host.online');
   return client;
+}
+
+/** The server has handled everything this client sent before: its heartbeat has been answered. */
+async function settled(client: WireTestClient): Promise<void> {
+  const ack = client.waitFor('surface.heartbeat_ack');
+  client.send({ type: 'surface.heartbeat' });
+  await ack;
+}
+
+/** Resolves when the raw socket has been told it is authenticated. */
+function authenticated(ws: import('ws').WebSocket): Promise<void> {
+  return new Promise((resolve) => {
+    ws.on('message', (data) => {
+      if (String(data).includes('"auth.ok"')) resolve();
+    });
+  });
 }
 
 describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
@@ -165,12 +183,13 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         { type: 'ack', seq: 1 },
       ];
       for (const ev of events) c.send(ev);
-      await new Promise((r) => setTimeout(r, 100));
 
-      for (const ev of events) {
-        const fwd = h.hostLink.sent.find((s) => s.event.type === ev.type);
-        expect(fwd, `expected ${ev.type} to be forwarded`).toBeDefined();
-      }
+      await vi.waitFor(() => {
+        for (const ev of events) {
+          const fwd = h.hostLink.sent.find((s) => s.event.type === ev.type);
+          expect(fwd, `expected ${ev.type} to be forwarded`).toBeDefined();
+        }
+      });
       await c.close();
     } finally {
       await h.close();
@@ -186,7 +205,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       const c = await makeAuthedClient(h, user, 'srf-fgbg');
       c.send({ type: 'surface.foregrounded' });
       c.send({ type: 'surface.backgrounded' });
-      await new Promise((r) => setTimeout(r, 50));
+      await settled(c);
       // No crash + presence still tracked (heartbeat is a no-throw side effect).
       expect(h.built.presence.get(h.registry.getAccount()!.accountId, 'srf-fgbg')).toBeDefined();
       await c.close();
@@ -215,6 +234,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         ws.once('error', rej);
       });
       const send = (obj: unknown): void => ws.send(JSON.stringify(obj));
+      const authOk = authenticated(ws);
       send({
         type: 'hello',
         protocol: WIRE_PROTOCOL_VERSION,
@@ -224,7 +244,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         clientVersion: '0.0.0-test',
         auth: jwt,
       });
-      await new Promise((r) => setTimeout(r, 100));
+      await authOk;
       send({
         type: 'hello',
         protocol: WIRE_PROTOCOL_VERSION,
@@ -262,6 +282,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         ws.once('open', () => res());
         ws.once('error', rej);
       });
+      const authOk = authenticated(ws);
       ws.send(
         JSON.stringify({
           type: 'hello',
@@ -273,7 +294,7 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
           auth: jwt,
         }),
       );
-      await new Promise((r) => setTimeout(r, 100));
+      await authOk;
       // A host→surface-only event type sent surface→server must be rejected.
       ws.send(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
       const code = await new Promise<number>((resolve) => {
@@ -321,7 +342,11 @@ describe('WS hub — host socket state ignores its own hub message listener', ()
       // The hub's listener must see state==='daemon' and no-op.
       const ws = (daemon as unknown as { ws: import('ws').WebSocket }).ws;
       expect(() => ws.send(JSON.stringify({ type: 'surface.heartbeat' }))).not.toThrow();
-      await new Promise((r) => setTimeout(r, 50));
+      // The server answers a protocol ping after it has read the frame sent before it.
+      await new Promise<void>((resolve) => {
+        ws.once('pong', () => resolve());
+        ws.ping();
+      });
       // Connection stays open — the hub didn't misinterpret/close it.
       expect(ws.readyState).toBe(ws.OPEN);
       await daemon.close();
@@ -354,7 +379,6 @@ describe('WS hub — lastClaudeAccount replay on late-joining surfaces', () => {
         connected: true,
         accountEmail: 'cached@x.com',
       });
-      await new Promise((r) => setTimeout(r, 20));
 
       registry.upsertSurface({
         surfaceId: 'srf-late',
@@ -429,7 +453,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
     try {
       const c = await makeAuthedClient(h, user, 'srf-inflight');
       await runningChat(h, 'chat-running');
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(c);
 
       const errors: unknown[] = [];
       const states: State[] = [];
@@ -437,7 +461,8 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
       c.on('chat.state', (e) => states.push(e as State));
 
       h.hostLink.setStatus('offline');
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.waitFor(() => expect(states.length).toBeGreaterThan(0));
+      await settled(c);
 
       // Never a false "failed": the turn may still be running on the host.
       expect(errors).toEqual([]);
@@ -453,20 +478,20 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
     const user = generateUserKeypair(() => new Uint8Array(32).fill(76));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    const h = await startServer({ registry, hostOfflineGraceMs: 150 });
+    const h = await startServer({ registry, hostOfflineGraceMs: GRACE_MS });
     try {
       const c = await makeAuthedClient(h, user, 'srf-blip');
       await runningChat(h, 'chat-blip');
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(c);
       const errors: unknown[] = [];
       const states: State[] = [];
       c.on('chat.error', (e) => errors.push(e));
       c.on('chat.state', (e) => states.push(e as State));
 
       h.hostLink.setStatus('offline');
-      await new Promise((r) => setTimeout(r, 40));
       h.hostLink.setStatus('online');
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, GRACE_MS + 100));
+      await settled(c);
 
       expect(errors).toHaveLength(0);
       expect(states.filter((s) => s.chatStatus?.state !== 'running')).toHaveLength(0);
@@ -480,23 +505,23 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
     const user = generateUserKeypair(() => new Uint8Array(32).fill(77));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    const h = await startServer({ registry, hostOfflineGraceMs: 80 });
+    const h = await startServer({ registry, hostOfflineGraceMs: 300 });
     try {
       const c = await makeAuthedClient(h, user, 'srf-grace');
       await runningChat(h, 'chat-g');
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(c);
       const states: State[] = [];
       c.on('chat.state', (e) => states.push(e as State));
       h.hostLink.setStatus('offline');
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(c);
       expect(states).toHaveLength(0);
-      await new Promise((r) => setTimeout(r, 150));
-      expect(states.map((s) => s.chatStatus?.state)).toEqual(['host_offline']);
+      await vi.waitFor(() =>
+        expect(states.map((s) => s.chatStatus?.state)).toEqual(['host_offline']),
+      );
       // The host comes back and speaks for the chat: its turn is still open.
       h.hostLink.setStatus('online');
       await h.hostLink.emit(turnStarted('chat-g', undefined, 'd1'));
-      await new Promise((r) => setTimeout(r, 30));
-      expect(states.at(-1)?.chatStatus?.state).toBe('running');
+      await vi.waitFor(() => expect(states.at(-1)?.chatStatus?.state).toBe('running'));
       await c.close();
     } finally {
       await h.close();
@@ -513,7 +538,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
       const errors: unknown[] = [];
       c.on('chat.error', (e) => errors.push(e));
       h.hostLink.setStatus('offline');
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(c);
       expect(errors).toHaveLength(0);
       await c.close();
     } finally {
@@ -537,15 +562,12 @@ describe('WS hub — onHostEvent edge cases', () => {
     registry.bootstrapAccount({ keypair: user });
     const h = await startServer({ registry });
     try {
-      expect(async () => {
-        await h.hostLink.emit({
-          type: 'chat.input_ack',
-          chatId: 'chat-ghost',
-          localId: 'L1',
-          forSurfaceId: 'srf-does-not-exist',
-        } as unknown as WireEvent);
-      }).not.toThrow();
-      await new Promise((r) => setTimeout(r, 20));
+      await h.hostLink.emit({
+        type: 'chat.input_ack',
+        chatId: 'chat-ghost',
+        localId: 'L1',
+        forSurfaceId: 'srf-does-not-exist',
+      } as unknown as WireEvent);
     } finally {
       await h.close();
     }
@@ -570,7 +592,8 @@ describe('WS hub — onHostEvent edge cases', () => {
         connected: true,
         accountEmail: 'x@y.com',
       });
-      await new Promise((r) => setTimeout(r, 30));
+      await settled(a);
+      await settled(b);
       expect(aSeen).toHaveLength(1);
       expect(bSeen).toHaveLength(1);
       await a.close();
@@ -597,7 +620,6 @@ describe('WS hub — introspection + direct send helpers', () => {
     const h = await startServer({ registry });
     try {
       const c = await makeAuthedClient(h, user, 'srf-intro', 'mobile');
-      await new Promise((r) => setTimeout(r, 20));
       expect(h.built.wsHub.connectedSurfaceIds()).toContain('srf-intro');
       const list = h.built.wsHub.listConnectedSurfaces();
       const row = list.find((r) => r.surfaceId === 'srf-intro');
@@ -643,7 +665,6 @@ describe('WS hub — introspection + direct send helpers', () => {
     try {
       const mobile = await makeAuthedClient(h, user, 'srf-mobile', 'mobile');
       const web = await makeAuthedClient(h, user, 'srf-web', 'web');
-      await new Promise((r) => setTimeout(r, 20));
 
       const mobileGot = mobile.waitFor('host.account');
       const kindsCount = h.built.wsHub.sendToKind('mobile', {

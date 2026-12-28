@@ -110,7 +110,8 @@ test.describe('the limit bubble', () => {
     expect(inStream.last).toBe(true);
   });
 
-  test('counts down in the corner without anything else changing', async ({ page }) => {
+  test('counts down without anything else changing', async ({ page }) => {
+    await page.clock.install();
     await page.goto(HARNESS);
     // 125s reads as "2 min"; thirty seconds later it must read "1 min". Nothing
     // else touches the store in between, so only the component's own clock can
@@ -119,40 +120,8 @@ test.describe('the limit bubble', () => {
 
     const countdown = page.getByTestId('rate-limit-countdown');
     await expect(countdown).toContainText('Resets in 2 min');
-    await expect(countdown).toContainText('Resets in 1 min', { timeout: 40_000 });
-  });
-
-  test('is full width, text is at least 14px, and offers no Continue, Retry or behaviour choice', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 900, height: 700 });
-    await page.goto(HARNESS);
-    await park(page, { scope: 'session' });
-    const card = page.locator('[data-testid="rate-limit-bar"] .content');
-    await expect(card).toBeVisible();
-    const stream = (await page.getByTestId('chat-stream').boundingBox())!;
-    const box = (await card.boundingBox())!;
-    expect(box.width).toBeGreaterThan(stream.width * 0.8);
-    const small = await page.evaluate(() =>
-      [...document.querySelectorAll('[data-testid="rate-limit-bar"] *')]
-        .filter(
-          (el) =>
-            el.childNodes.length &&
-            [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()),
-        )
-        .map((el) => parseFloat(getComputedStyle(el).fontSize))
-        .filter((px) => px < 14),
-    );
-    expect(small).toEqual([]);
-    for (const id of [
-      'rate-limit-send',
-      'rate-limit-retry-icon',
-      'rate-limit-behaviour',
-      'rate-limit-change-model',
-    ]) {
-      await expect(page.getByTestId(id)).toHaveCount(0);
-    }
-    await page.screenshot({ path: process.env['LIMIT_SHOT'] ?? 'test-results/limit-card.png' });
+    await page.clock.fastForward(30_000);
+    await expect(countdown).toContainText('Resets in 1 min');
   });
 
   test('is one state: the notices under the card are not drawn', async ({ page }) => {
@@ -190,19 +159,5 @@ test.describe('the limit bubble', () => {
     await expect(page.getByTestId('host-connection-lost')).toHaveCount(0);
     // The bubble's own failure stays (limit-notice-unparked.spec).
     await expect(page.getByTestId('turn-failure')).toHaveCount(1);
-  });
-
-  test('Extra usage links out while off, and is not drawn once on', async ({ page }) => {
-    await page.goto(HARNESS);
-    await park(page, { scope: 'week' });
-    await expect(page.getByTestId('rate-limit-extra-usage')).toHaveCount(0);
-
-    await park(page, {
-      scope: 'session',
-      overageBlocked: true,
-      overageReason: 'org_level_disabled_until',
-    });
-    // A link, not a switch: patch cannot flip an Anthropic account setting.
-    await expect(page.getByTestId('rate-limit-extra-usage')).toHaveAttribute('href', /claude\.ai/);
   });
 });

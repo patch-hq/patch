@@ -1373,8 +1373,8 @@ useChatStore.getState().hydrate([
   // deliberately, even though a real pending question would be
   // `awaiting-permission`: the card is drawn from the TIMELINE entry, not the
   // row's activity, and an `awaiting-permission` row can never be marked read,
-  // so it would permanently break `attention-empty-spacing.spec.ts`'s
-  // mark-everything-read empty state.
+  // so it would permanently break any spec that marks every chat read to
+  // reach the empty state.
   {
     chatId: 'chat_question',
     hostId: 'd1',
@@ -2217,8 +2217,8 @@ const questionAnsweredEntries: ChatEventEntry[] = [
 // The question card in all three of its states beside the approval card it must
 // NOT look like (spec/14 § Main chat panel — Question prompts). The approval is
 // a filled block of the waiting tint; the question is an outlined panel. Both
-// are on one chat so `question-card-style.spec.ts` measures them against each
-// other in a single load, in both themes.
+// are on one chat so `dark-contrast.spec.ts` measures them against each
+// other in a single load.
 const questionStyleEntries: ChatEventEntry[] = [
   { seq: 0, kind: 'message', role: 'user', content: 'pick a date library' },
   {
@@ -2238,9 +2238,8 @@ const questionStyleEntries: ChatEventEntry[] = [
             { label: 'Luxon', description: 'Rich zone handling, bigger bundle.' },
           ],
         },
-        // The two modes on ONE card, so `question-card-multiselect.spec.ts`
-        // measures the multi-select rows against the single-select rows beside
-        // them in a single load rather than trusting two separate screenshots.
+        // The two modes on ONE card, so the multi-select rows can be seen
+        // against the single-select rows beside them in a single load.
         {
           header: 'Features',
           question: 'Which features do you want enabled?',

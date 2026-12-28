@@ -9,7 +9,7 @@ import { insideBand, openReportedState } from './sidebarBand.js';
 //
 // Only a real browser can prove this: it is measured geometry — what actually
 // sits inside the band's box — and jsdom has no layout. (The other half of the
-// fix, the painted scrollbar, is in sidebar-scroll-cue.spec.ts.)
+// fix, the painted scrollbar, needs special launch args and is not tested.)
 
 test.describe('sidebar scroll band', () => {
   test('two drafts and one chat already overflow the band', async ({ page }) => {

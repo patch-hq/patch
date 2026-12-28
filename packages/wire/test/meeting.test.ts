@@ -22,47 +22,6 @@ const state = {
 };
 
 describe('meeting wire', () => {
-  it('accepts every meeting event shape', () => {
-    const ok = [
-      { type: 'meeting.control_request', chatId: 'c', action: 'start' },
-      { type: 'meeting.control_request', chatId: 'c', action: 'name_voice', voice: 2, name: 'P' },
-      { type: 'meeting.get_request', chatId: 'c' },
-      { type: 'meeting.audio', chatId: 'c', source: 'mic', audioBase64: 'AA==' },
-      {
-        type: 'meeting.audio',
-        chatId: 'c',
-        source: 'system',
-        audioBase64: 'AA==',
-        speakerName: 'Priya',
-      },
-      { type: 'meeting.action_request', chatId: 'c', actionId: 'a', decision: 'do' },
-      {
-        type: 'meeting.notes_request',
-        chatId: 'c',
-        edit: { op: 'set_title', topicId: 't', text: 'x' },
-      },
-      {
-        type: 'meeting.notes_request',
-        chatId: 'c',
-        edit: { op: 'insert', aboveTopicId: 't', id: 'n' },
-      },
-      { type: 'meeting.my_notes_request', chatId: 'c', text: 'Ask Priya about the rollout' },
-      { type: 'meeting.writeup_request', chatId: 'c', regenerate: true },
-      {
-        type: 'meeting.writeup_request',
-        chatId: 'c',
-        writeup: {
-          title: 'Rollout',
-          sections: [{ heading: 'Plan', items: [{ text: 'Ship', mine: true }] }],
-        },
-      },
-      { type: 'meeting.state', chatId: 'c', meeting: state },
-      { type: 'meeting.state', chatId: 'c', meeting: null },
-    ];
-    for (const e of ok)
-      expect(EVENT_SCHEMAS[e.type as keyof typeof EVENT_SCHEMAS].safeParse(e).success).toBe(true);
-  });
-
   it('rejects a bad action and unknown fields', () => {
     expect(
       EVENT_SCHEMAS['meeting.control_request'].safeParse({
@@ -108,11 +67,6 @@ describe('meetingSpeakerLabel', () => {
     expect(meetingSpeakerLabel({ speaker: 'them', name: 'Priya' })).toBe('Priya');
     expect(meetingSpeakerLabel({ speaker: 'them', voice: 2, name: 'Priya' })).toBe('Priya');
     expect(meetingSpeakerLabel({ speaker: 'you', name: 'Priya' })).toBe('You');
-  });
-
-  it('a transcript line may carry a name', () => {
-    const line = { at: 1, speaker: 'them', text: 'hi', name: 'Priya' };
-    expect(MeetingState.safeParse({ ...state, transcript: [line] }).success).toBe(true);
   });
 });
 

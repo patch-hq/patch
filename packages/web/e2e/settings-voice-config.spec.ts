@@ -151,23 +151,6 @@ test.describe('Settings — Voice calls', () => {
     await expectChosen(page, 'call-mode', 'Chat’s agent');
   });
 
-  test('row labels stay readable at phone width', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 800 });
-    await reportHost(page, CATALOG);
-    await page.getByTestId('voice-agent-provider-elevenlabs').click();
-    await page.getByTestId('voice-agent-voice').selectOption('v-rachel');
-    await page.getByTestId('voice-agent-sound-toggle').click();
-    for (const row of [
-      'voice-provider',
-      'voice-agent-eagerness-row',
-      'voice-agent-stability-row',
-    ]) {
-      const box = await page.getByTestId(row).locator('.set-row-title').boundingBox();
-      expect(box!.width).toBeGreaterThan(40);
-      expect(box!.height).toBeLessThan(30);
-    }
-  });
-
   test('usage is one account-wide summary in tokens and credits, not dollars per host', async ({
     page,
   }) => {

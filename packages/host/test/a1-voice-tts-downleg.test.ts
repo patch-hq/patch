@@ -60,6 +60,9 @@ function stateEvent(): WireEvent {
   } as WireEvent;
 }
 
+/** Let everything already queued on the event loop run, without waiting on a clock. */
+const yieldToLoop = (): Promise<void> => new Promise((r) => setImmediate(r));
+
 let turnNo = 0;
 /** The turn's own start and end: what arms and settles a voice reply. */
 function turnStart(): WireEvent {
@@ -99,13 +102,13 @@ async function replayTurn(
   // >>> The two frames that used to resolve the reply promise with '' <<<
   emit(stateEvent()); // sendInput: stale statusSummary cleared
   emit(stateEvent()); // runQuery: preview captured
-  await new Promise((r) => setTimeout(r, 5));
+  await yieldToLoop();
   emit(turnStart());
   emit(stateEvent());
   if (opts.deltas !== false) {
     for (const piece of reply.match(/.{1,12}/gs) ?? []) {
       emit(delta(piece, 7));
-      await new Promise((r) => setTimeout(r, 1));
+      await yieldToLoop();
     }
   }
   if (reply.length > 0) emit(assistantMessage(reply, 7));
@@ -125,7 +128,7 @@ describe('A1-17 — voice reply bridge (root cause)', () => {
 
     bridge.observe(stateEvent());
     bridge.observe(stateEvent());
-    await new Promise((r) => setTimeout(r, 10));
+    await yieldToLoop();
     // Pre-fix this was already resolved with ''.
     expect(settled).toBe(false);
     expect(bridge.pendingCount()).toBe(1);
@@ -193,16 +196,28 @@ function mintToken(c: {
 /** VAD scripted per fed frame: speech … then one utterance_end. */
 class ScriptedVad implements Vad {
   private i = 0;
+  fed = 0;
   constructor(private readonly script: VadFrameResult['event'][]) {}
   async feed(): Promise<VadFrameResult> {
     const event = this.script[this.i] ?? null;
     this.i++;
+    this.fed++;
     return { prob: event === 'utterance_end' ? 0 : 1, event, state: 'speech' };
   }
   reset(): void {
     this.i = 0;
   }
   async close(): Promise<void> {}
+}
+
+/** Send mic audio frame by frame, each time waiting until the session's VAD has taken it and the server has had the loop to act on it. */
+async function sendMicAndSettle(ws: WebSocket, vad: ScriptedVad, sizes: number[]): Promise<void> {
+  for (const samples of sizes) {
+    const before = vad.fed;
+    sendPcm(ws, samples);
+    await waitFor(() => vad.fed > before, 5000);
+    for (let i = 0; i < 5; i++) await yieldToLoop();
+  }
 }
 
 /**
@@ -437,11 +452,12 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
     // is per-backend: only one that can absorb that (and keep quota back for
     // the final) declares it. Everything else stays quiet until the end rather
     // than inventing text.
+    const vad = new ScriptedVad(['utterance_start']);
     const handle = await startServer({
       tts: createKokoro({ backend: 'mock', logger }),
       reply: 'ok',
       // Never fires utterance_end — the user is still talking.
-      vad: (): Vad => new ScriptedVad(['utterance_start']),
+      vad: (): Vad => vad,
     });
     const sessionId = 'sess-a117-partial';
     const ws = await openWs(handle.port, sessionId);
@@ -452,10 +468,7 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
 
     // 0.5 s, then 1.0 s more, then 1.0 s more of mic audio @ 16 kHz — well past
     // what used to trigger three separate prefix transcriptions.
-    for (const samples of [8000, 16000, 16000]) {
-      sendPcm(ws, samples);
-      await new Promise((r) => setTimeout(r, 400));
-    }
+    await sendMicAndSettle(ws, vad, [8000, 16000, 16000]);
 
     expect(frames.filter((f) => f.event?.type === 'audio.transcript_partial')).toHaveLength(0);
     // And still no final — the utterance has not ended.
@@ -480,10 +493,11 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
       },
       async close() {},
     } as unknown as WhisperBackend;
+    const vad = new ScriptedVad(['utterance_start']);
     const handle = await startServer({
       tts: createKokoro({ backend: 'mock', logger }),
       reply: 'ok',
-      vad: (): Vad => new ScriptedVad(['utterance_start']),
+      vad: (): Vad => vad,
       whisper: rereading,
     });
     const sessionId = 'sess-a117-partial-rereading';
@@ -493,10 +507,7 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
     await startSession(ws, sessionId, 'dictation');
     await waitFor(() => frames.length > 0, 2000);
 
-    for (const samples of [8000, 16000, 16000]) {
-      sendPcm(ws, samples);
-      await new Promise((r) => setTimeout(r, 400));
-    }
+    await sendMicAndSettle(ws, vad, [8000, 16000, 16000]);
 
     expect(frames.filter((f) => f.event?.type === 'audio.transcript_partial')).toHaveLength(0);
     expect((rereading as unknown as { calls: number }).calls).toBe(0);

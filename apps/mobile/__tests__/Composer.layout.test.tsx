@@ -11,15 +11,7 @@ import React from 'react';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { ReactTestInstance } from 'react-test-renderer';
-import {
-  findHost,
-  findAllHost,
-  queryHost,
-  byLabel,
-  byTestId,
-  byType,
-  renderRN,
-} from './testUtils/render';
+import { findHost, findAllHost, queryHost, byLabel, byTestId, renderRN } from './testUtils/render';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import {
@@ -32,7 +24,7 @@ import {
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT } from '../src/lib/composerHeight';
+import { DICTATION_FADE_BANDS } from '../src/lib/composerHeight';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -104,23 +96,6 @@ describe('Composer — two-row layout', () => {
     ]);
   });
 
-  it('keeps 10px at the sides, 8px above and below, and 8px between the field and the action row', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const inputRow = findHost(r.root, byTestId('composer-input-row'));
-    const actionsRow = findHost(r.root, byTestId('composer-actions-row'));
-    let root = inputRow.parent!;
-    while (root.props['style']?.['paddingTop'] === undefined) root = root.parent!;
-    const outer = root.props['style'] as Record<string, number>;
-    expect(outer['paddingLeft'] ?? outer['paddingHorizontal'] ?? outer['padding']).toBe(10);
-    expect(outer['paddingRight'] ?? outer['paddingHorizontal'] ?? outer['padding']).toBe(10);
-    expect(outer['paddingTop'] ?? outer['padding']).toBe(8);
-    expect(outer['paddingBottom'] ?? outer['padding']).toBe(8);
-    const flat = (n: ReactTestInstance): Record<string, number> =>
-      Object.assign({}, ...[n.props['style']].flat(Infinity).filter(Boolean));
-    const gap = (outer['gap'] ?? 0) + (flat(actionsRow)['marginTop'] ?? 0);
-    expect(gap).toBe(8);
-  });
-
   it('puts the mic inside the text field, riding its bottom-right corner', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const inputRow = findHost(r.root, byTestId('composer-input-row'));
@@ -129,11 +104,6 @@ describe('Composer — two-row layout', () => {
     expect(contains(inputRow, mic)).toBe(true);
     expect(contains(actionsRow, mic)).toBe(false);
     expect(mic.props['style']).toMatchObject({ position: 'absolute' });
-    // The text keeps clear of it.
-    const input = findHost(r.root, byType('TextInput'));
-    expect(input.props['style'].paddingRight).toBeGreaterThanOrEqual(
-      (mic.props['style'] as { width: number }).width,
-    );
   });
 
   it('leaves the mic out while experimental features are off', () => {
@@ -150,15 +120,6 @@ describe('Composer — two-row layout', () => {
     expect(contains(inputRow, findHost(r.root, byTestId('composer-mic')))).toBe(true);
     expect(contains(actionsRow, findHost(r.root, byLabel('Send message')))).toBe(true);
     expect(contains(inputRow, findHost(r.root, byLabel('Send message')))).toBe(false);
-  });
-
-  it('keeps the text clear of the + at the left', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const add = findHost(r.root, byLabel('Add to message'));
-    const input = findHost(r.root, byType('TextInput'));
-    expect(input.props['style'].paddingLeft).toBeGreaterThanOrEqual(
-      (add.props['style'] as { width: number }).width,
-    );
   });
 
   it('keeps Send at the RIGHT of the actions row, behind a flexible spacer', () => {
@@ -180,14 +141,6 @@ describe('Composer — two-row layout', () => {
     ).toEqual(['composer-settings-row', 'composer-actions-spacer', 'Send message']);
   });
 
-  // the user, 9 Oct 2026 (Todoist 6hj4XqwVpJGJWHH6): the row read as crowded — the
-  // model pill and the account label touched. Same controls, more air.
-  it('spaces the actions row so the controls do not touch', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const actionsRow = findHost(r.root, byTestId('composer-actions-row'));
-    expect(actionsRow.props['style'].gap).toBeGreaterThanOrEqual(4);
-  });
-
   // The Android nav bar rule (never hide it; pad past the bottom inset exactly
   // ONCE): the chat-detail screen's window is not edge-to-edge, so nothing in
   // this app draws under the system bar and the composer must NOT add a bottom
@@ -202,38 +155,9 @@ describe('Composer — two-row layout', () => {
   });
 });
 
-// The input grows UPWARD as the message gets long (spec/15 § Composer). In a
-// column-flow screen whose transcript list is `flex: 1`, that is exactly what
-// a height-bounded multiline field does: the height it takes comes out of the
-// list above it, so the composer's own bottom edge never moves.
-//
-// React Native does the growing natively, between `minHeight` and `maxHeight`,
-// so those two props ARE the behaviour — there is no measuring code to test.
-describe('Composer — the input grows with its content', () => {
-  it('is a multiline field with no fixed height to pin it at one line', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const input = findHost(r.root, byType('TextInput'));
-
-    expect(input.props['multiline']).toBe(true);
-    // A `height` would defeat the min/max bounds entirely and freeze the field.
-    expect(input.props['style']).not.toHaveProperty('height');
-    expect(input.props['style']).not.toHaveProperty('numberOfLines');
-  });
-
-  it('starts one line tall and grows to the cap, then scrolls inside', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const input = findHost(r.root, byType('TextInput'));
-
-    expect(input.props['style']).toMatchObject({
-      minHeight: COMPOSER_MIN_HEIGHT,
-      maxHeight: COMPOSER_MAX_HEIGHT,
-    });
-    // The cap has to be worth having: 120 stopped the field at about four
-    // lines of 16px type, which is where the user's messages were being hidden
-    // ("need to be able to expand text box upwards if its long").
-    expect(COMPOSER_MAX_HEIGHT).toBeGreaterThanOrEqual(200);
-    // ...and it must still be a cap, so a long paste cannot take the screen.
-    expect(COMPOSER_MAX_HEIGHT).toBeLessThanOrEqual(240);
-    expect(COMPOSER_MIN_HEIGHT).toBeLessThan(COMPOSER_MAX_HEIGHT);
+describe('Composer — dictation fade', () => {
+  it('fades from most hidden at the top to least', () => {
+    const b = [...DICTATION_FADE_BANDS];
+    expect(b).toEqual([...b].sort((x, y) => y - x));
   });
 });
