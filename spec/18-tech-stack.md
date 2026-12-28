@@ -116,7 +116,7 @@ No SQLite or other database.
 - Android; iOS is built in CI for TestFlight (`docs/ios.md`).
 - expo-router for navigation.
 - Zustand for state (same as web).
-- react-native-mmkv 4 for local persistence.
+- react-native-mmkv 4 for local persistence, encrypted; expo-secure-store keeps its key in Android Keystore (`10-auth.md` § Renewal).
 - expo-notifications for the Expo push token, local notification channels, and call/message handling.
 - react-native-callkeep + a custom Expo config plugin for Android `ConnectionService` (Manager incoming-call UI).
 - expo-audio for voice-note recording and microphone permissions; voice calls use Patch's own native audio modules.

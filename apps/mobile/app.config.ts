@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.29',
+  version: '0.3.30',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -272,7 +272,8 @@ const config: ExpoConfig = {
   // 0.3.28: PatchApkInstaller installs a new APK; the JS throws without it.
   // 0.3.29: a share is handed to the app once; a recreated activity no longer reads the old one again
   // (PatchShareModule.kt).
-  runtimeVersion: '0.3.29',
+  // 0.3.30: expo-secure-store, which holds the key of the app's encrypted storage.
+  runtimeVersion: '0.3.30',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -389,6 +390,7 @@ const config: ExpoConfig = {
         ],
       },
     ],
+    ['expo-secure-store', { configureAndroidBackup: false, faceIDPermission: false }],
     './plugins/withConnectionService',
     './plugins/withShareIntent',
     './plugins/withImagePaste',
