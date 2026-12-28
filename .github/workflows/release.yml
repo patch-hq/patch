@@ -70,6 +70,12 @@ concurrency:
   group: ${{ inputs.rehearsal && format('rehearsal-{0}', github.ref) || 'release' }}
   cancel-in-progress: false
 
+# A download that has stalled is dropped after 20 seconds and tried again by the checkout
+# step, instead of holding its job until the job's own limit.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   # The full gate for this commit (test.yml), run beside the builds. Signing,
   # publishing and the relay deploy need it; a red or cancelled run publishes
