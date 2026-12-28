@@ -29,7 +29,7 @@ import { __getLastAlert, __clearLastAlert, __pressBack } from './stubs/react-nat
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
-import type { Job, JobListEntry } from '@patch/wire/jobs';
+import { JobCreateBody, type Job, type JobListEntry } from '@patch/wire/jobs';
 import { putSettings } from './testUtils/settingsFixtures';
 
 /** The one registered host these screens address (spec/03 § Host events). */
@@ -410,7 +410,7 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(createJobSpy).toHaveBeenCalled();
+    expect(JobCreateBody.parse(createJobSpy.mock.calls[0]?.[0])).toMatchObject({ name: 'My job' });
     expect(routerMock.back).toHaveBeenCalled();
   });
 
