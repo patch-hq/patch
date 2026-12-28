@@ -347,8 +347,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches/*
-            !~/.gradle/caches/build-cache-1
+            ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-
       - uses: actions/cache/restore@v4
