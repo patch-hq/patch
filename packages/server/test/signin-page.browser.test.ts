@@ -58,7 +58,7 @@ describe('artifact sign-in page (browser)', () => {
       await ctx.addInitScript((j) => localStorage.setItem('patch.credential.v1', j), jwt);
       const signed = await ctx.newPage();
       await signed.goto(url);
-      await signed.waitForURL(/\?link=w\./);
+      await signed.waitForURL(/\?link=s\./);
       expect(await signed.locator('#hi').innerText()).toBe('hello artifact');
 
       // A link whose chat id a browser reads as a path: the credential goes nowhere.
