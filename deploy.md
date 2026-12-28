@@ -7,8 +7,10 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
    cheap layers plus the unit, contract and integration suites of the packages
    its diff can reach (all of them if it touches anything outside the packages
-   but docs), and the browser layer if the diff can reach the web app, and is
-   merged, rebased onto main, as soon as that is green: no other run is needed.
+   but docs), and is merged, rebased onto main, as soon as that is green: no
+   other run is needed. To run the browser layer on a branch before it merges,
+   `gh workflow run test.yml --ref <branch>` runs that and the desktop app's
+   first run, the parts its PR leaves out (`-f scope=all` runs everything).
    There is no merge queue. Every push to `main` runs the whole gate, inside
    its release run (step 1): every package, the browser layer, and the desktop
    app's first run on a Mac. Main's runs queue, and only the newest waiting
@@ -64,7 +66,9 @@ The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`
 only; delete it to go back. The jobs install Patch and a login service, so that
 runner must be a throwaway VM, and while the variable is set a release waits for
-it: nothing falls back to GitHub's. A pull request can edit its own copy of a
+it: nothing falls back to GitHub's. A release has two Mac jobs to run at once
+twice over (the build beside the tests' first run, then the two checks of what was
+signed), so give the label two runners. A pull request can edit its own copy of a
 workflow to ask for that label, so the runner itself must refuse any job whose
 ref is not `main` before its first step (`ACTIONS_RUNNER_HOOK_JOB_STARTED`).
 

@@ -131,6 +131,7 @@ test('signing needs the tests, every build and the update proof to have succeede
     'host',
     'mac',
     'mac-sign',
+    'mac-host-verify',
     'mac-verify',
     'linux-desktop',
     'android',
@@ -142,7 +143,7 @@ test('signing needs the tests, every build and the update proof to have succeede
   }
   assert.ok(
     sign.includes(
-      "((needs.mac.result == 'success' && needs.mac-sign.result == 'success' && needs.mac-verify.result == 'success') || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
+      "((needs.mac.result == 'success' && needs.mac-sign.result == 'success' && needs.mac-host-verify.result == 'success' && needs.mac-verify.result == 'success') || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
     ),
   );
   assert.equal(sign.match(/skipped/g).length, 1);
