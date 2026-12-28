@@ -113,6 +113,33 @@ describe('a watch on the host', () => {
   });
 });
 
+describe('a watch and the host’s keys', () => {
+  it('is refused on bypass when its command reads one, and a restricted chat’s for the rest of the Patch home', async () => {
+    const home = temp();
+    const folder = temp();
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: withSessions(createMockSdkBackend()),
+      ...withAvailability(fakeAccountService()),
+      emit: () => {},
+      logger: pino({ level: 'silent' }),
+      now: () => Date.now(),
+      generateChatId: () => 'chat-1',
+    });
+    await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
+    const confine = (command: string) => () => daemon.watches.confine('chat-1', command, folder);
+    expect(confine(`cat ${home}/local.key`)).toThrow(WatchRefusedError);
+    expect(confine(`cat ${home}/host.json`)).not.toThrow();
+
+    daemon.chatState.require('chat-1').restricted = true;
+    expect(confine(`cat ${home}/host.json`)).toThrow(WatchRefusedError);
+    expect(confine(`cat ${home}/chats/chat-1/claude/out.txt`)).not.toThrow();
+    expect(confine(`cat ${home}/chats/chat-1/meta.json`)).toThrow(WatchRefusedError);
+    expect(confine('ls')).not.toThrow();
+  });
+});
+
 describe('the Claude permission card for a watch', () => {
   const signal = new AbortController().signal;
 

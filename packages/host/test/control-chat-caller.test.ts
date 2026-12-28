@@ -13,7 +13,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import type { ControlDeps } from '../src/control/deps.js';
 import { MemoryJobsStore, type JobCreateBody } from '../src/jobs-interface.js';
-import { createMetaStore } from '../src/meta.js';
+import { createMetaStore, patchHomeOf } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -238,7 +238,7 @@ describe('a route that changes this computer', () => {
     expect(t.asked()).toEqual([['computer.update']]);
   });
 
-  it('shows an MCP server in full, its header’s name but never the value', async () => {
+  it('shows what an MCP server runs, with names in place of the values that can be secret', async () => {
     const t = await setup();
     await t.call(chatAuth(t.me), 'POST', '/claude-mcp/save', {
       name: 'notes',
@@ -252,8 +252,9 @@ describe('a route that changes this computer', () => {
     const card = JSON.stringify(t.gate.asked[0]!.uses);
     expect(card).toContain('mcp-remote https://x.example');
     expect(card).toContain('Authorization (value hidden)');
-    expect(card).toContain('MODE');
+    expect(card).toContain('MODE (value hidden)');
     expect(card).not.toContain('abc123');
+    expect(card).not.toContain('full');
   });
 });
 
@@ -364,7 +365,7 @@ describe('jobs, called by a chat', () => {
     ['DELETE', '', undefined, 'job.change'],
     ['POST', '/enable', undefined, 'job.change'],
     ['POST', '/disable', undefined, 'job.change'],
-    ['GET', '/runs', undefined, 'job.change'],
+    ['GET', '/runs', undefined, 'job.read'],
     ['GET', '/webhooks', undefined, 'webhook.read'],
   ];
 
@@ -510,6 +511,50 @@ describe('jobs, called by a chat', () => {
       ['job.restricted-command'],
       ['job.restricted-command'],
     ]);
+  });
+
+  it('needs leave to have its own job join other jobs’ chats by an edit too', async () => {
+    const t = await setup('deny');
+    const { action } = spawns(t, { type: 'continue', key: 'k', shareKey: true });
+    const res = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.mine}`, { action });
+    expect(res.statusCode).toBe(403);
+    expect(t.asked()).toEqual([['job.join-chats']]);
+    expect(t.jobs.get(t.mine)?.action.type).toBe('message');
+  });
+
+  it('switches off in its job’s chats what is switched off in the chat, on create and on edit', async () => {
+    const t = await setup('approve');
+    t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
+    const spawn = { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' };
+    const made = await create(t, chatAuth(t.me), { action: spawn, disabledTools: [] });
+    expect(made.json().job.disabledTools).toEqual(['Bash']);
+    const edit = (body: object) =>
+      t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.ordinary}`, body);
+    // What the job's chat is told can change without naming its action.
+    expect((await edit({ name: 'n' })).json().job.disabledTools).toEqual(['Bash']);
+    const person = await create(t, HOST, { action: spawn });
+    expect(person.json().job).not.toHaveProperty('disabledTools');
+    // A message goes to a chat that keeps its own list.
+    const message = await create(t, chatAuth(t.me), {
+      action: { type: 'message', chatId: t.me, prompt: 'p' },
+    });
+    expect(message.json().job).not.toHaveProperty('disabledTools');
+  });
+
+  it('refuses a chat’s job or gate whose command reads the host’s keys, and takes a person’s', async () => {
+    const t = await setup('approve');
+    const command = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
+    const at = { hostId: 'd1', folder: t.folder, command };
+    const script = await create(t, chatAuth(t.me), { action: { type: 'script', ...at } });
+    expect([script.statusCode, script.json().error]).toEqual([403, 'host_keys']);
+    const gate = await t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.ordinary}`, {
+      gate: at,
+    });
+    expect([gate.statusCode, gate.json().error]).toEqual([403, 'host_keys']);
+    // Nobody can allow it, so nobody is asked.
+    expect(t.asked()).toEqual([]);
+    const person = await create(t, HOST, { action: { type: 'script', ...at } });
+    expect(person.statusCode).toBe(200);
   });
 
   it('takes a person’s job as written', async () => {

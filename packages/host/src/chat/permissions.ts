@@ -130,11 +130,19 @@ export class ChatPermissions {
     return this.requestsFor(chatId).length > 0;
   }
 
-  /** The most recent request outstanding on `chatId` that a spoken yes/no may answer. */
+  /**
+   * The approvals outstanding on `chatId` that a spoken yes or no may answer, oldest first: not a question,
+   * which neither answers, nor a sensitive action, which only the person in an app does.
+   */
+  approvalsFor(chatId: string): ChatPermissionRequestEvent[] {
+    return this.requestsFor(chatId).filter(
+      ({ request }) => request.tool !== ASK_USER_QUESTION && request.sensitive === undefined,
+    );
+  }
+
+  /** The most recent request outstanding on `chatId`. */
   pendingFor(chatId: string): string | undefined {
-    return this.requestsFor(chatId)
-      .filter((ev) => ev.request.sensitive === undefined)
-      .at(-1)?.requestId;
+    return this.requestsFor(chatId).at(-1)?.requestId;
   }
 
   /** Files the agent has proposed to edit and the user has not yet approved. */
@@ -187,8 +195,8 @@ export class ChatPermissions {
 
   /**
    * Put a sensitive action the server asks about to the person, whatever the chat's mode. The server gives
-   * identical requests one id, so they share a card and each has its answer. A subagent's is shown on its
-   * parent, whose chat the person has open.
+   * identical requests one id, so they share a card and each has its answer. A subagent's is shown on the
+   * chat above it that the person has open, however many subagents are between.
    */
   ask(chatId: string, approvalId: string, card: SensitiveCard): Promise<PermissionResult> {
     return new Promise((gate) => {
@@ -197,7 +205,9 @@ export class ChatPermissions {
         open.gates.push(gate);
         return;
       }
-      const shownOn = this.host.chatState.get(chatId)?.subagent?.parentChatId ?? chatId;
+      let shownOn = chatId;
+      let above: string | undefined;
+      while ((above = this.host.chatState.get(shownOn)?.subagent?.parentChatId)) shownOn = above;
       this.raise(
         shownOn,
         { requestId: approvalId, tool: card.title, args: {}, sensitive: card },

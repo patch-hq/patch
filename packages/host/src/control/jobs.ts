@@ -1,11 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { SensitiveUse } from '@patch/wire';
+import { toolsOffIn } from '../chat/confinement.js';
 import { FolderNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import {
   JobNotFoundError,
   JobsLinkOfflineError,
   type Job,
+  type JobAction,
+  type JobPatchBody,
   type JobsStore,
 } from '../jobs-interface.js';
 import { planWebhookWatch } from '../webhookWatch.js';
@@ -23,7 +26,8 @@ import {
   webhookWatchList,
 } from '@patch/wire/control';
 import { unmoved } from '../permission/folder.js';
-import { heldJob, heldNewJob, jobLabel, jobWords, type HeldJob } from '../permission/jobNeeds.js';
+import { heldJob, heldNewJob, jobLabel, type HeldJob } from '../permission/jobNeeds.js';
+import { saidWords } from '../permission/words.js';
 import type { Work } from '../permission/work.js';
 import { callerChat, callerOf } from './caller.js';
 import { refuse } from './errors.js';
@@ -44,10 +48,16 @@ function parseRunsLimit(raw: string | number | undefined): number {
   return Math.min(5000, n);
 }
 
+const STARTS_A_CHAT: ReadonlySet<JobAction['type']> = new Set(['spawn', 'continue']);
+
 /** The URL path a watch's sender posts to: its address, not the job. */
 function hookPathOf(job: { id: string; trigger: { type: string; address?: string } }): string {
   return `/api/webhooks/${job.trigger.type === 'webhook' && job.trigger.address ? job.trigger.address : job.id}`;
 }
+
+/** What reading `job` needs; nothing when it is the caller's own. */
+const reads = (job: Job | undefined, what: string): SensitiveUse[] =>
+  job === undefined ? [] : [{ action: 'job.read', subject: { job: jobLabel(job), what } }];
 
 /** What changing `job` needs; nothing when it is the caller's own. */
 const changes = (job: Job | undefined, change: string, value?: string): SensitiveUse[] =>
@@ -91,12 +101,26 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     return job.ownerChatId === caller.chatId ? undefined : job;
   };
 
-  /** A write by a restricted chat is marked so: the job's runs are restricted. */
-  const marked = <B extends object>(req: FastifyRequest, body: B): B & { restricted?: true } => {
+  /**
+   * A chat's write carries what holds that chat: a restricted one marks the job so, and its
+   * switched-off tools are off in every chat the job starts. An edit that names no action may
+   * still change what such a chat is told, so it carries them too.
+   */
+  const marked = <B extends Pick<JobPatchBody, 'action' | 'disabledTools' | 'restricted'>>(
+    req: FastifyRequest,
+    body: B,
+  ): B => {
     const caller = callerOf(req);
-    return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId)
-      ? { ...body, restricted: true as const }
-      : body;
+    if (caller.kind !== 'chat') return body;
+    const starts = body.action === undefined || STARTS_A_CHAT.has(body.action.type);
+    const off = starts ? toolsOffIn(daemon.chatState.require(caller.chatId)) : [];
+    return {
+      ...body,
+      ...(daemon.permissionMode.restrictedNow(caller.chatId) ? { restricted: true as const } : {}),
+      ...(off.length > 0
+        ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] }
+        : {}),
+    };
   };
 
   const write = <B extends object, T>(
@@ -154,7 +178,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
           caller.kind === 'host'
             ? { body, needs: [], pins: [] }
             : heldJob(daemon, caller.chatId, body, body.name ?? job?.name);
-        const needs = [...changes(job, 'Change it', jobWords(held.body)), ...held.needs];
+        const needs = [...changes(job, 'Change it', saidWords(held.body)), ...held.needs];
         return write({ ...held, needs }, { op: 'patch', id }, async (patch) => ({
           job: await deps.jobs.patch(id, patch),
         }));
@@ -258,7 +282,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     asks(async ({ params: { id }, query, req }) => {
       const limit = parseRunsLimit(query?.limit);
       return {
-        uses: changes(await others(req, id), 'Read its runs'),
+        uses: reads(await others(req, id), 'Its runs'),
         value: { read: 'runs', id, limit },
         run: async () => ({ runs: await jobCall(() => deps.jobs.runs(id, limit)) }),
       };

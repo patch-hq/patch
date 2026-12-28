@@ -31,7 +31,7 @@ export function spawnAccount(
 
 /** A spawn as the caller may ask for it: the chat it runs as, and what that needs. */
 export interface SpawnStart {
-  start: Pick<SpawnChatOptions, 'folder' | 'permissionMode' | 'spawnedByChatId'>;
+  start: Pick<SpawnChatOptions, 'folder' | 'permissionMode' | 'spawnedByChatId' | 'disabledTools'>;
   needs: SensitiveUse[];
   /** Absent from a person's terminal and for a folder on another computer. */
   pinned?: PinnedFolder;
@@ -39,7 +39,7 @@ export interface SpawnStart {
 
 /**
  * What the caller starts on `hostId`: what the body says from a person's own terminal, and from a chat
- * the folder and mode it starts under, and that it started it.
+ * the folder and mode it starts under, the tools it has switched off, and that it started it.
  * A `FolderNotFoundError` is thrown as it is, for the route to answer as it does the spawner's.
  */
 export function spawnStart(
@@ -56,12 +56,17 @@ export function spawnStart(
       needs: [],
     };
   }
-  const { folder, pinned, permissionMode, needs } = startUnder(
+  const { folder, pinned, permissionMode, disallowedTools, needs } = startUnder(
     daemon.chatState.require(caller.chatId),
     { ...body, kind: 'chat', ...(hostId !== daemon.hostId ? { computer: hostId } : {}) },
   );
   return {
-    start: { folder, permissionMode, spawnedByChatId: caller.chatId },
+    start: {
+      folder,
+      permissionMode,
+      spawnedByChatId: caller.chatId,
+      ...(disallowedTools.length > 0 ? { disabledTools: disallowedTools } : {}),
+    },
     needs,
     ...(pinned !== undefined ? { pinned } : {}),
   };
@@ -130,6 +135,7 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
           ...(name !== undefined ? { name } : {}),
           ...(permissionMode !== undefined ? { permissionMode } : {}),
           ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+          ...(start.disabledTools !== undefined ? { disabledTools: start.disabledTools } : {}),
           ...(hidden === true ? { hidden } : {}),
           ...(goal !== undefined ? { goal } : {}),
         };

@@ -24,6 +24,7 @@ import {
 } from '@patch/wire/control';
 import { expandHome } from '../expandHome.js';
 import { pinFolder, unmoved } from '../permission/folder.js';
+import { mcpServerWords } from '../permission/words.js';
 import { callerOf } from './caller.js';
 import { refuse } from './errors.js';
 import { hostStop } from './hostRoutes.js';
@@ -65,25 +66,6 @@ export interface HostControls {
   update: (forChat?: string) => Promise<{ applied: boolean; message: string; deferred?: boolean }>;
   /** The update `chatId` was allowed is still to come, or it has yet to hear how it went. */
   owesUpdate: (chatId: string) => boolean;
-}
-
-/** A header an MCP server is started with is named on a card and never shown. */
-const HEADER_FLAGS = new Set(['--header', '-H']);
-
-/** What a saved server runs, as a person reads it before allowing it. */
-export function mcpServerWords(server: ClaudeMcpTarget): { command: string; environment?: string } {
-  if ('url' in server) return { command: server.url };
-  const args = server.args.map((arg, i) => {
-    const joined = /^--header=/.test(arg);
-    if (!joined && !HEADER_FLAGS.has(server.args[i - 1] ?? '')) return arg;
-    const name = (joined ? arg.slice('--header='.length) : arg).split(':')[0]!.trim();
-    return `${joined ? '--header=' : ''}${name} (value hidden)`;
-  });
-  const environment = Object.entries(server.env).map(([key, value]) => `${key}=${value}`);
-  return {
-    command: [server.command, ...args].join(' '),
-    ...(environment.length > 0 ? { environment: environment.join('\n') } : {}),
-  };
 }
 
 export interface HostSettingsDeps {

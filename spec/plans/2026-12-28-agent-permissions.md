@@ -11,7 +11,7 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - An agent can never change the Sensitive actions setting or its always-allowed chats, or answer an approval. These are refused in every mode, including inside a larger settings write.
 - Minting a credential (pairing or approving a device, join codes, device tokens) asks every time, in Always allow too, and offers no "always".
 - Work started by outside content (`restricted`, spec/08) is held to Ask under Always allow, and an always-allowed chat still asks during a restricted turn.
-- A subagent's request shows on its parent chat's card, naming the subagent.
+- A subagent's request shows on the chat a person has open: its parent, or the parent's parent when that is a subagent too. The card names the subagent.
 - An approval expires after the existing fixed hour (`APPROVAL_ANSWER_TIMEOUT_MS`, no setting). The agent is told nobody saw it, to carry on with what does not depend on it, not to retry blind, and to report what was skipped (`denial.approval-expired`).
 - Chats always allowed an area are listed in Settings, each removable. A deleted chat's entry goes with it.
 - Phone cards say Approve, Always allow ..., Deny, as web does.
@@ -44,10 +44,16 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - One request is one card, whatever number of actions it needs (a hidden chat in another folder, in a wider mode). The first gives the title and the rest are named under it. An approval covers all of them or none. One that crosses areas offers no Always allow, and an allowance covers a request only if every area it touches is allowed.
 - A card shows the whole of what is approved, or nobody is asked: a command or message up to 20,000 characters in a box that scrolls, and 12 settings at once. Longer is refused, saying so. Hidden characters are shown as marks.
 - A terminal's credential cannot make itself an app. Once the account has an app, a new one signs in by approval from an app already signed in; a terminal pairs only the first. A local credential never answers a card. Someone who can read the server's own data folder already holds the account: that is outside this.
-- Whoever holds the facts names the actions; the server always decides. Only the host knows a start's or a job's resolved folder and mode, so it makes one check for those, and the server does not gate the message that follows from a protocol 24 host.
+- Whoever holds the facts names the actions; the server always decides. Only the host knows a start's or a job's resolved folder and mode, so it makes one check for those, and the server does not gate the message that follows from a host that can ask (`SENSITIVE_ACTIONS_PROTOCOL`).
 - The host's own key files stay a flat refusal: they are acting as someone else.
 - Always reaching its own chats does not let a chat widen its own freedom: a wider permission mode or trusting a folder asks, for its own chat too.
 - Where the old switch was the only thing stopping an agent, "open" means what an agent could do with it off.
+- An approved update or stop of a computer carries through the restart it causes: it runs once, and the chat that asked is told how it went.
+
+## Cutover
+
+- `packages/wire/src/needs-person.ts` goes once nothing answers `host_only`. A `needs_person` that is left covers only what no agent may do.
+- `spec/02-host.md` (routes that change the host for every chat) and `spec/10-auth.md` § Callers are rewritten: an agent asks, for folders, components, Claude's MCP servers, stop, update, clean and diagnostics alike.
 
 ## Judged on
 

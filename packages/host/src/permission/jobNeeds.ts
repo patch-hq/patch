@@ -5,7 +5,12 @@ import type { SensitiveUse } from '@patch/wire';
 import { startUnder, type StartRequest } from '../chat/confinement.js';
 import type { Daemon } from '../chatRunner.js';
 import type { Job, JobAction, JobCreateBody, JobPatchBody } from '../jobs-interface.js';
+import { refuse } from '../control/errors.js';
+import { reachesHostKeys } from '../keyGuard.js';
+import { patchHomeOf } from '../meta.js';
+import { prompts } from '../promptStore.js';
 import type { PinnedFolder } from './folder.js';
+import { saidWords } from './words.js';
 
 type Body = Pick<JobPatchBody, 'name' | 'trigger' | 'filter' | 'action' | 'gate'>;
 
@@ -18,12 +23,8 @@ export interface HeldJob<B> {
 
 export const jobLabel = (job: Pick<Job, 'id' | 'name'>): string => `${job.name} (${job.id})`;
 
-/** What a job says, for a card: a secret is named, not shown. */
-export const jobWords = (said: unknown): string =>
-  JSON.stringify(said, (key, v: unknown) => (key === 'secret' ? '(value hidden)' : v), 2);
-
 export function heldJob<B extends Body>(
-  daemon: Pick<Daemon, 'chatState' | 'hostId' | 'permissionMode'>,
+  daemon: Pick<Daemon, 'chatState' | 'hostId' | 'metaStore' | 'permissionMode'>,
   chatId: string,
   body: B,
   /** The job's name when the body does not change it. */
@@ -35,7 +36,7 @@ export function heldJob<B extends Body>(
   const pins: PinnedFolder[] = [];
   const about = (folder: string) => ({
     ...(name !== undefined ? { name } : {}),
-    ...(trigger !== undefined ? { trigger: jobWords(trigger) } : {}),
+    ...(trigger !== undefined ? { trigger: saidWords(trigger) } : {}),
     folder,
   });
 
@@ -53,6 +54,10 @@ export function heldJob<B extends Body>(
     kind: 'script' | 'gate',
     asked: C,
   ): C => {
+    const guard = { patchHome: patchHomeOf(daemon.metaStore), cwd: asked.folder };
+    if (reachesHostKeys('patch_job', { command: asked.command }, guard)) {
+      throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
+    }
     const { folder } = start(asked, { kind: 'job', folder: asked.folder, prompt: asked.command });
     if (daemon.permissionMode.restrictedNow(chatId)) {
       needs.push({
@@ -84,7 +89,7 @@ export function heldJob<B extends Body>(
     if (asked.startHidden) {
       needs.push({
         action: 'job.create-hidden',
-        subject: { ...about(folder), does: jobWords(asked) },
+        subject: { ...about(folder), does: saidWords(asked) },
       });
     }
     if (asked.type === 'continue' && asked.shareKey) {
@@ -135,7 +140,7 @@ export function heldNewJob(
     needs: [
       {
         action: 'job.create-lasting',
-        subject: { name, trigger: jobWords(trigger), does: jobWords(rest) },
+        subject: { name, trigger: saidWords(trigger), does: saidWords(rest) },
       },
       ...held.needs,
     ],

@@ -1,7 +1,14 @@
 // Reading the list of sensitive actions, and the card a person is shown (spec/10 § Callers). The server
 // decides and the host draws; neither writes card text.
 
-import { type Area, SensitiveCard, cleanValue, type Detail } from './card.js';
+import {
+  type Area,
+  type Detail,
+  MAX_DETAILS,
+  SensitiveCard,
+  SensitiveTooLong,
+  cleanValue,
+} from './card.js';
 import type { Names } from './define.js';
 import { ACTIONS, type ActionId, type SensitiveUse } from './use.js';
 
@@ -35,16 +42,21 @@ export function cardOf(
 ): SensitiveCard {
   const [first, ...rest] = uses;
   const area = areaOf(first.action);
-  const details: Detail[] = [
-    ...rest.map((u): Detail => ({ label: 'Also', value: ACTIONS[u.action].title, kind: 'text' })),
+  const { title } = ACTIONS[first.action];
+  const others = rest.map((u) => ACTIONS[u.action].title).filter((t) => t !== title);
+  const listed = [
+    ...others.map((value): Detail => ({ label: 'Also', value, kind: 'text' })),
     ...uses.flatMap((u) => ACTIONS[u.action].details(checkedSubject(u) as never, names)),
   ].map((d) => ({ ...d, value: cleanValue(d) }));
-  const seen = new Map(details.map((d) => [JSON.stringify([d.label, d.value]), d]));
+  const once = new Map(listed.map((d) => [JSON.stringify([d.label, d.value]), d]));
+  if (once.size > MAX_DETAILS) {
+    throw new SensitiveTooLong(`It has ${once.size} details`, MAX_DETAILS);
+  }
   return SensitiveCard.parse({
     actionId: first.action,
     area,
-    title: ACTIONS[first.action].title,
-    details: [...seen.values()],
+    title,
+    details: [...once.values()],
     canAlways: uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
     ...(first.askedBy !== undefined
       ? { askedBy: cleanValue({ label: 'Asked by', value: first.askedBy, kind: 'text' }) }

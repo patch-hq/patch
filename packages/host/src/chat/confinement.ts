@@ -1,7 +1,6 @@
 // What a chat may start without a person's leave: within its own permission mode and folder, on this
 // computer, shown. Anything else is worked out here as what it needs, and asked by `permission/gate.ts`.
-// A sub-agent also inherits the starting chat's switched-off tools. A spawned chat cannot yet: a spawn
-// carries no tool list to the host that runs it, so `control/spawn.ts` passes on only the folder and the mode.
+// The starting chat's switched-off tools are off in what it starts, whatever the person allows.
 // A person's own terminal starts things without a starting chat and is not subject to this.
 
 import { relative, resolve } from 'node:path';
@@ -40,6 +39,11 @@ export type StartingChat = Pick<
   ChatState,
   'chatId' | 'folder' | 'permissionMode' | 'disabledTools' | 'subagent'
 >;
+
+/** Every tool that is off in a chat: what a person switched off, and what a sub-agent was made without. */
+export const toolsOffIn = (chat: Pick<ChatState, 'disabledTools' | 'subagent'>): string[] => [
+  ...new Set([...(chat.disabledTools ?? []), ...(chat.subagent?.disallowedTools ?? [])]),
+];
 
 export interface StartRequest {
   kind: StartKind;
@@ -108,13 +112,7 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
     permissionMode,
     folder,
     ...(pinned !== undefined ? { pinned } : {}),
-    disallowedTools: [
-      ...new Set([
-        ...(parent.disabledTools ?? []),
-        ...(parent.subagent?.disallowedTools ?? []),
-        ...(request.disallowedTools ?? []),
-      ]),
-    ],
+    disallowedTools: [...new Set([...toolsOffIn(parent), ...(request.disallowedTools ?? [])])],
     needs,
   };
 }

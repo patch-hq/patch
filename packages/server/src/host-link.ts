@@ -19,6 +19,7 @@
 
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
+import { NOT_A_CHAT_ID, safeChatId } from './chat-id.js';
 import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
 import {
   carriesRestriction,
@@ -32,10 +33,12 @@ import {
   hostIdNamesSender,
   isInboxEvent,
   sentBy,
+  START_TOOLS_OFF_PROTOCOL,
   WIRE_PROTOCOL_VERSION,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
+  type ChatSpawnRequestEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { HostIngest } from './host-ingest.js';
@@ -43,6 +46,10 @@ import type { HostInbox, InboxEntry } from './host-inbox.js';
 
 /** Takes the place of a run no host this old may be handed: it names no chat, so applying it does nothing. */
 const WITHHELD: WireEvent = { type: 'chat.report_seen_request', chatId: 'withheld' };
+
+/** Whether this starts a chat that must have tools off: the list of the job, or of the chat it continues. */
+const startsWithToolsOff = (event: WireEvent): event is ChatSpawnRequestEvent =>
+  event.type === 'chat.spawn_request' && (event.disabledTools?.length ?? 0) > 0;
 
 /** What a handler of a host frame says about it. `refused`: not recorded, do not acknowledge. */
 /** What the server's queue may take before it is sent: a message, an edit's fork or a side thread. */
@@ -193,6 +200,7 @@ export function whyNotFromHost(event: WireEvent, hostId: string): string | null 
   const named = (event as { hostId?: unknown }).hostId;
   if (typeof named === 'string' && named !== hostId && hostIdNamesSender(event.type))
     return `it names another host, ${named}`;
+  if (event.type === 'chat.spawned' && !safeChatId(event.chatId)) return NOT_A_CHAT_ID;
   return null;
 }
 
@@ -458,9 +466,13 @@ export class InboundHostLink implements HostLink {
   /**
    * Every run leaves through here, so this is where outside content is told apart (spec/08 § Outside
    * content): the grant as it stands now, and nothing restricted to a host that would not restrict it.
+   * Nor a chat to start with tools switched off to a host that would start it with them on.
    */
   private forHost(hostId: string, link: HostLinkState, entry: InboxEntry): WireEvent {
     const event = entry.event;
+    if (link.protocol < START_TOOLS_OFF_PROTOCOL && startsWithToolsOff(event)) {
+      return this.withhold(hostId, entry, event);
+    }
     if (link.protocol < RESTRICTING_PROTOCOL && carriesRestriction(event)) {
       return this.withhold(
         hostId,
@@ -503,10 +515,12 @@ export class InboundHostLink implements HostLink {
     const name = this.opts.hostName?.(hostId) ?? hostId;
     const message = carriesRestriction(run)
       ? `${name} is too old to restrict what a restricted chat sent or scheduled. Update it. It was not delivered.`
-      : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
+      : startsWithToolsOff(run)
+        ? `${name} is too old to start a chat with its switched-off tools off. Update it. Nothing was started.`
+        : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
     this.opts.logger.error(
       { hostId, chatId: run.chatId },
-      'host-link: a restricted run was not sent',
+      'host-link: a run this host is too old to hold back was not sent',
     );
     const refusal = {
       type: 'chat.error',

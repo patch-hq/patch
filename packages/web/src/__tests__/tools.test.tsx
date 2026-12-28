@@ -50,17 +50,17 @@ describe('toolsStore', () => {
     expect(s().isDisabled('c2', 'Bash')).toBe(false);
   });
 
-  it('persists the OFF set to localStorage and prunes emptied chats', () => {
+  it('persists the OFF set to localStorage, and an emptied one until the host reports it', () => {
     const s = () => useToolsStore.getState();
     s().toggle('c1', 'Bash');
     s().toggle('c1', 'mcp__patch__patch_spawn');
     expect(JSON.parse(window.localStorage.getItem(KEY)!)).toEqual({
       c1: ['Bash', 'mcp__patch__patch_spawn'],
     });
-    // Turning both back on removes the chat key entirely (no empty arrays left).
+    // Turning both back on is itself a change the host must hear of.
     s().toggle('c1', 'Bash');
     s().toggle('c1', 'mcp__patch__patch_spawn');
-    expect(JSON.parse(window.localStorage.getItem(KEY)!)).toEqual({});
+    expect(JSON.parse(window.localStorage.getItem(KEY)!)).toEqual({ c1: [] });
   });
 
   it('a blocked/full localStorage on persist says so and leaves the set unchanged', () => {

@@ -412,10 +412,14 @@ export class Delegates {
     const sub = this.own(parentChatId, id);
     const state = this.host.chatState.get(id);
     if (!sub || !state) return undefined;
+    // What it could not use as a subagent stays off, now on the chat's own list.
+    const off = [...new Set([...(state.disabledTools ?? []), ...(sub.disallowedTools ?? [])])];
+    if (off.length > 0) state.disabledTools = off;
     this.host.metaStore.update(id, (m) => {
       const { subagent: _s, ...rest } = m;
       return {
         ...rest,
+        disabledTools: state.disabledTools,
         spawnedByChatId: parentChatId,
         updatedAt: this.host.now(),
       };

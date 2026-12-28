@@ -239,18 +239,23 @@ describe('work an agent asks this host to do', () => {
     expect(t.server.calls[0]!.body).toMatchObject({ restricted: true });
   });
 
-  it('shows a subagent’s card on its parent, naming the subagent', async () => {
-    const t = await setup();
-    const { id } = await t.daemon.delegates
-      .prepare({ parentChatId: t.chatId, prompt: 'task', title: 'Helper' })
-      .run();
-    const asked = t.gate.run(id, work([]));
-    const card = await t.card();
-    expect(card.chatId).toBe(t.chatId);
-    expect(card.request.sensitive?.askedBy).toBe(t.daemon.chatState.require(id).subagent!.label);
-    t.answer(card.requestId, 'approve');
-    expect(await asked).toBe('did stop');
-  });
+  it.each([1, 2, 3])(
+    'shows the card of a subagent %i deep on the chat the person has open, naming the subagent',
+    async (depth) => {
+      const t = await setup();
+      let id = t.chatId;
+      for (let i = 0; i < depth; i++) {
+        const helper = { parentChatId: id, prompt: 'task', title: `Helper ${i}` };
+        ({ id } = await t.daemon.delegates.prepare(helper).run());
+      }
+      const asked = t.gate.run(id, work([]));
+      const card = await t.card();
+      expect(card.chatId).toBe(t.chatId);
+      expect(card.request.sensitive?.askedBy).toBe(t.daemon.chatState.require(id).subagent!.label);
+      t.answer(card.requestId, 'approve');
+      expect(await asked).toBe('did stop');
+    },
+  );
 });
 
 describe('who may approve', () => {
@@ -258,7 +263,7 @@ describe('who may approve', () => {
     const t = await setup();
     const asked = t.gate.run(t.chatId, work([]));
     const { requestId } = await t.card();
-    expect(t.daemon.permissions.pendingFor(t.chatId)).toBeUndefined();
+    expect(t.daemon.permissions.approvalsFor(t.chatId)).toEqual([]);
     for (const decision of [
       'approve',
       'approve_with_edits',

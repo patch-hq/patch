@@ -337,18 +337,21 @@ describe('chat voice glue', () => {
     expect(new Set(mine.map((m) => m.seq)).size).toBe(1);
   });
 
-  it('answer permission: a plain yes or no answers the permission the chat waits on, and nothing else does', async () => {
+  it('waiting approvals: those of the chat, oldest first, without questions; an answer settles the one it names', async () => {
     const { daemon, folder, glue } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    expect(glue.link.answerPermission(chatId, 'yes')).toBe(false);
-    daemon.permissions.inject(chatId, 'Bash', 'run a command');
-    expect(glue.link.answerPermission(chatId, 'what does it do')).toBe(false);
-    expect(daemon.permissions.pendingFor(chatId)).toBeDefined();
-    expect(glue.link.answerPermission(chatId, 'No.')).toBe(true);
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
-    daemon.permissions.inject(chatId, 'Bash', 'run another');
-    expect(glue.link.answerPermission(chatId, 'yes')).toBe(true);
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
+    expect(glue.link.waitingApprovals(chatId)).toEqual([]);
+    const first = daemon.permissions.inject(chatId, 'Bash', 'run a command')!;
+    daemon.permissions.inject(chatId, 'AskUserQuestion', 'which one?');
+    const second = daemon.permissions.inject(chatId, 'Edit', 'change a file')!;
+    expect(glue.link.waitingApprovals(chatId)).toEqual([
+      { requestId: first, request: 'use Bash: run a command' },
+      { requestId: second, request: 'use Edit: change a file' },
+    ]);
+    glue.link.answerApproval(first, true);
+    glue.link.answerApproval(second, false);
+    expect(glue.link.waitingApprovals(chatId)).toEqual([]);
+    expect(daemon.permissions.hasPending(chatId)).toBe(true);
   });
 
   it('a reply with no words is not written', async () => {

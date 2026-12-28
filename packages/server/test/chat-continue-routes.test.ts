@@ -195,6 +195,59 @@ describe('linked chats', () => {
     }
   });
 
+  it('a chat that continues another starts with that chat’s switched-off tools off', async () => {
+    const link = new FakeHosts();
+    const { built, post } = await boot(link);
+    try {
+      await link.emit(
+        {
+          type: 'chat.state',
+          chatId: 'c1',
+          permissionMode: 'auto',
+          lastUpdated: 5,
+          disabledTools: ['Bash'],
+        },
+        'd1',
+      );
+      const res = await post('/api/chats', { hostId: 'd2', folder: '/x', continuedFrom: 'c1' });
+      expect(res.statusCode).toBe(202);
+      const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
+      expect(spawns.map((s) => s.event)).toMatchObject([{ disabledTools: ['Bash'] }]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('the Manager is not moved to a host that would switch its tools back on', async () => {
+    const link = new FakeHosts();
+    const { built, post } = await boot(link);
+    const chatId = 'thread_manager';
+    const row = async () => (await built.chatState.open(chatId))?.hostId;
+    try {
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/m' }, 'd1');
+      await link.emit(
+        {
+          type: 'chat.state',
+          chatId,
+          permissionMode: 'auto',
+          lastUpdated: 5,
+          disabledTools: ['Bash'],
+        },
+        'd1',
+      );
+      const move = () => post('/api/chats', { hostId: 'd2', folder: '/x', continuedFrom: chatId });
+      link.protocol = 24;
+      const refused = await move();
+      expect([refused.statusCode, refused.json().error]).toEqual([409, 'capability_unsupported']);
+      expect(await row()).toBe('d1');
+      link.protocol = 25;
+      expect((await move()).statusCode).toBe(202);
+      expect(await row()).toBe('d2');
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('a spawn continuing a chat the server does not know is refused before anything is sent', async () => {
     const link = new FakeHosts();
     const { built, post } = await boot(link);

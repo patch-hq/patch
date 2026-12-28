@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { type HarnessId } from '@patch/wire';
 import { chatDirOf } from '../meta.js';
 import { carryFromFolder } from './repoConfig.js';
-import { requireRepoConfigKeptOut } from './restriction.js';
+import { requireRepoConfigKeptOut, restrictedPatchHome } from './restriction.js';
 import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
 import { type SdkRunOptions } from '../sdkBackend.js';
@@ -37,6 +37,7 @@ export type SdkOptionsHost = ChatPart<
   | 'intake'
   | 'goals'
   | 'metaStore'
+  | 'permissionMode'
 >;
 
 export interface TurnSdkInputs {
@@ -144,6 +145,7 @@ export async function buildSdkOptions(
     ...(state.model !== undefined ? { model: state.model } : {}),
     ...(state.effort !== undefined ? { effort: state.effort } : {}),
     permissionMode: i.permissionMode,
+    patchHomeOnly: () => restrictedPatchHome(host, chatId),
     ...host.goals.judges.runOptions(chatId),
     // Talking to the user is the parent's job, so a subagent never gets the tools that do it.
     disabledTools: host.disabledTools(chatId, state.disabledTools),

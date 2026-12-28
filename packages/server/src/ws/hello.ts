@@ -37,6 +37,15 @@ export interface HelloGateDeps extends GreetingDeps {
   nowSec?: () => number;
 }
 
+/** What a surface is told as its credential runs out: it renews it and keeps its pairing. */
+export function expiredFrame(): string {
+  return encode({
+    type: 'auth.expired',
+    reason: AUTH_CLOSE_REASONS.expired,
+    protocol: WIRE_PROTOCOL_VERSION,
+  });
+}
+
 /**
  * Authenticate a connection's first frame. Resolves to the new surface, to
  * `HOST_CONN` when the client is a host, or to null once the socket is closed.
@@ -83,13 +92,7 @@ export async function authenticate(
         'hello rejected: credential expired',
       );
       // The protocol says this server renews it (spec/10 § Renewal).
-      socket.send(
-        encode({
-          type: 'auth.expired',
-          reason: AUTH_CLOSE_REASONS.expired,
-          protocol: WIRE_PROTOCOL_VERSION,
-        }),
-      );
+      socket.send(expiredFrame());
       serverClose(socket, CLOSE_AUTH_FAILED, AUTH_CLOSE_REASONS.expired);
       return null;
     }
@@ -101,6 +104,18 @@ export async function authenticate(
         clientVersion: hello.clientVersion,
       },
       'hello rejected: bad credential',
+    );
+    socket.send(encode({ type: 'auth.revoked', reason: 'invalid credential' }));
+    serverClose(socket, CLOSE_AUTH_FAILED, 'invalid credential');
+    return null;
+  }
+
+  // Of the hardware kinds only a screen, a tablet a person uses, has the account's socket.
+  // A voice device or a TV keeps to its own (`/device/control`).
+  if (isDeviceSurfaceKind(claims.surface_kind) && claims.surface_kind !== 'screen') {
+    log.warn(
+      { surfaceId: claims.surface_id, surfaceKind: claims.surface_kind },
+      'hello rejected: hardware credential',
     );
     socket.send(encode({ type: 'auth.revoked', reason: 'invalid credential' }));
     serverClose(socket, CLOSE_AUTH_FAILED, 'invalid credential');
@@ -133,7 +148,7 @@ export async function authenticate(
       serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
       return null;
     }
-    const { merged, newer } = deps.registry.recordDevice(
+    const { merged, kept } = deps.registry.recordDevice(
       claims.surface_id,
       hello.deviceId,
       hello.deviceName,
@@ -142,10 +157,10 @@ export async function authenticate(
       log.info({ surfaceId: claims.surface_id, merged: id }, 'device listed twice: merged');
       deps.connections.terminateSurface(id, 'surface merged into the same device');
     }
-    if (newer.length > 0) {
+    if (kept.length > 0) {
       log.warn(
-        { surfaceId: claims.surface_id, newer },
-        'device listed twice: an older sign-in connected; the newer one is kept',
+        { surfaceId: claims.surface_id, kept },
+        'device id already held by another sign-in: that one is kept',
       );
     }
   }
@@ -172,6 +187,7 @@ export async function authenticate(
     accountId: account.accountId,
     surfaceId: claims.surface_id,
     surfaceKind,
+    expiresAt: claims.exp ?? null,
     watchedChats: new Set(),
   };
   deps.connections.addConn(conn);

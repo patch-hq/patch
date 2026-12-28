@@ -15,6 +15,7 @@ import {
 import type { BrowserService } from '../browserService.js';
 import { isRelated } from '../permission/reach.js';
 import { chatChange, onChat } from '../permission/uses.js';
+import { saidWords } from '../permission/words.js';
 import { callerChat, callerOf } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
@@ -112,7 +113,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
                   req,
                   owner,
                   daemon,
-                  chatChange(owner, `Use its browser: ${what}`, JSON.stringify(body, null, 2)),
+                  chatChange(owner, `Use its browser: ${what}`, saidWords(body)),
                 ),
           value: { route: entry.path, owner, body },
           run: async () => {

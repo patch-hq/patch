@@ -27,6 +27,7 @@ import {
   buildCanUseTool,
   confineReadsHooks,
   detachRefusalHooks,
+  hostKeyHooks,
   watchAskHooks,
   disallowedToolsFor,
   type LiveRun,
@@ -206,18 +207,20 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
 
 /**
  * The SDK `hooks` option for an agent process: `reload` at each tool boundary, so a skill changed
- * mid-turn is seen by the next step; the detach refusal; and the MCP supervisor's when there is one.
+ * mid-turn is seen by the next step; the refusals of the host's keys and of detaching; and the MCP supervisor's when there is one.
  */
 export function agentHooks(
   reload: () => Promise<void>,
   sup: McpSupervisor | undefined,
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
   confineReadsTo?: string,
+  patchHomeOnly?: SdkRunOptions['patchHomeOnly'],
 ): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
   return {
     hooks: {
       PreToolUse: [
+        ...hostKeyHooks(patchHomeOnly),
         ...detachRefusalHooks(),
         ...watchAskHooks(currentMode),
         ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
@@ -398,7 +401,13 @@ export async function claudeQueryOptions(
       ctx.onExit(exit);
     }),
     ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : {}),
-    ...agentHooks(ctx.reloadSkills, ctx.sup, () => ctx.live.mode, opts.confineReadsTo),
+    ...agentHooks(
+      ctx.reloadSkills,
+      ctx.sup,
+      () => ctx.live.mode,
+      opts.confineReadsTo,
+      opts.patchHomeOnly,
+    ),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),
     disallowedTools: disallowedToolsFor(opts),

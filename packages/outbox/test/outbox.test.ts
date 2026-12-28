@@ -538,6 +538,18 @@ describe('outbox', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('sends an empty OFF set only when the person changed it here', async () => {
+    const box = world().make();
+    const kept = await box.enqueue(turn('c1', 'x'));
+    const cleared = await box.enqueue({
+      ...turn('c1', 'y'),
+      disabledTools: [],
+      toolsChanged: true,
+    });
+    expect(chatInputEvent(box.turn('c1', kept)!)).not.toHaveProperty('disabledTools');
+    expect(chatInputEvent(box.turn('c1', cleared)!).disabledTools).toEqual([]);
+  });
+
   it('builds the wire event from the entry', async () => {
     const w = world();
     const box = w.make();

@@ -50,6 +50,8 @@ export interface RemoteSpawnRequest {
   permissionMode?: PermissionMode;
   hidden?: boolean;
   goal?: string;
+  /** The tools the asking chat has switched off: the chat it starts has them off too. */
+  disabledTools?: string[];
   /** The asking chat is held to the restriction, so the chat it starts is too. */
   restricted?: true;
 }
@@ -124,6 +126,7 @@ export function createRemoteSpawnCoordinator(deps: {
           ...(req.permissionMode !== undefined ? { permissionMode: req.permissionMode } : {}),
           ...(req.hidden !== undefined ? { hidden: req.hidden } : {}),
           ...(req.goal !== undefined ? { goal: req.goal } : {}),
+          ...(req.disabledTools !== undefined ? { disabledTools: req.disabledTools } : {}),
           ...(req.restricted ? { restricted: req.restricted } : {}),
           requestId,
         });

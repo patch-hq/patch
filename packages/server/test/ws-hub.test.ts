@@ -2079,6 +2079,34 @@ describe('WS hub host gate', () => {
     }
   });
 
+  it('a new chat asked for under something that is not a chat id is refused', async () => {
+    const { registry, user } = bootstrappedRegistry(73);
+    registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
+    registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const h = await startRealServer(registry);
+    try {
+      const auth = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-1',
+        surfaceKind: 'web',
+        label: 'b',
+      });
+      const surface = new WireTestClient({ url: h.url, auth });
+      await surface.connect();
+      const told = surface.waitFor('chat.error', undefined, 2000);
+      surface.send({
+        type: 'chat.spawn_request',
+        hostId: 'daemon-1',
+        folder: '/x',
+        chatId: '../../x',
+      });
+      expect(await told).toMatchObject({ chatId: '../../x', error: { code: 'invalid_frame' } });
+      await surface.close();
+    } finally {
+      await h.close();
+    }
+  });
+
   it('a stop handed to a host that then goes away without ever answering is reported when it is found away', async () => {
     const { registry, user } = bootstrappedRegistry(72);
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });

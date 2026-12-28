@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
-import type { ArtifactLinks, LinkQuery } from './artifact-links.js';
+import { artifactPath, type ArtifactLinks, type LinkQuery } from './artifact-links.js';
 import { MAX_DATA_BYTES } from './artifact-live.js';
+import { safeChatId } from './chat-id.js';
 import { called } from './http/authed.js';
 import { serveContent } from './http/content.js';
 import { localOrigin } from './http/local-origin.js';
@@ -63,7 +64,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
   const templateRow = (t: ReturnType<ArtifactLibrary['templates']>[number], used: number) => ({
     ...t,
     used,
-    url: `/api/chats/${TEMPLATES}/artifact/${t.templateId}`,
+    url: artifactPath(TEMPLATES, t.templateId),
     thumbUrl: thumbUrl(TEMPLATES, t.templateId),
   });
 
@@ -81,7 +82,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
         total: all.length,
         artifacts: all.slice(0, limit).map((a) => ({
           ...a,
-          url: `/api/chats/${a.chatId}/artifact/${a.artifactId}`,
+          url: artifactPath(a.chatId, a.artifactId),
           thumbUrl: thumbUrl(a.chatId, a.artifactId),
         })),
       };
@@ -117,7 +118,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
         return reply.code(403).send({ error: 'forbidden' });
       }
       const chat = await deps.roster.get(b.chatId);
-      if (!chat || !inFolder(b.chatId)) return reply.code(404).send({ error: 'chat_not_found' });
+      if (!chat || !safeChatId(b.chatId)) return reply.code(404).send({ error: 'chat_not_found' });
       const from = { chatId: chat.chatId, hostId: chat.hostId, folder: chat.folder };
       if ('html' in b) {
         if (b.templateId !== undefined && !library.template(b.templateId)) {
@@ -141,7 +142,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
   // An agent took the template into its chat's folder: the page it publishes from there was made from it.
   app.post<{ Params: { id: string } }>('/api/artifact-templates/:id/used', async (req, reply) => {
     const parsed = UsedBody.safeParse(req.body);
-    if (!parsed.success || !inFolder(parsed.data.chatId)) {
+    if (!parsed.success || !safeChatId(parsed.data.chatId)) {
       return reply.code(400).send({ error: 'invalid body' });
     }
     if (!library.template(req.params.id)) {
@@ -169,7 +170,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
     ) => {
       const { chatId, artifactId } = req.params;
       const base = join(deps.artifactsDir, chatId, artifactId);
-      if (!inFolder(chatId) || !inFolder(artifactId) || !existsSync(`${base}.html`)) {
+      if (!safeChatId(chatId) || !inFolder(artifactId) || !existsSync(`${base}.html`)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const access = links.access(req, chatId, artifactId);

@@ -47,8 +47,8 @@ const mark = (c: string) =>
 
 /** Too long for a person to read on a card, so it cannot be approved. The message says what and by how much. */
 export class SensitiveTooLong extends Error {
-  constructor(label: string, length: number, limit: number) {
-    super(`"${label}" is ${length} characters and the most a card shows is ${limit}`);
+  constructor(what: string, limit: number) {
+    super(`${what} and the most a card shows is ${limit}`);
   }
 }
 
@@ -60,8 +60,8 @@ export function cleanValue({ label, value, kind }: Detail): string {
       : [kind === 'text' ? value.replace(/\s+/g, ' ') : value];
   const shown = lines.map((l) => l.replace(HIDDEN, mark)).join('\n');
   const limit = kind === 'quote' ? MAX_QUOTE_CHARS : MAX_VALUE_CHARS;
-  if (shown.length > limit) throw new SensitiveTooLong(label, shown.length, limit);
-  return shown;
+  if (shown.length <= limit) return shown;
+  throw new SensitiveTooLong(`"${label}" is ${shown.length} characters`, limit);
 }
 
 export const SensitiveCard = z
