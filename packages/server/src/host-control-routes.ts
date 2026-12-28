@@ -27,7 +27,6 @@ import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { called } from './http/authed.js';
-import { replyAgentRefused } from './caller/authority.js';
 import { senderOf } from './caller/caller.js';
 
 interface HostControl {
@@ -65,7 +64,6 @@ export function registerHostControlRoutes(app: FastifyInstance, deps: HostContro
     app.post(
       control.path,
       called(async (req, reply, caller) => {
-        if (caller.kind === 'agent') return replyAgentRefused(req, reply);
         const parsed = control.schema.safeParse({
           ...(req.body as object | null | undefined),
           type: control.type,

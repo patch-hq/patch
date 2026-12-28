@@ -1,0 +1,276 @@
+// May this chat's agent do this? Every way an agent reaches the server asks here (spec/10 § Callers).
+
+import {
+  ACTIONS,
+  APPROVAL_REQUIRED,
+  areaOf,
+  cardOf,
+  chatsOf,
+  HOST_CALLER_ID,
+  inLineage,
+  lineageOf,
+  mintsOf,
+  SENSITIVE_ACTIONS_PROTOCOL,
+  SENSITIVE_DENIAL_PROMPTS,
+  SensitiveTooLong,
+  type ApprovalRequired,
+  type ChatSummary,
+  type Names,
+  type SensitiveActionsMode,
+  type SensitiveRefusal,
+  type SensitiveRefusalCode,
+  type SensitiveUse,
+} from '@patch/wire';
+import type { Scope, SurfaceCaller } from '../caller/caller.js';
+import type { ChatState } from '../chat-state.js';
+import type { PromptText } from '../prompt-text.js';
+import type { Allowances } from './allowances.js';
+import type { Approval, Approvals } from './approvals.js';
+import { decideAll, type Facts } from './decide.js';
+import { digestOf } from './digest.js';
+import type { RestrictedTurns } from './restricted-turns.js';
+import { named } from './stance.js';
+
+export type Uses = [SensitiveUse, ...SensitiveUse[]];
+
+/** A chat's agent, as the host that sent the request says. */
+export interface Asker {
+  hostId: string;
+  chatId: string;
+  approvalId?: string | undefined;
+  /** The asking turn was started by outside content. */
+  restricted?: true | undefined;
+}
+
+export interface Request {
+  asker: Asker;
+  uses: Uses;
+  /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. */
+  runs: unknown;
+  /**
+   * Whether reaching a chat in the asker's lineage is reason enough. Not for what starts a turn there that
+   * would not know outside content was behind it, nor for what gives the chat more than it has.
+   */
+  lineage?: 'enough' | 'unless-restricted' | 'not-enough';
+  /** The scopes the thing itself needs, any one of them: whoever approves must be able to do it. */
+  scopes?: readonly Scope[];
+}
+
+export type Permission =
+  /** `approver` is the person who approved this one request; absent when nobody had to be asked. */
+  | { ok: true; approver?: SurfaceCaller }
+  | { ok: false; refusal: ApprovalRequired | SensitiveRefusal };
+
+export interface PermissionDeps {
+  mode: () => SensitiveActionsMode;
+  chats: Pick<ChatState, 'open'>;
+  protocolOf: (hostId: string) => number | undefined;
+  computerName: (hostId: string) => string | undefined;
+  /** The app a person drives with this surface id, while it is signed in. */
+  personsApp: (surfaceId: string) => SurfaceCaller | undefined;
+  allowances: Allowances;
+  approvals: Approvals;
+  restrictedTurns: Pick<RestrictedTurns, 'has'>;
+  promptText: PromptText;
+}
+
+/** What is wrong with what a request says it would do, if anything: nobody is asked about it. */
+export function invalidUse(uses: Uses): string | undefined {
+  for (const { action, subject } of uses) {
+    const parsed = ACTIONS[action].subject.safeParse(subject);
+    if (parsed.success) continue;
+    const { path, message } = parsed.error.issues[0]!;
+    return `${ACTIONS[action].title}: ${path.length > 0 ? `${path.join('.')}: ` : ''}${message}`;
+  }
+  return undefined;
+}
+
+export class Permissions {
+  constructor(private readonly deps: PermissionDeps) {}
+
+  /** Whether the chat is one the host that speaks for it holds. */
+  async isItself({ hostId, chatId }: Asker): Promise<boolean> {
+    return (await this.deps.chats.open(chatId))?.hostId === hostId;
+  }
+
+  /** Whether outside content started the asking turn: the host says so, or the server knows it. */
+  isRestricted({ chatId, restricted }: Asker): boolean {
+    return restricted === true || this.deps.restrictedTurns.has(chatId);
+  }
+
+  async permit(request: Request): Promise<Permission> {
+    const { asker, uses } = request;
+    const { approvals, chats } = this.deps;
+    const source = await chats.open(asker.chatId);
+    if (source?.hostId !== asker.hostId) return this.refuse('never_for_agents', uses);
+
+    const cardChatId = await this.personsChat(source);
+    const restricted = this.isRestricted(asker);
+    const chatIds = new Set(uses.flatMap(chatsOf));
+    const reached = await this.rows(chatIds);
+    const digest = digestOf({ uses, runs: request.runs, restricted });
+    const use = { hostId: asker.hostId, chatId: asker.chatId, digest };
+
+    const lineageCounts =
+      request.lineage !== 'not-enough' && !(restricted && request.lineage === 'unless-restricted');
+    const mode = this.deps.mode();
+    const verdict = decideAll(
+      uses.map((u): Facts => {
+        const targets = chatsOf(u).flatMap((id) => reached.get(id) ?? []);
+        return {
+          mode,
+          mints: mintsOf(u.action),
+          restricted,
+          allowed: this.deps.allowances.allows(cardChatId, areaOf(u.action)),
+          // A chat the server has no row for is nothing to reach: the request itself reports it missing.
+          inLineage:
+            lineageCounts &&
+            chatsOf(u).length > 0 &&
+            targets.every((row) => inLineage(lineageOf(source), lineageOf(row))),
+        };
+      }),
+    );
+    if (verdict === 'off') return this.refuse('sensitive_off', uses);
+
+    if (asker.approvalId !== undefined) {
+      const spent = approvals.use(asker.approvalId, use);
+      if (typeof spent !== 'string') return this.approved(spent, uses);
+      if (verdict === 'ask' || spent === 'approval_used' || spent === 'approval_denied') {
+        return this.refuse(spent, uses);
+      }
+    }
+    if (verdict === 'allow') return { ok: true };
+    const given = approvals.useGiven(use);
+    if (given) return this.approved(given, uses);
+
+    if ((this.deps.protocolOf(asker.hostId) ?? 0) < SENSITIVE_ACTIONS_PROTOCOL) {
+      return this.refuse('host_too_old', uses);
+    }
+    return this.ask(
+      request,
+      { ...use, cardChatId },
+      {
+        chat: (id) => {
+          const name = reached.get(id)?.name ?? undefined;
+          return chatIds.size > 1 ? toldApart(name, id) : name;
+        },
+        computer: this.deps.computerName,
+      },
+    );
+  }
+
+  /**
+   * Which chats a listing may show this chat: its lineage, or every chat where reading any of them
+   * would not be asked about. A listing never asks.
+   */
+  async sees(asker: Asker): Promise<(row: ChatSummary) => boolean> {
+    const { hostId, chatId } = asker;
+    if (chatId === HOST_CALLER_ID) return () => true;
+    const source = await this.deps.chats.open(chatId);
+    if (source?.hostId !== hostId) return () => false;
+    const everyChat = decideAll([
+      {
+        mode: this.deps.mode(),
+        mints: false,
+        restricted: this.isRestricted(asker),
+        allowed: this.deps.allowances.allows(await this.personsChat(source), 'other-chats'),
+        inLineage: false,
+      },
+    ]);
+    if (everyChat === 'allow') return () => true;
+    return (row) => inLineage(lineageOf(source), lineageOf(row));
+  }
+
+  /** The chat a person has open for this one: itself, or the one its subagents hang from, however deep. */
+  private async personsChat({ chatId, subagentOf }: ChatSummary): Promise<string> {
+    const passed = new Set([chatId]);
+    let at = chatId;
+    let next = subagentOf;
+    while (next !== undefined && !passed.has(next)) {
+      at = next;
+      passed.add(at);
+      next = (await this.deps.chats.open(at))?.subagentOf;
+    }
+    return at;
+  }
+
+  refuse(error: SensitiveRefusalCode, uses: Uses, reason?: string): Permission & { ok: false } {
+    return { ok: false, refusal: this.refusal(error, uses, reason) };
+  }
+
+  refusal(error: SensitiveRefusalCode, uses?: Uses, reason?: string): SensitiveRefusal {
+    const words: Record<string, string> = {
+      ...(uses && !WORDED_WITHOUT_ACTION.has(error)
+        ? { action: ACTIONS[uses[0].action].title }
+        : {}),
+      ...(reason === undefined ? {} : { reason }),
+    };
+    return { error, message: this.deps.promptText(SENSITIVE_DENIAL_PROMPTS[error], words) };
+  }
+
+  private ask(
+    { uses, scopes }: Request,
+    asked: { hostId: string; chatId: string; cardChatId: string; digest: string },
+    names: Names,
+  ): Permission {
+    let card;
+    try {
+      card = cardOf(uses, names);
+    } catch (err) {
+      if (err instanceof SensitiveTooLong)
+        return this.refuse('approval_too_long', uses, err.message);
+      throw err;
+    }
+    const open = this.deps.approvals.open({
+      ...asked,
+      uses,
+      card,
+      ...(scopes === undefined ? {} : { scopes: [...scopes] }),
+    });
+    if (typeof open === 'string') return this.refuse(open, uses);
+    return {
+      ok: false,
+      refusal: {
+        error: APPROVAL_REQUIRED,
+        approvalId: open.id,
+        expiresAt: open.expiresAt,
+        card: open.card,
+      },
+    };
+  }
+
+  /** The request runs as the person who approved it, so long as they could still approve it. */
+  private approved(approval: Approval, uses: Uses): Permission {
+    const approver = this.deps.personsApp(approval.approvedBy ?? '');
+    return approver && mayApprove(approver, approval)
+      ? { ok: true, approver }
+      : this.refuse('approval_not_given', uses);
+  }
+
+  private async rows(chatIds: ReadonlySet<string>): Promise<Map<string, ChatSummary>> {
+    const rows = await Promise.all([...chatIds].map((id) => this.deps.chats.open(id)));
+    return new Map(rows.flatMap((row) => (row ? [[row.chatId, row] as const] : [])));
+  }
+}
+
+/** The longest name a card shows whole. */
+const MAX_NAME_CHARS = 120;
+
+/** Two chats may share a title, and a card shows equal lines once. The id tells them apart, so the title is what is cut. */
+const toldApart = (name: string | undefined, id: string): string =>
+  named(name?.slice(0, Math.max(0, MAX_NAME_CHARS - id.length - ' ()'.length)), id);
+
+/** The refusals whose words name no action. */
+const WORDED_WITHOUT_ACTION: ReadonlySet<SensitiveRefusalCode> = new Set([
+  'approval_expired',
+  'never_for_agents',
+]);
+
+/** Whether this app could do itself what it is asked to approve. */
+export function mayApprove(
+  app: SurfaceCaller,
+  approval: Pick<Approval, 'uses' | 'scopes'>,
+): boolean {
+  if (approval.uses.some((u) => mintsOf(u.action)) && !app.scopes.includes('mint')) return false;
+  return !approval.scopes || approval.scopes.some((s) => app.scopes.includes(s));
+}

@@ -1,13 +1,13 @@
 // A host reads the shared accounts over the link it already holds
-// (`patch.accounts.request`), is refused a change to them, and the answer goes
-// back to the asking host.
+// (`patch.accounts.request`), a chat's agent changes them once a person allows it,
+// and the answer goes back to the asking host.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { needsPerson, type WireEvent } from '@patch/wire';
+import { needsPerson, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -74,7 +74,16 @@ describe('accounts rpc bridge', () => {
       }
       throw new Error('no patch.accounts.response');
     };
-    return { built, ask, addAccount, hostLink };
+    const setMode = async (sensitiveActions: 'ask' | 'always') => {
+      const res = await built.app.inject({
+        method: 'PATCH',
+        url: '/api/settings',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { sensitiveActions },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    return { built, ask, addAccount, hostLink, setMode };
   }
 
   it('lists the accounts for a host, and refuses it a change of order or strategy', async () => {
@@ -131,6 +140,46 @@ describe('accounts rpc bridge', () => {
       };
       expect(after.claude.map((x) => x.label)).toEqual(['Work', 'Personal']);
       expect(after.strategy).toEqual((listed.result as typeof after).strategy);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it("asks a person before a chat's agent changes the order, by the accounts' names", async () => {
+    const { built, ask, addAccount, hostLink, setMode } = await makeApp();
+    try {
+      hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
+      hostLink.addOnlineHost('host-1');
+      await hostLink.emit(
+        { type: 'chat.spawned', hostId: 'host-1', chatId: 'c1', folder: '/work' } as WireEvent,
+        'host-1',
+      );
+      const a = await addAccount('tok-a', 'Work');
+      const b = await addAccount('tok-b', 'Personal');
+      const order = {
+        op: 'order',
+        backendId: 'claude-code',
+        accountIds: [b, a],
+        chatId: 'c1',
+      };
+      const labels = async () =>
+        ((await ask({ op: 'list' })).result as { claude: { label: string }[] }).claude.map(
+          (x) => x.label,
+        );
+
+      await setMode('ask');
+      const asked = await ask(order);
+      expect(asked).toMatchObject({ ok: false, sensitive: { error: 'approval_required' } });
+      expect(JSON.stringify(asked.sensitive)).toMatch(/Personal .*Work /);
+      expect(await labels()).toEqual(['Work', 'Personal']);
+      // A chat that is not on the host that names it is nobody's.
+      expect(await ask({ ...order, chatId: 'elsewhere' })).toMatchObject({
+        sensitive: { error: 'never_for_agents' },
+      });
+
+      await setMode('always');
+      expect((await ask(order)).ok).toBe(true);
+      expect(await labels()).toEqual(['Personal', 'Work']);
     } finally {
       await built.app.close();
     }

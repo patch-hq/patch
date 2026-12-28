@@ -64,6 +64,21 @@ describe('the route table', () => {
     await expect(start(called(() => ({})))).resolves.toBeUndefined();
   });
 
+  it('refuses to start a server whose table admits a host without saying what an agent may do', async () => {
+    const table = ROUTES as Record<string, unknown>;
+    const stated = table['GET /api/hosts'];
+    table['GET /api/hosts'] = ['account', 'host'];
+    try {
+      const app = Fastify();
+      registerCallerAuthority(app, rig.registry);
+      await expect(app.ready()).rejects.toThrow(
+        'admits a host to GET /api/hosts without saying what an agent may do there',
+      );
+    } finally {
+      table['GET /api/hosts'] = stated;
+    }
+  });
+
   it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
     expect(accessOf('GET', '/app/assets/index.js')).toBe('public');
     expect(accessOf('GET', '/api/padx/:id/:link/f/deep/file.png')).toBe('public');

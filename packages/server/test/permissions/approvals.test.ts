@@ -1,0 +1,175 @@
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cardOf } from '@patch/wire';
+import {
+  APPROVAL_LIFE_MS,
+  Approvals,
+  MAX_WAITING,
+  MAX_WAITING_PER_CHAT,
+  type Approval,
+  type Asked,
+} from '../../src/permissions/approvals.js';
+
+let dir: string;
+let now: number;
+const logger = { error: vi.fn() };
+const load = () => new Approvals(dir, () => now, logger);
+
+const uses: Asked['uses'] = [{ action: 'chat.stop', subject: { chat: 'other' } }];
+const asked = (over: Partial<Asked> = {}): Asked => ({
+  hostId: 'h1',
+  chatId: 'c1',
+  cardChatId: 'c1',
+  digest: 'd1',
+  uses,
+  card: cardOf(uses as never, { chat: () => 'Other', computer: () => undefined }),
+  ...over,
+});
+const opened = (ledger: Approvals, over?: Partial<Asked>): Approval => {
+  const a = ledger.open(asked(over));
+  if (typeof a === 'string') throw new Error(a);
+  return a;
+};
+const yes = { approvedBy: 'phone' };
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'approvals-'));
+  now = 1_000_000;
+  logger.error.mockClear();
+});
+
+describe('one approval', () => {
+  it('is used once, after a person approves it', () => {
+    const l = load();
+    const a = opened(l);
+    expect(l.use(a.id, a)).toBe('approval_not_given');
+    expect(l.answer(a.id, yes)).toBe(true);
+    expect(l.use(a.id, a)).toMatchObject({ state: 'used', approvedBy: 'phone' });
+    expect(l.use(a.id, a)).toBe('approval_used');
+  });
+
+  it('takes the first answer only', () => {
+    const l = load();
+    const a = opened(l);
+    expect(l.answer(a.id, 'denied')).toBe(true);
+    expect(l.answer(a.id, yes)).toBe(false);
+    expect(l.use(a.id, a)).toBe('approval_denied');
+  });
+
+  it.each([{ hostId: 'h2' }, { chatId: 'c2' }, { digest: 'd2' }])(
+    'is no use to a request that differs in %j, and is not spent by it',
+    (over) => {
+      const l = load();
+      const a = opened(l);
+      l.answer(a.id, yes);
+      expect(l.use(a.id, { ...asked(), ...over })).toBe('approval_not_given');
+      expect(l.useGiven({ ...asked(), ...over })).toBeUndefined();
+      expect(l.use(a.id, asked())).toMatchObject({ state: 'used' });
+    },
+  );
+
+  it('ends with its hour, answered or not', () => {
+    const l = load();
+    const unanswered = opened(l);
+    const approved = opened(l, { digest: 'd2' });
+    l.answer(approved.id, yes);
+    now += APPROVAL_LIFE_MS;
+    expect(l.answer(unanswered.id, yes)).toBe(false);
+    expect(l.use(unanswered.id, unanswered)).toBe('approval_expired');
+    expect(l.use(approved.id, approved)).toBe('approval_expired');
+    expect(l.useGiven(approved)).toBeUndefined();
+  });
+
+  it('is found by the identical request sent again after its asker had gone', () => {
+    const l = load();
+    const a = opened(l);
+    expect(l.useGiven(asked())).toBeUndefined();
+    l.answer(a.id, yes);
+    expect(l.useGiven(asked())?.id).toBe(a.id);
+    expect(l.useGiven(asked())).toBeUndefined();
+  });
+
+  it('is void once cancelled, given or not, by the computer that asked and no other', () => {
+    const l = load();
+    const waiting = opened(l);
+    const given = opened(l, { digest: 'd2' });
+    l.answer(given.id, yes);
+    expect(l.cancel(waiting.id, 'h2')).toBe(false);
+    expect(l.cancel(waiting.id, 'h1')).toBe(true);
+    expect(l.cancel(given.id, 'h1')).toBe(true);
+    expect(l.answer(waiting.id, yes)).toBe(false);
+    expect(l.use(given.id, given)).toBe('approval_not_given');
+    expect(l.useGiven(given)).toBeUndefined();
+  });
+
+  it('that ran cannot be cancelled into being asked for again', () => {
+    const l = load();
+    const a = opened(l);
+    l.answer(a.id, yes);
+    l.use(a.id, a);
+    expect(l.cancel(a.id, 'h1')).toBe(false);
+    expect(l.use(a.id, a)).toBe('approval_used');
+  });
+});
+
+describe('many', () => {
+  it('share one card while the identical request waits, and only then', () => {
+    const l = load();
+    const a = opened(l);
+    expect(opened(l).id).toBe(a.id);
+    expect(opened(l, { chatId: 'sub', cardChatId: 'c1' }).id).not.toBe(a.id);
+    l.answer(a.id, 'denied');
+    expect(opened(l).id).not.toBe(a.id);
+  });
+
+  it('stop at ten waiting on a chat, its subagents counted with it, until one is answered', () => {
+    const l = load();
+    const all = Array.from({ length: MAX_WAITING_PER_CHAT }, (_, i) =>
+      opened(l, { digest: `d${i}`, chatId: i % 2 ? 'sub' : 'c1' }),
+    );
+    expect(l.open(asked({ digest: 'more', chatId: 'sub2' }))).toBe('approval_too_many');
+    expect(opened(l, { digest: 'd0' }).id).toBe(all[0]!.id);
+    expect(opened(l, { cardChatId: 'c9', chatId: 'c9' })).toBeDefined();
+    l.answer(all[0]!.id, 'denied');
+    expect(opened(l, { digest: 'more' })).toBeDefined();
+  });
+
+  it('stop at a hundred waiting on the account', () => {
+    const l = load();
+    for (let i = 0; i < MAX_WAITING; i++) opened(l, { chatId: `c${i}`, cardChatId: `c${i}` });
+    expect(l.open(asked({ chatId: 'x', cardChatId: 'x' }))).toBe('approval_too_many');
+  });
+
+  it('leave nothing behind once their hour is over', () => {
+    const l = load();
+    for (let i = 0; i < 5; i++) opened(l, { digest: `d${i}` });
+    now += APPROVAL_LIFE_MS;
+    opened(l, { digest: 'later' });
+    expect(readdirSync(dir)).toHaveLength(1);
+  });
+});
+
+describe('a restart', () => {
+  it('keeps every answer, and every use', () => {
+    const before = load();
+    const [waiting, given, used] = ['d1', 'd2', 'd3'].map((digest) => opened(before, { digest }));
+    before.answer(given!.id, yes);
+    before.answer(used!.id, yes);
+    before.use(used!.id, used!);
+
+    const after = load();
+    expect(opened(after, { digest: 'd1' }).id).toBe(waiting!.id);
+    expect(after.answer(waiting!.id, yes)).toBe(true);
+    expect(after.use(given!.id, given!)).toMatchObject({ approvedBy: 'phone' });
+    expect(after.use(used!.id, used!)).toBe('approval_used');
+  });
+
+  it('counts an approval it cannot read as never given, and says so', () => {
+    writeFileSync(join(dir, 'x.json'), '{"state":"approved"');
+    expect(load().useGiven(asked())).toBeUndefined();
+    expect(logger.error).toHaveBeenCalledOnce();
+    expect(readdirSync(dir)).toEqual([]);
+  });
+});

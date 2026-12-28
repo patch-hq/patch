@@ -2,17 +2,23 @@
 // server, the host named or found as the owner of a chat.
 
 import { makeRefuseAway } from '../src/host-away-refusal.js';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import { attachHostLogRelay, readHostLog } from '../src/host-log.js';
 import type { HostFilesClient } from '../src/host-files-routes.js';
+import type { Permissions } from '../src/permissions/permit.js';
 
 const logger = pino({ level: 'silent' });
 
 type Request = Parameters<HostFilesClient['request']>[2];
 
-function world(opts: { online?: boolean; log?: string } = {}) {
+const refusal = { error: 'sensitive_off', message: 'Not allowed.' } as const;
+
+function world(opts: { online?: boolean; log?: string; allowed?: boolean } = {}) {
+  const permit = vi.fn<Permissions['permit']>(async () =>
+    opts.allowed ? { ok: true } : { ok: false, refusal },
+  );
   const hosts = [
     { hostId: 'host-a', hostName: 'Mac' },
     { hostId: 'host-b', hostName: 'Box' },
@@ -53,7 +59,15 @@ function world(opts: { online?: boolean; log?: string } = {}) {
       id === 'c1' ? { hostId: 'host-a' } : id === 'c2' ? { hostId: 'host-b' } : undefined,
   } as never;
   const refuseAway = makeRefuseAway(registry, { hostAwayKind: () => 'offline' });
-  attachHostLogRelay({ logger, registry, hostLink, hostFiles, roster, refuseAway });
+  attachHostLogRelay({
+    logger,
+    registry,
+    hostLink,
+    hostFiles,
+    roster,
+    refuseAway,
+    permissions: { permit },
+  });
   const ask = async (request: Record<string, unknown>) => {
     handler?.(
       {
@@ -67,7 +81,7 @@ function world(opts: { online?: boolean; log?: string } = {}) {
     await new Promise((r) => setTimeout(r, 0));
     return sent.at(-1)!.event as Extract<WireEvent, { type: 'patch.host_log.response' }>;
   };
-  return { asked, ask, sent, deps: { registry, hostLink, hostFiles, refuseAway } };
+  return { asked, ask, sent, permit, deps: { registry, hostLink, hostFiles, refuseAway } };
 }
 
 describe('readHostLog', () => {
@@ -97,6 +111,7 @@ describe('patch.host_log.request', () => {
     const answer = await w.ask({ chatId: 'c1', lines: 1 });
     expect(answer).toMatchObject({ ok: true, result: { hostId: 'host-a', lines: ['c'] } });
     expect(w.asked.every((a) => a.hostId === 'host-a')).toBe(true);
+    expect(w.permit).not.toHaveBeenCalled();
   });
 
   it('takes the asking host by name or id prefix', async () => {
@@ -108,12 +123,41 @@ describe('patch.host_log.request', () => {
     });
   });
 
-  it("reads another host's log, named or through a chat, as its own", async () => {
-    const w = world();
-    for (const request of [{ host: 'host-b' }, { chatId: 'c2' }]) {
+  it("reads another host's log, named or through a chat, once the agent is allowed", async () => {
+    const w = world({ allowed: true });
+    for (const request of [{ host: 'host-b' }, { chatId: 'c2', approvalId: 'a1' }]) {
       expect(await w.ask(request)).toMatchObject({ ok: true, result: { hostId: 'host-b' } });
     }
     expect(w.asked.every((a) => a.hostId === 'host-b')).toBe(true);
+    expect(w.permit).toHaveBeenLastCalledWith({
+      asker: { hostId: 'host-a', chatId: 'src', approvalId: 'a1', restricted: undefined },
+      uses: [
+        {
+          action: 'computer.diagnostics',
+          subject: { computer: 'host-b', what: 'Reads its log' },
+        },
+      ],
+      runs: { op: 'patch.host_log.request', hostId: 'host-b', lines: 200 },
+    });
+  });
+
+  it("reads nothing of another host's while the agent is not allowed, and says why", async () => {
+    const w = world();
+    for (const request of [{ host: 'host-b' }, { chatId: 'c2' }]) {
+      expect(await w.ask(request)).toMatchObject({
+        ok: false,
+        error: { code: 'forbidden', message: 'Not allowed.' },
+        sensitive: refusal,
+      });
+    }
+    expect(w.asked).toEqual([]);
+  });
+
+  it("a person at a host reads another host's log without being asked", async () => {
+    const w = world();
+    const answer = await w.ask({ sourceChatId: HOST_CALLER_ID, host: 'host-b' });
+    expect(answer).toMatchObject({ ok: true, result: { hostId: 'host-b' } });
+    expect(w.permit).not.toHaveBeenCalled();
   });
 
   it('refuses an unknown chat, an unknown host and a request naming both or neither', async () => {

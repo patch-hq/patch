@@ -109,6 +109,8 @@ export interface HostLink {
   setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
   /** Which jobs and subscriptions a person has given full access. Until it is set, none have it. */
   setOutsideGrants?(granted: (jobId: string) => boolean): void;
+  /** Told every frame put on a host's socket, as the host is given it. */
+  watchSent?(seen: (event: WireEvent) => void): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
   /**
@@ -447,14 +449,22 @@ export class InboundHostLink implements HostLink {
   private transmit(hostId: string, link: HostLinkState, entry: InboxEntry): void {
     if (!link.socket || link.status !== 'online') return;
     link.sentAt.set(entry.position, Date.now());
+    const event = this.forHost(hostId, link, entry);
+    this.sent(event);
     link.socket.send(
       encode({
         type: 'host.inbox',
         epoch: this.opts.inbox.epochOf(hostId),
         position: entry.position,
-        event: this.forHost(hostId, link, entry) as never,
+        event: event as never,
       }),
     );
+  }
+
+  private sent: (event: WireEvent) => void = () => {};
+
+  watchSent(seen: (event: WireEvent) => void): void {
+    this.sent = seen;
   }
 
   private outsideGranted: (jobId: string) => boolean = () => false;
@@ -654,6 +664,7 @@ export class InboundHostLink implements HostLink {
       return true;
     }
     if (link.socket && link.status === 'online') {
+      this.sent(event);
       link.socket.send(encode(event));
       return true;
     }

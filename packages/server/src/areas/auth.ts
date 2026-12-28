@@ -5,7 +5,7 @@ import { DEFAULT_RELAY_URL, SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import type { ChatMove } from '../chat-rehome.js';
 import { removalRefusal } from '../host-addressing.js';
-import { registerAuthRoutes } from '../auth-routes.js';
+import { registerAuthRoutes, type AuthRoutesHandle } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
 import { InboundHostLink } from '../host-link.js';
 import { localAdminToken } from '../local-admin.js';
@@ -33,12 +33,12 @@ export function buildAuthArea(
     downloadsDir: string;
     rehome: (move: ChatMove) => Promise<void>;
   },
-): void {
+): AuthRoutesHandle {
   const { log, registry, now, presence, connections, networks, hostLink } = core;
   const { hub, settings, devices, voice, notifications, downloadsDir } = deps;
   const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
 
-  registerAuthRoutes(app, {
+  const routes = registerAuthRoutes(app, {
     logger: log.child({ component: 'auth-routes' }),
     networks,
     registry,
@@ -116,4 +116,5 @@ export function buildAuthArea(
       return reply.code(200).send({ enabled: true, ...opts.relay.info(), ...opts.relay.status() });
     }),
   );
+  return routes;
 }
