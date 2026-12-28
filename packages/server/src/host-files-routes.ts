@@ -12,7 +12,9 @@
 //   GET  /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
 //
 // Open to a person and to any host of the account, for any host of the
-// account (spec/10 § Callers); the hostId must name a host this account registered. Each call round-trips
+// account (spec/10 § Callers), and to an agent once `agentsControlChats` is on
+// (the log excepted, which `patch_host_log` gives every agent); the hostId must
+// name a host this account registered. Each call round-trips
 // one `patch.host_files.request` to that host. NO FALLBACK: an offline host
 // is refused up front (503) rather than left to time out, a timeout is a 504,
 // and every host refusal keeps its own status — a save can never read as
@@ -27,6 +29,8 @@ import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { senderOf, type Caller, type PublicCaller } from './caller/caller.js';
 import { called } from './http/authed.js';
+import { mayReachAccount } from './chat-routes/shared.js';
+import type { ReachGate } from './reach-gate.js';
 import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
@@ -36,6 +40,8 @@ export interface HostFilesRoutesDeps {
   registry: Registry;
   hostLink: HostLink;
   idGenerator: () => string;
+  /** Whether an agent may reach files at all: they belong to a computer, not to its chat. */
+  gate: Pick<ReachGate, 'switchOn'>;
 }
 
 /** Long enough for a megabyte each way over a slow link; still bounded. */
@@ -151,6 +157,7 @@ export function registerHostFilesRoutes(
     build: () => RequestBody | string,
     timeoutMs?: number,
   ): Promise<Response | null> {
+    if (!mayReachAccount(deps.gate, req, reply, caller)) return null;
     const hostId = req.params.hostId;
     const unknownHost = checkRegisteredHost(deps.registry, hostId);
     if (unknownHost) {

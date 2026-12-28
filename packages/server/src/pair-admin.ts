@@ -4,9 +4,11 @@
 // server needs no other tool.
 //
 // The administrator is a surface like any other: it holds a credential of its
-// own in `<data>/admin.credential`, minted when it made the account, and uses it
-// to open each pairing window. Making the account takes the data folder's
-// local-admin secret, which is what shows this is the server's own machine.
+// own in `<data>/admin.credential` and uses it to open each pairing window. It
+// gets that credential by making the account, or, where the account is already
+// made, as a local credential (spec/10 § Local credentials). Both take the data
+// folder's local-admin secret, which is what shows this is the server's own
+// machine.
 
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -39,6 +41,7 @@ export interface PairAdminResult {
 }
 
 const CREDENTIAL_FILE = 'admin.credential';
+const LABEL = 'server-admin';
 
 async function call<T>(
   baseUrl: string,
@@ -74,8 +77,37 @@ async function call<T>(
   return { status: res.status, json: (await res.json()) as T };
 }
 
+/** The account's credential for this administrator, where it did not make the account or holds one that may not pair. */
+async function localCredential(baseUrl: string, secret: Record<string, string>): Promise<string> {
+  const issued = await call<{ credential?: string; error?: string }>(
+    baseUrl,
+    '/api/auth/local/credential',
+    { label: LABEL },
+    secret,
+  );
+  if (issued.status !== 200 || !issued.json.credential) {
+    throw new Error(
+      `the server gave its administrator no credential: ${issued.status} ${JSON.stringify(issued.json)}`,
+    );
+  }
+  return issued.json.credential;
+}
+
 export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminResult> {
   const file = join(opts.dataDir, CREDENTIAL_FILE);
+  const secret = () => ({ [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) });
+  const keep = (jwt: string): string => {
+    writeFileSync(file, jwt, { mode: 0o600 });
+    chmodSync(file, 0o600);
+    return jwt;
+  };
+  const start = (jwt: string) =>
+    call<{ nonce?: string; expiresAt?: number; uri?: string; error?: string }>(
+      opts.baseUrl,
+      '/api/auth/pair/start',
+      {},
+      { authorization: `Bearer ${jwt}` },
+    );
   let credential: string;
   let createdAccount = false;
   if (existsSync(file)) {
@@ -86,35 +118,31 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
       opts.baseUrl,
       '/api/auth/account',
       {
-        clientType: 'surface-cli',
+        clientType: 'surface-web',
         // The server's own admin: one per data folder, named by its key.
         deviceId: `server-admin:${kp.publicKey}`,
         devicePublicKey: kp.publicKey,
-        label: 'server-admin',
+        label: LABEL,
       },
-      { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
+      secret(),
     );
     if (made.status === 409) {
-      throw new Error(
-        'This server already has an owner, and it is not this host. Pair a new device from one that is already linked (Settings → Devices → Link a device).',
-      );
-    }
-    if (made.status !== 200 || !made.json.credential) {
+      // The account was made another way (`patch auth bootstrap`).
+      credential = keep(await localCredential(opts.baseUrl, secret()));
+    } else if (made.status !== 200 || !made.json.credential) {
       throw new Error(`making the account failed: ${made.status} ${JSON.stringify(made.json)}`);
+    } else {
+      // Written before anything else is asked of the server, so a failure after
+      // this point can be repeated without a second account being refused.
+      credential = keep(made.json.credential);
+      createdAccount = true;
     }
-    credential = made.json.credential;
-    // Written before anything else is asked of the server, so a failure after
-    // this point can be repeated without a second account being refused.
-    writeFileSync(file, credential, { mode: 0o600 });
-    chmodSync(file, 0o600);
-    createdAccount = true;
   }
-  const started = await call<{ nonce?: string; expiresAt?: number; uri?: string; error?: string }>(
-    opts.baseUrl,
-    '/api/auth/pair/start',
-    {},
-    { authorization: `Bearer ${credential}` },
-  );
+  let started = await start(credential);
+  if (started.status === 403) {
+    // Kept by a release that signed the administrator in as a CLI, which may not pair.
+    started = await start(keep(await localCredential(opts.baseUrl, secret())));
+  }
   if (started.status === 401) {
     throw new Error(
       `The credential in ${file} is no longer accepted by the server (revoked, or from another server). Delete it and pair from a device that is already linked.`,

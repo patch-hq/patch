@@ -39,6 +39,14 @@ export class PairingNonceUnknownError extends AuthError {
   }
 }
 
+/** The nonce was opened for one kind of surface and another kind tried to redeem it. */
+export class PairingKindRefusedError extends AuthError {
+  constructor() {
+    super('This pairing code is for another kind of device');
+    this.name = 'PairingKindRefusedError';
+  }
+}
+
 export class CredentialVerificationError extends AuthError {
   constructor(reason: string) {
     super(`Credential verification failed: ${reason}`);

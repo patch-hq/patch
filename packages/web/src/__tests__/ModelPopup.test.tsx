@@ -90,7 +90,10 @@ describe('model popup', () => {
   it('lists a thousand models and filters them to one', () => {
     setHostModels('h1', {
       status: 'ready',
-      models: Array.from({ length: 1000 }, (_, n) => ({ id: `claude-x-${n}`, label: `X ${n}` })),
+      models: Array.from({ length: 1000 }, (_, n) => ({
+        id: n === 0 ? 'claude-opus-4-1' : `claude-x-${n}`,
+        label: `X ${n}`,
+      })),
     });
     renderOpen();
     expect(document.querySelectorAll('[data-testid^="model-option-"]')).toHaveLength(1000);

@@ -216,6 +216,46 @@ describe('voice-app credential', () => {
       expect(fresh.surface_kind).toBe('voice-app');
     });
 
+    it('a code opened for Patch Voice cannot be redeemed as a full surface', async () => {
+      const start = await call(phone, 'POST', '/api/auth/pair/start', {
+        clientType: 'surface-voice-app',
+      });
+      expect(start.statusCode).toBe(200);
+      const { nonce } = start.json() as { nonce: string };
+      const redeemAs = (clientType: string) =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/auth/pair/complete',
+          payload: {
+            nonce,
+            devicePublicKey: device.publicKey,
+            clientType,
+            deviceId: 'voice:android-2',
+          },
+        });
+      const before = registry.listSurfaces().length;
+      for (const clientType of [
+        'surface-mobile',
+        'surface-web',
+        'surface-desktop',
+        'surface-terminal',
+        'surface-cli',
+        'surface-voice-device',
+      ]) {
+        const refused = await redeemAs(clientType);
+        expect(refused.statusCode, clientType).toBe(400);
+        expect(refused.json()).toEqual({
+          error: 'This pairing code is for another kind of device',
+        });
+      }
+      expect(registry.listSurfaces()).toHaveLength(before);
+      // The refusals did not spend the code: the app it was made for still pairs.
+      const paired = await redeemAs('surface-voice-app');
+      expect(paired.statusCode).toBe(200);
+      const { surfaceId } = paired.json() as { surfaceId: string };
+      expect(registry.getSurface(surfaceId)?.surfaceKind).toBe('voice-app');
+    });
+
     it('binds its device key with its own bearer', async () => {
       const res = await call(voice, 'POST', '/api/auth/device-key', {});
       // Past the guard: the body is what is wrong.

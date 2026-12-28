@@ -1,7 +1,7 @@
 // Redeeming the pairing code (spec/10 § Host registration).
 //
 // The code is minted by the SERVER when an already-linked surface asks for one
-// (Settings → Hosts → Add host / `patch hosts add`), and rendered by that
+// (Settings → Hosts → Add host), and rendered by that
 // surface. The installer only ever REDEEMS it: it submits the code together
 // with this host's public key, signed with the private one, and the answer to
 // that request is the `daemonKey` the server mints. It mints nothing itself.
@@ -163,7 +163,7 @@ export async function redeemPairingCode(opts: RedeemOptions): Promise<PairResult
         kind: 'no_account',
         message:
           'that server has no account yet, so it cannot register a host. ' +
-          'Link a surface first (`patch auth bootstrap`).',
+          'Link a surface first (`patch-server pair` on the server).',
       };
     }
     return { ok: false, kind: 'server_error', message: `the server refused the code: ${text}` };

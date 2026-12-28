@@ -13,6 +13,7 @@ import { removalRefusal } from '../host-addressing.js';
 import { attachHostLogRelay } from '../host-log.js';
 import { registerMcpAppRoutes } from '../mcp-app-routes.js';
 import { configuredPublicUrl } from '../public-url.js';
+import type { ReachGate } from '../reach-gate.js';
 import { UNREPORTED_HOST_TTL_MS } from '../registry.js';
 import type { ServerQueue } from '../server-queue.js';
 import type { WsHub } from '../ws-hub.js';
@@ -35,10 +36,10 @@ export function buildHostsArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string },
+  deps: { hub: WsHub; serverQueue: ServerQueue; gate: ReachGate; downloadsDir: string },
 ): HostsArea {
   const { log, registry, idGenerator, connections, hostLink, refuseAway } = core;
-  const { hub, serverQueue, downloadsDir } = deps;
+  const { hub, serverQueue, gate, downloadsDir } = deps;
 
   // A host whose record was made but which never reported in is not a host.
   const expireUnreported = (): void => {
@@ -157,6 +158,7 @@ export function buildHostsArea(
     const linkClosed = hub.disconnectHostNow(hostId, () => hostLink.forget(hostId));
     // What the server held for it will never be delivered.
     serverQueue.dropHost(hostId);
+    core.modelCatalogues.forget(hostId);
     const told = hub.removeHost(hostId);
     log.info(
       { hostId, removedBy: by, linkClosed, surfacesTold: told },
@@ -246,8 +248,10 @@ export function buildHostsArea(
     folderRegistry,
     hostLink,
     idGenerator,
+    gate,
   });
   const hostFiles = registerHostFilesRoutes(app, {
+    gate,
     refuseAway,
     logger: log.child({ component: 'host-files-routes' }),
     registry,

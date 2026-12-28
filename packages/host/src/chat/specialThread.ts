@@ -280,6 +280,13 @@ export class SpecialThread {
     }));
   }
 
+  /** The chat's switched-off tools as the server holds them, over any this host kept from before. */
+  takeDisabledTools(chatId: string, off: string[]): void {
+    const disabledTools = off.length > 0 ? off : undefined;
+    this.host.chatState.require(chatId).disabledTools = disabledTools;
+    this.host.metaStore.update(chatId, (m) => ({ ...m, disabledTools }));
+  }
+
   /** Tell the Manager which chats finished: one machine turn with a `Finished · <name>` note per chat. */
   async deliverFinished(
     req: {

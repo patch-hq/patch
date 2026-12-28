@@ -21,11 +21,17 @@ import type { ChatSummary } from '@patch/wire';
 import type { Registry } from './registry.js';
 import { isVoiceOnly } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
+import { seenBy } from './chat-routes/shared.js';
+import type { ReachGate } from './reach-gate.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';
 import { parseListParams } from './chat-list-params.js';
 import { QUERY_DEPTH, runQuery } from './chat-query-run.js';
 
-export type ChatQueryRoutesDeps = BulkDeps & { registry: Registry };
+export type ChatQueryRoutesDeps = BulkDeps & {
+  registry: Registry;
+  /** Which chats an agent is shown. */
+  gate: Pick<ReachGate, 'sees'>;
+};
 
 /** The sections a collapsed sidebar row carries a number for. */
 const COUNTED_SECTIONS = [
@@ -95,9 +101,10 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
         ...(cursor !== undefined ? { cursor } : {}),
       });
       if ('error' in page) return reply.code(400).send({ error: page.error });
-      const { chats, nextCursor } = page;
-      // `nextOffset` is for clients that page by offset.
-      const nextOffset = nextCursor === null ? null : skip + chats.length;
+      const { nextCursor } = page;
+      // `nextOffset` is for clients that page by offset, so it counts the chats an agent is not shown.
+      const nextOffset = nextCursor === null ? null : skip + page.chats.length;
+      const chats = page.chats.filter(await seenBy(deps.gate, caller));
       // A voice-only app is shown what its chat list draws and no more (spec/07 § What its credential can do).
       const shown = isVoiceOnly(caller) ? chats.map(voiceAppChatRow) : chats.map(withMark);
       return reply.code(200).send({ chats: shown, nextCursor, nextOffset });

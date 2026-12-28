@@ -72,7 +72,7 @@ PATCH_PAIRING_CODE=<pairing code> ./install --non-interactive --server <url>
 ```
 
 The pairing code comes from an already-linked surface (Settings → Hosts → Add
-host, or `patch hosts add`). The installer only ever redeems it; it mints
+host). The installer only ever redeems it; it mints
 nothing. It states what the host will be able to do on the host before it
 registers anything, installs under the invoking user's own `~/.patch`, writes
 the `patch-cli` skill into `~/.claude/skills/patch-cli/`, registers the service

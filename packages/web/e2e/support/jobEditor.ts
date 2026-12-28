@@ -26,6 +26,8 @@ interface Options {
   /** The last request the webhook endpoint reports, by job id. */
   last?: Record<string, unknown>;
   models?: (hostId: string) => Array<{ id: string; label: string }>;
+  /** The host cannot be asked: `/api/models` answers this error instead of a list. */
+  modelsError?: { status: number; error: string };
 }
 
 const json = (body: unknown, status = 200) => ({
@@ -47,6 +49,9 @@ export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes
   });
   await page.route('**/api/skills**', (r) => r.fulfill(json(opts.skills ?? { skills: [] })));
   await page.route('**/api/models**', (r) => {
+    if (opts.modelsError) {
+      return r.fulfill(json({ error: opts.modelsError.error }, opts.modelsError.status));
+    }
     const hostId = new URL(r.request().url()).searchParams.get('hostId') ?? '';
     return r.fulfill(json({ models: opts.models?.(hostId) ?? [] }));
   });

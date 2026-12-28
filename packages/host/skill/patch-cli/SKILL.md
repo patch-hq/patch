@@ -70,12 +70,12 @@ patch voice recent --json                        # voices the devices heard late
 patch voice enrol <name> <recentId>... [--access owner|household|guest] [--context T] --json
 patch hosts uninstall <component> [--host H] --json
 patch hosts update [--host H] --json             # apply an available host update
-patch hosts add --json                           # a registration code for a NEW host
+patch hosts add --json                           # refused: a person adds a host in the Patch app
 patch hosts remove --host H --json               # revoke a host (confirmed)
 ```
 
-`hosts add` mints the pairing code a new host's installer redeems. The
-installer never mints one.
+`hosts add` answers `needs_person`: a new host's code comes from the Patch app
+(Settings → Hosts → Add host). The installer never mints one.
 
 ## Jobs, hooks, threads, surfaces
 

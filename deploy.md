@@ -13,8 +13,8 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
 scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    first run the same way, once GitHub has a Mac free.
    There is no merge queue. Every push to `main` runs the whole gate, inside
-   its release run (step 1): every package, the browser layer, and the desktop
-   app's first run on a Mac. Main's runs queue, and only the newest waiting
+   its release run (step 1): every package and the browser layer. The desktop
+   app's first run on a Mac is part of the Mac app's own run. Main's runs queue, and only the newest waiting
    push is kept, so one run covers everything merged while the last one ran; a
    commit skipped that way is superseded and not released.
    A red main stops releases, not merges, until a fix lands.
@@ -27,7 +27,7 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
 1. **GitHub Actions** (`.github/workflows/release.yml`) starts on each push to
    main and runs that commit's tests (test.yml) and its builds side by side, so
    a release does not wait for the tests to finish before building, and is never
-   signed, published or deployed until they pass; releases are one at a time,
+   published or deployed until they pass, nor signed with the release key; releases are one at a time,
    and those that queue meanwhile collapse into one for the newest commit: the
    server and web release, the Linux and macOS hosts, the Linux desktop app, the
    APK and the phone's over-the-air update. When all of it
@@ -75,7 +75,7 @@ The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 only; delete it to go back. The jobs install Patch and a login service, so that
 runner must be a throwaway VM, and while the variable is set a release waits for
 it: nothing falls back to GitHub's. A release has Mac jobs to run side by side
-(the host beside the tests' first run, then the app beside the host's check), so
+(one release's host beside the last one's app, which takes longer), so
 give the label two runners. A pull request can edit its own copy of a
 workflow to ask for that label, so the runner itself must refuse any job whose
 ref is not `main` before its first step (`ACTIONS_RUNNER_HOOK_JOB_STARTED`).

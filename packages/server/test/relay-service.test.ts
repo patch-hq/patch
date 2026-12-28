@@ -131,7 +131,7 @@ describe('a device with only a pairing code', () => {
         [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
       },
       body: JSON.stringify({
-        clientType: 'surface-cli',
+        clientType: 'surface-web',
         deviceId: 'device-23',
         devicePublicKey: owner.publicKey,
       }),
@@ -212,7 +212,7 @@ describe('a device with only a pairing code', () => {
         [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
       },
       body: JSON.stringify({
-        clientType: 'surface-cli',
+        clientType: 'surface-web',
         deviceId: 'device-25',
         devicePublicKey: owner.publicKey,
       }),

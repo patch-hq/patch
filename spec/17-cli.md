@@ -27,7 +27,7 @@ patch --folder <path> [--host H] [--model M] [--no-status]   # start a chat ther
 
 patch hosts list                          # every registered host: name, status, version, components
 patch hosts get [--host H]                # one host (platform, backends and their versions, components, permission mode)
-patch hosts add                           # server-minted join code plus the server's one-line install command; needs a surface credential
+patch hosts add                           # server-minted join code plus the server's one-line install command; needs a person's app (§ Auth)
 patch hosts rename <name> [--host H]
 patch hosts folders [--host H]            # that host's project-folder registry
 patch hosts folders add <path> [--host H]
@@ -104,7 +104,7 @@ patch jobs hooks <id>                     # tail webhooks.jsonl (webhook jobs on
 patch hooks list                          # list webhook URLs by trigger
 patch hooks tail [--id <id>]              # follow inbound webhooks live
 
-patch message-hooks list                  # list user-message hooks (20-hooks.md)
+patch message-hooks list                  # list user-message hooks (20-hooks.md); every write below needs a person's app (§ Auth)
 patch message-hooks get <id>
 patch message-hooks create <file.json>    # hook definition from JSON
 patch message-hooks update <id> <file.json>
@@ -122,7 +122,7 @@ patch surfaces revoke <id>                # revoke a linked surface (confirmed)
 patch notify speak-test <text> (--surface <id> | --kind desktop|mobile) [--chat <id>]   # speak one alert aloud on exactly that surface, as Auto-notify would (09-notifications.md § Reaching the user)
 
 patch auth bootstrap                      # make the account and get this CLI's credential; run on the server's machine with PATCH_LOCAL_SECRET="$(patch-server local-secret)"
-patch auth pair                           # server-minted pairing nonce as a QR + short code, for another surface to redeem
+patch auth login                          # sign this terminal in: approved in a signed-in app, then the code it shows
 
 patch host start | stop | status | list | clean   # the local host service, on this host
 
@@ -211,6 +211,8 @@ value is an error listing the candidates.
 Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat. The `0600` socket carries the same-user boundary; the key is defence in depth over it.
 
 Remote use goes through the same HTTP API the web app uses, with the same QR-paired token (see `10-auth.md`). The `patch --server <url>` flag flips to HTTP mode. `--server` names the server; `--host` names a host (§ Hosts and the CLI).
+
+A CLI sign-in is not a person's app (`10-auth.md` § Callers): its credential is a file an agent on the machine can read. `hosts add` and every `message-hooks` write (create, update, delete, enable, disable) are refused to it as they are to a host, with the server's `needs_person` message and a non-zero exit; they are done in the app (Settings → Hosts, Settings → Hooks). Linking a device, approving a sign-in and moving the server have no command. The other commands, `hosts remove` and `surfaces revoke` among them, work with it.
 
 ## Cross-refs
 

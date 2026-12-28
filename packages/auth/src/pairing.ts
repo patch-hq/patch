@@ -19,6 +19,7 @@ import { mintSurfaceCredential, type SurfaceKind } from './jwt.js';
 import { bytesToBase64Url } from './base64url.js';
 import { publicKeyBytes } from './identity.js';
 import {
+  PairingKindRefusedError,
   PairingNonceExpiredError,
   PairingNonceUnknownError,
   CredentialVerificationError,
@@ -61,6 +62,8 @@ export function createPairingNonce(opts: CreatePairingNonceOptions = {}): Create
 export interface PairingNonceRecord {
   nonce: string;
   expiresAt: number;
+  /** The only kind of surface this nonce pairs, when the opener named one. */
+  surfaceKind?: SurfaceKind;
 }
 
 export interface CompletePairingOptions {
@@ -89,7 +92,8 @@ export interface CompletePairingOptions {
  * `pairing_nonce` + `surface_pubkey`), and single-use consumes the nonce only
  * AFTER a successful mint.
  *
- * Throws `PairingNonceUnknownError` / `PairingNonceExpiredError` for bad nonces
+ * Throws `PairingNonceUnknownError` / `PairingNonceExpiredError` for bad nonces,
+ * `PairingKindRefusedError` for a surface of a kind the nonce was not opened for,
  * and `CredentialVerificationError` for a malformed device public key — all
  * known client-input errors the route maps to 400. NO FALLBACK.
  */
@@ -104,6 +108,10 @@ export async function completePairing(
   const record = opts.nonceStore.get(opts.nonce);
   if (!record) throw new PairingNonceUnknownError();
   if (record.expiresAt <= nowMs) throw new PairingNonceExpiredError();
+  // Before the nonce is reserved, so the wrong device does not burn it.
+  if (record.surfaceKind !== undefined && record.surfaceKind !== opts.surface.kind) {
+    throw new PairingKindRefusedError();
+  }
 
   // The device public key is used as a credential binding and (by the server)
   // to address the relay WS — it must be a well-formed Ed25519 public key.
