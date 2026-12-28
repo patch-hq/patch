@@ -3,7 +3,7 @@ import { join, resolve, sep } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ServerApiRpc } from '../accountsClient.js';
-import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
+import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
@@ -12,7 +12,6 @@ import { askingChat, callerId, hostOnly, listedChats, reaching } from './caller.
 import { Refusal, linkFailure, parseCli, refuse, relayFailure } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
-  SpawnBody,
   chatArchive,
   chatContinueTurn,
   chatDisable,
@@ -24,14 +23,13 @@ import {
   chatsUnreadable,
   hostClean,
 } from '@patch/wire/control';
-import { spawnAccount, spawnOptions, spawnStart } from './spawn.js';
 import type { RouteKit } from './kit.js';
 
 const ChatIdBody = z.object({ chatId: z.string().min(1) }).strict();
 
 export interface ChatsDeps extends Pick<
   CrossChatDeps,
-  'peekFromServer' | 'stopViaServer' | 'snoozeViaServer' | 'heldAccounts'
+  'peekFromServer' | 'stopViaServer' | 'snoozeViaServer'
 > {
   daemon: Daemon;
   /** One REST call to the server over the link; an archive of a chat on another machine goes through it. */
@@ -93,10 +91,13 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
 
   // Host-mediated folder discovery for the CLI's picker and `--folder` completion, from this
   // host's filesystem wherever the CLI runs.
-  kit.cliRoute(app, chatsFolders, ({ query, req }) => ({
-    recents: recentFolders(listedChats(req, daemon)),
-    completions: query.path ? folderCompletions(query.path) : [],
-  }));
+  kit.cliRoute(app, chatsFolders, ({ query, req }) => {
+    if (query.path) hostOnly(req);
+    return {
+      recents: recentFolders(listedChats(req, daemon)),
+      completions: query.path ? folderCompletions(query.path) : [],
+    };
+  });
 
   // `patch chats get`: the chat's entry and status as the server holds them, for a chat on any
   // host. `:id` is a full chatId or a unique prefix; a prefix of one of this host's chats resolves here.
@@ -268,21 +269,6 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   app.get('/list', async (req) => ({
     chats: listedChats(req, daemon).filter((c) => !c.subagent),
   }));
-
-  app.post('/spawn-chat', async (req) => {
-    const body = parseCli(SpawnBody, req.body);
-    const preferredAccountId = spawnAccount(deps.heldAccounts, body);
-    try {
-      const start = spawnStart(daemon, req, body);
-      return { chatId: await daemon.spawner.spawn(spawnOptions(body, preferredAccountId, start)) };
-    } catch (err) {
-      if (err instanceof FolderNotFoundError) throw refuse(400, 'folder_not_found', err);
-      // A host that has never read a model catalogue has no model to take: said with the
-      // wire contract's code, never a 500 and never a guessed model.
-      if (err instanceof NoModelCatalogueError) throw refuse(409, err.code, err);
-      throw err;
-    }
-  });
 
   app.post('/stop-chat', async (req) => {
     const { chatId } = parseCli(ChatIdBody, req.body);

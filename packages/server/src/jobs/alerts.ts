@@ -84,8 +84,8 @@ export function describeFailure(
 ): Pick<JobAlert, 'reason' | 'fix' | 'fixPath'> {
   if (status === 'gate-error') {
     return {
-      reason: `The job's gate broke, so the job did not run: ${error}`,
-      fix: "Fix the gate script, then check the job's run log.",
+      reason: `The check broke, so the job did not run. ${error}`,
+      fix: "Fix the job's check, then test it.",
     };
   }
   if (error.startsWith(FIRE_BUDGET_REACHED)) {
@@ -117,13 +117,16 @@ export class JobAlerts {
   }
 
   /**
-   * Feed every run-log entry here: a failure raises the alert, an `ok` clears it.
-   * Returns true when a failure raised a NEW alert (none was standing for the job),
-   * so a gate that breaks every few minutes is announced once, not every fire.
+   * Feed every run-log entry here: a failure raises the alert, an `ok` clears it, and so does a
+   * check that answers with a hold (it is working again, which a broken check's alert is about).
+   * A skip that never asked the check has no exit code, and says nothing about whether it works.
+   * Returns true when a failure is NEW news: none was standing for the job, or the one standing
+   * was a different kind of failure. A gate that breaks every few minutes is announced once, not
+   * every fire.
    */
   onRun(entry: RunLogEntry): boolean {
     if (entry.status === 'dispatch-error' || entry.status === 'gate-error') {
-      const fresh = !this.alerts[entry.jobId];
+      const fresh = this.alerts[entry.jobId]?.status !== entry.status;
       this.alerts[entry.jobId] = {
         status: entry.status,
         ts: entry.ts,
@@ -132,7 +135,12 @@ export class JobAlerts {
       this.save();
       return fresh;
     }
-    if (entry.status === 'ok' && this.alerts[entry.jobId]) {
+    const standing = this.alerts[entry.jobId];
+    const checkAnswered = entry.status === 'gate-held' && entry.action?.exitCode !== undefined;
+    if (
+      standing &&
+      (entry.status === 'ok' || (checkAnswered && standing.status === 'gate-error'))
+    ) {
       delete this.alerts[entry.jobId];
       this.save();
     }

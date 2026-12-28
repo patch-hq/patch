@@ -1,5 +1,6 @@
 import { relayedToSurfaces, type ChatSummary, type WireEvent } from '@patch/wire';
 import type { ChatState } from '../../chat-state.js';
+import { withServerFields } from '../../chat-row.js';
 import { forSurfaces, onSurfaceTrack } from '../../surface-entry.js';
 import type { HostFrameVerdict } from '../../host-link.js';
 import type { HostIngest } from '../../host-ingest.js';
@@ -29,7 +30,7 @@ type Shape<T extends FrameType> = (
 type ShapeTable = { [T in FrameType]?: Shape<T> };
 
 export interface HostFramesDeps extends FanOutDeps {
-  chatState: Pick<ChatState, 'held' | 'withReadSeq' | 'observe'>;
+  chatState: Pick<ChatState, 'held' | 'stored' | 'withReadSeq' | 'observe'>;
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
   calls: Pick<CallRelay, 'fromHost'>;
@@ -115,21 +116,19 @@ export class HostFrames {
         reports.noteFolders(event);
         return event;
       },
-      // The status is the server's (spec/12 § Chat status): the mirror already derived it from this frame.
+      // The record can answer after a later change to the chat was told, so the server's fields are read now. The
+      // feed position stays the frame's own: a surface that holds it must hold everything up to it.
       'chat.state': (event, row) => {
-        const chatStatus = row?.chatStatus;
-        let shaped = event;
-        if (chatStatus) shaped = { ...shaped, chatStatus };
-        if (row?.feedPos !== undefined) shaped = { ...shaped, feedPos: row.feedPos };
         // A host never knows the read mark: the server's replaces anything it sent.
-        const { readSeq: _fromHost, ...rest } = shaped;
+        const { readSeq: _fromHost, ...frame } = event;
         void _fromHost;
-        const readSeq = row ? chatState.withReadSeq(row).readSeq : undefined;
-        shaped = { ...rest, ...(readSeq !== undefined ? { readSeq } : {}) };
-        if (row?.continuedFrom !== undefined)
-          shaped = { ...shaped, continuedFrom: row.continuedFrom };
-        if (row?.continuedIn !== undefined) shaped = { ...shaped, continuedIn: row.continuedIn };
-        return shaped;
+        if (row === undefined) return frame;
+        const latest = chatState.stored(event.chatId) ?? row;
+        const { readSeq } = chatState.withReadSeq(latest);
+        return {
+          ...withServerFields(frame, { ...latest, feedPos: row.feedPos }),
+          ...(readSeq !== undefined ? { readSeq } : {}),
+        };
       },
       'chat.running': (event) => {
         history.noteRunning(event);

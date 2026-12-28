@@ -54,6 +54,7 @@ jobs:
           for tree in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
             node "$tree/packages/server/node_modules/playwright/cli.js" install --with-deps chromium
           done
+      - uses: ./.github/actions/chromium-sandbox
       - name: Old server, new server, old server again, on one data folder
         run: node scripts/way-back-proof.mjs "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/way-back"
       - name: Say what the servers logged

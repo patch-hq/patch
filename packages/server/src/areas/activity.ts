@@ -4,7 +4,7 @@ import { type ActivityReader, createActivityReader } from '../activity.js';
 import { ScreenMode } from '@patch/wire';
 import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
 import { authed, called } from '../http/authed.js';
-import { mayReachAccount, seenBy } from '../chat-routes/shared.js';
+import { seenBy } from '../chat-routes/shared.js';
 import type { ReachGate } from '../reach-gate.js';
 import type { CoreArea } from './core.js';
 
@@ -30,7 +30,7 @@ export interface ActivityArea {
 export function buildActivityArea(
   app: FastifyInstance,
   core: CoreArea,
-  gate: ReachGate,
+  gate: Pick<ReachGate, 'sees'>,
 ): ActivityArea {
   const { registry, accountDir, hostLink, store } = core;
   const activityLog = new ActivityLog(accountDir);
@@ -55,14 +55,11 @@ export function buildActivityArea(
 
   app.get(
     '/api/browser-use',
-    called(async (req, reply, caller) =>
-      mayReachAccount(gate, req, reply, caller) ? { hosts: await browserUse.statusAll() } : reply,
-    ),
+    called(async () => ({ hosts: await browserUse.statusAll() })),
   );
   app.post(
     '/api/browser-use/:hostId/stop',
-    called(async (req, reply, caller) => {
-      if (!mayReachAccount(gate, req, reply, caller)) return reply;
+    called(async (req, reply) => {
       const { hostId } = req.params as { hostId: string };
       try {
         return await browserUse.stop(hostId);

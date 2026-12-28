@@ -78,6 +78,8 @@ const CASES: string[][] = [
   ['jobs', 'delete', 'j1'],
   ['jobs', 'enable', 'j1'],
   ['jobs', 'disable', 'j1'],
+  ['jobs', 'run', 'j1'],
+  ['jobs', 'test-gate', 'j1'],
   ['jobs', 'runs', 'j1', '--limit', '7'],
   ['jobs', 'hooks', 'j1', '--limit', '8'],
   ['hooks', 'list'],
@@ -112,7 +114,13 @@ const ANSWER = {
   chatId: ID,
   hostId: 'h1',
   chats: [{ chatId: ID, name: 'x', status: 'idle' }],
-  jobs: [{ id: 'j1', trigger: { type: 'webhook' } }],
+  jobs: [
+    {
+      id: 'j1',
+      trigger: { type: 'webhook' },
+      gate: { hostId: 'h1', folder: '/f', command: './check.sh' },
+    },
+  ],
   runs: [],
   webhooks: [],
   events: [],

@@ -73,7 +73,7 @@ built as a release and installed, the same way for every operator. The running s
 nothing done to source (a build, `git stash -u`, `git clean`) can reach what is
 live.
 
-Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`). A Send or a thumbnail on a host without it fails with that reason; nothing else depends on it.
+Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`), and able to run Chromium's sandbox (`02-host.md` § Browser). A Send or a thumbnail on a host without either fails with that reason; nothing else depends on it.
 
 `pnpm build:server` builds one directory and a
 tarball of it:
@@ -136,11 +136,9 @@ layout, for machines without a service manager. The launcher points the server a
 
 `<home>/current/patch-server pair` asks the running server for a pairing code
 and prints it as a QR and as text. The first run on a fresh server also makes
-the account, keeping the credential it was given in `data/admin.credential`
-(0600) to open the next pairing window. Where the account was made another way
-(`patch auth bootstrap`), or the kept credential is a CLI's from an earlier
-release, it takes a local credential (`10-auth.md` § Local credentials) and
-keeps that.
+the account. It keeps no credential: each run is given a local one
+(`10-auth.md` § Local credentials) to open the pairing window with, listed in
+Linked devices as `server-admin`.
 
 ### One command
 
@@ -542,9 +540,8 @@ updates itself. The script is unversioned and changes whenever Anthropic changes
 it, and the binary it fetches is checked against a manifest from the same
 origin, so neither is pinned by this project.
 
-The signature is made in one place, the `sign` job of `release.yml`. It is the
-only job that can write to the repository and the only one given the release,
-artifact, phone-update and Android keys. It
+A build is signed in one place, the `sign` job of `release.yml`, the only job
+given the artifact, phone-update and Android keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,
 which imports only Node's own modules, so nothing a build job installed runs
 beside a key. The script refuses a key that is not the committed public key's
@@ -561,10 +558,13 @@ release; no current updater reads them.
 Only main signs. Each job that reads a secret names a GitHub environment that main
 alone may use (deploy.md § Secrets); a run on another branch builds and tests.
 
-A stable release is the dev release's files published again
-(`scripts/promote.mjs`), so its `release.json` and signature are the same
-bytes and still verify. The fixed-name copies it adds for the website are not
-in the manifest, and servers do not mirror them.
+A stable release is the dev release's files published again by `promote.yml`,
+with one line added to `release.json`, `"channel": "stable"`, and the manifest
+signed again. A development build has no such line. A server on the stable channel
+refuses a release that is not signed as stable, whatever GitHub's prerelease flag
+says; the flag only says where to look. Signing one needs the approval of the
+`stable` environment's reviewer. The fixed-name copies a stable release adds for
+the website are not in the manifest, and servers do not mirror them.
 
 The APKs are built under a key made for the run and thrown away; the sign job
 puts the Android release key's signature on them and refuses to publish one whose
@@ -585,9 +585,15 @@ dependency from reading the keys, not from putting code into what is signed.
 Both sign while the commit's tests are still running; neither result is published
 unless they pass.
 
+A desktop app the release has no new build of is carried from the last release. The
+`sign` job alone carries one (`scripts/carry-apps.sh`): that release's signature must
+verify against the committed key, and every carried file must be one it was signed over.
+So a carried app is the bytes an earlier run built and checked, whatever has been done to
+the published files since.
+
 The Mac app follows its release. `release.yml` publishes without waiting for the
-app: the release carries the last Mac app published, checked against that
-release's signature, and starts `mac-app.yml` to build the new one. Once the app is
+app: the release carries the last one published, and starts `mac-app.yml` to build
+the new one. Once the app is
 signed, notarised and run, and the commit's own release is out, that workflow's
 `publish` job takes the newest dev release, checks its signature and every file,
 swaps the Mac app's files, signs `release.json` again with the same release key and

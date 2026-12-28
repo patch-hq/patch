@@ -53,11 +53,31 @@ export function fail(opts: CommonOpts, err: unknown, exitCode = 1): never {
   process.exit(exitCode);
 }
 
-/** A refusal's own words: `error: message`, or whichever of the two its body carries. */
+/** One validation issue as `path: message`, so a 400 names the field that is wrong. */
+function issueLine(issue: unknown): string | undefined {
+  const { path, message } = (issue ?? {}) as { path?: unknown; message?: unknown };
+  if (typeof message !== 'string') return undefined;
+  const where = Array.isArray(path) ? path.join('.') : '';
+  return where.length > 0 ? `${where}: ${message}` : message;
+}
+
+/**
+ * A refusal's own words: `error: message`, or whichever of the two its body carries,
+ * then one line per validation issue (`invalid body` alone names nothing).
+ */
 function saidBy(body: unknown): string | undefined {
-  const { error, message } = (body ?? {}) as { error?: unknown; message?: unknown };
+  const { error, message, issues } = (body ?? {}) as {
+    error?: unknown;
+    message?: unknown;
+    issues?: unknown;
+  };
   const parts = [error, message].filter((p): p is string => typeof p === 'string');
-  return parts.length > 0 ? parts.join(': ') : undefined;
+  const said = parts.length > 0 ? parts.join(': ') : undefined;
+  const lines = Array.isArray(issues)
+    ? issues.map(issueLine).filter((l): l is string => l !== undefined)
+    : [];
+  if (lines.length === 0) return said;
+  return [said ?? 'invalid body', ...lines.map((l) => `  ${l}`)].join('\n');
 }
 
 export function errorMessage(err: unknown): string {

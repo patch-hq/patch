@@ -918,6 +918,13 @@ reports it to the host, so nobody can take a known number first. Xvfb exiting
 before it is ready, or a socket folder (`/tmp/.X11-unix`) another user could
 replace sockets in, fails the launch with the reason.
 
+Chromium always runs with its own sandbox on, so a page that breaks out of the
+renderer is still not the host's user. On Linux that needs a host not running
+as root and unprivileged user namespaces; Ubuntu 23.10 and later restrict
+those until an AppArmor profile grants `userns` to the Chromium binary. Where
+the sandbox cannot start, opening a page fails saying so
+(`browser_sandbox_unavailable`, 503), never with the sandbox off.
+
 Computer use is off by default. `patch_browser_mouse` and
 `patch_browser_key` (acting by screen position) refuse to run until the user
 has answered a permission card — Approve, Always allow, or Deny — the first
@@ -1793,7 +1800,6 @@ Editing. The user can change or remove one of these servers. `host.claude_mcp_sa
 | Endpoint                         | Verb | Purpose                                                                        |
 | -------------------------------- | ---- | ------------------------------------------------------------------------------ |
 | `/list`                          | GET  | Active chats                                                                   |
-| `/spawn-chat`                    | POST | Spawn a new chat in a folder                                                   |
 | `/stop-chat`                     | POST | SIGTERM a tracked chat                                                         |
 | `/stop`                          | POST | Shut the host down                                                             |
 | `/host`                          | GET  | This host's self-description — the same content as its `host.host` report      |
@@ -1828,11 +1834,11 @@ Every request carries a `Bearer`, and the bearer says who is calling. There are 
 - **The host caller** presents the local key. It is the CLI a person runs in a terminal on that host.
 - **A chat caller** presents that chat's token. It is the chat's agent: its MCP child, and the `patch` CLI run from its shell.
 
-A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). A route that names a different chat as its target (peek, send to, stop, the `/chats/*` routes) is open to both kinds of caller. A route that changes the host for every chat on it is the host caller's alone, and a chat is refused it (`403 host_only`): stopping, updating or cleaning the host, its project folders and components, Claude Code's MCP servers, and the diagnostics that drop the link or flood its buffer. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). A route that names a different chat as its target (peek, send to, stop, the `/chats/*` routes) is open to both kinds of caller. A route that changes the host for every chat on it is the host caller's alone, and a chat is refused it (`403 host_only`): stopping, updating or cleaning the host, its project folders and components, Claude Code's MCP servers, completing a folder path, and the diagnostics that drop the link or flood its buffer. Pulling a device's developer log acts on the account, so a chat needs Let agents reach other chats, folders and computers (`403 agents_control_chats_off`). A subagent is refused the routes behind the tools it is not given (`403 forbidden`). `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
 The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
 
-A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
+A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId, epoch)>`. It is derived, so the host keeps no table of tokens. The epoch is the chat's `tokenEpoch` in its `meta.json`, moved on each time the chat is archived or deleted; at 0 the chat id alone is signed. So a leaked token dies with its chat: it is refused while the chat is archived, deleted or not on this host, and an old one stays refused if the chat comes back. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
 
 The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. A tool call that names them is refused in every permission mode, but a shell that hides what it opens is not seen, so the token confines a determined agent only where the provider's sandbox stops it reading those files (`10-auth.md` § The authority of a turn, which says what is refused and what is not).
 

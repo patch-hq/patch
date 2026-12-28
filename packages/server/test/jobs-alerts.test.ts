@@ -53,7 +53,7 @@ describe('describeFailure', () => {
   it('describes a broken gate', () => {
     const d = describeFailure('gate-error', 'gate exited 2');
     expect(d.reason).toContain('gate exited 2');
-    expect(d.fix).toMatch(/gate script/);
+    expect(d.fix).toMatch(/test it/);
   });
 });
 
@@ -124,6 +124,39 @@ describe('JobAlerts', () => {
     expect(a.onRun(run('gate-error', { error: 'x', ts: 2 }))).toBe(false);
     expect(a.onRun(run('ok', { ts: 3 }))).toBe(false);
     expect(a.onRun(run('gate-error', { error: 'x', ts: 4 }))).toBe(true);
+  });
+
+  it('a check that holds again clears a broken-check alert, and an announcement is owed after the next break', () => {
+    const a = make();
+    expect(a.onRun(run('gate-error', { error: 'x', ts: 1 }))).toBe(true);
+    expect(a.onRun(run('gate-held', { ts: 2, action: { type: 'spawn', exitCode: 1 } }))).toBe(
+      false,
+    );
+    expect(a.list()).toEqual([]);
+    expect(a.onRun(run('gate-error', { error: 'x', ts: 3 }))).toBe(true);
+  });
+
+  it('a skip that never asked the check leaves a broken-check alert standing', () => {
+    const a = make();
+    a.onRun(run('gate-error', { error: 'x', ts: 1 }));
+    a.onRun(run('gate-held', { ts: 2, action: { type: 'spawn', output: 'at its limit' } }));
+    expect(a.list().map((x) => x.status)).toEqual(['gate-error']);
+  });
+
+  it('a hold does not clear a failure to hand the fire to its host', () => {
+    const a = make();
+    a.onRun(run('dispatch-error', { error: 'x', ts: 1 }));
+    a.onRun(run('gate-held', { ts: 2, action: { type: 'spawn', exitCode: 1 } }));
+    expect(a.list().map((x) => x.status)).toEqual(['dispatch-error']);
+  });
+
+  it('a different kind of failure is announced again, the same kind is not', () => {
+    const a = make();
+    expect(a.onRun(run('dispatch-error', { error: 'x', ts: 1 }))).toBe(true);
+    expect(a.onRun(run('gate-error', { error: 'y', ts: 2 }))).toBe(true);
+    expect(a.list().map((x) => x.status)).toEqual(['gate-error']);
+    expect(a.onRun(run('gate-error', { error: 'y', ts: 3 }))).toBe(false);
+    expect(a.onRun(run('dispatch-error', { error: 'z', ts: 4 }))).toBe(true);
   });
 
   it('dismiss removes the alert, once', () => {

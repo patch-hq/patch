@@ -88,7 +88,7 @@ describe('rows', () => {
     expect(dot).toHaveAttribute('title', 'Running');
   });
 
-  it('a job whose check command held its last fire is a hollow dot saying so', async () => {
+  it('a job whose check skipped its last fire is a hollow dot saying so', async () => {
     serve([
       makeJob({
         id: 'g',
@@ -99,7 +99,7 @@ describe('rows', () => {
     renderList();
     const dot = await screen.findByTestId('job-dot-g');
     expect(dot).toHaveClass('held');
-    expect(dot).toHaveAttribute('title', 'Held by its check command');
+    expect(dot).toHaveAttribute('title', 'Skipped');
   });
 
   it('the name opens the runs tab', async () => {

@@ -14,6 +14,7 @@ import { registerArtifacts } from './artifacts.js';
 import { registerBackground } from './background.js';
 import { registerScreen } from './screen.js';
 import { registerBrowser } from './browser.js';
+import { isParentsOnly } from '../chat/delegates.js';
 import { callerFromBearer } from './caller.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
@@ -24,7 +25,7 @@ import { registerExperimental } from './experimental.js';
 import { registerMeetingNotes } from './meetingNotes.js';
 import { registerManager } from './manager.js';
 import { registerDecisions } from './decisions.js';
-import { installErrorHandlers } from './errors.js';
+import { installErrorHandlers, refuse } from './errors.js';
 import { installAccessLog } from '../accessLog.js';
 import { registerDelegates } from './delegates.js';
 import { registerGoals } from './goals.js';
@@ -74,9 +75,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
       ? header.slice('Bearer '.length).trim()
       : undefined;
     const caller =
-      deps.localKey && bearer !== undefined
-        ? callerFromBearer(bearer, { localKey: deps.localKey, secret: deps.chatTokenSecret })
-        : undefined;
+      deps.localKey && bearer !== undefined ? callerFromBearer(bearer, deps) : undefined;
     if (!caller) {
       const reason = !deps.localKey
         ? 'local-key not configured'
@@ -90,6 +89,13 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
       return reply.code(401).send({ error: reason });
     }
     req.controlCaller = caller;
+    if (
+      caller.kind === 'chat' &&
+      isParentsOnly(req.method, req.routeOptions.url) &&
+      deps.daemon.delegates.isDelegate(caller.chatId)
+    ) {
+      throw refuse(403, 'forbidden', 'An agent cannot do this; only the chat that started it can.');
+    }
   });
 
   registerChats(app, kit, deps);

@@ -34,6 +34,7 @@ export function ModelField({ hostId, value, onChange, error }: Props): JSX.Eleme
         onToggle={() => setOpen(!open)}
         anchorRef={anchorRef}
         testId="job-spawn-model"
+        variant="field"
         compact
         disabled={hostId === ''}
       />

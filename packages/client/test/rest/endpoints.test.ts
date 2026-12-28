@@ -40,6 +40,7 @@ const args: Record<string, unknown[]> = {
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
   settings: [],
+  testGate: [{ gate: { hostId: 'h', folder: '/f', command: 'true' } }],
 };
 
 describe('every endpoint', () => {

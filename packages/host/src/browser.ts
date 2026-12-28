@@ -18,7 +18,6 @@
 // userDataDir, nothing written to disk, so it leaves no cookies behind.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -32,10 +31,12 @@ import { join } from 'node:path';
 import type {
   Browser,
   BrowserContext,
+  BrowserType,
   CDPSession,
   Download,
   FileChooser,
   Frame,
+  LaunchOptions,
   Locator,
   Page,
   Response,
@@ -58,6 +59,20 @@ export class BrowserNotInstalledError extends Error {
       `browser component not installed on this host: ${detail} No fallback to another browser.`,
     );
     this.name = 'BrowserNotInstalledError';
+  }
+}
+
+/** Chromium refused to start with its sandbox on. NO FALLBACK: it is never launched without one. */
+export class BrowserSandboxError extends Error {
+  readonly code = 'browser_sandbox_unavailable' as const;
+  constructor(executable: string, cause: Error) {
+    super(
+      "Chromium cannot start its sandbox on this host, and the agent's browser does not run without it. " +
+        'It needs the host to run as a user other than root, and unprivileged user namespaces. Where AppArmor ' +
+        `restricts those (Ubuntu 23.10 and later), add a profile for ${executable} that grants \`userns\`.`,
+      { cause },
+    );
+    this.name = 'BrowserSandboxError';
   }
 }
 
@@ -580,7 +595,14 @@ function setLocalStorageExpr(entries: Array<[string, string]>): string {
   return `(() => { for (const [k, v] of ${JSON.stringify(entries)}) localStorage.setItem(k, v); })()`;
 }
 
-const LAUNCH_ARGS = ['--disable-blink-features=AutomationControlled', '--disable-gpu'];
+const LAUNCH_OPTIONS = {
+  headless: false,
+  /** Playwright passes `--no-sandbox` unless this is set. */
+  chromiumSandbox: true,
+  args: ['--disable-blink-features=AutomationControlled', '--disable-gpu'],
+};
+/** What Playwright, and Chromium run as root, say when the sandbox cannot start. */
+const SANDBOX_REFUSED = /Chromium sandboxing failed!|Running as root without --no-sandbox/;
 
 export class BrowserManager {
   private readonly tabsById = new Map<string, Tab>();
@@ -845,6 +867,22 @@ export class BrowserManager {
     }
   }
 
+  /** The one way this host starts its own Chromium, whichever profile it is for. */
+  private async launchChromium<T>(
+    start: (chromium: BrowserType, options: LaunchOptions) => Promise<T>,
+  ): Promise<T> {
+    await this.checkChromiumInstalled();
+    const { chromium } = await this.playwright();
+    const env = await this.launchEnv();
+    try {
+      return await start(chromium, { ...LAUNCH_OPTIONS, ...(env ? { env } : {}) });
+    } catch (err) {
+      if (err instanceof Error && SANDBOX_REFUSED.test(err.message))
+        throw new BrowserSandboxError(chromium.executablePath(), err);
+      throw err;
+    }
+  }
+
   /**
    * A real display to launch into. Reuses one already present (a desktop
    * host); on a headless Linux host it starts its own Xvfb — once, lazily —
@@ -859,14 +897,15 @@ export class BrowserManager {
   }
 
   private openVirtualDisplay(): Promise<VirtualDisplay> {
-    const probe = spawnSync('which', ['Xvfb']);
-    if (probe.status !== 0) {
+    const opening = startVirtualDisplay({ runDir: this.opts.runDir }).catch((err: unknown) => {
+      const { code, path } = err as NodeJS.ErrnoException;
+      if (code !== 'ENOENT' || path !== 'Xvfb') throw err;
       throw new BrowserNotInstalledError(
-        'this is a headless Linux host with no DISPLAY and no Xvfb to make one. ' +
-          'Install it (e.g. `apt install xvfb`) and try again.',
+        'this Linux host has no DISPLAY, and Xvfb, which makes one, is not installed. Install the ' +
+          'package that provides it (Debian and Ubuntu: `apt install xvfb`; Fedora: ' +
+          '`dnf install xorg-x11-server-Xvfb`) and try again.',
       );
-    }
-    const opening = startVirtualDisplay({ runDir: this.opts.runDir });
+    });
     const forget = (): void => {
       if (this.virtualDisplay === opening) this.virtualDisplay = null;
     };
@@ -999,15 +1038,10 @@ export class BrowserManager {
       this.loggedInContext = context;
       return context;
     }
-    await this.checkChromiumInstalled();
-    const { chromium } = await this.playwright();
     const userDataDir = join(this.opts.root, 'profile');
-    mkdirSync(userDataDir, { recursive: true });
-    const env = await this.launchEnv();
-    const context = await chromium.launchPersistentContext(userDataDir, {
-      headless: false,
-      args: LAUNCH_ARGS,
-      ...(env ? { env } : {}),
+    const context = await this.launchChromium((chromium, options) => {
+      mkdirSync(userDataDir, { recursive: true });
+      return chromium.launchPersistentContext(userDataDir, options);
     });
     await context.addInitScript(PATCH_WEBDRIVER_INIT_SCRIPT);
     await this.installSigning(context);
@@ -1032,14 +1066,7 @@ export class BrowserManager {
       return browser;
     }
     if (this.ephemeralBrowser) return this.ephemeralBrowser;
-    await this.checkChromiumInstalled();
-    const { chromium } = await this.playwright();
-    const env = await this.launchEnv();
-    const browser = await chromium.launch({
-      headless: false,
-      args: LAUNCH_ARGS,
-      ...(env ? { env } : {}),
-    });
+    const browser = await this.launchChromium((chromium, options) => chromium.launch(options));
     browser.on('disconnected', () => {
       if (this.ephemeralBrowser === browser) {
         this.ephemeralBrowser = null;

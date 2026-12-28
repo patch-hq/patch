@@ -6,7 +6,7 @@ import type { Logger } from 'pino';
 import type { Deadlines } from './deadlines.js';
 import type { FireStore } from './fire-store.js';
 import type { Outcomes, RunTrigger } from './outcomes.js';
-import { heldByWindow } from './rules.js';
+import { heldByWindow, scheduledTrigger } from './rules.js';
 import { jobFires, type Job, type JobsInterface } from './types.js';
 import type { DispatchResult } from './dispatch-types.js';
 
@@ -77,6 +77,14 @@ export class HeldFires {
           continue;
         }
         if (!store.remove(f)) continue;
+        // Kept by an older server: a scheduled fire is skipped outside the window, and the next tick comes anyway.
+        if (scheduledTrigger(f.trigger)) {
+          logger.info(
+            { jobId, fireId: id },
+            'jobs: dropped a scheduled fire held by an older server',
+          );
+          continue;
+        }
         try {
           await this.o.dispatch(job, f.payload, f.trigger);
         } catch (err) {

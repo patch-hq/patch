@@ -671,7 +671,7 @@ describe('POST /internal/view_file (view_file)', () => {
 });
 
 describe('POST /internal/link_file (link_file)', () => {
-  const post = (app: Awaited<ReturnType<typeof setup>>['app'], caller: string, payload: unknown) =>
+  const post = (app: Awaited<ReturnType<typeof setup>>['app'], caller: string, payload: object) =>
     app.inject({ method: 'POST', url: '/internal/link_file', headers: chatAuth(caller), payload });
 
   it('acks a file outside the chat folder with its absolute path, publishing nothing', async () => {
@@ -698,12 +698,24 @@ describe('POST /internal/link_file (link_file)', () => {
     }
   });
 
-  it('publishes an inline preview for a previewable file outside the chat folder', async () => {
+  it('links a previewable file outside the chat folder without publishing what is in it', async () => {
     const { app, chatId, published } = await setup();
     try {
-      const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-preview-'));
-      writeFileSync(join(elsewhere, 'notes.md'), '# hello');
-      const res = await post(app, chatId, { file_path: join(elsewhere, 'notes.md') });
+      const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-private-'));
+      writeFileSync(join(elsewhere, 'private.md'), '# secret');
+      const res = await post(app, chatId, { file_path: join(elsewhere, 'private.md') });
+      expect(res.json()).toMatchObject({ linked: true, name: 'private.md' });
+      expect(published).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('publishes an inline preview for a previewable file in the chat folder', async () => {
+    const { app, chatId, folder, published } = await setup();
+    try {
+      writeFileSync(join(folder, 'notes.md'), '# hello');
+      const res = await post(app, chatId, { file_path: join(folder, 'notes.md') });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { previewUrl?: string; previewError?: string };
       expect(body.previewError).toBeUndefined();
@@ -715,11 +727,10 @@ describe('POST /internal/link_file (link_file)', () => {
   });
 
   it('keeps the link and reports previewError when the preview cannot be published', async () => {
-    const { app, chatId } = await setup({ publishFails: true });
+    const { app, chatId, folder } = await setup({ publishFails: true });
     try {
-      const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-preview-fail-'));
-      writeFileSync(join(elsewhere, 'notes.md'), '# hello');
-      const res = await post(app, chatId, { file_path: join(elsewhere, 'notes.md') });
+      writeFileSync(join(folder, 'notes.md'), '# hello');
+      const res = await post(app, chatId, { file_path: join(folder, 'notes.md') });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { linked: boolean; previewUrl?: string; previewError?: string };
       expect(body.linked).toBe(true);

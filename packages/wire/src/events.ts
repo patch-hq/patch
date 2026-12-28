@@ -8276,7 +8276,7 @@ export type PatchJobToggleEvent = z.infer<typeof PatchJobToggleEvent>;
 // ---------------------------------------------------------------------------
 // Jobs RPC bridge (group 10 BLOCKER B.8 + B.9).
 //
-// The host's MCP child invokes `patch_job_*` tools that hit the host's
+// The host runs `patch jobs …` commands that hit the host's
 // UDS. The host then needs to relay the mutation upstream to the SERVER
 // (which is the canonical owner of `/data/jobs/*.json`). The transport is
 // the existing host-link WebSocket; the protocol is a request/response
@@ -8315,6 +8315,24 @@ export const PatchJobsRequestEvent = z
   })
   .strict();
 export type PatchJobsRequestEvent = z.infer<typeof PatchJobsRequestEvent>;
+
+/**
+ * Ask the server to run something now: a job's action (`run`), or a check on its own (`testGate`).
+ * An event of its own because `patch.jobs.request` has a closed list of ops, which an older server
+ * would refuse to see grow. Answered by `patch.jobs.response`.
+ */
+export const PatchJobsRunRequestEvent = z
+  .object({
+    type: z.literal('patch.jobs.run.request'),
+    requestId: z.string().min(1),
+    op: openEnum(['run', 'testGate']),
+    /** For run: the target jobId. */
+    jobId: z.string().min(1).optional(),
+    /** For testGate: `{ gate }`. */
+    body: z.unknown().optional(),
+  })
+  .strict();
+export type PatchJobsRunRequestEvent = z.infer<typeof PatchJobsRunRequestEvent>;
 
 export const PatchJobsResponseEvent = z
   .object({
@@ -12042,6 +12060,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchJobDeleteEvent,
   PatchJobToggleEvent,
   PatchJobsRequestEvent,
+  PatchJobsRunRequestEvent,
   PatchJobsResponseEvent,
   PatchWebhooksRequestEvent,
   PatchWebhooksResponseEvent,
@@ -12417,6 +12436,7 @@ export const EVENT_SCHEMAS = {
   'patch.job_delete': PatchJobDeleteEvent,
   'patch.job_toggle': PatchJobToggleEvent,
   'patch.jobs.request': PatchJobsRequestEvent,
+  'patch.jobs.run.request': PatchJobsRunRequestEvent,
   'patch.jobs.response': PatchJobsResponseEvent,
   'patch.webhooks.request': PatchWebhooksRequestEvent,
   'patch.webhooks.response': PatchWebhooksResponseEvent,
@@ -12817,6 +12837,7 @@ export const EVENT_DIRECTIONS = {
   'patch.job_delete': UNSENT,
   'patch.job_toggle': UNSENT,
   'patch.jobs.request': HOST_TO_SERVER,
+  'patch.jobs.run.request': HOST_TO_SERVER,
   'patch.jobs.response': SERVER_TO_HOST,
   'patch.webhooks.request': HOST_TO_SERVER,
   'patch.webhooks.response': SERVER_TO_HOST,

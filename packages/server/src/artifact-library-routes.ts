@@ -170,7 +170,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
     ) => {
       const { chatId, artifactId } = req.params;
       const base = join(deps.artifactsDir, chatId, artifactId);
-      if (!safeChatId(chatId) || !inFolder(artifactId) || !existsSync(`${base}.html`)) {
+      if (!inFolder(artifactId) || !existsSync(`${base}.html`)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const access = links.access(req, chatId, artifactId);

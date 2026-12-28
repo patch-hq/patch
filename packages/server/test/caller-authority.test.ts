@@ -18,7 +18,6 @@ import {
 } from '../src/caller/authority.js';
 import { SURFACE_SCOPES, type Scope } from '../src/caller/caller.js';
 import { ROUTES } from '../src/caller/routes.js';
-import { PERSONS_APP } from '../src/jobs/outside-access.js';
 import { authed, called, hostAuthed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
@@ -223,9 +222,8 @@ describe('each kind of caller', () => {
       Object.entries(SURFACE_SCOPES)
         .filter(([, scopes]) => scopes.includes(scope))
         .map(([kind]) => kind);
-    expect(new Set(holding('person'))).toEqual(PERSONS_APP);
-    expect(holding('mint').filter((kind) => !PERSONS_APP.has(kind))).toEqual([]);
-    expect(holding('mint')).not.toContain('screen');
+    expect(holding('person').sort()).toEqual(['desktop', 'mobile', 'screen', 'web']);
+    expect(holding('mint').sort()).toEqual(['desktop', 'mobile', 'web']);
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {
@@ -250,6 +248,7 @@ describe('each kind of caller', () => {
       ['PATCH', '/api/jobs/j1'],
       ['DELETE', '/api/jobs/j1'],
       ['POST', '/api/jobs/j1/run'],
+      ['POST', '/api/jobs/gate-test'],
       ['GET', '/api/hooks'],
       ['POST', '/api/hooks'],
       ['GET', '/api/hooks/h1'],
@@ -328,6 +327,14 @@ describe('a host through its link', () => {
       ['POST', '/api/hooks', 'POST /api/hooks', {}],
       ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id', undefined],
       ['POST', '/api/jobs', 'POST /api/jobs', {}],
+      // A check is a command run on a host unasked, so it is barred from whoever is barred from a draft run.
+      ['POST', '/api/jobs/j1/run', 'POST /api/jobs/:id/run', { draft: {} }],
+      [
+        'POST',
+        '/api/jobs/gate-test',
+        'POST /api/jobs/gate-test',
+        { gate: { hostId: 'host-a', folder: '/', command: 'true' } },
+      ],
       ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
       ['DELETE', '/api/memories/m1', 'DELETE /api/memories/:id', undefined],
       ['GET', '/api/chats/some-chat', 'GET /api/chats/:id', undefined],
@@ -348,6 +355,14 @@ describe('a host through its link', () => {
       });
     }
     expect(rig.registry.isRegisteredHost('host-b')).toBe(true);
+  });
+
+  it('is not its agents: a route that gives an agent no entry is closed to one', async () => {
+    const path = '/api/server-move/keys?moveId=m1';
+    const agent = await rig.bridge('host-a', 'GET', path, undefined, 'some-chat');
+    expect(agent.status).toBe(403);
+    expect(agent.body).toMatchObject({ error: 'host_only' });
+    expect((await rig.bridge('host-a', 'GET', path)).status).not.toBe(403);
   });
 
   it('opens to a host every path its chat commands ask for, and not snooze', async () => {

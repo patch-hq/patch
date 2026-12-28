@@ -527,6 +527,77 @@ describe('GeminiLiveSession — pass to agent', () => {
   });
 });
 
+describe('GeminiLiveSession — a spoken answer to a permission', () => {
+  /** A call that has just said "Yes or no?" about a waiting request, heard to its end. */
+  async function asked() {
+    const clock = { ms: 1 };
+    const made = makeDeps({ now: () => clock.ms });
+    const waiting = [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+    const answers: Array<[string, boolean]> = [];
+    made.link.waitingApprovals = () => waiting;
+    made.link.answerApproval = (id, approve) => {
+      answers.push([id, approve]);
+      waiting.length = 0;
+    };
+    const session = openGeminiLive(makeInit(), made.deps);
+    const ws = await openSession(session, made.lastWs);
+    const hear = (text: string, finished?: boolean): void =>
+      ws.serverSend({ serverContent: { inputTranscription: { text, finished } } });
+    const reply = (text: string): void => {
+      const data = Buffer.alloc(480).toString('base64');
+      ws.serverSend({
+        serverContent: {
+          outputTranscription: { text },
+          modelTurn: { parts: [{ inlineData: { data } }] },
+        },
+      });
+    };
+    const handOff = (request: string): void => {
+      const call = { id: 'c1', name: PASS_TO_AGENT_TOOL_NAME, args: { request } };
+      ws.serverSend({ toolCall: { functionCalls: [call] } });
+    };
+    const endTurn = (): void => {
+      ws.serverSend({ serverContent: { turnComplete: true } });
+      clock.ms += 5_000;
+    };
+    await vi.waitFor(() => expect(clientTurns(ws)).toHaveLength(1));
+    reply('It wants to delete the build folder. Yes or no?');
+    endTurn();
+    return { ...made, ws, answers, hear, reply, handOff, endTurn };
+  }
+
+  test.each(['reply audio', 'a tool call'])(
+    '"okay", then %s, then ", and also do X" approves nothing, and X is handed off',
+    async (between) => {
+      const { ws, answers, passed, hear, reply, handOff, endTurn } = await asked();
+      hear('okay');
+      if (between === 'reply audio') reply('Sure.');
+      else handOff('do X');
+      hear(', and also do X');
+      if (between === 'reply audio') handOff('do X');
+      await vi.waitFor(() => expect(passed).toHaveLength(1));
+      expect(answers).toEqual([]);
+      // It is not asked aloud again: it is said once more, to be answered on its card.
+      endTurn();
+      hear('what is the time');
+      endTurn();
+      expect(clientTurns(ws).slice(1)).toEqual([expect.stringContaining('on its card')]);
+    },
+  );
+
+  test('a yes Gemini marked finished approves; a no needs no mark, and what follows it is handed off', async () => {
+    const yes = await asked();
+    yes.hear('okay', true);
+    yes.reply('Right.');
+    expect(yes.answers).toEqual([['r1', true]]);
+    const no = await asked();
+    no.hear('no');
+    no.handOff('use the other file');
+    await vi.waitFor(() => expect(no.passed).toHaveLength(1));
+    expect(no.answers).toEqual([['r1', false]]);
+  });
+});
+
 describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
   test('the user’s words stream to the surface as partials while Gemini hears them', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();

@@ -1,0 +1,20 @@
+# Ubuntu restricts the user namespaces Chromium's sandbox needs. This allows them
+# to Playwright's Chromium alone, as a host on Ubuntu has to (spec/02-host.md § Browser).
+
+name: chromium-sandbox
+description: Let Playwright's Chromium start its sandbox
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo tee /etc/apparmor.d/playwright-chromium <<'PROFILE'
+        abi <abi/4.0>,
+        include <tunables/global>
+
+        profile playwright-chromium @{HOME}/.cache/ms-playwright/chromium*/**/{chrome,chrome-headless-shell} flags=(unconfined) {
+          userns,
+        }
+        PROFILE
+        sudo apparmor_parser -r /etc/apparmor.d/playwright-chromium

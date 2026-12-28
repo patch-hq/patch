@@ -341,7 +341,7 @@ describe('OpenAIRealtimeSession', () => {
     expect(passed).toHaveLength(1);
     // The line is quiet again, so the request is said again, and a yes before that counts for nothing.
     expect(asked()).toBe(2);
-    session.userSaid('yes');
+    session.userSaid('yes', { finished: true });
     expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
