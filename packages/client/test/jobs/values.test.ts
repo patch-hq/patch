@@ -299,7 +299,7 @@ describe('preview', () => {
 
 describe('words for a run and a test', () => {
   it('a held fire is Skipped and a broken check is Check broke, each with its reason', () => {
-    expect(runWords({ status: 'gate-held', error: 'Nothing new' })).toEqual({
+    expect(runWords({ status: 'gate-held', action: { output: 'Nothing new\n' } })).toEqual({
       label: 'Skipped',
       reason: 'Nothing new',
       line: 'Skipped: Nothing new',

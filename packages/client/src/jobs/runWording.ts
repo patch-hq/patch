@@ -25,10 +25,19 @@ export interface RunWords {
   line: string;
 }
 
-/** The words for one run row. `error` is the reason the server recorded. */
-export function runWords(run: { status: JobRunStatus; error?: string }): RunWords {
+/**
+ * The words for one run row. A fault's reason is the row's `error`. A skip is not an error: its
+ * reason is what the check printed, or why it was not asked, which the server keeps as the output.
+ */
+export function runWords(run: {
+  status: JobRunStatus;
+  error?: string;
+  action?: { output?: string };
+}): RunWords {
   const label = RUN_LABEL[run.status];
-  const reason = run.error !== undefined && run.error.trim() !== '' ? run.error : null;
-  const line = run.status === 'gate-held' && reason !== null ? `${label}: ${reason}` : label;
+  const held = run.status === 'gate-held';
+  const said = (held ? run.action?.output : run.error)?.trim();
+  const reason = said ? said : null;
+  const line = held && reason !== null ? `${label}: ${reason}` : label;
   return { label, reason, line };
 }
