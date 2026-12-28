@@ -12,6 +12,8 @@ export const HELD_ROWS = 500;
 
 export interface Held {
   row: ChatSummary;
+  /** The row as last written: what surfaces are sent, so none is sent one older than it already has. */
+  stored?: ChatSummary;
   turn?: TurnDetails;
 }
 
@@ -50,7 +52,7 @@ export class HeldRows {
     });
     if (row === undefined) return undefined;
     // A spawn or another open may have held it while the read was out; the held one is newer.
-    return (this.rows.get(chatId) ?? this.hold(chatId, { row })).row;
+    return (this.rows.get(chatId) ?? this.hold(chatId, { row, stored: row })).row;
   }
 
   hold(chatId: string, held: Held): Held {
@@ -104,6 +106,7 @@ export class HeldRows {
     return this.enqueue(next.chatId, async () => {
       const stored = await this.roster.upsert(next);
       const held = this.rows.get(next.chatId);
+      if (held) held.stored = stored;
       if (held?.row === next) held.row = { ...next, feedPos: stored.feedPos };
       return stored;
     });
