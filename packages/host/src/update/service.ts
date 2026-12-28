@@ -37,7 +37,7 @@ import {
 } from './record.js';
 import { pruneVersions } from './prune.js';
 import { reconcile, updateWorkRoot } from './reconcile.js';
-import { pruneStaged, stageUpdate, stagedBuild } from './stage.js';
+import { isVersion, pruneStaged, stageUpdate, stagedBuild } from './stage.js';
 
 export interface ApplyResult {
   applied: boolean;
@@ -396,6 +396,13 @@ export class UpdateService {
   swapToStaged(version: string | null): void {
     const { logger, patchHome } = this.deps;
     if (!version || version === this.deps.version || !this.deps.autoUpdateHosts()) return;
+    if (!isVersion(version)) {
+      logger.error(
+        { version },
+        'self-update: the server says it is restarting into something that is not a version; refusing it',
+      );
+      return;
+    }
     if (this.rejected(version)) {
       logger.info({ version }, 'self-update: not installing the staged build (it was put back)');
       return;
