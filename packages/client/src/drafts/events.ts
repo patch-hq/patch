@@ -20,10 +20,14 @@ export function registerDraftEvents(conn: Connection): void {
 
   conn.own('composer_draft.list', (e) => afterReload(() => composer().applyDraftList(e.drafts)));
   conn.own('composer_draft.updated', (e) =>
-    afterReload(() => composer().applyDraftUpdated(e.chatId, e.text, e.updatedAt, e.from)),
+    afterReload(() =>
+      composer().applyDraftUpdated(e.chatId, e.text, e.updatedAt, e.from, e.instead === true),
+    ),
   );
   conn.own('composer_draft.cleared', (e) =>
-    afterReload(() => composer().applyDraftCleared(e.chatId, e.updatedAt, e.from)),
+    afterReload(() =>
+      composer().applyDraftCleared(e.chatId, e.updatedAt, e.from, e.instead === true),
+    ),
   );
   conn.own('composer_draft.attachments_list', (e) =>
     attachments().applyList(
@@ -37,10 +41,10 @@ export function registerDraftEvents(conn: Connection): void {
 
   conn.own('new_chat_draft.list', (e) => afterReload(() => newChat().applyList(e.drafts)));
   conn.own('new_chat_draft.updated', (e) =>
-    afterReload(() => newChat().applyUpdated(e.draft, e.updatedAt, e.from)),
+    afterReload(() => newChat().applyUpdated(e.draft, e.updatedAt, e.from, e.instead === true)),
   );
   conn.own('new_chat_draft.removed', (e) =>
-    afterReload(() => newChat().applyRemoved(e.id, e.updatedAt, e.from)),
+    afterReload(() => newChat().applyRemoved(e.id, e.updatedAt, e.from, e.instead === true)),
   );
   conn.own('new_chat_draft.attachments_list', (e) =>
     attachments().applyList(

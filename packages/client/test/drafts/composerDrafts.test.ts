@@ -17,7 +17,13 @@ const store = () => useComposerDraftStore.getState();
 const set = (chatId: string, text: string) => ({ type: 'composer_draft.set', chatId, text });
 const clear = (chatId: string) => ({ type: 'composer_draft.clear', chatId });
 const wait = (ms = DRAFT_SEND_DEBOUNCE_MS) => vi.advanceTimersByTimeAsync(ms);
-const sent = () => wire.sent.map((e) => (e as { event?: unknown }).event ?? e);
+/** The frames sent, without the times a write carries: those are checked on their own. */
+const sent = () =>
+  wire.sent.map((e) => {
+    const frame = ((e as { event?: object }).event ?? e) as Record<string, unknown>;
+    const { at: _at, sentAt: _sentAt, ...rest } = frame;
+    return rest;
+  });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -138,11 +144,20 @@ describe('telling the server', () => {
   });
 
   it('sends nothing for text the server has since answered, or typed again unchanged', async () => {
-    setComposerDraft('c', 'hello');
     store().applyDraftUpdated('c', 'hello', Date.now() + 1);
     setComposerDraft('c', 'hello');
     await wait();
     expect(sent()).toEqual([]);
+  });
+
+  it('puts the time of the edit on the write, and the clock as it leaves', async () => {
+    const typed = Date.now();
+    setComposerDraft('c', 'hello');
+    await wait(1000);
+    const frame = wire.sent[0] as { event?: Record<string, unknown> };
+    const event = frame.event ?? (frame as Record<string, unknown>);
+    expect(event['at']).toBe(typed);
+    expect(event['sentAt']).toBe(typed + DRAFT_SEND_DEBOUNCE_MS);
   });
 
   it('sends an emptied draft at once', async () => {
@@ -220,14 +235,25 @@ describe('what the server tells us', () => {
     expect([getComposerDraft('gone'), getComposerDraft('owed')]).toEqual(['', 'typed']);
   });
 
-  it('does not let an older snapshot or echo replace an edit still owed', async () => {
+  it('takes nothing, however it is stamped, while an edit is owed: the server answers that edit', async () => {
     setComposerDraft('c', 'mine');
     store().applyDraftList([{ chatId: 'c', text: 'server', updatedAt: 1 }]);
     store().applyDraftUpdated('c', 'older echo', 1);
     store().applyDraftCleared('c', 1);
-    expect(getComposerDraft('c')).toBe('mine');
     store().applyDraftUpdated('c', 'typed later elsewhere', Date.now() + 1000);
-    expect(getComposerDraft('c')).toBe('typed later elsewhere');
+    expect(getComposerDraft('c')).toBe('mine');
+  });
+
+  it('takes what the server holds instead of a write of its own that lost, and says what it replaced', async () => {
+    setComposerDraft('c', 'mine, made earlier');
+    await wait();
+    store().applyDraftUpdated('c', 'theirs, made later', Date.now(), undefined, true);
+    expect(getComposerDraft('c')).toBe('theirs, made later');
+    // Nothing typed vanishes without a trace: the replaced text is said, and can be put back.
+    expect(toasts.errors.at(-1)).toMatchObject({
+      title: errorCopy.title('draftReplaced'),
+      opts: { detail: 'mine, made earlier' },
+    });
   });
 });
 
@@ -246,15 +272,15 @@ describe('a draft that was sent', () => {
     expect(sent()).toEqual([clear('a')]);
   });
 
-  it('stops owing once the server says where the draft stands', async () => {
+  it('keeps owing until the server has answered the write, whatever it is told meanwhile', async () => {
     usePresenceStore.setState({ connection: 'offline' });
     clearComposerDraft('a');
     setComposerDraft('a', 'x');
     await wait();
     expect(outbox.list().length).toBeGreaterThan(0);
     store().applyDraftUpdated('a', 'theirs', Date.now() + 1000);
-    expect(outbox.list()).toEqual([]);
-    expect(getComposerDraft('a')).toBe('theirs');
+    expect(outbox.list().length).toBeGreaterThan(0);
+    expect(getComposerDraft('a')).toBe('x');
   });
 });
 
@@ -288,12 +314,23 @@ describe('a composer being typed in is never overwritten', () => {
     expect(getComposerDraft('c')).toBe('typed since');
   });
 
-  it('applies a held clear on blur as an emptied composer', async () => {
+  it('shows what is typed on blur when an edit is still owed, whatever was held: the server answers that edit', async () => {
     setComposerDraft('c', 'mine');
     store().applyDraftCleared('c', Date.now() + 10_000);
+    expect(store().setFocused('c', false)).toBeUndefined();
     expect(getComposerDraft('c')).toBe('mine');
-    expect(store().setFocused('c', false)).toBe('');
-    expect(getComposerDraft('c')).toBe('');
+  });
+
+  it('applies the answer to a write that lost on blur, and says what it replaced', async () => {
+    setComposerDraft('c', 'mine, made earlier');
+    await wait();
+    store().applyDraftUpdated('c', 'theirs, made later', Date.now(), undefined, true);
+    // Under the cursor nothing changes until the typing stops.
+    expect(getComposerDraft('c')).toBe('mine, made earlier');
+    expect(toasts.errors).toEqual([]);
+    expect(store().setFocused('c', false)).toBe('theirs, made later');
+    expect(getComposerDraft('c')).toBe('theirs, made later');
+    expect(toasts.errors.at(-1)?.opts?.detail).toBe('mine, made earlier');
   });
 
   it('applies a clear at once when nothing typed here is unconfirmed, and tells the composer', async () => {
@@ -394,7 +431,7 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
     expect(outbox.list()).toHaveLength(2);
     changeFrames.result({ type: 'change.result', id: first.id, outcome: 'done' });
     await wait(0);
-    expect((wire.sent.at(-1) as { event: unknown }).event).toEqual(set('c', 'one two'));
+    expect(sent().at(-1)).toEqual(set('c', 'one two'));
   });
 
   it('does not overwrite the typing under the cursor when it is focused', async () => {
@@ -418,11 +455,11 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
     expect(outbox.list().length).toBeGreaterThan(0);
   });
 
-  it('still judges a change from another surface by its time', async () => {
+  it('takes nothing from another surface while its own edits are owed: the server answers them', async () => {
     await twoEdits();
     store().applyDraftUpdated('c', 'elsewhere', Date.now() + 2000, 'other');
-    expect(getComposerDraft('c')).toBe('elsewhere');
-    expect(outbox.list()).toEqual([]);
+    expect(getComposerDraft('c')).toBe('one two');
+    expect(outbox.list()).toHaveLength(2);
   });
 });
 
@@ -464,17 +501,24 @@ describe('after the app is closed and opened again', () => {
     client.usePresenceStore.setState({ connection: 'connected' });
     client.outbox.reconnected();
     await vi.advanceTimersByTimeAsync(0);
-    expect(m.wire.sent.map((e) => (e as { event?: unknown }).event ?? e)).toEqual([
-      set('c', 'typed offline'),
-    ]);
-    // A later update from another surface, newer than the typing, is then taken as usual.
+    expect(
+      m.wire.sent.map((e) => {
+        const {
+          at: _at,
+          sentAt: _sentAt,
+          ...rest
+        } = ((e as { event?: object }).event ?? e) as Record<string, unknown>;
+        return rest;
+      }),
+    ).toEqual([set('c', 'typed offline')]);
+    // The server held a newer edit made elsewhere: the answer to that write is what it holds instead, taken at once.
     client.useComposerDraftStore
       .getState()
-      .applyDraftUpdated('c', 'elsewhere', Date.now() + 5000, 'other');
+      .applyDraftUpdated('c', 'elsewhere', Date.now() + 5000, undefined, true);
     expect(client.getComposerDraft('c')).toBe('elsewhere');
   });
 
-  it('judges an edit made before the restart by when it was made, not as never', async () => {
+  it('still owes an edit made before the restart: an update does not replace it', async () => {
     usePresenceStore.setState({ connection: 'offline' });
     setComposerDraft('c', 'typed offline');
     await wait();
@@ -490,8 +534,9 @@ describe('after the app is closed and opened again', () => {
     for (const [key, value] of Object.entries(seed)) m.memory.set(key, value);
     const client = await import('../../src/index.js');
     await client.outbox.resume();
-    // A live update stamped before the typing does not beat it.
+    // A live update does not replace it, whatever it is stamped: the server answers the edit when it is sent.
     client.useComposerDraftStore.getState().applyDraftUpdated('c', 'old', typedAt - 5000, 'other');
+    client.useComposerDraftStore.getState().applyDraftUpdated('c', 'new', typedAt + 5000, 'other');
     expect(client.getComposerDraft('c')).toBe('typed offline');
   });
 });

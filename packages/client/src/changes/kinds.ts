@@ -56,7 +56,14 @@ export const changeKinds = {
     lane: (b) => b.lane,
     replaces: true,
     background: true,
-    send: (b, signal, id) => frame(id, b.event, signal),
+    // `at` was fixed when the person made the edit; `sentAt` is this clock as it leaves, so the server can place the
+    // edit on its own clock, and the newest edit wins whatever order the writes arrive in.
+    send: (b, signal, id) =>
+      frame(
+        id,
+        'at' in b.event ? ({ ...b.event, sentAt: Date.now() } as WireEvent) : b.event,
+        signal,
+      ),
   }),
   /**
    * An answer to a permission or question card. The card resolves the moment it is tapped, so the answer is held

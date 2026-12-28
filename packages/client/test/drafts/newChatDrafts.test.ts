@@ -11,7 +11,13 @@ import { attachments, dictating, memory, platformBase, toasts, wire } from '../m
 
 const store = () => useNewChatDraftStore.getState();
 const wait = (ms = DRAFT_SEND_DEBOUNCE_MS) => vi.advanceTimersByTimeAsync(ms);
-const sent = () => wire.sent.map((e) => (e as { event?: unknown }).event ?? e);
+/** The frames sent, without the times a write carries: those are checked on their own. */
+const sent = () =>
+  wire.sent.map((e) => {
+    const frame = ((e as { event?: object }).event ?? e) as Record<string, unknown>;
+    const { at: _at, sentAt: _sentAt, ...rest } = frame;
+    return rest;
+  });
 const body = (id: string, text: string, extra: object = {}) => ({ id, folder: '', text, ...extra });
 const set = (id: string, text: string, extra: object = {}) => ({
   type: 'new_chat_draft.set',
@@ -250,6 +256,10 @@ describe('what the server tells us', () => {
 
   it('holds updates for a draft being typed in and applies them on blur if newer', async () => {
     const id = start('mine');
+    await wait();
+    // The server has answered the write.
+    for (const e of outbox.list())
+      outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
     store().setFocused(id, true);
     expect(store().isFocused(id)).toBe(true);
     store().applyUpdated(body(id, 'theirs'), Date.now() + 10_000);
@@ -330,11 +340,28 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
     expect(store().get(id)?.text).toBe('again');
   });
 
-  it('still judges a change from another surface by its time', async () => {
+  it('takes nothing from another surface while its own edit is owed: the server answers it', async () => {
     const id = store().create('/work');
     store().update(id, { text: 'one' });
     await wait();
     store().applyUpdated(body(id, 'theirs', { folder: '/work' }), Date.now() + 2000, 'other');
-    expect(store().get(id)?.text).toBe('theirs');
+    expect(store().get(id)?.text).toBe('one');
+  });
+
+  it('takes what the server holds instead of a write of its own that lost, and says what it replaced', async () => {
+    const id = store().create('/work');
+    store().update(id, { text: 'mine, made earlier' });
+    await wait();
+    store().applyUpdated(
+      body(id, 'theirs, made later', { folder: '/work' }),
+      Date.now(),
+      undefined,
+      true,
+    );
+    expect(store().get(id)?.text).toBe('theirs, made later');
+    expect(toasts.errors.at(-1)?.opts?.detail).toBe('mine, made earlier');
+    // A removal that won is taken the same way.
+    store().applyRemoved(id, Date.now(), undefined, true);
+    expect(store().get(id)).toBeUndefined();
   });
 });

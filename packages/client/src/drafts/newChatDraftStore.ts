@@ -7,6 +7,7 @@ import { createAccountStore } from '../stores/accountStore.js';
 import { errorCopy, type NewChatDraftBody, type WireEvent } from '@patch/wire';
 import { draftsPlatform, platform, whenConfigured } from '../platform.js';
 import { draftRefused, storageWorked } from '../lib/storageRefused.js';
+import { sayReplaced } from './replaced.js';
 import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
@@ -156,8 +157,8 @@ interface NewChatDraftStore {
   /** Whether the draft has focus. On blur, returns the draft's text if a newer server update was held back meanwhile. */
   setFocused(id: string, focused: boolean): string | undefined;
   applyList(entries: Entry[]): void;
-  applyUpdated(draft: NewChatDraftBody, updatedAt: number, from?: string): void;
-  applyRemoved(id: string, updatedAt: number, from?: string): void;
+  applyUpdated(draft: NewChatDraftBody, updatedAt: number, from?: string, instead?: boolean): void;
+  applyRemoved(id: string, updatedAt: number, from?: string, instead?: boolean): void;
   _reset(): void;
 }
 
@@ -186,6 +187,17 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
     const drafts = { ...get().drafts };
     delete drafts[id];
     return drafts;
+  };
+
+  /** What the server holds for the draft is now what is here; when it is the answer to a write that lost, say what it replaced. */
+  const take = (id: string, draft: NewChatDraft | null, instead: boolean): void => {
+    const mine = get().drafts[id]?.text;
+    if (instead && mine !== undefined && mine !== draft?.text) {
+      sayReplaced(mine, () => get().update(id, { text: mine }));
+    }
+    if (draft === null) {
+      if (id in get().drafts) commit(without(id));
+    } else commit({ ...get().drafts, [id]: draft }, [id]);
   };
 
   return {
@@ -259,8 +271,7 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
     setFocused(id, focused) {
       const update = sync.focus(id, focused);
       if (!update) return undefined;
-      if (update.value === null) commit(without(id));
-      else replace(id, update.value);
+      take(id, update.value, update.instead);
       return update.value?.text ?? '';
     },
 
@@ -270,7 +281,7 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       for (const e of entries) {
         if (sync.owes(e.id)) continue;
         const draft = fromServer(e, drafts[e.id]);
-        if (sync.isFocused(e.id)) sync.hold(e.id, draft, e.updatedAt);
+        if (sync.isFocused(e.id)) sync.hold(e.id, draft);
         else drafts[e.id] = draft;
       }
       for (const id of Object.keys(drafts)) {
@@ -289,21 +300,17 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       );
     },
 
-    applyUpdated(body, updatedAt, from) {
-      if (sync.isOwnEcho(body.id, from)) return;
+    applyUpdated(body, updatedAt, _from, instead = false) {
       const draft = fromServer({ ...body, updatedAt }, get().drafts[body.id]);
-      if (sync.isFocused(body.id)) return sync.holdUpdate(body.id, draft, updatedAt);
-      if (sync.owesNewerEdit(body.id, updatedAt)) return;
-      sync.settle(body.id);
-      commit({ ...get().drafts, [body.id]: draft }, [body.id]);
+      if (sync.isFocused(body.id)) return sync.hold(body.id, draft, instead);
+      if (sync.blocks(body.id, instead)) return;
+      take(body.id, draft, instead);
     },
 
-    applyRemoved(id, updatedAt, from) {
-      if (sync.isOwnEcho(id, from)) return;
-      if (sync.isFocused(id)) return sync.holdUpdate(id, null, updatedAt);
-      if (sync.owesNewerEdit(id, updatedAt)) return;
-      sync.settle(id);
-      if (id in get().drafts) commit(without(id));
+    applyRemoved(id, _updatedAt, _from, instead = false) {
+      if (sync.isFocused(id)) return sync.hold(id, null, instead);
+      if (sync.blocks(id, instead)) return;
+      take(id, null, instead);
     },
 
     _reset() {

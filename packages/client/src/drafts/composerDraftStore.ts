@@ -7,6 +7,7 @@ import type { WireEvent } from '@patch/wire';
 import { chatRemoved } from '../chat/store.js';
 import { platform, whenConfigured } from '../platform.js';
 import { draftRefused, storageWorked } from '../lib/storageRefused.js';
+import { sayReplaced } from './replaced.js';
 import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
@@ -58,8 +59,14 @@ interface ComposerDraftStore {
   /** Whether the composer has focus. On blur, returns the text to show if a newer server update was held back meanwhile. */
   setFocused(chatId: string, focused: boolean): string | undefined;
   applyDraftList(drafts: { chatId: string; text: string; updatedAt: number }[]): void;
-  applyDraftUpdated(chatId: string, text: string, updatedAt: number, from?: string): void;
-  applyDraftCleared(chatId: string, updatedAt: number, from?: string): void;
+  applyDraftUpdated(
+    chatId: string,
+    text: string,
+    updatedAt: number,
+    from?: string,
+    instead?: boolean,
+  ): void;
+  applyDraftCleared(chatId: string, updatedAt: number, from?: string, instead?: boolean): void;
   _reset(): void;
 }
 
@@ -70,6 +77,15 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
     else drafts[chatId] = text;
     persist(chatId, text);
     set(push ? { drafts, external: pushed(chatId, text ?? '') } : { drafts });
+  };
+  /** What the server holds for the draft is now what is here; when it is the answer to a write that lost, say what it replaced. */
+  const take = (chatId: string, text: string | null, instead: boolean): void => {
+    const mine = get().drafts[chatId];
+    if (instead && mine !== undefined && mine !== text) {
+      sayReplaced(mine, () => get().setDraft(chatId, mine));
+    }
+    if (text === null && !(chatId in get().drafts)) return;
+    put(chatId, text ?? undefined, instead && text === null);
   };
   const pushed = (chatId: string, text: string) => ({
     ...get().external,
@@ -110,16 +126,16 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
     setFocused(chatId, focused) {
       const update = sync.focus(chatId, focused);
       if (!update) return undefined;
-      put(chatId, update.value ?? undefined);
+      take(chatId, update.value, update.instead);
       return update.value ?? '';
     },
 
     applyDraftList(entries) {
       const incoming = new Set(entries.map((e) => e.chatId));
       const drafts = { ...get().drafts };
-      for (const { chatId, text, updatedAt } of entries) {
+      for (const { chatId, text } of entries) {
         if (sync.owes(chatId)) continue;
-        if (sync.isFocused(chatId)) sync.hold(chatId, text, updatedAt);
+        if (sync.isFocused(chatId)) sync.hold(chatId, text);
         else {
           drafts[chatId] = text;
           persist(chatId, text);
@@ -133,27 +149,23 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       set({ drafts });
     },
 
-    applyDraftUpdated(chatId, text, updatedAt, from) {
-      if (sync.isOwnEcho(chatId, from)) return;
-      if (sync.isFocused(chatId)) return sync.holdUpdate(chatId, text, updatedAt);
-      if (sync.owesNewerEdit(chatId, updatedAt)) return;
-      sync.settle(chatId);
-      put(chatId, text);
+    applyDraftUpdated(chatId, text, _updatedAt, _from, instead = false) {
+      if (sync.isFocused(chatId)) return sync.hold(chatId, text, instead);
+      if (sync.blocks(chatId, instead)) return;
+      take(chatId, text, instead);
     },
 
-    applyDraftCleared(chatId, updatedAt, from) {
-      if (sync.isOwnEcho(chatId, from)) return;
+    applyDraftCleared(chatId, _updatedAt, _from, instead = false) {
       if (sync.isFocused(chatId)) {
         // Nothing typed here is unconfirmed, so the text on screen is the draft that was just sent or emptied elsewhere.
-        if (!sync.owes(chatId) && updatedAt >= sync.editedAt(chatId)) {
+        if (!instead && !sync.owes(chatId)) {
           sync.drop(chatId);
           put(chatId, undefined, true);
-        } else sync.holdUpdate(chatId, null, updatedAt);
+        } else sync.hold(chatId, null, instead);
         return;
       }
-      if (sync.owesNewerEdit(chatId, updatedAt)) return;
-      sync.settle(chatId);
-      if (chatId in get().drafts) put(chatId, undefined);
+      if (sync.blocks(chatId, instead)) return;
+      take(chatId, null, instead);
     },
 
     _reset() {

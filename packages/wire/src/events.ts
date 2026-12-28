@@ -5758,6 +5758,13 @@ export const ComposerDraftSetEvent = z
     type: z.literal('composer_draft.set'),
     chatId: z.string().min(1),
     text: z.string(),
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type ComposerDraftSetEvent = z.infer<typeof ComposerDraftSetEvent>;
@@ -5772,6 +5779,13 @@ export const ComposerDraftClearEvent = z
   .object({
     type: z.literal('composer_draft.clear'),
     chatId: z.string().min(1),
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type ComposerDraftClearEvent = z.infer<typeof ComposerDraftClearEvent>;
@@ -5789,6 +5803,8 @@ export const ComposerDraftUpdatedEvent = z
     chatId: z.string().min(1),
     text: z.string().min(1),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. */
+    instead: z.literal(true).optional(),
     /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
     from: z.string().min(1).optional(),
   })
@@ -5805,6 +5821,8 @@ export const ComposerDraftClearedEvent = z
     type: z.literal('composer_draft.cleared'),
     chatId: z.string().min(1),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. */
+    instead: z.literal(true).optional(),
     /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
     from: z.string().min(1).optional(),
   })
@@ -6110,13 +6128,33 @@ export function taskOpFrame(op: TaskOp): TasksOpEvent | TasksPlaceEvent {
 
 /** Surface → server: this new-chat draft now looks like `draft`. Whitespace-only text is a remove. */
 export const NewChatDraftSetEvent = z
-  .object({ type: z.literal('new_chat_draft.set'), draft: NewChatDraftBody })
+  .object({
+    type: z.literal('new_chat_draft.set'),
+    draft: NewChatDraftBody,
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
+  })
   .strict();
 export type NewChatDraftSetEvent = z.infer<typeof NewChatDraftSetEvent>;
 
 /** Surface → server: drop the new-chat draft `id` (discarded, or consumed by its first send). */
 export const NewChatDraftRemoveEvent = z
-  .object({ type: z.literal('new_chat_draft.remove'), id: z.string().min(1) })
+  .object({
+    type: z.literal('new_chat_draft.remove'),
+    id: z.string().min(1),
+    /**
+     * When the person made this edit (the surface's clock) and what that clock read as the frame left, so the server
+     * can place the edit on its own clock whatever the surface's clock says; the newest edit wins, not the last to
+     * arrive. Both or neither; a surface that sends neither is taken as editing when the write arrives.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
+  })
   .strict();
 export type NewChatDraftRemoveEvent = z.infer<typeof NewChatDraftRemoveEvent>;
 
@@ -6126,6 +6164,8 @@ export const NewChatDraftUpdatedEvent = z
     type: z.literal('new_chat_draft.updated'),
     draft: NewChatDraftBody.extend({ text: z.string().min(1) }),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. */
+    instead: z.literal(true).optional(),
     /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
     from: z.string().min(1).optional(),
   })
@@ -6138,6 +6178,8 @@ export const NewChatDraftRemovedEvent = z
     type: z.literal('new_chat_draft.removed'),
     id: z.string().min(1),
     updatedAt: z.number(),
+    /** Sent only to the surface whose write lost to a newer edit: this is what the server holds in its place. */
+    instead: z.literal(true).optional(),
     /** The surface whose write this is, so that surface can tell its own echo from another's: a clock cannot, across a slow link. Absent for a change the server made itself. */
     from: z.string().min(1).optional(),
   })
