@@ -13,7 +13,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { needsPerson } from '@patch/wire';
+import { NOT_FOUND_CODE, needsPerson } from '@patch/wire';
 import rrulePkg from 'rrule';
 import { describeRecurrence } from '@patch/wire';
 import { jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
@@ -349,7 +349,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     rl,
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
       const ok = deps.jobs.delete(req.params.id);
-      if (!ok) return reply.code(404).send({ error: 'job not found' });
+      if (!ok) return reply.code(404).send({ error: 'job not found', code: NOT_FOUND_CODE });
       return reply.code(204).send();
     }),
   );
