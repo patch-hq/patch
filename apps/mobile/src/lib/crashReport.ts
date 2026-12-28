@@ -167,11 +167,25 @@ async function takeNativeExit(): Promise<NativeCrash | NativeStop | null> {
   return mod.takeLastExit();
 }
 
+/**
+ * Android 12+ hands back a native crash's trace as a binary protobuf tombstone,
+ * which read as text is control characters and U+FFFD. Plain text passes
+ * through; a binary one is reduced to its printable runs (signal, thread names,
+ * function and library names) so the report stays readable.
+ */
+export function readableTrace(trace: string): string {
+  // eslint-disable-next-line no-control-regex
+  const binary = /[\u0000-\u0008\u000e-\u001f\ufffd]/.test(trace);
+  if (!binary) return trace;
+  const runs = trace.match(/[\x20-\x7e]{4,}/g) ?? [];
+  return `[binary tombstone, printable strings only]\n${runs.join('\n')}`;
+}
+
 async function reportNativeCrash(crash: NativeCrash): Promise<void> {
   await recordCrash({
     source: 'native',
     message: crash.message,
-    stack: crash.stack,
+    stack: readableTrace(crash.stack),
     occurredAt: crash.occurredAt,
     fatal: true,
   });
