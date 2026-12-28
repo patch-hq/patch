@@ -261,6 +261,7 @@ describe('chat completion — real server, real desktop socket', () => {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(pushed).toHaveLength(1);
+    await log.waitForCount('notify', 1);
     expect(log.count('notify')).toBe(1);
   });
 
@@ -275,6 +276,7 @@ describe('chat completion — real server, real desktop socket', () => {
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(pushed).toHaveLength(1);
+    await log.waitForCount('notify', 1);
     expect(log.count('notify')).toBe(1);
     expect(pushed[0]?.tokens).toEqual(['tok-phone']);
     expect(pushed[0]?.payload.body).toBe('bed planner finished: planted the beds');
