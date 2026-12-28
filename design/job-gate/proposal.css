@@ -1,6 +1,6 @@
-@font-face { font-family: "Fraunces Variable"; src: url(fraunces-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
-@font-face { font-family: "Figtree Variable"; src: url(figtree-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
-@font-face { font-family: "JetBrains Mono Variable"; src: url(jetbrains-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Fraunces Variable"; src: url(fonts/fraunces-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Figtree Variable"; src: url(fonts/figtree-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "JetBrains Mono Variable"; src: url(fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
 html, body { height: auto; min-height: 100%; margin: 0; overflow: visible; background: var(--bg-elevated); font-family: var(--font-body); color: var(--ink); }
 .jf { max-width: 760px; padding: 28px 28px 120px; box-sizing: border-box; font-size: var(--text-md); }
 .jf h1 { font: 500 26px/1.3 var(--font-display); margin: 0 0 24px; }
