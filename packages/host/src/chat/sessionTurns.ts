@@ -141,7 +141,7 @@ export class SessionTurns {
     this.hold(chatId, turns, side);
     if (side) {
       host.admission.takeDisabledTools(req, state);
-      host.events.emit({ type: 'chat.input_ack', chatId, localId: req.localId });
+      host.admission.ack(chatId, req.localId);
     } else host.admission.accepted(req, state);
     const settled = new Promise<void>((resolve) => turns.waiting.push(resolve));
     await session.deliverOwed();
@@ -170,16 +170,25 @@ export class SessionTurns {
 
   /**
    * Carry on the chat's newest failed turn from its own record (spec/12 § Continue): one Continue when the provider's
-   * session holds it, the original when not. With no failed turn, a plain Continue.
+   * session holds it, the original when not. With no failed turn, a plain Continue. `localId` is the message that asked
+   * for it, accepted once the turn is owed again.
    */
-  async carryOn(chatId: string): Promise<boolean> {
+  async carryOn(chatId: string, localId?: string): Promise<boolean> {
+    const { host } = this;
     const branchId = this.activeBranch(chatId);
     const session = this.registry.open(chatId, branchId);
     const turns = this.turnsOf(chatId, branchId);
     this.hold(chatId, turns, false);
-    if (await session.carryOn()) return true;
-    this.release(chatId, turns);
-    return false;
+    if (!session.revive()) {
+      this.release(chatId, turns);
+      return false;
+    }
+    if (localId !== undefined) {
+      host.hostFacts.emit(chatId);
+      host.admission.ack(chatId, localId);
+    }
+    await session.deliverOwed();
+    return true;
   }
 
   /** The branches whose agent has a process. */

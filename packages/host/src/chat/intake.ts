@@ -107,7 +107,7 @@ export class Intake {
       this.host.screen.session.personMessaged(req.chatId);
     // A retry of the turn that failed carries that turn on from its own record, never as a new message.
     if (req.retryOfSeq !== undefined && state.lastError != null) {
-      if (await this.host.sessionTurns.carryOn(req.chatId)) return;
+      if (await this.host.sessionTurns.carryOn(req.chatId, req.localId)) return;
     }
     req.restricted = this.restrictedAs(req, state);
     this.host.delegates.rearm(req.chatId);

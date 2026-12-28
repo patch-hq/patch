@@ -205,6 +205,28 @@ describe('spec/04 § Branching — parallel branches', () => {
     await sidePromise;
   });
 
+  it('a side thread message is accepted once it is written down, while its turn waits on a permission', async () => {
+    const { daemon, events, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const firstTurn = replies(replay(daemon, chatId))[0]!;
+    await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'aside', localId: 's1' });
+    const branchId = lastBranches(events).branches[1]!.branchId;
+
+    await daemon.admission.submitInput({
+      chatId,
+      branchId,
+      message: '[[sensitive-file-permission]] please',
+      localId: 's2',
+    });
+
+    await until(() => expect(events.some((e) => e.type === 'chat.permission_request')).toBe(true));
+    const { requestId } = events.find((e) => e.type === 'chat.permission_request') as {
+      requestId: string;
+    };
+    daemon.permissions.respond({ requestId, decision: 'approve' });
+  });
+
   it('archiving the chat stops every branch, not just the active one', async () => {
     const { daemon, events, folder, metaStore } = setup({ turnDelayMs: 200 });
     const chatId = await daemon.spawner.spawn({ folder });

@@ -16,18 +16,6 @@ export function rows<T extends FrameType>(types: readonly T[], handler: Handler<
   return Object.fromEntries(types.map((type) => [type, handler]));
 }
 
-/** The same table with every handler left running rather than awaited. */
-export function detach(table: FrameTable): FrameTable {
-  return Object.fromEntries(
-    Object.entries(table).map(([type, handler]) => [
-      type,
-      (event: never, send: Sender) => {
-        void (handler as Handler)(event, send);
-      },
-    ]),
-  );
-}
-
 export interface FrameTables {
   /** Frames a handler takes whatever they say about hosts. */
   open: FrameTable;

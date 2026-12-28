@@ -14,7 +14,7 @@ import type { CredentialBroker } from '../credentialBroker.js';
 import type { ClaudeUsageReading } from '@patch/auth';
 import { createRequestFrames } from '../link/requestFrames.js';
 import { OpenFiles } from '../hostFiles/openFiles.js';
-import { detach, rows } from '../link/router.js';
+import { rows } from '../link/router.js';
 import { handleSendTo, handleSnooze, handleSpawn, handleStop } from '../link/spawnRequest.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { createVoiceFrames } from '../link/voiceFrames.js';
@@ -253,17 +253,15 @@ export function assembleLink(d: LinkDeps) {
         if (event.type === 'patch.audio_relay.frame') audioRelayBridge.handleFrame(event);
         else audioRelayBridge.handleClose(event);
       }),
-      ...detach(
-        daemonFrames({
-          ...spawnServices,
-          peekFromServer: remote.peekFromServer,
-          meetings,
-          speechSetUp: () =>
-            settings.voiceConfig.meeting !== 'local' ||
-            (voice.speech() !== undefined &&
-              !(voice.speech()?.stt.current() instanceof UnconfiguredWhisperBackend)),
-        }),
-      ),
+      ...daemonFrames({
+        ...spawnServices,
+        peekFromServer: remote.peekFromServer,
+        meetings,
+        speechSetUp: () =>
+          settings.voiceConfig.meeting !== 'local' ||
+          (voice.speech() !== undefined &&
+            !(voice.speech()?.stt.current() instanceof UnconfiguredWhisperBackend)),
+      }),
       ...chatSettingsFrames({
         daemon,
         logger,

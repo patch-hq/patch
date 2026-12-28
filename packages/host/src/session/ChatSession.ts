@@ -293,11 +293,9 @@ export class ChatSession {
       this.current.spec = { ...this.current.spec, resumeSessionId: sessionId };
   }
 
-  /** Carry on the newest turn that failed: it is owed again, as it was. False when there is none. */
-  async carryOn(): Promise<boolean> {
-    if (this.deps.ledger.revive() === undefined) return false;
-    await this.deliverOwed();
-    return true;
+  /** The newest turn that failed is owed again, as it was. False when there is none. Call `deliverOwed` to run it. */
+  revive(): boolean {
+    return this.deps.ledger.revive() !== undefined;
   }
 
   /** The agent said something other than a refusal: its session holds what it has begun. */
