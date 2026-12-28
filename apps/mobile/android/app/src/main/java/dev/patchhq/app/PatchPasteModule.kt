@@ -7,7 +7,6 @@ import android.content.ClipDescription
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.webkit.MimeTypeMap
@@ -23,12 +22,10 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.UIManager
 import com.facebook.react.bridge.UIManagerListener
 import com.facebook.react.bridge.UiThreadUtil
-import com.facebook.react.bridge.WritableArray
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.common.annotations.UnstableReactNativeAPI
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.UIManagerHelper
-import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Image paste into the composer's TextInput — the way other Android apps do
@@ -48,14 +45,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * an image type and hands everything else back, so a text paste still goes
  * through ReactEditText's own paste-as-plain-text exactly as before.
  *
- * Each image is COPIED into the app's cache on the spot. A keyboard's
- * content grant is temporary (it lasts only as long as the InputContentInfo
- * it came with), and the composer reads the file later, on Send. A copy that
- * fails is reported by name in `errors`, never dropped silently.
- *
- * Any app can fill the clipboard and call its clip an image, so an image is
- * opened only when another app's content provider serves it (SharedUri.kt), or
- * when Patch itself copied it.
+ * Each image is copied in on the spot (IncomingFile.kt). A copy that fails is
+ * reported by name in `errors`, never dropped silently.
  *
  * Event `PatchPasteReceived`: `{ tag, files: [{ uri, name, mimeType, width?,
  * height? }], errors: [string] }` — `tag` says which input it landed in.
@@ -65,11 +56,7 @@ class PatchPasteModule(private val ctx: ReactApplicationContext) :
 
   companion object {
     const val EVENT = "PatchPasteReceived"
-    private const val CACHE_DIR = "pasted-in"
-    /** Copies older than this are swept on the next paste. */
-    private const val CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
     private val MIME_TYPES = arrayOf("image/*")
-    private val seq = AtomicInteger(0)
   }
 
   override fun getName(): String = "PatchPaste"
@@ -176,15 +163,13 @@ class PatchPasteModule(private val ctx: ReactApplicationContext) :
       // guaranteed while this call is running.
       val files = Arguments.createArray()
       val errors = Arguments.createArray()
-      sweepCache()
       val clip = images.clip
       for (i in 0 until clip.itemCount) {
         val item = clip.getItemAt(i)
-        val uri = item.uri
         try {
-          copyToCache(uri, imageMime(item, description)!!, files)
+          files.pushMap(copyIn(item.uri, imageMime(item, description)!!))
         } catch (e: Throwable) {
-          errors.pushString("${displayName(uri) ?: uri}: ${e.message ?: e.javaClass.simpleName}")
+          errors.pushString(e.message ?: e.javaClass.simpleName)
         }
       }
       val event =
@@ -218,49 +203,24 @@ class PatchPasteModule(private val ctx: ReactApplicationContext) :
     return mime?.takeIf { it.startsWith("image/") }
   }
 
-  private fun copyToCache(uri: Uri, mime: String, out: WritableArray) {
+  private fun copyIn(uri: Uri, mime: String): WritableMap {
+    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img"
     // Copying an image in Patch puts expo-clipboard's provider on the clipboard. It serves only
     // the image last copied, so that one may be pasted back; the app's other providers may not.
-    val privateAuthorities =
-      SharedUri.ownAuthorities(ctx) - "${ctx.packageName}.ClipboardFileProvider"
-    SharedUri.refusal(uri.scheme, uri.authority, privateAuthorities)
-      ?.let { throw SecurityException(it) }
-    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img"
-    val name =
-      (displayName(uri) ?: "pasted-image-${System.currentTimeMillis()}.$ext").replace('/', '_')
-    val dir = File(ctx.cacheDir, CACHE_DIR).apply { mkdirs() }
-    val file = File(dir, "${System.currentTimeMillis()}-${seq.incrementAndGet()}-$name")
-    val input =
-      ctx.contentResolver.openInputStream(uri) ?: throw IllegalStateException("no data behind the image")
-    input.use { i -> file.outputStream().use { o -> i.copyTo(o) } }
+    val copy =
+      IncomingFile.copy(
+        ctx,
+        uri,
+        "pasted-image-${System.currentTimeMillis()}.$ext",
+        allowedOwn = "${ctx.packageName}.ClipboardFileProvider",
+      )
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    out.pushMap(
-      Arguments.createMap().apply {
-        putString("uri", Uri.fromFile(file).toString())
-        putString("name", name)
-        putString("mimeType", mime)
-        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-          putInt("width", bounds.outWidth)
-          putInt("height", bounds.outHeight)
-        }
-      },
-    )
-  }
-
-  private fun displayName(uri: Uri): String? =
-    try {
-      ctx.contentResolver
-        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-    } catch (_: Throwable) {
-      null
+    BitmapFactory.decodeFile(copy.file.path, bounds)
+    return copy.toMap(mime).apply {
+      if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        putInt("width", bounds.outWidth)
+        putInt("height", bounds.outHeight)
+      }
     }
-
-  /** Drop copies from earlier pastes that have long since been sent or abandoned. */
-  private fun sweepCache() {
-    val dir = File(ctx.cacheDir, CACHE_DIR)
-    val cutoff = System.currentTimeMillis() - CACHE_MAX_AGE_MS
-    dir.listFiles()?.forEach { f -> if (f.lastModified() < cutoff) f.delete() }
   }
 }

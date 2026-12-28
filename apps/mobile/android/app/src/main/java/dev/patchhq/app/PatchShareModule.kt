@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -12,9 +11,7 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
-import java.io.File
 import java.lang.ref.WeakReference
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Bridges Android's share sheet into JS: ACTION_SEND (text, or one image /
@@ -32,26 +29,14 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Payload: `{ text?, files: [{ uri, name, mimeType }], errors: [string] }`.
  *
- * Every shared stream is COPIED into this app's cache before JS sees it. The
- * sender's content:// grant is temporary and tied to the intent, and the file
- * is only read later — when the user picks a chat and presses Send, which can
- * be minutes on, or after the sender has revoked it. A private file:// copy is
- * what the composer's ordinary attachment path (downscale + upload) can always
- * read. A stream that cannot be copied is reported in `errors` by name, never
- * silently dropped (NO FALLBACK).
- *
- * The sender is any app on the phone, so a stream is opened only when another
- * app's content provider serves it (SharedUri.kt).
+ * Every shared stream is copied in (IncomingFile.kt) before JS sees it. One that
+ * cannot be is reported in `errors` by name, never silently dropped (NO FALLBACK).
  */
 class PatchShareModule(private val ctx: ReactApplicationContext) :
   ReactContextBaseJavaModule(ctx) {
 
   companion object {
     const val EVENT = "PatchShareReceived"
-    private const val CACHE_DIR = "shared-in"
-    /** Copies older than this are swept on the next share. */
-    private const val CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
-    private val seq = AtomicInteger(0)
     private var instance: WeakReference<PatchShareModule>? = null
     /**
      * What the last share handed to JS was. Android gives a recreated activity (the system reclaimed it while the
@@ -146,13 +131,11 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
     intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.let { map.putString("text", it) }
     val files = Arguments.createArray()
     val errors = Arguments.createArray()
-    val uris = streamUris(intent)
-    if (uris.isNotEmpty()) sweepCache()
-    for (uri in uris) {
+    for (uri in streamUris(intent)) {
       try {
-        files.pushMap(copyToCache(uri, intent.type))
+        files.pushMap(copyIn(uri, intent.type))
       } catch (e: Throwable) {
-        errors.pushString("${displayName(uri) ?: uri}: ${e.message ?: e.javaClass.simpleName}")
+        errors.pushString(e.message ?: e.javaClass.simpleName)
       }
     }
     map.putArray("files", files)
@@ -191,42 +174,15 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
     return out
   }
 
-  private fun copyToCache(uri: Uri, intentType: String?): WritableMap {
-    SharedUri.refusal(uri.scheme, uri.authority, SharedUri.ownAuthorities(ctx))
-      ?.let { throw SecurityException(it) }
-    val resolver = ctx.contentResolver
-    val name = (displayName(uri) ?: uri.lastPathSegment ?: "shared").replace('/', '_')
+  private fun copyIn(uri: Uri, intentType: String?): WritableMap {
+    val copy = IncomingFile.copy(ctx, uri, uri.lastPathSegment ?: "shared")
     // The provider's own type first; the intent's type only when it names one
     // concrete type (a multi-share of mixed files says `*/*`); otherwise the
     // honest "unknown binary".
-    val mime =
-      resolver.getType(uri)
+    return copy.toMap(
+      ctx.contentResolver.getType(uri)
         ?: intentType?.takeIf { !it.contains('*') }
-        ?: "application/octet-stream"
-    val dir = File(ctx.cacheDir, CACHE_DIR).apply { mkdirs() }
-    val out = File(dir, "${System.currentTimeMillis()}-${seq.incrementAndGet()}-$name")
-    val input = resolver.openInputStream(uri) ?: throw IllegalStateException("the sender gave no data")
-    input.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-    return Arguments.createMap().apply {
-      putString("uri", Uri.fromFile(out).toString())
-      putString("name", name)
-      putString("mimeType", mime)
-    }
-  }
-
-  private fun displayName(uri: Uri): String? =
-    try {
-      ctx.contentResolver
-        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-    } catch (_: Throwable) {
-      null
-    }
-
-  /** Drop copies from earlier shares that have long since been sent or abandoned. */
-  private fun sweepCache() {
-    val dir = File(ctx.cacheDir, CACHE_DIR)
-    val cutoff = System.currentTimeMillis() - CACHE_MAX_AGE_MS
-    dir.listFiles()?.forEach { f -> if (f.lastModified() < cutoff) f.delete() }
+        ?: "application/octet-stream",
+    )
   }
 }
