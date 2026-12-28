@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.25',
+  version: '0.3.28',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -268,7 +268,9 @@ const config: ExpoConfig = {
   // 0.3.23: the release signing password is no longer in build.gradle.
   // 0.3.24: a release built without the signing password fails rather than coming out unsigned.
   // 0.3.25: a share may only name another app's files (SharedUri.kt); native only, the JS is unchanged.
-  runtimeVersion: '0.3.25',
+  // 0.3.27: a pasted image may only be another app's, or one copied in Patch (SharedUri.kt); native only.
+  // 0.3.28: PatchApkInstaller installs a new APK; the JS throws without it.
+  runtimeVersion: '0.3.28',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -346,7 +348,7 @@ const config: ExpoConfig = {
       'USE_FULL_SCREEN_INTENT',
       'WAKE_LOCK',
       'VIBRATE',
-      // Hand a downloaded APK to Android's installer (spec/11 § Mobile updates).
+      // Install a downloaded build of this app (spec/11 § Mobile updates).
       // Android still asks the user to confirm every install.
       'REQUEST_INSTALL_PACKAGES',
     ],
@@ -393,6 +395,7 @@ const config: ExpoConfig = {
     './plugins/withReadyChip',
     './plugins/withHomeScreen',
     './plugins/withPhoneControl',
+    ['./plugins/withNativeModule', 'PatchApkInstaller'],
     './plugins/withSchemeChrome',
     './plugins/withReleaseSigning',
     './plugins/withVersionCode',

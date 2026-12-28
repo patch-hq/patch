@@ -32,7 +32,7 @@ export interface Env {
   CHANNEL: DurableObjectNamespace<Channel>;
   /** One object per pairing-code slot (spec/10 § Surface linking). */
   SLOTS: DurableObjectNamespace<PairSlots>;
-  /** Pairing-code lookups one slot answers a minute. */
+  /** Pairing-code lookups one address may make a minute. */
   SLOT_LOOKUPS_PER_MINUTE?: string;
   /** Pairing-code slot claims one address may make a minute. */
   SLOT_CLAIMS_PER_MINUTE?: string;
@@ -74,6 +74,23 @@ function refuse(code: number, reason: string): Response {
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
 
+/**
+ * One more request from this caller's address: the refusal, or null when it may
+ * go ahead. Counted by an object of the slots' class named for the kind of
+ * request and the address, which is no slot's name.
+ */
+async function refusedAddress(
+  req: Request,
+  env: Env,
+  kind: 'claims' | 'lookups',
+): Promise<Response | null> {
+  const from = countedAddress(req.headers.get('cf-connecting-ip') ?? '');
+  const counted = await env.SLOTS.get(env.SLOTS.idFromName(`${kind}:${from}`)).fetch(
+    new Request(`https://slot/count/${kind}`),
+  );
+  return counted.status === 204 ? null : counted;
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
@@ -94,12 +111,8 @@ export default {
       }
       const bad = badPairSlotClaim(claim, Date.now());
       if (bad) return Response.json({ error: bad }, { status: 400 });
-      // Counted by an object of the same class, named for the address: no slot is named `from:…`.
-      const from = countedAddress(req.headers.get('cf-connecting-ip') ?? '');
-      const counted = await env.SLOTS.get(env.SLOTS.idFromName(`from:${from}`)).fetch(
-        new Request('https://slot/count'),
-      );
-      if (counted.status !== 204) return counted;
+      const refused = await refusedAddress(req, env, 'claims');
+      if (refused) return refused;
       return env.SLOTS.get(env.SLOTS.idFromName(claim.slot)).fetch(
         new Request('https://slot/claim', { method: 'PUT', body: text }),
       );
@@ -108,6 +121,8 @@ export default {
     if (asked && req.method === 'GET') {
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return Response.json({ error: 'bad slot' }, { status: 400 });
+      const refused = await refusedAddress(req, env, 'lookups');
+      if (refused) return refused;
       return env.SLOTS.get(env.SLOTS.idFromName(slot)).fetch(new Request('https://slot/lookup'));
     }
     if (url.pathname !== '/v1/connect') return new Response('not found', { status: 404 });
@@ -379,8 +394,8 @@ export class Channel extends DurableObject<Env> {
 /**
  * The servers holding one pairing-code slot: channel → public key and expiry.
  * Only public facts live here (a claim is signed by the server's own key); the
- * secret half of a code and the pairing nonce never reach the relay. Lookups are
- * counted per slot, so guessing slots one at a time is slow.
+ * secret half of a code and the pairing nonce never reach the relay. An object
+ * named for an address instead counts that address's claims or lookups.
  */
 export class PairSlots extends DurableObject<Env> {
   private windowStart = 0;
@@ -398,8 +413,13 @@ export class PairSlots extends DurableObject<Env> {
 
   override async fetch(req: Request): Promise<Response> {
     const now = Date.now();
-    if (new URL(req.url).pathname === '/count') {
-      return this.counted(now, Number(this.env.SLOT_CLAIMS_PER_MINUTE || 30))
+    const counting = /^\/count\/(claims|lookups)$/.exec(new URL(req.url).pathname)?.[1];
+    if (counting) {
+      const max =
+        counting === 'claims'
+          ? Number(this.env.SLOT_CLAIMS_PER_MINUTE || 30)
+          : Number(this.env.SLOT_LOOKUPS_PER_MINUTE || 60);
+      return this.counted(now, max)
         ? new Response(null, { status: 204 })
         : Response.json({ error: 'slow down' }, { status: 429 });
     }
@@ -414,9 +434,6 @@ export class PairSlots extends DurableObject<Env> {
       await this.ctx.storage.put('held', [...held]);
       await this.ctx.storage.setAlarm(Math.max(...[...held.values()].map((v) => v.expiresAt)));
       return new Response(null, { status: 204 });
-    }
-    if (!this.counted(now, Number(this.env.SLOT_LOOKUPS_PER_MINUTE || 60))) {
-      return Response.json({ error: 'slow down' }, { status: 429 });
     }
     return Response.json(slotAnswer(held));
   }

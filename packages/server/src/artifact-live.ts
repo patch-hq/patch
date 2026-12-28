@@ -4,7 +4,7 @@
 //
 // What the user does comes back by the two MCP Apps requests. `ui/update-model-context` is the
 // state of the page: only the latest is kept, and it wakes nobody. `ui/message` is an action the
-// page declares worth waking the agent for: the agent is given it, with the latest state, once the
+// surface sends for the page (`POST .../action`; a page an older surface shows sends it itself), one the page declares worth waking the agent for: the agent is given it, with the latest state, once the
 // taps have stopped for a moment, so a burst of them is one turn.
 //
 // NO FALLBACK: a malformed file throws, and nothing leaves the store until a host took it.
@@ -32,13 +32,14 @@ const KEPT_IDS = 1000;
 export const SETTLE_MS = 3_000;
 export const SETTLE_MAX_MS = 15_000;
 
-const Message = z.object({
+/** One thing the user did on a page. */
+export const PageAction = z.object({
   id: z.string().min(1).max(64),
   /** When it was done, by the page's own clock, with its offset. */
   at: z.string().datetime({ offset: true }),
   text: z.string().min(1).max(MESSAGE_MAX_CHARS),
 });
-export type PageMessage = z.infer<typeof Message>;
+export type PageAction = z.infer<typeof PageAction>;
 
 /** What a page may ask, in MCP Apps' own shapes. */
 export const PageRequest = z.discriminatedUnion('method', [
@@ -78,7 +79,7 @@ export interface ArtifactData {
 }
 
 const Waiting = z.object({
-  messages: z.array(Message),
+  messages: z.array(PageAction),
   ids: z.array(z.string()),
   context: z.record(z.unknown()).nullable(),
   /** The agent has not been given `context` yet. */
@@ -88,7 +89,7 @@ type Waiting = z.infer<typeof Waiting>;
 
 /** What one hand-over gives the agent. */
 export interface Handover {
-  messages: readonly PageMessage[];
+  messages: readonly PageAction[];
   /** The page's state, when it has changed since the last hand-over. */
   context: Record<string, unknown> | null;
 }
@@ -175,25 +176,24 @@ export class ArtifactLive {
     return Waiting.parse(JSON.parse(readFileSync(f, 'utf8')));
   }
 
-  /** Keeps what the page said before answering; a message starts, or restarts, the wait to wake the agent. */
-  take(chatId: string, artifactId: string, req: PageRequest): void {
+  /** The page's state: only the latest is kept, and it wakes nobody. */
+  keepContext(chatId: string, artifactId: string, context: Record<string, unknown>): void {
     const w = this.waiting(chatId, artifactId);
-    const f = this.file(chatId, artifactId, 'actions');
-    if (req.method === 'ui/update-model-context') {
-      const context = req.params.structuredContent;
-      if (JSON.stringify(context) === JSON.stringify(w.context)) return;
-      writeDurably(f, { ...w, context, contextNew: true });
-      return;
-    }
-    if (!w.ids.includes(req.id)) {
+    if (JSON.stringify(context) === JSON.stringify(w.context)) return;
+    writeDurably(this.file(chatId, artifactId, 'actions'), { ...w, context, contextNew: true });
+  }
+
+  /** Keeps an action before answering, and starts, or restarts, the wait to wake the agent. */
+  takeAction(chatId: string, artifactId: string, action: PageAction): void {
+    const w = this.waiting(chatId, artifactId);
+    if (!w.ids.includes(action.id)) {
       if (w.messages.length >= MAX_WAITING) {
         throw new TooManyMessagesError(`${MAX_WAITING} actions are already waiting for the agent`);
       }
-      const { content, _meta } = req.params;
-      writeDurably(f, {
+      writeDurably(this.file(chatId, artifactId, 'actions'), {
         ...w,
-        messages: [...w.messages, { id: req.id, at: _meta.at, text: content[0]!.text }],
-        ids: [...w.ids, req.id].slice(-KEPT_IDS),
+        messages: [...w.messages, action],
+        ids: [...w.ids, action.id].slice(-KEPT_IDS),
       });
     }
     this.settle(chatId, artifactId);

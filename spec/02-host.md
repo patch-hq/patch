@@ -280,7 +280,7 @@ other chat's id (`03-wire-protocol.md`). The server's record, not this list,
 decides that a chat exists: a chat the host no longer lists stays on the server,
 and goes only when it is deleted or removed.
 
-Start-up offers the server the last few records of every loaded chat again,
+Start-up loads the chats a slice at a time and gives the event loop back between slices, so the number of chats never sets how long the host holds its main thread. A chat something names while start-up is between slices is loaded by that, and start-up passes it by. Start-up offers the server the last few records of every loaded chat again,
 for a host killed between writing a record and handing it to the outbox; the
 server drops a duplicate. It does so unless the previous run finished an orderly
 stop. A run marks that in its run record as the last act of the stop, after
@@ -977,7 +977,13 @@ State. `patch_browser_state` reads, writes, saves, loads and clears the
 profile's cookies and localStorage, so an agent can use a saved sign-in. Saving
 writes a mode-600 file on the host and returns only counts, keeping secrets out of
 the conversation; getting returns the values. The `'logged-in'` profile is shared,
-so state set in it is visible to every chat on the host.
+so state set in it is visible to every chat on the host. While agents may not reach
+other chats (`03-wire-protocol.md` § Cross-chat tools), a chat's call covers only
+the sites its own open tabs are on in that profile: get, save and clear leave the
+rest out, and set or load naming any other site is refused whole
+(`agents_control_chats_off`); the answer says it was held (`covers`). A restricted chat or turn (`08-triggers-and-jobs.md`
+§ Outside content) is refused every action (`restricted_run`), whatever that switch
+says. A person's own terminal has the whole profile.
 
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
@@ -1991,6 +1997,14 @@ One file service by absolute path, on the host that owns the disk (`03-wire-prot
 
 Every committed change through the service (`write`, `create`, `mkdir`, `rename`, `delete`) is announced with `patch.host_file_changed`, so other surfaces' trees and open files re-read. A write carries the new version, so the surface that saved does not read its own content back.
 
+### Open files
+
+An open editor follows the disk whoever writes to it: a shell command, git, another editor, a script. Each surface connection says which files it has an editor on (`patch.host_files.open`, its whole list, on every change and on connect); the server keeps the lists by connection, drops one when its connection closes, and tells the host the files open on it across all of them. The host watches those files and no others, and announces a change with `patch.host_file_changed` and the new version. It forgets the list when its link drops, and the server says it again when the host is back.
+
+- A file is announced once when the host starts watching it, so a change that landed between the surface's read and the watch, or while the host was away, is not missed. A surface that holds the announced version reads nothing.
+- The watch compares the file's stat twice a second rather than using filesystem events. It therefore follows a file that is replaced by a rename, reached through a symlink, or in a folder that is removed and made again, and works on a network disk, and a file written continuously is announced at most twice a second.
+- A file that cannot be read (deleted, too large, not text) is announced without a version, and the surface's own read says why.
+
 ### Searching
 
 Both searches run on `rg` (ripgrep), which Patch ships with the host (the `@vscode/ripgrep` prebuilt for the host's platform). The host resolves it at startup and refuses to start if it cannot run it, so there is no host that searches slowly or not at all.
@@ -2011,7 +2025,7 @@ The host sees every agent `Edit`, `Write` and `NotebookEdit` tool call. When one
 
 The host keeps the latest 200 paths an agent edited or tried to edit, one entry per path (newest state wins), for a surface to read on load (`recent`). The list is persisted beside the host's other state with an atomic write (temp file, rename). It is re-derivable, so a read that finds it unreadable logs loudly and starts empty rather than stopping the host.
 
-What is not tracked, by decision: a file an agent changes through Bash or an MCP tool (the host sees the command, not what it did to the disk), and a file changed outside Patch. Both show up the next time a surface reads the file, and as "changed since the last commit" in a tree.
+What is not tracked, by decision: a file an agent changes through Bash or an MCP tool (the host sees the command, not what it did to the disk), and a file changed outside Patch. Neither is listed as an agent's change. An open editor follows both (§ Open files); any other surface sees them the next time it reads the file, and as "changed since the last commit" in a tree.
 
 ### Notes to the agent
 

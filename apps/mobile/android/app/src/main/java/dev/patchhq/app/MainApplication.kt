@@ -30,6 +30,7 @@ class MainApplication : Application(), ReactApplication {
           add(PatchReadyChipPackage())
           add(PatchHomeWidgetsPackage())
           add(PatchMediaKeyPackage())
+          add(PatchApkInstallerPackage())
           // Packages that cannot be autolinked yet can be added manually here, for example:
           // add(MyReactNativePackage())
         }

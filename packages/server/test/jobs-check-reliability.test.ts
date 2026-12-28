@@ -346,7 +346,7 @@ describe('testing a check', () => {
   it('exit 1 with nothing printed is broken, and says what to do', async () => {
     const r = await test(1, '', { stderr: 'curl: (7) refused' });
     expect(r.result).toBe('broken');
-    expect(r.reason).toContain('printed no reason');
+    expect(r.reason).toContain('without printing why');
     expect(r.reason).toContain('curl: (7) refused');
   });
 
@@ -424,7 +424,7 @@ describe('a scheduled job with a check that is at its limit', () => {
       expect(d.counts(job.id)).toEqual({ inFlight: 1, queued: 0 });
       const rows = rig.runs(job.id).filter((r) => r.status === 'gate-held');
       expect(rows).toHaveLength(2);
-      expect(rows[0]?.action.output).toContain('already running as many');
+      expect(rows[0]?.action.output).toBe('Already running');
       expect(rig.runs(job.id).some((r) => r.status === 'queued')).toBe(false);
     },
   );

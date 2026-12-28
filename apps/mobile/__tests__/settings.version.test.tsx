@@ -30,6 +30,7 @@ import { api } from '../src/api/rest';
 import { __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { getLastCheckedAt, runUpdateCheck } from '../src/lib/updateCheck';
+import type { PublishedApk } from '../src/lib/updateCheck';
 import { refreshPublishedApk, usePublishedApkStore } from '../src/lib/publishedApk';
 import { installApk, useApkInstallStore } from '../src/lib/apkInstall';
 import { updateSourceProblem } from '../src/lib/updateSource';
@@ -62,7 +63,7 @@ const runUpdateCheckMock = vi.mocked(runUpdateCheck);
 const refreshMock = vi.mocked(refreshPublishedApk);
 const installMock = vi.mocked(installApk);
 const problemMock = vi.mocked(updateSourceProblem);
-const publish = (apk: typeof NEEDS_INSTALL | null, error: string | null = null): void =>
+const publish = (apk: PublishedApk | null, error: string | null = null): void =>
   usePublishedApkStore.setState({ apk, error });
 
 const REPORT: VersionReport = {
@@ -99,14 +100,12 @@ const REPORT: VersionReport = {
 };
 
 /** A published build on another native runtime: only installing reaches it. */
-const NEEDS_INSTALL = {
+const NEEDS_INSTALL: PublishedApk = {
   version: '0.1.1',
-  gitSha: 'f997fc3',
-  builtAt: '2026-09-18T10:34:48.609Z',
+  file: 'patch-0.1.1.apk',
   url: 'https://example.test/patch.apk',
-  newer: true,
-  runtimeVersion: '0.1.7',
   needsInstall: true,
+  release: {} as PublishedApk['release'],
 };
 
 beforeEach(() => {
@@ -292,7 +291,7 @@ describe('Settings — Updates — this app', () => {
     const button = findHost(r.root, byTestId('install-apk'));
     expect(textOf(button)).toBe('Update');
     await actAsync(() => button.props.onPress());
-    expect(installMock).toHaveBeenCalledWith('https://example.test/patch.apk', '0.1.1');
+    expect(installMock).toHaveBeenCalledWith(NEEDS_INSTALL);
     expect(refreshMock).toHaveBeenCalled();
   });
 
@@ -309,7 +308,7 @@ describe('Settings — Updates — this app', () => {
   });
 
   it('offers no install for a newer build this phone gets over the air', async () => {
-    publish({ ...NEEDS_INSTALL, runtimeVersion: '0.1.6', needsInstall: false });
+    publish({ ...NEEDS_INSTALL, needsInstall: false });
     const r = await mount();
     expect(queryHost(r.root, byTestId('install-apk'))).toBeNull();
     expect(status(r)).toBe('Up to date');

@@ -109,6 +109,7 @@ export function buildJobsArea(
   const jobDispatcher = new JobDispatcher({
     dataDir: accountDir,
     hostLink,
+    hostName: (hostId) => registry.hostLabel(hostId),
     logger: log.child({ component: 'job-dispatcher' }),
     logs: jobLogs,
     // A host that is down or asleep is announced once a fire waiting on it is 10 minutes late, and again when it is back.
@@ -197,6 +198,7 @@ export function buildJobsArea(
     link: hostLink,
     jobs: legacyJobs,
     logs: jobLogs,
+    dispatcher: jobDispatcher,
     logger: log.child({ component: 'jobs-rpc-bridge' }),
   });
 

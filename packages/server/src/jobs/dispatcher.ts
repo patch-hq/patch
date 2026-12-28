@@ -132,6 +132,7 @@ export class JobDispatcher {
       ledger: new FireDir<GateRecord>(join(o.dataDir, 'gates'), o.logger, 'check in flight'),
       answerSlackMs: o.ackTimeoutMs ?? ACK_TIMEOUT_MS,
       hostOnline: (hostId) => o.hostLink.isOnline(hostId),
+      hostName: o.hostName ?? ((hostId) => hostId),
       sendToHost: (event) => o.hostLink.send(SURFACE, event),
       passed: (job, payload, trigger, gated) => void this.afterCheck(job, payload, trigger, gated),
     });
@@ -680,12 +681,7 @@ export class JobDispatcher {
     // A scheduled fire of a job with a check, when the job is already at its limit: asking the check
     // would only end in a queued fire for a tick that comes again anyway.
     if (job.gate && scheduledTrigger(trigger) && this.atRunLimit(job, payload)) {
-      this.outcomes.gateSkipped(
-        job,
-        trigger,
-        payload,
-        'the job is already running as many fires as it allows, so this scheduled fire was skipped without asking its check',
-      );
+      this.outcomes.gateSkipped(job, trigger, payload, 'Already running');
       return { status: 'rejected', id: this.newId() };
     }
     const over = this.budget.spend(job);
@@ -754,7 +750,7 @@ export class JobDispatcher {
       this.outcomes.failed(
         job.id,
         trigger,
-        `the fire could not be started after its check passed: ${(err as Error).message}`,
+        `The check passed, but the run could not start: ${(err as Error).message}`,
         payload,
         job.action.type,
       );

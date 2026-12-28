@@ -66,7 +66,7 @@ test('a docs-only PR still runs the cheap layers', () => {
 
 test('the suites on the longest runners take the first free ones', () => {
   const names = allSlices(['@patch/auth', '@patch/host', '@patch/server']).map((x) => x.name);
-  assert.match(names[0], /^unit host/);
+  assert.match(names[0], /^unit server/);
   assert.equal(names.at(-1), 'checks');
 });
 
@@ -88,6 +88,23 @@ test('main covers every verify layer, the browser layer in shards', () => {
     'types',
     'unit',
   ]);
+});
+
+test('a suite on one runner still names its shard, so its failed files can run alone', () => {
+  const s = prSlices(['@patch/host', '@patch/mobile', '@patch/wire']);
+  assert.deepEqual(
+    s.map((x) => [x.name, x.packages, x.unitShard]),
+    [
+      ['unit host', '@patch/host', '1/1'],
+      ['unit rest', '@patch/mobile,@patch/wire', ''],
+      ['checks', '', ''],
+    ],
+  );
+});
+
+test('a PR that reaches every package takes six runners', () => {
+  const all = ['host', 'server', 'web', 'mobile', 'wire', 'auth'].map((p) => `@patch/${p}`);
+  assert.equal(prSlices(all).length, 6);
 });
 
 test('a split suite covers every shard once, and nothing else in the slice', () => {

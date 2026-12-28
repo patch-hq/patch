@@ -53,6 +53,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * it came with), and the composer reads the file later, on Send. A copy that
  * fails is reported by name in `errors`, never dropped silently.
  *
+ * Any app can fill the clipboard and call its clip an image, so an image is
+ * opened only when another app's content provider serves it (SharedUri.kt), or
+ * when Patch itself copied it.
+ *
  * Event `PatchPasteReceived`: `{ tag, files: [{ uri, name, mimeType, width?,
  * height? }], errors: [string] }` — `tag` says which input it landed in.
  */
@@ -215,6 +219,12 @@ class PatchPasteModule(private val ctx: ReactApplicationContext) :
   }
 
   private fun copyToCache(uri: Uri, mime: String, out: WritableArray) {
+    // Copying an image in Patch puts expo-clipboard's provider on the clipboard. It serves only
+    // the image last copied, so that one may be pasted back; the app's other providers may not.
+    val privateAuthorities =
+      SharedUri.ownAuthorities(ctx) - "${ctx.packageName}.ClipboardFileProvider"
+    SharedUri.refusal(uri.scheme, uri.authority, privateAuthorities)
+      ?.let { throw SecurityException(it) }
     val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img"
     val name =
       (displayName(uri) ?: "pasted-image-${System.currentTimeMillis()}.$ext").replace('/', '_')
