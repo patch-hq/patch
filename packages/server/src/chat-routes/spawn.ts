@@ -9,6 +9,7 @@ import {
   backendUsable,
   isReservedSpecialThread,
   pickAvailableModel,
+  START_TOOLS_OFF_PROTOCOL,
   type ChatErrorCode,
   type ChatSpawnRequestEvent,
   type Open,
@@ -98,6 +99,8 @@ export function registerSpawnRoutes(
         deps.logger.warn({ hostId, folder }, 'POST /api/chats rejected: unregistered hostId');
         return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       }
+      // What the person switched off in the chat this one continues stays off in it.
+      let toolsOff: string[] = [];
       if (continuedFrom !== undefined) {
         const old = await deps.roster.get(continuedFrom);
         if (!old) {
@@ -110,6 +113,20 @@ export function registerSpawnRoutes(
             error: 'already_continued',
             message: 'That chat already continues in a newer chat; carry on from that one',
             continuedIn: old.continuedIn,
+          });
+        }
+        toolsOff = old.disabledTools ?? [];
+        // The row moves before the host hears of it, so a host that would drop the list is refused
+        // here. A new chat's spawn is refused where it leaves for the host.
+        if (
+          isReservedSpecialThread(continuedFrom) &&
+          old.hostId !== hostId &&
+          toolsOff.length > 0 &&
+          (deps.hostLink.protocolOf(hostId) ?? 0) < START_TOOLS_OFF_PROTOCOL
+        ) {
+          return reply.code(409).send({
+            error: 'capability_unsupported',
+            message: `${deps.registry.hostLabel(hostId)} is offline or too old to keep this chat's switched-off tools off. Bring it online and update it. Nothing was moved.`,
           });
         }
       }
@@ -152,6 +169,7 @@ export function registerSpawnRoutes(
         ...(parsed.data.preferredAccountId !== undefined
           ? { preferredAccountId: parsed.data.preferredAccountId }
           : {}),
+        ...(toolsOff.length > 0 ? { disabledTools: toolsOff } : {}),
       };
 
       if (!deps.hostLink.isOnline(hostId)) {

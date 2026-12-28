@@ -438,6 +438,25 @@ describe('jobs, called by a chat', () => {
     expect(patched.json().error).toBe('start_exceeds_parent');
   });
 
+  it('switches off in its job’s chats what is switched off in the chat, on create and on edit', async () => {
+    const t = await setup(true);
+    t.daemon.chatState.require(t.me).disabledTools = ['Bash'];
+    const spawn = { type: 'spawn', hostId: 'd1', folder: t.folder, prompt: 'go' };
+    const made = await create(t, chatAuth(t.me), { action: spawn, disabledTools: [] });
+    expect(made.json().job.disabledTools).toEqual(['Bash']);
+    const edit = (body: object) =>
+      t.call(chatAuth(t.me), 'PATCH', `/internal/jobs/${t.ordinary}`, body);
+    // What the job's chat is told can change without naming its action.
+    expect((await edit({ name: 'n' })).json().job.disabledTools).toEqual(['Bash']);
+    const person = await create(t, HOST, { action: spawn });
+    expect(person.json().job).not.toHaveProperty('disabledTools');
+    // A message goes to a chat that keeps its own list.
+    const message = await create(t, chatAuth(t.me), {
+      action: { type: 'message', chatId: t.me, prompt: 'p' },
+    });
+    expect(message.json().job).not.toHaveProperty('disabledTools');
+  });
+
   it('refuses a chat’s job or gate whose command reads the host’s keys, and takes a person’s', async () => {
     const t = await setup(true);
     const command = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
