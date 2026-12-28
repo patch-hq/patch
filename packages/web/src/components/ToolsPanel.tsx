@@ -25,7 +25,13 @@ import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { PROMPT_CATALOGUE, agentToolGroupOf } from '@patch/wire';
-import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreference } from '@patch/client';
+import {
+  TOOL_CATALOG,
+  type ToolCategory,
+  useDisabledTools,
+  useToolsStore,
+  usePreference,
+} from '@patch/client';
 import { OpenableLink } from './OpenableLink.js';
 import { Toggle } from './Toggle.js';
 import { ColumnDivider } from './ColumnDivider.js';
@@ -72,7 +78,7 @@ export function ToolsPanel(): JSX.Element | null {
   const setWidth = useUiStore((s) => s.setToolsPanelWidth);
   const resetWidth = useUiStore((s) => s.resetToolsPanelWidth);
   // Subscribe to the OFF set so a toggle re-renders the switches live.
-  const disabledByChat = useToolsStore((s) => s.disabledByChat);
+  const disabled = useDisabledTools(chatId);
   const toggle = useToolsStore((s) => s.toggle);
   // Groups of Patch's tools switched off for every chat (Settings → Tools).
   const groupsOff = usePreference((p) => p.agentToolGroupsOff);
@@ -89,7 +95,6 @@ export function ToolsPanel(): JSX.Element | null {
   // same frame as the navigation rather than one render later.
   if (chatId === null || chatId !== focusedChat) return null;
 
-  const disabled = disabledByChat[chatId] ?? [];
   const categories: ToolCategory[] = ['native', 'patch'];
 
   return (

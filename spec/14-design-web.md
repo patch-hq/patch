@@ -564,8 +564,11 @@ navigating away and leaves the panel open.
 
 It lists the inventory of what the agent can call — the built-in tools, then
 Patch's own — each showing its name, what it does, its parameter definition,
-and a toggle. The off set is per-chat, persisted, and sent with the chat's
-input so the host drops disabled tools from the model's context. A tool whose group is switched off for every agent on the chat's host (Settings → Tools (MCP), `07-voice-app.md` § Voice tools) shows off, its toggle not switchable, with the title "Off for every chat, in Settings → Tools".
+and a toggle. The off set is the chat's, kept by its host
+(`02-host.md` § Tools switched off), so every surface shows the same one, and a
+chat started by another shows what it inherited. A toggle shows at once and is
+sent with the person's next message; until then it is kept on the device. The
+host drops disabled tools from the model's context. A tool whose group is switched off for every agent on the chat's host (Settings → Tools (MCP), `07-voice-app.md` § Voice tools) shows off, its toggle not switchable, with the title "Off for every chat, in Settings → Tools".
 
 Each of Patch's own tools also has an Edit control. It opens the description the
 model reads for that tool, starting from the user's earlier edit or else the

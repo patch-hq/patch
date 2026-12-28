@@ -1723,6 +1723,14 @@ Patch writes Claude Code's config only when the user edits or removes one of Cla
 
 No tool-surface scoping. Every chat gets every tool. A coding chat can in principle call `patch_spawn` or `patch_job_create`; nothing in its prompt will steer it there.
 
+### Tools switched off
+
+A person can switch tools off for a chat (`14-design-web.md` § Tools panel). The host keeps the list with the chat (`disabledTools` in its `meta.json`), so it survives a restart and holds for every turn, whoever starts it: a wake, a watch, a job, another chat, a subagent's report or a message from another device.
+
+Only a list on a person's own message changes it, and an empty list turns every tool back on. A message that carries no list leaves it as it is, and a list on anything else is ignored. The host reports the list on `chat.state`.
+
+What a chat starts has the chat's list off too: a subagent, and a chat started with `patch_spawn` on this host or another (`disabledTools` on `patch.spawn`). A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
+
 ### What else a chat gets, beside `patch`
 
 A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.

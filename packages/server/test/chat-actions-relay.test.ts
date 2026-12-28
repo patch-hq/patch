@@ -463,6 +463,20 @@ describe('patch.spawn', () => {
     expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { restricted: true } }]);
   });
 
+  it('starts nothing on a computer too old to keep the asking chat’s switched-off tools off', async () => {
+    const off = spawnFrame({ disabledTools: ['Bash'] });
+    const current = harness({ protocol: 24 });
+    await current.feed(off);
+    expect(current.sent).toMatchObject([
+      { hostId: 'host-b', event: { type: 'patch.spawn', disabledTools: ['Bash'] } },
+    ]);
+    const old = harness({ protocol: 23 });
+    await old.feed(off);
+    expect(old.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, error: { code: 'capability_unsupported' } } },
+    ]);
+  });
+
   it('starts nothing on a computer too old to restrict it', async () => {
     const h = harness({ protocol: 20 });
     await h.feed(restricted);
