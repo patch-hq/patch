@@ -1,14 +1,40 @@
 // What the dispatcher decides, as pure functions of facts: whether a fire is
 // held by its window, where an arriving fire goes, and what a restart makes of each state.
 
-import { inRunWindow } from '@patch/wire/jobs';
+import { inRunWindow, jobInertReason } from '@patch/wire/jobs';
 import type { FireState, LiveFire } from './fire.js';
+import { grantedWork } from './grants.js';
 import type { RunTrigger } from './outcomes.js';
 import type { Job } from './types.js';
 
 /** A manual run is a person asking for it now, so it is never held. */
 export function heldByWindow(job: Job, trigger: RunTrigger, now: number): boolean {
   return job.window !== undefined && trigger !== 'manual' && !inRunWindow(job.window, now);
+}
+
+/**
+ * Why a fire whose check has just passed must not start, from the job as it is stored now, or null
+ * when it may. A manual run is a person's own snapshot (a draft included) and is never second-guessed.
+ * `deleted` has no row: the job it would be written under is gone.
+ */
+export function whyNotAfterCheck(
+  fired: Job,
+  stored: Job | null,
+  trigger: RunTrigger,
+): { deleted: true } | { reason: string } | null {
+  if (trigger === 'manual') return null;
+  if (stored === null) return { deleted: true };
+  const inert = jobInertReason(stored);
+  if (inert !== null) {
+    return {
+      reason: `the job was ${inert === 'archived' ? 'archived' : 'switched off'} while its check was running, so the fire did not start`,
+    };
+  }
+  // The trigger is how a fire arrived, not what it runs: moving a schedule's zone must not cancel one.
+  if (grantedWork({ ...fired, trigger: stored.trigger }) !== grantedWork(stored)) {
+    return { reason: 'the job was edited while its check was running, so the fire did not start' };
+  }
+  return null;
 }
 
 /** `queue` is the bare limit; the older `concurrency` is `queue` without a key. `parallel` and `append` carry none. */

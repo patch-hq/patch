@@ -255,6 +255,18 @@ export class Outcomes {
     });
   }
 
+  /** The check let the fire through, but the job changed under it: the fire is skipped, with the reason. */
+  gateSkipped(job: Job, trigger: RunTrigger, payload: unknown, reason: string): void {
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: 'gate-held',
+      trigger,
+      payloadDigest: digestPayload(payload),
+      action: { type: job.action.type, output: reason },
+    });
+  }
+
   /** A job's check answered and did not let the fire through: a hold with its reason, or a fault. */
   gateStopped(
     job: Job,

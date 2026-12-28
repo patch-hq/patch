@@ -29,7 +29,7 @@ import { readLegacyFires } from './legacy-import.js';
 import { planFire, type PlanContext } from './plan.js';
 import { Outcomes, type RunTrigger } from './outcomes.js';
 import { queueView } from './queue-view.js';
-import { heldByWindow, limitOf, nextState } from './rules.js';
+import { heldByWindow, limitOf, nextState, whyNotAfterCheck } from './rules.js';
 import type { Job } from './types.js';
 
 export type {
@@ -130,11 +130,7 @@ export class JobDispatcher {
       answerSlackMs: o.ackTimeoutMs ?? ACK_TIMEOUT_MS,
       hostOnline: (hostId) => o.hostLink.isOnline(hostId),
       sendToHost: (event) => o.hostLink.send(SURFACE, event),
-      passed: (job, payload, trigger, gated) => {
-        void this.fire(job, payload, trigger, gated).catch((err) =>
-          o.logger.error({ jobId: job.id, err: (err as Error).message }, 'jobs: could not fire'),
-        );
-      },
+      passed: (job, payload, trigger, gated) => void this.afterCheck(job, payload, trigger, gated),
     });
     this.outage = new HostOutage({
       logger: o.logger,
@@ -676,6 +672,41 @@ export class JobDispatcher {
     if (over !== null) return this.switchOff(job, payload, trigger, over);
     if (job.gate) return this.gate.ask(job.gate, job, payload, trigger);
     return this.fire(job, payload, trigger);
+  }
+
+  /**
+   * The check let a fire through. It may have taken a minute, so the job is read again: one deleted,
+   * switched off or edited meanwhile is not started, and says why. A fire that then throws is a failed
+   * run, never a silent one.
+   */
+  private async afterCheck(
+    job: Job,
+    payload: unknown,
+    trigger: RunTrigger,
+    gated: GatePassed,
+  ): Promise<void> {
+    try {
+      // No store, nothing to read it from.
+      const stop = this.o.jobs ? whyNotAfterCheck(job, this.o.jobs.get(job.id), trigger) : null;
+      if (stop !== null) {
+        if ('deleted' in stop) {
+          this.o.logger.warn(
+            { jobId: job.id },
+            'jobs: the job was deleted while its check was running, the fire did not start',
+          );
+        } else this.outcomes.gateSkipped(job, trigger, payload, stop.reason);
+        return;
+      }
+      await this.fire(job, payload, trigger, gated);
+    } catch (err) {
+      this.outcomes.failed(
+        job.id,
+        trigger,
+        `the fire could not be started after its check passed: ${(err as Error).message}`,
+        payload,
+        job.action.type,
+      );
+    }
   }
 
   /** A fire past the job's budget is refused and the job switched off, so its triggers stop. */

@@ -118,3 +118,131 @@ describe('a check that cannot be asked', () => {
     expect(rig.runs(job.id)).toHaveLength(1);
   });
 });
+
+describe('a job that changes while its check is running', () => {
+  let rig: Rig;
+  let d: JobDispatcher;
+  beforeEach(() => {
+    rig = new Rig();
+    d = rig.dispatcher();
+  });
+  afterEach(() => rig.close());
+
+  /** Fire the job's check, change the job, then let the check pass. */
+  const passAfter = async (
+    job: Job,
+    change: () => void,
+    trigger: 'webhook' | 'manual' = 'webhook',
+  ): Promise<void> => {
+    await d.dispatch(job, {}, trigger);
+    const [ask] = rig.execs();
+    expect(ask).toBeDefined();
+    change();
+    await rig.answer(ask!.fireId, job.id, 0, 'go\n');
+    await d.settled();
+  };
+
+  it('starts as normal when nothing changed', async () => {
+    const job = rig.create();
+    await passAfter(job, () => undefined);
+    expect(rig.spawns()).toBe(1);
+  });
+
+  it('does not start a job deleted meanwhile, and writes no row for it', async () => {
+    const job = rig.create();
+    await passAfter(job, () => void rig.jobs.delete(job.id));
+    expect(rig.spawns()).toBe(0);
+    expect(rig.runs(job.id)).toEqual([]);
+  });
+
+  it.each([
+    ['switched off', (j: Job, r: Rig) => r.jobs.disable(j.id)],
+    ['archived', (j: Job, r: Rig) => r.jobs.patch(j.id, { archived: true })],
+  ])('does not start a job %s meanwhile, and says why', async (word, change) => {
+    const job = rig.create();
+    await passAfter(job, () => void change(job, rig));
+    expect(rig.spawns()).toBe(0);
+    const [row] = rig.runs(job.id);
+    expect(row?.status).toBe('gate-held');
+    expect(row?.trigger).toBe('webhook');
+    expect(row?.action.output).toContain(word);
+  });
+
+  it('does not start a job whose action was edited meanwhile', async () => {
+    const job = rig.create();
+    await passAfter(
+      job,
+      () =>
+        void rig.jobs.patch(job.id, {
+          action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'something else' },
+        }),
+    );
+    expect(rig.spawns()).toBe(0);
+    const [row] = rig.runs(job.id);
+    expect(row?.status).toBe('gate-held');
+    expect(row?.action.output).toContain('edited');
+  });
+
+  it('does not start a job whose check was edited meanwhile', async () => {
+    const job = rig.create();
+    await passAfter(
+      job,
+      () =>
+        void rig.jobs.patch(job.id, {
+          gate: { hostId: 'd1', folder: '/work', command: 'echo other' },
+        }),
+    );
+    expect(rig.spawns()).toBe(0);
+  });
+
+  it('still starts when only what does not change the run was edited', async () => {
+    const job = rig.create({ concurrency: 3 });
+    await passAfter(
+      job,
+      () =>
+        void rig.jobs.patch(job.id, {
+          concurrency: 5,
+          trigger: { type: 'cron', expression: '*/15 * * * *', timezone: 'Europe/London' },
+        }),
+    );
+    expect(rig.spawns()).toBe(1);
+  });
+
+  it('a manual run keeps its snapshot: a draft runs although the saved job differs', async () => {
+    const job = rig.create();
+    const draft = rig.jobs.preview(job.id, {
+      action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'draft prompt' },
+    });
+    await d.dispatch(draft, {}, 'manual');
+    const [ask] = rig.execs();
+    rig.jobs.patch(job.id, { enabled: false });
+    await rig.answer(ask!.fireId, job.id, 0, 'go\n');
+    await d.settled();
+    expect(rig.spawns()).toBe(1);
+  });
+});
+
+describe('a check that passes and then fails to start the fire', () => {
+  let rig: Rig;
+  beforeEach(() => {
+    rig = new Rig();
+  });
+  afterEach(() => rig.close());
+
+  it('leaves a failed run row rather than silence', async () => {
+    const job = rig.create();
+    const d = rig.dispatcher();
+    await d.dispatch(job, { n: 1 }, 'webhook');
+    const [ask] = rig.execs();
+    rig.link.send = () => {
+      throw new Error('the link fell over');
+    };
+    await rig.answer(ask!.fireId, job.id, 0, 'go\n');
+    await d.settled();
+    await new Promise((r) => setTimeout(r, 0));
+    const [row] = rig.runs(job.id);
+    expect(row?.status).toBe('dispatch-error');
+    expect(row?.error).toContain('the link fell over');
+    expect(row?.trigger).toBe('webhook');
+  });
+});
