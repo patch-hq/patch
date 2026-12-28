@@ -12,7 +12,6 @@ const SUB: WebhookSubscriptionRow = {
   description: 'Delivery updates',
   filter: 'payload.app = "Royal Mail"',
   group: { id: 'g_p', name: 'Personal messages' },
-  pending: false,
   chatId: 'c1',
 };
 

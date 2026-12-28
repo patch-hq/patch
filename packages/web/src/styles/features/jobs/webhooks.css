@@ -1,5 +1,5 @@
-/* Jobs → Webhooks: the list, a webhook's page (requests, listening, settings), a group's page and
-   Chat access. Narrow panes restyle by the pane's own width, as the Jobs list does. */
+/* Jobs → Webhooks: the list, a webhook's page (requests, listening, settings) and a group's
+   page. Narrow panes restyle by the pane's own width, as the Jobs list does. */
 
 .wh-page {
   --wh-wide: 1080px;

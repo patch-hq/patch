@@ -361,7 +361,6 @@ describe('ListeningTab', () => {
           description: 'Delivery updates',
           filter: null,
           group: { id: 'g1', name: 'Personal messages' },
-          pending: false,
           chatId: 'c1',
         },
       ],
@@ -436,7 +435,6 @@ describe('a chat’s subscriptions', () => {
     description: 'Delivery updates from Royal Mail',
     filter: 'payload.app = "Royal Mail"' as string | null,
     webhook: { id: 'a1', name: 'Phone' },
-    pending: false,
     chatId: 'c1',
     ...extra,
   });
