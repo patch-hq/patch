@@ -69,6 +69,18 @@ describe('a sub-agent starts under its parent', () => {
     expect(metaStore.read((await wider.run()).id)?.folder).toBe(outside);
   });
 
+  it('says the model and account it was asked to run on', async () => {
+    const { daemon, parentChatId, outside } = await setup();
+    const work = daemon.delegates.prepare({
+      parentChatId,
+      prompt: 'task',
+      folder: outside,
+      model: 'm',
+      preferredAccountId: 'a1',
+    });
+    expect(work.uses[0]?.subject).toMatchObject({ model: 'm', account: 'a1' });
+  });
+
   it('is the same request when another tool call sends it again', async () => {
     const { daemon, parentChatId, outside } = await setup();
     const from = (callId: string, prompt = 'task') =>

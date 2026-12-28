@@ -282,6 +282,8 @@ export class Delegates {
       disallowedTools: opts.disallowedTools,
       prompt: opts.prompt,
       name: label,
+      model: opts.model,
+      preferredAccountId: opts.preferredAccountId,
     });
     const model = opts.model ?? this.host.opts.agentDefaultModel?.() ?? parent.model;
     // A lock is only ever a person's choice for that chat: an agent does not inherit its parent's.

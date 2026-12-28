@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { Area, Detail } from './card.js';
 
-/** How the server names what a request points at, so a card says a chat's title and a computer's name rather than ids. */
+/** How the server names what a request points at, so a card says a chat's title, a computer's name and an account's label rather than ids. */
 export interface Names {
   chat(chatId: string): string | undefined;
   computer(hostId: string): string | undefined;
+  account(accountId: string): string | undefined;
 }
 
 export interface ActionDef {
@@ -33,6 +34,8 @@ export const chatName = (names: Names, chatId: string): string =>
   short(names.chat(chatId) ?? chatId);
 export const computerName = (names: Names, hostId: string): string =>
   short(names.computer(hostId) ?? hostId);
+export const accountName = (names: Names, accountId: string): string =>
+  short(names.account(accountId) ?? accountId);
 
 interface Spec<S extends z.ZodTypeAny> {
   area: Area;

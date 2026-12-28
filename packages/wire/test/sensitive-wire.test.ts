@@ -28,6 +28,7 @@ import { SETTINGS, type ChoiceEntry } from '../src/settings/index.js';
 const card = cardOf([{ action: 'chat.stop', subject: { chat: 'c1' } }], {
   chat: () => 'T',
   computer: () => 'H',
+  account: () => undefined,
 });
 
 describe('the Sensitive actions setting', () => {

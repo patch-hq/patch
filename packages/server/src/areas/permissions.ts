@@ -36,6 +36,7 @@ export function buildPermissionsArea(
     chats: chatState,
     protocolOf: (hostId) => hostLink.protocolOf(hostId),
     computerName: (hostId) => registry.hostName(hostId),
+    accountName: settings.accountName,
     personsApp: appOf,
     allowances,
     approvals,

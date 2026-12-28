@@ -33,7 +33,7 @@ export interface Lookups {
   device(surfaceId: string): string | undefined;
   signIn(id: string): string | undefined;
   account(id: string): string | undefined;
-  draft(id: string): { hostId?: string; folder?: string; text: string } | undefined;
+  draft(id: string): { hostId?: string; folder?: string; text: string; model?: string } | undefined;
   /** The chats a bulk action would act on now. */
   bulkTargets(body: unknown): Promise<string[] | undefined>;
 }

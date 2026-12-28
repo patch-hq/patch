@@ -1,5 +1,17 @@
 import { z } from 'zod';
-import { action, computerName, optStr, path, quote, str, strict, text } from './define.js';
+import { compactModelLabel } from '../modelLabel.js';
+import {
+  accountName,
+  action,
+  computerName,
+  optStr,
+  path,
+  quote,
+  str,
+  strict,
+  text,
+  type Names,
+} from './define.js';
 
 const KINDS = {
   chat: 'A chat',
@@ -15,16 +27,26 @@ const start = {
   computer: optStr,
   mode: optStr,
   prompt: optStr,
+  /** The model and the signed-in account asked for by id; absent when the request leaves them to the computer. */
+  model: optStr,
+  account: optStr,
 };
-const startDetails = (s: {
-  kind: keyof typeof KINDS;
-  folder?: string | undefined;
-  mode?: string | undefined;
-  prompt?: string | undefined;
-}) => [
+const startDetails = (
+  s: {
+    kind: keyof typeof KINDS;
+    folder?: string | undefined;
+    mode?: string | undefined;
+    prompt?: string | undefined;
+    model?: string | undefined;
+    account?: string | undefined;
+  },
+  n: Names,
+) => [
   ...text('Starting', KINDS[s.kind]),
   ...path('Folder', s.folder),
   ...text('Mode', s.mode),
+  ...text('Model', s.model && compactModelLabel(s.model)),
+  ...text('Account', s.account && accountName(n, s.account)),
   ...quote('Prompt', s.prompt),
 ];
 
@@ -35,20 +57,20 @@ export const START_ACTIONS = {
     subject: strict({ ...start, folder: str }),
     details: (s, n) => [
       ...text('Computer', s.computer === undefined ? undefined : computerName(n, s.computer)),
-      ...startDetails(s),
+      ...startDetails(s, n),
     ],
   }),
   'start.other-computer': action({
     area: 'starting-work',
     title: 'Start work on another computer',
     subject: strict({ ...start, computer: str, folder: str }),
-    details: (s, n) => [...text('Computer', computerName(n, s.computer)), ...startDetails(s)],
+    details: (s, n) => [...text('Computer', computerName(n, s.computer)), ...startDetails(s, n)],
   }),
   'start.wider-mode': action({
     area: 'starting-work',
     title: 'Start work with more freedom than this chat has',
     subject: strict({ ...start, ownMode: str, mode: str }),
-    details: (s) => [...text('This chat', s.ownMode), ...startDetails(s)],
+    details: (s, n) => [...text('This chat', s.ownMode), ...startDetails(s, n)],
   }),
   'start.hidden': action({
     area: 'starting-work',
@@ -72,7 +94,7 @@ export const START_ACTIONS = {
     details: (s, n) => [
       ...text('Computer', s.computer === undefined ? undefined : computerName(n, s.computer)),
       ...text('Name', s.name),
-      ...startDetails(s),
+      ...startDetails(s, n),
     ],
   }),
 } as const;

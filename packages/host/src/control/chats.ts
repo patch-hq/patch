@@ -339,8 +339,9 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
         return err;
       };
       try {
-        const { start, needs, pinned } = spawnStart(daemon, req, body);
-        const chat = spawnOptions(body, spawnAccount(deps.heldAccounts, body), start);
+        const account = spawnAccount(deps.heldAccounts, body);
+        const { start, needs, pinned } = spawnStart(daemon, req, body, account);
+        const chat = spawnOptions(body, account, start);
         return {
           uses: needs,
           value: { chat, pinned },

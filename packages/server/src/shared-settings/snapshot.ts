@@ -4,6 +4,7 @@ import {
   EMPTY_SHARED_SECRETS,
   PROVIDER_KEY_MIN_LENGTH,
   PROVIDER_KEYS,
+  accountDisplayLabel,
   type HostSettingsState,
   type SettingsChangedEvent,
   type SharedClaudeAccount,
@@ -38,6 +39,13 @@ export class Snapshots {
 
   constructor(private readonly store: SettingsStore) {
     this.sentStates = this.stateKeys();
+  }
+
+  /** An account's label as surfaces show it, whichever backend it signs in to. */
+  accountName(accountId: string): string | undefined {
+    const { claude, codex, acp } = this.store.secrets;
+    const found = [...claude, ...codex, ...(acp ?? [])].find((a) => a.id === accountId);
+    return found && accountDisplayLabel(found.label);
   }
 
   secretsSummary(): SharedSecretsSummary {

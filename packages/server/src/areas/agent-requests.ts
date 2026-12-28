@@ -40,10 +40,7 @@ export function openToAgents(
     memory: (id) => memories.get(id)?.name,
     device: (surfaceId) => core.registry.getSurface(surfaceId)?.label,
     signIn: signInLabel,
-    account: (id) => {
-      const { claude, codex, acp } = settings.changedEvent().secrets;
-      return [...claude, ...codex, ...(acp ?? [])].find((a) => a.id === id)?.label;
-    },
+    account: settings.accountName,
     draft: (id) => newChatDrafts.list().find((d) => d.id === id),
     bulkTargets: async (body) => {
       const parsed = BulkRequest.safeParse(body);

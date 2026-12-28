@@ -24,7 +24,11 @@ const asked = (over: Partial<Asked> = {}): Asked => ({
   cardChatId: 'c1',
   digest: 'd1',
   uses,
-  card: cardOf(uses as never, { chat: () => 'Other', computer: () => undefined }),
+  card: cardOf(uses as never, {
+    chat: () => 'Other',
+    computer: () => undefined,
+    account: () => undefined,
+  }),
   ...over,
 });
 const opened = (ledger: Approvals, over?: Partial<Asked>): Approval => {

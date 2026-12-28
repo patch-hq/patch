@@ -45,7 +45,8 @@ export interface SpawnStart {
 export function spawnStart(
   daemon: Pick<Daemon, 'chatState' | 'hostId'>,
   req: FastifyRequest,
-  body: Pick<SpawnInput, 'folder' | 'permissionMode' | 'hidden' | 'name' | 'prompt'>,
+  body: Pick<SpawnInput, 'folder' | 'permissionMode' | 'hidden' | 'name' | 'prompt' | 'model'>,
+  preferredAccountId: string | undefined,
   hostId: string = daemon.hostId,
 ): SpawnStart {
   const caller = callerOf(req);
@@ -58,7 +59,12 @@ export function spawnStart(
   }
   const { folder, pinned, permissionMode, disallowedTools, needs } = startUnder(
     daemon.chatState.require(caller.chatId),
-    { ...body, kind: 'chat', ...(hostId !== daemon.hostId ? { computer: hostId } : {}) },
+    {
+      ...body,
+      preferredAccountId,
+      kind: 'chat',
+      ...(hostId !== daemon.hostId ? { computer: hostId } : {}),
+    },
   );
   return {
     start: {
@@ -122,9 +128,9 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
       const hostId = host ?? daemon.hostId;
       const sourceChatId = callerId(req);
       try {
-        const { start, needs, pinned } = spawnStart(daemon, req, input, hostId);
-        kit.limit(`spawn:${sourceChatId}`);
         const preferredAccountId = spawnAccount(deps.heldAccounts, input);
+        const { start, needs, pinned } = spawnStart(daemon, req, input, preferredAccountId, hostId);
+        kit.limit(`spawn:${sourceChatId}`);
         const { permissionMode } = start;
         const chat = {
           host: hostId,

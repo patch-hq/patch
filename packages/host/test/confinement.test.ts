@@ -2,12 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  PERMISSION_MODES_BY_CONFINEMENT,
-  startUnder,
-  type Start,
-  type StartingChat,
-} from '../src/chat/confinement.js';
+import { PERMISSION_MODES_BY_CONFINEMENT, PermissionMode } from '@patch/wire';
+import { startUnder, type Start, type StartingChat } from '../src/chat/confinement.js';
 import { FolderNotFoundError } from '../src/chat/errors.js';
 import type { SdkPermissionMode } from '../src/chatState.js';
 
@@ -39,6 +35,7 @@ describe('startUnder: permission mode', () => {
       'auto',
       'bypassPermissions',
     ]);
+    expect([...PERMISSION_MODES_BY_CONFINEMENT].sort()).toEqual([...PermissionMode.options].sort());
   });
 
   it("takes the starting chat's mode when the request names none", () => {
@@ -193,6 +190,18 @@ describe('startUnder: hidden, a sub-agent, and several at once', () => {
     ]);
     expect(actions(startUnder(sub, { kind: 'subagent' }))).toEqual(['start.chat']);
     expect(actions(startUnder(sub, { kind: 'watch' }))).toEqual([]);
+  });
+
+  it('says which model and account a start names, on every card it needs', () => {
+    const { needs } = startUnder(chat(), {
+      kind: 'chat',
+      folder: sibling,
+      hidden: true,
+      model: 'm',
+      preferredAccountId: 'a1',
+    });
+    expect(needs.map((n) => n.action)).toEqual(['start.outside-folder', 'start.hidden']);
+    for (const { subject } of needs) expect(subject).toMatchObject({ model: 'm', account: 'a1' });
   });
 
   it('states everything one request needs, for one card', () => {

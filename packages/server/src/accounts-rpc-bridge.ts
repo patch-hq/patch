@@ -38,10 +38,8 @@ function changeOf(
   const { op, backendId, accountIds, strategy } = req;
   if (backendId === undefined) return undefined;
   if (op === 'order' && accountIds !== undefined) {
-    const { claude, codex } = shared.changedEvent().secrets;
-    const label = (id: string) => [...claude, ...codex].find((a) => a.id === id)?.label;
     return {
-      says: `Reorder the accounts: ${accountIds.map((id) => named(label(id), id)).join(', ')}`,
+      says: `Reorder the accounts: ${accountIds.map((id) => named(shared.accountName(id), id)).join(', ')}`,
       run: () => shared.order(backendId, accountIds),
     };
   }

@@ -26,7 +26,10 @@ describe('a card shows everything the request does', () => {
   let rig: Awaited<ReturnType<typeof callerRig>>;
   let hostKey: { authorization: string };
   beforeAll(async () => {
-    rig = await callerRig({ hostAnswerWaitMs: 10 });
+    rig = await callerRig({
+      hostAnswerWaitMs: 10,
+      validateClaudeToken: async () => ({ kind: 'valid', organizationId: 'org' }),
+    });
     rig.hostLink.protocol = SENSITIVE_ACTIONS_PROTOCOL;
     hostKey = await rig.host('host-a');
     await rig.host('host-b');
@@ -60,18 +63,25 @@ describe('a card shows everything the request does', () => {
     return { canAlways: card.canAlways, lines: linesOf(card), says: linesOf(card).join('\n') };
   };
 
-  it('a chat started on a model and account of its own says so, and no one area covers it', async () => {
+  it('a chat started on a model and account of its own says so, and may be always allowed', async () => {
     expect((await cardOf('POST', '/api/chats', START)).canAlways).toBe(true);
-    const { says, canAlways } = await cardOf('POST', '/api/chats', {
+    const added = await rig.app.inject({
+      method: 'POST',
+      url: '/api/accounts/claude-code',
+      headers: await rig.surface('web'),
+      payload: { token: 'tok-a', label: 'Work' },
+    });
+    const { id } = added.json<{ secrets: { claude: { id: string }[] } }>().secrets.claude[0]!;
+    const { lines, says, canAlways } = await cardOf('POST', '/api/chats', {
       ...START,
       localId: 'l1',
-      model: 'some-model',
-      preferredAccountId: 'acc-9',
+      model: 'claude-opus-5-5',
+      preferredAccountId: id,
     });
-    expect(says).toContain('"model": "some-model"');
-    expect(says).toContain('"preferredAccountId": "acc-9"');
+    expect(lines).toContain('Model: Opus 5.5');
+    expect(lines).toContain('Account: Work');
     expect(says).not.toContain('localId');
-    expect(canAlways).toBe(false);
+    expect(canAlways).toBe(true);
   });
 
   it('a hidden chat, and one with a wider mode than its own, are asked for as that', async () => {
