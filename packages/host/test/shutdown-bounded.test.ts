@@ -125,7 +125,7 @@ describe('runShutdownSteps', () => {
 describe('closing the pieces that wait on outside peers', () => {
   it('the control server closes with a request still open', async () => {
     const app = await buildControl(testControlDeps({}));
-    app.get('/never', () => new Promise(() => undefined));
+    app.get('/never', { config: { stance: 'open' } }, () => new Promise(() => undefined));
     await app.listen({ port: 0, host: '127.0.0.1' });
     const { port } = app.server.address() as AddressInfo;
     // An MCP server's long wait for the user: the request never finishes.

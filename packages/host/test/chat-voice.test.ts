@@ -675,6 +675,35 @@ describe('chat voice glue', () => {
     expect(retargeted).toHaveLength(1);
   });
 
+  it('switch chat on a voice device: free, but needs leave for an unrelated chat once outside content is behind the voice', async () => {
+    let restricted = false;
+    const gate = testGate('deny');
+    const { daemon, folder, glue, listing, retargeted } = setup({
+      gate,
+      related: () => false,
+      isRestricted: () => restricted,
+    });
+    const chatA = await daemon.spawner.spawn({ folder });
+    const chatB = await daemon.spawner.spawn({ folder });
+    listing.push({ chatId: chatB, name: 'Garden', folder, status: 'active' });
+    expect(await glue.link.switchChat('device', chatA, 'garden')).toMatchObject({ ok: true });
+    expect(gate.asked).toEqual([]);
+    restricted = true;
+    expect(await glue.link.switchChat('device', chatA, 'garden', 'a note')).toMatchObject({
+      ok: false,
+      message: 'The person said no.',
+    });
+    expect(gate.asked).toMatchObject([
+      {
+        chatId: chatA,
+        uses: [
+          { action: 'chat.call', subject: { fromChat: chatA, toChat: chatB, text: 'a note' } },
+        ],
+      },
+    ]);
+    expect(retargeted).toEqual([['device', chatB]]);
+  });
+
   it("move call: a chat's agent moves the open call and the voice agent is told where it is", async () => {
     const { daemon, folder, glue, listing, retargeted, byId, openCall } = setup();
     const chatA = await daemon.spawner.spawn({ folder });
