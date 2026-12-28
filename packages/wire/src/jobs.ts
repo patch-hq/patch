@@ -16,6 +16,25 @@ import { WebhookCheck, WebhookHandshake } from './webhook.js';
 export * from './webhook.js';
 
 /**
+ * `j_` and 26 Crockford base32 characters. The server names a job's files by its
+ * id, so nothing else is ever one, and it carries no `-` (see `ensureChatId`).
+ */
+export const JOB_ID_REGEX = /^j_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** The job id a device gives a job it creates, from a UUID the device made. */
+export function jobIdFromUuid(uuid: string): string {
+  let rest = BigInt(`0x${uuid.replaceAll('-', '')}`);
+  let id = '';
+  for (let i = 0; i < 26; i++) {
+    id = CROCKFORD.charAt(Number(rest & 31n)) + id;
+    rest >>= 5n;
+  }
+  return `j_${id}`;
+}
+
+/**
  * An IANA zone name (`Europe/London`, `UTC`, …). Validated against the
  * runtime's own ICU database, so a typo is refused at write time on every
  * surface rather than silently demoted to UTC (NO FALLBACK).
@@ -1040,7 +1059,7 @@ export type JobListEntry = z.infer<typeof JobListEntry>;
 export const JobCreateBody = z
   .object({
     /** The id the device chose; a repeat of a create that named it is answered with the job the first one made. */
-    id: z.string().min(1).optional(),
+    id: z.string().regex(JOB_ID_REGEX, 'not a job id').optional(),
     name: z.string().min(1),
     enabled: z.boolean().optional(),
     trigger: JobTriggerInput,

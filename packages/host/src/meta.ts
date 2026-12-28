@@ -341,6 +341,8 @@ export const ChatMeta = z
      * as a "started by" banner.
      */
     spawnedByChatId: z.string().min(1).optional(),
+    /** Tools a person switched off for the chat, or its parent had off when it was spawned (spec/02 § Tools switched off). */
+    disabledTools: z.array(z.string().min(1)).optional(),
     /** Outside content created it: its folder's settings are never loaded (spec/08 § Outside content). */
     restricted: z.literal(true).optional(),
     /** A restricted turn wrote the todo list: the turns it starts are restricted until it is done. */

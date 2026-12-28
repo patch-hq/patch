@@ -90,10 +90,8 @@ export function fakeVoiceAgentLink(
         );
       };
     }),
-    answerPermission: vi.fn((chatId: string, words: string) => {
-      calls.push(`permission:${chatId}:${words}`);
-      return false;
-    }),
+    waitingApprovals: vi.fn(() => []),
+    answerApproval: vi.fn(),
     afterHangup: vi.fn((req) => {
       afterHangup.push({
         chatId: req.chatId,

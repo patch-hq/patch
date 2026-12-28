@@ -13,8 +13,14 @@
 // sent back. A file written here and not yet in the manifest is never
 // overwritten by a server memory of the same name; it is sent, and the server
 // decides whether the two are one memory or two.
+//
+// What a restricted run (spec/08 § Outside content) writes, edits or deletes is
+// withheld: it stays on this host and is never reported. The agent can write to
+// any folder, and a file does not say who wrote it, so a restricted run is
+// followed as a window: what differed from the synced copy before it began is
+// noted, and whatever else differs by its end is taken as its doing.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -22,6 +28,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +53,19 @@ interface Held {
   hash: string;
 }
 
+/** A restricted run being followed. */
+interface Restricted {
+  /** Its chat's Claude project folder. */
+  dir: string;
+  /** A turn is running, so any folder may be written; between turns only its own is watched. */
+  running: boolean;
+  /** What already differed from the synced copy when it began: each file's hash, or `GONE`. */
+  before: Record<string, string>;
+}
+
+/** Stands for the hash of a synced file that is no longer there. */
+const GONE = '';
+
 interface Manifest {
   /** The server's position this host has applied everything up to. */
   since: number;
@@ -53,6 +73,10 @@ interface Manifest {
   dirs: Record<string, string>;
   /** `<folder>/<file>` to the memory it is. */
   files: Record<string, Held>;
+  /** Restricted runs not yet over, so a host restart does not lose track of one. */
+  restricted: Record<string, Restricted>;
+  /** Files (`<folder>/<file>`) a restricted run wrote, changed or deleted: never reported. */
+  withheld: Record<string, true>;
 }
 
 export interface MemorySyncDeps {
@@ -67,13 +91,16 @@ export interface MemorySyncDeps {
 const hashOf = (text: string): string => createHash('sha1').update(text).digest('hex');
 
 function loadManifest(path: string): Manifest {
-  if (!existsSync(path)) return { since: 0, dirs: {}, files: {} };
-  return JSON.parse(readFileSync(path, 'utf8')) as Manifest;
+  const empty: Manifest = { since: 0, dirs: {}, files: {}, restricted: {}, withheld: {} };
+  if (!existsSync(path)) return empty;
+  return { ...empty, ...(JSON.parse(readFileSync(path, 'utf8')) as Partial<Manifest>) };
 }
 
 export function createMemorySync(deps: MemorySyncDeps) {
   const { hostId, logger, projectsRoot, manifestPath, send } = deps;
   const manifest = loadManifest(manifestPath);
+  /** Runs a previous host was following: theirs until each surviving process is taken over. */
+  const carriedOver = Object.keys(manifest.restricted);
 
   const save = (): void => {
     const tmp = `${manifestPath}.tmp`;
@@ -83,12 +110,59 @@ export function createMemorySync(deps: MemorySyncDeps) {
   const memoryDir = (dir: string): string => join(projectsRoot, dir, 'memory');
   const slot = (dir: string, file: string): string => `${dir}/${file}`;
   const filesIn = (dir: string): string[] => {
+    let names: string[];
     try {
-      return readdirSync(memoryDir(dir)).filter(isMemoryFileName);
+      names = readdirSync(memoryDir(dir));
     } catch {
       return [];
     }
+    return names.filter(
+      (name) =>
+        isMemoryFileName(name) &&
+        statSync(join(memoryDir(dir), name), { throwIfNoEntry: false })?.isFile() === true,
+    );
   };
+
+  /** Every file in a folder that is not as last synced, with its hash (`GONE` for one deleted). */
+  function differing(dir: string): Map<string, string> {
+    const out = new Map<string, string>();
+    const present = new Set(filesIn(dir));
+    for (const file of present) {
+      const hash = hashOf(readFileSync(join(memoryDir(dir), file), 'utf8'));
+      if (manifest.files[slot(dir, file)]?.hash !== hash) out.set(slot(dir, file), hash);
+    }
+    for (const key of Object.keys(manifest.files)) {
+      if (key.startsWith(`${dir}/`) && !present.has(key.slice(dir.length + 1))) out.set(key, GONE);
+    }
+    return out;
+  }
+
+  /** Every Claude project folder, whether or not this host keeps memories in it yet. */
+  const allDirs = (): string[] => [
+    ...new Set([
+      ...Object.keys(manifest.dirs),
+      ...(existsSync(projectsRoot) ? readdirSync(projectsRoot) : []),
+    ]),
+  ];
+
+  /** Withhold what the restricted runs being followed have changed so far. */
+  function withholdRestricted(): void {
+    const runs = Object.values(manifest.restricted);
+    if (runs.length === 0) return;
+    const found: string[] = [];
+    for (const dir of allDirs()) {
+      const watching = runs.filter((run) => run.running || run.dir === dir);
+      if (watching.length === 0) continue;
+      for (const [key, hash] of differing(dir)) {
+        if (manifest.withheld[key] || watching.every((run) => run.before[key] === hash)) continue;
+        manifest.withheld[key] = true;
+        found.push(key);
+      }
+    }
+    if (found.length === 0) return;
+    save();
+    logger.warn({ files: found }, 'memory sync: changed during a restricted run, so not reported');
+  }
 
   /** The folders a change to `scope` belongs in. */
   const dirsFor = (scope: string): string[] =>
@@ -143,17 +217,23 @@ export function createMemorySync(deps: MemorySyncDeps) {
       rev: change.rev,
       hash: hashOf(change.text),
     };
+    delete manifest.withheld[slot(dir, change.file)];
     editIndex(dir, change.file, change.text);
   }
 
   function remove(dir: string, file: string): void {
     rmSync(join(memoryDir(dir), file), { force: true });
     delete manifest.files[slot(dir, file)];
+    delete manifest.withheld[slot(dir, file)];
     editIndex(dir, file, null);
   }
 
+  const refuseName = (file: string): void =>
+    logger.error({ file }, 'memory sync: refused a memory whose file name is not one');
+
   /** One server memory into one folder, leaving anything this host changed since it last synced. */
   function applyTo(dir: string, change: MemoryChange): void {
+    if (!isMemoryFileName(change.file)) return refuseName(change.file);
     const held = manifest.files[slot(dir, change.file)];
     const path = join(memoryDir(dir), change.file);
     const local = existsSync(path) ? readFileSync(path, 'utf8') : null;
@@ -171,7 +251,8 @@ export function createMemorySync(deps: MemorySyncDeps) {
       return;
     }
     if (local === null) {
-      if (held === undefined) write(dir, change);
+      // One a restricted run deleted here comes back with its next change.
+      if (held === undefined || manifest.withheld[slot(dir, change.file)]) write(dir, change);
       return;
     }
     if (held?.id === change.id) {
@@ -190,6 +271,7 @@ export function createMemorySync(deps: MemorySyncDeps) {
   /** A file this host sent, now answered by the server: it takes the id and revision, and the name if the server changed it. */
   function takeAck(change: MemoryChange & { from: NonNullable<MemoryChange['from']> }): void {
     const { file: sent } = change.from;
+    for (const file of [change.file, sent]) if (!isMemoryFileName(file)) return refuseName(file);
     for (const [dir, key] of Object.entries(manifest.dirs)) {
       if (key !== change.from.project) continue;
       const path = join(memoryDir(dir), sent);
@@ -213,16 +295,25 @@ export function createMemorySync(deps: MemorySyncDeps) {
   function report(dir: string): void {
     const key = manifest.dirs[dir];
     if (key === undefined) return;
+    withholdRestricted();
     const present = new Set(filesIn(dir));
     const put: { id?: string; file: string; text: string }[] = [];
     for (const file of present) {
       const text = readFileSync(join(memoryDir(dir), file), 'utf8');
       const held = manifest.files[slot(dir, file)];
-      if (held === undefined) put.push({ file, text });
-      else if (held.hash !== hashOf(text)) put.push({ id: held.id, file, text });
+      // Back to the synced text, so there is nothing left to withhold.
+      if (held?.hash === hashOf(text)) delete manifest.withheld[slot(dir, file)];
+      else if (manifest.withheld[slot(dir, file)]) continue;
+      else put.push({ ...(held === undefined ? {} : { id: held.id }), file, text });
+    }
+    // A withheld file that was never synced and is gone leaves its name free.
+    for (const k of Object.keys(manifest.withheld)) {
+      const gone = k.startsWith(`${dir}/`) && !present.has(k.slice(dir.length + 1));
+      if (gone && manifest.files[k] === undefined) delete manifest.withheld[k];
     }
     const del = Object.entries(manifest.files)
       .filter(([k]) => k.startsWith(`${dir}/`) && !present.has(k.slice(dir.length + 1)))
+      .filter(([k]) => !manifest.withheld[k])
       .map(([, held]) => held.id);
     if (put.length > 0 || del.length > 0) {
       send({ type: 'host.memory_up', hostId, project: key, put, del });
@@ -232,6 +323,18 @@ export function createMemorySync(deps: MemorySyncDeps) {
   async function enrol(dir: string, cache?: Map<string, string[]>): Promise<void> {
     if (dir in manifest.dirs) return;
     manifest.dirs[dir] = await keyOfProjectDir(dir, cache);
+    save();
+  }
+
+  /** Withhold what was changed, then stop watching; folders that cannot be read stay watched. */
+  function settle(stop: () => void): void {
+    try {
+      withholdRestricted();
+    } catch (err) {
+      logger.error({ err }, 'memory sync: could not read what a restricted run changed');
+      return;
+    }
+    stop();
     save();
   }
 
@@ -277,6 +380,48 @@ export function createMemorySync(deps: MemorySyncDeps) {
         logger.error({ err, dir }, 'memory sync: could not read a project folder');
       }
     },
+
+    /** A restricted turn is starting in `folder`: from here on, what changes is withheld. */
+    restrict(run: string, folder: string): void {
+      if (manifest.restricted[run]?.running) return;
+      let before: Record<string, string> = {};
+      try {
+        withholdRestricted();
+        const already = allDirs().flatMap((dir) => [...differing(dir)]);
+        before = Object.fromEntries(already.filter(([key]) => !manifest.withheld[key]));
+      } catch (err) {
+        // With nothing noted, everything not yet synced counts as the run's.
+        logger.error({ err }, 'memory sync: could not read the folders before a restricted turn');
+      }
+      manifest.restricted[run] = { dir: encodeFolder(folder), running: true, before };
+      save();
+    },
+
+    /** The restricted turn ended. Its agent may still write (Claude Code saves memories late), so its own folder stays watched. */
+    restrictedTurnEnded(run: string): void {
+      const followed = manifest.restricted[run];
+      if (!followed?.running) return;
+      settle(() => {
+        followed.running = false;
+      });
+    },
+
+    /** The run is over: its process has gone, or an unrestricted message has begun. */
+    release(run: string): void {
+      if (manifest.restricted[run] === undefined) return;
+      settle(() => {
+        delete manifest.restricted[run];
+      });
+    },
+
+    /** Every process a previous host left is taken over and followed anew, or gone. */
+    resumed(): void {
+      const left = carriedOver.splice(0);
+      if (left.length === 0) return;
+      settle(() => {
+        for (const run of left) delete manifest.restricted[run];
+      });
+    },
   };
 }
 export type MemorySync = ReturnType<typeof createMemorySync>;
@@ -313,6 +458,43 @@ export function withMemorySync(
         subscribe((event) => {
           handler(event);
           if (event.type === 'idle' || event.type === 'exited') sync.afterTurn(opts.cwd);
+        });
+      return session;
+    },
+  };
+}
+
+/** A backend whose restricted runs leave no memories behind: what one writes is withheld from the account. */
+export function withRestrictedMemories(
+  backend: SdkBackend,
+  sync: Pick<MemorySync, 'restrict' | 'restrictedTurnEnded' | 'release'>,
+): SdkBackend {
+  return {
+    run: (opts) => backend.run(opts),
+    async openChatSession(opts) {
+      const { restricted } = opts;
+      if (restricted === undefined) return backend.openChatSession(opts);
+      const run = randomUUID();
+      const follow = (): void => (restricted() ? sync.restrict(run, opts.cwd) : sync.release(run));
+      // A process taken over may be in the middle of a restricted turn.
+      follow();
+      const session = await backend.openChatSession(opts).catch((err: unknown) => {
+        sync.release(run);
+        throw err;
+      });
+      const send = session.send.bind(session);
+      session.send = (message) => {
+        follow();
+        send(message);
+      };
+      const subscribe = session.onEvent.bind(session);
+      session.onEvent = (handler) =>
+        subscribe((event) => {
+          // A turn the agent opens by itself is as restricted as the one before it.
+          if (event.type === 'busy' || event.type === 'started') follow();
+          else if (event.type === 'idle') sync.restrictedTurnEnded(run);
+          else if (event.type === 'exited') sync.release(run);
+          return handler(event);
         });
       return session;
     },

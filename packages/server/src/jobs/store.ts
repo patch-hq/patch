@@ -359,9 +359,13 @@ export class JobStore implements JobsInterface {
 
   patch(id: string, body: JobPatchBody, by = { person: false }): Job {
     const before = this.cache.get(id);
-    const { job: next, apply } = this.merge(id, body);
+    const { job: next, apply } = this.merge(id, body, by);
     apply();
-    if (before && !by.person && runsDifferently(before, next)) delete next.outsideAccess;
+    // `next` was copied before `apply`, which drops the stored grant when it changes the address.
+    const dropped = this.cache.get(id)?.outsideAccess === undefined;
+    if (dropped || (before && !by.person && runsDifferently(before, next))) {
+      delete next.outsideAccess;
+    }
     this.writeAtomic(next);
     this.cache.set(id, next);
     if (before) this.dropIfUnused(addressOf(before));
@@ -376,7 +380,7 @@ export class JobStore implements JobsInterface {
    * run).
    */
   preview(id: string, body: JobPatchBody): Job {
-    return this.merge(id, body, true).job;
+    return this.merge(id, body, { person: false }, true).job;
   }
 
   // ---- Addresses (spec/08 § Addresses) ------------------------------------
@@ -735,6 +739,7 @@ export class JobStore implements JobsInterface {
     jobName: string,
     existing: Job | undefined,
     input: JobTriggerInput | undefined,
+    by = { person: false },
     dry = false,
   ): { trigger: JobTrigger; apply: () => void } {
     const none = (trigger: JobTrigger): { trigger: JobTrigger; apply: () => void } => ({
@@ -796,7 +801,7 @@ export class JobStore implements JobsInterface {
       return {
         trigger: { type: 'webhook', address: current, ...path },
         apply: () => {
-          if (!dry) this.addresses.patch(current, settings);
+          if (!dry) this.patchAddress(current, settings, by);
         },
       };
     }
@@ -843,14 +848,19 @@ export class JobStore implements JobsInterface {
     }
   }
 
-  private merge(id: string, body: JobPatchBody, dry = false): { job: Job; apply: () => void } {
+  private merge(
+    id: string,
+    body: JobPatchBody,
+    by: { person: boolean },
+    dry = false,
+  ): { job: Job; apply: () => void } {
     const existing = this.cache.get(id);
     if (!existing) throw new Error(`job not found: ${id}`);
     assertValidJobBody(body);
     // Only a NEW rule — the editor re-sends the stored one with every save.
     const t = body.trigger;
     const e = existing.trigger;
-    const plan = this.planTrigger(id, body.name ?? existing.name, existing, t, dry);
+    const plan = this.planTrigger(id, body.name ?? existing.name, existing, t, by, dry);
     const unchanged =
       t?.type === 'recurrence' &&
       e.type === 'recurrence' &&

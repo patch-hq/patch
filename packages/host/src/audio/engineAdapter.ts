@@ -98,6 +98,8 @@ export interface EngineAdapter {
   close(): void | Promise<void>;
   engineCosting(): EngineCosting;
   vadEvents?(): number;
+  /** The user has spoken and their words are not in yet. Absent: words always come before the reply to them. */
+  awaitingWords?(): boolean;
   /** A state change the engine acts on. */
   stateChanged?(next: SessionState): void;
   onVideoFrame?(frame: AudioVideoFrameEvent): void;

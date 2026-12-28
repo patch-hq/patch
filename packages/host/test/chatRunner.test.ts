@@ -2437,7 +2437,7 @@ describe('Host ChatRunner', () => {
       expect(sdk.lastOptions()?.disabledTools).toEqual(['Bash', 'WebSearch']);
     });
 
-    it('a later chat.input with no disabledTools clears the per-chat OFF set (tools back on)', async () => {
+    it('an empty disabledTools on a person’s message clears the per-chat OFF set (tools back on)', async () => {
       const { daemon, sdk, folder } = setup();
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
       const chatId = await daemon.spawner.spawn({ folder });
@@ -2450,7 +2450,7 @@ describe('Host ChatRunner', () => {
       await settle();
       expect(daemon.chatState.get(chatId)?.disabledTools).toEqual(['Bash']);
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
-      await daemon.intake.sendInput({ chatId, message: 'b', localId: 'L2' });
+      await daemon.intake.sendInput({ chatId, message: 'b', localId: 'L2', disabledTools: [] });
       await settle();
       expect(daemon.chatState.get(chatId)?.disabledTools).toBeUndefined();
       expect(sdk.lastOptions()?.disabledTools).toBeUndefined();

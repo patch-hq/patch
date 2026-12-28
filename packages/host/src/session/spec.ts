@@ -5,8 +5,10 @@ import { createHash } from 'node:crypto';
 /**
  * The control-socket contract this build's tools server speaks (spec/02 § Control IPC): 2 authenticates as its
  * chat with a per-chat token; 1 held the host's local key and named its chat in each request.
+ * 3 speaks the same and starts the agent with the hook that keeps it from the host's keys, so a process
+ * started before that is replaced at its chat's next message.
  */
-export const CONTROL_CONTRACT = 2;
+export const CONTROL_CONTRACT = 3;
 
 export interface SessionSpec {
   cwd: string;

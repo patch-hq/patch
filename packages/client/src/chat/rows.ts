@@ -129,6 +129,7 @@ export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): Ch
           hidden: existing.hidden,
           folderUntrusted: existing.folderUntrusted,
           folderCanUntrust: existing.folderCanUntrust,
+          disabledTools: existing.disabledTools,
           snoozedUntil: existing.snoozedUntil,
           snoozeRecords: existing.snoozeRecords,
         }
@@ -164,6 +165,7 @@ const STATE_PASSTHROUGH = [
   'hidden',
   'folderUntrusted',
   'folderCanUntrust',
+  'disabledTools',
   'statusSummary',
   'statusItems',
   'statusKind',

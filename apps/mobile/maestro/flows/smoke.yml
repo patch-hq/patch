@@ -1,6 +1,6 @@
 # Maestro smoke flow for the Patch Android app.
 #
-# Pre-req: device has the dev or preview build installed; the test stack is
+# Pre-req: device has a build made with `build-apk-local.mjs --test-links` installed; the test stack is
 # running and a valid pairing JWT can be supplied via the deep link below.
 #
 # Usage (local):

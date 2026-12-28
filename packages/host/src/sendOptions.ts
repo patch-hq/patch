@@ -62,6 +62,8 @@ export interface SpawnChatOptions {
    * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.
    */
   spawnedByChatId?: string;
+  /** Tools the asking chat has switched off; a parent on this host adds its own (`ChatSpawner`). */
+  disabledTools?: string[];
   /** Outside content asked for this chat (`isRestrictedSource`). */
   restricted?: boolean;
 }
@@ -211,9 +213,9 @@ export interface SendInputOptions {
   attachments?: AttachmentRef[];
   /**
    * Tools the user switched OFF for this chat in the surface's Tools panel
-   * (patch/todo.md — "turn them on and off"). Carried on every turn; the host
-   * mirrors it onto chat state so it applies to this turn and any queued behind
-   * it. Absent ⇒ the OFF set is cleared (all tools back on).
+   * (patch/todo.md — "turn them on and off"). The host keeps it on the chat, so
+   * it holds for every later turn whoever starts it. Absent ⇒ unchanged; an
+   * empty list turns every tool back on.
    */
   disabledTools?: string[];
   /**

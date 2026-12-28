@@ -11,15 +11,13 @@
 # checks the download's digest, not its signature, and nothing built here is
 # published. No secrets are needed.
 #
-# Part of the release gate: test.yml calls it in every release run on main, so
-# no commit is published until the first run passes on it. Never on a PR: a macOS
-# runner is the scarce kind in the account's shared pool, and main's runs
-# queue one at a time. Runs by hand too, to try a branch before it merges.
+# Run by hand, to try a branch before it merges: a macOS runner is the scarce kind in
+# the account's shared pool, so no PR waits for one. On main mac-app.yml runs the same
+# test on each Mac app it builds, before that app is signed.
 
 name: desktop-first-run
 
 on:
-  workflow_call:
   workflow_dispatch:
 
 permissions:

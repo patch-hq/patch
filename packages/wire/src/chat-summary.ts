@@ -77,6 +77,8 @@ export interface ChatSummary {
   folderUntrusted?: boolean;
   /** Untrusting the folder would take effect. */
   folderCanUntrust?: boolean;
+  /** The tools switched off for the chat. Absent from a row no host has said it of. */
+  disabledTools?: string[];
   /**
    * The host this chat is pinned to, from `chat.spawned`, and changed only by
    * moving the chat (`rehome`). The mirror records it because routing a surface event to a chat's

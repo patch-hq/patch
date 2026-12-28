@@ -3,7 +3,7 @@
 // drops it.
 
 import React from 'react';
-import { JobListEntry } from '@patch/wire/jobs';
+import { JobListEntry, jobIdFromUuid } from '@patch/wire/jobs';
 import {
   blankDraft,
   defaultHostId,
@@ -95,7 +95,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
       const out = toBody(draft);
       if (out.address) await api.patchAddress(out.address.id, out.address.body);
       await (out.kind === 'create'
-        ? submitChange('job.create', { id: randomUUID(), body: out.body })
+        ? submitChange('job.create', { id: jobIdFromUuid(randomUUID()), body: out.body })
         : submitChange('job.patch', { id: out.id, body: out.body }));
       return true;
     } catch (e) {

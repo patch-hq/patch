@@ -48,11 +48,57 @@ describe('toolsStore — isDisabled / disabledFor', () => {
     expect(again.store().disabledFor('c1')).toEqual(['Bash', 'mcp__patch__patch_spawn']);
   });
 
-  it('an empty OFF set is removed from storage entirely, not kept as []', async () => {
+  it('every tool switched back on is kept as an empty edit, so the host is told', async () => {
     const { m, store } = await start();
     store().toggle('c1', 'Bash');
     store().toggle('c1', 'Bash');
+    const again = await start(m.memory.get(STORAGE_KEY));
+    expect(again.store().takeEdit('c1')).toEqual([]);
+  });
+});
+
+describe('toolsStore — the list the host keeps', () => {
+  async function withHost() {
+    const { m, store } = await start();
+    const { seedChats } = await import('../src/testing/seedChats.js');
+    const { newRow } = await import('../src/chat/rows.js');
+    const report = (disabledTools: string[]) =>
+      seedChats({ c1: { ...newRow('c1', 'h1', '/w'), disabledTools } });
+    return { m, store, report };
+  }
+
+  it('is shown, and nothing is sent while the person changes nothing here', async () => {
+    const { store, report } = await withHost();
+    report(['Bash']);
+    expect(store().disabledFor('c1')).toEqual(['Bash']);
+    expect(store().takeEdit('c1')).toBeUndefined();
+  });
+
+  it('is what a toggle starts from, and settles the edit once it reports the same', async () => {
+    const { m, store, report } = await withHost();
+    report(['Bash']);
+    store().toggle('c1', 'Read');
+    expect(store().takeEdit('c1')).toEqual(['Bash', 'Read']);
+    report(['Bash', 'Read']);
+    expect(store().takeEdit('c1')).toBeUndefined();
     expect(JSON.parse(m.memory.get(STORAGE_KEY)!)).toEqual({});
+    report([]);
+    expect(store().disabledFor('c1')).toEqual([]);
+  });
+
+  it('an edit undone before it was sent is dropped; one undone after is sent', async () => {
+    const { store, report } = await withHost();
+    report([]);
+    store().toggle('c1', 'Bash');
+    store().toggle('c1', 'Bash');
+    expect(store().takeEdit('c1')).toBeUndefined();
+
+    store().toggle('c1', 'Bash');
+    expect(store().takeEdit('c1')).toEqual(['Bash']);
+    store().toggle('c1', 'Bash');
+    report([]);
+    report(['Bash']);
+    expect(store().takeEdit('c1')).toEqual([]);
   });
 });
 

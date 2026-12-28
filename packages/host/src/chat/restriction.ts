@@ -1,7 +1,11 @@
 // What a run started by outside content is held to (spec/08 § Outside content).
 
+import { join } from 'node:path';
 import { providerDescriptor, providerForModel, type ChatInputSource } from '@patch/wire';
 import type { SdkPermissionMode } from '../chatState.js';
+import { HARNESS_TRAITS } from '../harnesses.js';
+import { chatDirOf, patchHomeOf } from '../meta.js';
+import type { ChatPart } from './context.js';
 
 /** The whole definition of "restricted": a stricter level is a change here. */
 export function restriction(mode: SdkPermissionMode): {
@@ -10,6 +14,25 @@ export function restriction(mode: SdkPermissionMode): {
   repoConfig: false;
 } {
   return { permissionMode: mode === 'bypassPermissions' ? 'auto' : mode, repoConfig: false };
+}
+
+/**
+ * The only folders of the Patch home a chat may name while it is restricted: what it was sent, what its
+ * agent keeps for it, and its own folder where that is in there. Undefined while it is not restricted.
+ */
+export function restrictedPatchHome(
+  host: ChatPart<'permissionMode'>,
+  chatId: string,
+): string[] | undefined {
+  if (!host.permissionMode.restrictedNow(chatId)) return undefined;
+  const chatDir = chatDirOf(host.metaStore, chatId);
+  const configDir = HARNESS_TRAITS[host.chatState.harnessOf(chatId)].configDir(chatDir);
+  return [
+    join(patchHomeOf(host.metaStore), 'attachments'),
+    join(chatDir, 'repo-plugin'),
+    ...(configDir !== undefined ? [configDir] : []),
+    host.chatState.require(chatId).folder,
+  ];
 }
 
 /**
