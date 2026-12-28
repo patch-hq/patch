@@ -297,9 +297,10 @@ export class Delegates {
         parentChatId: opts.parentChatId,
         label,
         ...(start.disallowedTools.length ? { disallowedTools: start.disallowedTools } : {}),
-        ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
       },
     };
+    // Not part of what is approved: the same request sent again comes from another call.
+    const from = opts.callId !== undefined ? { callId: opts.callId } : {};
     return {
       uses: start.needs,
       value: { chat, folder: start.pinned },
@@ -308,7 +309,12 @@ export class Delegates {
         const chatId = this.host.opts.generateChatId();
         const result = opts.wait ? this.wait(chatId) : undefined;
         try {
-          await this.host.spawner.spawn({ ...chat, chatId, folder: unmoved(start.pinned!) });
+          await this.host.spawner.spawn({
+            ...chat,
+            chatId,
+            folder: unmoved(start.pinned!),
+            subagent: { ...chat.subagent, ...from },
+          });
         } catch (err) {
           this.waiters.delete(chatId);
           throw err;

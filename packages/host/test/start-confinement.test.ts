@@ -6,6 +6,7 @@ import pino from 'pino';
 import type { SensitiveUse } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import type { SdkPermissionMode } from '../src/chatState.js';
+import { digestOf } from '../src/permission/work.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -66,6 +67,14 @@ describe('a sub-agent starts under its parent', () => {
     const wider = inFolder(outside);
     expect(uses(wider)).toEqual(['start.outside-folder']);
     expect(metaStore.read((await wider.run()).id)?.folder).toBe(outside);
+  });
+
+  it('is the same request when another tool call sends it again', async () => {
+    const { daemon, parentChatId, outside } = await setup();
+    const from = (callId: string, prompt = 'task') =>
+      digestOf(daemon.delegates.prepare({ parentChatId, prompt, folder: outside, callId }));
+    expect(from('toolu_1')).toBe(from('toolu_2'));
+    expect(from('toolu_1')).not.toBe(from('toolu_1', 'another task'));
   });
 });
 

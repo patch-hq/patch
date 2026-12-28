@@ -36,6 +36,9 @@ function setup(
     callOpen?: (callId: string) => boolean;
     callFromPreviousRun?: (callId: string) => boolean;
     directCallOn?: (chatId: string) => string | undefined;
+    gate?: ReturnType<typeof testGate>;
+    related?: () => boolean;
+    isRestricted?: () => boolean;
     callRefusal?: () => string | null;
     endDirectCall?: (callId: string) => void;
     endOpenCall?: (chatId: string, goodbye?: string) => Promise<boolean>;
@@ -685,7 +688,15 @@ describe('chat voice glue', () => {
     });
     const chatA = await daemon.spawner.spawn({ folder });
     const chatB = await daemon.spawner.spawn({ folder });
-    listing.push({ chatId: chatB, name: 'Garden', folder, status: 'active' });
+    listing.push({
+      chatId: chatB,
+      name: 'Garden',
+      folder,
+      status: 'active',
+      hidden: false,
+      snoozed: false,
+      job: false,
+    });
     expect(await glue.link.switchChat('device', chatA, 'garden')).toMatchObject({ ok: true });
     expect(gate.asked).toEqual([]);
     restricted = true;

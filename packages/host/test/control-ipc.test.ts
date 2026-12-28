@@ -1780,7 +1780,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         jobs,
         sendToViaServer: async (req) => {
           sent.push(req);
-          return server.sendToViaServer(req);
+          return server.sendToViaServer(req, {});
         },
       }),
     );
@@ -2305,7 +2305,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
         jobs,
         stopViaServer: async (req) => {
           sources.push(req.sourceChatId);
-          return server.stopViaServer(req);
+          return server.stopViaServer(req, {});
         },
       }),
     );

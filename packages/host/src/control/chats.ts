@@ -13,7 +13,7 @@ import { chatChange, chatRead, diagnostics, onChat, startsTurnIn } from '../perm
 import { unmoved } from '../permission/folder.js';
 import { freely, type Work } from '../permission/work.js';
 import { askingChat, callerId } from './caller.js';
-import { Refusal, askServer, linkFailure, refuse, relayFailure } from './errors.js';
+import { askServer, linkFailure, refuse, relayFailure } from './errors.js';
 import { chatFiles, chatGet, chatSpawnHere, chatStopHere, chatsHere } from './hostRoutes.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
