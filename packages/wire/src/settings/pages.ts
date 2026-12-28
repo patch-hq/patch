@@ -104,7 +104,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'prompt:agent.question-expired',
         ],
       },
-      { title: 'Control', entries: ['agents-control-chats-toggle'] },
+      { title: 'Control', entries: ['sensitive-actions'] },
       {
         title: 'Background tasks',
         entries: ['watch-check-in-minutes', 'prompt:agent.watch-check-in'],

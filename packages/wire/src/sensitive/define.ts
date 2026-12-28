@@ -1,0 +1,55 @@
+import { z } from 'zod';
+import type { Area, Detail } from './card.js';
+
+/** How the server names what a request points at, so a card says a chat's title and a computer's name rather than ids. */
+export interface Names {
+  chat(chatId: string): string | undefined;
+  computer(hostId: string): string | undefined;
+}
+
+export interface ActionDef {
+  area: Area;
+  /** Creating a credential: asks every time, offers no "always", and ignores the setting's Always allow. */
+  mints: boolean;
+  /** Fixed wording. Never built from a request. */
+  title: string;
+  subject: z.ZodTypeAny;
+  details(subject: never, names: Names): Detail[];
+  /** The chats the action reaches. One in the asking chat's lineage never asks. */
+  chats(subject: never): string[];
+}
+
+export const text = (label: string, value: string | undefined): Detail[] =>
+  value === undefined || value === '' ? [] : [{ label, value, kind: 'text' }];
+export const path = (label: string, value: string | undefined): Detail[] =>
+  value === undefined || value === '' ? [] : [{ label, value, kind: 'path' }];
+export const quote = (label: string, value: string | undefined): Detail[] =>
+  value === undefined || value === '' ? [] : [{ label, value, kind: 'quote' }];
+
+export const chatName = (names: Names, chatId: string): string => names.chat(chatId) ?? chatId;
+export const computerName = (names: Names, hostId: string): string =>
+  names.computer(hostId) ?? hostId;
+
+interface Spec<S extends z.ZodTypeAny> {
+  area: Area;
+  mints?: true;
+  title: string;
+  subject: S;
+  details: (subject: z.infer<S>, names: Names) => Detail[];
+  chats?: (subject: z.infer<S>) => string[];
+}
+
+export function action<S extends z.ZodTypeAny>(spec: Spec<S>): ActionDef {
+  return {
+    area: spec.area,
+    mints: spec.mints === true,
+    title: spec.title,
+    subject: spec.subject,
+    details: spec.details as ActionDef['details'],
+    chats: (spec.chats ?? (() => [])) as ActionDef['chats'],
+  };
+}
+
+export const str = z.string().min(1).max(4000);
+export const optStr = z.string().max(4000).optional();
+export const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();

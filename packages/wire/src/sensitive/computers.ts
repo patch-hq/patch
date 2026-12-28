@@ -1,0 +1,96 @@
+import { z } from 'zod';
+import { action, computerName, optStr, path, quote, str, strict, text } from './define.js';
+
+const on = { computer: str };
+const onComputer = (s: { computer: string }, n: Parameters<typeof computerName>[0]) =>
+  text('Computer', computerName(n, s.computer));
+
+export const COMPUTER_ACTIONS = {
+  'computer.folders': action({
+    area: 'computers',
+    title: "Change a computer's project folders",
+    subject: strict({ ...on, folder: str, op: z.enum(['add', 'remove']) }),
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text('Change', s.op === 'add' ? 'Add a folder' : 'Remove a folder'),
+      ...path('Folder', s.folder),
+    ],
+  }),
+  'computer.components': action({
+    area: 'computers',
+    title: 'Change what is installed on a computer',
+    subject: strict({ ...on, component: str, op: z.enum(['install', 'remove']) }),
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text('Change', s.op === 'install' ? 'Install' : 'Remove'),
+      ...text('Component', s.component),
+    ],
+  }),
+  'computer.update': action({
+    area: 'computers',
+    title: 'Update a computer to the newest Patch',
+    subject: strict({ ...on, force: z.boolean().optional() }),
+    details: (s, n) => [...onComputer(s, n), ...text('Forced', s.force ? 'Yes' : undefined)],
+  }),
+  'computer.stop': action({
+    area: 'computers',
+    title: 'Stop Patch on a computer',
+    subject: strict(on),
+    details: onComputer,
+  }),
+  'computer.remove': action({
+    area: 'computers',
+    title: 'Remove a computer from the account',
+    subject: strict(on),
+    details: onComputer,
+  }),
+  'computer.rename': action({
+    area: 'computers',
+    title: 'Rename a computer',
+    subject: strict({ ...on, name: str }),
+    details: (s, n) => [...onComputer(s, n), ...text('New name', s.name)],
+  }),
+  'computer.mcp': action({
+    area: 'computers',
+    title: "Change a computer's Claude MCP servers",
+    subject: strict({ ...on, server: str, op: z.enum(['save', 'remove']), command: optStr }),
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text('Change', s.op === 'save' ? 'Add or change a server' : 'Remove a server'),
+      ...text('Server', s.server),
+      ...quote('Runs', s.command),
+    ],
+  }),
+  'computer.mcp-call': action({
+    area: 'computers',
+    title: 'Run a tool from an MCP server on a computer',
+    subject: strict({ ...on, server: str, tool: str, arguments: optStr }),
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text('Server', s.server),
+      ...text('Tool', s.tool),
+      ...quote('Arguments', s.arguments),
+    ],
+  }),
+  'computer.screen': action({
+    area: 'computers',
+    title: "Change what agents may do on a computer's screen",
+    subject: strict({ ...on, change: str }),
+    details: (s, n) => [...onComputer(s, n), ...text('Change', s.change)],
+  }),
+  'computer.diagnostics': action({
+    area: 'computers',
+    title: 'Run diagnostics on a computer',
+    subject: strict({ computer: optStr, what: str }),
+    details: (s, n) => [
+      ...text('Computer', s.computer === undefined ? undefined : computerName(n, s.computer)),
+      ...text('Does', s.what),
+    ],
+  }),
+  'computer.clean': action({
+    area: 'computers',
+    title: "Remove lost chats from a computer's records",
+    subject: strict(on),
+    details: onComputer,
+  }),
+} as const;

@@ -245,6 +245,61 @@ Classifier response: {reason}`,
     default: `Not approved: the approval request timed out after 60 minutes without an answer. The user did not refuse — nobody saw it, and this chat may be unattended. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
   }),
   denial({
+    id: 'denial.sensitive-off',
+    title: 'Refused: Sensitive actions is off',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: "{action}" is not allowed. The person has set Sensitive actions to Off, so no agent may do this, and nothing you do changes that. Do not retry. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+  }),
+  denial({
+    id: 'denial.sensitive-denied',
+    title: 'Refused: the person said no to a sensitive action',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: the person was asked to approve "{action}" and said no. Do not retry the same request. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+  }),
+  denial({
+    id: 'denial.sensitive-not-given',
+    title: 'Refused: no approval for this exact request',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: nobody has approved this exact request for "{action}". An approval covers one exact request, once, for an hour, and what was sent now is not what was approved. Do not retry blind. Send the request again as it was if you still need it, and the person will be asked.`,
+  }),
+  denial({
+    id: 'denial.sensitive-used',
+    title: 'Refused: the approval was already used',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: an identical request for "{action}" has already run once under the person's approval. An approval works once. If it did not do what you needed, say so and ask again.`,
+  }),
+  denial({
+    id: 'denial.sensitive-host-too-old',
+    title: 'Refused: this computer cannot ask the person',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: "{action}" needs the person's approval, and this computer's Patch is too old to ask for it. Tell the person to update this computer. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+  }),
+  denial({
+    id: 'denial.sensitive-never',
+    title: 'Refused: no agent may do this',
+    default: `Refused: no agent may change the Sensitive actions setting or the chats always allowed, answer an approval, or act as another chat. Nothing a person approves changes that. Do not retry.`,
+  }),
+  agent({
+    id: 'agent.sensitive-answered-late',
+    title: 'An approval arrived after the request ended',
+    readBy:
+      'Sent to the chat when the person answered an approval after the call that asked had already ended',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `The person approved "{action}", but the call that asked has already ended. Send the same request again, exactly as before, within the hour and it will run once without asking again. Do not change it: a changed request needs a new approval.`,
+  }),
+  denial({
     id: 'denial.question-superseded',
     title: 'A question answered by a message',
     default: `No answer through this tool: the user replied with a message instead of picking an option. That message is the next user turn in this conversation — read it and take it as the answer. Do not assume any of the options you offered, and do not ask the same question again.`,

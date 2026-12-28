@@ -343,18 +343,18 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
   });
 
-  describe('Let agents control chats', () => {
-    const TOGGLE = 'agents-control-chats-toggle';
+  describe('Sensitive actions', () => {
+    const SELECT = 'sensitive-actions';
 
-    it('is off by default and turning it on writes agentsControlChats:true', async () => {
+    it('is Ask by default and choosing Off writes sensitiveActions:off', async () => {
       const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      loadShared({ settings: { agentsControlChats: false } });
+      loadShared({ settings: { sensitiveActions: 'ask' } });
       renderSettings('/settings/agent');
-      const toggle = (await screen.findByTestId(TOGGLE)) as HTMLInputElement;
-      expect(toggle.checked).toBe(false);
-      fireEvent.click(toggle);
-      await waitFor(() => expect(server.writes).toContainEqual({ agentsControlChats: true }));
+      const select = (await screen.findByTestId(SELECT)) as HTMLSelectElement;
+      expect(select.value).toBe('ask');
+      fireEvent.change(select, { target: { value: 'off' } });
+      await waitFor(() => expect(server.writes).toContainEqual({ sensitiveActions: 'off' }));
     });
   });
 

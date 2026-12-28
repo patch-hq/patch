@@ -1,0 +1,81 @@
+import { z } from 'zod';
+import { MAX_DETAILS } from './card.js';
+import { action, optStr, quote, str, strict, text } from './define.js';
+
+const Change = strict({ path: str, value: z.string().max(4000) });
+
+export const ACCOUNT_ACTIONS = {
+  'account.accounts': action({
+    area: 'account',
+    title: 'Change the signed-in accounts',
+    subject: strict({ backend: optStr, change: str }),
+    details: (s) => [...text('Backend', s.backend), ...text('Change', s.change)],
+  }),
+  'account.keys': action({
+    area: 'account',
+    title: 'Change a provider key or token',
+    subject: strict({ key: str, change: str }),
+    details: (s) => [...text('Key', s.key), ...text('Change', s.change)],
+  }),
+  'account.settings': action({
+    area: 'account',
+    title: "Change Patch's settings",
+    subject: strict({ changes: z.array(Change).min(1).max(MAX_DETAILS) }),
+    details: (s) => s.changes.flatMap((c) => text(c.path, c.value)),
+  }),
+  'account.hooks': action({
+    area: 'account',
+    title: 'Change hooks that run commands',
+    subject: strict({ hook: optStr, change: str, command: optStr }),
+    details: (s) => [
+      ...text('Hook', s.hook),
+      ...text('Change', s.change),
+      ...quote('Runs', s.command),
+    ],
+  }),
+  'account.memory': action({
+    area: 'account',
+    title: 'Change a saved memory',
+    subject: strict({ memory: str, change: str }),
+    details: (s) => [...text('Memory', s.memory), ...text('Change', s.change)],
+  }),
+  'account.server': action({
+    area: 'account',
+    title: 'Move or update the Patch server',
+    subject: strict({ change: str }),
+    details: (s) => text('Change', s.change),
+  }),
+  'account.activity': action({
+    area: 'account',
+    title: 'Follow everything happening in the account',
+    subject: strict({}),
+    details: () => [],
+  }),
+  'account.pair-device': action({
+    area: 'account',
+    mints: true,
+    title: 'Pair a device to the account',
+    subject: strict({ device: optStr }),
+    details: (s) => text('Device', s.device),
+  }),
+  'account.join-code': action({
+    area: 'account',
+    mints: true,
+    title: 'Create a code that adds a computer to the account',
+    subject: strict({}),
+    details: () => [],
+  }),
+  'account.device-token': action({
+    area: 'account',
+    mints: true,
+    title: 'Create a token for a device',
+    subject: strict({ label: optStr }),
+    details: (s) => text('Device', s.label),
+  }),
+  'account.interface': action({
+    area: 'account',
+    title: 'Use a part of Patch made for a person',
+    subject: strict({ method: str, path: str }),
+    details: (s) => text('Request', `${s.method} ${s.path}`),
+  }),
+} as const;

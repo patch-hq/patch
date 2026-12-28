@@ -20,10 +20,10 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host restricts a webhook's run
  * unless its `job` source says `access`, and what a restricted chat sends or schedules says `restricted`;
  * a host holds no credential and asks the server for each one as it uses it (`credential.request`)
- * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22); a search takes `folders`, `first` and `outsideProjects` (23). A peer below the minimum is
+ * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22); a search takes `folders`, `first` and `outsideProjects` (23); a host asks the server before an agent does something sensitive, and a server answers `approval_required` with a card (`patch.api.request` takes `approvalId` and `restricted`, a permission request carries `sensitive`, and `sensitiveActions` replaces `agentsControlChats`, which is still sent, true only under Always allow) (24). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 23;
+export const WIRE_PROTOCOL_VERSION = 24;
 export const MIN_HOST_PROTOCOL = 20;
 export const MIN_SERVER_PROTOCOL = 21;
 /**
@@ -535,6 +535,8 @@ export * from './signin-context.js';
 export * from './tts.js';
 export * from './autoJobs.js';
 export * from './agentsControlChats.js';
+export * from './lineage.js';
+export * from './sensitive/index.js';
 export * from './history-ledger.js';
 export * from './webhook-marks.js';
 export * from './voice-app-allowed.js';

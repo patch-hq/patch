@@ -56,6 +56,8 @@ import {
 import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { PermissionMode } from './permission-mode.js';
+import { SensitiveCard } from './sensitive/card.js';
+import { SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
@@ -1571,6 +1573,8 @@ export const ChatPermissionRequestEvent = z
          * back to rendering a plain args summary.
          */
         proposedDiff: z.string().nullable().optional(),
+        /** A sensitive action (spec/10 § Callers): the card to show, in place of the tool's own arguments. `tool` carries its title. */
+        sensitive: SensitiveCard.optional(),
       })
       .strict(),
     seq: z.number().int().nonnegative(),
@@ -3051,7 +3055,9 @@ export const SharedSettings = z
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
     guideStepsDismissed: z.array(z.string().min(1).max(40)).max(32).default([]),
     // ---- server-acted preferences ----
-    /** Whether an agent may act beyond its own lineage and folder: reach a chat it did not start and that did not start it, start a chat outside its folder or on another computer, read another computer's log. Off until a person allows it on a surface; an agent cannot switch it on. */
+    /** What an agent may do that needs a person's say (spec/10 § Callers): refused, asked about, or always allowed. Only a person on an app changes it. */
+    sensitiveActions: SensitiveActionsMode.default('ask'),
+    /** Derived from `sensitiveActions` (true only under Always allow) for hosts and apps that predate it; never written. */
     agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
     agentIdentity: z
@@ -3592,6 +3598,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
     operator: '',
     contact: '',
   },
+  sensitiveActions: 'ask',
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
@@ -11025,6 +11032,10 @@ export const PatchApiRequestEvent = z
     body: z.unknown().optional(),
     /** The chat whose agent asked, as its host vouches; absent for a person at the host's command line. */
     chatId: z.string().min(1).optional(),
+    /** The approval a person gave for this exact request, when the server answered the first try `approval_required`. */
+    approvalId: z.string().min(1).optional(),
+    /** The asking chat's turn was started by outside content (spec/08 § Outside content). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchApiRequestEvent = z.infer<typeof PatchApiRequestEvent>;
