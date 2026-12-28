@@ -9,6 +9,7 @@
 // Autosave is the one timer here.
 
 import { createAccountStore } from '../stores/accountStore.js';
+import { createSignal } from '../connection/signal.js';
 import { ApiError } from '../rest/request.js';
 import { api } from '../rest/endpoints/index.js';
 import { fileErrorText } from './errorText.js';
@@ -66,6 +67,8 @@ interface FilesState {
   /** The disk may have changed: read it again unless `version` is what is held. */
   invalidate(hostId: string, path: string, version?: string): Promise<void>;
   setAgentEditing(hostId: string, path: string, editing: boolean): void;
+  /** The files with an editor mounted, by host. */
+  mounted(): Map<string, string[]>;
   /** Read every held file again, after a gap in what this surface heard. */
   refreshAll(): void;
   _reset(): void;
@@ -73,10 +76,25 @@ interface FilesState {
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const reads = new Map<string, number>();
+/** Per file, the newest read that no longer matters: its answer, or something newer, is held. */
+const settled = new Map<string, number>();
 const writes = new Map<string, Promise<void>>();
 const sources = new Map<string, () => string>();
 /** Editors mounted on each file; a file with one is never evicted. */
 const mounted = new Map<string, number>();
+
+/** A file's first editor mounted, or its last one went: the host it is on. */
+export const mountedChanged = createSignal<string>();
+
+function mount(hostId: string, path: string, by: 1 | -1): number {
+  const key = fileKey(hostId, path);
+  const before = mounted.get(key) ?? 0;
+  const count = Math.max(before + by, 0);
+  if (count > 0) mounted.set(key, count);
+  else mounted.delete(key);
+  if (before > 0 !== count > 0) mountedChanged.emit(hostId);
+  return count;
+}
 
 export const useFilesStore = createAccountStore<FilesState>((set, get) => {
   const patch = (key: string, change: Partial<FileState>): void =>
@@ -120,22 +138,23 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
     patch(key, { loading: true });
     try {
       const disk = await api.hostFileRead(hostId, path);
-      if (reads.get(key) !== mine) return;
       const held = get().files[key];
-      if (!held) return;
+      if (!held || mine <= (settled.get(key) ?? 0)) return;
+      settled.set(key, mine);
+      const loading = reads.get(key) !== mine;
       if (held.version === disk.version) {
-        patch(key, { loading: false, error: null });
+        patch(key, { loading, error: null, conflict: null });
       } else if (!held.dirty) {
         patch(key, {
           content: disk.content,
           version: disk.version,
-          loading: false,
+          loading,
           error: null,
           conflict: null,
         });
       } else {
         patch(key, {
-          loading: false,
+          loading,
           error: null,
           conflict: { content: disk.content, version: disk.version },
         });
@@ -180,6 +199,11 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
           // A disk change heard before this answer can be our own save.
           ...(now.conflict?.version === done.version && { conflict: null }),
         });
+        if (now.loading) {
+          // A read sent before this save may answer with the text it replaced.
+          settled.set(key, reads.get(key)!);
+          void read(hostId, path);
+        }
         if (unchanged) return;
       } catch (err) {
         patch(key, { saving: false, saveError: fileErrorText(err) });
@@ -196,7 +220,7 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
     files: {},
     async open(hostId, path, opts) {
       const key = fileKey(hostId, path);
-      if (opts?.mounted) mounted.set(key, (mounted.get(key) ?? 0) + 1);
+      if (opts?.mounted) mount(hostId, path, 1);
       set((s) => ({
         files: {
           ...s.files,
@@ -258,9 +282,7 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
     },
     async release(hostId, path) {
       const key = fileKey(hostId, path);
-      const left = (mounted.get(key) ?? 0) - 1;
-      if (left > 0) mounted.set(key, left);
-      else mounted.delete(key);
+      const left = mount(hostId, path, -1);
       const source = sources.get(key);
       if (!source || left > 0) return;
       const text = source();
@@ -283,6 +305,7 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
         clearTimeout(timers.get(from));
         timers.delete(from);
         reads.delete(from);
+        settled.delete(from);
         // Editors keep their own mount counts: the old one releases under the old name, and the one
         // on the new name starts from the text it held.
         const text = sources.get(from)?.();
@@ -302,9 +325,10 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
       clearTimeout(timers.get(key));
       timers.delete(key);
       reads.delete(key);
+      settled.delete(key);
       writes.delete(key);
       sources.delete(key);
-      mounted.delete(key);
+      if (mounted.delete(key)) mountedChanged.emit(hostId);
       set((s) => {
         const next = { ...s.files };
         delete next[key];
@@ -319,6 +343,14 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
     setAgentEditing(hostId, path, editing) {
       patch(fileKey(hostId, path), { agentEditing: editing });
     },
+    mounted() {
+      const byHost = new Map<string, string[]>();
+      for (const key of mounted.keys()) {
+        const [hostId, path] = key.split('\n') as [string, string];
+        byHost.set(hostId, [...(byHost.get(hostId) ?? []), path]);
+      }
+      return byHost;
+    },
     refreshAll() {
       for (const f of Object.values(get().files)) void read(f.hostId, f.path);
     },
@@ -326,6 +358,7 @@ export const useFilesStore = createAccountStore<FilesState>((set, get) => {
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();
       reads.clear();
+      settled.clear();
       writes.clear();
       sources.clear();
       mounted.clear();
