@@ -51,7 +51,6 @@ describe('e2e: a host going away and coming back', () => {
     // it to resend when it redials, and its queue release settle.
     await new Promise((r) => setTimeout(r, 400));
     const states = record(client, ['chat.state']);
-    const last = (): string | undefined => statuses(states, chatId).at(-1);
 
     expect(h.dropHostLink()).toBe(true);
     await until(
