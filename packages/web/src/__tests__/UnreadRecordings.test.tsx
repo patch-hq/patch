@@ -31,19 +31,24 @@ describe('UnreadRecordings', () => {
     expect(discard).toHaveBeenCalled();
   });
 
-  it('a refusal says its sentence with Retry and Discard', () => {
+  it('a refusal says its title and why, with Retry and Discard', () => {
     const retry = vi.fn();
     keepUnread({
       id: 'b',
       label: 'Chat',
       target: 'c1',
-      state: { kind: 'refused', sentence: 'The recording could not be read' },
+      state: {
+        kind: 'refused',
+        sentence: 'Recording not read',
+        detail: 'the transcriber is not answering',
+      },
       retry,
       discard: vi.fn(),
     });
     render(<UnreadRecordings />);
-    expect(screen.getByTestId('unread-recording').textContent).toContain(
-      'The recording could not be read',
+    expect(screen.getByTestId('unread-recording').textContent).toContain('Recording not read');
+    expect(screen.getByTestId('unread-reason').textContent).toContain(
+      'the transcriber is not answering',
     );
     fireEvent.click(screen.getByText('Retry'));
     expect(retry).toHaveBeenCalled();

@@ -190,7 +190,7 @@ describe('web dictation is kept on the device', () => {
     d.speak(2);
     fireEvent.mouseDown(d.mic);
     await waitFor(() => expect(session()?.phase).toBe('error'));
-    expect(session()?.error).toBe('Not read: Host refused');
+    expect(session()?.error).toBe('Not read: the transcriber is not answering');
     expect(await kept()).toHaveLength(1);
     expect(input().value).toBe('');
     act(() => session()!.controls.retry!());
@@ -292,7 +292,7 @@ describe('web dictation is kept on the device', () => {
       await listening(d);
       d.speak(3);
       fireEvent.mouseDown(d.mic);
-      await waitFor(() => expect(session()?.error).toBe('Not read: Host refused'));
+      await waitFor(() => expect(session()?.error).toBe('Not read: offline'));
       expect(await kept()).toHaveLength(1);
       act(() => session()!.controls.retry!());
       await waitFor(() => expect(input().value).toBe('later'));

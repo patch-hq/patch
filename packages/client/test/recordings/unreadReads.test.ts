@@ -36,21 +36,40 @@ afterEach(() => {
 });
 
 describe('readFailure', () => {
-  it('a host that is away is "not now"', () => {
+  it('a host that is away is "not now", and the only thing that waits', () => {
     expect(readFailure(offline)).toEqual({ kind: 'waiting' });
+    expect(readFailure(new ApiError(504, 'timed out', { error: 'daemon_timeout' }))).toEqual({
+      kind: 'waiting',
+    });
+    expect(readFailure(new Error('the host is offline')).kind).toBe('refused');
   });
 
-  it('a refusal is a plain sentence, never the raw code', () => {
+  it("a refusal keeps the server's reason beside errorCopy's plain title, never as the title", () => {
     const f = readFailure(refused);
-    expect(f.kind).toBe('refused');
-    if (f.kind === 'refused') {
-      expect(f.sentence).not.toContain('bad_audio');
-      expect(f.sentence.length).toBeGreaterThan(0);
-    }
+    expect(f).toEqual({
+      kind: 'refused',
+      sentence: 'Recording not read',
+      detail: 'bad_audio: could not decode',
+    });
   });
 
-  it("an error that is not the server's is a refusal in its own words", () => {
-    expect(readFailure(new Error('disk gone')).kind).toBe('refused');
+  it('a plain error says why in its own words under the same title', () => {
+    expect(readFailure(new Error('the transcriber is not answering'))).toEqual({
+      kind: 'refused',
+      sentence: 'Recording not read',
+      detail: 'the transcriber is not answering',
+    });
+  });
+
+  it('a failure that said nothing is the title alone, and is never called a host refusing', () => {
+    expect(readFailure(new Error(''))).toEqual({
+      kind: 'refused',
+      sentence: 'Recording not read',
+      detail: '',
+    });
+    const none = readFailure(new ApiError(500, '', {}));
+    expect(none.kind).toBe('refused');
+    if (none.kind === 'refused') expect(none.sentence).toBe('Recording not read');
   });
 });
 
@@ -139,7 +158,7 @@ describe('keepUnread', () => {
       id: 'r',
       label: 'r',
       target: 'r',
-      state: { kind: 'refused', sentence: 'The recording could not be read' },
+      state: { kind: 'refused', sentence: 'Recording not read', detail: 'why' },
       retry,
       discard: vi.fn(),
     });

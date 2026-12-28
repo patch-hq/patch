@@ -51,12 +51,19 @@ describe('UnreadRecordings', () => {
     const r = renderRN(<UnreadRecordings />);
     actSync(() =>
       keepUnread(
-        entry({ state: { kind: 'refused', sentence: 'The recording could not be read' }, retry }),
+        entry({
+          state: {
+            kind: 'refused',
+            sentence: 'Recording not read',
+            detail: 'the transcriber is not answering',
+          },
+          retry,
+        }),
       ),
     );
-    expect(textOf(findHost(r.root, byTestId('unread-recording')))).toContain(
-      'The recording could not be read',
-    );
+    const text = textOf(findHost(r.root, byTestId('unread-recording')));
+    expect(text).toContain('Recording not read');
+    expect(text).toContain('the transcriber is not answering');
     actSync(() => findHost(r.root, byTestId('unread-retry')).props['onPress']());
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -65,7 +72,9 @@ describe('UnreadRecordings', () => {
     const r = renderRN(<UnreadRecordings />);
     actSync(() => {
       keepUnread(entry({ id: 'a', label: 'One' }));
-      keepUnread(entry({ id: 'b', label: 'Two', state: { kind: 'refused', sentence: 'Nope' } }));
+      keepUnread(
+        entry({ id: 'b', label: 'Two', state: { kind: 'refused', sentence: 'Nope', detail: '' } }),
+      );
       keepUnread(entry({ id: 'c', label: 'Three' }));
     });
     const bar = findHost(r.root, byTestId('unread-recordings'));
@@ -83,7 +92,10 @@ describe('UnreadRecordings', () => {
     const r = renderRN(<UnreadRecordings />);
     actSync(() =>
       keepUnread(
-        entry({ row: 'transcribing-1', state: { kind: 'refused', sentence: 'It was refused' } }),
+        entry({
+          row: 'transcribing-1',
+          state: { kind: 'refused', sentence: 'It was refused', detail: 'why' },
+        }),
       ),
     );
     expect(textOf(findHost(r.root, byTestId('unread-recording')))).toContain('It was refused');
@@ -126,12 +138,16 @@ describe('the Send row under a message', () => {
       keepUnread(
         entry({
           row: 'transcribing-2',
-          state: { kind: 'refused', sentence: 'The recording could not be read' },
+          state: {
+            kind: 'refused',
+            sentence: 'Recording not read',
+            detail: 'the transcriber is not answering',
+          },
         }),
       ),
     );
     expect(textOf(findHost(r.root, byTestId('transcribing-not-sent')))).toBe(
-      'Not sent: The recording could not be read',
+      'Not sent: Recording not read the transcriber is not answering',
     );
   });
 

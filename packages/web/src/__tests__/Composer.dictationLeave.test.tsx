@@ -131,7 +131,7 @@ describe('dictation survives leaving the chat', () => {
     preview.emit('remember the');
     ui.unmount();
     act(() => session()!.controls.stop());
-    await waitFor(() => expect(session()?.error).toBe('Not read: Host refused'));
+    await waitFor(() => expect(session()?.error).toBe('Not read: quota'));
     expect(useComposerDraftStore.getState().get('c1')).toBe('');
     act(() => session()!.controls.retry!());
     await waitFor(() =>

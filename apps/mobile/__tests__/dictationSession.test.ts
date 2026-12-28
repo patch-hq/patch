@@ -423,7 +423,9 @@ describe('dictation session — a kept recording', () => {
   it('leaves the session, is kept for Try again, and Try again lands the words', async () => {
     await failed();
     expect(session()).toBeNull();
-    expect(unread().map((r) => r.state)).toEqual([{ kind: 'refused', sentence: 'Host refused' }]);
+    expect(unread().map((r) => r.state)).toEqual([
+      { kind: 'refused', sentence: 'Recording not read', detail: 'timeout' },
+    ]);
     transcribe.mockResolvedValue('second try');
     unread()[0]!.retry();
     await flush();
@@ -439,7 +441,9 @@ describe('dictation session — a kept recording', () => {
     unread()[0]!.retry();
     await flush();
     await flush();
-    expect(unread().map((r) => r.state)).toEqual([{ kind: 'refused', sentence: 'Host refused' }]);
+    expect(unread().map((r) => r.state)).toEqual([
+      { kind: 'refused', sentence: 'Recording not read', detail: 'down' },
+    ]);
     expect(await recordings.store.list('a1')).toHaveLength(1);
   });
 

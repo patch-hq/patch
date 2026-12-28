@@ -200,7 +200,7 @@ describe('voice note — upload path', () => {
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
     expect(useDictationSessionStore.getState().session).toBeNull();
     expect(Object.values(useUnreadReads.getState().reads).map((r) => r.state)).toEqual([
-      { kind: 'refused', sentence: 'Host refused' },
+      { kind: 'refused', sentence: 'Recording not read', detail: 'server 500' },
     ]);
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });

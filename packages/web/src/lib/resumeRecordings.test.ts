@@ -354,7 +354,11 @@ describe('a recording whose read fails', () => {
     await resumeRecordings();
     const [read] = unread();
     expect(read!.state.kind).toBe('refused');
-    expect(JSON.stringify(read!.state)).not.toContain('bad_audio');
+    expect(read!.state).toEqual({
+      kind: 'refused',
+      sentence: 'Recording not read',
+      detail: 'bad_audio: could not decode',
+    });
     expect(await recordings.store.list('a1')).toHaveLength(1);
     transcribe.mockResolvedValue({ transcript: 'second try' });
     read!.retry();

@@ -429,7 +429,11 @@ describe('a kept recording whose read fails', () => {
     await flush();
     const [read] = unread();
     expect(read!.state.kind).toBe('refused');
-    expect(JSON.stringify(read!.state)).not.toContain('bad_audio');
+    expect(read!.state).toEqual({
+      kind: 'refused',
+      sentence: 'Recording not read',
+      detail: 'bad_audio: could not decode',
+    });
     expect(await recordings.store.list('a1')).toHaveLength(1);
     transcribe.mockResolvedValue('second try');
     read!.retry();
@@ -437,6 +441,29 @@ describe('a kept recording whose read fails', () => {
     await flush();
     expect(getComposerDraft('c1')).toBe('second try');
     expect(await recordings.store.list('a1')).toHaveLength(0);
+  });
+
+  it('a failure that said nothing is the plain title alone, and a plain error says its own words', async () => {
+    await keepOne('c1');
+    transcribe.mockRejectedValueOnce(new Error(''));
+    await resumeRecordings();
+    await flush();
+    expect(unread().map((r) => r.state)).toEqual([
+      { kind: 'refused', sentence: 'Recording not read', detail: '' },
+    ]);
+    unread()[0]!.discard();
+    await flush();
+    await keepOne('c1');
+    transcribe.mockRejectedValueOnce(new Error('the transcriber is not answering'));
+    await resumeRecordings();
+    await flush();
+    expect(unread().map((r) => r.state)).toEqual([
+      {
+        kind: 'refused',
+        sentence: 'Recording not read',
+        detail: 'the transcriber is not answering',
+      },
+    ]);
   });
 
   it('Discard throws the kept recording away', async () => {
