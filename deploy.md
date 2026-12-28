@@ -216,24 +216,28 @@ systemctl --user restart patch-server
 curl -s http://127.0.0.1:3970/api/healthz      # reports the previous commit
 ```
 
-If the previous folder has gone (a second update has happened since), download
-`patch-server.tar.gz` and its `.sha256` from that GitHub release, check the hash,
-unpack it and run its `install --home "$home"` (add `--system --user patch` for a
-system service).
+If the previous folder has gone (a second update has happened since), the server
+cannot go back: no release that old is signed, so nothing shows that a download
+of it is the project's.
 
-On each computer that already updated (it refuses a server older than itself, and
-keeps no older build of its own), install the host from the same GitHub release
-as the server, as the user the host runs as:
+A computer that already updated refuses a server older than itself and keeps no
+older build of its own. The one build it can go back to is the last stable
+release, 1.1.2049, checked against the digest written here. As the user the host
+runs as:
 
 ```sh
-v=<previous version> t=<linux-x64|linux-arm64|darwin-arm64>
+(
+set -eu
+# linux-x64     70a7d65c562fa83776ea7f528932d7ee112caad2ea973616b16766a51ce139fc
+# linux-arm64   900c1fa17198db9ddd22cdedf1483ee6a3c722ef43ec6bbb89dda66fdcd413e2
+# darwin-arm64  e95c6e1b8b7c5c6345f3fc65c2ce857dde51316803f01c83bc81bf5f00409fe4
+t='<target>' sha='<its digest above>'
 cd "$(mktemp -d)"
-base="https://github.com/patch-hq/patch/releases/download/<tag>"
-curl -fsSLO "$base/patch-host-$v-$t.tar.gz" -O "$base/host-latest-$t.json"
-sha=$(grep -m1 '"sha256"' "host-latest-$t.json" | cut -d'"' -f4)
-echo "$sha  patch-host-$v-$t.tar.gz" | sha256sum -c   # on a Mac: shasum -a 256 -c. Stop if it fails
-tar -xzf "patch-host-$v-$t.tar.gz"
-./patch-host-$v-$t/install                     # keeps the server address and pairing
+curl -fsSLO "https://github.com/patch-hq/patch/releases/download/v1.1.2049/patch-host-1.1.2049-$t.tar.gz"
+echo "$sha  patch-host-1.1.2049-$t.tar.gz" | sha256sum -c   # on a Mac: shasum -a 256 -c
+tar -xzf "patch-host-1.1.2049-$t.tar.gz"
+"./patch-host-1.1.2049-$t/install"             # keeps the server address and pairing
+)
 ```
 
 Do not press Update in Settings, and add computers only with the steps above,
@@ -264,37 +268,23 @@ systemctl --user start patch-server
 
 ## A server that dies at start
 
-Updates only go forward, and a release is checked before the server switches to it. The check cannot know everything (a port another program has taken, a migration that fails on real data), so a server can be down after an update. It cannot fetch its own fix; get the fixed release by hand, verify it, and run its installer. The installer checks the release, replaces what `current` points at and restarts the unit. Paste the block below into a terminal as the user the server runs as. For a system service (set up by `install.sh`), open a root shell first (`sudo -i`) and change the first line to `home=/var/lib/patch-server flags='--system --user patch'`; the install keeps the public URL and HTTPS setup it already has. It takes the newest release of the channel the server follows (`data/release-channel`), chosen as the server's own mirror chooses it. It stops at the first failure, with nothing installed, and leaves your shell open: a download that fails its hash, a release list it cannot read, an unreadable or unknown channel, or no release newer than the one in `current` yet (then wait for the fix).
+Updates only go forward, and a release is checked before the server switches to it. The check cannot know everything (a port another program has taken, a migration that fails on real data), so a server can be down after an update. It cannot fetch its own fix. Run the installer that the installed release carries:
 
 <!-- recover:start -->
 
 ```sh
-(
-set -eu
-home=~/.patch-server flags=
-node=$home/node/bin/node
-# For a system service this runs as root, so the Node in the home is used only when root put it there.
-[ -x "$node" ] && { [ -z "$flags" ] || { [ -O "$home/node" ] && [ -O "$node" ]; }; } ||
-  node=$(command -v node) || { echo "no Node to run this with: install Node 22.13 or newer, then paste it again" >&2; exit 1; }
-cd "$(mktemp -d)"
-curl -fsS 'https://api.github.com/repos/patch-hq/patch/releases?per_page=30' -o releases.json
-tag=$("$node" -e '
-  const fs = require("fs"), [home, list] = process.argv.slice(1);
-  const key = (v) => v.replace(/^(dev-|v)/, "").split(".").map((x) => String(parseInt(x)).padStart(9, "0")).join(".");
-  let chan = "stable";
-  try { chan = fs.readFileSync(`${home}/data/release-channel`, "utf8").trim(); } catch (e) { if (e.code !== "ENOENT") throw e; }
-  if (chan !== "stable" && chan !== "dev") throw new Error(`the channel is "${chan}": choose the release by hand`);
-  const cur = JSON.parse(fs.readFileSync(`${home}/current/build-info.json`, "utf8")).version;
-  const live = JSON.parse(fs.readFileSync(list, "utf8")).filter((r) => !r.draft && r.published_at && (chan === "dev" || !r.prerelease));
-  const top = live.sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
-  if (!top || key(top.tag_name) <= key(cur)) throw new Error(`no ${chan} release newer than ${cur} yet`);
-  console.log(top.tag_name)' "$home" releases.json)
-base=https://github.com/patch-hq/patch/releases/download/$tag
-curl -fsSLO "$base/patch-server.tar.gz" -O "$base/patch-server.tar.gz.sha256"
-sha256sum -c patch-server.tar.gz.sha256
-tar -xzf patch-server.tar.gz
-./patch-server-*/install --home "$home" $flags
-)
+sh ~/.patch-server/current/install-server.sh --user-mode             # as the user the server runs as
+sudo sh /var/lib/patch-server/current/install-server.sh --no-https   # a system service (set up by install.sh)
 ```
 
 <!-- recover:end -->
+
+It fetches the newest stable release. For a server on the dev channel, add `--release-url https://github.com/patch-hq/patch/releases/download/<tag>/patch-server.tar.gz` with the newest `dev-` tag from the releases page. It stops with nothing installed unless the project's release key signed the release, the release is no older than the installed one and, when no release is named, it is signed as stable. The server keeps its address, settings and HTTPS (`--no-https` only leaves that alone). It ends by printing a pairing code, which you can ignore.
+
+The key it checks with came with the release already installed, so nothing GitHub serves now can replace it. An older release carries no `install-server.sh`: download the script from `main` and run it with the same options.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/patch-hq/patch/main/packages/server/release/install-server.sh
+```
+
+Its key then comes from `main`, which changes only by pull request, and not from the release it checks. Do not recover with a release's own `install.sh`: whoever can edit the release can edit that script, and the key in it.

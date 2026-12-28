@@ -21,6 +21,7 @@ import { ApiError } from '../src/api/rest';
 import { store } from '../src/lib/credential';
 import {
   recordCrash,
+  readableTrace,
   flushPendingCrashes,
   installGlobalCrashHandler,
   collectNativeCrash,
@@ -210,5 +211,20 @@ describe('sharing off', () => {
     expect(reportCrash).not.toHaveBeenCalled();
     expect(pending()).toEqual([]);
     expect(readExitLog().map((e) => e.kind)).toEqual(['crash']);
+  });
+});
+
+describe('readableTrace', () => {
+  it('leaves a text trace alone', () => {
+    expect(readableTrace('"main" prio=5\n  at foo')).toBe('"main" prio=5\n  at foo');
+  });
+
+  it('reduces a binary tombstone to its printable strings', () => {
+    const binary =
+      '\b\u0001\u0012Ggoogle/frankel\u001a\u0005MP1.0\u0012\u0007SIGABRT\ufffd\ufffd__epoll_pwait(\f';
+    const out = readableTrace(binary);
+    expect(out).toContain('SIGABRT');
+    expect(out).toContain('__epoll_pwait(');
+    expect(out).not.toMatch(/[\u0000-\u0008\ufffd]/);
   });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect } from 'vitest';
 import { redirectSystemPath } from '../app/+native-intent';
+import { clearRoute, setRoute } from '../src/config';
 import { chatLinkRoute, routeLink } from '../src/lib/linkRouter';
 import { useUiStore } from '../src/stores/uiStore';
 
@@ -55,6 +56,20 @@ describe('routeLink — everything else', () => {
       expect(reason).not.toContain('s3cret');
     },
   );
+
+  it("a chat on this phone's own server opens in the app; its other pages open in the browser", () => {
+    const chat = 'https://patch.example/app/chats/c1?seq=4';
+    expect(routeLink(chat)).toEqual({ kind: 'browser', url: chat });
+    setRoute({ kind: 'direct', url: 'https://patch.example' });
+    expect(routeLink(chat)).toEqual(screen('/chats/c1'));
+    for (const url of [
+      'https://patch.example/app/chats/c1/artifacts/a1',
+      'https://patch.example/app/pair?credential=a.b.c',
+      'https://other.example/app/chats/c1',
+    ])
+      expect(routeLink(url)).toEqual({ kind: 'browser', url });
+    clearRoute();
+  });
 
   it.each([
     'patch://hosts/h1/terminal?folder=/tmp&command=id',

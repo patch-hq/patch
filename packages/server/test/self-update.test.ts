@@ -398,7 +398,9 @@ describe('createSelfUpdater', () => {
     await check();
     expect(launches).toHaveLength(0);
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatch(/1\.1\.5 is mirrored but not installed.*mktemp -d.*install --home/);
+    expect(logs[0]).toMatch(
+      /1\.1\.5 is mirrored but not installed.*install-server\.sh --home .*\/dev-1\.1\.5\/patch-server\.tar\.gz/,
+    );
   });
 
   it('a launch that fails is logged loudly, not thrown', async () => {

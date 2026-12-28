@@ -1,29 +1,91 @@
+// The small controls the job form is built from: a labelled field, a text box, a switch row, and the
+// message that sits under a field that has a problem.
+
 import React from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
-import type { JobDraft } from '@patch/client';
-import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import type { FieldKey } from '@patch/client';
+import { fieldHeight, fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { ToggleSwitch } from '../settings/ui';
+import { useForm } from './formContext';
 
-export type Update = (change: (d: JobDraft) => JobDraft) => void;
-
-export interface SectionProps {
-  draft: JobDraft;
-  update: Update;
+/** The page's section headings: When, What, Instructions. */
+export function Heading({ children }: { children: React.ReactNode }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Text
+      style={{
+        ...typography.title,
+        color: colors.ink,
+        marginTop: space.xl,
+        marginBottom: space.md,
+      }}
+    >
+      {children}
+    </Text>
+  );
 }
 
+/** The quiet heading of a group inside More options. */
+export function Group({ children }: { children: React.ReactNode }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Text
+      style={{
+        ...typography.groupHeader,
+        color: colors.ink,
+        marginTop: space.lg,
+        marginBottom: space.md,
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+/** A problem in the server's or the form's own words, in red under its field. */
+export function Problem({ children }: { children: React.ReactNode }): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Text style={{ ...typography.meta, color: colors.red, marginTop: space.xs }}>{children}</Text>
+  );
+}
+
+/**
+ * A label over a control, and the problem of `field` under it. The field registers where it sits so
+ * a failed save can scroll to the first problem.
+ */
 export function Field({
   label,
+  field,
   children,
 }: {
-  label: string;
+  label?: string;
+  field?: FieldKey | FieldKey[];
   children: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
+  const form = useForm();
+  const keys = field === undefined ? [] : Array.isArray(field) ? field : [field];
+  const shown = keys.map((k) => form.problems[k]).filter((p): p is string => p !== undefined);
+  const first = keys[0];
   return (
-    <View style={{ marginBottom: space.md }}>
-      <Text style={{ ...typography.meta, color: colors.ink3, marginBottom: space.xs }}>
-        {label}
-      </Text>
+    <View
+      ref={(node) => {
+        if (first !== undefined) for (const k of keys) form.place(k, node);
+      }}
+      // A plain wrapper is flattened away on Android and then cannot be measured to scroll to.
+      collapsable={false}
+      style={{ marginBottom: space.lg }}
+    >
+      {label ? (
+        <Text style={{ ...typography.meta, color: colors.ink3, marginBottom: space.xs }}>
+          {label}
+        </Text>
+      ) : null}
       {children}
+      {shown.map((p, i) => (
+        <Problem key={i}>{p}</Problem>
+      ))}
     </View>
   );
 }
@@ -41,9 +103,10 @@ export function Input(props: React.ComponentProps<typeof TextInput>): React.Reac
           borderWidth: 1,
           borderColor: colors.divider,
           paddingHorizontal: space.md,
+          minHeight: fieldHeight,
           paddingVertical: space.sm,
           color: colors.ink,
-          fontFamily: fonts.body,
+          ...typography.body,
         },
         props.style,
       ]}
@@ -51,75 +114,35 @@ export function Input(props: React.ComponentProps<typeof TextInput>): React.Reac
   );
 }
 
-/** The mono, tall box a whole script goes in. */
-export function ScriptInput(props: React.ComponentProps<typeof TextInput>): React.ReactElement {
-  return (
-    <Input
-      autoCapitalize="none"
-      autoCorrect={false}
-      multiline
-      placeholder="#!/usr/bin/env bash"
-      {...props}
-      style={{ ...typography.code, minHeight: 200, textAlignVertical: 'top' }}
-    />
-  );
-}
-
-/** A millisecond timeout typed as text; anything but a whole number is left for the schema to refuse. */
-export function TimeoutInput({
+/** A whole number typed as text: what is typed is kept as it is, and the form is told the number (or null when empty). */
+export function NumberInput({
   value,
   onChange,
   testID,
+  width = 72,
 }: {
-  value: number | undefined;
-  onChange: (ms: number | undefined) => void;
+  value: number | null;
+  onChange: (n: number | null, text: string) => void;
   testID: string;
+  width?: number;
 }): React.ReactElement {
-  const [text, setText] = React.useState(value === undefined ? '' : String(value));
+  const [text, setText] = React.useState(value === null ? '' : String(value));
+  React.useEffect(() => {
+    // Something other than typing changed it (a different job opened): follow it.
+    setText((t) => (t.trim() === '' ? (value === null ? '' : String(value)) : t));
+  }, [value]);
   return (
     <Input
       value={text}
+      keyboardType="number-pad"
+      testID={testID}
+      style={{ width }}
       onChangeText={(v) => {
         setText(v);
-        onChange(v.trim() === '' ? undefined : Number(v.trim()));
+        const t = v.trim();
+        onChange(t === '' ? null : Number(t), t);
       }}
-      keyboardType="number-pad"
-      placeholder="60000"
-      testID={testID}
     />
-  );
-}
-
-export function Hint({
-  children,
-  style,
-}: {
-  children: React.ReactNode;
-  style?: object;
-}): React.ReactElement {
-  const colors = useTheme();
-  return <Text style={{ color: colors.ink3, fontSize: textMin, ...style }}>{children}</Text>;
-}
-
-export function SectionTitle({
-  children,
-  spaced = false,
-}: {
-  children: React.ReactNode;
-  spaced?: boolean;
-}): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <Text
-      style={{
-        color: colors.ink,
-        fontFamily: fonts.bodyBold,
-        marginBottom: space.sm,
-        ...(spaced ? { marginTop: space.md } : {}),
-      }}
-    >
-      {children}
-    </Text>
   );
 }
 
@@ -128,111 +151,61 @@ export function SwitchRow({
   value,
   onChange,
   testID,
-  gap = space.sm,
-  bold = false,
 }: {
   label: string;
   value: boolean;
   onChange: (v: boolean) => void;
   testID: string;
-  gap?: number;
-  bold?: boolean;
 }): React.ReactElement {
   const colors = useTheme();
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: gap,
-      }}
-    >
-      <Text style={{ color: colors.ink2, fontFamily: bold ? fonts.bodyBold : fonts.body }}>
+    <View style={{ marginBottom: space.lg }}>
+      <Text style={{ ...typography.meta, color: colors.ink3, marginBottom: space.xs }}>
         {label}
       </Text>
-      <Switch value={value} onValueChange={onChange} testID={testID} />
+      <View style={{ flexDirection: 'row' }}>
+        <ToggleSwitch label={label} value={value} onChange={onChange} testID={testID} />
+      </View>
     </View>
   );
 }
 
-export function Chip({
-  active,
+/** A small outlined button: Test check, Insert value. */
+export function SmallButton({
+  label,
   onPress,
   testID,
-  children,
-  style,
+  busy = false,
+  icon,
 }: {
-  active: boolean;
+  label: string;
   onPress: () => void;
-  testID?: string;
-  children: React.ReactNode;
-  style?: object;
+  testID: string;
+  busy?: boolean;
+  icon?: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
+      disabled={busy}
+      accessibilityRole="button"
       style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.xs,
         paddingHorizontal: space.md,
         paddingVertical: space.sm,
         borderRadius: radii.radius,
         borderWidth: 1,
-        borderColor: active ? colors.leaf : colors.divider,
-        backgroundColor: active ? colors.accentTint : colors.paperRaised,
-        ...style,
+        borderColor: colors.divider,
+        backgroundColor: colors.paperRaised,
+        opacity: busy ? 0.6 : 1,
       }}
     >
-      {children}
+      {icon}
+      <Text style={{ color: colors.ink, fontFamily: fonts.body, fontSize: textMin }}>{label}</Text>
     </Pressable>
-  );
-}
-
-export function Pills<T extends string>({
-  options,
-  value,
-  onChange,
-  testID,
-  multi,
-}: {
-  options: Array<{ value: T; label: string }>;
-  value: T;
-  /** Multi-select: every value in this list reads as active (overrides `value`). */
-  multi?: readonly string[];
-  onChange: (v: T) => void;
-  testID?: string;
-}): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }} testID={testID}>
-      {options.map((o) => {
-        const active = multi ? multi.includes(o.value) : o.value === value;
-        return (
-          <Pressable
-            key={o.value}
-            onPress={() => onChange(o.value)}
-            style={{
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              borderColor: active ? colors.leaf : colors.divider,
-              backgroundColor: active ? colors.accentTint : colors.paperRaised,
-            }}
-          >
-            <Text
-              style={{
-                ...typography.meta,
-                color: active ? colors.leafSoft : colors.ink2,
-                fontFamily: active ? fonts.bodyMedium : fonts.body,
-              }}
-            >
-              {o.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
   );
 }

@@ -11,7 +11,13 @@ import { attachments, dictating, memory, platformBase, toasts, wire } from '../m
 
 const store = () => useNewChatDraftStore.getState();
 const wait = (ms = DRAFT_SEND_DEBOUNCE_MS) => vi.advanceTimersByTimeAsync(ms);
-const sent = () => wire.sent.map((e) => (e as { event?: unknown }).event ?? e);
+/** The frames sent, without the times a write carries: those are checked on their own. */
+const sent = () =>
+  wire.sent.map((e) => {
+    const frame = ((e as { event?: object }).event ?? e) as Record<string, unknown>;
+    const { at: _at, sentAt: _sentAt, ...rest } = frame;
+    return rest;
+  });
 const body = (id: string, text: string, extra: object = {}) => ({ id, folder: '', text, ...extra });
 const set = (id: string, text: string, extra: object = {}) => ({
   type: 'new_chat_draft.set',
@@ -30,6 +36,7 @@ beforeEach(() => {
   store()._reset();
   usePresenceStore.setState({ connection: 'connected', hostOnline: true });
   changeFrames.takesChanges(false);
+  changeFrames.ordersDrafts(true);
 });
 afterEach(() => {
   for (const e of outbox.list()) outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
@@ -250,6 +257,10 @@ describe('what the server tells us', () => {
 
   it('holds updates for a draft being typed in and applies them on blur if newer', async () => {
     const id = start('mine');
+    await wait();
+    // The server has answered the write.
+    for (const e of outbox.list())
+      outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
     store().setFocused(id, true);
     expect(store().isFocused(id)).toBe(true);
     store().applyUpdated(body(id, 'theirs'), Date.now() + 10_000);
@@ -330,11 +341,66 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
     expect(store().get(id)?.text).toBe('again');
   });
 
-  it('still judges a change from another surface by its time', async () => {
+  it('takes nothing from another surface while its own edit is owed: the server answers it', async () => {
     const id = store().create('/work');
     store().update(id, { text: 'one' });
     await wait();
     store().applyUpdated(body(id, 'theirs', { folder: '/work' }), Date.now() + 2000, 'other');
-    expect(store().get(id)?.text).toBe('theirs');
+    expect(store().get(id)?.text).toBe('one');
+  });
+
+  it('takes what the server holds instead of a write of its own that lost, and says what it replaced', async () => {
+    const id = store().create('/work');
+    store().update(id, { text: 'mine, made earlier' });
+    await wait();
+    store().applyUpdated(
+      body(id, 'theirs, made later', { folder: '/work' }),
+      Date.now(),
+      undefined,
+      Date.now(),
+    );
+    expect(store().get(id)?.text).toBe('theirs, made later');
+    expect(toasts.errors.at(-1)?.opts?.detail).toBe('mine, made earlier');
+    // A removal that won is taken the same way.
+    store().applyRemoved(id, Date.now(), undefined, Date.now());
+    expect(store().get(id)).toBeUndefined();
+  });
+});
+
+describe('words a newer edit replaced', () => {
+  const said = () => toasts.errors.at(-1)?.opts;
+
+  it('are put back under what has been typed since', async () => {
+    const id = start('mine');
+    await wait();
+    store().applyUpdated({ id, folder: '/work', text: 'theirs' }, Date.now(), 'b', Date.now());
+    expect(said()?.detail).toBe('mine');
+    store().update(id, { text: 'theirs, and more' });
+    said()?.action?.run();
+    expect(store().get(id)?.text).toBe('theirs, and more\nmine');
+  });
+
+  it('are put back into the folder they were for when the draft was removed elsewhere', async () => {
+    const id = start('mine');
+    await wait();
+    store().applyRemoved(id, Date.now(), 'b', Date.now());
+    expect(store().get(id)).toBeUndefined();
+    said()?.action?.run();
+    expect(store().get(id)).toMatchObject({ folder: '/work', text: 'mine' });
+    await wait();
+    expect(sent().at(-1)).toEqual(set(id, 'mine', { folder: '/work' }));
+  });
+
+  it('from elsewhere, dropped unseen, are put back under what has been typed since', async () => {
+    const id = start('mine');
+    await wait();
+    store().setFocused(id, true);
+    store().applyUpdated({ id, folder: '/work', text: 'theirs' }, Date.now(), 'b');
+    store().update(id, { text: 'mine too' });
+    await wait();
+    expect(said()?.detail).toBe('theirs');
+    store().update(id, { text: 'mine three' });
+    said()?.action?.run();
+    expect(store().get(id)?.text).toBe('mine three\ntheirs');
   });
 });

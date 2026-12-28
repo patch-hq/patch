@@ -12,13 +12,16 @@
 //   patch://voice-note?chat=<id>   → that chat (the Manager when none is named)
 //   patch://new-chat               → the new-chat sheet
 //   patch://settings/<page>        → a page of the settings registry
-//   http(s)://…                    → the browser
+//   <this phone's server>/app/chats/<id> → that chat
+//   any other http(s)://…          → the browser
 //
 // Kept pure so it is testable without a renderer; src/lib/openLink.ts carries
 // a decision out.
 
 import * as Linking from 'expo-linking';
+import { appPath } from '@patch/wire';
 import { settingsPage } from '@patch/wire/settings';
+import { getRoute } from '../config';
 
 export type LinkDecision =
   | { kind: 'screen'; route: string }
@@ -65,7 +68,10 @@ function screenOf(url: string): string | null {
 }
 
 export function routeLink(url: string): LinkDecision {
-  if (/^https?:\/\//i.test(url)) return { kind: 'browser', url };
+  if (/^https?:\/\//i.test(url)) {
+    const chat = chatLinkRoute(url);
+    return chat === null ? { kind: 'browser', url } : { kind: 'screen', route: chat };
+  }
   // A refused link is named without its query, which can carry a secret.
   const named = url.split(/[?#]/)[0];
   if (!/^patch:\/\//i.test(url)) {
@@ -77,10 +83,12 @@ export function routeLink(url: string): LinkDecision {
     : { kind: 'screen', route };
 }
 
-const CHAT_LINK = /^(?:patch:\/\/|\/)chats\/(.+)$/;
+const CHAT_PATH = /^\/chats\/([^?#]+)/;
 
-/** The in-app route for a markdown link to another chat (`/chats/<id>` or `patch://chats/<id>`), else null. */
+/** The in-app route for a link to a chat, in any form `appPath` reads, else null. */
 export function chatLinkRoute(href: string): string | null {
-  const m = CHAT_LINK.exec(href);
-  return !m || m[1] === 'new' ? null : chatScreen(m[1]!);
+  const server = getRoute();
+  const path = appPath(href, server?.kind === 'direct' ? server.url : null);
+  const chatId = path === null ? undefined : CHAT_PATH.exec(path)?.[1];
+  return chatId === undefined || chatId === 'new' ? null : chatScreen(chatId);
 }

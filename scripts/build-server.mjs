@@ -165,7 +165,7 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   }
 
   const tmpl = join(root, 'packages/server/release');
-  for (const f of ['patch-server', 'install', 'server.env.example']) {
+  for (const f of RELEASE_TEMPLATE) {
     cpSync(join(tmpl, f), join(dir, f));
   }
   chmodSync(join(dir, 'patch-server'), 0o755);
@@ -177,6 +177,14 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   log(`release → ${dir}`);
   return { dir, release, bundle };
 }
+
+/** What a release takes from packages/server/release as it is. */
+export const RELEASE_TEMPLATE = [
+  'patch-server',
+  'install',
+  'install-server.sh',
+  'server.env.example',
+];
 
 /**
  * What the one-command installer downloads (packages/server/release/install-server.sh):

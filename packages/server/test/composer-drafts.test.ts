@@ -75,7 +75,10 @@ describe('ComposerDraftStore', () => {
     store.set('c1', 'hello');
     store.set('c1', '   ');
     expect(store.get('c1')).toBeUndefined();
-    expect(JSON.parse(readFileSync(join(dir, 'composer-drafts.json'), 'utf8'))).toEqual({});
+    // The removal is kept, empty, so an edit made before it that arrives after it cannot bring the draft back.
+    expect(JSON.parse(readFileSync(join(dir, 'composer-drafts.json'), 'utf8'))).toEqual({
+      c1: { text: '', updatedAt: now },
+    });
   });
 
   test('clear drops an existing draft and persists the removal', () => {
@@ -83,7 +86,10 @@ describe('ComposerDraftStore', () => {
     store.set('c1', 'hello');
     store.clear('c1');
     expect(store.get('c1')).toBeUndefined();
-    expect(JSON.parse(readFileSync(join(dir, 'composer-drafts.json'), 'utf8'))).toEqual({});
+    // The removal is kept, empty, so an edit made before it that arrives after it cannot bring the draft back.
+    expect(JSON.parse(readFileSync(join(dir, 'composer-drafts.json'), 'utf8'))).toEqual({
+      c1: { text: '', updatedAt: now },
+    });
   });
 
   test('clear on a chat with no draft is a harmless no-op that still emits', () => {
@@ -178,5 +184,75 @@ describe('ComposerDraftStore', () => {
     );
     const store = new ComposerDraftStore({ dataDir: dir, logger, nowMs });
     expect(store.list().map((e) => e.chatId)).toEqual(['c1']);
+  });
+
+  describe('the newest edit wins', () => {
+    const store = () => new ComposerDraftStore({ dataDir: dir, logger, nowMs: () => now });
+
+    test('an edit made earlier than the one held is refused, and says what is held', () => {
+      const s = store();
+      s.set('c1', 'newer', undefined, { at: now - 1000, sentAt: now });
+      expect(s.set('c1', 'older', undefined, { at: now - 5000, sentAt: now })).toEqual({
+        applied: false,
+        text: 'newer',
+        updatedAt: now - 1000,
+      });
+      expect(s.get('c1')?.text).toBe('newer');
+    });
+
+    test('the device clock does not matter, only the gap between when it edited and when it sent', () => {
+      const s = store();
+      s.set('c1', 'newer', undefined, { at: now - 1000, sentAt: now });
+      const hoursAhead = 3 * 3_600_000;
+      expect(
+        s.set('c1', 'older', undefined, { at: now + hoursAhead - 5000, sentAt: now + hoursAhead })
+          .applied,
+      ).toBe(false);
+      expect(
+        s.set('c1', 'newest', undefined, { at: now - hoursAhead - 10, sentAt: now - hoursAhead })
+          .applied,
+      ).toBe(true);
+    });
+
+    test('an edit with no time is taken as made when it arrives', () => {
+      const s = store();
+      s.set('c1', 'first', undefined, { at: now, sentAt: now });
+      expect(s.set('c1', 'from an older client').applied).toBe(true);
+    });
+
+    test('a removal kept refuses an older edit that arrives after it, and survives a restart', () => {
+      const s = store();
+      s.set('c1', 'text', undefined, { at: now - 9000, sentAt: now });
+      s.clear('c1', undefined, { at: now - 2000, sentAt: now });
+      expect(
+        s.set('c1', 'older than the removal', undefined, { at: now - 5000, sentAt: now }),
+      ).toMatchObject({
+        applied: false,
+        text: null,
+      });
+      expect(
+        store().set('c1', 'after a restart', undefined, { at: now - 5000, sentAt: now }).applied,
+      ).toBe(false);
+    });
+
+    test('a late removal does not wipe a newer edit', () => {
+      const s = store();
+      s.set('c1', 'newer', undefined, { at: now - 1000, sentAt: now });
+      expect(s.clear('c1', undefined, { at: now - 8000, sentAt: now })).toMatchObject({
+        applied: false,
+        text: 'newer',
+      });
+      expect(s.get('c1')?.text).toBe('newer');
+    });
+
+    test('a removal is forgotten after a week', () => {
+      const s = store();
+      s.clear('c1');
+      now += 8 * 24 * 3_600_000;
+      s.set('c2', 'another');
+      expect(
+        Object.keys(JSON.parse(readFileSync(join(dir, 'composer-drafts.json'), 'utf8'))),
+      ).toEqual(['c2']);
+    });
   });
 });

@@ -18,7 +18,7 @@ import { PresenceTracker } from '../presence.js';
 import { ReadMarkStore } from '../read-marks.js';
 import { Registry } from '../registry.js';
 import type { MintVoice } from '../voice/token.js';
-import { mintVoiceToken } from '@patch/auth';
+import { isDeviceSurfaceKind, mintVoiceToken } from '@patch/auth';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
 import { registerCallerAuthority } from '../caller/authority.js';
@@ -98,7 +98,10 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const mintVoice: MintVoice = async (args) => {
     const privateKey = registry.getAccountPrivateKey();
     if (!privateKey) throw new Error('no account to sign a voice token with');
-    return mintVoiceToken({ ...args, privateKey });
+    const surface = registry.getSurface(args.surfaceId);
+    if (!surface) throw new Error(`no surface ${args.surfaceId} to sign a voice token for`);
+    const shared = isDeviceSurfaceKind(surface.surfaceKind) ? { shared: true as const } : {};
+    return mintVoiceToken({ ...args, ...shared, privateKey });
   };
   const readers = Number(process.env['PATCH_DB_READERS']);
   const store = await openStore({

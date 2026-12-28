@@ -14,7 +14,8 @@
 #   4. Makes the server's account and prints a QR to scan with the Patch app or
 #      the desktop app. Run `patch-server pair` for another whenever you like.
 #
-# Run it again to upgrade. It needs ports 80 and 443 reachable from outside (the
+# Run it again to upgrade; an installed release carries this script too, beside
+# its `install`. It needs ports 80 and 443 reachable from outside (the
 # certificate is issued over them) and nothing else listening there.
 #
 # Options
@@ -222,6 +223,17 @@ fetch_pinned() {
 
 say "Checking the release signature"
 verified_release "${RELEASE_URL%/*}"
+
+# The key signs every build, so the signature alone does not say this is one to install.
+VERSION=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "${WORK}/release.json")
+[ "${RELEASE_URL}" != "${DEFAULT_RELEASE_URL}" ] || grep -qxF '  "channel": "stable",' "${WORK}/release.json" \
+  || die "the latest release, ${VERSION}, is not signed as stable; nothing was installed"
+if [ -e "${HOME_DIR}/current" ]; then
+  INSTALLED=$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "${HOME_DIR}/current/build-info.json")
+  [ -n "${INSTALLED}" ] || die "${HOME_DIR}/current/build-info.json names no version; nothing was installed"
+  [ "$(printf '%s\n' "${INSTALLED}" "${VERSION}" | sort -V | tail -n 1)" = "${VERSION}" ] \
+    || die "release ${VERSION} is older than the installed ${INSTALLED}; nothing was installed"
+fi
 
 # --- Node ---------------------------------------------------------------------------
 # node:sqlite, which the search index uses, is unflagged from Node 22.13.

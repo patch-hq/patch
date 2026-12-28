@@ -418,10 +418,18 @@ describe('Markdown chat links', () => {
     ['[j](patch://jobs)', '/jobs'],
     ['[j](patch://jobs/abc?tab=1)', '/jobs/abc?tab=1'],
     [`[o](${window.location.origin}/pads/x1)`, '/pads/x1'],
+    [`${window.location.origin}/app/chats/abc`, '/chats/abc'],
   ])('renders %s as an in-app link', (md, href) => {
     const { container } = renderLinked(md);
     const a = container.querySelector('a[data-chat-link]');
     expect(a?.getAttribute('href')).toBe(href);
+  });
+
+  it("on the desktop app, whose page is not on the server, the server's chat link opens the chat", () => {
+    vi.stubGlobal('patch', { serverOrigin: 'https://patch.example' });
+    const { container } = renderLinked('see https://patch.example/app/chats/abc');
+    expect(fireEvent.click(container.querySelector('a')!)).toBe(false);
+    expect(shownPath()).toBe('/chats/abc');
   });
 
   it('a click on a patch:// pad link navigates in-app', () => {

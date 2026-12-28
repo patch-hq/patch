@@ -5,7 +5,7 @@
 // leaves by itself after a few seconds, and waits while it is hovered or has
 // focus. A success has no ×. Up to three show at once; older ones wait behind.
 
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
 import { TOAST_STACK_MAX, toastAction, useToastClock } from '@patch/client';
 import { useUiStore, type ErrorToast } from '../stores/uiStore.js';
@@ -28,6 +28,7 @@ export function ErrorToasts(): JSX.Element | null {
 function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
   const dismiss = useUiStore((s) => s.dismissError);
   const { hold } = useToastClock(e, dismiss);
+  const [open, setOpen] = useState(false);
 
   const Icon = ICON[e.level];
   const act = toastAction(e);
@@ -61,7 +62,13 @@ function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
       <div className="t-body">
         <b className="t-title">{e.message}</b>
         {e.detail === null ? null : (
-          <span className="t-detail" data-testid="toast-detail" title={e.detail}>
+          <span
+            className="t-detail"
+            data-testid="toast-detail"
+            data-open={open}
+            title={e.detail}
+            onClick={() => setOpen((o) => !o)}
+          >
             {e.detail}
           </span>
         )}

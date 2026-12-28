@@ -26,8 +26,7 @@ export interface VoiceTokenClaims {
   agent?: VoiceAgentSetting;
   /**
    * The surface is one anyone nearby can speak into (a voice device, a screen): the host judges
-   * who is speaking (spec/16 § Who is speaking). Minted only for a host on protocol 21 or later,
-   * which is the first that reads it.
+   * who is speaking (spec/16 § Who is speaking). A host below protocol 21 refuses the token.
    */
   shared?: true;
 }

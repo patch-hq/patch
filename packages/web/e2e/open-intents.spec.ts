@@ -32,6 +32,41 @@ test('⌘-click opens a window of its own', async ({ page }) => {
   await popup.close();
 });
 
+for (const [surface, server] of [
+  ['the browser', null],
+  ['the desktop shell', 'https://patch.example'],
+] as const) {
+  test(`in ${surface}, a chat’s address on this server opens that chat in place`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    if (server) {
+      await page.addInitScript((serverOrigin) => {
+        (window as unknown as { patch: unknown }).patch = { serverOrigin, webTabs: true };
+      }, server);
+    }
+    await page.goto(HARNESS);
+    const href = `${server ?? baseURL}/app/chats/chat_md`;
+    await page.evaluate((content) => {
+      const { __store } = window as unknown as {
+        __store: { getState(): { applyEvent(e: unknown): void } };
+      };
+      __store.getState().applyEvent({
+        type: 'chat.message',
+        chatId: 'chat_bus',
+        seq: 100_000,
+        role: 'assistant',
+        content,
+      });
+    }, `See [the other chat](${href})`);
+    await page.getByRole('link', { name: 'the other chat' }).click();
+    await expect(tabs(page)).toHaveCount(1);
+    await expect(tabNamed(page, 'July Seasonal Food')).toHaveCount(1);
+    expect(context.pages()).toHaveLength(1);
+  });
+}
+
 test('opening a chat that a group already shows focuses that group', async ({ page }) => {
   await page.goto(HARNESS);
   await openRowMenu(page, 'chat-row-chat_md');
