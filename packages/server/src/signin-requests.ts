@@ -16,6 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import type { Logger } from 'pino';
 import { SignInContext } from '@patch/wire';
+import { RELAYED_TOTAL_FACTOR } from './edge/index.js';
 import { writeAtomic } from './shared-settings/index.js';
 
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
@@ -23,6 +24,8 @@ export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
 export const SIGNIN_MAX_CODE_ATTEMPTS = 3;
 /** Requests one caller may have waiting. Nobody's count stands in another's way. */
 export const SIGNIN_MAX_PENDING_PER_CALLER = 5;
+/** Requests all relayed devices together may have waiting, since one can reconnect as another. */
+export const SIGNIN_MAX_PENDING_RELAYED = SIGNIN_MAX_PENDING_PER_CALLER * RELAYED_TOTAL_FACTOR;
 /** Requests kept at all, so a flood of unauthenticated asks cannot grow memory without end. */
 export const SIGNIN_MAX_STORED = 200;
 /** How long a settled request is remembered, so the asking device hears "denied" not "unknown". */
@@ -61,11 +64,19 @@ function safeEqual(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** Every device the relay carries looks like this one caller: the tunnel hides their addresses. */
-const RELAY_CALLER = 'relay|relay';
+/** Whether the relay carried this caller's request. */
+const isRelayed = (caller: string): boolean => caller.startsWith('relay|');
+
+/** The oldest request of whoever has the most of `waiting` (oldest first), so a flood crowds out its own first. */
+function heaviestsOldest(waiting: SignInRequest[]): SignInRequest | undefined {
+  const held = new Map<string, number>();
+  for (const r of waiting) held.set(r.caller, (held.get(r.caller) ?? 0) + 1);
+  const most = Math.max(...held.values());
+  return waiting.find((r) => held.get(r.caller) === most);
+}
 
 /**
- * Who a sign-in request counts against: the peer's limit key, with an IPv6
+ * Who a sign-in request counts against: the peer's caller key, with an IPv6
  * address cut to its /64, which one machine has the whole of.
  */
 export function signInCaller(peerKey: string): string {
@@ -107,8 +118,9 @@ export class SignInRequestStore {
   /**
    * Open a request. A device has one request at a time: asking again cancels
    * the device's earlier pending ones. A caller with too many waiting is
-   * refused, except the relay's, many devices in one, whose oldest goes
-   * instead. `superseded` is every request that ended, for screens to drop.
+   * refused. Relayed devices with too many between them lose the oldest of
+   * whichever has the most. `superseded` is every request that ended, for
+   * screens to drop.
    */
   create(
     label: string,
@@ -127,13 +139,14 @@ export class SignInRequestStore {
     }
     const theirs = this.pending(nowMs).filter((r) => r.caller === caller);
     if (theirs.length >= SIGNIN_MAX_PENDING_PER_CALLER) {
-      if (caller !== RELAY_CALLER) {
-        this.persist();
-        throw new TooManySignInRequestsError();
-      }
-      const oldest = theirs[0]!;
-      this.entries.delete(oldest.id);
-      superseded.push(oldest.id);
+      this.persist();
+      throw new TooManySignInRequestsError();
+    }
+    const relayed = isRelayed(caller) ? this.pending(nowMs).filter((r) => isRelayed(r.caller)) : [];
+    if (relayed.length >= SIGNIN_MAX_PENDING_RELAYED) {
+      const { id } = heaviestsOldest(relayed)!;
+      this.entries.delete(id);
+      superseded.push(id);
     }
     while (this.entries.size >= SIGNIN_MAX_STORED) {
       const id = this.evictable(nowMs);
@@ -166,11 +179,7 @@ export class SignInRequestStore {
     const all = [...this.entries.values()];
     const settled = all.find((r) => r.state === 'denied');
     if (settled) return settled.id;
-    const waiting = this.pending(nowMs);
-    const held = new Map<string, number>();
-    for (const r of waiting) held.set(r.caller, (held.get(r.caller) ?? 0) + 1);
-    const most = Math.max(...held.values());
-    return (waiting.find((r) => held.get(r.caller) === most) ?? all[0]!).id;
+    return (heaviestsOldest(this.pending(nowMs)) ?? all[0]!).id;
   }
 
   /** Requests still waiting for an answer, oldest first. */
