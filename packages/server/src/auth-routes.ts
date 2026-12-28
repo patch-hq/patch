@@ -19,6 +19,7 @@ import {
   CredentialVerificationError,
   CredentialMissingExpError,
   CredentialFutureIatError,
+  PairingKindRefusedError,
   PairingNonceExpiredError,
   PairingNonceUnknownError,
   type PairingNonceStore,
@@ -83,6 +84,7 @@ function isClientPairingError(e: unknown): boolean {
     e instanceof CredentialVerificationError ||
     e instanceof CredentialMissingExpError ||
     e instanceof CredentialFutureIatError ||
+    e instanceof PairingKindRefusedError ||
     e instanceof PairingNonceExpiredError ||
     e instanceof PairingNonceUnknownError
   );
@@ -146,7 +148,13 @@ function serverPublicUrl(): string {
   );
 }
 
-const PairStartBody = z.object({ short: z.boolean().optional() }).strict();
+const PairStartBody = z
+  .object({
+    short: z.boolean().optional(),
+    /** The only client type the code may pair. Absent (any opener that does not know, and older apps): any. */
+    clientType: ClientTypeSchema.optional(),
+  })
+  .strict();
 
 const PairCompleteBody = z
   .object({
@@ -518,15 +526,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/pair/start',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     authed(deps.registry, async (req, reply) => {
-      const wantsShort = PairStartBody.safeParse(req.body ?? {});
-      if (!wantsShort.success) {
-        return reply.code(400).send({ error: 'invalid body', issues: wantsShort.error.issues });
+      const asked = PairStartBody.safeParse(req.body ?? {});
+      if (!asked.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: asked.error.issues });
       }
       const created = createPairingNonce({ nowMs: now() });
       // A short code (spec/10 § Surface linking) is for a device that types it, and
       // reaches this server through the relay: with no relay there is nothing for it to resolve through.
       let shortCode: string | undefined;
-      if (wantsShort.data.short) {
+      if (asked.data.short) {
         // Held through the relay channel when the server has one, else at its public
         // address. The code is registered to whichever of the two a device connects to.
         const publicAddress = serverPublicUrl();
@@ -560,7 +568,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           }
         }
       }
-      nonceStore.put({ nonce: created.nonce, expiresAt: created.expiresAt });
+      const { clientType } = asked.data;
+      const surfaceKind = clientType && CLIENT_TYPE_TO_SURFACE_KIND[clientType];
+      nonceStore.put({
+        nonce: created.nonce,
+        expiresAt: created.expiresAt,
+        ...(surfaceKind ? { surfaceKind } : {}),
+      });
       deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
       // The whole `patch-pair://` code, when the server knows how a new device
       // should reach it: its public address, else its relay. A surface that

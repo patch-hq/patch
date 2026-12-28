@@ -413,6 +413,23 @@ describe('POST /api/auth/pair/code/start and /finish', () => {
     }
   });
 
+  it('holds a typed code opened for Patch Voice to that kind', async () => {
+    const { app, start, redeem, registry } = await setup();
+    try {
+      const { code } = (await start({ short: true, clientType: 'surface-voice-app' })).json() as {
+        code: string;
+      };
+      const refused = await redeem(code, { clientType: 'surface-mobile' });
+      expect(refused.status).toBe(400);
+      expect(refused.body['error']).toBe('This pairing code is for another kind of device');
+      const res = await redeem(code, { clientType: 'surface-voice-app', deviceId: 'voice:dev-9' });
+      expect(res.status).toBe(200);
+      expect(registry.getSurface(res.body['surfaceId']!)?.surfaceKind).toBe('voice-app');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('is never sent the code, in either request', async () => {
     const { app, start, post } = await setup();
     try {
