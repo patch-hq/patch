@@ -839,10 +839,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # Never while mac-app.yml is putting an app into the release before this one.
+    # Never while mac-app.yml is putting an app into the release before this one. Every job
+    # keeps its place: by default a second one to wait would cancel the first.
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

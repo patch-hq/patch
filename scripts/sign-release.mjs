@@ -281,19 +281,27 @@ const MAC_APP =
 /**
  * Swap the Mac app in a signed release for the one in `appDir` and sign its manifest
  * again. Every other file must still be exactly what the manifest was signed over: the
- * version, the commit and what is said of them do not change.
+ * version, the commit and what is said of them do not change. An app older than the one
+ * the release has is refused: two can be on their way at once, and a failed one run again.
  */
 export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = REPO_ROOT }) {
   const key = releaseKey(releaseKeyPath, repoRoot);
   const app = readdirSync(appDir).sort();
   const stray = app.filter((name) => !MAC_APP.test(name));
   if (stray.length > 0) throw new Error(`not part of a Mac app: ${stray.join(', ')}`);
-  const { file, dmg } = JSON.parse(readFileSync(join(appDir, 'desktop-latest.json'), 'utf8'));
+  const { version, file, dmg } = JSON.parse(
+    readFileSync(join(appDir, 'desktop-latest.json'), 'utf8'),
+  );
   for (const name of [file, `${file}.blockmap`, dmg, 'latest-mac.yml']) {
     if (!app.includes(name)) throw new Error(`the Mac app has no ${name}`);
   }
 
   const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
+  if (manifest.files['desktop-latest.json']) {
+    const has = JSON.parse(readFileSync(join(dir, 'desktop-latest.json'), 'utf8')).version;
+    if (version.localeCompare(has, 'en', { numeric: true }) < 0)
+      throw new Error(`the release already has a newer Mac app: ${has}, not ${version}`);
+  }
   const kept = Object.entries(manifest.files).filter(([name]) => !MAC_APP.test(name));
   for (const [name, { sha256 }] of kept) {
     if ((await sha256File(join(dir, name))) !== sha256)
