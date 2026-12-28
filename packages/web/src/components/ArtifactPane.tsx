@@ -13,6 +13,8 @@ import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
 import { pageLink, useChatStore } from '@patch/client';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
+import { LoadState } from './LoadState.js';
+import { useQueryView } from '../lib/useQueryView.js';
 import { useQuery } from '@tanstack/react-query';
 import { artifactQuery } from '../lib/artifactQuery.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
@@ -33,15 +35,23 @@ export function ArtifactPane({
   chatId: string;
   artifactId: string;
 }): JSX.Element {
-  const { data, error } = useQuery(artifactQuery(chatId, artifactId));
-  if (error) {
+  const read = useQuery(artifactQuery(chatId, artifactId));
+  const { data } = read;
+  const { view, retry } = useQueryView(read);
+  if (!data) {
     return (
-      <div className="artifact-pane" data-testid="artifact-pane-error">
-        Artifact unavailable: {(error as Error).message}
+      <div
+        className="artifact-pane"
+        data-testid={view === 'failed' ? 'artifact-pane-error' : 'artifact-pane-loading'}
+      >
+        <LoadState
+          view={view}
+          failed={{ text: `Artifact unavailable: ${read.error?.message ?? ''}` }}
+          onRetry={retry}
+        />
       </div>
     );
   }
-  if (!data) return <div className="artifact-pane" data-testid="artifact-pane-loading" />;
   return <ArtifactFrame chatId={chatId} artifactId={artifactId} served={data} />;
 }
 

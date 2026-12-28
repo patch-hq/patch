@@ -68,6 +68,8 @@ export interface ChatQueryState {
   hasMore: boolean;
   error: string | null;
   loadMore(): void;
+  /** Ask again: the first page if none has come, else every page held. */
+  retry(): void;
 }
 
 export interface ChatQuerySource {
@@ -188,6 +190,12 @@ export function useChatQuery(query: ChatQuery, source: ChatQuerySource): ChatQue
     run('more', (signal) => page(held.current, held.current.cursor, signal));
   }, [page, run]);
 
+  const retry = useCallback(() => {
+    const pages = Math.ceil(held.current.rows.length / QUERY_PAGE_SIZE);
+    if (held.current.total === null) run('loading', (signal) => fromStart(1, signal));
+    else run('refresh', (signal) => fromStart(pages, signal));
+  }, [fromStart, run]);
+
   return {
     query: effective,
     rows: loaded.rows,
@@ -197,5 +205,6 @@ export function useChatQuery(query: ChatQuery, source: ChatQuerySource): ChatQue
     hasMore: loaded.cursor !== null,
     error,
     loadMore,
+    retry,
   };
 }

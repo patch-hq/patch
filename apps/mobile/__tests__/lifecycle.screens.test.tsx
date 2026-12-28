@@ -146,6 +146,18 @@ describe.each([
     );
   });
 
+  it('a failed first page says why with Retry, never an empty list, and Retry asks again', async () => {
+    queryChatsSpy.mockRejectedValueOnce(new Error('boom'));
+    const r = screen(kind);
+    await settle();
+    expect(findAllHost(r.root, byTestId('empty-state'))).toHaveLength(0);
+    expect(hasText(r.root, 'boom')).toBe(true);
+    queryChatsSpy.mockClear();
+    press(r, 'not-loaded-retry');
+    await settle();
+    expect(queryChatsSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('back returns to the Chats tab', async () => {
     const r = screen(kind);
     routerMock.canGoBack.mockReturnValue(false);

@@ -14,7 +14,8 @@ import {
 import { BulkBar } from '../components/chat-query/BulkBar.js';
 import { QueryList } from '../components/chat-query/QueryList.js';
 import { QueryToolbar } from '../components/chat-query/QueryToolbar.js';
-import { NO_SELECTION, toggle, type Selection } from '@patch/client';
+import { NO_SELECTION, toggle, useLoadView, type Selection } from '@patch/client';
+import { LoadState } from '../components/LoadState.js';
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import { useChatQuery } from '../lib/useChatQuery.js';
 
@@ -54,6 +55,11 @@ function LifecycleView({
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const state = useChatQuery(viewQuery(kind, chosen));
   const host = useRef<HTMLElement | null>(null);
+  const load = useLoadView({
+    hasValue: state.total !== null,
+    pending: state.loading,
+    error: state.error,
+  });
 
   // What was selected was selected under another query.
   useEffect(() => setSelection(NO_SELECTION), [state.query]);
@@ -88,12 +94,15 @@ function LifecycleView({
             onChange={setSelection}
           />
         ) : null}
-        {state.error !== null ? (
-          <div className="empty-hint" data-testid="lifecycle-load-error">
-            Failed to load {view.title.toLowerCase()} chats: {state.error}
-          </div>
-        ) : null}
-        {state.total === 0 && !state.loading ? (
+        {load !== 'shown' ? (
+          <LoadState
+            view={load}
+            failed={{
+              text: `Failed to load ${view.title.toLowerCase()} chats: ${state.error ?? ''}`,
+            }}
+            onRetry={state.retry}
+          />
+        ) : state.total === 0 ? (
           <div className="empty-hint" data-testid="lifecycle-route-empty">
             No {view.title.toLowerCase()} chats
           </div>

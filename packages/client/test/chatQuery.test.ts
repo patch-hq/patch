@@ -167,6 +167,25 @@ describe('useChatQuery', () => {
   });
 });
 
+describe('retry', () => {
+  it('asks for the first page again when none came, and for the pages held when some did', async () => {
+    queryChats.mockRejectedValueOnce(new Error('down'));
+    render();
+    await settle();
+    expect(state.error).toBe('down');
+    expect(state.total).toBeNull();
+    queryChats.mockResolvedValueOnce(page(['a'], 1, null));
+    act(() => state.retry());
+    await settle();
+    expect(state.error).toBeNull();
+    expect(ids()).toEqual(['a']);
+    queryChats.mockResolvedValueOnce(page(['a', 'b'], 2, null));
+    act(() => state.retry());
+    await settle();
+    expect(ids()).toEqual(['a', 'b']);
+  });
+});
+
 describe('queryRow', () => {
   it('carries the times a heading groups by, only when the server sent them', () => {
     expect(queryRow(server('a', { archivedAt: 5, deletedAt: 6 }))).toMatchObject({

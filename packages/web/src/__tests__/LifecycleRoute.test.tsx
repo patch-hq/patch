@@ -251,6 +251,16 @@ describe('LifecycleRoute', () => {
   it('a failed load says so', async () => {
     vi.mocked(api.queryChats).mockRejectedValue(new Error('offline'));
     renderAt('archived');
-    expect(await screen.findByTestId('lifecycle-load-error')).toHaveTextContent('offline');
+    expect(await screen.findByTestId('load-failed')).toHaveTextContent('offline');
+    // A refusal is not also an empty list.
+    expect(screen.queryByTestId('lifecycle-route-empty')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('is loading, not empty, until the first answer', async () => {
+    vi.mocked(api.queryChats).mockReturnValue(new Promise(() => {}));
+    renderAt('archived');
+    expect(await screen.findByTestId('load-loading')).toBeTruthy();
+    expect(screen.queryByTestId('lifecycle-route-empty')).toBeNull();
   });
 });

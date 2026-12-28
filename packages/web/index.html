@@ -16,6 +16,23 @@
     <meta name="theme-color" content="#EBE7DC" />
     <link rel="icon" type="image/svg+xml" href="/app/favicon.svg" />
     <title>patch</title>
+    <script>
+      // The app's script did not arrive (no link when the page opened): say so, and open by itself when the
+      // browser reports the link back. Nothing polls. A script's failure does not bubble, so it is heard in capture.
+      window.addEventListener(
+        'error',
+        function (e) {
+          var t = e.target;
+          if (!t || t.tagName !== 'SCRIPT') return;
+          var boot = document.getElementById('boot');
+          if (boot) boot.textContent = "Opens when you're back online";
+          window.addEventListener('online', function () {
+            location.reload();
+          });
+        },
+        true,
+      );
+    </script>
     <!-- Theme always follows the OS via the prefers-color-scheme media query in
          index.css (spec/14 § Theming). No override, no bootstrap needed. -->
   </head>

@@ -18,6 +18,7 @@ import {
   useChatList,
   usePresenceStore,
   useHostModels,
+  useLoadView,
   blankHookDraft,
   draftFromHook,
   draftToBody,
@@ -165,6 +166,27 @@ export function HooksGroups(): JSX.Element {
   );
 }
 
+/** What the Model row says until the host's models are here: the link, loading, slow, or why they could not be read. */
+export function ModelsNote({
+  catalog,
+}: {
+  catalog: ReturnType<typeof useHostModels>;
+}): JSX.Element | null {
+  const view = useLoadView({
+    hasValue: catalog.status === 'ready',
+    pending: catalog.status === 'loading' || catalog.status === 'idle',
+    error: catalog.status === 'error' ? (catalog.error ?? 'unknown error') : null,
+  });
+  return (
+    <LoadNote
+      view={view}
+      failed={`Couldn’t load models: ${catalog.error ?? 'unknown error'}`}
+      onRetry={catalog.reload}
+      testid="hook-editor-model-error"
+    />
+  );
+}
+
 function HookEditor({
   draft,
   busy,
@@ -284,11 +306,9 @@ function HookEditor({
               <Note testid="hook-editor-model-error">
                 No host to read models from — gate the hook to a host first.
               </Note>
-            ) : modelCatalog.status === 'error' ? (
-              <Note testid="hook-editor-model-error">
-                Couldn’t load models: {modelCatalog.error ?? 'unknown error'}
-              </Note>
-            ) : null}
+            ) : (
+              <ModelsNote catalog={modelCatalog} />
+            )}
           </label>
         </>
       )}

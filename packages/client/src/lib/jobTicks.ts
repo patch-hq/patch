@@ -42,7 +42,10 @@ export function refreshJobTicks(chatId: string): void {
       if (!Array.isArray(r?.jobs)) throw new Error('scheduled jobs response has no jobs list');
       publish(e, { jobs: r.jobs, error: null, loaded: true });
     })
-    .catch((err: Error) => publish(e, { jobs: [], error: err.message, loaded: true }));
+    .catch((err: Error) =>
+      // A refresh that fails changes nothing held: the times stay, and say why they may be old.
+      publish(e, { jobs: e.state.jobs, error: err.message, loaded: true }),
+    );
 }
 
 function subscribe(chatId: string, listener: () => void): () => void {

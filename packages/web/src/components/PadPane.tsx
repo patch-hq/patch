@@ -33,6 +33,7 @@ import {
   type PadDictationAction,
 } from '../lib/padDictation.js';
 import { forwardFrameKey } from '../lib/padFrameKeys.js';
+import { LoadState } from './LoadState.js';
 import { InlineEditText } from './InlineEditText.js';
 import { PadBadge } from './PadsPage.js';
 import { openRef } from '../lib/open.js';
@@ -44,7 +45,7 @@ import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
 export function PadPane({ padId }: { padId: string }): JSX.Element {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const pushError = useUiStore((s) => s.pushError);
-  const { pad, error, refresh: refreshPad } = usePad(padId, 5000);
+  const { pad, view, error, retry, refresh: refreshPad } = usePad(padId, 5000);
   const { frameUrl, relink } = usePadFrameUrl(padId, pad?.frameUrl);
   const linkDown = useLinkDown();
   const chatName = useChatStore((s) =>
@@ -208,21 +209,17 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
     void refreshPads();
   }
 
-  if (pad === undefined && linkDown) {
+  if (pad === undefined) {
     return (
-      <div className="route-error" data-testid="pad-opens-online">
-        Opens when you're back online
-      </div>
+      <main className="pad-pane" data-testid="pad-pane">
+        <LoadState
+          view={view}
+          failed={{ text: `Failed to load this pad: ${error ?? ''}` }}
+          onRetry={() => void retry()}
+        />
+      </main>
     );
   }
-  if (pad === undefined && error !== null) {
-    return (
-      <div className="route-error" data-testid="pad-error">
-        Failed to load this pad: {error}
-      </div>
-    );
-  }
-  if (!pad) return <main className="pad-pane" data-testid="pad-pane" />;
 
   return (
     <main className="pad-pane" data-testid="pad-pane">
