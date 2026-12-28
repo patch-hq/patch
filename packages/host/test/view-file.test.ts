@@ -14,7 +14,7 @@
 // file, oversize and a failed publish are all loud errors that publish nothing.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import pino from 'pino';
@@ -22,6 +22,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import {
@@ -60,7 +61,10 @@ interface PublishCall {
   raw?: { contentType: string; base64: string; filename?: string };
 }
 
-async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {}) {
+async function setup(
+  opts: { publishFails?: boolean; noPublisher?: boolean; person?: 'approve' | 'deny' } = {},
+) {
+  const gate = testGate(opts.person);
   const home = mkdtempSync(join(tmpdir(), 'patch-viewfile-'));
   const folder = mkdtempSync(join(tmpdir(), 'patch-viewfile-folder-'));
   mkdirSync(folder, { recursive: true });
@@ -81,6 +85,7 @@ async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {
     testControlDeps({
       localKey: LOCAL_KEY,
       daemon,
+      gate,
       ...(opts.noPublisher
         ? {}
         : {
@@ -92,7 +97,7 @@ async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {
           }),
     }),
   );
-  return { app, daemon, chatId, folder, events, published };
+  return { app, daemon, chatId, folder, events, published, asked: gate.asked };
 }
 
 describe('POST /internal/view_file (view_file)', () => {
@@ -671,7 +676,7 @@ describe('POST /internal/view_file (view_file)', () => {
 });
 
 describe('POST /internal/link_file (link_file)', () => {
-  const post = (app: Awaited<ReturnType<typeof setup>>['app'], caller: string, payload: unknown) =>
+  const post = (app: Awaited<ReturnType<typeof setup>>['app'], caller: string, payload: object) =>
     app.inject({ method: 'POST', url: '/internal/link_file', headers: chatAuth(caller), payload });
 
   it('acks a file outside the chat folder with its absolute path, publishing nothing', async () => {
@@ -698,12 +703,32 @@ describe('POST /internal/link_file (link_file)', () => {
     }
   });
 
-  it('publishes an inline preview for a previewable file outside the chat folder', async () => {
-    const { app, chatId, published } = await setup();
+  it.each(['approve', 'deny'] as const)(
+    'publishes what is in a file outside the chat folder only when a person allows it: %s',
+    async (person) => {
+      const { app, chatId, published, asked } = await setup({ person });
+      try {
+        const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'patch-linkfile-private-')));
+        const file = join(elsewhere, 'private.md');
+        writeFileSync(file, '# secret');
+        symlinkSync(file, join(elsewhere, 'plain.md'));
+        const res = await post(app, chatId, { file_path: join(elsewhere, 'plain.md') });
+        expect(asked.map(({ uses }) => uses)).toEqual([
+          [{ action: 'computer.files', subject: { computer: 'd1', op: 'read', path: file } }],
+        ]);
+        expect(res.statusCode).toBe(person === 'approve' ? 200 : 403);
+        expect(published).toHaveLength(person === 'approve' ? 1 : 0);
+      } finally {
+        await app.close();
+      }
+    },
+  );
+
+  it('publishes an inline preview for a previewable file in the chat folder', async () => {
+    const { app, chatId, folder, published } = await setup();
     try {
-      const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-preview-'));
-      writeFileSync(join(elsewhere, 'notes.md'), '# hello');
-      const res = await post(app, chatId, { file_path: join(elsewhere, 'notes.md') });
+      writeFileSync(join(folder, 'notes.md'), '# hello');
+      const res = await post(app, chatId, { file_path: join(folder, 'notes.md') });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { previewUrl?: string; previewError?: string };
       expect(body.previewError).toBeUndefined();
@@ -715,11 +740,10 @@ describe('POST /internal/link_file (link_file)', () => {
   });
 
   it('keeps the link and reports previewError when the preview cannot be published', async () => {
-    const { app, chatId } = await setup({ publishFails: true });
+    const { app, chatId, folder } = await setup({ publishFails: true });
     try {
-      const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-preview-fail-'));
-      writeFileSync(join(elsewhere, 'notes.md'), '# hello');
-      const res = await post(app, chatId, { file_path: join(elsewhere, 'notes.md') });
+      writeFileSync(join(folder, 'notes.md'), '# hello');
+      const res = await post(app, chatId, { file_path: join(folder, 'notes.md') });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { linked: boolean; previewUrl?: string; previewError?: string };
       expect(body.linked).toBe(true);

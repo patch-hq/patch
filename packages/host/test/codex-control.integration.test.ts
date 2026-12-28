@@ -82,7 +82,7 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
       app = await buildControl(testControlDeps({ localKey: 'test-control-key', daemon }));
       await app.listen({ port: 0, host: '127.0.0.1' });
       const address = app.server.address() as { port: number };
-      const response = await fetch(`http://127.0.0.1:${address.port}/spawn-chat`, {
+      const response = await fetch(`http://127.0.0.1:${address.port}/internal/spawn`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-control-key' },
         body: JSON.stringify({

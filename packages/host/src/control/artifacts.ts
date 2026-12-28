@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, statSync, writeFileSync, type Stats } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, resolve, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -8,6 +8,7 @@ import { readArtifactData, type ArtifactDataFollower } from '../artifactData.js'
 import {
   ArtifactNotFoundError,
   artifactIdFor,
+  inChatRoots,
   readArtifactSource,
   readViewFile,
   resolveArtifactPath,
@@ -29,7 +30,7 @@ import {
 } from '@patch/wire/control';
 import { callerChat } from './caller.js';
 import { Refusal, askServer, errorMessage, linkFailure, refuse } from './errors.js';
-import { open, type RouteKit } from './kit.js';
+import { asks, open, type RouteKit } from './kit.js';
 
 export interface ArtifactsDeps {
   daemon: Daemon;
@@ -399,12 +400,12 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     }),
   );
 
-  // link_file points the USER at a file on this host's disk: nothing is read, copied or
-  // published, and the desktop app opens it from the absolute path.
+  // link_file points the USER at a file on this host's disk, which the desktop app opens from
+  // the absolute path. Its preview is published, so one of a file beyond the chat's folders is asked about.
   kit.route(
     app,
     linkFile,
-    open(async ({ body: { file_path: filePath }, req }) => {
+    asks(({ body: { file_path: filePath }, req }) => {
       const callerChatId = callerChat(req);
       knownChat(callerChatId);
       const expanded =
@@ -429,18 +430,42 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
           : refuse(400, 'invalid_input', `cannot read ${absPath}: ${errorMessage(err)}`);
       }
       const name = basename(absPath);
-      const preview = stat.isFile()
-        ? await publishPreview(callerChatId, absPath, name, name, 'link_file_preview', absPath)
-        : {};
+      const beyond =
+        stat.isFile() &&
+        previewable(extname(absPath).toLowerCase()) &&
+        !inChatRoots(fileRoots(callerChatId), absPath);
+      const file = beyond ? realpathSync(absPath) : absPath;
       return {
-        ok: true,
-        linked: true,
-        kind: 'link',
-        name,
-        absPath,
-        isDirectory: stat.isDirectory(),
-        ...(stat.isFile() ? { size: stat.size } : {}),
-        ...preview,
+        uses: beyond
+          ? [
+              {
+                action: 'computer.files',
+                subject: { computer: daemon.hostId, op: 'read', path: file },
+              },
+            ]
+          : [],
+        value: { link: absPath, file },
+        run: async () => ({
+          ok: true,
+          linked: true,
+          kind: 'link',
+          name,
+          absPath,
+          isDirectory: stat.isDirectory(),
+          ...(stat.isFile()
+            ? {
+                size: stat.size,
+                ...(await publishPreview(
+                  callerChatId,
+                  file,
+                  name,
+                  name,
+                  'link_file_preview',
+                  absPath,
+                )),
+              }
+            : {}),
+        }),
       };
     }),
   );

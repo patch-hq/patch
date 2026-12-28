@@ -1,7 +1,7 @@
 // The socket's routes that only this host's own CLI and checks call, so they are not in the shared contract.
 
 import { z } from 'zod';
-import { SpawnBody, route } from '@patch/wire/control';
+import { route } from '@patch/wire/control';
 
 const anything = z.unknown();
 const chatId = z.object({ chatId: z.string().min(1) }).strict();
@@ -30,13 +30,6 @@ export const chatStopHere = route({
   path: '/stop-chat',
   body: chatId,
   result: z.object({ ok: z.boolean() }),
-});
-/** A spawn answered by this host itself rather than through the server. */
-export const chatSpawnHere = route({
-  method: 'POST',
-  path: '/spawn-chat',
-  body: SpawnBody,
-  result: z.object({ chatId: z.string() }),
 });
 export const chatFiles = route({
   method: 'GET',

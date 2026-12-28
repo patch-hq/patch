@@ -71,6 +71,11 @@ export const tells =
     const wants = await subject(req, look);
     return typeof wants === 'string' ? wants : { ...wants, tells: true };
   };
+/** The subject, for what a subagent leaves to the chat that started it, whoever would allow it. */
+export const parentsOnly =
+  (subject: Subject): Subject =>
+  async (req, look) =>
+    (await look.chat(req.chatId))?.subagentOf === undefined ? subject(req, look) : 'never';
 export const need = (
   action: ActionId,
   subject: unknown,

@@ -365,8 +365,11 @@ export class Daemon implements ChatContext {
     };
   }
 
+  /** The chat's control-socket token; a chat that is archived, deleted or not here has none. */
   chatTokenFor(chatId: string): string | undefined {
-    return this.opts.chatToken?.(chatId);
+    const meta = this.metaStore.read(chatId);
+    if (!meta || meta.status === 'archived' || meta.status === 'deleted') return undefined;
+    return this.opts.chatToken?.(chatId, meta.tokenEpoch ?? 0);
   }
 
   readonly accounts = new AccountRoute();

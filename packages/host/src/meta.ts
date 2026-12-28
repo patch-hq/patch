@@ -324,6 +324,8 @@ export const ChatMeta = z
      * fact quietly; absent/false when the folder exists.
      */
     folderMissing: z.boolean().optional(),
+    /** Moved on by each archive and delete, which ends the token derived from it (spec/02 § Control IPC). */
+    tokenEpoch: z.number().int().positive().optional(),
     /** ms epoch when the chat was archived; cleared on un-archive. */
     archivedAt: z.number().int().nullable().optional(),
     /**

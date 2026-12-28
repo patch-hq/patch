@@ -242,6 +242,31 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(hide.body).toMatchObject({ error: 'approval_required' });
   });
 
+  it('a subagent leaves messages and calls to the chat that started it, whoever would allow it', async () => {
+    await rig.hostLink.emit(
+      {
+        type: 'chat.spawned',
+        hostId: HOST,
+        chatId: 'helper',
+        folder: '/tmp/chat',
+        subagentOf: AGENT,
+      } as WireEvent,
+      HOST,
+    );
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [path, body] of [
+        ['/api/chats/stranger/send-to', { message: 'go' }],
+        ['/api/threads/manager/send-to', { message: 'go' }],
+        ['/api/calls/command', { op: 'start', chatId: 'stranger' }],
+      ] as const) {
+        const res = await rig.bridge(HOST, 'POST', path, body, 'helper');
+        expect(res.status, `${mode} ${path}`).toBe(403);
+        expect(res.body, `${mode} ${path}`).toMatchObject({ error: 'never_for_agents' });
+      }
+    }
+  });
+
   it("an agent's change to an address takes a job's full access from it, allowed or not", async () => {
     await setMode('always');
     const as = async (method: 'POST' | 'PUT' | 'GET', url: string, payload?: object) => {
