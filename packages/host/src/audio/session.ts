@@ -240,6 +240,8 @@ export class VoiceSession implements VoiceSessionLike {
   private readonly approval: SpokenApproval;
   /** A question about a permission is on its way to being said. */
   private askingApproval = false;
+  /** Something came to wait meanwhile: look again once that question is done with. */
+  private askAgain = false;
   /** That question, while it is being said. */
   private question: Promise<void> | undefined;
   /** When the surface will have played everything sent to it, as its length says. */
@@ -989,7 +991,11 @@ export class VoiceSession implements VoiceSessionLike {
 
   permissionWaiting(): void {
     // A note is one utterance with nothing said back until it is sent.
-    if (this.isNote || this.askingApproval || this.gate.role !== 'owner') return;
+    if (this.isNote || this.gate.role !== 'owner') return;
+    if (this.askingApproval) {
+      this.askAgain = true;
+      return;
+    }
     this.askingApproval = true;
     void this.askApproval()
       .catch((err: Error) =>
@@ -997,6 +1003,9 @@ export class VoiceSession implements VoiceSessionLike {
       )
       .finally(() => {
         this.askingApproval = false;
+        if (!this.askAgain) return;
+        this.askAgain = false;
+        this.permissionWaiting();
       });
   }
 

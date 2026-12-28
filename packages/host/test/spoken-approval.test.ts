@@ -336,7 +336,7 @@ describe('a session the chat’s agent answers directly', () => {
       },
     } as unknown as SessionDeps);
     session.onSessionStart();
-    return { session, spoken, answers, submit };
+    return { session, spoken, answers, submit, waiting };
   }
 
   test('says the request, then takes a yes as its answer and not as a turn', async () => {
@@ -347,6 +347,18 @@ describe('a session the chat’s agent answers directly', () => {
     await session.injectTranscript('yes');
     expect(answers).toEqual([['r1', true]]);
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  test('a request raised while the last question is still ending is asked too', async () => {
+    const { session, spoken, answers, waiting } = setup();
+    session.permissionWaiting();
+    // Settled on its card and followed by another, before the first question is done with.
+    waiting.splice(0, 1, { requestId: 'r2', request: 'use Edit: notes.md' });
+    session.permissionWaiting();
+    await vi.waitFor(() => expect(spoken.at(-1)).toContain('use Edit: notes.md'));
+    await vi.waitFor(() => expect(session.getState()).toBe('listening'));
+    await session.injectTranscript('yes');
+    expect(answers).toEqual([['r2', true]]);
   });
 
   test('a sentence with a yes in it, or a yes never asked for, is a turn and approves nothing', async () => {
