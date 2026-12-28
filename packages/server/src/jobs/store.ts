@@ -382,6 +382,36 @@ export class JobStore implements JobsInterface {
     return this.merge(id, body, { person: false }, true).job;
   }
 
+  /**
+   * The account's time zone moved from `from` to `to`: every job whose schedule or run window is
+   * in `from` is in `to` now, and its schedule is registered again. Jobs in any other zone stay.
+   * Not an edit of what a job runs, so a job keeps its outside-access grant. One job at a time, each
+   * written whole, and a job already moved no longer matches, so a move cut short is finished by
+   * running it again. Returns how many jobs moved.
+   */
+  moveZone(from: string, to: string): number {
+    let moved = 0;
+    for (const job of this.list()) {
+      const t = job.trigger;
+      const triggerHere =
+        (t.type === 'cron' && (t.timezone ?? 'UTC') === from) ||
+        (t.type === 'recurrence' && t.timezone === from);
+      const windowHere = job.window?.timezone === from;
+      if (!triggerHere && !windowHere) continue;
+      const next: Job = {
+        ...job,
+        ...(triggerHere ? { trigger: { ...t, timezone: to } as JobTrigger } : {}),
+        ...(windowHere && job.window ? { window: { ...job.window, timezone: to } } : {}),
+        updatedAt: this.nowMs(),
+      };
+      this.writeAtomic(next);
+      this.cache.set(next.id, next);
+      this.emit({ type: 'updated', job: next });
+      moved += 1;
+    }
+    return moved;
+  }
+
   // ---- Addresses (spec/08 § Addresses) ------------------------------------
 
   /** The jobs listening on an address. */

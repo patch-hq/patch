@@ -16,6 +16,7 @@ import { nextOccurrence, RecurrenceScheduler } from '../jobs/recurrence.js';
 import { registerJobRoutes } from '../jobs/routes.js';
 import { JobStore } from '../jobs/store.js';
 import type { JobsInterface } from '../jobs/types.js';
+import { JobZone, type ZoneMovable } from '../jobs/zone-move.js';
 import type { AddressBook } from '../jobs/webhook/addresses.js';
 import { importWebhookOutbox } from '../jobs/legacy-import.js';
 import { SubscriptionDelivery } from '../jobs/webhook/delivery.js';
@@ -41,7 +42,7 @@ export function openJobStore(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-): JobsInterface & AddressBook {
+): JobsInterface & AddressBook & ZoneMovable {
   if (opts.jobsStore) return opts.jobsStore;
   const store = new JobStore({
     dataDir: core.accountDir,
@@ -74,7 +75,7 @@ export function buildJobsArea(
   opts: BuildOptions,
   core: CoreArea,
   deps: {
-    jobs: JobsInterface & AddressBook;
+    jobs: JobsInterface & AddressBook & ZoneMovable;
     settings: SharedSettingsService;
   },
 ): JobsArea {
@@ -150,6 +151,10 @@ export function buildJobsArea(
     logger: log.child({ component: 'cron-scheduler' }),
   });
   cronScheduler.start();
+  // Jobs in the account's zone move with it. Read at start too: a move the server died in is finished here.
+  const jobZone = new JobZone(accountDir, jobs, log.child({ component: 'job-zone' }));
+  jobZone.follow(settings.current().timezone);
+  const unwatchZone = settings.onChanged(() => jobZone.follow(settings.current().timezone));
   // A subscription goes with its chat.
   const unwatchSections = chatState.onSectionsMoved((moved) => {
     for (const row of moved) {
@@ -311,6 +316,7 @@ export function buildJobsArea(
 
   app.addHook('onClose', async () => {
     unwatchSections();
+    unwatchZone();
     cronScheduler.stop();
     recurrenceScheduler.stop();
     jobDispatcher.close();
