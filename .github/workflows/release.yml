@@ -605,14 +605,16 @@ jobs:
   # from the server the app is connected to and replaces the AppImage in place.
   #
   # Built only when something inside it changed, like the Mac app; otherwise
-  # the last build is carried forward (desktop-linux-latest.json names it).
+  # the `sign` job carries the last one.
   linux-desktop:
     if: github.repository == 'patch-hq/patch'
     needs: [host]
     runs-on: ubuntu-latest
-    # Reads the previous release, to carry the last app build forward.
+    # Reads the previous release, to see whether the app has to be built again.
     permissions:
       contents: read
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -645,7 +647,6 @@ jobs:
           DECISION=$(node scripts/desktop-scope.mjs "$BASE")
           echo "Linux app: $DECISION (previous release ${PREV:-none}, last app build ${BASE:-none})"
           echo "build=$([ "$DECISION" = build ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "prev=$PREV" >> "$GITHUB_OUTPUT"
       # The linux-x64 host build this release publishes, laid out where
       # the desktop build looks for it (dist/host, as `pnpm build:host` leaves it).
       - uses: actions/download-artifact@v4
@@ -688,23 +689,8 @@ jobs:
           cp "$REL/latest-linux.yml" "$REL/$IMAGE" "$RUNNER_TEMP/out/"
           grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
           printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
-      - name: Carry the last Linux app build forward unchanged
-        if: steps.scope.outputs.build != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREV: ${{ steps.scope.outputs.prev }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/out"
-          cp "$RUNNER_TEMP/prev/desktop-linux-latest.json" "$RUNNER_TEMP/out/"
-          IMAGE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/out/desktop-linux-latest.json")
-          "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
-            --pattern latest-linux.yml --pattern "$IMAGE"
-          # NO FALLBACK: the feed and the AppImage it names must both be there.
-          test -f "$RUNNER_TEMP/out/latest-linux.yml"
-          test -f "$RUNNER_TEMP/out/$IMAGE"
-          grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
       - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.build == 'true'
         with:
           name: linux-desktop
           if-no-files-found: error
@@ -867,6 +853,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/sign-release.mjs
+            /scripts/carry-apps.sh
             /scripts/check-release.sh
             /scripts/gh-retry.sh
             /release/
@@ -910,39 +897,12 @@ jobs:
           # A server refuses an update whose published checksum is wrong.
           (cd assets && for f in patch-server*.sha256; do sha256sum -c "$f"; done)
           ls assets | grep -E '^[0-9]+-.*\.png$' && { echo "a first-run screenshot is in the release files" >&2; exit 1; } || true
-      # The Mac app follows in a run of its own (mac-app.yml), so a release starts with
-      # the last one published, checked against that release's signature. It is complete
-      # for this release only when nothing inside the app changed; the server reports it
-      # as pending until then.
-      - name: Carry the last Mac app forward
+      - name: Carry the last desktop apps forward
         env:
           GH_TOKEN: ${{ github.token }}
-          APP_CHANGED: ${{ needs.mac.outputs.build }}
-        run: |
-          set -euo pipefail
-          prev=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
-            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
-          [ -n "$prev" ] || { echo "no release yet, so no Mac app to carry"; exit 0; }
-          names=$(bash scripts/gh-retry.sh release view "$prev" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          grep -qx desktop-latest.json <<<"$names" || { echo "$prev has no Mac app to carry"; exit 0; }
-          mkdir -p "$RUNNER_TEMP/carried" && cd "$RUNNER_TEMP/carried"
-          fetch() {
-            local patterns=()
-            for name in "$@"; do patterns+=(--pattern "$name"); done
-            bash "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$prev" --repo "$GITHUB_REPOSITORY" --clobber "${patterns[@]}"
-          }
-          fetch release.json release.json.sig desktop-latest.json latest-mac.yml
-          zip=$(jq -re .file desktop-latest.json)
-          dmg=$(jq -re .dmg desktop-latest.json)
-          fetch "$zip" "$zip.blockmap" "$dmg"
-          for name in "$zip" "$zip.blockmap" "$dmg"; do test -f "$name"; done
-          grep -qF "$zip" latest-mac.yml
-          (cd "$GITHUB_WORKSPACE" && bash scripts/check-release.sh "$RUNNER_TEMP/carried" "${prev#dev-}")
-          rm release.json release.json.sig
-          if [ "$APP_CHANGED" = false ]; then
-            jq -c --arg release "$VERSION" '.release = $release' desktop-latest.json > stamped && mv stamped desktop-latest.json
-          fi
-          cp -a . "$GITHUB_WORKSPACE/assets/"
+          MAC_CHANGED: ${{ needs.mac.outputs.build }}
+          LINUX_BUILT: ${{ needs.linux-desktop.outputs.build }}
+        run: bash scripts/carry-apps.sh assets "$VERSION"
       # Before the manifest is made: it names the apps as they are published.
       - name: Sign the Android apps with the release key
         env:

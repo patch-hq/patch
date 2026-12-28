@@ -73,7 +73,7 @@ built as a release and installed, the same way for every operator. The running s
 nothing done to source (a build, `git stash -u`, `git clean`) can reach what is
 live.
 
-Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`). A Send or a thumbnail on a host without it fails with that reason; nothing else depends on it.
+Pads (`14-design-web.md` § Pads) draw pictures of changes and card thumbnails in a headless Chromium on the server host, so the host needs one installed for the server's user (`npx playwright install chromium`), and able to run Chromium's sandbox (`02-host.md` § Browser). A Send or a thumbnail on a host without either fails with that reason; nothing else depends on it.
 
 `pnpm build:server` builds one directory and a
 tarball of it:
@@ -129,7 +129,7 @@ migration succeeds on real data or that the app renders; CI proves both on a
 server updated from the previous release: the migrations on data that release
 wrote, and that the signed-in app opens (`scripts/open-check.mjs`). After the swap the install only
 goes forward: a server that takes long to answer (a migration of a large
-database) is reported, and `current` stays on the new release, and a server that dies at start cannot fetch its own fix: the recovery is by hand (`deploy.md` § A server that dies at start). `--system` writes a system unit
+database) is reported, and `current` stays on the new release, and a server that dies at start cannot fetch its own fix: the recovery is the install script that release carries, run by hand (`deploy.md` § A server that dies at start). `--system` writes a system unit
 running as `--user` instead of a user unit; `--no-service` stops after the
 layout, for machines without a service manager. The launcher points the server at `data/`,
 `downloads/` and the release's own `web/` itself; `server.env` cannot move them.
@@ -502,7 +502,20 @@ namespace `patch-release`.
 
 The public key is `release/patch-release.pub`. It is built into every updater
 (`RELEASE_PUBLIC_KEY`, `packages/auth/src/release.ts`) and written into the
-install scripts; nothing downloaded can supply or replace it.
+install scripts. Nothing an installed copy downloads can supply or replace it.
+
+A first install has no key yet: it takes the key with the script, `install.sh`,
+from the GitHub release or the server it then downloads from. Its check catches a
+swapped or damaged file, but not someone who can change the script too. So a
+first install trusts GitHub and whoever can edit the project's releases, or the
+server it was fetched from; every update after it trusts only the key. The
+fixed-name downloads on the website are not in the manifest: the Mac app is
+covered by its Developer ID signature, and a first APK or Linux AppImage by
+GitHub alone.
+
+An installed server release carries the same script (`current/install-server.sh`).
+It is the one way to fetch and install a server release by hand, and its key was
+on the machine before the download.
 
 Everything that installs a release, the phone installing a new APK included,
 makes the same check (`verifyRelease`; the install scripts with
@@ -510,7 +523,9 @@ makes the same check (`verifyRelease`; the install scripts with
 
 - the signature over `release.json` verifies against the built-in key;
 - the signed version is newer than the one running, which is what stops an
-  older, validly signed release being served again;
+  older, validly signed release being served again (the server's install script
+  also takes the same version, as a repair, and takes GitHub's latest release only
+  if it is signed as stable);
 - each file it installs hashes to what the signed manifest says.
 
 The Android TV app does not make it: its install session is pinned to its own
@@ -585,9 +600,15 @@ dependency from reading the keys, not from putting code into what is signed.
 Both sign while the commit's tests are still running; neither result is published
 unless they pass.
 
+A desktop app the release has no new build of is carried from the last release. The
+`sign` job alone carries one (`scripts/carry-apps.sh`): that release's signature must
+verify against the committed key, and every carried file must be one it was signed over.
+So a carried app is the bytes an earlier run built and checked, whatever has been done to
+the published files since.
+
 The Mac app follows its release. `release.yml` publishes without waiting for the
-app: the release carries the last Mac app published, checked against that
-release's signature, and starts `mac-app.yml` to build the new one. Once the app is
+app: the release carries the last one published, and starts `mac-app.yml` to build
+the new one. Once the app is
 signed, notarised and run, and the commit's own release is out, that workflow's
 `publish` job takes the newest dev release, checks its signature and every file,
 swaps the Mac app's files, signs `release.json` again with the same release key and

@@ -51,14 +51,21 @@ describe('e2e: a host going away and coming back', () => {
     // it to resend when it redials, and its queue release settle.
     await new Promise((r) => setTimeout(r, 400));
     const states = record(client, ['chat.state']);
-    const last = (): string | undefined => statuses(states, chatId).at(-1);
 
     expect(h.dropHostLink()).toBe(true);
-    await until(() => last() === 'host_offline', 3000, 'idle chat reads host offline');
+    await until(
+      () => statuses(states, chatId).includes('host_offline'),
+      10_000,
+      'idle chat reads host offline',
+    );
     expect((await h.built.chatState.open(chatId))?.chatStatus?.state).toBe('host_offline');
 
-    await h.waitHostOnline(5000);
-    await until(() => last() === 'idle', 3000, 'idle again once the host is back');
+    await h.waitHostOnline(10_000);
+    await until(
+      () => statuses(states, chatId).at(-1) === 'idle',
+      10_000,
+      'idle again once the host is back',
+    );
     expect(statuses(states, chatId)).toEqual(['host_offline', 'idle']);
     await client.close();
   }, 30_000);
@@ -70,16 +77,30 @@ describe('e2e: a host going away and coming back', () => {
     const chatId = await spawn(h, jwt);
     client.send({ type: 'chat.focus_change', chatId });
     const states = record(client, ['chat.state']);
-    const last = (): string | undefined => statuses(states, chatId).at(-1);
     client.sendInput({ chatId, message: 'a long one', localId: 'L1' });
-    await until(() => last() === 'running', 3000, 'running');
+    await until(() => statuses(states, chatId).at(-1) === 'running', 3000, 'running');
 
     expect(h.dropHostLink()).toBe(true);
-    await until(() => last() === 'host_offline', 8000, 'running chat reads host offline');
+    // Wait on the run of statuses, not on the latest one: a stalled runner can
+    // let the host redial before a poll lands, so the latest has moved on.
+    const sawAfter = (state: string, after: string): boolean => {
+      const seen = statuses(states, chatId);
+      const i = seen.indexOf(after);
+      return i >= 0 && seen.indexOf(state, i + 1) >= 0;
+    };
+    await until(
+      () => statuses(states, chatId).includes('host_offline'),
+      10_000,
+      'running chat reads host offline',
+    );
 
-    await h.waitHostOnline(5000);
-    await until(() => last() === 'running', 3000, 'running again: the turn carried on');
-    await until(() => last() === 'idle', 15000, 'idle when the turn ends');
+    await h.waitHostOnline(10_000);
+    await until(
+      () => sawAfter('running', 'host_offline'),
+      10_000,
+      'running again: the turn carried on',
+    );
+    await until(() => sawAfter('idle', 'host_offline'), 15_000, 'idle when the turn ends');
     const seen = statuses(states, chatId);
     expect(seen.slice(seen.indexOf('running'))).toEqual([
       'running',

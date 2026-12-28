@@ -155,10 +155,10 @@ async function capture() {
     await post(session, 'Profiler.setSamplingInterval', { interval: 1000 });
     await post(session, 'Profiler.start');
     const startedAt = Date.now();
-    while (Date.now() - lastBeat() >= 300 && Date.now() - began < maxCaptureMs) {
+    while (Date.now() - lastBeat() >= stuckMs && Date.now() - began < maxCaptureMs) {
       await new Promise((r) => setTimeout(r, 50));
     }
-    const recovered = Date.now() - lastBeat() < 300;
+    const recovered = Date.now() - lastBeat() < stuckMs;
     const { profile } = await post(session, 'Profiler.stop');
     // The profile began when the main thread got back to JavaScript; if it was back to turning within a
     // moment of that, the stall itself was never profiled.
@@ -170,7 +170,7 @@ async function capture() {
   } finally {
     try { session.disconnect(); } catch {}
     // Not again until the main thread has been seen turning.
-    while (Date.now() - lastBeat() >= 300) await new Promise((r) => setTimeout(r, 100));
+    while (Date.now() - lastBeat() >= stuckMs) await new Promise((r) => setTimeout(r, 100));
     capturing = false;
   }
 }

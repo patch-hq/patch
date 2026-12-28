@@ -4,7 +4,7 @@
 import React from 'react';
 import { Pressable, Text, type ViewInstance } from 'react-native';
 import { ChevronDown, Cpu } from 'lucide-react-native';
-import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { fieldHeight, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
 export type ModelPillVariant = 'full' | 'compact' | 'field';
 
@@ -47,7 +47,12 @@ export function ModelPill({
         paddingVertical: field ? space.sm : space.xs,
         borderRadius: field ? radii.radius : radii.pill,
         ...(field
-          ? { alignSelf: 'flex-start', minWidth: 160, justifyContent: 'space-between' }
+          ? {
+              alignSelf: 'stretch',
+              minWidth: 160,
+              minHeight: fieldHeight,
+              justifyContent: 'space-between',
+            }
           : {}),
         ...(compact
           ? {}

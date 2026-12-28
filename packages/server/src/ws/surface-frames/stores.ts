@@ -1,4 +1,5 @@
-import type { TaskOp } from '@patch/wire';
+import { encode, type NewChatDraftBody, type TaskOp, type WireEvent } from '@patch/wire';
+import type { DraftVerdict } from '../../draft-order.js';
 import type { Logger } from 'pino';
 import type { ConnectedSurface } from '../../areas/connections.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
@@ -6,7 +7,7 @@ import type { ChatState } from '../../chat-state.js';
 import type { Roster } from '../../roster.js';
 import { archiveChat } from '../../chat-lifecycle.js';
 import type { HostLink } from '../../host-link.js';
-import type { NewChatDraftStore } from '../../new-chat-drafts.js';
+import type { NewChatDraft, NewChatDraftStore } from '../../new-chat-drafts.js';
 import { TaskOpError, type TaskStore } from '../../tasks.js';
 import type { ViewPositionStore } from '../../view-position.js';
 import type { ListViewStore } from '../../list-view.js';
@@ -16,7 +17,7 @@ export interface StoreFrameDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'set' | 'clear'>;
   viewPosition?: Pick<ViewPositionStore, 'set'>;
   listView?: Pick<ListViewStore, 'set'>;
-  newChatDrafts?: Pick<NewChatDraftStore, 'set' | 'remove'>;
+  newChatDrafts?: Pick<NewChatDraftStore, 'set' | 'remove' | 'get'>;
   tasks?: Pick<TaskStore, 'apply'>;
   hostLink: Pick<HostLink, 'send'>;
   chatState: Pick<ChatState, 'open'>;
@@ -43,16 +44,80 @@ export function applyTaskOp(
 }
 
 /**
+ * A write that lost to a newer edit: its surface alone is told what the server holds in its place, and which of its
+ * writes that answers (`instead` is that write's `at`), so it can tell the answer from an edit it has made since.
+ */
+function told(
+  conn: ConnectedSurface,
+  verdict: DraftVerdict | undefined,
+  at: number | undefined,
+  say: (
+    lost: Extract<DraftVerdict, { applied: false }>,
+    instead: { instead: number } | object,
+  ) => WireEvent,
+): 'stale' | undefined {
+  if (verdict === undefined || verdict.applied) return undefined;
+  // After the answer to the write (sent as soon as this handler returns), so the surface has finished with its write
+  // when it hears what the server holds instead.
+  const frame = encode(say(verdict, at === undefined ? {} : { instead: at }));
+  setImmediate(() => conn.socket.send(frame));
+  return 'stale';
+}
+
+function composerTold(
+  conn: ConnectedSurface,
+  chatId: string,
+  verdict: DraftVerdict | undefined,
+  at: number | undefined,
+): 'stale' | undefined {
+  return told(conn, verdict, at, (v, instead) =>
+    v.text === null
+      ? { type: 'composer_draft.cleared', chatId, updatedAt: v.updatedAt, ...instead }
+      : {
+          type: 'composer_draft.updated',
+          chatId,
+          text: v.text,
+          updatedAt: v.updatedAt,
+          ...instead,
+        },
+  );
+}
+
+function newChatTold(
+  conn: ConnectedSurface,
+  store: Pick<NewChatDraftStore, 'get'> | undefined,
+  id: string,
+  verdict: DraftVerdict | undefined,
+  at: number | undefined,
+): 'stale' | undefined {
+  return told(conn, verdict, at, (v, instead) => {
+    const held = store?.get(id);
+    return held === undefined
+      ? { type: 'new_chat_draft.removed', id, updatedAt: v.updatedAt, ...instead }
+      : { type: 'new_chat_draft.updated', draft: toBody(held), updatedAt: v.updatedAt, ...instead };
+  });
+}
+
+function toBody(draft: NewChatDraft): NewChatDraftBody & { text: string } {
+  const { updatedAt: _at, ...body } = draft;
+  return body;
+}
+
+/**
  * Account-wide state the server owns (spec/14): a write here is not relayed to
  * any host, and each store's own `onChange` fans the result out to every surface.
  */
 export function storeFrames(deps: StoreFrameDeps): FrameTable {
   return {
     'composer_draft.set': (event, conn) => {
-      deps.composerDrafts?.set(event.chatId, event.text, conn.surfaceId);
+      const edit = { at: event.at, sentAt: event.sentAt };
+      const verdict = deps.composerDrafts?.set(event.chatId, event.text, conn.surfaceId, edit);
+      return composerTold(conn, event.chatId, verdict, event.at);
     },
     'composer_draft.clear': (event, conn) => {
-      deps.composerDrafts?.clear(event.chatId, conn.surfaceId);
+      const edit = { at: event.at, sentAt: event.sentAt };
+      const verdict = deps.composerDrafts?.clear(event.chatId, conn.surfaceId, edit);
+      return composerTold(conn, event.chatId, verdict, event.at);
     },
     'view_position.set': (event, conn, log: Logger) => {
       const { type: _t, ...pos } = event;
@@ -67,10 +132,24 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
       deps.listView?.set(patch);
     },
     'new_chat_draft.set': (event, conn) => {
-      deps.newChatDrafts?.set(event.draft, conn.surfaceId);
+      const edit = { at: event.at, sentAt: event.sentAt };
+      return newChatTold(
+        conn,
+        deps.newChatDrafts,
+        event.draft.id,
+        deps.newChatDrafts?.set(event.draft, conn.surfaceId, edit),
+        event.at,
+      );
     },
     'new_chat_draft.remove': (event, conn) => {
-      deps.newChatDrafts?.remove(event.id, conn.surfaceId);
+      const edit = { at: event.at, sentAt: event.sentAt };
+      return newChatTold(
+        conn,
+        deps.newChatDrafts,
+        event.id,
+        deps.newChatDrafts?.remove(event.id, conn.surfaceId, edit),
+        event.at,
+      );
     },
     'tasks.place': (event, conn) => {
       applyTaskOp(deps.tasks, conn, event.op);

@@ -2,7 +2,7 @@
 import React from 'react';
 import { Pressable, ScrollView, Text } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
-import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { fieldHeight, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { Popover, PopoverNote, SEARCH_LIST_WIDTH, usePopover } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 import { SearchField } from './ui/SearchField';
@@ -31,6 +31,8 @@ interface Props {
   disabled?: boolean;
   /** A long list: a search field above it, filtering by label, with this placeholder. */
   searchPlaceholder?: string;
+  /** Fill the width of its row, as a form's select does, instead of sizing to its label. */
+  block?: boolean;
 }
 
 export function OptionPicker(props: Props): React.ReactElement {
@@ -48,11 +50,12 @@ export function OptionPicker(props: Props): React.ReactElement {
           flexDirection: 'row',
           alignItems: 'center',
           gap: space.xs,
-          alignSelf: 'flex-start',
+          alignSelf: props.block ? 'stretch' : 'flex-start',
           minWidth: 160,
           justifyContent: 'space-between',
           paddingHorizontal: space.md,
           paddingVertical: space.sm,
+          ...(props.block ? { minHeight: fieldHeight } : {}),
           borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,
@@ -63,7 +66,7 @@ export function OptionPicker(props: Props): React.ReactElement {
         <Text
           numberOfLines={1}
           style={{
-            flexShrink: 0,
+            flexShrink: props.block ? 1 : 0,
             color: colors.ink,
             fontFamily: fonts.body,
             fontSize: textMin,

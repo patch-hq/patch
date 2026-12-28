@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Daemon } from '../chatRunner.js';
 import {
   BrowserNotInstalledError,
+  BrowserSandboxError,
   RefNotFoundError,
   BrowserStoppedError,
   TabNotFoundError,
@@ -57,7 +58,11 @@ export interface BrowserDeps {
 /** The one error shape every `/internal/browser/*` route maps the same way. */
 function browserFailure(err: unknown): Refusal {
   if (err instanceof Refusal) return err;
-  if (err instanceof BrowserNotInstalledError || err instanceof AppBrowserUnavailableError) {
+  if (
+    err instanceof BrowserNotInstalledError ||
+    err instanceof BrowserSandboxError ||
+    err instanceof AppBrowserUnavailableError
+  ) {
     return refuse(503, err.code, err);
   }
   if (err instanceof SiteNotOpenError) return refuse(403, err.code, err);

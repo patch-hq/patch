@@ -256,6 +256,18 @@ describe('ChatDecisionCards', () => {
     expect(settleDecision).not.toHaveBeenCalled();
   });
 
+  it('opens a ref to a chat in the app, not in a new tab', () => {
+    render(
+      <ChatDecisionCards
+        chatId="c1"
+        decisions={[{ ...text, refs: [{ label: 'chat', url: 'patch://chats/c2' }] }]}
+      />,
+    );
+    const ref = screen.getByTestId('decision-ref');
+    expect(ref.getAttribute('href')).toBe('/chats/c2');
+    expect(ref.getAttribute('target')).toBeNull();
+  });
+
   it('shows a non-web ref link as a plain label', () => {
     render(
       <ChatDecisionCards

@@ -30,8 +30,10 @@ curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh
 patch-server pair            # another QR, whenever you want one
 ```
 
-The installer checks the download against its published checksum before it
-installs anything. The server needs no configuration to start
+The installer installs only what the project's release key signed. The key comes
+with the script, from the same GitHub release, so a first install trusts GitHub
+and whoever can edit the project's releases; updates after it trust only the key
+(`spec/11-deployment.md` § Release verification). The server needs no configuration to start
 (`spec/01-server.md` § Starting with no settings). A server on a laptop or behind
 a home router has no address of its own; point it at a relay
 (`spec/10-auth.md` § Relay) and devices pair through it, end-to-end encrypted.

@@ -152,6 +152,7 @@ describe('Composer — per-chat draft ownership', () => {
   });
 
   describe('server-owned live sync (spec/14 § Composer, spec/15 § Composer)', () => {
+    // An update marked with the time of the write it answers is the server saying a newer edit won over what is typed here.
     it('re-opening the chat shows a draft that arrived from another surface while it was closed', () => {
       const r = renderRN(<Composer chatId="c1" folder="work" />);
       update(r, <Composer chatId="c2" folder="work" />);
@@ -169,7 +170,7 @@ describe('Composer — per-chat draft ownership', () => {
 
       useComposerDraftStore
         .getState()
-        .applyDraftUpdated('c1', 'from another surface', Date.now() + 60_000);
+        .applyDraftUpdated('c1', 'from another surface', Date.now(), undefined, Date.now());
       update(r, <Composer chatId="c1" folder="work" />);
       expect(findHost(r.root, byType('TextInput')).props['value']).toBe('still typing');
 
@@ -185,7 +186,7 @@ describe('Composer — per-chat draft ownership', () => {
       update(r, <Composer chatId="c1" folder="work" />);
       input.props['onFocus']();
 
-      useComposerDraftStore.getState().applyDraftCleared('c1', Date.now() + 60_000);
+      useComposerDraftStore.getState().applyDraftCleared('c1', Date.now(), undefined, Date.now());
       update(r, <Composer chatId="c1" folder="work" />);
       expect(findHost(r.root, byType('TextInput')).props['value']).toBe('about to vanish');
 
@@ -202,7 +203,7 @@ describe('Composer — per-chat draft ownership', () => {
       input.props['onFocus']();
       update(r, <Composer chatId="c1" folder="work" />);
 
-      useComposerDraftStore.getState().applyDraftCleared('c1', Date.now() + 60_000);
+      useComposerDraftStore.getState().applyDraftCleared('c1', Date.now(), undefined, Date.now());
       update(r, <Composer chatId="c1" folder="work" />);
       expect(findHost(r.root, byType('TextInput')).props['value']).toBe(
         'sent from the other device',

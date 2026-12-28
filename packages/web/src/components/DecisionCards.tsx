@@ -30,6 +30,7 @@ import {
 } from '@patch/wire';
 import { acceptOffer } from '@patch/client';
 import { api } from '../api/rest.js';
+import { appLinkPath, ContentLink } from './ContentLink.js';
 import { Markdown } from './Markdown.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { OpenableLink } from './OpenableLink.js';
@@ -63,8 +64,8 @@ export const useDecisionDraftStore = create<DecisionDraftStore>((set) => ({
 /** How long a settled card may stay open on chat.state before it is shown again. */
 export const CONFIRM_MS = 15_000;
 
-/** Only web links open from a ref; anything else shows as its label. */
-const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url);
+/** Only web links and the app's own pages open from a ref; anything else shows as its label. */
+const canOpen = (url: string): boolean => /^https?:\/\//i.test(url) || appLinkPath(url) !== null;
 
 export interface DeckEntry {
   chatId: string;
@@ -253,7 +254,7 @@ function RefChip({
   chatId: string;
   r: NonNullable<DecisionView['refs']>[number];
 }): JSX.Element {
-  if (r.url !== undefined && !isWebLink(r.url)) {
+  if (r.url !== undefined && !canOpen(r.url)) {
     return (
       <span className="chip dc-ref" data-testid="decision-ref">
         <Link2 size={14} aria-hidden />
@@ -263,7 +264,7 @@ function RefChip({
   }
   if (r.url !== undefined) {
     return (
-      <a
+      <ContentLink
         className="chip dc-ref"
         data-testid="decision-ref"
         href={r.url}
@@ -272,7 +273,7 @@ function RefChip({
       >
         <Link2 size={14} aria-hidden />
         {r.label}
-      </a>
+      </ContentLink>
     );
   }
   if (r.pad !== undefined) {
