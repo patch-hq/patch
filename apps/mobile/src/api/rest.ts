@@ -21,6 +21,8 @@ const own = {
   pushRegister: (token: string, fresh = false, ringsNatively = false, ringsTimers = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
+      // Registering the same token again changes nothing, so a drop is waited out.
+      repeatable: true,
       body: {
         token,
         platform: 'android-expo',

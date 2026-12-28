@@ -53,7 +53,9 @@ describe('a change the server takes', () => {
     await submitChange('chat.pin', { chatId: 'c1', pinned: true });
     await vi.waitFor(() => expect(useChatStore.getState().chats['c1']).toBeUndefined());
     expect(landed).toHaveBeenCalledWith(expect.objectContaining({ name: 'chat.pin', gone: true }));
-    await vi.waitFor(() => expect(outbox.list()).toHaveLength(0));
+    await vi.waitFor(() =>
+      expect(outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.pin')).toEqual([]),
+    );
     off();
   });
 

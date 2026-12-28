@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type DragEvent, type JSX, type ReactNode }
 import { create } from 'zustand';
 import { openPath } from '../lib/open.js';
 import { ChevronDown, ChevronRight, Check, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { newTaskId, sendTaskOp, useTasksStore, type ChatRow } from '@patch/client';
 import type { TaskGroup, TasksView } from '../lib/chatGroups.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
@@ -422,9 +423,8 @@ async function moveTaskToArea(task: TaskGroup): Promise<void> {
     .prompt({ title: 'New area', placeholder: 'Area name', confirmLabel: 'Create' });
   if (name === null || name.trim() === '') return;
   const areaId = newTaskId('area');
-  if (sendTaskOp({ kind: 'area.create', id: areaId, name: name.trim() })) {
-    sendTaskOp({ kind: 'task.move', id: task.id, areaId });
-  }
+  sendTaskOp({ kind: 'area.create', id: areaId, name: name.trim() });
+  sendTaskOp({ kind: 'task.move', id: task.id, areaId });
 }
 
 function AreaBlock({
@@ -700,7 +700,7 @@ export function TasksList({
     const ops = dropOps(d, t, view);
     if (ops.length === 0) return;
     e.preventDefault();
-    if (!ops.every(sendTaskOp)) return;
+    ops.forEach(sendTaskOp);
     if (d.kind === 'chat' && d.ids.length > 1) useSelectionStore.getState().clear();
   };
 
@@ -715,6 +715,7 @@ export function TasksList({
       }}
       onDrop={onDrop}
     >
+      <NotSentChanges lane="tasks" />
       {loadError !== null ? (
         <div className="empty-hint" data-testid="tasks-load-error">
           Tasks couldn&apos;t be read. The file was set aside on the server.

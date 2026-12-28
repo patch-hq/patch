@@ -18,6 +18,8 @@ export const CHANGE_LABELS: Readonly<Record<string, string>> = {
   'chat.queueEdit': 'Edit',
   'chat.answer': 'Answer',
   'chat.fork': 'Edit',
+  'task.op': 'Task change',
+  'draft.sync': 'Draft',
   'job.create': 'New job',
   'job.patch': 'Job change',
   'job.delete': 'Delete job',

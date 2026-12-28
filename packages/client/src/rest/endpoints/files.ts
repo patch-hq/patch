@@ -1,7 +1,7 @@
 // The host file service (spec/03 § Files): a host's files by absolute path, no chat in between.
 
 import type { HostFileChange, HostFilePlace, HostFilesEntry } from '@patch/wire';
-import { request, requestResponse } from '../request.js';
+import { ApiError, request, requestResponse } from '../request.js';
 
 export interface HostFileList {
   path: string;
@@ -54,13 +54,37 @@ export const filesApi = {
     request<{ path: string }>(`${base(hostId)}/files/create`, { method: 'POST', body: { path } }),
   hostFileMkdir: (hostId: string, path: string) =>
     request<{ path: string }>(`${base(hostId)}/files/mkdir`, { method: 'POST', body: { path } }),
-  hostFileRename: (hostId: string, path: string, to: string) =>
-    request<{ path: string }>(`${base(hostId)}/files/rename`, {
-      method: 'POST',
-      body: { path, to },
-    }),
-  hostFileDelete: (hostId: string, path: string) =>
-    request<{ path: string }>(`${base(hostId)}/files/delete`, { method: 'POST', body: { path } }),
+  /** Sent again after a drop it may find the rename already made: the source gone and the new name there is the rename done. */
+  hostFileRename: async (hostId: string, path: string, to: string): Promise<{ path: string }> => {
+    try {
+      return await request<{ path: string }>(`${base(hostId)}/files/rename`, {
+        method: 'POST',
+        body: { path, to },
+        repeatable: true,
+      });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 404) throw e;
+      const cut = Math.max(to.lastIndexOf('/'), to.lastIndexOf('\\'));
+      const { entries } = await request<HostFileList>(
+        at(`${base(hostId)}/files`, cut <= 0 ? '/' : to.slice(0, cut)),
+      );
+      if (entries.some((entry) => entry.name === to.slice(cut + 1))) return { path: to };
+      throw e;
+    }
+  },
+  /** Sent again after a drop it may find the file already gone, which is what was asked. */
+  hostFileDelete: async (hostId: string, path: string): Promise<{ path: string }> => {
+    try {
+      return await request<{ path: string }>(`${base(hostId)}/files/delete`, {
+        method: 'POST',
+        body: { path },
+        repeatable: true,
+      });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return { path };
+      throw e;
+    }
+  },
   /** An image or PDF's bytes (the route refuses other types); the credential rides the request, so a surface cannot point `<img>` at the URL. */
   hostFileRaw: async (hostId: string, path: string): Promise<Blob> =>
     (await requestResponse(at(`${base(hostId)}/files/raw`, path))).blob(),

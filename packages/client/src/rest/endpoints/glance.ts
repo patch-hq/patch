@@ -56,12 +56,20 @@ export const glanceApi = {
     request<BatchResponse>(`/api/batch/members/${encodeURIComponent(chatId)}`, {
       method: 'DELETE',
     }),
-  endBatch: () => request<BatchResponse>('/api/batch/end', { method: 'POST' }),
+  endBatch: () => request<BatchResponse>('/api/batch/end', { method: 'POST', repeatable: true }),
   checkInBatchNow: () => request<BatchResponse>('/api/batch/check-in-now', { method: 'POST' }),
   markBatchOpened: (chatId: string) =>
-    request<BatchResponse>('/api/batch/opened', { method: 'POST', body: { chatId } }),
+    request<BatchResponse>('/api/batch/opened', {
+      method: 'POST',
+      repeatable: true,
+      body: { chatId },
+    }),
   // spec/09 § bell — what agents sent, with read state.
   getNotifications: () => request<NotificationsResponse>('/api/notifications'),
   markNotificationsRead: (target: { ids: string[] } | { all: true }) =>
-    request<NotificationsResponse>('/api/notifications/read', { method: 'POST', body: target }),
+    request<NotificationsResponse>('/api/notifications/read', {
+      method: 'POST',
+      repeatable: true,
+      body: target,
+    }),
 };

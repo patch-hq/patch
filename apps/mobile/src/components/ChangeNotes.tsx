@@ -2,12 +2,12 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { laneOf } from '@patch/outbox';
 import { CHANGE_LABELS, discardChange, sendAgain, useLaneChanges } from '@patch/client';
-import { space, typography, useTheme } from '../../lib/theme';
+import { space, typography, useTheme } from '../lib/theme';
 
-/** Above the composer: what the person did in this chat that the server did not take (a Stop, a removal, a model), and what to do about it. */
-export function ChatChangeNotes({ chatId }: { chatId: string }): React.ReactElement | null {
+/** Above a lane's screen: what the person did in this lane (a chat's composer, the tasks list) that the server did not take (a Stop, a removal, a model), and what to do about it. */
+export function ChangeNotes({ lane }: { lane: string }): React.ReactElement | null {
   const colors = useTheme();
-  const failed = useLaneChanges(chatId).filter(
+  const failed = useLaneChanges(lane).filter(
     (c) => c.entry.kind === 'change' && c.phase === 'notSent',
   );
   if (failed.length === 0) return null;

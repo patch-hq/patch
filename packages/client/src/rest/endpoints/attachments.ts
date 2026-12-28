@@ -37,6 +37,7 @@ export const attachmentsApi = {
   detachAttachments: (chatId: string, ids: string[]) =>
     request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/attachments/detach`, {
       method: 'POST',
+      repeatable: true,
       body: { ids },
     }),
   /** A new-chat draft has no chat yet, so its uploads stay on the server until `promoteNewChatDraftAttachments`. */
@@ -57,7 +58,13 @@ export const attachmentsApi = {
       () =>
         request<{ ok: true; refs: AttachmentRef[] }>(
           `/api/new-chat-drafts/${encodeURIComponent(draftId)}/promote`,
-          { method: 'POST', body: { chatId }, timeoutMs: HAND_OVER_TIMEOUT_MS, signal },
+          {
+            method: 'POST',
+            body: { chatId },
+            timeoutMs: HAND_OVER_TIMEOUT_MS,
+            repeatable: true,
+            signal,
+          },
         ),
       signal,
     ),

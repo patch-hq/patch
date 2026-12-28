@@ -4,8 +4,11 @@
 // replace what is on screen.
 
 import { errorCopy, type WireEvent } from '@patch/wire';
-import { NOT_CONNECTED_MESSAGE } from '../connection/connection.js';
-import { deliveryPlatform, platform, whenConfigured } from '../platform.js';
+import { laneOf, phaseOf, type QueueEntry } from '@patch/outbox';
+import { submitChange } from '../changes/submit.js';
+import { outbox } from '../delivery/outbox.js';
+import { platform } from '../platform.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 
 /** How long after the last edit the server is told. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
@@ -17,62 +20,56 @@ export interface Held<T> {
 }
 
 export interface DraftSyncOptions {
-  /** Where the ids still owed are kept, so a reload does not forget them. */
-  pendingKey: string;
+  /** The outbox lane of draft `id`: its edits are sent in order there, each replacing the one still waiting. */
+  lane(id: string): string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
-  /** Whether `event(id)` is a removal. */
-  removing(id: string): boolean;
 }
 
-export function createDraftSync<T>({ pendingKey, event, removing }: DraftSyncOptions) {
-  const pending = new Set<string>();
-  whenConfigured(() => {
-    readIds(pendingKey).forEach((id) => pending.add(id));
-  });
+export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const editedAt = new Map<string, number>();
   const focused = new Set<string>();
   const held = new Map<string, Held<T>>();
-  const lastEdit = (id: string): number => editedAt.get(id) ?? 0;
+  /** Edits being stored in the outbox, which takes a moment: owed all the same. A count, since two can overlap. */
+  const storing = new Map<string, number>();
+  /** The newest edit's time: from memory, and from the outbox entry, which is what remains after a restart. */
+  const lastEdit = (id: string): number =>
+    Math.max(editedAt.get(id) ?? 0, ...inOutbox(id).map((e) => Math.floor(e.at / 1000)));
 
-  const savePending = (): void => {
-    try {
-      platform().storage.set(pendingKey, JSON.stringify([...pending]));
-    } catch (err) {
-      platform().toast.error(errorCopy.title('draftNotSaved'), { detail: err as Error });
-    }
-  };
+  const inOutbox = (id: string): QueueEntry[] =>
+    outbox.inLane(lane(id)).filter((e) => phaseOf(e) !== 'notSent');
 
-  const settle = (id: string): void => {
-    if (pending.delete(id)) savePending();
-  };
-
-  const flush = (id: string): void => {
-    if (!pending.has(id)) return;
-    try {
-      deliveryPlatform().send(event(id));
-      // A removal is owed until the server says it is done: written into a connection that has already
-      // dropped, it is lost, and the draft would come back from the server's list.
-      if (!removing(id)) settle(id);
-    } catch (err) {
-      if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
-      platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: err as Error });
-    }
-  };
+  const owes = (id: string): boolean =>
+    timers.has(id) || storing.has(id) || inOutbox(id).length > 0;
 
   const cancel = (id: string): void => {
     clearTimeout(timers.get(id));
     timers.delete(id);
   };
 
+  /** The server has told us where `id` stands, so what we owed for it is answered. */
+  const settle = (id: string): void => {
+    cancel(id);
+    for (const e of inOutbox(id)) outbox.discard(lane(id), e.localId);
+  };
+
+  const flush = (id: string): void => {
+    storing.set(id, (storing.get(id) ?? 0) + 1);
+    submitChange('draft.sync', { lane: lane(id), event: event(id) })
+      .catch((err: unknown) =>
+        platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: err as Error }),
+      )
+      .finally(() => {
+        const left = (storing.get(id) ?? 1) - 1;
+        if (left > 0) storing.set(id, left);
+        else storing.delete(id);
+      });
+  };
+
   /** A local edit of `id` the server has yet to hear: after the debounce, or at once. */
   const owe = (id: string, immediately = false): void => {
     editedAt.set(id, Date.now());
-    if (!pending.has(id)) {
-      pending.add(id);
-      savePending();
-    }
     cancel(id);
     if (immediately) flush(id);
     else
@@ -86,8 +83,16 @@ export function createDraftSync<T>({ pendingKey, event, removing }: DraftSyncOpt
   };
 
   return {
+    /**
+     * `from` is the surface that wrote the change the server is telling us of. When that is this surface and an edit is
+     * still owed, it is the echo of an earlier edit of ours: its own answer ends it, and the time the server received
+     * it says nothing of whether a later edit here is newer.
+     */
+    isOwnEcho: (id: string, from: string | undefined): boolean =>
+      from !== undefined && from === usePresenceStore.getState().surfaceId && owes(id),
+
     isFocused: (id: string): boolean => focused.has(id),
-    owes: (id: string): boolean => pending.has(id),
+    owes,
     editedAt: lastEdit,
 
     owe,
@@ -96,13 +101,7 @@ export function createDraftSync<T>({ pendingKey, event, removing }: DraftSyncOpt
     settle,
 
     /** An edit made after `updatedAt` is still owed: a server update older than it must not replace it. */
-    owesNewerEdit: (id: string, updatedAt: number): boolean =>
-      pending.has(id) && updatedAt < lastEdit(id),
-
-    /** The link is back: send everything the server never confirmed. */
-    resend(): void {
-      for (const id of [...pending]) flush(id);
-    },
+    owesNewerEdit: (id: string, updatedAt: number): boolean => owes(id) && updatedAt < lastEdit(id),
 
     /** The draft is being typed in or not. On blur, returns the held server update when it is newer than the last local edit. */
     focus(id: string, on: boolean): Held<T> | undefined {
@@ -131,23 +130,24 @@ export function createDraftSync<T>({ pendingKey, event, removing }: DraftSyncOpt
     reset(): void {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
-      pending.clear();
       editedAt.clear();
       focused.clear();
       held.clear();
-      platform().storage.remove(pendingKey);
+      storing.clear();
     },
   };
 }
 
-/** A list that cannot be read is told of and read as empty: it only records what to send again or what to settle. */
-function readIds(key: string): string[] {
-  try {
-    const raw = platform().storage.getString(key);
-    const parsed: unknown = raw === undefined ? [] : JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-  } catch (err) {
-    platform().toast.error(errorCopy.title('draftNotSaved'), { detail: err as Error });
-    return [];
+/** A draft change the server refused is said once, and not kept: nothing can make it land. */
+function sayRefusedDrafts(): void {
+  for (const e of outbox.list()) {
+    if (e.kind !== 'change' || e.name !== 'draft.sync' || e.failure === undefined) continue;
+    platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: e.failure.message });
+    outbox.discard(laneOf(e), e.localId);
   }
 }
+
+outbox.subscribe((change) => {
+  if (change.type === 'failed') sayRefusedDrafts();
+});
+void outbox.resumed().then(sayRefusedDrafts);

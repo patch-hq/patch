@@ -421,12 +421,19 @@ describe('uploadAttachmentTo', () => {
     vi.useFakeTimers();
     usePresenceStore.setState({ connection: 'offline' });
     fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
-    const done = uploadAttachmentTo('/api/up', file);
+    const done = uploadAttachmentTo('/api/up', { ...file, key: 'k1' });
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     usePresenceStore.setState({ connection: 'connected' });
     expect(await done).toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not sent again with no answer when it has no key, which is what would make it the same file', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await expect(uploadAttachmentTo('/api/up', file)).rejects.toThrow('Network request failed');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('waits for an offline host, and uploads once that host is back', async () => {

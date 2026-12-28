@@ -18,7 +18,8 @@ import {
 } from './testUtils/render';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useTasksStore, useChatStore, type ChatRow } from '@patch/client';
+import { useTasksStore, useChatStore, usePresenceStore, type ChatRow } from '@patch/client';
+import { resetOutbox } from './testUtils/outbox';
 import { TaskSheets, closeTaskSheet, showTaskSheet as rawShow } from '../src/components/TaskSheets';
 import { ChatLongPressSheet, showChatLongPressSheet } from '../src/components/ChatLongPressSheet';
 
@@ -36,6 +37,8 @@ const ops = (): unknown[] => wsSend.mock.calls.map((c) => (c[0] as { op: unknown
 
 beforeEach(() => {
   actSync(closeTaskSheet);
+  resetOutbox();
+  usePresenceStore.setState({ connection: 'connected' });
   wsSend.mockReset();
   seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: true } });
   useTasksStore.setState({
@@ -97,40 +100,45 @@ describe('Move to task', () => {
     close(r);
   });
 
-  it('picking a task files the chat under it and closes the sheet', () => {
+  it('picking a task files the chat under it and closes the sheet', async () => {
     const r = renderRN(<TaskSheets />);
     showTaskSheet({ kind: 'move-chat', chatId: 'c2' });
     findHost(r.root, byTestId('move-task-pr')).props['onPress']();
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'pr' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'pr' }]),
+    );
     expect(queryHost(r.root, byTestId('task-sheet-title'))).toBeNull();
   });
 
-  it('picking the task it is already in changes nothing', () => {
+  it('picking the task it is already in changes nothing', async () => {
     const r = renderRN(<TaskSheets />);
     showTaskSheet({ kind: 'move-chat', chatId: 'c1' });
     findHost(r.root, byTestId('move-task-veg')).props['onPress']();
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
   });
 
-  it('Take out of task assigns null', () => {
+  it('Take out of task assigns null', async () => {
     const r = renderRN(<TaskSheets />);
     showTaskSheet({ kind: 'move-chat', chatId: 'c1' });
     findHost(r.root, byTestId('move-task-out')).props['onPress']();
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]),
+    );
   });
 
-  it('New task… makes the task in the chosen area, then files the chat under it', () => {
+  it('New task… makes the task in the chosen area, then files the chat under it', async () => {
     const r = renderRN(<TaskSheets />);
     showTaskSheet({ kind: 'move-chat', chatId: 'c2' });
     findHost(r.root, byTestId('move-task-new')).props['onPress']();
     findHost(r.root, byTestId('move-task-new-input')).props['onChangeText']('Fix the gate');
     findHost(r.root, byTestId('move-task-new-in-work')).props['onPress']();
+    await vi.waitFor(() => expect(ops()).toHaveLength(2));
     const [create, assign] = ops() as { kind: string; id?: string; taskId?: string }[];
     expect(create).toMatchObject({ kind: 'task.create', areaId: 'work', name: 'Fix the gate' });
     expect(assign).toEqual({ kind: 'chat.assign', chatId: 'c2', taskId: create!.id });
   });
 
-  it('New task… with no name yet sends nothing', () => {
+  it('New task… with no name yet sends nothing', async () => {
     const r = renderRN(<TaskSheets />);
     showTaskSheet({ kind: 'move-chat', chatId: 'c2' });
     findHost(r.root, byTestId('move-task-new')).props['onPress']();
@@ -139,7 +147,7 @@ describe('Move to task', () => {
     ).toMatchObject({
       disabled: true,
     });
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
     close(r);
   });
 
@@ -169,49 +177,53 @@ describe("a task's long-press sheet", () => {
     close(r);
   });
 
-  it('Rename sends the new name', () => {
+  it('Rename sends the new name', async () => {
     const r = open();
     findHost(r.root, byTestId('task-sheet-rename')).props['onPress']();
     findHost(r.root, byTestId('task-rename-input')).props['onChangeText']('Veg beds');
     findHost(r.root, byTestId('task-rename-input')).props['onSubmitEditing']();
-    expect(ops()).toEqual([{ kind: 'task.rename', id: 'veg', name: 'Veg beds' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'task.rename', id: 'veg', name: 'Veg beds' }]),
+    );
   });
 
-  it('Rename to the same name sends nothing', () => {
+  it('Rename to the same name sends nothing', async () => {
     const r = open();
     findHost(r.root, byTestId('task-sheet-rename')).props['onPress']();
     findHost(r.root, byTestId('task-rename-input')).props['onSubmitEditing']();
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
   });
 
-  it('Rename to nothing sends nothing and keeps the sheet open', () => {
+  it('Rename to nothing sends nothing and keeps the sheet open', async () => {
     const r = open();
     findHost(r.root, byTestId('task-sheet-rename')).props['onPress']();
     findHost(r.root, byTestId('task-rename-input')).props['onChangeText']('   ');
     findHost(r.root, byTestId('task-rename-input')).props['onSubmitEditing']();
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
     expect(findHost(r.root, byTestId('task-rename-input'))).toBeDefined();
     close(r);
   });
 
-  it('Move to area lists the areas with the current one ticked and sends task.move', () => {
+  it('Move to area lists the areas with the current one ticked and sends task.move', async () => {
     const r = open();
     findHost(r.root, byTestId('task-sheet-move')).props['onPress']();
     expect(findHost(r.root, byTestId('task-area-home')).props['accessibilityState'].selected).toBe(
       true,
     );
     findHost(r.root, byTestId('task-area-home')).props['onPress']();
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
     showTaskSheet({ kind: 'task', taskId: 'veg' });
     findHost(r.root, byTestId('task-sheet-move')).props['onPress']();
     findHost(r.root, byTestId('task-area-work')).props['onPress']();
-    expect(ops()).toEqual([{ kind: 'task.move', id: 'veg', areaId: 'work' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'task.move', id: 'veg', areaId: 'work' }]),
+    );
   });
 
-  it('Delete task sends task.delete', () => {
+  it('Delete task sends task.delete', async () => {
     const r = open();
     findHost(r.root, byTestId('task-sheet-delete')).props['onPress']();
-    expect(ops()).toEqual([{ kind: 'task.delete', id: 'veg' }]);
+    await vi.waitFor(() => expect(ops()).toEqual([{ kind: 'task.delete', id: 'veg' }]));
   });
 
   it('a task that has gone leaves an empty sheet rather than a wrong one', () => {
@@ -224,7 +236,7 @@ describe("a task's long-press sheet", () => {
 });
 
 describe("an area's long-press sheet", () => {
-  it('Rename and Delete area send area ops', () => {
+  it('Rename and Delete area send area ops', async () => {
     const r = renderRN(<TaskSheets />);
     showTaskSheet({ kind: 'area', areaId: 'work' });
     findHost(r.root, byTestId('area-sheet-rename')).props['onPress']();
@@ -232,10 +244,12 @@ describe("an area's long-press sheet", () => {
     findHost(r.root, byTestId('area-rename-input')).props['onSubmitEditing']();
     showTaskSheet({ kind: 'area', areaId: 'work' });
     findHost(r.root, byTestId('area-sheet-delete')).props['onPress']();
-    expect(ops()).toEqual([
-      { kind: 'area.rename', id: 'work', name: 'Job' },
-      { kind: 'area.delete', id: 'work' },
-    ]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([
+        { kind: 'area.rename', id: 'work', name: 'Job' },
+        { kind: 'area.delete', id: 'work' },
+      ]),
+    );
   });
 
   it('an area that has gone leaves an empty sheet', () => {

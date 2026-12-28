@@ -1,5 +1,7 @@
 import { useState, type JSX } from 'react';
 import { api } from '../../api/rest.js';
+import { errorCopy } from '@patch/wire';
+import { useUiStore } from '../../stores/uiStore.js';
 import type { RunningWatch } from '../../lib/running.js';
 
 /** Changes how often a watch's owning agent is checked in with; the host re-publishes the list. */
@@ -18,7 +20,12 @@ export function CheckInForm({
   const save = async (): Promise<void> => {
     const n = Number(minutes);
     if (!Number.isInteger(n) || n < 1) return;
-    await api.watchCheckIn(chatId, watch.id, n * 60);
+    try {
+      await api.watchCheckIn(chatId, watch.id, n * 60);
+    } catch (e) {
+      useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e as Error });
+      return;
+    }
     onDone();
   };
   return (

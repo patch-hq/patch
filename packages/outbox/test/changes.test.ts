@@ -4,6 +4,7 @@ import {
   HOLD_MS,
   NOT_SENT_IN_AN_HOUR,
   Outbox,
+  laneOf,
   notSentReason,
   phaseOf,
   statsOf,
@@ -139,6 +140,47 @@ describe('changes', () => {
     expect(box.get('c1', id)!.failure?.message).toBe(NOT_SENT_IN_AN_HOUR);
   });
 
+  it('never ends the hold of a background change, however long it waits', async () => {
+    vi.useFakeTimers();
+    const w = world({ now: Date.now() });
+    const box = w.make({ now: () => Date.now() });
+    const id = await box.submit({
+      name: 'draft.sync',
+      lane: 'draft/c1',
+      body: {},
+      background: true,
+    });
+    await vi.advanceTimersByTimeAsync(HOLD_MS * 2);
+    expect(w.calls[0]!.signal.aborted).toBe(false);
+    expect(phaseOf(box.get('draft/c1', id)!, Date.now())).toBe('sending');
+    w.calls[0]!.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.get('draft/c1', id)).toBeUndefined();
+  });
+
+  it('says when what was stored has been reloaded, to those waiting and those who ask after', async () => {
+    const w = world();
+    const box = w.make();
+    expect(box.isResumed()).toBe(false);
+    let woke = false;
+    void box.resumed().then(() => (woke = true));
+    await settle();
+    expect(woke).toBe(false);
+    await box.resume();
+    await settle();
+    expect(woke).toBe(true);
+    expect(box.isResumed()).toBe(true);
+    await expect(box.resumed()).resolves.toBeUndefined();
+  });
+
+  it('reads one lane without the rest', async () => {
+    const box = world().make();
+    await box.submit(pin('c1', true));
+    await box.submit(pin('c2', true));
+    expect(box.inLane('c1').map((e) => laneOf(e))).toEqual(['c1']);
+    expect(box.inLane('none')).toEqual([]);
+  });
+
   it('sending again starts a new hour', async () => {
     const w = world();
     const box = w.make();
@@ -220,6 +262,17 @@ describe('changes', () => {
     expect(box.list()).toEqual([]);
     expect(removed).toEqual([false, false, false]);
     expect(w.calls).toHaveLength(1);
+  });
+
+  it('does not count a background change among what the person did, held or not sent', async () => {
+    const w = world();
+    const box = w.make();
+    await box.submit({ name: 'draft.sync', lane: 'draft/c1', body: {}, background: true });
+    expect(box.stats(false)).toEqual({ waiting: 0, notSent: 0, nextExpiry: null });
+    w.calls[0]!.reject('no');
+    await settle();
+    expect(box.stats(false)).toEqual({ waiting: 0, notSent: 0, nextExpiry: null });
+    expect(box.list()).toHaveLength(1);
   });
 
   it('reports what waits, what is not sent and when the next hour ends', async () => {

@@ -48,11 +48,11 @@ export function applyTaskOp(
  */
 export function storeFrames(deps: StoreFrameDeps): FrameTable {
   return {
-    'composer_draft.set': (event) => {
-      deps.composerDrafts?.set(event.chatId, event.text);
+    'composer_draft.set': (event, conn) => {
+      deps.composerDrafts?.set(event.chatId, event.text, conn.surfaceId);
     },
-    'composer_draft.clear': (event) => {
-      deps.composerDrafts?.clear(event.chatId);
+    'composer_draft.clear': (event, conn) => {
+      deps.composerDrafts?.clear(event.chatId, conn.surfaceId);
     },
     'view_position.set': (event, conn, log: Logger) => {
       const { type: _t, ...pos } = event;
@@ -66,11 +66,11 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
       const { type: _t, ...patch } = event;
       deps.listView?.set(patch);
     },
-    'new_chat_draft.set': (event) => {
-      deps.newChatDrafts?.set(event.draft);
+    'new_chat_draft.set': (event, conn) => {
+      deps.newChatDrafts?.set(event.draft, conn.surfaceId);
     },
-    'new_chat_draft.remove': (event) => {
-      deps.newChatDrafts?.remove(event.id);
+    'new_chat_draft.remove': (event, conn) => {
+      deps.newChatDrafts?.remove(event.id, conn.surfaceId);
     },
     'tasks.place': (event, conn) => {
       applyTaskOp(deps.tasks, conn, event.op);

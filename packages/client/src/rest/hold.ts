@@ -52,14 +52,16 @@ export async function untilConnected(signal?: AbortSignal): Promise<void> {
 
 /**
  * Runs `send`; a request that got no answer waits for the link's next return and runs again. When the socket still
- * reads connected the link is asked to prove itself, and if it does the server is there and the failure is the
- * caller's: going again at once would only add load to a server that is not keeping up. Any answer, and any other
- * error, is the caller's.
+ * reads connected the link is asked to prove itself, and if it does the request runs once more: what it was lost on
+ * may have been the connection before this one, and the frame that proved the link may have left the server before
+ * the link broke. Lost a second time on a link that proves itself, the server is there and not keeping up, so the
+ * failure is the caller's: going on asking would only add load. Any answer, and any other error, is the caller's.
  */
 export async function holdUntilReached<T>(
   send: () => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
+  let lostOnProvenLink = false;
   for (;;) {
     try {
       return await send();
@@ -69,7 +71,9 @@ export async function holdUntilReached<T>(
       const proving = usePresenceStore.getState().connection === 'connected';
       const verdict = nextLinkVerdict(signal, proving);
       if (proving) linkSuspect.emit();
-      if ((await verdict) === 'answered') throw e;
+      const proven = (await verdict) === 'answered';
+      if (proven && lostOnProvenLink) throw e;
+      lostOnProvenLink = proven;
     }
   }
 }

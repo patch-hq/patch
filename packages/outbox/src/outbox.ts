@@ -62,6 +62,8 @@ export interface ChangeInput {
   localId?: string;
   /** Replaces the waiting change of this name in the lane: the value is absolute, so only the last matters. */
   replaces?: boolean;
+  /** Not something the person did (a draft kept on the server): it is held and sent like any change, but not counted among what waits or is not sent. */
+  background?: boolean;
 }
 
 const PREFIX = 'outbox/';
@@ -87,6 +89,8 @@ export class Outbox {
   private readonly listeners = new Set<(change: OutboxChange) => void>();
   private readonly changesWaiting: ChangeEntry[] = [];
   private changesActive = 0;
+  private loaded = false;
+  private readonly loadedWaiters: (() => void)[] = [];
   private writes: Promise<void> = Promise.resolve();
   private version = 0;
 
@@ -127,6 +131,11 @@ export class Outbox {
     return [...(this.lanes.get(lane)?.values() ?? [])]
       .filter((e) => e.at < own.at)
       .sort((a, b) => a.at - b.at);
+  }
+
+  /** The entries of one lane, in no order, read without scanning the rest. */
+  inLane(lane: string): QueueEntry[] {
+    return [...(this.lanes.get(lane)?.values() ?? [])];
   }
 
   list(): QueueEntry[] {
@@ -203,6 +212,7 @@ export class Outbox {
       name: input.name,
       lane: input.lane,
       body: input.body,
+      ...(input.background ? { background: true as const } : {}),
       localId: input.localId ?? nextId('c', now),
       at: nextAt(now),
     };
@@ -222,6 +232,27 @@ export class Outbox {
 
   /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
   async resume(): Promise<void> {
+    try {
+      await this.reload();
+    } finally {
+      this.loaded = true;
+      for (const wake of this.loadedWaiters.splice(0)) wake();
+    }
+  }
+
+  /** True once `resume` has finished: what was stored is here to be read. */
+  isResumed(): boolean {
+    return this.loaded;
+  }
+
+  /** Resolves when `resume` has finished; a surface that must not judge by the outbox before then waits on it. */
+  resumed(): Promise<void> {
+    return this.loaded
+      ? Promise.resolve()
+      : new Promise((resolve) => this.loadedWaiters.push(resolve));
+  }
+
+  private async reload(): Promise<void> {
     const stored: QueueEntry[] = [];
     for (const [key, value] of await this.ports.storage.entries(PREFIX)) {
       try {
@@ -343,7 +374,7 @@ export class Outbox {
     if (this.preparing.has(key)) return;
     const hold = new AbortController();
     this.preparing.set(key, hold);
-    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    const timer = this.endAt(entry, hold);
     let sentAgain = false;
     const isGone = (): boolean => this.get(entry.chatId, entry.localId) !== entry;
     try {
@@ -416,6 +447,17 @@ export class Outbox {
     this.changed(entry);
   }
 
+  /** Ends `hold` when the entry's hour does; an entry with no end has no timer. */
+  private endAt(
+    entry: QueueEntry,
+    hold: AbortController,
+  ): ReturnType<typeof setTimeout> | undefined {
+    const at = expiresAt(entry);
+    return Number.isFinite(at)
+      ? setTimeout(() => hold.abort(), Math.max(0, at - this.now()))
+      : undefined;
+  }
+
   private sendChange(entry: ChangeEntry): void {
     if (this.changesActive >= CHANGES_IN_FLIGHT) {
       this.changesWaiting.push(entry);
@@ -424,7 +466,7 @@ export class Outbox {
     this.changesActive += 1;
     const hold = new AbortController();
     this.holds.set(mapKey(entry.lane, entry.localId), hold);
-    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    const timer = this.endAt(entry, hold);
     this.ports.sendChange(entry, hold.signal).then(
       () => this.finishChange(entry, timer, null),
       (err: Error) =>
@@ -438,7 +480,7 @@ export class Outbox {
 
   private finishChange(
     entry: ChangeEntry,
-    timer: ReturnType<typeof setTimeout>,
+    timer: ReturnType<typeof setTimeout> | undefined,
     failure: Error | null,
   ): void {
     clearTimeout(timer);

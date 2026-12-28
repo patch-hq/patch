@@ -10,7 +10,6 @@ import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
 
 export const NEW_CHAT_DRAFTS_KEY = 'patch.newChatDrafts.v1';
-export const NEW_CHAT_PENDING_KEY = 'patch.newChatDraftPending';
 
 export interface NewChatDraftFailure {
   sentence: string;
@@ -36,14 +35,13 @@ export interface NewChatDraft {
 type Entry = NewChatDraftBody & { updatedAt: number };
 
 const sync = createDraftSync<NewChatDraft>({
-  pendingKey: NEW_CHAT_PENDING_KEY,
+  lane: (id) => `draft/new-chat/${id}`,
   event(id): WireEvent {
     const draft = keptText(id);
     return draft
       ? { type: 'new_chat_draft.set', draft: toBody(draft) }
       : { type: 'new_chat_draft.remove', id };
   },
-  removing: (id) => keptText(id) === undefined,
 });
 
 function freeFiles(id: string): void {
@@ -157,9 +155,8 @@ interface NewChatDraftStore {
   /** Whether the draft has focus. On blur, returns the draft's text if a newer server update was held back meanwhile. */
   setFocused(id: string, focused: boolean): string | undefined;
   applyList(entries: Entry[]): void;
-  applyUpdated(draft: NewChatDraftBody, updatedAt: number): void;
-  applyRemoved(id: string, updatedAt: number): void;
-  resendPendingOnReconnect(): void;
+  applyUpdated(draft: NewChatDraftBody, updatedAt: number, from?: string): void;
+  applyRemoved(id: string, updatedAt: number, from?: string): void;
   _reset(): void;
 }
 
@@ -269,9 +266,10 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       const incoming = new Set(entries.map((e) => e.id));
       const drafts = { ...get().drafts };
       for (const e of entries) {
+        if (sync.owes(e.id)) continue;
         const draft = fromServer(e, drafts[e.id]);
         if (sync.isFocused(e.id)) sync.hold(e.id, draft, e.updatedAt);
-        else if (!sync.owes(e.id)) drafts[e.id] = draft;
+        else drafts[e.id] = draft;
       }
       for (const id of Object.keys(drafts)) {
         if (
@@ -289,7 +287,8 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       );
     },
 
-    applyUpdated(body, updatedAt) {
+    applyUpdated(body, updatedAt, from) {
+      if (sync.isOwnEcho(body.id, from)) return;
       const draft = fromServer({ ...body, updatedAt }, get().drafts[body.id]);
       if (sync.isFocused(body.id)) return sync.holdUpdate(body.id, draft, updatedAt);
       if (sync.owesNewerEdit(body.id, updatedAt)) return;
@@ -297,14 +296,13 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       commit({ ...get().drafts, [body.id]: draft }, [body.id]);
     },
 
-    applyRemoved(id, updatedAt) {
+    applyRemoved(id, updatedAt, from) {
+      if (sync.isOwnEcho(id, from)) return;
       if (sync.isFocused(id)) return sync.holdUpdate(id, null, updatedAt);
       if (sync.owesNewerEdit(id, updatedAt)) return;
       sync.settle(id);
       if (id in get().drafts) commit(without(id));
     },
-
-    resendPendingOnReconnect: sync.resend,
 
     _reset() {
       sync.reset();

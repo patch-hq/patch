@@ -33,6 +33,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { setActiveWs } from '../api/ws.js';
+import { resetOutbox } from '../lib/outbox.js';
 
 function chat(id: string, over: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -92,6 +93,7 @@ describe('Sidebar — Tasks grouping', () => {
     for (const id of [...useNewChatDraftStore.getState().order])
       useNewChatDraftStore.getState().remove(id);
     sent.length = 0;
+    resetOutbox();
     useChatStore.getState()._reset();
     useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useTasksStore.getState()._reset();
@@ -117,7 +119,7 @@ describe('Sidebar — Tasks grouping', () => {
     cleanup();
   });
 
-  it('draws areas, tasks, their chats and Unsorted; pinned-in-task leaves Pinned', () => {
+  it('draws areas, tasks, their chats and Unsorted; pinned-in-task leaves Pinned', async () => {
     setup();
     expect(screen.getByTestId('task-area-home')).toBeInTheDocument();
     const veg = screen.getByTestId('task-veg');
@@ -138,12 +140,12 @@ describe('Sidebar — Tasks grouping', () => {
     expect(screen.getByTestId('row-project-c2')).toBeInTheDocument();
   });
 
-  it('multi-select order follows the drawn order', () => {
+  it('multi-select order follows the drawn order', async () => {
     setup();
     expect(useSelectionStore.getState().order).toEqual(['cq', 'cp', 'c1', 'c2']);
   });
 
-  it('draws projects and no Tasks option while the switch is off, keeping the stored choice', () => {
+  it('draws projects and no Tasks option while the switch is off, keeping the stored choice', async () => {
     setup(false, 'tasks');
     expect(screen.queryByTestId('tasks-list')).toBeNull();
     expect(screen.queryByTestId('sidebar-grouping-tasks')).toBeNull();
@@ -151,7 +153,7 @@ describe('Sidebar — Tasks grouping', () => {
     expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
   });
 
-  it('shows the file-unreadable line in place of the areas, Unsorted still drawn', () => {
+  it('shows the file-unreadable line in place of the areas, Unsorted still drawn', async () => {
     setup();
     act(() => feed('bad'));
     expect(screen.getByTestId('tasks-load-error')).toHaveTextContent(
@@ -161,34 +163,38 @@ describe('Sidebar — Tasks grouping', () => {
     expect(screen.getByTestId('tasks-unsorted')).toBeInTheDocument();
   });
 
-  it('+ on an area adds a task inline; ⏎ sends task.create, a blank ⏎ or Esc cancels', () => {
+  it('+ on an area adds a task inline; ⏎ sends task.create, a blank ⏎ or Esc cancels', async () => {
     setup();
     fireEvent.click(screen.getByTestId('area-add-task-work'));
     const input = screen.getByTestId('area-new-task-input-work');
     fireEvent.change(input, { target: { value: 'Book the sweep' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(ops()).toEqual([
-      expect.objectContaining({ kind: 'task.create', areaId: 'work', name: 'Book the sweep' }),
-    ]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([
+        expect.objectContaining({ kind: 'task.create', areaId: 'work', name: 'Book the sweep' }),
+      ]),
+    );
     fireEvent.click(screen.getByTestId('area-add-task-work'));
     fireEvent.keyDown(screen.getByTestId('area-new-task-input-work'), { key: 'Enter' });
     expect(screen.queryByTestId('area-new-task-input-work')).toBeNull();
     fireEvent.click(screen.getByTestId('area-add-task-work'));
     fireEvent.keyDown(screen.getByTestId('area-new-task-input-work'), { key: 'Escape' });
     expect(screen.queryByTestId('area-new-task-input-work')).toBeNull();
-    expect(ops()).toHaveLength(1);
+    await vi.waitFor(() => expect(ops()).toHaveLength(1));
   });
 
-  it('+ New area sends area.create', () => {
+  it('+ New area sends area.create', async () => {
     setup();
     fireEvent.click(screen.getByTestId('new-area'));
     const input = screen.getByTestId('new-area-input');
     fireEvent.change(input, { target: { value: 'Garden' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(ops()).toEqual([expect.objectContaining({ kind: 'area.create', name: 'Garden' })]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([expect.objectContaining({ kind: 'area.create', name: 'Garden' })]),
+    );
   });
 
-  it('ticking greys the task with Undo; Undo cancels; leaving the window sends task.complete', () => {
+  it('ticking greys the task with Undo; Undo cancels; leaving the window sends task.complete', async () => {
     vi.useFakeTimers();
     setup();
     fireEvent.click(screen.getByTestId('task-tick-veg'));
@@ -196,11 +202,11 @@ describe('Sidebar — Tasks grouping', () => {
     fireEvent.click(screen.getByTestId('task-undo-veg'));
     expect(screen.getByTestId('task-veg')).not.toHaveClass('is-done');
     act(() => void vi.advanceTimersByTime(TASK_UNDO_MS + 100));
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
 
     fireEvent.click(screen.getByTestId('task-tick-veg'));
     act(() => void vi.advanceTimersByTime(TASK_UNDO_MS));
-    expect(ops()).toEqual([{ kind: 'task.complete', id: 'veg' }]);
+    await vi.waitFor(() => expect(ops()).toEqual([{ kind: 'task.complete', id: 'veg' }]));
   });
 
   it('Move to task… opens a modal: open tasks under their areas, the current one ticked, and assigns', async () => {
@@ -215,7 +221,9 @@ describe('Sidebar — Tasks grouping', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('choice-veg'));
     });
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'veg' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'veg' }]),
+    );
     expect(screen.queryByTestId('choice-modal')).toBeNull();
   });
 
@@ -227,7 +235,9 @@ describe('Sidebar — Tasks grouping', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('choice-action-take-out'));
     });
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]),
+    );
     cleanup();
     setup(false, 'project');
     fireEvent.contextMenu(screen.getByTestId('chat-row-c1'));
@@ -252,7 +262,7 @@ describe('Sidebar — Tasks grouping', () => {
     expect(sentOps[1]).toEqual({ kind: 'chat.assign', chatId: 'c2', taskId: sentOps[0]!.id });
   });
 
-  it('Delete area on an empty area sends area.delete with no confirmation', () => {
+  it('Delete area on an empty area sends area.delete with no confirmation', async () => {
     useTasksStore.getState().apply({
       type: 'tasks.state',
       areas: [{ id: 'bare', name: 'Bare' }],
@@ -262,18 +272,18 @@ describe('Sidebar — Tasks grouping', () => {
     fireEvent.contextMenu(screen.getByTestId('area-head-bare'));
     fireEvent.click(screen.getByTestId('area-menu-bare-delete'));
     expect(screen.queryByTestId('confirm-modal')).toBeNull();
-    expect(ops()).toEqual([{ kind: 'area.delete', id: 'bare' }]);
+    await vi.waitFor(() => expect(ops()).toEqual([{ kind: 'area.delete', id: 'bare' }]));
   });
 
   it('Delete area on an area with tasks confirms first', async () => {
     setup();
     fireEvent.contextMenu(screen.getByTestId('area-head-home'));
     fireEvent.click(screen.getByTestId('area-menu-home-delete'));
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
     await act(async () => {
       fireEvent.click(screen.getByTestId('confirm-ok'));
     });
-    expect(ops()).toEqual([{ kind: 'area.delete', id: 'home' }]);
+    await vi.waitFor(() => expect(ops()).toEqual([{ kind: 'area.delete', id: 'home' }]));
   });
 
   it('Move to area… opens a modal and moves the task', async () => {
@@ -284,7 +294,9 @@ describe('Sidebar — Tasks grouping', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('choice-work'));
     });
-    expect(ops()).toEqual([{ kind: 'task.move', id: 'veg', areaId: 'work' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'task.move', id: 'veg', areaId: 'work' }]),
+    );
   });
 
   it('a chat dropped anywhere on a task, not only its name, files it there; on Unsorted takes it out', async () => {
@@ -297,7 +309,9 @@ describe('Sidebar — Tasks grouping', () => {
     expect(screen.getByTestId('drop-slot-chat')).toHaveTextContent('chat c2');
     expect(screen.getByTestId('chat-row-c2')).toHaveClass('drag-source');
     fireEvent.drop(screen.getByTestId('drop-slot-chat'), { dataTransfer: chatDrag });
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'empty' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'empty' }]),
+    );
     fireEvent.dragEnd(screen.getByTestId('chat-row-c2'), { dataTransfer: chatDrag });
     expect(screen.getByTestId('chat-row-c2')).not.toHaveClass('drag-source');
 
@@ -309,7 +323,9 @@ describe('Sidebar — Tasks grouping', () => {
     fireEvent.dragOver(screen.getByTestId('tasks-unsorted'), { dataTransfer: chatDrag });
     expect(screen.getByTestId('tasks-unsorted')).toHaveClass('drop-into');
     fireEvent.drop(screen.getByTestId('tasks-unsorted'), { dataTransfer: chatDrag });
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]),
+    );
   });
 
   it('a selected chat dragged takes the whole selection into a task, skipping those already there', async () => {
@@ -322,7 +338,9 @@ describe('Sidebar — Tasks grouping', () => {
     fireEvent.dragOver(screen.getByTestId('task-row-veg'), { dataTransfer: chatDrag });
     expect(screen.getByTestId('drop-slot-chat')).toHaveTextContent('2 chats');
     fireEvent.drop(screen.getByTestId('drop-slot-chat'), { dataTransfer: chatDrag });
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'veg' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'veg' }]),
+    );
     expect(useSelectionStore.getState().selected).toEqual([]);
   });
 
@@ -333,7 +351,9 @@ describe('Sidebar — Tasks grouping', () => {
     await startDrag(screen.getByTestId('chat-row-cq'), chatDrag);
     fireEvent.dragOver(screen.getByTestId('task-row-empty'), { dataTransfer: chatDrag });
     fireEvent.drop(screen.getByTestId('drop-slot-chat'), { dataTransfer: chatDrag });
-    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'cq', taskId: 'empty' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'cq', taskId: 'empty' }]),
+    );
     expect(useSelectionStore.getState().selected).toEqual(['c1', 'c2']);
   });
 
@@ -346,7 +366,9 @@ describe('Sidebar — Tasks grouping', () => {
     fireEvent.dragOver(screen.getByTestId('task-row-veg'), { dataTransfer: taskDrag });
     expect(screen.getByTestId('drop-slot-task')).toHaveTextContent('Timesheet');
     fireEvent.drop(screen.getByTestId('task-row-veg'), { dataTransfer: taskDrag });
-    expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: null }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: null }]),
+    );
     // Its own frame, so an older server drops it instead of closing the socket.
     expect(sent.at(-1)?.type).toBe('tasks.place');
 
@@ -358,7 +380,9 @@ describe('Sidebar — Tasks grouping', () => {
     // Onto Work's New task line: last in Work.
     fireEvent.dragOver(screen.getByTestId('area-add-task-work'), { dataTransfer: taskDrag });
     fireEvent.drop(screen.getByTestId('area-add-task-work'), { dataTransfer: taskDrag });
-    expect(ops()).toEqual([{ kind: 'task.place', id: 'veg', areaId: 'work', beforeId: null }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'task.place', id: 'veg', areaId: 'work', beforeId: null }]),
+    );
   });
 
   it('a task dragged over a gap above the first task still lands before it, with its slot held', async () => {
@@ -380,7 +404,9 @@ describe('Sidebar — Tasks grouping', () => {
     at('dragOver', list, taskDrag, 40);
     expect(screen.getAllByTestId('drop-slot-task')).toHaveLength(1);
     at('drop', list, taskDrag, 40);
-    expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: 'veg' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: 'veg' }]),
+    );
   });
 
   it('an area dragged over the gap above the first area goes first', async () => {
@@ -396,10 +422,12 @@ describe('Sidebar — Tasks grouping', () => {
     at('dragOver', screen.getByTestId('tasks-list'), areaDrag, 60);
     expect(screen.getByTestId('drop-slot-area')).toHaveTextContent('Work');
     at('drop', screen.getByTestId('tasks-list'), areaDrag, 60);
-    expect(ops()).toEqual([{ kind: 'area.place', id: 'work', beforeId: 'home' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'area.place', id: 'work', beforeId: 'home' }]),
+    );
   });
 
-  it('a draft started from a task is drawn under that task, not in Drafts', () => {
+  it('a draft started from a task is drawn under that task, not in Drafts', async () => {
     setup();
     const id = useNewChatDraftStore.getState().create();
     useNewChatDraftStore.getState().update(id, { text: 'Ask about the allotment' });
@@ -432,7 +460,9 @@ describe('Sidebar — Tasks grouping', () => {
     for (let i = 0; i < 5; i++) at('dragOver', slot, taskDrag, 110);
     expect(screen.getAllByTestId('drop-slot-task')).toHaveLength(1);
     at('drop', slot, taskDrag, 110);
-    expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: 'veg' }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: 'veg' }]),
+    );
   });
 
   it('a task or area dragged over + New area or Unsorted goes nowhere', async () => {
@@ -452,10 +482,10 @@ describe('Sidebar — Tasks grouping', () => {
     at('dragOver', screen.getByTestId('tasks-unsorted'), taskDrag, 620);
     expect(screen.queryByTestId('drop-slot-task')).toBeNull();
     at('drop', screen.getByTestId('tasks-unsorted'), taskDrag, 620);
-    expect(ops()).toEqual([]);
+    await vi.waitFor(() => expect(ops()).toEqual([]));
   });
 
-  it('a draft stays in Drafts where its task is not drawn: collapsed area, task gone, grouping off', () => {
+  it('a draft stays in Drafts where its task is not drawn: collapsed area, task gone, grouping off', async () => {
     const id = useNewChatDraftStore.getState().create();
     useNewChatDraftStore.getState().update(id, { text: 'Ask about the allotment' });
     useDraftTaskStore.getState().setDraftTask(id, 'empty');
@@ -499,7 +529,9 @@ describe('Sidebar — Tasks grouping', () => {
     fireEvent.dragOver(screen.getByTestId('area-head-work'), { dataTransfer: areaDrag });
     expect(screen.getByTestId('drop-slot-area')).toHaveTextContent('Home');
     fireEvent.drop(screen.getByTestId('area-head-work'), { dataTransfer: areaDrag });
-    expect(ops()).toEqual([{ kind: 'area.place', id: 'home', beforeId: null }]);
+    await vi.waitFor(() =>
+      expect(ops()).toEqual([{ kind: 'area.place', id: 'home', beforeId: null }]),
+    );
     expect(sent.at(-1)?.type).toBe('tasks.place');
     expect(screen.getByTestId('task-veg')).toBeInTheDocument();
   });

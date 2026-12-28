@@ -14,6 +14,7 @@ export function submitChange<N extends ChangeName>(name: N, body: ChangeBody<N>)
     lane(body: unknown): string;
     idOf?(body: unknown): string;
     replaces?: true;
+    background?: true;
   };
   const localId = kind.idOf?.(body);
   return outbox.submit({
@@ -22,6 +23,7 @@ export function submitChange<N extends ChangeName>(name: N, body: ChangeBody<N>)
     body,
     ...(localId !== undefined ? { localId } : {}),
     ...(kind.replaces ? { replaces: true } : {}),
+    ...(kind.background ? { background: true } : {}),
   });
 }
 

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ServerMovePreflight, ServerMoveRecord } from '@patch/wire';
 import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { SettingsNavProvider } from '../routes/settings/ui.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { useServerMoveStore } from '../stores/serverMoveStore.js';
 
 const GB = 1024 ** 3;
@@ -49,11 +50,13 @@ function record(over: Partial<ServerMoveRecord>, at: number): ServerMoveRecord {
 const calls: { path: string; method: string; body: unknown }[] = [];
 let preflight: unknown = PREFLIGHT;
 let startStatus = 200;
+let stepStatus = 200;
 
 beforeEach(() => {
   calls.length = 0;
   preflight = PREFLIGHT;
   startStatus = 200;
+  stepStatus = 200;
   useServerMoveStore.setState({ move: null });
   usePresenceStore.setState({ hosts: {} });
   vi.stubGlobal(
@@ -72,6 +75,11 @@ beforeEach(() => {
                 status: startStatus,
               },
             );
+      }
+      if (/^\/api\/server-move\/(cancel|confirm)$/.test(path) && stepStatus !== 200) {
+        return new Response(JSON.stringify({ error: 'move_failed', message: 'no' }), {
+          status: stepStatus,
+        });
       }
       if (path === '/api/auth/daemon/join/start') {
         return new Response(JSON.stringify({ code: 'c1', command: 'curl install | sh' }));
@@ -248,6 +256,18 @@ describe('Move: progress', () => {
     await waitFor(() => expect(post('/api/server-move/cancel')).toBe(true));
     act(() => useServerMoveStore.getState().set(record({ cancellable: false }, 3)));
     expect(screen.queryByTestId('move-cancel')).toBeNull();
+  });
+
+  it('says so where Cancel or Done was pressed when the server refuses it', async () => {
+    stepStatus = 409;
+    useUiStore.setState({ errors: [] });
+    show(record({}, 2));
+    fireEvent.click(screen.getByTestId('move-cancel'));
+    await waitFor(() => expect(useUiStore.getState().errors).toHaveLength(1));
+    useUiStore.setState({ errors: [] });
+    act(() => useServerMoveStore.getState().set(record({ state: 'done', cancellable: false }, 5)));
+    fireEvent.click(screen.getByTestId('move-done'));
+    await waitFor(() => expect(useUiStore.getState().errors).toHaveLength(1));
   });
 
   it('follows each record the server sends', () => {

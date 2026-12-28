@@ -5,8 +5,15 @@ import { request } from '../request.js';
 export const reportsApi = {
   getReport: (id: string) => request<ReportView>(`/api/reports/${encodeURIComponent(id)}`),
   markReportDone: (id: string) =>
-    request<ReportView>(`/api/reports/${encodeURIComponent(id)}/done`, { method: 'POST' }),
+    request<ReportView>(`/api/reports/${encodeURIComponent(id)}/done`, {
+      method: 'POST',
+      repeatable: true,
+    }),
   /** Every open report of a chat done: its Inbox card was handled. */
   markChatReportsDone: (chatId: string) =>
-    request<{ done: string[] }>('/api/reports/done', { method: 'POST', body: { chatId } }),
+    request<{ done: string[] }>('/api/reports/done', {
+      method: 'POST',
+      repeatable: true,
+      body: { chatId },
+    }),
 };

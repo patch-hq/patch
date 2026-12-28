@@ -15,6 +15,7 @@ export const chatContentApi = {
   archiveChatArtifacts: (chatId: string, artifactIds: string[], archived = true) =>
     request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts/archive`, {
       method: 'POST',
+      repeatable: true,
       body: { artifactIds, archived },
     }),
   getChatArtifacts: (chatId: string, archived = false) =>
