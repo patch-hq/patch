@@ -36,7 +36,7 @@ export const TRANSITIONS: Record<FireState, readonly FireState[]> = {
 /** What a chat is created with. Only a fire that spawns reads it. */
 export type CreateChat = Pick<
   ChatSpawnRequestEvent,
-  'model' | 'hidden' | 'permissionMode' | 'preferredAccountId' | 'goals' | 'loop'
+  'model' | 'hidden' | 'permissionMode' | 'preferredAccountId' | 'disabledTools' | 'goals' | 'loop'
 >;
 
 /**

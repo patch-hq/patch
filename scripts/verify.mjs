@@ -120,6 +120,22 @@ if (UNIT_SHARD !== undefined) {
   }
 }
 
+// --unit-files=a.test.ts,b.test.ts runs only those files of the package: a slice's second
+// attempt, over the files that failed in its first (scripts/failed-test-files.mjs).
+const UNIT_FILES = listArg('unit-files');
+if (UNIT_FILES !== null && (UNIT_FILES.length === 0 || UNIT_SHARD === undefined)) {
+  console.error('verify: --unit-files needs --unit-shard and at least one file');
+  process.exit(1);
+}
+// With PATCH_UNIT_REPORT the slice also writes vitest's own report there, which names them.
+const UNIT_REPORT = process.env['PATCH_UNIT_REPORT'];
+const UNIT_ARGS = [
+  ...(UNIT_FILES ?? (UNIT_SHARD === undefined ? [] : [`--shard=${UNIT_SHARD}`])),
+  ...(UNIT_SHARD !== undefined && UNIT_REPORT
+    ? ['--reporter=default', '--reporter=json', `--outputFile.json=${UNIT_REPORT}`]
+    : []),
+];
+
 const ALL_STEPS = [
   { id: 'lint', label: 'lint', argv: ['pnpm', 'run', 'lint'] },
   { id: 'types', label: 'types', argv: ['pnpm', 'run', 'typecheck'] },
@@ -130,11 +146,17 @@ const ALL_STEPS = [
       PACKAGES === null
         ? ['pnpm', 'run', 'test']
         : [
+            // `pnpm run test`, but a CI runner has nothing else to do and takes four
+            // packages at once.
             'pnpm',
+            'exec',
+            'turbo',
             'run',
             'test',
+            `--concurrency=${process.env['CI'] ? 4 : 1}`,
+            '--env-mode=loose',
             ...PACKAGES.map((p) => `--filter=${p}`),
-            ...(UNIT_SHARD === undefined ? [] : ['--', `--shard=${UNIT_SHARD}`]),
+            ...(UNIT_ARGS.length === 0 ? [] : ['--', ...UNIT_ARGS]),
           ],
   },
   {

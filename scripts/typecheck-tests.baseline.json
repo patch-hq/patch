@@ -203,8 +203,6 @@
     "test/bedrock-accounts.test.ts TS2353 Object literal may only specify known properties, and 'gcalSubscriptions' does not exist in type 'BuildOptions'.": 1,
     "test/bedrock-accounts.test.ts TS2532 Object is possibly 'undefined'.": 1,
     "test/bedrock-accounts.test.ts TS2719 Type '_' is not assignable to type '_'. Two different types with this name exist, but they are unrelated.": 1,
-    "test/blob-routes.test.ts TS2345 Argument of type 'FakeBlobHost' is not assignable to parameter of type 'InProcessHostLink'.": 14,
-    "test/blob-routes.test.ts TS2416 Property 'sendTo' in type 'FakeBlobHost' is not assignable to the same property in base type 'InProcessHostLink'.": 1,
     "test/browser-use.test.ts TS2353 Object literal may only specify known properties, and 'gcalSubscriptions' does not exist in type 'BuildOptions'.": 1,
     "test/chat-complete-integration.test.ts TS2353 Object literal may only specify known properties, and 'presence' does not exist in type 'BuildOptions'.": 1,
     "test/chat-continue-routes.test.ts TS2322 Type 'FakeHosts' is not assignable to type 'HostLink'.": 1,

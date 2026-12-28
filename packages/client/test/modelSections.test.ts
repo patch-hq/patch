@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelSections, type ChatRow } from '../src/index.js';
+import { modelSections, withSelected, type ChatRow } from '../src/index.js';
 
 const m = (id: string, label: string) => ({ id, label });
 const models = [
@@ -113,5 +113,15 @@ describe('provider groups', () => {
 
   it('names the codex provider ChatGPT', () => {
     expect(sectionsOf([m('openai/gpt-5', 'GPT 5')])[0]?.label).toBe('ChatGPT');
+  });
+});
+
+describe('withSelected', () => {
+  const list = [{ id: 'a', label: 'A' }];
+  it('adds a selected model the list lacks, and nothing else', () => {
+    expect(withSelected(list, 'gone')).toEqual([...list, { id: 'gone', label: 'gone' }]);
+    expect(withSelected(list, 'a')).toBe(list);
+    expect(withSelected(list, null)).toBe(list);
+    expect(withSelected(list, '')).toBe(list);
   });
 });

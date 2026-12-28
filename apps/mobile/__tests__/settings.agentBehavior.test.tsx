@@ -26,6 +26,8 @@ import {
   reportHost,
   resetHosts,
   seedSettings,
+  signedInShared,
+  signedInShared,
   settingsFixture,
   putSettings,
 } from './testUtils/settingsFixtures';
@@ -156,6 +158,7 @@ describe('Agent page: Model for new chats', () => {
   });
 
   it('with several hosts reads the list from one of them, no host message', async () => {
+    seedSettings({ shared: signedInShared() });
     resetHosts();
     reportHost('a');
     reportHost('b');
@@ -165,18 +168,18 @@ describe('Agent page: Model for new chats', () => {
   });
 
   it('with no host attached says the list is unavailable, without naming hosts', async () => {
+    seedSettings({ shared: signedInShared() });
     resetHosts();
     const r = await renderAgent();
     expect(api.models).not.toHaveBeenCalled();
-    expect(textOf(get(r, 'default-model-no-host'))).toBe('The model list isn’t available yet');
+    expect(textOf(get(r, 'default-model-no-host'))).toBe('The model list isn’t available yet.');
   });
 
   it('a catalogue failure is shown', async () => {
-    vi.mocked(api.models).mockRejectedValue(new Error('host offline'));
+    seedSettings({ shared: signedInShared() });
+    vi.mocked(api.models).mockRejectedValue(new Error('daemon_timeout'));
     const r = await renderAgent();
-    expect(textOf(get(r, 'default-model-error'))).toBe(
-      'Couldn’t load the model list: host offline',
-    );
+    expect(textOf(get(r, 'default-model-error'))).toBe('Host not answering');
   });
 
   it('a failed save is reported and the shown value stays the server’s', async () => {

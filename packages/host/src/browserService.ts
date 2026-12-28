@@ -138,21 +138,21 @@ export class BrowserService {
     return this.screenshotWithSize(tabId);
   }
 
-  /** `patch_browser_state`. */
-  state(tabId: string, req: BrowserStateRequest): Promise<unknown> {
+  /** `patch_browser_state`. `onlyFor`: a chat held to the sites its own tabs are on. */
+  state(tabId: string, req: BrowserStateRequest, onlyFor?: string): Promise<unknown> {
     switch (req.action) {
       case 'get':
-        return this.manager.stateGet(tabId, req.domain);
+        return this.manager.stateGet(tabId, req.domain, onlyFor);
       case 'set': {
         const { action: _a, ...state } = req;
-        return this.manager.stateSet(tabId, state);
+        return this.manager.stateSet(tabId, state, onlyFor);
       }
       case 'save':
-        return this.manager.stateSave(tabId, req.path, req.domain);
+        return this.manager.stateSave(tabId, req.path, req.domain, onlyFor);
       case 'load':
-        return this.manager.stateLoad(tabId, req.path);
+        return this.manager.stateLoad(tabId, req.path, onlyFor);
       case 'clear':
-        return this.manager.stateClear(tabId, req).then(() => ({}));
+        return this.manager.stateClear(tabId, req, onlyFor).then(() => ({}));
     }
   }
 

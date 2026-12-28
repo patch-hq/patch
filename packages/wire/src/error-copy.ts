@@ -337,6 +337,7 @@ const CODES: ReadonlyArray<readonly [string, Copy]> = [
   ['no_model_catalogue', { title: 'noModelList', onSpawn: 'chooseModel' }],
   ['no_machine_chosen', { title: 'chooseHost' }],
   ['daemon_timeout', { title: 'hostNotAnswering' }],
+  ['host_offline', { title: 'hostOffline' }],
   ['unknown_host', { title: 'hostNotFound' }],
   ['folder_not_found', { title: 'folderNotFound' }],
   ['chat_not_found', { title: 'chatNotFound' }],

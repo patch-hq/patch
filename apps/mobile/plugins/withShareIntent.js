@@ -63,7 +63,7 @@ const withShareManifest = (config) =>
   });
 
 // ---------------------------------------------------------------------------
-// 2. Write PatchShareModule.kt + PatchSharePackage.kt.
+// 2. Write PatchShareModule.kt, PatchSharePackage.kt and SharedUri.kt.
 // ---------------------------------------------------------------------------
 const SHARE_MODULE_KT = fs.readFileSync(
   path.join(__dirname, 'native', 'PatchShareModule.kt'),
@@ -71,6 +71,12 @@ const SHARE_MODULE_KT = fs.readFileSync(
 );
 const SHARE_PACKAGE_KT = fs.readFileSync(
   path.join(__dirname, 'native', 'PatchSharePackage.kt'),
+  'utf8',
+);
+// Which streams the module may open, with its JVM test.
+const SHARED_URI_KT = fs.readFileSync(path.join(__dirname, 'native', 'SharedUri.kt'), 'utf8');
+const SHARED_URI_TEST_KT = fs.readFileSync(
+  path.join(__dirname, 'native-test', 'SharedUriTest.kt'),
   'utf8',
 );
 
@@ -82,6 +88,10 @@ const withNativeFiles = (config) =>
       fs.mkdirSync(javaDir, { recursive: true });
       fs.writeFileSync(path.join(javaDir, 'PatchShareModule.kt'), SHARE_MODULE_KT);
       fs.writeFileSync(path.join(javaDir, 'PatchSharePackage.kt'), SHARE_PACKAGE_KT);
+      fs.writeFileSync(path.join(javaDir, 'SharedUri.kt'), SHARED_URI_KT);
+      const testDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/test/java', PKG_PATH);
+      fs.mkdirSync(testDir, { recursive: true });
+      fs.writeFileSync(path.join(testDir, 'SharedUriTest.kt'), SHARED_URI_TEST_KT);
       return cfg;
     },
   ]);

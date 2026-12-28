@@ -62,6 +62,55 @@ describe('open', () => {
   });
 });
 
+describe('reads that overlap', () => {
+  const pending = () => {
+    let answer!: (r: ReturnType<typeof disk>) => void;
+    read.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    return (content: string, version: string) => answer(disk(content, version));
+  };
+
+  beforeEach(async () => {
+    read.mockResolvedValueOnce(disk('one', 'v1'));
+    await store().open(H, P);
+  });
+
+  it('shows each answer as it lands while a later read is still out', async () => {
+    const [second, third] = [pending(), pending()];
+    const reads = [store().invalidate(H, P, 'v2'), store().invalidate(H, P, 'v3')];
+    second('two', 'v2');
+    await reads[0];
+    expect(file()).toMatchObject({ content: 'two', loading: true });
+    third('three', 'v3');
+    await reads[1];
+    expect(file()).toMatchObject({ content: 'three', loading: false });
+  });
+
+  it('a read sent before a save never puts the old text back, and the disk is read again', async () => {
+    const before = pending();
+    const stale = store().refreshAll();
+    store().edit(H, P, () => 'mine');
+    write.mockResolvedValueOnce({ path: P, size: 4, version: 'v2' });
+    const again = pending();
+    await store().save(H, P);
+    before('one', 'v1');
+    await stale;
+    await Promise.resolve();
+    expect(file()).toMatchObject({ content: 'mine', version: 'v2', conflict: null });
+    again('theirs', 'v3');
+    await vi.waitFor(() => expect(file()).toMatchObject({ content: 'theirs', loading: false }));
+  });
+
+  it('a disk that goes back to the text the edit started from is no longer a conflict', async () => {
+    store().edit(H, P, () => 'mine');
+    read.mockResolvedValueOnce(disk('theirs', 'v2'));
+    await store().invalidate(H, P, 'v2');
+    expect(file().conflict).not.toBeNull();
+    read.mockResolvedValueOnce(disk('one', 'v1'));
+    await store().invalidate(H, P);
+    expect(file()).toMatchObject({ conflict: null, dirty: true });
+  });
+});
+
 describe('autosave', () => {
   beforeEach(async () => {
     read.mockResolvedValueOnce(disk('one', 'v1'));

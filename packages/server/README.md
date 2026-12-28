@@ -76,7 +76,8 @@ Both go to the same host `spawnChat` action:
 ### Auth + pairing (REST)
 
 - `POST /api/auth/account` `{ clientType, deviceId, devicePublicKey }` with the `x-patch-local-admin` secret — bootstrap singleton account
-- `POST /api/auth/pair/start` `{ surfacePublicKey }` → `pairing.nonce` event
+- `POST /api/auth/pair/start` `{ short?, clientType? }` (authed) → `{ nonce, expiresAt, uri?, code? }`;
+  `clientType` is the only kind of device the code then pairs
 - `POST /api/auth/pair/complete` `<pairing.signed_credential payload>` →
   `{ credential }`. Stores the new surface in the registry.
 - `POST /api/auth/revoke` `{ id }` (authed) — revoke a surfaceId or host id

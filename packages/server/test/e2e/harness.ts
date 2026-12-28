@@ -58,6 +58,7 @@ import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.j
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
 // is its destructive sibling (create / rename / delete — file-ops.e2e.test.ts).
 import { handleHostFilesRequest } from '../../../host/src/hostFiles/handler.js';
+import { OpenFiles } from '../../../host/src/hostFiles/openFiles.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
 import { fakeAccountService, withAvailability } from '../../../host/src/testingAccountService.js';
@@ -295,6 +296,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     const hostHome = id === hostId ? patchHome : mkdtempSync(join(tmpdir(), 'patch-e2e-home-'));
     const hostClaudeRoot =
       id === hostId ? claudeRoot : mkdtempSync(join(tmpdir(), 'patch-e2e-claude-'));
+    const openFiles = new OpenFiles(id);
     const hostSdk = createMockSdkBackend({
       claudeProjectsRoot: hostClaudeRoot,
       ...(opts.turnDelayMs !== undefined ? { turnDelayMs: opts.turnDelayMs } : {}),
@@ -403,6 +405,10 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         send({ type: 'folders.list', hostId: id, roots: [], recent: [] });
       },
       onFrame: (event, send) => {
+        if (event.type === 'patch.host_files.open') {
+          openFiles.set(event.paths, send);
+          return;
+        }
         // Flap / server-restart loss simulation: swallow the frame before the
         // host acts on it, so the host never records the localId nor runs the
         // turn (see `dropNextInput`). One-shot per registered localId.
@@ -455,9 +461,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         const { chatId } = event as { chatId: string };
         if (hostDaemon.chatState.get(chatId)) hostDaemon.emitState(chatId);
       },
-      onDisconnected: () => {
-        /* nothing — the server resolves in-flight chats on its own onStatus */
-      },
+      // The server resolves in-flight chats on its own onStatus.
+      onDisconnected: () => openFiles.clear(),
     });
     hostLink.start();
     return {

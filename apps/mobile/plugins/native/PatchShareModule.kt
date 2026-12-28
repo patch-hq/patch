@@ -39,6 +39,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * what the composer's ordinary attachment path (downscale + upload) can always
  * read. A stream that cannot be copied is reported in `errors` by name, never
  * silently dropped (NO FALLBACK).
+ *
+ * The sender is any app on the phone, so a stream is opened only when another
+ * app's content provider serves it (SharedUri.kt).
  */
 class PatchShareModule(private val ctx: ReactApplicationContext) :
   ReactContextBaseJavaModule(ctx) {
@@ -163,6 +166,8 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
   }
 
   private fun copyToCache(uri: Uri, intentType: String?): WritableMap {
+    SharedUri.refusal(uri.scheme, uri.authority, SharedUri.ownAuthorities(ctx))
+      ?.let { throw SecurityException(it) }
     val resolver = ctx.contentResolver
     val name = (displayName(uri) ?: uri.lastPathSegment ?: "shared").replace('/', '_')
     // The provider's own type first; the intent's type only when it names one

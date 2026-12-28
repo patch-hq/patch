@@ -2968,12 +2968,12 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('GET /api/models returns the host catalogue, and maps a total failure to 502', async () => {
+  it('GET /api/models maps a total failure with nothing saved to 502, then returns the host catalogue', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      let ok = true;
+      let ok = false;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
@@ -3008,6 +3008,15 @@ describe('chat REST routes', () => {
           });
         }
       };
+      const bad = await built.app.inject({
+        method: 'GET',
+        url: '/api/models?hostId=d1',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      expect(bad.statusCode).toBe(502);
+      expect((bad.json() as { error: string }).error).toBe('oauth_unavailable');
+
+      ok = true;
       const res = await built.app.inject({
         method: 'GET',
         url: '/api/models?hostId=d1',
@@ -3017,15 +3026,6 @@ describe('chat REST routes', () => {
       const body = res.json() as { models: { id: string }[]; fetchedAt: string };
       expect(body.models.map((m) => m.id)).toEqual(['claude-opus-5']);
       expect(body.fetchedAt).toBe('2026-08-03T09:00:00.000Z');
-
-      ok = false;
-      const bad = await built.app.inject({
-        method: 'GET',
-        url: '/api/models?hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(bad.statusCode).toBe(502);
-      expect((bad.json() as { error: string }).error).toBe('oauth_unavailable');
     } finally {
       await built.app.close();
     }

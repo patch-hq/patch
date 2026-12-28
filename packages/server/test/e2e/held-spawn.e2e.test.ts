@@ -232,6 +232,39 @@ describe('e2e: a new chat held for an away host', () => {
     }
   }, 60_000);
 
+  it('a held chat the person deletes leaves nothing they wrote behind, whatever the host says of it later', async () => {
+    h = await startHarness({
+      hostBackoffMs: [900, 900],
+      refuseSpawn: { code: 'folder_not_found', message: 'Folder not found' },
+    });
+    const jwt = await h.mintSurface('srf-held-del');
+    const headers = { authorization: `Bearer ${jwt}` };
+    expect(h.dropHostLink()).toBe(true);
+    await h.waitHostOffline();
+    const { app } = h.built;
+    const payload = {
+      hostId: h.hostId,
+      folder: h.folder,
+      chatId: CHAT,
+      localId: CHAT,
+      prompt: 'a private first message',
+    };
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/chats', headers, payload })).statusCode,
+    ).toBe(202);
+    const gone = await app.inject({ method: 'DELETE', url: `/api/chats/${CHAT}`, headers });
+    expect(gone.statusCode).toBeLessThan(300);
+    const refusal = new Promise<void>((resolve) => {
+      h!.built.hostLink.onEvent((e, from) => {
+        if (from !== null && e.type === 'chat.error' && e.chatId === CHAT) resolve();
+      });
+    });
+    await h.waitHostOnline(8000);
+    await refusal;
+    await new Promise((r) => setTimeout(r, 200));
+    expect(h.built.newChatDrafts.list()).toEqual([]);
+  }, 40_000);
+
   it('a host that takes it on its return starts the chat and runs the first message', async () => {
     h = await startHarness({ hostBackoffMs: [900, 900] });
     const jwt = await h.mintSurface('srf-held-ok');

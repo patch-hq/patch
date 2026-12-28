@@ -591,6 +591,26 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
       expect((await m.evaluate(t, `localStorage.length`)).value).toBe(0);
     }, 30_000);
 
+    it('covers only the open sites of a chat held to them, and clears no other cookie', async () => {
+      const t = (await m.open({ url: `${fx.base}/account`, chatId: 'held' })).tabId;
+      await m.stateSet(t, {
+        cookies: [
+          { name: 'cs', value: 'tok123', url: fx.base },
+          { name: 'other', value: 'theirs', url: 'https://bank.example/' },
+        ],
+      });
+      const held = await m.stateGet(t, undefined, 'held');
+      expect(held.cookies.map((c) => c['name'])).toContain('cs');
+      expect(held.cookies.map((c) => c['name'])).not.toContain('other');
+      expect((await m.stateGet(t, undefined, 'another chat')).cookies).toEqual([]);
+
+      await m.stateClear(t, { cookies: true }, 'held');
+      const left = (await m.stateGet(t)).cookies.map((c) => c['name']);
+      expect(left).toContain('other');
+      expect(left).not.toContain('cs');
+      await m.stateClear(t, { cookies: true });
+    }, 30_000);
+
     it('saves state to a file (counts only, mode 600) and loads it into a fresh throwaway profile', async () => {
       const t = await open('/account');
       await m.stateSet(t, { cookies: [{ name: 'cs', value: 'tok123', url: fx.base }] });

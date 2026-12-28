@@ -12,6 +12,7 @@ import { HostFrames } from './host-frames/index.js';
 import { HostHello } from './host-hello.js';
 import { HostPresence } from './host-presence.js';
 import { HostReports } from './host-reports.js';
+import { OpenFiles } from './open-files.js';
 import { authenticate } from './hello.js';
 import { ChatHistory } from './history.js';
 import { CallRelay } from './call-relay.js';
@@ -85,6 +86,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   });
   connections.surfaceCalls.readRecordsFrom(() => calls.records());
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
+  const openFiles = new OpenFiles(hostLink);
   const history = new ChatHistory({
     logger,
     chatState,
@@ -152,6 +154,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     tasks: deps.tasks,
     reports,
     terminals,
+    openFiles,
     calls,
     surfaceCalls: connections.surfaceCalls,
   });
@@ -175,9 +178,11 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
         presence,
         tooOld,
         calls,
+        openFiles,
         surfaceFrames,
         helloTimeoutMs: deps.helloTimeoutMs,
         surfaceKeepalive: deps.surfaceKeepalive,
+        nowSec: deps.nowSec,
         authenticate: (sock, hello, log) =>
           authenticate(
             {
@@ -221,6 +226,9 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const unsubs = [
     chatState.onStatus((event) => chatRelay.broadcast(event)),
     hostLink.onEvent(hostFrames.handle),
+    hostLink.onHostStatus((hostId, status) => {
+      if (status === 'online') openFiles.hostReturned(hostId);
+    }),
     fanOutStoreChanges({ ...deps, connections }),
     // A call that begins after Patch Voice asked to follow its chat takes the follow up.
     connections.surfaceCalls.onChange((surfaceId) => {

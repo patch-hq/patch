@@ -3,8 +3,8 @@
 // A page loads in a frame or a browser tab that cannot attach a bearer, so access
 // rides in the query string:
 //   - `?link=`: a link from `links.ts`. A signed-in browser that opened the bare
-//     address is given one that may also save the page's state; "anyone with the
-//     link" sharing gives one that may only read.
+//     address is given one that may also save the page's state, but not act for
+//     the user; "anyone with the link" sharing gives one that may only read.
 // The bare address carries neither, so it needs sign-in: a surface asks for a
 // link with its credential before it loads one.
 
@@ -12,7 +12,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { PAGE_ACTIONS_PROTOCOL } from '@patch/wire';
 import { createLinks, type LinkRefusal, type LinkScope } from './links.js';
+import type { PresenceTracker } from './presence.js';
 import type { SealedStore } from './sealed-store.js';
 import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
 
@@ -82,7 +84,11 @@ export interface ArtifactLinks {
   ): void;
 }
 
-export function createArtifactLinks(artifactsDir: string, secret: Buffer): ArtifactLinks {
+export function createArtifactLinks(
+  artifactsDir: string,
+  secret: Buffer,
+  presence: Pick<PresenceTracker, 'protocolOf'>,
+): ArtifactLinks {
   const links = createLinks(secret);
   const same = (a: string, b: string): boolean => {
     // Lengths in BYTES: `timingSafeEqual` throws on unequal buffers, and 64
@@ -188,8 +194,15 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
         if (!guard(req, reply)) return reply;
         const { chatId, artifactId } = req.params;
         const { rev } = readShare(chatId, artifactId);
+        const { caller } = req;
+        const speaks =
+          caller.kind === 'surface'
+            ? presence.protocolOf(caller.accountId, caller.surfaceId)
+            : undefined;
+        // A surface known to be older does not send its page's actions, so the page's link must.
+        const old = speaks !== undefined && speaks < PAGE_ACTIONS_PROTOCOL;
         return reply.send({
-          url: linkUrl(chatId, artifactId, 'write', Date.now() + VIEW_TTL_MS, rev),
+          url: linkUrl(chatId, artifactId, old ? 'write' : 'save', Date.now() + VIEW_TTL_MS, rev),
         });
       },
     );

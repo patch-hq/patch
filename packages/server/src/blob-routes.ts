@@ -184,7 +184,7 @@ export function registerBlobRoutes(
       return serveContent(reply, {
         body:
           thumb.width !== undefined && isResizable(mime)
-            ? await resizeImage(bytes, mime, thumb.width)
+            ? await resizeImage(() => bytes, mime, thumb.width)
             : bytes,
         type: mime,
         cacheControl: IMMUTABLE,

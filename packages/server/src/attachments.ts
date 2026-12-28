@@ -173,7 +173,7 @@ async function sendStored(
 ): Promise<import('fastify').FastifyReply> {
   const thumb =
     width !== undefined && isResizable(sidecar.mimeType)
-      ? await resizeImage(readFileSync(dataPath), sidecar.mimeType, width)
+      ? await resizeImage(() => readFileSync(dataPath), sidecar.mimeType, width)
       : undefined;
   if (!thumb) reply.header('content-length', statSync(dataPath).size);
   return serveContent(reply, {

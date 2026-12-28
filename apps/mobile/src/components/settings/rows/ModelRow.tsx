@@ -2,12 +2,11 @@
 // host, so it is read across them; the saved value is always kept as an option, so a catalogue
 // that changed can never unpin it.
 
-import { catalogueHostId, useHostModels, usePresenceStore } from '@patch/client';
+import { saveSettings, useModelOptions } from '@patch/client';
 import React from 'react';
 import { hintOf, readValue, writeValue, type ModelEntry } from '@patch/wire/settings';
 import { OptionPicker } from '../../OptionPicker';
 import { Row } from '../../ui/Row';
-import { saveSettings } from '@patch/client';
 import { ErrorLine } from '../ui';
 import type { RowProps } from './shared';
 
@@ -27,18 +26,13 @@ export function ModelSelect({
   disabled?: boolean;
   onSelect: (id: string) => void;
 }): React.ReactElement {
-  const catalogueHost = usePresenceStore((s) => catalogueHostId(s.hosts));
-  const catalogue = useHostModels(catalogueHost);
-  const known = catalogue.models.some((m) => m.id === value);
-  const options =
-    value !== '' && !known
-      ? [{ id: value, label: value }, ...catalogue.models]
-      : [...catalogue.models];
+  const { options, problem } = useModelOptions(value);
   return (
     <Row
       title={label}
-      subtitle={catalogueHost === null ? 'The model list isn’t available yet' : hint}
-      subtitleTestID={`${testID}-no-host`}
+      {...(problem === null || problem.kind === 'error'
+        ? { subtitle: hint }
+        : { subtitle: problem.text, subtitleTestID: `${testID}-${problem.kind}` })}
       right={
         <OptionPicker
           testID={testID}
@@ -51,11 +45,8 @@ export function ModelSelect({
         />
       }
     >
-      {catalogueHost !== null && catalogue.status === 'error' ? (
-        <ErrorLine
-          testID={`${testID}-error`}
-          message={`Couldn’t load the model list: ${catalogue.error ?? 'unknown error'}`}
-        />
+      {problem?.kind === 'error' ? (
+        <ErrorLine testID={`${testID}-error`} message={problem.text} />
       ) : null}
     </Row>
   );

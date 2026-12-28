@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -365,6 +366,26 @@ describe('what a restricted run writes', () => {
     expect(ups()).toEqual([]);
     arrive([change({ id: 'b', file: 'b.md', text: file('project', 'b2'), rev: 2 })]);
     expect(read('b.md')).toContain('b2');
+  });
+
+  it('stays withheld when it puts the size and time of the file it edits back', async () => {
+    const when = new Date('2026-01-01T00:00:00Z');
+    const path = join(memoryDir(), 'a.md');
+    arrive([change({ id: 'a', file: 'a.md', text: file('project', 'good') })]);
+    utimesSync(path, when, when);
+    sync.afterTurn(folder);
+    const run = await chat(true);
+    put('a.md', file('project', 'evil'));
+    utimesSync(path, when, when);
+    run.say({ type: 'idle' });
+    run.say(exited);
+    sync.afterTurn(folder);
+    arrive([change({ id: 'b', file: 'b.md', text: file('project', 'other') })]);
+    restart();
+    await sync.connected();
+    sync.resumed();
+    sync.afterTurn(folder);
+    expect(ups()).toEqual([]);
   });
 
   it('leaves what was written before it, and after a person’s message, to be reported', async () => {

@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react-native';
 import {
   hostNameOf,
   useHostName,
+  useJobDefaultLabel,
   usePresenceStore,
   withAction,
   withActionKind,
@@ -18,6 +19,7 @@ import { useFolderStore } from '../../stores/folderStore';
 import { buildRecentFolders } from '../../lib/folderPicker';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { FolderPickerSheet } from '../FolderPickerSheet';
+import { ModelPicker } from '../ModelPicker';
 import { OptionPicker } from '../OptionPicker';
 import { Chip, Field, Hint, Pills, type SectionProps } from './fields';
 
@@ -28,7 +30,6 @@ const whereOf = (d: JobDraft): Where => (d.action.type === 'continue' ? 'spawn' 
 interface Props extends SectionProps {
   /** The host and folder a job placed nowhere starts on. */
   place: { hostId: string; folder: string };
-  models: Array<{ id: string; label: string }>;
 }
 
 function FolderPicker({ draft, update }: SectionProps) {
@@ -126,24 +127,20 @@ function ChatRecipient({ draft, update }: SectionProps) {
   );
 }
 
-function ModelFields({ draft, update, models }: SectionProps & Pick<Props, 'models'>) {
+function ModelFields({ draft, update }: SectionProps) {
   const { action } = draft;
   const spawns = action.type === 'spawn' || action.type === 'continue';
   const model = spawns ? (action.model ?? '') : '';
   const account = spawns ? (action.preferredAccountId ?? '') : '';
+  const hostId = spawns ? action.hostId.trim() : '';
+  const jobDefault = useJobDefaultLabel(hostId === '' ? null : hostId);
   const { options, choosable } = useAccountChoice({
     pinnedId: account,
     ranOnId: null,
     model,
-    hostId: spawns ? action.hostId || null : null,
+    hostId: hostId || null,
   }).choice;
   if (!spawns) return null;
-  // A saved model stays offered when the list does not hold it, so editing another field cannot change it.
-  const modelOptions = [
-    { id: '', label: 'Host default' },
-    ...(model && !models.some((m) => m.id === model) ? [{ id: model, label: model }] : []),
-    ...models,
-  ];
   const accountOptions = options.map((o) => ({
     id: o.id ?? '',
     label: o.detail ? `${o.label} · ${o.detail}` : o.label,
@@ -151,15 +148,15 @@ function ModelFields({ draft, update, models }: SectionProps & Pick<Props, 'mode
   return (
     <>
       <Field label="Model">
-        {action.hostId.trim() === '' ? (
+        {hostId === '' ? (
           <Hint>Pick a folder first — models are per host.</Hint>
         ) : (
-          <OptionPicker
+          <ModelPicker
+            variant="field"
+            hostId={hostId}
             testID="job-spawn-model"
-            selectedId={model}
-            selectedLabel={modelOptions.find((m) => m.id === model)?.label ?? model}
-            emptyText="No models on this host."
-            options={modelOptions}
+            selected={model === '' ? null : model}
+            lead={{ label: jobDefault, onPick: () => update((d) => withModel(d, '')) }}
             onSelect={(id) => update((d) => withModel(d, id))}
           />
         )}
@@ -181,7 +178,7 @@ function ModelFields({ draft, update, models }: SectionProps & Pick<Props, 'mode
 }
 
 /** Where the job's work happens: a new chat, an existing one, or a script on a host. */
-export function ActionTarget({ draft, update, place, models }: Props): React.ReactElement {
+export function ActionTarget({ draft, update, place }: Props): React.ReactElement {
   const choose = (to: Where): void =>
     update((d) => {
       if (whereOf(d) === to) return d;
@@ -206,7 +203,7 @@ export function ActionTarget({ draft, update, place, models }: Props): React.Rea
       <FolderPicker draft={draft} update={update} />
       <ChatRecipient draft={draft} update={update} />
       {/* A script fire runs no agent, so it has no model to pick. */}
-      <ModelFields draft={draft} update={update} models={models} />
+      <ModelFields draft={draft} update={update} />
     </>
   );
 }

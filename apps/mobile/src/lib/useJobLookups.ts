@@ -1,5 +1,5 @@
 // What the job editor offers choices from: the account's jobs (groups, follow
-// targets), its webhook addresses, and the skills and models of the host the
+// targets), its webhook addresses, and the skills of the host the
 // action runs on. The jobs and addresses are the device's copies.
 
 import React from 'react';
@@ -32,12 +32,8 @@ const NO_SKILLS = {
   skills: [] as string[],
   paths: undefined as Record<string, string> | undefined,
 };
-const NO_MODELS: Array<{ id: string; label: string }> = [];
 
-export function useJobLookups(
-  skillScope: { hostId: string; folder: string },
-  modelHostId: string | null,
-) {
+export function useJobLookups(skillScope: { hostId: string; folder: string }) {
   const jobs = (useJobs().jobs as Job[] | undefined) ?? NO_JOBS;
   const addresses = useAddresses() ?? NO_ADDRESSES;
   const { hostId, folder } = skillScope;
@@ -49,10 +45,5 @@ export function useJobLookups(
     },
     NO_SKILLS,
   );
-  const models = useAsked(
-    modelHostId,
-    async (id) => (await api.models(id)).models ?? [],
-    NO_MODELS,
-  );
-  return { jobs, addresses, skills, models };
+  return { jobs, addresses, skills };
 }

@@ -2,7 +2,7 @@
 // download and verify now, install later, from disk, with the server gone.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pruneStaged, stageUpdate, stagedBuild } from '../../src/update/stage.js';
@@ -88,6 +88,15 @@ describe('stageUpdate', () => {
     await stageUpdate({ ...base(), version: '0.2.1', fetchImpl: release(dir, '0.2.1') });
     expect(stagedBuild(home, '0.2.0')).toBeNull();
     expect(stagedBuild(home, '0.2.1')).not.toBeNull();
+  });
+});
+
+describe('stagedBuild', () => {
+  it('finds nothing for a name that is not a version, even where a ready build sits', () => {
+    mkdirSync(join(home, 'outside', 'build'), { recursive: true });
+    writeFileSync(join(home, 'outside', '.staged-ready'), '');
+    writeFileSync(join(home, 'outside', 'build', 'install'), '');
+    expect(stagedBuild(home, '../outside')).toBeNull();
   });
 });
 

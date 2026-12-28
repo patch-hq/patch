@@ -105,6 +105,13 @@ test('the Mac app is published only once checked, and only after its own commit 
   );
 });
 
+test("the Mac app's first run passes before the app is signed", () => {
+  const { build } = macJobs;
+  assert.match(build, /PATCH_E2E_THIS_COMPUTER: '1'/);
+  assert.ok(build.indexOf('name: mac-app-unsigned') < build.indexOf('e2e:first-run'));
+  assert.deepEqual(needsOf(macJobs.sign), ['build']);
+});
+
 test('mac-app.yml runs only a commit on main, or the branch a rehearsal is of', () => {
   assert.deepEqual(needsOf(macJobs.build), ['commit']);
   assert.deepEqual(needsOf(macJobs.sign), ['build']);
@@ -178,7 +185,7 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
 
 test('the tests job grants every permission a job in the workflows it calls asks for', () => {
   const granted = /\n    permissions:\n((?:      .*\n)+)/.exec(jobs.tests)[1];
-  for (const called of ['test.yml', 'desktop-first-run.yml']) {
+  for (const called of ['test.yml']) {
     for (const [, block] of read(`.github/workflows/${called}`).matchAll(
       /\n    permissions:\n((?:      .*\n)+)/g,
     )) {

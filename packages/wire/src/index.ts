@@ -21,14 +21,17 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * unless its `job` source says `access`, and what a restricted chat sends or schedules says `restricted`;
  * a host holds no credential and asks the server for each one as it uses it (`credential.request`)
  * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22); a search takes `folders`, `first` and `outsideProjects` (23);
- * a host keeps a chat's switched-off tools and starts a spawned chat with its parent's (`disabledTools`, 24). A peer below the minimum is
+ * a host keeps a chat's switched-off tools and starts a spawned chat with its parent's (`disabledTools`, 24), and a chat a job starts, a linked chat
+ * and a moved chat too (25); a surface sends what is done on an artifact's page itself (26). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 24;
+export const WIRE_PROTOCOL_VERSION = 26;
 export const MIN_HOST_PROTOCOL = 20;
 export const MIN_SERVER_PROTOCOL = 21;
 /** The host protocol from which a spawned chat is started with `disabledTools` off. An older host would drop them. */
 export const DISABLED_TOOLS_PROTOCOL = 24;
+/** The host protocol that reads `disabledTools` on `chat.spawn_request` and `chat.moved`. An older host would drop them. */
+export const START_TOOLS_OFF_PROTOCOL = 25;
 /**
  * The server protocol from which a surface may send `folders`, `first` and `outsideProjects` on a search. A server below it
  * either drops them (it reads with `decodeCompat`) or refuses the whole request (one that still decodes strictly),
@@ -36,6 +39,12 @@ export const DISABLED_TOOLS_PROTOCOL = 24;
  * without folders, so no host version is checked.
  */
 export const HOST_SEARCH_FIELDS_PROTOCOL = 23;
+/**
+ * The surface protocol from which the surface framing an artifact's page sends the page's actions, once the user
+ * presses Send on its own control. A page shown by an older surface sends them itself, by its link; that form goes
+ * when `MIN_SURFACE_PROTOCOL` reaches this.
+ */
+export const PAGE_ACTIONS_PROTOCOL = 26;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.

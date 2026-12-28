@@ -16,10 +16,12 @@ import {
 } from '../areas/connections.js';
 import type { PresenceTracker } from '../presence.js';
 import { IngressReader } from '../wire-ingress.js';
+import { expiredFrame } from './hello.js';
 import { HOST_CONN } from './host-hello.js';
 import type { SurfaceFrames } from './surface-frames/index.js';
 import { sendControlError } from './surface-frames/table.js';
 import type { CallRelay } from './call-relay.js';
+import type { OpenFiles } from './open-files.js';
 import type { TooOldLog } from './too-old-log.js';
 import type { DeviceNetworks } from '../device-networks.js';
 import {
@@ -47,6 +49,7 @@ export interface ConnectionDeps {
   presence: Pick<PresenceTracker, 'offline'>;
   /** Told when a surface's last connection closes, so the hosts holding its calls can drop their lines. */
   calls: Pick<CallRelay, 'surfaceGone'>;
+  openFiles: Pick<OpenFiles, 'gone'>;
   /** Authenticate a first frame: the surface, `HOST_CONN` for a host, or null once the socket is closed. */
   authenticate: (
     socket: WebSocket,
@@ -59,6 +62,8 @@ export interface ConnectionDeps {
   helloTimeoutMs?: number;
   /** How often a surface's socket is pinged, and how long it may stay silent (override for tests). */
   surfaceKeepalive?: { pingIntervalMs: number; silenceTimeoutMs: number };
+  /** Override clock for tests (returns unix seconds). */
+  nowSec?: () => number;
 }
 
 /** True when a raw first frame is JSON that says it is a hello (so a schema failure means an old client). */
@@ -74,14 +79,17 @@ function isHelloShaped(raw: Buffer): boolean {
  * A surface's connection can die without a close (a phone that left the
  * network, a laptop that slept): ping it, and drop it once it stops answering.
  * Left open it held every frame sent to it, and read as connected for as long as
- * TCP took to notice, which behind a proxy is never.
+ * TCP took to notice, which behind a proxy is never. The same tick calls
+ * `onExpired` once the credential the surface signed in with has run out.
  */
 function keepSurfaceAlive(
   deps: ConnectionDeps,
   socket: WebSocket,
   conn: ConnectedSurface,
   log: Logger,
+  onExpired: () => void,
 ): void {
+  const nowSec = deps.nowSec ?? ((): number => Math.floor(Date.now() / 1000));
   const { pingIntervalMs, silenceTimeoutMs } = deps.surfaceKeepalive ?? {
     pingIntervalMs: SURFACE_PING_INTERVAL_MS,
     silenceTimeoutMs: SURFACE_SILENCE_TIMEOUT_MS,
@@ -91,6 +99,12 @@ function keepSurfaceAlive(
     lastAlive = Date.now();
   };
   const timer = setInterval(() => {
+    if (conn.expiresAt !== null && nowSec() >= conn.expiresAt) {
+      log.info({ surfaceId: conn.surfaceId }, 'surface credential expired; closing its socket');
+      clearInterval(timer);
+      onExpired();
+      return;
+    }
     if (Date.now() - lastAlive > silenceTimeoutMs) {
       log.warn(
         { surfaceId: conn.surfaceId, silentMs: Date.now() - lastAlive },
@@ -224,7 +238,14 @@ export function onConnect(
           }
           authed = conn;
           state = 'authed';
-          keepSurfaceAlive(deps, socket, conn, log);
+          keepSurfaceAlive(deps, socket, conn, log, () => {
+            try {
+              socket.send(expiredFrame());
+            } catch (err) {
+              log.warn({ err: (err as Error).message }, 'auth.expired not sent');
+            }
+            closeOnce(CLOSE_AUTH_FAILED, AUTH_CLOSE_REASONS.expired);
+          });
           const drained = pending.splice(0, pending.length);
           for (const buffered of drained) {
             if (state !== 'authed') break;
@@ -282,6 +303,7 @@ export function onConnect(
     if (authed) {
       const conn = authed;
       const lastForSurface = deps.connections.removeConn(conn);
+      deps.openFiles.gone(conn);
       log.info({ surfaceId: conn.surfaceId, lastForSurface, ...closeInfo }, 'ws close');
       // A second window closing must not mark the whole surface offline.
       if (lastForSurface) {

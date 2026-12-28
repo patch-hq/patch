@@ -4,6 +4,8 @@ import { type ActivityReader, createActivityReader } from '../activity.js';
 import { ScreenMode } from '@patch/wire';
 import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
 import { authed, called } from '../http/authed.js';
+import { mayReachAccount, seenBy } from '../chat-routes/shared.js';
+import type { ReachGate } from '../reach-gate.js';
 import type { CoreArea } from './core.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -25,7 +27,11 @@ export interface ActivityArea {
  * What the account has been doing, for an agent's own `patch_activity`: the user's
  * messages and sessions, and whether an agent is driving a host's browser.
  */
-export function buildActivityArea(app: FastifyInstance, core: CoreArea): ActivityArea {
+export function buildActivityArea(
+  app: FastifyInstance,
+  core: CoreArea,
+  gate: ReachGate,
+): ActivityArea {
   const { registry, accountDir, hostLink, store } = core;
   const activityLog = new ActivityLog(accountDir);
   const reader = createActivityReader({
@@ -49,11 +55,14 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
 
   app.get(
     '/api/browser-use',
-    called(async () => ({ hosts: await browserUse.statusAll() })),
+    called(async (req, reply, caller) =>
+      mayReachAccount(gate, req, reply, caller) ? { hosts: await browserUse.statusAll() } : reply,
+    ),
   );
   app.post(
     '/api/browser-use/:hostId/stop',
-    called(async (req, reply) => {
+    called(async (req, reply, caller) => {
+      if (!mayReachAccount(gate, req, reply, caller)) return reply;
       const { hostId } = req.params as { hostId: string };
       try {
         return await browserUse.stop(hostId);
@@ -104,7 +113,7 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
   // account-wide case, which needs no chat-specific routing.
   app.get(
     '/api/activity',
-    called(async (req, reply) => {
+    called(async (req, reply, caller) => {
       const q = req.query as Record<string, string | undefined>;
       const until = q.until !== undefined ? Number(q.until) : Date.now();
       const since = q.since !== undefined ? Number(q.since) : until - DAY_MS;
@@ -128,6 +137,7 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
         return await reader.query({
           since,
           until,
+          sees: await seenBy(gate, caller),
           ...(messagesCursor !== undefined ? { messagesCursor } : {}),
           ...(includeSessions ? { includeSessions } : {}),
           ...(sessionsCursor !== undefined ? { sessionsCursor } : {}),

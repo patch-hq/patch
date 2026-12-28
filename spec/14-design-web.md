@@ -769,7 +769,7 @@ a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
 written back (debounced, and on `pagehide`) with `PUT
 /api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
-was opened with. Saving needs a bearer or a link with write
+was opened with. Saving needs a bearer or a link with save
 scope; a page opened by a link that only reads (a share link, or the one a
 surface shows it with) is served a shim that
 keeps its state for the visit and never calls the server, and a `PUT` with such
@@ -792,8 +792,9 @@ the app gets the bare address: the `patch_artifact` tool hands the agent
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
-returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
-days. The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
+returns: a `?link=` (`01-server.md` § Links) with save scope that lasts seven
+days: it reads the page and keeps the page's state, and cannot act for the user.
+The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
 and moves only to that artifact's own address, so a link cannot choose where the
 credential is sent. Without a credential, its Open Patch link goes to the artifact's tab in the
 app, which is what shows once the person has signed in. To give anyone else access, the tab's address row has a Share control: one
@@ -829,20 +830,38 @@ server (`PUT /api/chats/:id/artifacts/:artifactId/data`). A file that stays unre
 for five seconds is told to the chat once, and the page keeps what it had. Every page
 the server serves has a `patch` object: `patch.data`; `patch.on('data' | 'saved' |
 'sent', f)`; `patch.acts`, whether this link may act; `patch.waiting`, how many actions
-have yet to reach the server. A page that does not listen for `data` reloads
+have yet to be taken. A page that does not listen for `data` reloads
 when it changes. While it is in view a page holds one event stream (`GET
 …/artifact/:artifactId/live`), and on coming back is given what it missed.
 
-Page actions. What the user does in a page reaches its chat in the messages of the MCP
-Apps standard, posted to `…/artifact/:artifactId/ui`. `patch.state(value)`
-(`ui/update-model-context`) replaces what the agent will next be told of the page and
-wakes nobody. `patch.act(name, detail)` (`ui/message`) wakes the agent when the page
+Page actions. What the user does in a page reaches its chat in two ways.
+`patch.state(value)` (`ui/update-model-context` of the MCP Apps standard, posted to
+`…/artifact/:artifactId/ui` by the page's link) replaces what the agent will next be told
+of the page and wakes nobody. `patch.act(name, detail)` wakes the agent when the page
 declares that name with `wake: true`, in a JSON script with the id `patch-actions`; one
 declared without it sends nothing, and an undeclared one throws. The page decides what
-wakes its agent, so ticking ten ingredients can wake nobody. Actions are gathered until
-three seconds pass without another (fifteen at most) and arrive as one message with the
-latest state, marked as coming from the page. An action is held in the page until the
-server has it, and only something the user did can wake the agent.
+wakes its agent, so ticking ten ingredients can wake nobody.
+
+Only the user can wake the agent, and script in the page is not the user, so an action is
+never sent by the page. The page asks the surface that shows it (`patch:artifact-action`,
+by `postMessage`), which shows the exact text on a bar of its own outside the page, with
+Discard and Send. Several asked for together are one list and one Send. Send does nothing
+for half a second after the list changes, so a page cannot swap the words under a press.
+On Send the surface posts each to `POST …/artifact/:artifactId/action` with its own
+credential and tells the page the outcome. The server takes an action only if the page as
+published declares it as waking, written as its name alone or its name and its detail in
+JSON, on one line; anything else is a 403 `action_not_declared`. The declaration is read
+from the published HTML, so one the page adds by script does not count. A link never sends
+an action: 403 `surface_must_send`. A page open in a browser tab of its own has no surface,
+so `patch.acts` is false there. Actions are gathered until three seconds pass without
+another (fifteen at most) and arrive as one message with the latest state, marked as coming
+from the page.
+
+A surface below protocol 26 does not send for its page. While `MIN_SURFACE_PROTOCOL` allows
+one, `…/view` gives a surface that last connected with such a protocol a link with write
+scope, by which the page posts its actions to `…/ui` (`ui/message`) itself. The server holds
+them to the same declaration, but cannot tell the user's tap from the page's script. This
+goes when the minimum reaches 26.
 
 The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
 and a search. Artifacts lists every chat's, newest first, without archived ones and
@@ -1676,12 +1695,12 @@ Data-forward. Most jobs are created by the agent (it calls `patch_job_create`); 
   - JSONata filter shown raw — agent-generated, but visible for inspection. Humans don't typically edit; if they do, it's an advanced action.
   - Action — two axes: where (`spawn` a new chat each fire / `ensure` one persistent chat created once then reused / `message` an existing chat) and what (run a `skill` / run a `prompt`). Picking `ensure` shows the same folder picker as `spawn` plus a hint that the first fire creates the chat and later fires reuse it (`08-triggers-and-jobs.md` § Action).
   - Folder (for `spawn` and `ensure`) is a Host select (only with more than one host; changing it clears the folder and opens the picker on the new host) beside a field reading the chosen folder's name with its short path, which opens the same folder picker the new-chat flow uses (§8, `04-chats-and-folders.md` § Folders) over that host's projects: its configured project folders (Settings → Project folders) first, then folders seen in existing chats on it; any other folder on the host is typed or browsed to there. The same field serves a script action's folder and a gate's folder. The folders-seen-in-chats half obeys the recent-folder selection rule (`04-chats-and-folders.md` § Folders), so patch's own special-thread working dirs and other non-project paths are never listed; a host's configured roots bypass it, as everywhere else. Picking a folder picks the host, and that pair is stored on the action as `hostId` + `folder` (`08-triggers-and-jobs.md` § Action). A new job seeds the folder to the most-recently-used (host, folder) pair drawn from that same filtered set — never a special thread's folder, however recently that thread ran — the same seed the new-chat picker uses (§8), and to nothing at all when there is no such pair; a job already saved against a folder the picker would not offer still shows that folder, as the ad-hoc path it now is, rather than silently losing it; a `spawn` or `ensure` action saved with no folder or no host is blocked client-side with a clear message, matching the API's own rule (`08-triggers-and-jobs.md` § Action).
-  - Model (for `spawn` and `ensure`) is a dropdown of the chosen host's live model catalogue — the same list `GET /api/models` serves the new-chat picker (§ Model selector) — reloaded when the chosen host changes and offering nothing until a host is chosen. Unlike that picker it leads with a `Host default` row, and a new job starts on it: a job is stored configuration that fires for months, so storing no model — leaving each fire to take whatever the host is currently last used on (`08-triggers-and-jobs.md` § Action) — is a distinct choice the user must be able to make and return to, where a new chat resolves the same thing once, at spawn. A saved model is always kept as an option even where the catalogue hasn't loaded, so editing an unrelated field never silently drops it. Not offered for `message`, which takes its model from the chat it delivers into.
+  - Model (for `spawn` and `ensure`) is the New chat model picker (§ Model selector) over the chosen host's catalogue — the same search, Recent, provider groups and loading, error and Retry states — reloaded when the chosen host changes and disabled until a host is chosen. It leads with one extra row, `Job default · <short name>`, naming the account's "Default model for jobs" (above the jobs list), and a new job starts on it: a job is stored configuration that fires for months, so storing no model — leaving each fire to take the account's job default (`08-triggers-and-jobs.md` § Action) — is a distinct choice the user must be able to make and return to, where a new chat resolves the same thing once, at spawn. The row stays above the list while searching and when the list failed to load; the closed control reads it while nothing is pinned, and the model's short name otherwise. A saved model is always kept — shown on the control and ticked in the list even where the catalogue lacks it — so editing an unrelated field never silently drops it. A job runs later, so a provider that is out of credit now is still choosable. Not offered for `message`, which takes its model from the chat it delivers into.
   - Start on account (for `spawn` and `ensure`), under Model, when the model's backend has more than one account: `Automatic` first, then each shared account; a saved account the list no longer holds reads as Automatic.
   - Recipient chat picker (for `message`). Pinned chats are listed first, in a `Pinned` group ordered most-recently-pinned first (`04-chats-and-folders.md` § Pinning), so a job that delivers into a pinned chat — the way to launch one from a job — finds it without scanning every chat; the rest follow in a second group.
   - Skill is a dropdown of the skills available in the action's target folder — its `.claude/skills/*` (for `spawn`/`ensure` the chosen folder on the chosen host; for `message` the recipient chat's folder on its own host). The list is fetched from `GET /api/skills?hostId=&folder=`, which the server round-trips to that host (the host owns the project filesystem). An already-saved skill is always kept as an option even if the list hasn't loaded. An action carries a skill, a prompt, or both (`08-triggers-and-jobs.md` § Action).
   - Prompt is a multi-line field sized for what jobs actually carry — a prompt is often several paragraphs of instructions, so the box opens tall enough to read and edit one without scrolling a two-line slot, and can be dragged taller still. It resizes only vertically; widening it would break it out of the form column.
-  - Permission mode (for `spawn` only) is a dropdown of the modes in `02-host.md` § Permission mode, labelled as in the composer's approval-mode control (§ Composer). Unlike Model it has no `Host default` row: a job runs unattended, so following the host would let someone changing their own host's mode silently change how the job behaves (`08-triggers-and-jobs.md` § Action). A new job starts on Auto, which is also what a job storing no mode shows.
+  - Permission mode (for `spawn` only) is a dropdown of the modes in `02-host.md` § Permission mode, labelled as in the composer's approval-mode control (§ Composer). Unlike Model it has no `Job default` row: a job runs unattended, so following the host would let someone changing their own host's mode silently change how the job behaves (`08-triggers-and-jobs.md` § Action). A new job starts on Auto, which is also what a job storing no mode shows.
   - Hide chat from sidebar sets the action's `startHidden` flag, which puts each chat the job creates into Hidden (`08-triggers-and-jobs.md` § Action). It is a toggle, not a checkbox — the form has boolean fields and § Controls governs all of them, so the switch sits inline on one line with its label beside it, never stacked caption-above-input like the text fields around it. The label is the setting's name alone; what `startHidden` then does is the spec's business, not a caption's (§ Copy — no helper text). Drawn for `spawn` and `ensure`, the two actions that create a chat; `message` addresses an existing chat, so the control is not drawn for it at all rather than drawn dead.
   - Notify when job complete is the second such toggle, beside the first and following every rule above, and it is the one boolean on this form that starts ON: unticking it writes the action's `notifyOnComplete: false`, which stops the job's chats ringing the completion doorbell (`09-notifications.md` § Chat completion). Ticked is therefore the absent-field state, and unticking it is what writes something. Drawn for the same two actions as Hide chat from sidebar, for the same reason.
   - Send agent trigger payload is a toggle that sits directly under Skill, above Prompt — it only matters when a Skill is set with no Prompt, so it is drawn next to the field it qualifies rather than among the toggles after Permission mode. It follows every rule above, and is the second toggle that starts ON: unticking it writes the action's `includePayload: false`, which stops the trigger's event JSON being appended after the prompt (`08-triggers-and-jobs.md` § Action). Ticked is the absent-field state. Drawn for all three chat-delivering actions (`spawn`, `ensure`, `message`) and not for `script`, which has no prompt. Mobile draws the same toggle.
@@ -1738,7 +1757,7 @@ helper text.
   with its secret), so the prompt or code on the other device closes too; a
   withdrawal that fails is logged.
 - Paste a token is for the very first sign-in of an account that has no
-  signed-in device (`patch auth bootstrap`), and is where asking lands when the
+  signed-in device (`patch-server credential`), and is where asking lands when the
   server has no account. Titled `Paste a token`, with the box. A well-formed
   JWT (3-part, with a `surface_id` claim) is checked with the server
   (`GET /api/auth/me`) and signs in as soon as it is accepted. One the server

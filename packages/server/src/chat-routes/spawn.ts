@@ -9,6 +9,7 @@ import {
   backendUsable,
   isReservedSpecialThread,
   pickAvailableModel,
+  START_TOOLS_OFF_PROTOCOL,
   type ChatErrorCode,
   type ChatSpawnRequestEvent,
   type Open,
@@ -16,9 +17,7 @@ import {
 } from '@patch/wire';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
 import { authed } from '../http/authed.js';
-import type { HostCalls } from './host-call.js';
 import { NOT_A_CHAT_ID, safeChatId } from '../chat-id.js';
-import { requestModels } from './catalog.js';
 import { draftRefused } from '../held-refusal.js';
 import type { ChatRoutesDeps } from './index.js';
 
@@ -65,11 +64,7 @@ interface Waiter {
   timer: NodeJS.Timeout;
 }
 
-export function registerSpawnRoutes(
-  app: FastifyInstance,
-  deps: ChatRoutesDeps,
-  calls: HostCalls,
-): void {
+export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   const waiting = new Map<string, Waiter>();
 
   const settle = (chatId: string, result: SpawnFailure | 'spawned'): boolean => {
@@ -133,7 +128,6 @@ export function registerSpawnRoutes(
         event.chatId,
         `The host could not start this chat: ${why}.${where}${lost}`,
       );
-      deps.heldRefusal.spawns.forget(event.chatId);
       if (state) deps.broadcastChatState?.(state);
     } catch (err) {
       deps.logger.error(
@@ -156,6 +150,8 @@ export function registerSpawnRoutes(
         deps.logger.warn({ hostId, folder }, 'POST /api/chats rejected: unregistered hostId');
         return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       }
+      // What the person switched off in the chat this one continues stays off in it.
+      let toolsOff: string[] = [];
       if (continuedFrom !== undefined) {
         const old = await deps.roster.get(continuedFrom);
         if (!old) {
@@ -168,6 +164,20 @@ export function registerSpawnRoutes(
             error: 'already_continued',
             message: 'That chat already continues in a newer chat; carry on from that one',
             continuedIn: old.continuedIn,
+          });
+        }
+        toolsOff = old.disabledTools ?? [];
+        // The row moves before the host hears of it, so a host that would drop the list is refused
+        // here. A new chat's spawn is refused where it leaves for the host.
+        if (
+          isReservedSpecialThread(continuedFrom) &&
+          old.hostId !== hostId &&
+          toolsOff.length > 0 &&
+          (deps.hostLink.protocolOf(hostId) ?? 0) < START_TOOLS_OFF_PROTOCOL
+        ) {
+          return reply.code(409).send({
+            error: 'capability_unsupported',
+            message: `${deps.registry.hostLabel(hostId)} is offline or too old to keep this chat's switched-off tools off. Bring it online and update it. Nothing was moved.`,
           });
         }
       }
@@ -190,7 +200,7 @@ export function registerSpawnRoutes(
           .send({ chatId: existing.chatId, folder: existing.folder, status: 'pending' });
       }
 
-      const model = parsed.data.model ?? (await availableDefault(auth.surfaceId, hostId));
+      const model = parsed.data.model ?? (await availableDefault(hostId));
       const chatId = parsed.data.chatId ?? deps.idGenerator();
       const frame: ChatSpawnRequestEvent = {
         type: 'chat.spawn_request',
@@ -210,6 +220,7 @@ export function registerSpawnRoutes(
         ...(parsed.data.preferredAccountId !== undefined
           ? { preferredAccountId: parsed.data.preferredAccountId }
           : {}),
+        ...(toolsOff.length > 0 ? { disabledTools: toolsOff } : {}),
       };
 
       if (!deps.hostLink.isOnline(hostId)) {
@@ -284,13 +295,13 @@ export function registerSpawnRoutes(
   );
 
   /** The account default, moved to the first model with an account that can run it on this host. */
-  async function availableDefault(surfaceId: string, hostId: string): Promise<string | undefined> {
+  async function availableDefault(hostId: string): Promise<string | undefined> {
     const preferred = deps.defaultModel?.();
     if (preferred === undefined || !deps.accountReport) return preferred;
     const reportFor = (backendId: string) => deps.accountReport!(hostId, backendId);
     if (backendUsable(reportFor(backendIdForModel(preferred)))) return preferred;
-    const catalogue = await requestModels(calls, surfaceId, hostId);
-    if (catalogue === 'timeout') {
+    const catalogue = await deps.modelCatalogues.read(hostId);
+    if (catalogue === 'unanswered') {
       deps.logger.warn(
         { hostId, preferred },
         'catalogue did not answer; keeping the default model',

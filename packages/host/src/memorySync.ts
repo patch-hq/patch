@@ -107,6 +107,16 @@ export function createMemorySync(deps: MemorySyncDeps) {
     writeFileSync(tmp, JSON.stringify(manifest), 'utf8');
     renameSync(tmp, manifestPath);
   };
+  /**
+   * Files last found equal to the server's, by their size and mtime. This sync is their only owner: a file read again
+   * is one whose size or mtime moved, and a report that finds one unchanged skips reading it (every turn's end and every
+   * reconnect reads every file otherwise). A file reported as new or changed is not here, so it is read next time too.
+   */
+  const inStep = new Map<string, string>();
+  const stamp = (path: string): string => {
+    const st = statSync(path);
+    return `${st.size}:${st.mtimeMs}`;
+  };
   const memoryDir = (dir: string): string => join(projectsRoot, dir, 'memory');
   const slot = (dir: string, file: string): string => `${dir}/${file}`;
   const filesIn = (dir: string): string[] => {
@@ -299,11 +309,18 @@ export function createMemorySync(deps: MemorySyncDeps) {
     const present = new Set(filesIn(dir));
     const put: { id?: string; file: string; text: string }[] = [];
     for (const file of present) {
-      const text = readFileSync(join(memoryDir(dir), file), 'utf8');
-      const held = manifest.files[slot(dir, file)];
+      const path = join(memoryDir(dir), file);
+      const key = slot(dir, file);
+      const held = manifest.files[key];
+      const seen = stamp(path);
+      // A withheld file is always read: whoever wrote it could have put its size and mtime back.
+      if (held !== undefined && !manifest.withheld[key] && inStep.get(key) === seen) continue;
+      const text = readFileSync(path, 'utf8');
       // Back to the synced text, so there is nothing left to withhold.
-      if (held?.hash === hashOf(text)) delete manifest.withheld[slot(dir, file)];
-      else if (manifest.withheld[slot(dir, file)]) continue;
+      if (held?.hash === hashOf(text)) {
+        inStep.set(key, seen);
+        delete manifest.withheld[key];
+      } else if (manifest.withheld[key]) continue;
       else put.push({ ...(held === undefined ? {} : { id: held.id }), file, text });
     }
     // A withheld file that was never synced and is gone leaves its name free.
