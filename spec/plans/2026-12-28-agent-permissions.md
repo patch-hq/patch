@@ -48,6 +48,12 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - The host's own key files stay a flat refusal: they are acting as someone else.
 - Always reaching its own chats does not let a chat widen its own freedom: a wider permission mode or trusting a folder asks, for its own chat too.
 - Where the old switch was the only thing stopping an agent, "open" means what an agent could do with it off.
+- An approved update or stop of a computer carries through the restart it causes: it runs once, and the chat that asked is told how it went.
+
+## Cutover
+
+- `packages/wire/src/needs-person.ts` goes once nothing answers `host_only`. A `needs_person` that is left covers only what no agent may do.
+- `spec/02-host.md` (routes that change the host for every chat) and `spec/10-auth.md` § Callers are rewritten: an agent asks, for folders, components, Claude's MCP servers, stop, update, clean and diagnostics alike.
 
 ## Judged on
 
