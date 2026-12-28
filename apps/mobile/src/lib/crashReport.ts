@@ -174,7 +174,6 @@ async function takeNativeExit(): Promise<NativeCrash | NativeStop | null> {
  * function and library names) so the report stays readable.
  */
 export function readableTrace(trace: string): string {
-  // eslint-disable-next-line no-control-regex
   const binary = /[\u0000-\u0008\u000e-\u001f\ufffd]/.test(trace);
   if (!binary) return trace;
   const runs = trace.match(/[\x20-\x7e]{4,}/g) ?? [];
