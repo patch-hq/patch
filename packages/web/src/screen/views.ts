@@ -16,7 +16,7 @@ import {
   type ScreenChats,
   type ThreadItem,
 } from './chats.js';
-import { formatDuration, relativeTime, type ChatRow, type PageActionsAsked } from '@patch/client';
+import { formatDuration, relativeTime, type ChatRow, type PageAsksShown } from '@patch/client';
 import { icon, type IconName } from './icons.js';
 import { drawMessage } from './richText.js';
 
@@ -604,7 +604,7 @@ export const readingMs = (said: readonly Line[]): number =>
 
 export interface PageAskView {
   root: HTMLElement;
-  show(asked: PageActionsAsked): void;
+  show(asked: PageAsksShown): void;
   /** The page is not the one showing. */
   away(away: boolean): void;
 }
@@ -623,9 +623,9 @@ export function pageAskView(send: () => void, discard: () => void): PageAskView 
   draw();
   return {
     root,
-    show: ({ actions, ready }) => {
-      any = actions.length > 0;
-      text.replaceChildren(...actions.map((a) => el('div', '', a.text)));
+    show: ({ asks, ready }) => {
+      any = asks.length > 0;
+      text.replaceChildren(...asks.map((a) => el('div', '', a.text)));
       go.disabled = !ready;
       draw();
     },

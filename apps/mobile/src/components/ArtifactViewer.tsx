@@ -24,11 +24,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { PINCH_ZOOM_JS } from '../lib/pinchZoom';
 import { ExternalLink, Share2, X } from 'lucide-react-native';
-import { PageActionAsk } from './PageActionAsk';
+import { PageAskBar } from './PageAskBar';
 import { ArtifactSharePanel } from './ArtifactSharePanel';
 import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
-import { pageLink, useLoadView, usePageActions } from '@patch/client';
+import { pageAskIn, pageLink, useLoadView, usePageAsks } from '@patch/client';
 import { NotLoaded } from './NotLoaded';
 import { errorCopy } from '@patch/wire';
 import { absoluteUrl, isRelayed, servedUrl, useLocalUri, usePageUri } from '../lib/servedFile';
@@ -84,12 +84,9 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
   const file = useLocalUri(artifact && !artifact.page ? artifact.url : null, rev);
   const { uri: shown, error } = artifact?.page ? page : file;
   const webView = useRef<React.ComponentRef<typeof WebView>>(null);
-  const asked = usePageActions(artifact?.page ? artifact.url : null, {
-    // A WebView page has no parent window: its own is where it listens.
-    reply: (answer) =>
-      webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(answer)},'*');true;`),
-    failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
-  });
+  const { ask, ...asks } = usePageAsks(artifact?.page ? artifact.url : null, (e) =>
+    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
+  );
   // Any frame inside the page can post here too, so nothing it says is more than a request.
   const onPageMessage = (e: WebViewMessageEvent): void => {
     let said: unknown;
@@ -98,7 +95,11 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
     } catch {
       return;
     }
-    asked.receive(said);
+    // A WebView page has no parent window: its own is where it listens for the answer.
+    const asked = pageAskIn(said, (answer) =>
+      webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(answer)},'*');true;`),
+    );
+    if (asked) ask(asked);
   };
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);
@@ -182,7 +183,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
           </Pressable>
         </View>
         {key && sharing ? <ArtifactSharePanel artifact={key} onShared={setShared} /> : null}
-        <PageActionAsk {...asked} />
+        <PageAskBar {...asks} />
         <ArtifactBody
           key={`${artifact.url}#${rev}`}
           shown={shown}

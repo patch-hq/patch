@@ -91,7 +91,7 @@ describe('the protocol', () => {
   it('has no new minimum, because an older server still works with every other feature', () => {
     expect(SENSITIVE_ACTIONS_PROTOCOL).toBeGreaterThan(START_TOOLS_OFF_PROTOCOL);
     expect(SENSITIVE_ACTIONS_PROTOCOL).toBeLessThanOrEqual(WIRE_PROTOCOL_VERSION);
-    expect([MIN_HOST_PROTOCOL, MIN_SERVER_PROTOCOL, MIN_SURFACE_PROTOCOL]).toEqual([20, 21, 21]);
+    expect([MIN_HOST_PROTOCOL, MIN_SERVER_PROTOCOL, MIN_SURFACE_PROTOCOL]).toEqual([20, 21, 26]);
   });
 
   it('carries a card on a permission request', () => {

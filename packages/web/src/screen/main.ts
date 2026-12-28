@@ -76,8 +76,10 @@ import {
   formatDuration,
   listedRows,
   pageLink,
-  PageActionsGate,
-  sendPageAction,
+  MAX_PAGE_ASKS,
+  PageAskGate,
+  pageAskIn,
+  sendPageAsks,
   requirePreferences,
   useChatStore,
   type ChatRow,
@@ -552,8 +554,10 @@ function sendStates(): void {
 }
 
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
-  if (artifact && e.source === artifact.frame.contentWindow) {
-    artifact.gate.receive(e.data);
+  const page = artifact?.frame.contentWindow;
+  if (artifact && page && e.source === page) {
+    const asked = pageAskIn(e.data, (answer) => page.postMessage(answer, '*'));
+    if (asked) artifact.gate.ask(asked);
     const color = footColor(e.data);
     if (color !== null) {
       artifact.foot = color;
@@ -614,7 +618,7 @@ let artifact: {
   frame: HTMLIFrameElement;
   foot: string | null;
   /** What the page asks to put to its agent, and Patch's own control over it that sends it. */
-  gate: PageActionsGate;
+  gate: PageAskGate;
   ask: PageAskView;
 } | null = null;
 
@@ -631,9 +635,9 @@ function syncArtifact(open: ChatArtifact | null): void {
       () => void gate.send(),
       () => gate.discard(),
     );
-    const gate = new PageActionsGate({
-      send: (action) => sendPageAction(url, action),
-      reply: (answer) => frame.contentWindow?.postMessage(answer, '*'),
+    const gate = new PageAskGate({
+      most: MAX_PAGE_ASKS,
+      send: (asks) => sendPageAsks(url, asks),
       changed: (asked) => ask.show(asked),
       failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
     });

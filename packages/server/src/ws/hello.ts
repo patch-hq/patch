@@ -186,19 +186,12 @@ export async function authenticate(
   deps.connections.addConn(conn);
   noteSeen(deps, claims.surface_id);
   // The only moment a client states its build, so `GET /api/version` can report what each device runs.
-  deps.presence.online(
-    account.accountId,
-    claims.surface_id,
-    conn.surfaceKind,
-    Date.now(),
-    {
-      version: hello.clientVersion,
-      ...(hello.clientGitSha ? { gitSha: hello.clientGitSha } : {}),
-      ...(hello.clientBuiltAt ? { builtAt: hello.clientBuiltAt } : {}),
-      ...(hello.clientNativeVersion ? { nativeVersion: hello.clientNativeVersion } : {}),
-    },
-    hello.protocol,
-  );
+  deps.presence.online(account.accountId, claims.surface_id, conn.surfaceKind, Date.now(), {
+    version: hello.clientVersion,
+    ...(hello.clientGitSha ? { gitSha: hello.clientGitSha } : {}),
+    ...(hello.clientBuiltAt ? { builtAt: hello.clientBuiltAt } : {}),
+    ...(hello.clientNativeVersion ? { nativeVersion: hello.clientNativeVersion } : {}),
+  });
 
   log.info(
     {

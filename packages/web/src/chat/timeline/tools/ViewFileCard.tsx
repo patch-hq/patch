@@ -10,7 +10,7 @@ import { CopyImageButton } from '../messageParts.js';
 import { ChatVideo } from './ChatVideo.js';
 import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
-import { PageActionAsk } from '../../../components/PageActionAsk.js';
+import { ArtifactAsk } from '../../../components/PageAsk.js';
 import { FileError, ServerFile, useFileUrl, usePageUrl } from '../../../components/ServerFile.js';
 
 /** What `view_file` hands back: where the rendered page lives, and what it is. */
@@ -306,7 +306,7 @@ export function ViewFileCard({
       </div>
       {openErrorBox}
       {linkError}
-      {isPage ? <PageActionAsk address={view.url} frameRef={pageRef} /> : null}
+      {isPage ? <ArtifactAsk address={view.url} frameRef={pageRef} /> : null}
       {isImage ? (
         <button
           type="button"

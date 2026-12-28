@@ -45,6 +45,13 @@ const HIDDEN = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const mark = (c: string) =>
   `‹U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}›`;
 
+/** Text of several lines as a person is shown it, with every hidden character made visible. */
+export const markHidden = (text: string): string =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\t/g, ' ').replace(HIDDEN, mark))
+    .join('\n');
+
 /** Too long for a person to read on a card, so it cannot be approved. The message says what and by how much. */
 export class SensitiveTooLong extends Error {
   constructor(what: string, limit: number) {
@@ -54,8 +61,7 @@ export class SensitiveTooLong extends Error {
 
 /** The whole value, with every hidden character made visible. */
 export function cleanValue({ label, value, kind }: Detail): string {
-  const lines = kind === 'quote' ? value.split(/\r?\n/).map((l) => l.replace(/\t/g, ' ')) : [value];
-  const marked = lines.map((l) => l.replace(HIDDEN, mark)).join('\n');
+  const marked = kind === 'quote' ? markHidden(value) : value.replace(HIDDEN, mark);
   const shown = kind === 'text' ? marked.replace(/\s+/g, ' ') : marked;
   const limit = kind === 'quote' ? MAX_QUOTE_CHARS : MAX_VALUE_CHARS;
   if (shown.length <= limit) return shown;

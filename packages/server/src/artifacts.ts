@@ -43,14 +43,11 @@ import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
 import { registerLibraryRoutes } from './artifact-library-routes.js';
 import { safeChatId } from './chat-id.js';
 import type { HostLink } from './host-link.js';
-import type { PresenceTracker } from './presence.js';
 import type { Roster } from './roster.js';
-import { isDeclaredAction } from './page-actions.js';
 import {
   PageAction,
   PageRequest,
   MAX_REQUEST_BYTES,
-  TooManyMessagesError,
   type ArtifactLive,
   type LiveEvent,
 } from './artifact-live.js';
@@ -87,7 +84,6 @@ export interface ArtifactRoutesDeps {
   live: ArtifactLive;
   library: ArtifactLibrary;
   roster: Pick<Roster, 'get'>;
-  presence: Pick<PresenceTracker, 'protocolOf'>;
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
@@ -133,7 +129,7 @@ export const artifactPublished = (dir: string, chatId: string, artifactId: strin
   existsSync(join(dir, chatId, `${artifactId}.meta.json`));
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
-  const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret, deps.presence);
+  const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);
 
   const storageFile = (chatId: string, artifactId: string): string =>
     storageFileIn(deps.artifactsDir, chatId, artifactId);
@@ -316,7 +312,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       liveShim({
         ...deps.live.data(chatId, artifactId),
         base: artifactPath(chatId, artifactId),
-        acts: !writes ? 'none' : access.scope === 'write' ? 'self' : 'surface',
+        acts: writes,
       }) +
       ARTIFACT_CHROME;
     return serveContent(reply, {
@@ -437,27 +433,6 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       .send(stream);
   });
 
-  /** Takes an action for the agent, if the page as published declares it. */
-  const act = (
-    chatId: string,
-    artifactId: string,
-    action: PageAction,
-    reply: FastifyReply,
-  ): FastifyReply => {
-    const file = join(deps.artifactsDir, chatId, `${artifactId}.html`);
-    if (!existsSync(file)) return reply.code(404).send({ error: 'artifact not found' });
-    if (!isDeclaredAction(readFileSync(file, 'utf8'), action.text)) {
-      return reply.code(403).send({ error: 'action_not_declared' });
-    }
-    try {
-      deps.live.takeAction(chatId, artifactId, action);
-    } catch (err) {
-      if (!(err instanceof TooManyMessagesError)) throw err;
-      return reply.code(429).send({ error: err.message });
-    }
-    return reply.code(204).send();
-  };
-
   const uiPath = '/api/chats/:chatId/artifact/:artifactId/ui';
   app.options(uiPath, { logLevel: 'warn' }, async (_req, reply) => {
     storageCors(reply);
@@ -487,14 +462,8 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
       }
-      const { data } = parsed;
-      if (data.method === 'ui/update-model-context') {
-        deps.live.keepContext(chatId, artifactId, data.params.structuredContent);
-        return reply.code(204).send();
-      }
-      if (access.scope !== 'write') return reply.code(403).send({ error: 'surface_must_send' });
-      const { content, _meta } = data.params;
-      return act(chatId, artifactId, { id: data.id, at: _meta.at, text: content[0]!.text }, reply);
+      deps.live.keepContext(chatId, artifactId, parsed.data.params.structuredContent);
+      return reply.code(204).send();
     },
   );
 
@@ -505,14 +474,15 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     { bodyLimit: MAX_REQUEST_BYTES },
     async (req, reply) => {
       const { chatId, artifactId } = req.params;
-      if (!ID_RE.test(artifactId)) {
+      if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const parsed = PageAction.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
       }
-      return act(chatId, artifactId, parsed.data, reply);
+      await deps.live.send(chatId, artifactId, parsed.data);
+      return reply.code(204).send();
     },
   );
 

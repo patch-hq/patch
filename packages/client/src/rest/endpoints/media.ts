@@ -15,11 +15,7 @@ export const mediaApi = {
       { method: 'POST', repeatable: true },
     ),
   /** An action the user has just sent from an artifact's page; `id` makes a second send of it nothing. */
-  actOnArtifact: (
-    chatId: string,
-    artifactId: string,
-    action: { id: string; at: string; text: string },
-  ) =>
+  actOnArtifact: (chatId: string, artifactId: string, action: { id: string; text: string }) =>
     request<null>(
       `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}/action`,
       { method: 'POST', repeatable: true, body: action },

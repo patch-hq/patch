@@ -44,15 +44,20 @@ describe('a message an MCP app asks to send', () => {
         }),
       );
     };
-    ask(1, 'Approve the transfer');
-    await screen.findByText('Approve the transfer');
+    // The hidden characters an app could write to the agent with are on screen, and sent as shown.
+    ask(1, 'Approve the transfer\u{e0041}\u200b');
+    const shown = 'Approve the transfer‹U+E0041›‹U+200B›';
+    await screen.findByText(shown);
     // A second ask neither replaces the text on screen nor sends anything.
     ask(2, 'Something else');
     expect(screen.queryByText('Something else')).toBeNull();
+    const send = screen.getByRole('button', { name: 'Send' });
+    fireEvent.click(send);
     expect(sendMessage).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(screen.queryByTestId('mcp-app-ask')).toBeNull());
-    expect(sendMessage).toHaveBeenCalledWith('c1', 'Approve the transfer', [], {
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.queryByTestId('page-ask')).toBeNull());
+    expect(sendMessage).toHaveBeenCalledWith('c1', shown, [], {
       fromApp: { server: 'weather', tool: 'forecast' },
     });
     expect(sendMessage).toHaveBeenCalledTimes(1);

@@ -1,76 +1,43 @@
-// A page's data and what is done on it (spec/14 § Artifacts — Live data). The agent keeps the data
+// A page's data and what comes back from it (spec/14 § Artifacts — Live data). The agent keeps the data
 // in a JSON file of its own beside the page, so changing what a page shows never publishes the page
 // again: the host sends the file here, and every open copy is told at once.
 //
-// What the user does comes back by the two MCP Apps requests. `ui/update-model-context` is the
-// state of the page: only the latest is kept, and it wakes nobody. `ui/message` is an action the
-// surface sends for the page (`POST .../action`; a page an older surface shows sends it itself), one the page declares worth waking the agent for: the agent is given it, with the latest state, once the
-// taps have stopped for a moment, so a burst of them is one turn.
+// The page keeps its own state here (`ui/update-model-context`): only the latest, and it wakes nobody.
+// An action wakes the agent, so it comes from the app showing the page, once the user has pressed
+// Send; the chat's own message queue holds it until a host is there.
 //
-// NO FALLBACK: a malformed file throws, and nothing leaves the store until a host took it.
+// NO FALLBACK: a malformed file throws, and state is owed until a host took it.
 
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MAX_QUOTE_CHARS } from '@patch/wire';
 import { z } from 'zod';
 
 export const MAX_DATA_BYTES = 1024 * 1024;
 /** One request from a page. */
 export const MAX_REQUEST_BYTES = 128 * 1024;
 const CONTEXT_MAX_CHARS = 64_000;
-const MESSAGE_MAX_CHARS = 4000;
-const MAX_WAITING = 200;
-/** Ids kept to tell a message sent twice from a new one. */
-const KEPT_IDS = 1000;
-/** The agent is woken when the page has been still this long, and at the latest this long after the first action. */
-export const SETTLE_MS = 3_000;
-export const SETTLE_MAX_MS = 15_000;
 
-/** One thing the user did on a page. */
+/** What the user sent from a page with one press of Send: a line for each thing they did. */
 export const PageAction = z.object({
   id: z.string().min(1).max(64),
-  /** When it was done, by the page's own clock, with its offset. */
-  at: z.string().datetime({ offset: true }),
-  text: z.string().min(1).max(MESSAGE_MAX_CHARS),
+  text: z.string().min(1).max(MAX_QUOTE_CHARS),
 });
 export type PageAction = z.infer<typeof PageAction>;
 
-/** What a page may ask, in MCP Apps' own shapes. */
-export const PageRequest = z.discriminatedUnion('method', [
-  z.object({
-    jsonrpc: z.literal('2.0'),
-    id: z.string().min(1).max(64),
-    method: z.literal('ui/message'),
-    params: z.object({
-      role: z.literal('user'),
-      content: z
-        .array(
-          z.object({ type: z.literal('text'), text: z.string().min(1).max(MESSAGE_MAX_CHARS) }),
-        )
-        .length(1),
-      _meta: z.object({ at: z.string().datetime({ offset: true }) }),
-    }),
+/** What a page may ask by its link, in MCP Apps' own shape: to keep its state. */
+export const PageRequest = z.object({
+  jsonrpc: z.literal('2.0'),
+  id: z.string().min(1).max(64),
+  method: z.literal('ui/update-model-context'),
+  params: z.object({
+    structuredContent: z
+      .record(z.unknown())
+      .refine((c) => JSON.stringify(c).length <= CONTEXT_MAX_CHARS, {
+        message: `the page's state is over ${CONTEXT_MAX_CHARS} characters`,
+      }),
   }),
-  z.object({
-    jsonrpc: z.literal('2.0'),
-    id: z.string().min(1).max(64),
-    method: z.literal('ui/update-model-context'),
-    params: z.object({
-      structuredContent: z
-        .record(z.unknown())
-        .refine((c) => JSON.stringify(c).length <= CONTEXT_MAX_CHARS, {
-          message: `the page's state is over ${CONTEXT_MAX_CHARS} characters`,
-        }),
-    }),
-  }),
-]);
-export type PageRequest = z.infer<typeof PageRequest>;
+});
 
 export interface ArtifactData {
   /** Moves on every change; 0 for a page that has never been given data. */
@@ -78,18 +45,16 @@ export interface ArtifactData {
   data: unknown;
 }
 
-const Waiting = z.object({
-  messages: z.array(PageAction),
-  ids: z.array(z.string()),
+const PageState = z.object({
   context: z.record(z.unknown()).nullable(),
   /** The agent has not been given `context` yet. */
   contextNew: z.boolean(),
 });
-type Waiting = z.infer<typeof Waiting>;
+type PageState = z.infer<typeof PageState>;
 
 /** What one hand-over gives the agent. */
 export interface Handover {
-  messages: readonly PageAction[];
+  action?: PageAction | undefined;
   /** The page's state, when it has changed since the last hand-over. */
   context: Record<string, unknown> | null;
 }
@@ -103,11 +68,6 @@ export interface ArtifactLiveDeps {
   /** Tells the chat its page's data file cannot be read. */
   tellBroken: (chatId: string, artifactId: string, why: string) => Promise<boolean>;
   onError: (err: Error, chatId: string, artifactId: string) => void;
-  settleMs?: number;
-}
-
-export class TooManyMessagesError extends Error {
-  override readonly name = 'TooManyMessagesError';
 }
 
 function writeDurably(file: string, value: unknown): void {
@@ -117,9 +77,7 @@ function writeDurably(file: string, value: unknown): void {
 
 export class ArtifactLive {
   private readonly listeners = new Map<string, Set<(e: LiveEvent) => void>>();
-  /** Pages whose agent is about to be woken, and since when. */
-  private readonly settling = new Map<string, { timer: NodeJS.Timeout; since: number }>();
-  /** One delivery at a time for a page, so what is done on it keeps its order. */
+  /** One delivery at a time for a page, so what comes from it keeps its order. */
   private readonly sending = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: ArtifactLiveDeps) {}
@@ -168,78 +126,37 @@ export class ArtifactLive {
     for (const fn of [...(this.listeners.get(`${chatId}/${artifactId}`) ?? [])]) fn(e);
   }
 
-  // --- what is done on the page ------------------------------------------------
+  // --- what the agent is told ----------------------------------------------------
 
-  private waiting(chatId: string, artifactId: string): Waiting {
+  private state(chatId: string, artifactId: string): PageState {
     const f = this.file(chatId, artifactId, 'actions');
-    if (!existsSync(f)) return { messages: [], ids: [], context: null, contextNew: false };
-    return Waiting.parse(JSON.parse(readFileSync(f, 'utf8')));
+    if (!existsSync(f)) return { context: null, contextNew: false };
+    return PageState.parse(JSON.parse(readFileSync(f, 'utf8')));
   }
 
   /** The page's state: only the latest is kept, and it wakes nobody. */
   keepContext(chatId: string, artifactId: string, context: Record<string, unknown>): void {
-    const w = this.waiting(chatId, artifactId);
-    if (JSON.stringify(context) === JSON.stringify(w.context)) return;
-    writeDurably(this.file(chatId, artifactId, 'actions'), { ...w, context, contextNew: true });
+    if (JSON.stringify(context) === JSON.stringify(this.state(chatId, artifactId).context)) return;
+    writeDurably(this.file(chatId, artifactId, 'actions'), { context, contextNew: true });
   }
 
-  /** Keeps an action before answering, and starts, or restarts, the wait to wake the agent. */
-  takeAction(chatId: string, artifactId: string, action: PageAction): void {
-    const w = this.waiting(chatId, artifactId);
-    if (!w.ids.includes(action.id)) {
-      if (w.messages.length >= MAX_WAITING) {
-        throw new TooManyMessagesError(`${MAX_WAITING} actions are already waiting for the agent`);
-      }
-      writeDurably(this.file(chatId, artifactId, 'actions'), {
-        ...w,
-        messages: [...w.messages, action],
-        ids: [...w.ids, action.id].slice(-KEPT_IDS),
-      });
-    }
-    this.settle(chatId, artifactId);
-  }
-
-  private settle(chatId: string, artifactId: string): void {
-    const key = `${chatId}/${artifactId}`;
-    const was = this.settling.get(key);
-    clearTimeout(was?.timer);
-    const since = was?.since ?? Date.now();
-    const still = this.deps.settleMs ?? SETTLE_MS;
-    const timer = setTimeout(
-      () => {
-        this.settling.delete(key);
-        void this.report(chatId, artifactId, this.send(chatId, artifactId));
-      },
-      Math.max(0, Math.min(still, since + SETTLE_MAX_MS - Date.now())),
-    );
-    timer.unref();
-    this.settling.set(key, { timer, since });
-  }
-
-  private report(chatId: string, artifactId: string, sent: Promise<void>): Promise<void> {
-    return sent.catch((e: Error) => this.deps.onError(e, chatId, artifactId));
-  }
-
-  /** Gives the agent everything it has not had from one page. */
-  private send(chatId: string, artifactId: string): Promise<void> {
+  /** Gives the agent what the user sent, if anything, and the page's state if it has not had it. */
+  send(chatId: string, artifactId: string, action?: PageAction): Promise<void> {
     const key = `${chatId}/${artifactId}`;
     const next = (this.sending.get(key) ?? Promise.resolve())
       .catch(() => undefined)
       .then(async () => {
-        const w = this.waiting(chatId, artifactId);
-        if (w.messages.length === 0 && !w.contextNew) return;
-        const given = { messages: w.messages, context: w.contextNew ? w.context : null };
+        const { context, contextNew } = this.state(chatId, artifactId);
+        if (!action && !contextNew) return;
+        const given = { action, context: contextNew ? context : null };
         if (!(await this.deps.deliver(chatId, artifactId, given))) {
-          throw new Error(`no host could take what was done on the page for chat ${chatId}`);
+          throw new Error(`no host could take the message for chat ${chatId}`);
         }
-        // More may have been done on the page while it was handed over.
-        const now = this.waiting(chatId, artifactId);
-        const had = new Set(w.messages.map((m) => m.id));
-        writeDurably(this.file(chatId, artifactId, 'actions'), {
-          ...now,
-          messages: now.messages.filter((m) => !had.has(m.id)),
-          contextNew: now.contextNew && JSON.stringify(now.context) !== JSON.stringify(w.context),
-        });
+        // The page may have moved on while its state was handed over.
+        const now = JSON.stringify(this.state(chatId, artifactId).context);
+        if (contextNew && now === JSON.stringify(context)) {
+          writeDurably(this.file(chatId, artifactId, 'actions'), { context, contextNew: false });
+        }
       })
       .finally(() => {
         if (this.sending.get(key) === next) this.sending.delete(key);
@@ -248,43 +165,29 @@ export class ArtifactLive {
     return next;
   }
 
-  private pagesOf(chatId: string): string[] {
-    const dir = join(this.deps.artifactsDir, chatId);
-    if (!existsSync(dir)) return [];
-    const end = '.actions.json';
-    return readdirSync(dir)
-      .filter((f) => f.endsWith(end))
-      .map((f) => f.slice(0, -end.length));
-  }
-
   /** The user has just written to the chat: its agent is told what changed on its pages too. */
   async sendWaiting(chatId: string): Promise<void> {
-    for (const id of this.pagesOf(chatId)) await this.report(chatId, id, this.send(chatId, id));
-  }
-
-  /** Actions a stopped server had taken and not yet handed on. */
-  resume(): void {
-    if (!existsSync(this.deps.artifactsDir)) return;
-    for (const chatId of readdirSync(this.deps.artifactsDir)) {
-      if (!statSync(join(this.deps.artifactsDir, chatId)).isDirectory()) continue;
-      for (const id of this.pagesOf(chatId)) {
-        if (this.waiting(chatId, id).messages.length > 0) this.settle(chatId, id);
-      }
+    const dir = join(this.deps.artifactsDir, chatId);
+    if (!existsSync(dir)) return;
+    const end = '.actions.json';
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith(end)) continue;
+      const id = f.slice(0, -end.length);
+      await this.send(chatId, id).catch((e: Error) => this.deps.onError(e, chatId, id));
     }
-  }
-
-  stop(): void {
-    for (const { timer } of this.settling.values()) clearTimeout(timer);
-    this.settling.clear();
   }
 }
 
 /** The [Page] message the agent reads. */
 export function pageMessage(page: { title: string; path: string }, given: Handover): string {
-  const out = [
-    `[Page] "${page.title}" (${page.path}): what the user did on it, as the page reported it.`,
-    ...given.messages.map((m) => `- ${m.at.slice(11, 19)} ${m.text}`),
-  ];
-  if (given.context) out.push(`The page's state now: ${JSON.stringify(given.context)}`);
+  const out = [`[Page] "${page.title}" (${page.path})`];
+  if (given.action) {
+    out.push('The user pressed Send on this, in the words of the page:');
+    out.push(...given.action.text.split('\n').map((line) => `- ${line}`));
+  }
+  if (given.context) {
+    out.push("The page's state now, as its own script set it. The user was not shown this:");
+    out.push(JSON.stringify(given.context));
+  }
   return out.join('\n');
 }

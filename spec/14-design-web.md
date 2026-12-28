@@ -845,25 +845,19 @@ declared without it sends nothing, and an undeclared one throws. The page decide
 wakes its agent, so ticking ten ingredients can wake nobody.
 
 Only the user can wake the agent, and script in the page is not the user, so an action is
-never sent by the page. The page asks the surface that shows it (`patch:artifact-action`,
-by `postMessage`), which shows the exact text on a bar of its own outside the page, with
-Discard and Send. Several asked for together are one list and one Send. Send does nothing
-for half a second after the list changes, so a page cannot swap the words under a press.
-On Send the surface posts each to `POST …/artifact/:artifactId/action` with its own
-credential and tells the page the outcome. The server takes an action only if the page as
-published declares it as waking, written as its name alone or its name and its detail in
-JSON, on one line; anything else is a 403 `action_not_declared`. The declaration is read
-from the published HTML, so one the page adds by script does not count. A link never sends
-an action: 403 `surface_must_send`. A page open in a browser tab of its own has no surface,
-so `patch.acts` is false there. Actions are gathered until three seconds pass without
-another (fifteen at most) and arrive as one message with the latest state, marked as coming
-from the page.
+never sent by the page: no link can, whatever its scope. The page asks the surface that shows
+it (`patch:artifact-action`, by `postMessage`), which shows the text on a bar of its own
+outside the page, with Discard and Send. What is shown is what is sent, so a hidden character
+is shown, and sent, as a mark (`‹U+202E›`). Several asked for together are one list and one
+Send, 20,000 characters at most. Send does nothing for half a second after the list changes,
+so a page cannot put words, or Send itself, under a press already on its way. An MCP app's
+message (§ MCP Apps) goes through the same gate.
 
-A surface below protocol 26 does not send for its page. While `MIN_SURFACE_PROTOCOL` allows
-one, `…/view` gives a surface that last connected with such a protocol a link with write
-scope, by which the page posts its actions to `…/ui` (`ui/message`) itself. The server holds
-them to the same declaration, but cannot tell the user's tap from the page's script. This
-goes when the minimum reaches 26.
+On Send the surface posts the list to `POST …/artifact/:artifactId/action` with its own
+credential and tells the page the outcome. Each Send is one message at once, marked as coming
+from the page; the page's latest state goes with it, told apart as set by the page's script
+and not shown to the user. A page open in a browser tab of its own has no surface, so
+`patch.acts` is false there.
 
 The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
 and a search. Artifacts lists every chat's, newest first, without archived ones and
@@ -911,7 +905,7 @@ both in `03-wire-protocol.md`.
 
 ## MCP Apps
 
-A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools), `ui/message` (Patch shows the text above the frame with Send and Discard, and only the person's Send puts it into the chat; one waits at a time; it arrives as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link`, size changes and theme changes. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
+A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools), `ui/message` (the same bar as a page's action, above the frame: only the person's Send puts it into the chat; one waits at a time; it arrives as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link`, size changes and theme changes. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
 
 ## Inbox
 
