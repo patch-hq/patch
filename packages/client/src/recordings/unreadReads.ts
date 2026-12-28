@@ -44,13 +44,10 @@ export interface UnreadRead {
  */
 export function readFailure(e: unknown): UnreadState {
   if (asOutboxFailure(e, 'host') instanceof TryLater) return { kind: 'waiting' };
-  const human = errorCopy.fromCode(
-    e instanceof ApiError
-      ? { code: e.code, message: e.detail ?? undefined }
-      : { message: (e as Error).message },
-    'read',
-  );
-  return { kind: 'refused', sentence: human.title.text, detail: human.detail };
+  const [code, said] =
+    e instanceof ApiError ? [e.code, e.detail ?? ''] : [undefined, (e as Error).message];
+  const { title } = errorCopy.fromCode({ code, message: said }, 'read');
+  return { kind: 'refused', sentence: title.text, detail: said.trim() };
 }
 
 /** A kept recording in one line, for a list of them: what it waits for, or why it was refused. */

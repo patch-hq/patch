@@ -49,7 +49,7 @@ describe('readFailure', () => {
     expect(f).toEqual({
       kind: 'refused',
       sentence: 'Recording not read',
-      detail: 'bad_audio: could not decode',
+      detail: 'could not decode',
     });
   });
 

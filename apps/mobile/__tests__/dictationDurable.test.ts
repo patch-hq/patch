@@ -432,7 +432,7 @@ describe('a kept recording whose read fails', () => {
     expect(read!.state).toEqual({
       kind: 'refused',
       sentence: 'Recording not read',
-      detail: 'bad_audio: could not decode',
+      detail: 'could not decode',
     });
     expect(await recordings.store.list('a1')).toHaveLength(1);
     transcribe.mockResolvedValue('second try');
