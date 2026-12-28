@@ -48,6 +48,7 @@ import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
 import { confirmArchive } from '../lib/confirmArchive';
+import { goalSetOpen } from '@patch/wire';
 import { showGoalEditor } from './goal/GoalEditorSheet';
 import { useOpenFileScreen } from '../lib/workspace';
 
@@ -93,6 +94,7 @@ export function ChatActionsMenu({
     archived: row?.status === 'archived',
     hidden: row !== undefined && isHidden(row),
     disabled: row?.disabled ?? false,
+    hasGoal: goalSetOpen(row?.goalSet),
     noTasks: row !== undefined && row.todos.length === 0,
     hasThreads,
     readAloud,
