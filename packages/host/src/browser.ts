@@ -51,7 +51,7 @@ import {
   textScript,
 } from './browserScripts.js';
 import { startVirtualDisplay, type VirtualDisplay } from './virtualDisplay.js';
-import { siteOf, Sites, type SomeState } from './browserSites.js';
+import { Sites, type SomeState } from './browserSites.js';
 import {
   placeOf,
   requestPlace,
@@ -683,21 +683,19 @@ export class BrowserManager {
     this.pruneClosedTabs();
     const runs = [...this.running.values()].filter((r) => r.chatId === chatId);
     const current = runs.length > 0 ? runs[runs.length - 1]! : undefined;
-    const tabs = [...this.tabsById.values()]
-      .filter((t) => t.ownerChatId === chatId)
-      .map((t) => {
-        const handedOff = this.handoffTabs.has(t.tabId);
-        return {
-          tabId: t.tabId,
-          url: redactUrl(t.page.isClosed() ? t.lastUrl : t.page.url() || t.lastUrl),
-          title: '',
-          handedOff,
-          driver: t.driver,
-          ...(t.cursor ? { cursor: { ...t.cursor } } : {}),
-          ...(t.appTarget ? { appTarget: t.appTarget } : {}),
-          openedAt: t.openedAt,
-        };
-      });
+    const tabs = this.tabsOf(chatId).map((t) => {
+      const handedOff = this.handoffTabs.has(t.tabId);
+      return {
+        tabId: t.tabId,
+        url: redactUrl(t.page.isClosed() ? t.lastUrl : t.page.url() || t.lastUrl),
+        title: '',
+        handedOff,
+        driver: t.driver,
+        ...(t.cursor ? { cursor: { ...t.cursor } } : {}),
+        ...(t.appTarget ? { appTarget: t.appTarget } : {}),
+        openedAt: t.openedAt,
+      };
+    });
     const lastStopped = this.chatLastStopped.get(chatId);
     return {
       chatId,
@@ -731,7 +729,7 @@ export class BrowserManager {
   async stopChat(chatId: string): Promise<number> {
     this.chatStopGen.set(chatId, (this.chatStopGen.get(chatId) ?? 0) + 1);
     this.chatLastStopped.set(chatId, Date.now());
-    const owned = [...this.tabsById.values()].filter((t) => t.ownerChatId === chatId);
+    const owned = this.tabsOf(chatId);
     for (const tab of owned) {
       await this.close(tab.tabId).catch((err: unknown) => {
         this.opts.logger.warn({ chatId, err }, 'browser: error closing tab on chat stop');
@@ -2001,22 +1999,10 @@ export class BrowserManager {
   async sitesFrom(tabId: string, chatId: string): Promise<{ page: string; own: Sites }> {
     const tab = await this.tabFor(tabId);
     const context = tab.page.context();
-    const own = [...this.tabsById.values()].filter(
-      (t) => t.ownerChatId === chatId && !t.page.isClosed() && t.page.context() === context,
+    const own = this.tabsOf(chatId).filter(
+      (t) => !t.page.isClosed() && t.page.context() === context,
     );
     return { page: tab.page.url(), own: new Sites(own.map((t) => t.page.url())) };
-  }
-
-  /** The tab, on the agent's turn, and still on the site of `page` when one is given. */
-  private async tabStillOn(tabId: string, page: string | undefined): Promise<Tab> {
-    await this.agentTurn(tabId);
-    const tab = await this.tabFor(tabId);
-    if (page !== undefined && siteOf(tab.page.url()) !== siteOf(page)) {
-      throw new Error(
-        'the tab moved to another site after this was asked for. Nothing was changed.',
-      );
-    }
-    return tab;
   }
 
   /** Cookies and localStorage of the tab's browser context (the whole profile, not just this tab), or `sites`' part of it. */
@@ -2030,7 +2016,7 @@ export class BrowserManager {
   /**
    * Put cookies and localStorage into the tab's browser context — a saved
    * sign-in. `localStorage` goes to the tab's current origin; `origins` names
-   * others, written without touching the network. `page`: where the tab was when this was asked for.
+   * others, written without touching the network.
    */
   async stateSet(
     tabId: string,
@@ -2039,9 +2025,9 @@ export class BrowserManager {
       origins?: StorageState['origins'];
       localStorage?: Record<string, string>;
     },
-    page?: string,
   ): Promise<{ cookies: number; origins: number; localStorageKeys: number }> {
-    const tab = await this.tabStillOn(tabId, state.localStorage ? page : undefined);
+    await this.agentTurn(tabId);
+    const tab = await this.tabFor(tabId);
     const context = tab.page.context();
     let keys = 0;
     if (state.cookies && state.cookies.length > 0) {
@@ -2096,14 +2082,14 @@ export class BrowserManager {
     return { path, cookies: state.cookies.length, origins: state.origins.length };
   }
 
-  /** Clear the context's cookies, or `sites`' of them, and/or the current origin's localStorage. `page` as for `stateSet`. */
+  /** Clear the context's cookies, or `sites`' of them, and/or the current origin's localStorage. */
   async stateClear(
     tabId: string,
     what: { cookies?: boolean; localStorage?: boolean },
     sites: Sites | 'all' = 'all',
-    page?: string,
   ): Promise<void> {
-    const tab = await this.tabStillOn(tabId, what.localStorage ? page : undefined);
+    await this.agentTurn(tabId);
+    const tab = await this.tabFor(tabId);
     const context = tab.page.context();
     if (what.cookies && sites === 'all') {
       await context.clearCookies();
@@ -2540,9 +2526,17 @@ export class BrowserManager {
     return this.requireTab(tabId).driver;
   }
 
-  /** The chat that opened the tab, if it is still open. */
+  isOpen(tabId: string): boolean {
+    return this.tabsById.has(tabId);
+  }
+
+  /** The chat that opened the tab, which may be one a restart has yet to reopen. */
   ownerOf(tabId: string): string | undefined {
-    return this.tabsById.get(tabId)?.ownerChatId;
+    return (this.tabsById.get(tabId) ?? this.readPersistedTab(tabId))?.ownerChatId;
+  }
+
+  private tabsOf(chatId: string): Tab[] {
+    return [...this.tabsById.values()].filter((t) => t.ownerChatId === chatId);
   }
 
   /**
@@ -2580,9 +2574,7 @@ export class BrowserManager {
 
   /** The tab this chat opened most recently and that is still open. */
   latestTabOwnedBy(chatId: string): string | undefined {
-    let found: string | undefined;
-    for (const tab of this.tabsById.values()) if (tab.ownerChatId === chatId) found = tab.tabId;
-    return found;
+    return this.tabsOf(chatId).at(-1)?.tabId;
   }
 
   /** The tab's address without query or fragment; '' once the tab is gone. */
@@ -3075,10 +3067,8 @@ export class BrowserManager {
   async closeOwnedByChat(chatId: string): Promise<void> {
     // A tab in a hand-off is in the user's hands, mid-task (a login, a captcha):
     // the turn that handed it over ending must not close it under them.
-    const owned = [...this.tabsById]
-      .filter(([tabId, tab]) => tab.ownerChatId === chatId && !this.handoffTabs.has(tabId))
-      .map(([tabId]) => tabId);
-    for (const tabId of owned) {
+    for (const { tabId } of this.tabsOf(chatId)) {
+      if (this.handoffTabs.has(tabId)) continue;
       await this.close(tabId).catch((err: unknown) => {
         this.opts.logger.warn({ chatId, tabId, err }, 'browser: error closing chat-owned tab');
       });
