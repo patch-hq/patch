@@ -401,7 +401,7 @@ function ThreadPane({
         {unsent.map((s) => (
           <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
-                {permissions.map((p) => {
+        {permissions.map((p) => {
           const onAnswer = (answer: PermissionAnswer): void =>
             answerPermission({ chatId, branchId, requestId: p.requestId }, answer);
           if (p.sensitive) {
