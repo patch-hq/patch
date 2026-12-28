@@ -63,7 +63,8 @@ sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \)
 # Refresh the index from the new mirror; a failure here is the failure.
 sudo apt-get update -qq
 # And the index must now carry Playwright's fonts, or fail here with the reason.
-apt-cache policy fonts-unifont | grep -q 'Candidate: [0-9]' \
+# (Not a pipe into grep -q: it stops reading at the match, and pipefail can read that as a failure.)
+grep -q 'Candidate: [0-9]' <<<"$(apt-cache policy fonts-unifont)" \
   || { echo "::error::apt has no fonts-unifont candidate after refresh"; apt-cache policy | head -20; exit 1; }
 
 # The host's browser tests drive a headed Chromium on Xvfb, and its Codex

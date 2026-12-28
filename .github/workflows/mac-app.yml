@@ -254,7 +254,7 @@ jobs:
           ditto -x -k "$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)" "$RUNNER_TEMP/app"
           APP="$RUNNER_TEMP/app/Patch.app"
           codesign --verify --deep --strict "$APP"
-          codesign -dv "$APP" 2>&1 | grep -q 'Identifier=dev.patchhq.app'
+          grep -q 'Identifier=dev.patchhq.app' <<<"$(codesign -dv "$APP" 2>&1)"
           # The app no longer disables library validation, so every native addon it (and its
           # server's Node) loads must carry the same Team ID: load each one to prove it.
           NODE="$APP/Contents/Resources/node/bin/node"
