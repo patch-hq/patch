@@ -53,6 +53,12 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
     private const val CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
     private val seq = AtomicInteger(0)
     private var instance: WeakReference<PatchShareModule>? = null
+    /**
+     * What the last share handed to JS was. Android gives a recreated activity (the system reclaimed it while the
+     * camera or a file picker was in front) the intent it was first launched with, whatever setIntent said since, so
+     * a share handed over once would be read again; one that matches this is not handed over a second time.
+     */
+    @Volatile private var handedOver: String? = null
 
     /** Called from MainActivity.onNewIntent — see plugins/withShareIntent.js. */
     fun notifyNewIntent(intent: Intent) {
@@ -73,12 +79,22 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
 
   @ReactMethod fun removeListeners(count: Int) {}
 
-  /** The share at COLD START (Patch launched via the share sheet), or null. */
+  /** The share at COLD START (Patch launched via the share sheet), or null. A share is handed over once. */
   @ReactMethod
   fun getInitialShare(promise: Promise) {
     val activity: Activity? = ctx.currentActivity
     try {
-      promise.resolve(shareMapFromIntent(activity?.intent))
+      val intent = activity?.intent
+      // An activity brought back from the recents list is given the intent it was first launched with.
+      val again = intent != null &&
+        (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 ||
+          fingerprint(intent) == handedOver)
+      val map = if (again) null else shareMapFromIntent(intent)
+      if (map != null && intent != null) {
+        handedOver = fingerprint(intent)
+        activity?.intent = Intent()
+      }
+      promise.resolve(map)
     } catch (e: Throwable) {
       promise.reject("share_read_failed", e.message ?: e.javaClass.simpleName, e)
     }
@@ -101,6 +117,8 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
           )
         }
       }) ?: return@Thread
+      handedOver = fingerprint(intent)
+      ctx.currentActivity?.let { if (it.intent === intent) it.intent = Intent() }
       try {
         ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(EVENT, map)
       } catch (_: Throwable) {
@@ -109,6 +127,14 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
       }
     }.start()
   }
+
+  private fun fingerprint(intent: Intent): String =
+    listOf(
+      intent.action,
+      intent.type,
+      intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
+      streamUris(intent).joinToString(","),
+    ).joinToString("|")
 
   private fun isShare(intent: Intent?): Boolean =
     intent != null &&

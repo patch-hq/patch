@@ -1,8 +1,9 @@
 // Meeting audio this browser keeps until the host has it (spec/07 § Meetings). Every clip is written to this browser's
 // storage first, then sent; the host writes it to its own disk and lists its number on the meeting's state
 // (`audio.received`), and only then does the clip go from here. A clip is sent again when the link or the host comes
-// back, when the state shows the host lacks it, and when the page opens: no timer. A host that does not keep clips
-// (its state has no `audio`) is sent the clip with no number, and nothing is kept for it.
+// back, when the state shows the host lacks it (it lists a later clip of the same lane but not this one), and when
+// the page opens: no timer. A host whose state has no `audio` cannot confirm a clip, so the clip is kept and not
+// sent until a host that can has the meeting.
 
 import { create } from 'zustand';
 import { errorCopy, type MeetingState } from '@patch/wire';
@@ -43,6 +44,11 @@ const held = (m: MeetingState, c: ClipFacts): boolean =>
   m.audio?.received[`${c.capture}/${c.source}`]?.some(([a, b]) => c.seq >= a && c.seq <= b) ??
   false;
 
+/** The host lists a clip of this clip's lane that was numbered after it, and not this one. */
+const laterHeld = (m: MeetingState, c: ClipFacts): boolean =>
+  !held(m, c) &&
+  (m.audio?.received[`${c.capture}/${c.source}`]?.some(([, b]) => b > c.seq) ?? false);
+
 async function flushNow(): Promise<void> {
   const clips = (await meetingClipStore.facts()).filter(mine);
   const linked = usePresenceStore.getState().connection === 'connected';
@@ -63,13 +69,15 @@ async function flushNow(): Promise<void> {
       sent.delete(c.key);
       continue;
     }
+    // A host that cannot say what it holds cannot confirm a clip: it stays here until a host that can has the meeting.
+    if (!m.audio) continue;
+    // Sent over this link, yet the host lists a later clip of its lane and not this one: it did not keep it.
+    if (sent.has(c.key) && laterHeld(m, c)) sent.delete(c.key);
     // A clip for a host that is down takes no place in flight: another host's meeting still sends.
     if (!linked || !hostUp(c.chatId, usePresenceStore.getState())) continue;
     const ws = getActiveWs();
     if (!ws) continue;
-    if (m.audio) {
-      if (sent.has(c.key) || sent.size >= MAX_CLIPS_IN_FLIGHT) continue;
-    }
+    if (sent.has(c.key) || sent.size >= MAX_CLIPS_IN_FLIGHT) continue;
     // Only this clip's audio is read, to send it; another tab may have let it go already.
     const audioBase64 = await meetingClipStore.audio(c.key);
     if (audioBase64 === undefined) continue;
@@ -82,20 +90,14 @@ async function flushNow(): Promise<void> {
       device: c.device,
     };
     try {
-      if (!m.audio) {
-        // A host that does not say it keeps clips is sent the clip with no number, and nothing is kept for it.
-        ws.send(base);
-        await meetingClipStore.remove(c);
-      } else {
-        ws.send({
-          ...base,
-          capture: c.capture,
-          seq: c.seq,
-          capturedAt: c.capturedAt,
-          sentAt: Date.now(),
-        });
-        sent.add(c.key);
-      }
+      ws.send({
+        ...base,
+        capture: c.capture,
+        seq: c.seq,
+        capturedAt: c.capturedAt,
+        sentAt: Date.now(),
+      });
+      sent.add(c.key);
     } catch (e) {
       console.warn(`meeting audio: not sent yet: ${(e as Error).message}`);
     }

@@ -249,3 +249,16 @@ describe('MeetingAlerts: notes waiting for audio', () => {
     expect(screen.queryByTestId('meeting-audio-waiting')).toBeNull();
   });
 });
+
+describe('MeetingAlerts: audio held for a host that cannot confirm it', () => {
+  afterEach(cleanup);
+  it('says it sends when the host updates', async () => {
+    const { useHeldMeetingAudio } = await import('../lib/meetingAudio.js');
+    useHeldMeetingAudio.setState({ byChat: { c1: { clips: 2, seconds: 12 } } });
+    render(<MeetingAlerts chatId="c1" meeting={meeting('live')} />);
+    expect(screen.getByTestId('meeting-audio-held').textContent).toContain(
+      'Sends when the host updates',
+    );
+    useHeldMeetingAudio.setState({ byChat: {} });
+  });
+});
