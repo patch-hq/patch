@@ -5,6 +5,7 @@ import { FolderPicker } from '../../../components/FolderPicker.js';
 import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
 import { useChatList, useHostNames } from '@patch/client';
 import { buildFolderGroups } from './pickers.js';
+import { Select } from '../../../components/Select.js';
 
 interface Props {
   hostId: string;
@@ -47,7 +48,7 @@ export function HostFolderPicker({
       <span>{label}</span>
       <div className="je-folder-row">
         {groups.length > 1 ? (
-          <select
+          <Select
             aria-label="Host"
             value={hostId}
             data-testid={`${testid}-host`}
@@ -67,7 +68,7 @@ export function HostFolderPicker({
                 {g.label}
               </option>
             ))}
-          </select>
+          </Select>
         ) : null}
         <button
           type="button"

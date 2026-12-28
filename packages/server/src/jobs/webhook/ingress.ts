@@ -20,9 +20,10 @@ import type {
   WebhookReached,
   WebhookRejection,
   WebhookRequestOutcome,
+  WebhookSignatureDetail,
 } from '@patch/wire/jobs';
 import type { Job, JobsInterface } from '../types.js';
-import { verifyCheck, type SignatureDetail, type Verdict } from './check.js';
+import { verifyCheck, type Verdict } from './check.js';
 import { deliveryOf } from './deliveries.js';
 import { echoReply, offeredSecret, type HandshakeReply } from './handshake.js';
 import { lastRequest, requestView } from './last.js';
@@ -308,7 +309,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           outcome: WebhookRequestOutcome,
           extra: {
             rejected?: WebhookRejection;
-            signature?: SignatureDetail;
+            signature?: WebhookSignatureDetail;
             reached?: WebhookReached[];
             /** The secret a handshake handed over, which the address does not hold yet. */
             offered?: string;
@@ -354,7 +355,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
             rejected: verdict.rejection,
             ...(verdict.signature ? { signature: verdict.signature } : {}),
           });
-          deps.logger.warn({ addressId, verdict }, 'webhook: rejected');
+          deps.logger.warn({ addressId, rejection: verdict.rejection }, 'webhook: rejected');
           return reply.code(status).send({ error: 'rejected' });
         };
         // A handshake that hands over the secret comes before the check, which has nothing to
@@ -364,8 +365,8 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           return refuse({ ok: false, rejection: { code: 'handshake-closed' } }, 401);
         }
         if (offered !== undefined) {
-          // The sender's own handshake, in a window a person or the new address opened.
-          deps.jobs.patchAddress(addressId, { secret: offered }, { person: true });
+          // Whoever posts first in the window sets the secret, so it is not a person's change.
+          deps.jobs.patchAddress(addressId, { secret: offered });
           note(address, wreq, 'handshake');
           log('handshake', { offered });
           return reply.code(200).send({ status: 'handshake' });

@@ -9,10 +9,12 @@ import {
   findHost,
   queryHost,
   byTestId,
+  byLabel,
   textOf,
   actAsync,
   flush,
 } from './testUtils/render';
+import { usePresenceStore } from '@patch/client';
 import { api } from '../src/api/rest';
 import { loadCachedServerInfo } from '../src/lib/serverInfoCache';
 import { store, SERVER_INFO_KEY } from '../src/lib/credential';
@@ -69,6 +71,28 @@ describe('Settings — Server page', () => {
     const r = await open();
     expect(textOf(findHost(r.root, byTestId('server-machine')))).toBe('Mac mini');
     expect(textOf(findHost(r.root, byTestId('server-error')))).toBe('Network request failed');
+  });
+
+  it('a refusal with nothing held says why and Retry asks again', async () => {
+    vi.mocked(api.server).mockRejectedValueOnce(new Error('Server said no'));
+    vi.mocked(api.server).mockResolvedValue(INFO);
+    const r = await open();
+    expect(textOf(findHost(r.root, byTestId('server-error')))).toBe('Server said no');
+    await actAsync(() => findHost(r.root, byLabel('Retry')).props.onPress());
+    await flush();
+    expect(textOf(findHost(r.root, byTestId('server-machine')))).toBe('Mac mini');
+    expect(queryHost(r.root, byTestId('server-error'))).toBeNull();
+  });
+
+  it('with the link down and nothing held, waits and offers no Retry', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    vi.mocked(api.server).mockReturnValue(new Promise(() => {}));
+    const r = await open();
+    expect(textOf(findHost(r.root, byTestId('server-error')))).toBe(
+      "Opens when you're back online",
+    );
+    expect(queryHost(r.root, byLabel('Retry'))).toBeNull();
+    usePresenceStore.setState({ connection: 'connected' });
   });
 
   it('shows a dash when the size could not be measured', async () => {

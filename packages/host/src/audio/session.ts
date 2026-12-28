@@ -23,7 +23,7 @@ import { stripMarkdownForSpeech, extractSentences } from './speechText.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
 import { FollowUpWindow } from './follow-up.js';
 import { NotePreview } from './note-preview.js';
-import { approvalQuestion, SpokenApproval, type WaitingApproval } from './spokenApproval.js';
+import { approvalQuestion, SpokenApproval, type ChatApprovals } from './spokenApproval.js';
 import { GROQ_MIN_BILLED_SECONDS, type EngineCosting, type SttUsage } from './voiceCost.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 
@@ -121,11 +121,10 @@ export interface SessionDeps {
   emitWire?: (ev: WireEvent) => void;
   /**
    * Spec/07 § Permission prompts during voice: the approvals the chat waits on,
-   * which the session says aloud, and the way a spoken yes or no answers one.
-   * Both optional — the in-process audio smoke tests don't wire the host.
+   * which the session says aloud and a spoken yes or no answers.
+   * Optional — the in-process audio smoke tests don't wire the host.
    */
-  waitingApprovals?: (chatId: string) => WaitingApproval[];
-  answerApproval?: (requestId: string, approve: boolean) => void;
+  approvals?: ChatApprovals;
 }
 
 // Ring-buffer capacity for the live utterance: 30s @ 16 kHz mono int16 =
@@ -236,8 +235,8 @@ export class VoiceSession implements VoiceSessionLike {
   }
 
   private readonly gate: SpeakerGate;
-  /** The permission this session has asked the user about, if any. */
-  private readonly approval: SpokenApproval;
+  /** The permission this session has asked the user about, if any. Absent: no approvals are wired. */
+  private readonly approval: SpokenApproval | undefined;
   /** A question about a permission is on its way to being said. */
   private askingApproval = false;
   /** Something came to wait meanwhile: look again once that question is done with. */
@@ -296,17 +295,16 @@ export class VoiceSession implements VoiceSessionLike {
     this.whisper = counted;
     this.deps = deps;
     this.currentChatId = init.chatId;
-    this.approval = new SpokenApproval({
-      waiting: () => deps.waitingApprovals?.(this.currentChatId) ?? [],
-      respond: (requestId, approve) => {
-        deps.logger.info(
-          { sessionId: init.sessionId, chatId: this.currentChatId, requestId, approve },
-          'voice-session: spoken permission answer',
-        );
-        deps.answerApproval?.(requestId, approve);
-      },
-      addressWord: init.addressWord,
-    });
+    this.approval =
+      deps.approvals &&
+      new SpokenApproval({
+        approvals: deps.approvals,
+        chatId: () => this.currentChatId,
+        gate: this.gate,
+        log: (event, fields) =>
+          deps.logger.info({ sessionId: init.sessionId, ...fields }, `voice-session: ${event}`),
+        addressWord: init.addressWord,
+      });
     this.mode = init.mode ?? 'call';
     // NOT for a `surfaceKind: 'device'` session — the firmware's wire is kept
     // byte-identical, and a speaker has no overlay to paint.
@@ -904,7 +902,7 @@ export class VoiceSession implements VoiceSessionLike {
     }
     // A yes or no to the permission this session asked about answers it, and is
     // not a turn (spec/07 § Permission prompts during voice).
-    if (this.answerPermission(transcript)) {
+    if (this.approval?.answer(transcript, Math.max(0, this.playsUntil - Date.now()))) {
       this.setState('listening');
       this.permissionWaiting();
       return;
@@ -976,28 +974,25 @@ export class VoiceSession implements VoiceSessionLike {
     if (this.speakPromise) await this.speakPromise;
   }
 
-  interruptReply(): void {
+  interruptReply(): never {
     throw new Error(
       'this session does its own voice detection and is not behind the hands-free gate',
     );
   }
 
-  answerPermission(words: string): boolean {
-    return (
-      this.gate.acting === 'owner' &&
-      this.approval.answer(words, Math.max(0, this.playsUntil - Date.now()))
-    );
+  userSaid(): never {
+    return this.interruptReply();
   }
 
   permissionWaiting(): void {
     // A note is one utterance with nothing said back until it is sent.
-    if (this.isNote || this.gate.role !== 'owner') return;
+    if (this.isNote || !this.approval) return;
     if (this.askingApproval) {
       this.askAgain = true;
       return;
     }
     this.askingApproval = true;
-    void this.askApproval()
+    void this.askApproval(this.approval)
       .catch((err: Error) =>
         this.deps.logger.error({ err: err.message }, 'voice-session: asking a permission failed'),
       )
@@ -1010,13 +1005,13 @@ export class VoiceSession implements VoiceSessionLike {
   }
 
   /** Say a waiting approval as a question of its own, then listen, though the chat's turn is still open. */
-  private async askApproval(): Promise<void> {
+  private async askApproval(approval: SpokenApproval): Promise<void> {
     // What the agent wrote before it asked is said first.
     while (this.drainPromise) await this.drainPromise;
     // The user is talking: their words, once in, come back here.
     if (this.closed || this.heardSpeech) return;
     if (this.state === 'connecting' || this.state === 'transcribing') return;
-    const waiting = this.approval.ask();
+    const waiting = approval.ask();
     if (!waiting) return;
     // Outside the turn's own reply: cutting the question off does not cut that, one already cut stays
     // cut, and one with no audio still counts as silent.
@@ -1028,8 +1023,7 @@ export class VoiceSession implements VoiceSessionLike {
     });
     await this.question;
     const cut = this.bargedIn;
-    if (this.spokeAudioThisTurn && !cut) this.approval.replyEnded();
-    if (cut) this.approval.replyCut({ finished: false, leftMs: 0 });
+    if (this.spokeAudioThisTurn && !cut) approval.replyEnded();
     this.bargedIn = turn.bargedIn;
     this.spokeAudioThisTurn = turn.spoke;
     if (this.streamingTurn && !cut) {
@@ -1040,7 +1034,7 @@ export class VoiceSession implements VoiceSessionLike {
 
   /** The surface was told to stop playing: what it had left was not heard. */
   private stopPlayback(): void {
-    this.approval.replyCut({ finished: false, leftMs: 0 });
+    this.approval?.drop();
     this.playsUntil = 0;
   }
 
@@ -1273,6 +1267,8 @@ export class VoiceSession implements VoiceSessionLike {
       );
     } finally {
       this.ttsStream = undefined;
+      // Anything said after a question puts it behind the user.
+      if (this.approval?.open) this.approval.drop();
       // A streamed sentence is NOT the end of the turn — the turn's endStream
       // fires the single closing tts_end / 'listening' once all sentences drain.
       // Only a single-shot speak() finalises here.
@@ -1336,7 +1332,6 @@ export class VoiceSession implements VoiceSessionLike {
         // A question about a permission is said whole, not over.
         while (this.question) await this.question;
         await this.speak(next);
-        if (this.approval.open) this.approval.replyEnded();
       }
     } finally {
       this.drainPromise = undefined;
@@ -1372,7 +1367,6 @@ export class VoiceSession implements VoiceSessionLike {
         if (spoken) {
           this.spokeThisTurn = true;
           await this.speak(spoken);
-          if (this.approval.open) this.approval.replyEnded();
         }
       }
     } finally {

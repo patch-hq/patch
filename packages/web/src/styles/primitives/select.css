@@ -1,0 +1,43 @@
+/* Dropdown (components/Select.tsx). The arrow is drawn here, not by the browser, so it always sits
+   the same distance from the edge and the text stops before it. */
+.select {
+  position: relative;
+  display: inline-grid;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+.select > select {
+  grid-area: 1 / 1;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 38px 9px var(--space-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  font: inherit;
+  color: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.select > svg {
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: end;
+  margin-right: var(--space-md);
+  color: var(--ink-3);
+  pointer-events: none;
+}
+.select > select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-tint);
+}
+.select > select:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -573,10 +573,12 @@ describe('VoiceSession', () => {
         submitted = true;
       },
     });
-    deps.waitingApprovals = (chatId) =>
-      chatId === 'chat1' && !resolved ? [{ requestId: 'req-7', request: 'use Bash: ls' }] : [];
-    deps.answerApproval = (requestId, approve) => {
-      resolved = { requestId, approve };
+    deps.approvals = {
+      waitingApprovals: (chatId) =>
+        chatId === 'chat1' && !resolved ? [{ requestId: 'req-7', request: 'use Bash: ls' }] : [],
+      answerApproval: (requestId, approve) => {
+        resolved = { requestId, approve };
+      },
     };
     const session = new VoiceSession(initBase, deps);
     session.onSessionStart();
@@ -602,11 +604,13 @@ describe('VoiceSession', () => {
     });
     let pending: string | undefined = 'req-9';
     let resolved: { requestId: string; approve: boolean } | undefined;
-    deps.waitingApprovals = () =>
-      pending === undefined ? [] : [{ requestId: pending, request: 'use Bash: ls' }];
-    deps.answerApproval = (requestId, approve) => {
-      resolved = { requestId, approve };
-      pending = undefined;
+    deps.approvals = {
+      waitingApprovals: () =>
+        pending === undefined ? [] : [{ requestId: pending, request: 'use Bash: ls' }],
+      answerApproval: (requestId, approve) => {
+        resolved = { requestId, approve };
+        pending = undefined;
+      },
     };
     deps.submitUserTurn = async ({ message }) => {
       submittedMsg = message;

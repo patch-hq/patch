@@ -1,0 +1,23 @@
+# How every flow in flows/ starts: a fresh app, paired by pasting CODE, landing on Chats.
+#
+# Any build will do. CODE is a pairing code, good for ten minutes and one run:
+# `patch-server pair --json --url <origin the device reaches the server at>`.
+# The camera is denied so the scan screen offers its paste field; the other
+# permissions are granted so no system dialog blocks the walk.
+
+appId: dev.patchhq.app
+---
+- launchApp:
+    clearState: true
+    permissions:
+      camera: deny
+      microphone: allow
+      notifications: allow
+- tapOn: 'Scan code'
+- tapOn:
+    id: 'pair-code-input'
+- inputText: ${CODE}
+- tapOn:
+    id: 'pair-code-submit'
+# The header's wordmark, not chat data: it renders whether or not any chat has loaded.
+- assertVisible: 'patch'

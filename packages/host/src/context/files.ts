@@ -16,28 +16,20 @@ import type { FileRead, SectionFailure } from './manifest.js';
 export const CONTEXT_FILE_LIMIT_BYTES = 1024 * 1024;
 
 export interface FileSources {
-  /** Claude Code's config directory: where the user's CLAUDE.md, skills and memory live. */
+  /** Claude Code's config directory: where the user's CLAUDE.md and skills live. */
   configDir: string;
   cwd: string;
   /** The folder whose own files the run loads; undefined when it loads none. */
   projectFolder: string | undefined;
-  /**
-   * The chat's own `CLAUDE_CONFIG_DIR` (`~/.patch/chats/<id>/claude`). Claude Code writes and reads
-   * auto memory there, not in `configDir`, which only holds what is linked in from the user's own.
-   */
-  chatConfigDir?: string;
+  /** Where this chat remembers; undefined when it does not. */
+  memoryDir?: string | undefined;
   /** The user's home, for personal skills. */
   home?: string;
-  /** Auto memory is switched off for this chat. */
-  memoryOff?: boolean;
 }
 
 /** `~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise. */
 export const realClaudeConfigDir = (): string =>
   process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude');
-
-/** How Claude Code names a folder's project directory. */
-export const encodeProjectDir = (cwd: string): string => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
 type Read = FileRead['result'];
 
@@ -110,13 +102,8 @@ export function readUserFiles(src: FileSources): { files: FileRead[]; failures: 
   }
 
   // Auto memory: MEMORY.md and its topic files.
-  if (src.memoryOff !== true) {
-    const memoryDir = join(
-      src.chatConfigDir ?? src.configDir,
-      'projects',
-      encodeProjectDir(src.cwd),
-      'memory',
-    );
+  const { memoryDir } = src;
+  if (memoryDir !== undefined) {
     try {
       for (const name of readdirSync(memoryDir)
         .filter((n) => n.endsWith('.md'))

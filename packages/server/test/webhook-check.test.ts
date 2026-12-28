@@ -233,7 +233,7 @@ describe('check types', () => {
       expect(verifyCheck(check, 'k', req({ 'x-sig': good.replace('=', '') }), 0).ok).toBe(false);
     });
 
-    it('reports received, expected and the signed text on a mismatch', () => {
+    it('reports the received signature and the signed text on a mismatch, never the valid one', () => {
       const check: WebhookCheck = {
         type: 'signature',
         header: 'x-sig',
@@ -244,12 +244,9 @@ describe('check types', () => {
       const verdict = verifyCheck(check, 'k', req({ 'x-sig': 'sha256=00' }), 0);
       expect(verdict).toMatchObject({
         ok: false,
-        signature: {
-          received: '00',
-          expected: sig('sha256', 'hex', base.body),
-          signedText: base.body,
-        },
+        signature: { received: '00', signedText: base.body },
       });
+      expect(JSON.stringify(verdict)).not.toContain(sig('sha256', 'hex', base.body));
     });
 
     it('refuses a missing timestamp, id or a non-numeric timestamp', () => {

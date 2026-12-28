@@ -29,6 +29,7 @@ import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { OpenableLink } from './OpenableLink.js';
 import { Tag } from './Tag.js';
+import { Select } from './Select.js';
 
 export function ContextPanel(): JSX.Element | null {
   const target = useUiStore((s) => s.contextPanel);
@@ -112,7 +113,7 @@ function ContextBody({
   return (
     <div className="tools-scroll" data-testid="context-body">
       {captures.length > 1 || atSeq !== undefined ? (
-        <select
+        <Select
           aria-label="Capture"
           data-testid="context-capture"
           value={atSeq ?? 'now'}
@@ -124,7 +125,7 @@ function ContextBody({
               At {c.seq} · {new Date(c.capturedAt).toLocaleString()}
             </option>
           ))}
-        </select>
+        </Select>
       ) : null}
       {context === null ? (
         <p className="ctx-note" data-testid="context-none">

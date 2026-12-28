@@ -4,6 +4,7 @@ import { accountChoice, accountRows } from '@patch/wire';
 import { formatReset } from '../../../lib/usage.js';
 import { ModelPicker } from '../../../components/ModelPicker.js';
 import { Field } from './Field.js';
+import { Select } from '../../../components/Select.js';
 
 interface Props {
   hostId: string;
@@ -67,7 +68,7 @@ export function AccountField({
   if (!choosable) return null;
   return (
     <Field label="Account">
-      <select
+      <Select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         data-testid="job-spawn-account"
@@ -77,7 +78,7 @@ export function AccountField({
             {o.detail ? `${o.label} · ${o.detail}` : o.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }

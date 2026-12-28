@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import type { SectionProps } from './Field.js';
 import { NEW_GROUP, buildGroupOptions } from '@patch/client';
+import { Select } from '../../../components/Select.js';
 
 /** The job's name is the page's title; its group sits under it. */
 export function IdentityRow({
@@ -28,7 +29,7 @@ export function IdentityRow({
       </div>
       <label className="je-group">
         <span>Group</span>
-        <select
+        <Select
           value={adHoc ? NEW_GROUP : draft.group}
           data-testid="job-group"
           onChange={(e) => {
@@ -44,7 +45,7 @@ export function IdentityRow({
             </option>
           ))}
           <option value={NEW_GROUP}>New group…</option>
-        </select>
+        </Select>
         {adHoc ? (
           <input
             value={draft.group}

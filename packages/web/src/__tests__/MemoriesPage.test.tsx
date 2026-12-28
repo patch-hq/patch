@@ -58,6 +58,7 @@ function memoriesServer(initial: MemoryDetail[]) {
     lists: [] as string[],
     puts: [] as unknown[],
     deletes: [] as string[],
+    refuse: false,
   };
   const handler = (url: string, init: RequestInit | undefined): Response | null => {
     const u = new URL(url, 'http://x');
@@ -66,6 +67,7 @@ function memoriesServer(initial: MemoryDetail[]) {
     const method = init?.method ?? 'GET';
     if (id === undefined) {
       state.lists.push(u.search);
+      if (state.refuse) return json({ error: 'refused', message: 'refused' }, 500);
       const q = (u.searchParams.get('q') ?? '').toLowerCase();
       const type = u.searchParams.get('type');
       const scope = u.searchParams.get('scope');
@@ -129,6 +131,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   setActiveWs(null);
+});
+
+describe('Settings → Memories — before the list is here', () => {
+  it('says why it could not be read with Retry, is waiting with the link down, and Retry asks again', async () => {
+    const server = memoriesServer([ROLE]);
+    server.state.refuse = true;
+    const prefs = preferencesServer(() => requirePreferences() as never);
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({}, (u, init) => server.handler(u, init) ?? prefs.handler(u, init)),
+    );
+    renderSettings('/settings/memories');
+    expect(await screen.findByTestId('memory-error')).toHaveTextContent('refused');
+    act(() => usePresenceStore.getState().setConnection('offline'));
+    expect(screen.getByTestId('memory-error')).toHaveTextContent("Opens when you're back online");
+    act(() => usePresenceStore.getState().setConnection('connected'));
+    server.state.refuse = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('memory-project')).toBeInTheDocument();
+  });
 });
 
 describe('Settings → Memories — the switch', () => {

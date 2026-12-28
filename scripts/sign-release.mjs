@@ -6,8 +6,8 @@
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
 //
-//   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234 [--rehearsal]
-//   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir> [--rehearsal]
+//   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234
+//   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir>
 //                                 (needs the release key alone)
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
@@ -43,8 +43,6 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NAMESPACE = 'patch-release';
-/** What a rehearsal signs under: a real signature that no updater accepts. */
-const REHEARSAL_NAMESPACE = 'patch-release-rehearsal';
 const MANIFEST = 'release.json';
 const SIGNATURE = 'release.json.sig';
 /** What every host from before release.json has seen as `signingPublicKey`. */
@@ -73,10 +71,10 @@ const sshPublicKeyBlob = (privateKey) =>
   Buffer.concat([sshString('ssh-ed25519'), sshString(rawPublicKey(privateKey))]);
 
 /** `message` signed as `ssh-keygen -Y sign -n patch-release` would sign it. */
-export function sshSign(message, privateKey, namespace = NAMESPACE) {
+export function sshSign(message, privateKey) {
   const signed = Buffer.concat([
     Buffer.from('SSHSIG'),
-    sshString(namespace),
+    sshString(NAMESPACE),
     sshString(''),
     sshString('sha512'),
     sshString(createHash('sha512').update(message).digest()),
@@ -87,7 +85,7 @@ export function sshSign(message, privateKey, namespace = NAMESPACE) {
     Buffer.from('SSHSIG'),
     version,
     sshString(sshPublicKeyBlob(privateKey)),
-    sshString(namespace),
+    sshString(NAMESPACE),
     sshString(''),
     sshString('sha512'),
     sshString(Buffer.concat([sshString('ssh-ed25519'), sshString(sign(null, signed, privateKey))])),
@@ -212,14 +210,11 @@ function render(manifest) {
   );
 }
 
-function writeManifest(dir, manifest, key, rehearsal) {
+function writeManifest(dir, manifest, key) {
   const body = render(manifest);
   JSON.parse(body);
   writeFileSync(join(dir, MANIFEST), body);
-  writeFileSync(
-    join(dir, SIGNATURE),
-    sshSign(Buffer.from(body), key, rehearsal ? REHEARSAL_NAMESPACE : NAMESPACE),
-  );
+  writeFileSync(join(dir, SIGNATURE), sshSign(Buffer.from(body), key));
 }
 
 export async function signRelease({
@@ -230,7 +225,6 @@ export async function signRelease({
   artifactKeyPath,
   updateKeyPath,
   builtAt,
-  rehearsal = false,
   repoRoot = REPO_ROOT,
   artifactPublicKey = ARTIFACT_PUBLIC_KEY,
 }) {
@@ -275,7 +269,6 @@ export async function signRelease({
       thirdParty,
     },
     key,
-    rehearsal,
   );
   return { files: Object.keys(files).length, hosts: hosts.length };
 }
@@ -289,13 +282,7 @@ const MAC_APP =
  * again. Every other file must still be exactly what the manifest was signed over: the
  * version, the commit and what is said of them do not change.
  */
-export async function replaceMacApp({
-  dir,
-  appDir,
-  releaseKeyPath,
-  rehearsal = false,
-  repoRoot = REPO_ROOT,
-}) {
+export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = REPO_ROOT }) {
   const key = releaseKey(
     releaseKeyPath,
     readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8'),
@@ -323,19 +310,18 @@ export async function replaceMacApp({
     ]);
   }
   const files = Object.fromEntries(kept.sort(([a], [b]) => (a < b ? -1 : 1)));
-  writeManifest(dir, { ...manifest, files }, key, rehearsal);
+  writeManifest(dir, { ...manifest, files }, key);
   return { version: manifest.version, app: file };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, ...rest] = process.argv.slice(2);
   const arg = (flag) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
-  const rehearsal = rest.includes('--rehearsal');
   const releaseKeyPath = process.env.PATCH_RELEASE_SIGNING_KEY;
   const appDir = arg('--mac-app');
   try {
     if (appDir) {
-      const done = await replaceMacApp({ dir, appDir, releaseKeyPath, rehearsal });
+      const done = await replaceMacApp({ dir, appDir, releaseKeyPath });
       process.stdout.write(`sign-release: ${done.version} signed again with ${done.app}\n`);
       process.exit(0);
     }
@@ -343,7 +329,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       dir,
       version: arg('--version'),
       gitSha: arg('--git-sha'),
-      rehearsal,
       releaseKeyPath,
       artifactKeyPath: process.env.PATCH_ARTIFACT_SIGNING_KEY,
       updateKeyPath: process.env.PATCH_UPDATE_SIGNING_KEY,

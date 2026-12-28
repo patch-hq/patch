@@ -20,7 +20,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 28px var(--space-sm);
+  /* Its own scroll box clips the title's focus ring without this much. */
+  padding: 4px 28px var(--space-sm);
 }
 .je-body > * {
   max-width: 680px;
@@ -34,7 +35,7 @@
 }
 
 /* Controls */
-.je :where(input:not(.toggle-input), select, textarea):not(.inputarea, .cm-editor *) {
+.je :where(input:not(.toggle-input), textarea):not(.inputarea, .cm-editor *) {
   width: 100%;
   box-sizing: border-box;
   background: var(--bg-elevated);
@@ -44,11 +45,11 @@
   font: inherit;
   color: var(--ink);
 }
-/* A select insets its text 2px further than an input; take that off its padding so stacked fields share one text edge. */
-.je select:not(.cm-editor *) {
-  padding-left: 10px;
+.je .select {
+  width: 100%;
+  font-size: inherit;
 }
-.je :where(input:not(.toggle-input), select, textarea):focus {
+.je :where(input:not(.toggle-input), textarea):focus {
   outline: none;
   border-color: var(--leaf);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--leaf) 18%, transparent);
@@ -109,8 +110,13 @@
 /* Title: the name is the heading */
 .je-head {
   display: flex;
+  align-items: center;
   gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 736px;
+  height: 42px;
+  padding: 0 28px;
 }
 .je-title {
   margin-bottom: 26px;
@@ -214,8 +220,8 @@
   display: flex;
   gap: var(--space-sm);
 }
-.je-folder-row select {
-  flex: 0 1 180px;
+.je-folder-row .select {
+  flex: 0 1 240px;
 }
 .je-folder-pill {
   flex: 1;
@@ -338,8 +344,11 @@
 }
 
 @media (max-width: 600px) {
+  .je-head {
+    padding: 0 14px;
+  }
   .je-body {
-    padding: 14px 14px var(--space-sm);
+    padding: 4px 14px var(--space-sm);
   }
   .je-bar {
     padding: 10px 14px 14px;
@@ -379,10 +388,11 @@
    Unsaved changes). Deliberately the SAME chip as `.question-header`: small,
    mono, upper-case, waiting-tinted. That pairing already means "something here
    is outstanding and it is yours to settle" everywhere else in the app, so the
-   editor does not invent a second vocabulary for the same idea. It sits in the
-   header's third `space-between` zone, so it appears and disappears without
-   moving the back button or the title. */
+   editor does not invent a second vocabulary for the same idea. It sits
+   at the end of the header strip, which is always there, so nothing moves when
+   it comes or goes. */
 .unsaved-chip {
+  margin-left: auto;
   display: inline-block;
   flex: 0 0 auto;
   font-family: var(--font-body);

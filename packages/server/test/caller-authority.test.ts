@@ -166,7 +166,7 @@ describe('each kind of caller', () => {
     expect(rig.registry.isSurfaceRevoked('srf-other')).toBe(false);
   });
 
-  it('a CLI sign-in: the account, but no hook, code, device or server move', async () => {
+  it('a CLI sign-in: the account, but no hook, webhook grant, code, device or server move', async () => {
     const cli = await rig.surface('terminal');
     await rig.surface('web', 'srf-lost');
     expect((await call(cli, 'GET', '/api/chats')).statusCode).toBe(200);
@@ -177,6 +177,14 @@ describe('each kind of caller', () => {
       ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id'],
       ['POST', '/api/hooks/h1/enable', 'POST /api/hooks/:id/enable'],
       ['POST', '/api/hooks/h1/disable', 'POST /api/hooks/:id/disable'],
+      ['PUT', '/api/webhook-access', 'PUT /api/webhook-access'],
+      [
+        'POST',
+        '/api/webhook-subscriptions/j1/allow',
+        'POST /api/webhook-subscriptions/:jobId/allow',
+      ],
+      ['PUT', '/api/jobs/j1/outside-access', 'PUT /api/jobs/:id/outside-access'],
+      ['POST', '/api/addresses/a1/arm-handshake', 'POST /api/addresses/:id/arm-handshake'],
       ['POST', '/api/auth/pair/start', 'POST /api/auth/pair/start'],
       ['POST', '/api/auth/signin/s1/approve', 'POST /api/auth/signin/:id/approve'],
       ['POST', '/api/auth/daemon/pair/start', 'POST /api/auth/daemon/pair/start'],

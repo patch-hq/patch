@@ -12,7 +12,7 @@ export type TrustedProxy = (typeof TRUSTED_PROXIES)[number];
 
 export interface Peer {
   /**
-   * What limits are counted against. An IP address when one is known; `relay`
+   * An IP address when one is known; `relay`
    * for everything the relay tunnel carries (the tunnel hides the device's
    * address), and `unix` for a Unix-socket remote that named no one.
    */
@@ -95,23 +95,14 @@ export function peerOf(
 }
 
 /**
- * A peer's address as limits count it, which for the relay is every relayed
- * device together: `callerKey` tells those apart. The kind is part of it, so a
- * program on this machine is never counted with the callers a proxy or the
- * tunnel speaks for, whose address can be the same loopback one.
- */
-export function limitKey(peer: Peer): string {
-  return `${peer.kind}|${peer.address}`;
-}
-
-/**
- * One caller, as finely as it can be told apart: a relayed device by the
- * tunnel's id for it, anyone else by what their limits are counted under. A
- * device gets a new id by reconnecting, so whatever is counted per caller needs
- * a bound on the total too.
+ * What a peer's limits are counted under. The kind is part of it, so a program
+ * on this machine is never counted with the callers a proxy or the tunnel
+ * speaks for, whose address can be the same loopback one. A relayed device gets
+ * a new id by reconnecting, so the edge also limits the relay as a whole.
  */
 export function callerKey(peer: Peer): string {
-  return peer.device === undefined ? limitKey(peer) : `${limitKey(peer)}|${peer.device}`;
+  const key = `${peer.kind}|${peer.address}`;
+  return peer.device === undefined ? key : `${key}|${peer.device}`;
 }
 
 /** The caller is a program on the server's own machine, so `localhost` there is this server. */

@@ -880,11 +880,7 @@ export const Job = z
      * ordinary recurring automation that fires for as long as it is enabled.
      */
     oneOff: z.boolean().optional(),
-    /**
-     * Wake the job's host from sleep a minute before each cron fire (spec/08
-     * § Wake host). macOS hosts on AC power only; a host that cannot schedule
-     * the wake reports why and the server raises a notification.
-     */
+    /** Retired: accepted from older builds and ignored. */
     wakeHost: z.boolean().optional(),
     /**
      * When the server retired this one-off job (epoch ms). PRESENCE is what
@@ -1080,7 +1076,7 @@ export const JobCreateBody = z
     fireBudget: FireBudget.optional(),
     /** Retire this job after its first successful fire (spec/08 § One-off jobs). */
     oneOff: z.boolean().optional(),
-    /** Wake the host before each fire (spec/08 § Wake host). */
+    /** Retired: accepted from older builds and ignored. */
     wakeHost: z.boolean().optional(),
     /** Free-text organisational label (spec/08 § Groups). Settable at birth. */
     group: z.string().optional(),
@@ -1131,6 +1127,7 @@ export const JobPatchBody = z
      * enabling is what re-arms one.
      */
     oneOff: z.boolean().optional(),
+    /** Retired: accepted from older builds and ignored. */
     wakeHost: z.boolean().optional(),
     /**
      * Put the job away, or bring it back (spec/08 § Archived jobs). Absent

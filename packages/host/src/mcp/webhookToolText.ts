@@ -118,7 +118,7 @@ export const WEBHOOK_TOOL_TEXT = {
   },
   patch_webhook_request: {
     description:
-      'One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.',
+      'One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret).',
     params: {
       id: 'Request id.',
     },

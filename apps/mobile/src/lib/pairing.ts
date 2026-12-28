@@ -12,7 +12,7 @@
 
 import { parsePairingUri } from '@patch/wire';
 import { api } from '../api/rest';
-import { clearRoute, getRoute, setRoute } from '../config';
+import { clearRoute, getRoute, routeOf, setRoute } from '../config';
 import { clientType } from './appVariant';
 import { bootstrap, teardown } from './bootstrap';
 import { pairCredential } from './accountData';
@@ -44,11 +44,7 @@ export async function pairWithCode(raw: string): Promise<void> {
   // Aim at the server the code names for the pairing call itself, and put the
   // old aim back if it does not work out.
   const before = getRoute();
-  setRoute(
-    code.relay
-      ? { kind: 'relay', relay: code.relay }
-      : { kind: 'direct', url: code.server as string },
-  );
+  setRoute(routeOf(code));
   try {
     const res = await api.pairComplete({ nonce: code.nonce, devicePublicKey, ...identity });
     await pairCredential(res.credential);

@@ -109,8 +109,12 @@ jobs:
     name: ${{ matrix.slice.name }}
     needs: [plan]
     runs-on: ubuntu-latest
-    # No max-parallel: the account's 20 runners are the only limit, and jobs
-    # take them in matrix order, longest first.
+    # A PR's slices wait their turn in the lanes ci-plan.mjs gives them, so that pull
+    # requests leave runners free for a release. Every other run has groups of its own:
+    # its jobs start at once, in matrix order, longest first.
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && format('pr-tests-{0}', matrix.slice.lane) || format('tests-{0}-{1}', github.run_id, strategy.job-index) }}
+      queue: max
     permissions:
       contents: read
       issues: write

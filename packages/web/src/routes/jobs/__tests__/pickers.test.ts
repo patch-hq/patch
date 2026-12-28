@@ -130,6 +130,15 @@ describe('buildFolderGroups — host names', () => {
       ],
       hostNames: { d1: 'alpha' },
     });
-    expect(groups.map((g) => g.label)).toEqual(['alpha (d1)']);
+    expect(groups.map((g) => g.label)).toEqual(['alpha']);
+  });
+
+  it('adds the id only where two hosts share a name', () => {
+    const groups = buildFolderGroups({
+      registry: ['d1', 'd2', 'd3'].map((hostId) => ({ hostId, roots: [], recent: [] })),
+      chats: [],
+      hostNames: { d1: 'mac', d2: 'mac', d3: 'homeserver' },
+    });
+    expect(groups.map((g) => g.label)).toEqual(['mac (d1)', 'mac (d2)', 'homeserver']);
   });
 });

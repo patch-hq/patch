@@ -19,6 +19,7 @@ import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/pa
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
 import { refreshPads } from '../lib/pads.js';
 import { serverUrl } from '../lib/serverOrigin.js';
+import { Select } from './Select.js';
 
 const BLANK = '';
 const PATCH = 'Patch';
@@ -245,7 +246,7 @@ export function NewPadPage({
             </button>
           </div>
           <span className="pads-flex" />
-          <select
+          <Select
             className="jobs-control"
             data-testid="new-pad-chat"
             aria-label="Owning chat"
@@ -258,7 +259,7 @@ export function NewPadPage({
                 {deriveChatTitle(c.name)}
               </option>
             ))}
-          </select>
+          </Select>
           <button
             type="button"
             className="pads-create"
