@@ -36,6 +36,7 @@ import {
   splitDevices,
   runAdb,
   judgeJsThread,
+  jsThreadIds,
   surfacesToRevoke,
   judgeVoiceChats,
   judgeVoiceCall,
@@ -404,6 +405,14 @@ test('an idle JS thread passes; one pinned at 100% names the render loop', () =>
   const failure = judgeJsThread({ before: 1000, after: 1500, seconds: 5 });
   assert.match(failure, /100% of a core for 5s/);
   assert.match(failure, /render loop/);
+});
+
+test('the JS threads are found under either name React Native gives them', () => {
+  const row = (tid, name) => `u0_a214       5701  ${tid}   368   41241568 320952 0   0 S ${name}`;
+  const ps = [row(5742, 'mqt_v_js'), row(5743, 'mqt_v_native'), row(5750, 'mqt_v_js')].join('\n');
+  assert.deepEqual(jsThreadIds(ps), ['5742', '5750']);
+  assert.deepEqual(jsThreadIds(row(7, 'mqt_js')), ['7']);
+  assert.deepEqual(jsThreadIds(row(7, 'mqt_native_modules')), []);
 });
 
 test('the walk cold-starts on the tab root, not the last open chat', () => {

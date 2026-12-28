@@ -935,16 +935,25 @@ export function judgeJsThread({ before, after, seconds, hz = 100 }) {
   );
 }
 
-/** utime+stime of the app's JS thread, in ticks. */
+/** The ids of the app's JS threads in `ps -A -T`: `mqt_js`, or `mqt_v_js` on React Native's new architecture. */
+export function jsThreadIds(ps) {
+  return ps
+    .split('\n')
+    .filter((line) => /\bmqt_(v_)?js\b/.test(line))
+    .map((line) => line.trim().split(/\s+/)[2]);
+}
+
+/** utime+stime of the app's JS threads together, in ticks. */
 function jsThreadTicks(pid) {
-  const threads = shell(`ps -A -T -p ${pid}`).split('\n');
-  const row = threads.find((line) => /\bmqt_js\b/.test(line));
-  if (!row) throw new Error(`no mqt_js thread in pid ${pid} — is this a React Native app?`);
-  const tid = row.trim().split(/\s+/)[2];
-  const stat = shell(`cat /proc/${pid}/task/${tid}/stat`).trim();
-  // The thread name is parenthesised and may hold spaces; fields count from after it.
-  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-  return Number(fields[11]) + Number(fields[12]);
+  const tids = jsThreadIds(shell(`ps -A -T -p ${pid}`));
+  if (tids.length === 0)
+    throw new Error(`no JS thread in pid ${pid} — is this a React Native app?`);
+  return tids.reduce((total, tid) => {
+    const stat = shell(`cat /proc/${pid}/task/${tid}/stat`).trim();
+    // The thread name is parenthesised and may hold spaces; fields count from after it.
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return total + Number(fields[11]) + Number(fields[12]);
+  }, 0);
 }
 
 /**
