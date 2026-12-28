@@ -63,8 +63,9 @@ concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'release' || github.ref }}
   cancel-in-progress: false
 
-# A download that has stalled is dropped after 20 seconds and tried again by the checkout
-# step, instead of holding its job until the job's own limit.
+# A download that slows to nothing is dropped after 20 seconds and tried again by the checkout
+# step. One in 250 hangs before it starts, which this does not see, so each checkout also has
+# two minutes (it takes up to 35 seconds) and one more try.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
@@ -92,9 +93,16 @@ jobs:
       tarball_sha256: ${{ steps.tarball.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &server-code
           ref: ${{ github.sha }}
           fetch-depth: 0 # the patch component of the version is the commit count
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *server-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -147,9 +155,16 @@ jobs:
         target: [linux-x64, linux-arm64]
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &host-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *host-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -193,9 +208,16 @@ jobs:
       apk: ${{ steps.build.outputs.apk }}
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &android-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *android-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -362,9 +384,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &tv-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *tv-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -456,9 +485,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mac-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mac-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -530,7 +566,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mac-sign-code
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -547,6 +586,10 @@ jobs:
             /release/
             /.nvmrc
             /scripts/mac-keychain.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mac-sign-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mac-unsigned
@@ -574,8 +617,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mac-verify-code
           ref: ${{ github.sha }}
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mac-verify-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -618,9 +668,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &linux-desktop-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *linux-desktop-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -707,9 +764,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &mobile-update-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *mobile-update-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -753,9 +817,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-code
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-code
       # Compared with the commit the newest dev release was built from, not the
       # previous push: a superseded commit (see `concurrency`) publishes nothing
       # and deploys nothing, so its relay change has to ride on this one.
@@ -854,7 +925,10 @@ jobs:
       queue: max
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &sign-code
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0 # the version is counted here, not taken from a build job
@@ -868,6 +942,10 @@ jobs:
             /release/
             /apps/mobile/certs/
             /package.json
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *sign-code
       # As scripts/version.mjs counts it. A build job runs dependency code, so
       # the version it reports is only compared with this one, never signed.
       - name: The version being signed

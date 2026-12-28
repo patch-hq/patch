@@ -58,8 +58,9 @@ concurrency:
   group: test-${{ github.event_name == 'pull_request' && github.ref || inputs.scope == 'browser' && format('browser-{0}', github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.scope == 'browser' }}
 
-# A download that has stalled is dropped after 20 seconds and tried again by the checkout
-# step, instead of holding its job until the job's own limit.
+# A download that slows to nothing is dropped after 20 seconds and tried again by the checkout
+# step. One in 250 hangs before it starts, which this does not see, so each checkout also has
+# two minutes (it takes up to 35 seconds) and one more try.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 20
@@ -77,13 +78,33 @@ jobs:
       phone: ${{ steps.plan.outputs.phone }}
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &plan-code
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *plan-code
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # Only builds are in this cache, never a test's result, and it lives as long
+      # as the run: nothing carries over from another commit.
+      - name: Build the workspace for every slice
+        run: pnpm turbo build --filter='!@patch/mobile' --output-logs=errors-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workspace-build
+          path: .turbo/cache
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      # Last, so that the lanes are read as close as can be to when the slices join them.
       - id: plan
         env:
           SCOPE: ${{ inputs.scope }}
@@ -104,18 +125,6 @@ jobs:
           phone=true
           [ -n "$SCOPE" ] || [ -n "$(git diff --name-only "$BASE...HEAD" -- "${native[@]}")" ] || phone=false
           echo "phone=$phone" >> "$GITHUB_OUTPUT"
-      # Only builds are in this cache, never a test's result, and it lives as long
-      # as the run: nothing carries over from another commit.
-      - name: Build the workspace for every slice
-        run: pnpm turbo build --filter='!@patch/mobile' --output-logs=errors-only
-      - uses: actions/upload-artifact@v4
-        with:
-          name: workspace-build
-          path: .turbo/cache
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
 
   verify:
     name: ${{ matrix.slice.name }}
@@ -136,8 +145,15 @@ jobs:
         slice: ${{ fromJSON(needs.plan.outputs.slices) }}
     steps:
       - uses: actions/checkout@v4
-        with:
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &verify-code
           fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *verify-code
       - uses: ./.github/actions/ci-setup
         with:
           system-deps: ${{ matrix.slice.system }}
@@ -247,6 +263,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -258,6 +280,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
       - &java
         uses: actions/setup-java@v4
         with:
@@ -285,6 +313,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

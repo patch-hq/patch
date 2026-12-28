@@ -244,6 +244,26 @@ test('no workflow a release waits for can hang on a stalled checkout', () => {
       /\nenv:\n  GIT_HTTP_LOW_SPEED_LIMIT: 1000\n  GIT_HTTP_LOW_SPEED_TIME: 20\n/,
       `${name}.yml`,
     );
+    // A checkout that hangs is stopped and made once more, from the same action and with the
+    // same settings; if that fails too, so does the job.
+    const steps = text
+      .split(/\n(?=      - )/)
+      .filter((step) => step.startsWith('      - uses: actions/checkout@'));
+    assert.ok(steps.length > 0 && steps.length % 2 === 0, `${name}.yml`);
+    for (let i = 0; i < steps.length; i += 2) {
+      const [first, second] = [steps[i], steps[i + 1]];
+      const uses = (step) => /uses: .*/.exec(step)[0];
+      const settings = (step, mark) => new RegExp(`with: \\${mark}(.*)`).exec(step)?.[1];
+      assert.match(first, /\n {8}id: code\n {8}timeout-minutes: 2\n {8}continue-on-error: true/);
+      assert.match(
+        second,
+        /\n {8}if: steps\.code\.outcome == 'failure'\n {8}timeout-minutes: 2(\n|$)/,
+      );
+      assert.doesNotMatch(second, /continue-on-error/);
+      assert.equal(uses(second), uses(first));
+      assert.equal(settings(second, '*'), settings(first, '&'));
+      assert.equal(/\n {8}with:/.test(second), /\n {8}with:/.test(first));
+    }
   }
 });
 
@@ -297,7 +317,7 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
   assert.match(tag, /\non:\n  push:\n    branches: \[main\]\n\n/);
   assert.doesNotMatch(tag, /concurrency/);
   assert.equal(tag.match(/contents: write/g).length, 1);
-  assert.deepEqual(tag.match(/uses: .*/g), ['uses: actions/checkout@v4']);
+  assert.deepEqual(new Set(tag.match(/uses: .*/g)), new Set(['uses: actions/checkout@v4']));
   assert.deepEqual(tag.match(/\brun: .*/g), [
     'run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
   ]);
