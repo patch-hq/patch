@@ -33,6 +33,9 @@ const IN_MORE: ReadonlyArray<keyof Problems> = [
   'queueing',
 ];
 
+/** What Test check cannot do without: the check, and somewhere to run it. */
+const CHECK_NEEDS = ['gate', 'folder'] as const;
+
 /** Problems some field of the form shows; the rest (a stored goal, say) are listed at the top. */
 const PLACED: ReadonlyArray<keyof Problems> = [
   'name',
@@ -98,6 +101,8 @@ function Editor({
   const isNew = jobId === NEW_JOB_ID;
   const { save, test, remove } = useSaveJob(tabId, draft, dirty);
   const [attempted, setAttempted] = useState(false);
+  // Test check was pressed: from then on, what the check needs to run is judged as it is typed.
+  const [checkTried, setCheckTried] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   // Bumped by a refused save: the first problem is scrolled to once More options has opened.
   const [refused, setRefused] = useState(0);
@@ -109,7 +114,8 @@ function Editor({
   // A new address, just chosen, is not told its name is missing until a save is tried.
   const { address: unnamed, ...rest } = problems;
   const asYouGo: Problems = {};
-  for (const k of ['schedule', 'when', 'every'] as const) {
+  const judged = ['schedule', 'when', 'every', ...(checkTried ? CHECK_NEEDS : [])] as const;
+  for (const k of judged) {
     if (problems[k]) asYouGo[k] = problems[k];
   }
   const shown: Problems = isNew && !attempted ? asYouGo : attempted || !unnamed ? problems : rest;
@@ -127,6 +133,13 @@ function Editor({
       return;
     }
     save.mutate();
+  }
+
+  function canTest(): boolean {
+    setCheckTried(true);
+    if (!CHECK_NEEDS.some((k) => problems[k])) return true;
+    setRefused((n) => n + 1);
+    return false;
   }
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -175,7 +188,7 @@ function Editor({
             </p>
           ))}
           <TitleInput {...sections} />
-          <WhenSection {...sections} jobs={jobs} reloadKey={reloadKey} />
+          <WhenSection {...sections} jobs={jobs} reloadKey={reloadKey} canTest={canTest} />
           <WhatSection {...sections} reloadKey={reloadKey} />
           <InstructionsSection {...sections} />
           <MoreOptions {...sections} jobs={jobs} open={moreOpen} setOpen={setMoreOpen} />

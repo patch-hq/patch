@@ -54,6 +54,21 @@ test.describe('a repeating job with a check', () => {
     await expect(result).toHaveCount(0);
   });
 
+  test('Test check with nothing to run says so on the field, and asks nobody', async ({ page }) => {
+    let asked = 0;
+    await stubEditor(page);
+    await answerTests(page, () => {
+      asked += 1;
+      return {};
+    });
+    await page.goto(NEW_JOB);
+    await page.getByTestId('job-run-check').click();
+    await page.getByTestId('job-gate-test').click();
+    await expect(page.getByTestId('job-gate-editor')).toContainText('Add the check');
+    await expect(page.getByTestId('job-gate-result')).toHaveCount(0);
+    expect(asked).toBe(0);
+  });
+
   test('turning the check on and saving writes it with the job', async ({ page }) => {
     const writes = await stubEditor(page, { jobs: [cronJob()] });
     await page.goto(editJob('j_cron'));

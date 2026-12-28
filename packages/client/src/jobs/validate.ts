@@ -15,6 +15,7 @@ import {
   shapeOf,
   type FormContext,
 } from './form.js';
+import { gateElsewhere } from './gate.js';
 import { scheduleUnreadable } from './schedule.js';
 import { isRealDate, parseClock, wallToInstant } from './time.js';
 import { toBody } from './toBody.js';
@@ -101,6 +102,8 @@ function fieldOf(issue: Issue, draft: JobDraft): FieldKey {
     const { type } = draft.trigger;
     return type === 'webhook' ? 'address' : type === 'follows' ? 'follows' : 'schedule';
   }
+  // A check that runs where the job does has no place of its own to complain about.
+  if ((path === 'gate.hostId' || path === 'gate.folder') && !gateElsewhere(draft)) return 'folder';
   const hit = FIELD_BY_PATH.find(([prefix]) => path === prefix || path.startsWith(`${prefix}.`));
   if (!hit) return 'form';
   return hit[1];

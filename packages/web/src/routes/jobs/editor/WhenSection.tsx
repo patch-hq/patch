@@ -20,7 +20,7 @@ import { CheckEveryRow, DateRow } from './OnceRows.js';
 import { ScheduleRow } from './ScheduleRow.js';
 import { WebhookSection } from './WebhookSection.js';
 
-type Props = SectionProps & { jobs: readonly Job[]; reloadKey: string };
+type Props = SectionProps & { jobs: readonly Job[]; reloadKey: string; canTest(): boolean };
 
 /** A job that runs after another has no trigger of its own to edit; it says which job. */
 function FollowsRow({

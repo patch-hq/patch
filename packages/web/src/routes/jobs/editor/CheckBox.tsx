@@ -11,7 +11,12 @@ export function CheckBox({
   update,
   problems,
   reloadKey,
-}: SectionProps & { reloadKey: string }): JSX.Element | null {
+  canTest,
+}: SectionProps & {
+  reloadKey: string;
+  /** Whether the check can be run as it is; when it cannot, what it lacks is shown on its field. */
+  canTest(): boolean;
+}): JSX.Element | null {
   const { gate } = draft;
   const test = useCheckTest(draft.base?.id ?? 'new', gate);
   if (gate === null) return null;
@@ -42,7 +47,9 @@ export function CheckBox({
           className="jf-tb"
           data-testid="job-gate-test"
           disabled={test.running}
-          onClick={test.run}
+          onClick={() => {
+            if (canTest()) test.run();
+          }}
         >
           {test.running ? 'Testing…' : 'Test check'}
         </button>
