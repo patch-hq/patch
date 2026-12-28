@@ -359,7 +359,7 @@ describe('problems', () => {
     await press(r, 'job-save');
     expect(__getLastAlert()).toBeNull();
     expect(createJobSpy).not.toHaveBeenCalled();
-    expect(textOf(r.root)).toContain('action must carry a skill, a prompt, or both');
+    expect(textOf(r.root)).toContain('Write a prompt or choose a skill');
   });
 
   it('a problem inside More options opens it and scrolls to the field', async () => {

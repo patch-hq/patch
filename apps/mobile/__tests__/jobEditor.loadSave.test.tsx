@@ -397,7 +397,7 @@ describe('JobEditor — save', () => {
     // Each problem sits in its own field: the name, the folder, the instructions.
     const text = textOf(r.root);
     expect(text.match(/Required/g)?.length).toBe(2);
-    expect(text).toContain('action must carry a skill, a prompt, or both');
+    expect(text).toContain('Write a prompt or choose a skill');
   });
 
   it('create mode: a valid form calls createJob and navigates back', async () => {
