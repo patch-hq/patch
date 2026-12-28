@@ -97,7 +97,11 @@ export class NeedsYouNotifier {
     const row = this.deps.chats.held(chatId);
     if (row?.chatStatus?.away !== undefined) return;
     if (!this.waiting(row)) return this.schedule.drop(chatId);
-    const asks = openAsks(row, await this.deps.openRequests(chatId, row));
+    const requests = await this.deps.openRequests(chatId, row);
+    // The chat can be answered while its requests are read: judge it as it is now, not as it was.
+    const now = this.deps.chats.held(chatId);
+    if (!this.waiting(now)) return this.schedule.drop(chatId);
+    const asks = openAsks(now, requests);
     if (asks.length === 0) {
       this.deps.logger.error({ chatId }, 'needs-you: waiting for the user with nothing asked');
       return;
@@ -106,7 +110,7 @@ export class NeedsYouNotifier {
     const keys = asks.map((a) => a.key);
     const fresh = asks.find((a) => !told?.asks.includes(a.key));
     if (fresh) {
-      this.push(row, asks, fresh, true);
+      this.push(now, asks, fresh, true);
       this.schedule.put({ chatId, asks: keys, pushedAt: this.deps.now() });
     } else if (told && told.asks.length !== keys.length) {
       this.schedule.put({ ...told, asks: keys });
