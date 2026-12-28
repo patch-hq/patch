@@ -234,6 +234,19 @@ describe('typing', () => {
     expect(text(r)).toContain('Nothing found');
   });
 
+  it('says why a typed path cannot be opened, until it is changed', async () => {
+    vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('nothing at /nope'));
+    const { r } = await render();
+    const type = (q: string) =>
+      actSync(() => findHost(r.root, byTestId('open-file-search')).props.onChangeText(q));
+    type('/nope');
+    actSync(() => findHost(r.root, byTestId('go-typed')).props.onPress());
+    await flush();
+    expect(text(r)).toContain('nothing at /nope');
+    type('/nop');
+    expect(text(r)).not.toContain('nothing at /nope');
+  });
+
   it('takes a typed path to the folder or file it is', async () => {
     vi.spyOn(api, 'hostFilesList').mockResolvedValue({ path: '/etc', parent: '/', entries: [] });
     const { r } = await render();
