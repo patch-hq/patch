@@ -104,6 +104,14 @@ export async function startWhole(opts: WholeOptions = {}) {
   process.chdir(folder);
 
   const boot = async (): Promise<RunningHost> => {
+    // The last frame of a host's greeting: from here on it takes requests for the server.
+    const greeted = new Promise<void>((resolve) => {
+      const off = built.hostLink.onEvent((event) => {
+        if (event.type !== 'folders.list') return;
+        off();
+        resolve();
+      });
+    });
     const running = await new Promise<RunningHost>((onReady, reject) => {
       main({
         onReady,
@@ -113,7 +121,7 @@ export async function startWhole(opts: WholeOptions = {}) {
         logStream: { write: () => undefined },
       }).catch(reject);
     });
-    await until(() => built.hostLink.isOnline(HOST), 10_000, 'the host is online');
+    await greeted;
     return running;
   };
   let host = await boot();
@@ -191,7 +199,7 @@ export async function startWhole(opts: WholeOptions = {}) {
       const { status, body } = await web.rest('PATCH', '/api/settings', changes);
       if (status !== 200) throw new Error(`settings: ${JSON.stringify(body)}`);
     },
-    /** A chat the person starts. */
+    /** A chat the person starts, and has open. */
     chat: async (name: string): Promise<string> => {
       const made = await web.rest('POST', '/api/chats', {
         hostId: HOST,
@@ -202,6 +210,7 @@ export async function startWhole(opts: WholeOptions = {}) {
       const { chatId } = made.body;
       if (typeof chatId !== 'string') throw new Error(JSON.stringify(made));
       await until(() => host.daemon.chatState.get(chatId) !== undefined, 5000, `${name} started`);
+      web.client.send({ type: 'chat.focus_change', chatId });
       return chatId;
     },
   };
@@ -227,6 +236,8 @@ export async function startWhole(opts: WholeOptions = {}) {
         );
       });
     });
+    // A test that fails first leaves nobody waiting for this one.
+    answer.catch(() => undefined);
     req.end(JSON.stringify(body));
     return {
       answer,

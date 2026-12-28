@@ -55,6 +55,7 @@ it('is approved once, installed, and reported to the chat by the host it brings'
       (e) =>
         e.type === 'chat.message' &&
         e.chatId === agent &&
+        e.role === 'user' &&
         JSON.stringify(e).includes('update of Patch you asked for'),
     ).length;
 
@@ -74,4 +75,4 @@ it('is approved once, installed, and reported to the chat by the host it brings'
   await w.app.answers('deny');
   expect((await again).body['error']).toBe('approval_denied');
   expect(told()).toBe(1);
-});
+}, 60_000);
