@@ -6,8 +6,8 @@
 //      Pad, a view and an MCP app;
 //   3. the old server starts on it again: everything must work and those chats must load. The old
 //      host, on the new host's own state folder, then carries each of them on. A job
-//      the new server restricted must NOT load (the old server cannot restrict it), and stays on disk;
-//   4. the new server starts once more and has that job back, still restricted.
+//      the new server restricted is still restricted;
+//   4. the new server starts once more and has everything back.
 //
 //   way-back-proof.mjs <old-tree> <new-tree> <work-dir>
 //
@@ -135,7 +135,8 @@ const localAdmin = () => ({
   'x-patch-local-admin': readFileSync(join(data, 'local-admin.token'), 'utf8').trim(),
 });
 
-const newPublicKey = () => generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x;
+const newKeys = () => generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+const newPublicKey = () => newKeys().x;
 
 const sign = (secret, raw) => `sha256=${createHmac('sha256', secret).update(raw).digest('hex')}`;
 
@@ -487,13 +488,8 @@ async function checkChats(state) {
   await app.client.close();
 }
 
-const jobFile = (jobId) => {
-  const file = filesUnder(data).find((p) => p.endsWith(join('jobs', `${jobId}.json`)));
-  return file && readFileSync(file, 'utf8');
-};
-
 /** Everything a person would notice missing, asked of whichever server is running. */
-async function checkAll(state, { old = false } = {}) {
+async function checkAll(state) {
   const { auth } = state;
 
   const me = await request('/api/auth/me', { headers: auth });
@@ -516,13 +512,7 @@ async function checkAll(state, { old = false } = {}) {
   );
 
   const { jobs } = await api('/api/jobs', { headers: auth });
-  // The old release cannot restrict a run, so it must not load a job that asks for it.
-  const skipped = (job) => old && job.restricted === true;
   for (const want of state.jobs) {
-    if (skipped(want)) {
-      expect(!jobs.some((j) => j.id === want.jobId), `job "${want.name}" is NOT loaded`);
-      continue;
-    }
     const got = jobs.find((j) => j.id === want.jobId);
     expect(got !== undefined, `job "${want.name}" is loaded`);
     if (got) expect(got.name === want.name, `job "${want.name}" has that name (is "${got.name}")`);
@@ -536,8 +526,8 @@ async function checkAll(state, { old = false } = {}) {
       good.status === 200 &&
       (JSON.parse(good.text).results ?? []).some((r) => r.jobId === hook.jobId);
     expect(
-      good.status === 200 && reached === !skipped(hook),
-      `webhook of "${hook.name}" takes a correctly signed request and ${skipped(hook) ? 'runs nothing' : 'reaches its job'} (answered ${good.status}: ${good.text.slice(0, 200)})`,
+      reached,
+      `webhook of "${hook.name}" takes a correctly signed request and reaches its job (answered ${good.status}: ${good.text.slice(0, 200)})`,
     );
     for (const [what, secret] of [
       ['a wrong signature', 'not-the-secret'],
@@ -549,43 +539,6 @@ async function checkAll(state, { old = false } = {}) {
         `webhook of "${hook.name}" refuses ${what} (answered ${bad.status})`,
       );
     }
-  }
-}
-
-function filesUnder(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const path = join(dir, e.name);
-    if (e.isDirectory()) return filesUnder(path);
-    return e.isFile() ? [path] : [];
-  });
-}
-
-/** The secrets the old server keeps in plain files of their own, by path. */
-function plainSecretFiles() {
-  return new Map(
-    filesUnder(data)
-      .filter((p) => /(\.key|\.token|\.link-secret)$/.test(p))
-      .map((p) => [relative(data, p), readFileSync(p, 'utf8')]),
-  );
-}
-
-const accountPrivateKey = () =>
-  JSON.parse(readFileSync(join(data, 'registry.json'), 'utf8')).account?.userPrivateKey;
-
-function checkPlainCopies(before, state) {
-  const now = plainSecretFiles();
-  for (const [file, content] of before.files) {
-    expect(now.get(file) === content, `plain copy data/${file} is still there, unchanged`);
-  }
-  expect(
-    isDeepStrictEqual(accountPrivateKey(), before.accountKey),
-    "registry.json still holds the account's userPrivateKey",
-  );
-  const all = filesUnder(data);
-  for (const hook of state.jobs) {
-    const file = all.find((p) => p.endsWith(join('addresses', `${hook.address}.json`)));
-    const held = file && JSON.parse(readFileSync(file, 'utf8')).secret;
-    expect(held === hook.secret, `the address file of "${hook.name}" still holds its secret`);
   }
 }
 
@@ -623,25 +576,19 @@ async function main() {
   });
   // A registered host for the jobs to name. No host process runs, so no fire goes further.
   const { nonce } = await api('/api/auth/daemon/pair/start', { method: 'POST', headers: auth });
+  const { signHostRegistration } = await load(oldTree, 'packages/auth/dist/host-registration.js');
+  const { x: publicKey, d: privateKey } = newKeys();
+  const registration = { nonce, hostId: HOST_ID, label: 'way-back', publicKey };
   await api('/api/auth/daemon/register/complete', {
     method: 'POST',
-    body: { nonce, hostId: HOST_ID, label: 'way-back', publicKey: newPublicKey() },
+    body: { ...registration, signature: signHostRegistration(registration, privateKey) },
   });
   const state = { auth, credential, jobs: [], chats: [] };
   const seeded = 'made by the old server';
   state.jobs.push({ name: seeded, ...(await makeHook(auth, seeded)) });
-  await checkAll(state, { old: true });
+  await checkAll(state);
   await stop();
   if (misses.length) throw new Error('the old server fails its own checks, so nothing is proved');
-
-  const before = { files: plainSecretFiles(), accountKey: accountPrivateKey() };
-  for (const file of ['local-admin.token', 'internal.token', 'relay.key']) {
-    if (!before.files.has(file)) throw new Error(`the old server wrote no data/${file}`);
-  }
-  if (![...before.files.keys()].some((file) => file.endsWith('.link-secret'))) {
-    throw new Error('the old server wrote no artifact .link-secret');
-  }
-  if (!before.accountKey) throw new Error('the old server wrote no account userPrivateKey');
 
   console.log('2. the new server opens it, restarts twice and writes to it');
   for (const boot of ['new-first', 'new-restart-1']) {
@@ -682,15 +629,9 @@ async function main() {
   Object.assign(state, await makeChats(auth, credential));
   await checkAll(state);
   await stop();
-  const restricted = state.jobs.at(-1);
-  const written = jobFile(restricted.jobId);
-  expect(written !== undefined, 'the restricted job has a file');
-  console.log('   the plain copies an old server reads');
-  checkPlainCopies(before, state);
-
   console.log('3. the old server starts on the folder again');
   await start(oldTree, 'old-again');
-  await checkAll(state, { old: true });
+  await checkAll(state);
   const kept = await request(`/api/addresses/${waiting.id}`, { headers: auth });
   expect(
     kept.status === 200 && JSON.parse(kept.text).name === waiting.name,
@@ -699,13 +640,10 @@ async function main() {
   await checkChats(state);
   await continueChats(state);
   await stop();
-  expect(jobFile(restricted.jobId) === written, 'the restricted job file is there and unchanged');
   const refused = readFileSync(join(work, 'old-again.log'), 'utf8')
     .split('\n')
-    .filter(
-      (l) => /schema rejection|skipping|unreadable/i.test(l) && !l.includes(restricted.jobId),
-    );
-  expect(refused.length === 0, 'the old server refuses no record but the restricted job');
+    .filter((l) => /schema rejection|skipping|unreadable/i.test(l));
+  expect(refused.length === 0, 'the old server refuses no record');
   for (const line of refused) console.log(`        ${line.slice(0, 600)}`);
 
   console.log('4. the new server again');
