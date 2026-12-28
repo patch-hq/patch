@@ -57,6 +57,28 @@ describe('empty chat while its transcript loads', () => {
   });
 });
 
+describe('a chat whose first page has not come', () => {
+  it('waits for the link rather than claiming the chat is empty, and fills in when it is back', async () => {
+    const Screen = (await import('../app/chats/[chatId]')).default;
+    actSync(() => usePresenceStore.getState().setConnection('offline'));
+    const view = renderRN(<Screen />);
+    expect(JSON.stringify(view.toJSON())).toContain("Opens when you're back online");
+    expect(JSON.stringify(view.toJSON())).not.toContain('No messages yet');
+    actSync(() => usePresenceStore.getState().setConnection('connected'));
+    actSync(() => useChatStore.getState().setReplaying('c1', true));
+    actSync(() => useChatStore.getState().setReplaying('c1', false));
+    expect(JSON.stringify(view.toJSON())).toContain('No messages yet');
+  });
+
+  it('says why the server refused it, with a Retry', async () => {
+    const Screen = (await import('../app/chats/[chatId]')).default;
+    const view = renderRN(<Screen />);
+    actSync(() => useChatStore.getState().noteHistoryFailed('c1', 'history unavailable'));
+    expect(JSON.stringify(view.toJSON())).toContain('history unavailable');
+    expect(JSON.stringify(view.toJSON())).toContain('Retry');
+  });
+});
+
 describe('opening a chat does not raise the keyboard', () => {
   it('renders the composer input without autoFocus', async () => {
     const Screen = (await import('../app/chats/[chatId]')).default;

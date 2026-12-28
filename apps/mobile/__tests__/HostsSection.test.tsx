@@ -268,10 +268,11 @@ describe('mobile Settings → Hosts → Add a host', () => {
     expect(queryHost(r.root, byTestId('pairing-code'))).toBeNull();
   });
 
-  it('a manifest that cannot be fetched is treated as nothing published', async () => {
+  it('a manifest that cannot be fetched says so, and is not taken for nothing published', async () => {
     vi.mocked(api.hostManifest).mockRejectedValue(new Error('HTTP 503'));
     const r = await openAddHost();
-    expect(findHost(r.root, byTestId('add-host-error'))).toBeTruthy();
+    expect(textOf(r.root)).toContain('Could not read the published host builds: HTTP 503');
+    expect(queryHost(r.root, byTestId('add-host-error'))).toBeNull();
     expect(api.hostPairStart).not.toHaveBeenCalled();
   });
 

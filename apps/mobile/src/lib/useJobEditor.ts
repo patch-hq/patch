@@ -15,6 +15,7 @@ import {
   usePreference,
   validateDraft,
   type JobDraft,
+  type LoadView,
 } from '@patch/client';
 import { randomUUID } from 'expo-crypto';
 import { api } from '../api/rest';
@@ -30,6 +31,8 @@ export interface JobEditor {
   update: (change: (d: JobDraft) => JobDraft) => void;
   loading: boolean;
   error: string | null;
+  view: LoadView;
+  retry(): Promise<void>;
   dirty: boolean;
   /** The host and folder a job placed nowhere starts on. */
   where: { hostId: string; folder: string };
@@ -65,7 +68,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
   );
   const where = React.useMemo(() => ({ hostId, folder }), [hostId, folder]);
 
-  const { jobs, error } = useJobs();
+  const { jobs, error, view, retry } = useJobs();
   const copied = jobs?.find((j) => j['id'] === id);
   React.useEffect(() => {
     if (isNew || copied === undefined || !loading) return;
@@ -101,5 +104,15 @@ export function useJobEditor(id: string | undefined): JobEditor {
     }
   };
 
-  return { draft, update: setDraft, loading, error, dirty: isDirty(draft, fresh), where, save };
+  return {
+    draft,
+    update: setDraft,
+    loading,
+    error,
+    view,
+    retry,
+    dirty: isDirty(draft, fresh),
+    where,
+    save,
+  };
 }

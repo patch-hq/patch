@@ -10,6 +10,7 @@ import {
   saveAsTemplate,
   useArtifactList,
   useTemplates,
+  type LoadView,
   type ArtifactTemplate,
   type LibraryArtifact,
 } from '@patch/client';
@@ -44,14 +45,14 @@ const TEMPLATE_MENU = [
 
 function List<T>({
   rows,
-  error,
+  load,
   empty,
   keyOf,
   row,
   onEnd,
 }: {
   rows: T[] | undefined;
-  error: string | null;
+  load: { view: LoadView; error: string | null; retry(): void };
   empty: string;
   keyOf(item: T): string;
   row(item: T): React.ReactElement;
@@ -61,13 +62,11 @@ function List<T>({
   if (rows === undefined) {
     return (
       <View style={{ padding: space.md }}>
-        {error === null ? (
-          <NotLoaded />
-        ) : (
-          <Text testID="artifacts-error" style={{ color: colors.red }}>
-            {error}
-          </Text>
-        )}
+        <NotLoaded
+          view={load.view}
+          error={load.view === 'failed' ? load.error : null}
+          onRetry={load.retry}
+        />
       </View>
     );
   }
@@ -92,7 +91,7 @@ function List<T>({
 
 function Artifacts({ query, onSaved }: { query: string; onSaved(): void }): React.ReactElement {
   const router = useRouter();
-  const { artifacts, error, more, refresh } = useArtifactList({ q: query });
+  const { artifacts, view, error, more, refresh } = useArtifactList({ q: query });
   const act = (a: LibraryArtifact, id: string): void => {
     if (id === 'chat') router.push(`/chats/${a.chatId}`);
     else if (id === 'template')
@@ -105,7 +104,7 @@ function Artifacts({ query, onSaved }: { query: string; onSaved(): void }): Reac
   return (
     <List
       rows={artifacts}
-      error={error}
+      load={{ view, error, retry: () => void refresh() }}
       empty={query.trim() ? 'No artifacts match.' : 'No artifacts yet'}
       keyOf={(a) => `${a.chatId}/${a.artifactId}`}
       onEnd={more}
@@ -132,7 +131,7 @@ function Artifacts({ query, onSaved }: { query: string; onSaved(): void }): Reac
 
 function Templates({ query }: { query: string }): React.ReactElement {
   const router = useRouter();
-  const { templates, error } = useTemplates();
+  const { templates, view, error, retry } = useTemplates();
   const needle = query.trim().toLowerCase();
   const act = (t: ArtifactTemplate, id: string): void => {
     if (id === 'chat') void chatAboutTemplate(t, router);
@@ -141,7 +140,7 @@ function Templates({ query }: { query: string }): React.ReactElement {
   return (
     <List
       rows={templates?.filter((t) => t.name.toLowerCase().includes(needle))}
-      error={error}
+      load={{ view, error, retry: () => void retry() }}
       empty={needle ? 'No templates match.' : 'No templates yet'}
       keyOf={(t) => t.templateId}
       row={(t) => (

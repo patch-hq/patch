@@ -3,12 +3,11 @@
 // across starts, or this load's) and until then says what is happening. Only a device that has
 // never had settings stops here, and a failed load shows its reason with a Retry.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, useLoadView } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
-import { space, useTheme } from '../lib/theme';
-import { ErrorLine } from './settings/ui';
-import { Spinner } from './ui/Spinner';
+import { space } from '../lib/theme';
+import { LoadLine } from './settings/ui';
 
 /** Routes a device without an account reaches, so they cannot wait for its settings. */
 const UNGATED_ROUTES = new Set(['index', 'pair', 'voice/first-run']);
@@ -31,22 +30,19 @@ export function SettingsGate({
   children: React.ReactNode;
   quiet?: boolean;
 }): React.ReactElement | null {
-  const colors = useTheme();
   const loaded = usePreferencesStore((s) => s.preferences !== null);
   const error = usePreferencesStore((s) => s.error);
+  const view = useLoadView({ hasValue: loaded, pending: error === null, error });
   if (loaded) return <>{children}</>;
   if (quiet) return null;
   return (
     <View style={{ padding: space.md }} testID="settings-gate">
-      {error !== null ? (
-        <ErrorLine
-          testID="settings-gate-error"
-          message={`Couldn’t load settings: ${error}`}
-          onRetry={() => void usePreferencesStore.getState().load()}
-        />
-      ) : (
-        <Spinner color={colors.ink3} />
-      )}
+      <LoadLine
+        view={view}
+        testID={error === null ? undefined : 'settings-gate-error'}
+        failed={`Couldn’t load settings: ${error}`}
+        onRetry={() => void usePreferencesStore.getState().load()}
+      />
     </View>
   );
 }

@@ -141,11 +141,11 @@ describe('Pads list', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(hasText(get(r, 'pads-error'), 'Failed to load pads: refused')).toBe(true);
+    expect(hasText(get(r, 'not-loaded'), 'Failed to load pads: refused')).toBe(true);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PADS_POLL_MS + 1);
     });
-    expect(queryHost(r.root, byTestId('pads-error'))).toBeNull();
+    expect(queryHost(r.root, byTestId('not-loaded'))).toBeNull();
     expect(get(r, 'pad-row-p1')).toBeTruthy();
   });
 
@@ -275,7 +275,7 @@ describe('Pad screen', () => {
   it('says so when the Pad cannot be loaded', async () => {
     padApi.getPad.mockRejectedValue(new Error('gone'));
     const r = await mount(<PadScreen />);
-    expect(hasText(get(r, 'pad-error'), 'Failed to load this pad: gone')).toBe(true);
+    expect(hasText(get(r, 'not-loaded'), 'Failed to load this pad: gone')).toBe(true);
   });
 
   it('renames on submit, ignoring an empty or unchanged name', async () => {

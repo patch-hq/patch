@@ -5,7 +5,8 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, finishedStatusLine, count, errorCopy } from '@patch/wire';
-import { useChatRow, useChatStore, useHostName } from '@patch/client';
+import { useChatRow, useChatStore, useHostName, waitWords } from '@patch/client';
+import { useQueryView } from '../../lib/useQueryView.js';
 import { api, ApiError } from '../../api/rest.js';
 import { MoveChatModal } from '../../components/MoveChatModal.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -82,15 +83,16 @@ function useFinishedStatusLine(): JSX.Element | string {
     queryFn: () => api.getManagerFinished(),
     refetchInterval: 30_000,
   });
-  if (status.isError) {
+  const { view } = useQueryView(status);
+  if (status.data !== undefined) return finishedStatusLine(status.data);
+  if (view === 'failed') {
     return (
       <span className="set-sub-error" data-testid="manager-finished-error">
         {serverSays(status.error)}
       </span>
     );
   }
-  if (!status.isSuccess) return 'Loading…';
-  return finishedStatusLine(status.data);
+  return waitWords(view);
 }
 
 /** `today 09:12`, `yesterday 18:40`, `3 Nov 09:12`. */
@@ -116,16 +118,18 @@ export function ManagerSessionRow(): JSX.Element {
     queryFn: () => api.getChat(SPECIAL_THREAD_IDS.manager),
     refetchInterval: 30_000,
   });
+  const chatView = useQueryView(chat).view;
   const session = chat.data?.session;
   let sub: JSX.Element | string;
-  if (chat.isError) {
-    sub = (
-      <span className="set-sub-error" data-testid="manager-session-error">
-        {serverSays(chat.error)}
-      </span>
-    );
-  } else if (!chat.isSuccess) {
-    sub = 'Loading…';
+  if (chat.data === undefined) {
+    sub =
+      chatView === 'failed' ? (
+        <span className="set-sub-error" data-testid="manager-session-error">
+          {serverSays(chat.error)}
+        </span>
+      ) : (
+        waitWords(chatView)
+      );
   } else if (session === undefined) {
     sub = 'Not reported by the home host yet';
   } else if (session === null) {

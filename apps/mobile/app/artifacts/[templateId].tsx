@@ -19,7 +19,7 @@ export default function TemplateScreen(): React.ReactElement {
   const router = useRouter();
   const goBack = useGoBack('/artifacts');
   const { templateId } = useLocalSearchParams<{ templateId: string }>();
-  const { templates, error } = useTemplates();
+  const { templates, view, error, retry } = useTemplates();
   const { artifacts } = useArtifactList({ templateId });
   const t = templates?.find((x) => x.templateId === templateId);
   return (
@@ -63,11 +63,15 @@ export default function TemplateScreen(): React.ReactElement {
       </View>
       {t === undefined ? (
         <View style={{ padding: space.md }}>
-          {templates === undefined && error === null ? (
-            <NotLoaded />
+          {templates === undefined ? (
+            <NotLoaded
+              view={view}
+              error={view === 'failed' ? error : null}
+              onRetry={() => void retry()}
+            />
           ) : (
             <Text testID="template-missing" style={{ color: colors.ink3 }}>
-              {templates === undefined ? error : 'This template has been deleted'}
+              This template has been deleted
             </Text>
           )}
         </View>

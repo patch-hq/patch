@@ -4,13 +4,13 @@
 import type { JSX } from 'react';
 import { ProviderCard } from './ProviderCard.js';
 import { useProviderEntries, type ProviderEntry } from './providers.js';
-import { Note } from './ui.js';
+import { SettingsWait } from './ui.js';
 
 const isAcp = (e: ProviderEntry): boolean => e.key.startsWith('acp-');
 
 function Cards({ pick }: { pick: (e: ProviderEntry) => boolean }): JSX.Element {
   const entries = useProviderEntries();
-  if (entries === null) return <Note testid="accounts-loading">Loading…</Note>;
+  if (entries === null) return <SettingsWait testid="accounts-loading" />;
   return (
     <>
       {entries.filter(pick).map((entry) => (

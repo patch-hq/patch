@@ -4,8 +4,8 @@
 // control on the right. Every page composes these so a control reads the same
 // wherever it appears — one button shape, one row, one field, one error line.
 
-import { usePreferencesStore } from '@patch/client';
-import type { SettingsResponse } from '@patch/client';
+import { usePreferencesStore, useLoadView, waitWords } from '@patch/client';
+import type { LoadView, SettingsResponse } from '@patch/client';
 import React from 'react';
 import { Pressable, Switch, Text, TextInput, View, type ViewInstance } from 'react-native';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
@@ -388,6 +388,29 @@ export function ErrorLine({
   );
 }
 
+/**
+ * What a settings row says for what it has never loaded, from `loadView`'s `view`: waiting for the link (it
+ * fills in by itself), loading, slow (with Retry) or refused (`failed` says why, with Retry).
+ */
+export function LoadLine({
+  view,
+  failed,
+  onRetry,
+  testID,
+}: {
+  view: LoadView;
+  /** The refusal, in words; shown for `failed`. */
+  failed: string;
+  onRetry: () => void;
+  testID?: string;
+}): React.ReactElement {
+  if (view === 'shown') return <></>;
+  if (view === 'failed') return <ErrorLine testID={testID} message={failed} onRetry={onRetry} />;
+  if (view === 'slow')
+    return <ErrorLine testID={testID} message="Still loading" onRetry={onRetry} />;
+  return <Muted testID={testID}>{waitWords(view)}</Muted>;
+}
+
 /** A single choice from a short list, as wrapping pills. */
 export function Chips<T extends string>({
   options,
@@ -479,27 +502,25 @@ export function WithSettings({
   testID: string;
   children: (data: SettingsResponse) => React.ReactNode;
 }): React.ReactElement {
-  const colors = useTheme();
   const preferences = usePreferencesStore((s) => s.preferences);
   const shared = usePreferencesStore((s) => s.shared);
   const details = usePreferencesStore((s) => s.details);
   const error = usePreferencesStore((s) => s.error);
+  const view = useLoadView({
+    hasValue: Boolean(details && preferences),
+    pending: error === null,
+    error,
+  });
   if (details && preferences)
     return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
-  if (error) {
-    return (
-      <View style={{ padding: space.md }}>
-        <ErrorLine
-          testID={`${testID}-error`}
-          message={`Couldn’t load settings: ${error}`}
-          onRetry={() => void usePreferencesStore.getState().load()}
-        />
-      </View>
-    );
-  }
   return (
     <View style={{ padding: space.md }}>
-      <Spinner testID={`${testID}-loading`} color={colors.ink3} />
+      <LoadLine
+        view={view}
+        testID={view === 'failed' ? `${testID}-error` : `${testID}-loading`}
+        failed={`Couldn’t load settings: ${error}`}
+        onRetry={() => void usePreferencesStore.getState().load()}
+      />
     </View>
   );
 }

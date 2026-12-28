@@ -23,6 +23,7 @@ import {
   stopBranch,
   sendBackToChat,
   ownThreadEvents,
+  useScreenLoad,
 } from '@patch/client';
 import { useSideThreadsStore } from '../stores/sideThreadsStore';
 import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/sideThreadActions';
@@ -30,7 +31,7 @@ import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
-import { Spinner } from './ui/Spinner';
+import { NotLoaded } from './NotLoaded';
 import { EmptyState } from './EmptyState';
 
 interface BranchHistoryEvent {
@@ -44,27 +45,22 @@ function useBranchHistory(
   branchId: string,
   running: boolean,
   forkFromSeq: number | null,
-): BranchHistoryEvent[] {
-  const [events, setEvents] = React.useState<BranchHistoryEvent[]>([]);
+): { events: BranchHistoryEvent[]; read: ReturnType<typeof useScreenLoad<BranchHistoryEvent[]>> } {
+  const read = useScreenLoad(`branch-history:${chatId}:${branchId}`, async () => {
+    const r = await api.getChatHistory(chatId, { branchId });
+    return r.events as unknown as BranchHistoryEvent[];
+  });
+  // While the thread is running it is read again every two seconds.
   React.useEffect(() => {
-    let cancelled = false;
-    const load = (): void => {
-      void api.getChatHistory(chatId, { branchId }).then((r) => {
-        if (!cancelled) setEvents(r.events as unknown as BranchHistoryEvent[]);
-      });
-    };
-    load();
-    if (!running)
-      return () => {
-        cancelled = true;
-      };
-    const t = setInterval(load, 2000);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, [chatId, branchId, running]);
-  return React.useMemo(() => ownThreadEvents(events, forkFromSeq), [events, forkFromSeq]);
+    if (!running) return;
+    const t = setInterval(() => void read.retry(), 2000);
+    return () => clearInterval(t);
+  }, [running, read.retry]);
+  const events = React.useMemo(
+    () => ownThreadEvents(read.value ?? [], forkFromSeq),
+    [read.value, forkFromSeq],
+  );
+  return { events, read };
 }
 
 function StatusDot({ color }: { color: string }): React.ReactElement {
@@ -294,7 +290,12 @@ function ThreadPane({
 }): React.ReactElement {
   const colors = useTheme();
   const branchId = branch.branchId;
-  const events = useBranchHistory(chatId, branchId, branch.running === true, branch.forkFromSeq);
+  const { events, read } = useBranchHistory(
+    chatId,
+    branchId,
+    branch.running === true,
+    branch.forkFromSeq,
+  );
   const mainTimeline = useChatStore((s) => s.timelines[chatId]);
   const branchGraph = useChatStore((s) => s.branchGraphs[chatId]);
   const canInterrupt = useChatStore((s) => modelHasCapability(s.chats[chatId]?.model, 'interrupt'));
@@ -326,7 +327,13 @@ function ThreadPane({
         </Text>
       ) : null}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md }}>
-        {events.length === 0 ? <Spinner color={colors.ink3} size={24} /> : null}
+        {read.value === undefined ? (
+          <NotLoaded
+            view={read.view}
+            error={read.view === 'failed' ? read.error : null}
+            onRetry={() => void read.retry()}
+          />
+        ) : null}
         {events.map((e) => (
           <Pressable
             key={e.seq}

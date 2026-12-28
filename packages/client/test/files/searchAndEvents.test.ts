@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
+  noAnswer,
   registerFileEvents,
   useChangesStore,
   useDirStore,
   useFilesStore,
+  usePresenceStore,
   useSearchStore,
 } from '../../src/index.js';
 import { harness } from '../connection/support.js';
@@ -188,5 +190,62 @@ describe('file events', () => {
     });
     await vi.waitFor(() => expect(read).toHaveBeenCalled());
     expect(list).toHaveBeenCalled();
+  });
+
+  it('after the link returns, a file and a folder whose read was refused while it was down are read again', async () => {
+    const h = harness();
+    registerFileEvents(h.conn);
+    const socket = h.greeted();
+    read.mockRejectedValueOnce(noAnswer(new TypeError('no link')));
+    list.mockRejectedValueOnce(noAnswer(new TypeError('no link')));
+    await useFilesStore.getState().open('h1', '/p/a');
+    await useDirStore.getState().list('h1', '/p');
+    expect(useFilesStore.getState().files['h1\n/p/a']!.error).not.toBeNull();
+    expect(useDirStore.getState().lists['h1\n/p']).toMatchObject({ loaded: false });
+    expect(useDirStore.getState().lists['h1\n/p']!.error).not.toBeNull();
+    read.mockResolvedValueOnce({ path: '/p/a', content: 'back', size: 4, version: 'v1' });
+    list.mockResolvedValueOnce({ path: '/p', parent: '/', entries: [] });
+    socket.receive({
+      type: 'auth.ok',
+      accountId: 'a',
+      surfaceId: 's',
+      hosts: [],
+      protocol: 100,
+      serverVersion: '1',
+    });
+    await vi.waitFor(() =>
+      expect(useDirStore.getState().lists['h1\n/p']).toMatchObject({ loaded: true, error: null }),
+    );
+    await vi.waitFor(() =>
+      expect(useFilesStore.getState().files['h1\n/p/a']).toMatchObject({ error: null }),
+    );
+  });
+
+  it('a host that comes back is asked once again for what has nothing to show, and for nothing else', async () => {
+    const h = harness();
+    registerFileEvents(h.conn);
+    h.greeted();
+    usePresenceStore.getState().setHostOnline('h1', false);
+    read.mockRejectedValueOnce(new Error('host away'));
+    list.mockRejectedValueOnce(new Error('host away'));
+    await useFilesStore.getState().open('h1', '/p/a');
+    await useDirStore.getState().list('h1', '/p');
+    list.mockResolvedValueOnce({ path: '/q', parent: '/', entries: [] });
+    await useDirStore.getState().list('h1', '/q');
+    read.mockClear();
+    list.mockClear();
+    read.mockResolvedValue({ path: '/p/a', content: 'back', size: 4, version: 'v1' });
+    list.mockResolvedValue({ path: '/p', parent: '/', entries: [] });
+    usePresenceStore.getState().setHostOnline('h1', true);
+    usePresenceStore.getState().setHostOnline('h1', true);
+    await vi.waitFor(() =>
+      expect(useDirStore.getState().lists['h1\n/p']).toMatchObject({ loaded: true }),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledWith('h1', '/p');
+    await vi.waitFor(() =>
+      expect(useFilesStore.getState().files['h1\n/p/a']!.content).toBe('back'),
+    );
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

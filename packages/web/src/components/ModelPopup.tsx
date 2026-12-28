@@ -6,6 +6,7 @@ import {
   useChatStore,
   useHostModels,
   usePreferencesStore,
+  usePushWait,
 } from '@patch/client';
 import { compactModelLabel } from '@patch/wire';
 import { modelSpentReason, useCredit } from '../lib/credit.js';
@@ -25,6 +26,10 @@ function Status({ testId, children }: { testId: string; children: ReactNode }): 
       {children}
     </div>
   );
+}
+
+function ModelsLoading(): JSX.Element {
+  return <Status testId="model-popup-loading">{usePushWait('Loading models…')}</Status>;
 }
 
 /** The popover body: search, then Recent and the provider groups, or why there is no list. */
@@ -64,7 +69,7 @@ export function ModelPopup({
       </div>
     );
   } else if (catalog.models.length === 0) {
-    body = <Status testId="model-popup-loading">Loading models…</Status>;
+    body = <ModelsLoading />;
   } else if (sections.length === 0) {
     body = <Status testId="model-popup-empty">No models match</Status>;
   } else {

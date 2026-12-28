@@ -10,7 +10,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
 import { VoiceTrustRow } from './VoiceTrust.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
-import { Disclosure, Group, Note, OnlineDot, Row } from './ui.js';
+import { Disclosure, Group, Note, OnlineDot, Row, SettingsWait } from './ui.js';
 
 import { splitByUse } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
@@ -142,7 +142,7 @@ export function DevicesListRows(): JSX.Element {
         </Row>
       )}
       {linked === null ? (
-        <Note>Loading…</Note>
+        <SettingsWait />
       ) : linked.length === 0 ? (
         <Note>No linked surfaces.</Note>
       ) : (
@@ -215,7 +215,7 @@ export function ScreensGroup(): JSX.Element {
   return (
     <Group label="Screens" testid="settings-screens">
       {screens === null ? (
-        <Note>Loading…</Note>
+        <SettingsWait />
       ) : screens.length === 0 ? (
         <Row title="None yet" testid="screens-empty">
           {addButton}

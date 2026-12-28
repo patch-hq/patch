@@ -9,7 +9,7 @@ import { Fragment, useState } from 'react';
 import { problemText, usePreferencesStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { voiceDeviceState } from '@patch/wire/audio';
-import { Row } from './ui.js';
+import { Row, SettingsWait } from './ui.js';
 import { VoiceTrustRow } from './VoiceTrust.js';
 import { useDevices, type LinkedDevice } from './DevicesRows.js';
 import { serverOrigin } from '../../lib/serverOrigin.js';
@@ -135,7 +135,7 @@ export function VoiceDevicesRows(): JSX.Element {
 
   return (
     <>
-      {devices === null ? <Row title="Loading…" /> : null}
+      {devices === null ? <SettingsWait /> : null}
       {devices?.map((d) => {
         const st = voiceDeviceState(d);
         return (

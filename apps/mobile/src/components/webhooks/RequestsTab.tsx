@@ -6,7 +6,9 @@ import { Inbox } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import type { WebhookRequest } from '@patch/wire/jobs';
+import { useLink, useLoadView, useScreenLoad } from '@patch/client';
 import { api } from '../../api/rest';
+import { NotLoaded } from '../NotLoaded';
 import { count, oneLine, prettyBody, whenLabel } from '../../lib/webhooks';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { EmptyState } from '../EmptyState';
@@ -43,25 +45,17 @@ function Woke({ reached }: { reached: WebhookRequest['reached'] }): React.ReactE
 
 function Detail({ id }: { id: string }): React.ReactElement {
   const colors = useTheme();
-  const [request, setRequest] = React.useState<WebhookRequest | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    void api
-      .webhookRequest(id)
-      .then((r) => {
-        if (live) setRequest(r);
-      })
-      .catch((e: Error) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [id]);
-  if (error !== null) return <Text style={{ color: colors.red, padding: space.md }}>{error}</Text>;
-  if (request === null)
-    return <Text style={{ color: colors.ink3, padding: space.md }}>Loading…</Text>;
+  const load = useScreenLoad(id, () => api.webhookRequest(id));
+  const request = load.value;
+  if (request === undefined) {
+    return (
+      <NotLoaded
+        view={load.view}
+        error={load.view === 'failed' ? load.error : null}
+        onRetry={() => void load.retry()}
+      />
+    );
+  }
   const text = prettyBody(request.body);
   return (
     <View testID="wh-request-detail" style={{ padding: space.md, gap: space.sm }}>
@@ -95,6 +89,9 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
   const [all, setAll] = React.useState<number | undefined>();
   const [next, setNext] = React.useState<string | undefined>();
   const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
+  // The link coming back asks the list again, so a list that waited fills in by itself.
+  const linkUp = useLink() === 'up';
   const [openId, setOpenId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -119,7 +116,7 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
     return () => {
       live = false;
     };
-  }, [address, filter]);
+  }, [address, filter, attempt, linkUp]);
 
   React.useEffect(() => {
     if (filter === '') {
@@ -139,6 +136,8 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
       live = false;
     };
   }, [address, filter]);
+
+  const view = useLoadView({ hasValue: requests !== null, pending: error === null, error });
 
   const more = (): void => {
     if (next === undefined) return;
@@ -179,16 +178,21 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
             {`${count(total)} of ${count(all)}`}
           </Text>
         ) : null}
-        {error !== null ? (
+        {error !== null && requests !== null ? (
           <Text testID="wh-filter-error" style={{ color: colors.red, marginTop: 4 }}>
             {error}
           </Text>
         ) : null}
       </View>
       {requests === null ? (
-        error === null ? (
-          <Text style={{ color: colors.ink3 }}>Loading…</Text>
-        ) : null
+        <NotLoaded
+          view={view}
+          error={view === 'failed' ? error : null}
+          onRetry={() => {
+            setError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
       ) : requests.length === 0 ? (
         <EmptyState
           testID="wh-no-requests"

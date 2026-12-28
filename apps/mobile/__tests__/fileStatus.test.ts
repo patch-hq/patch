@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { fileStatus, type StatusInput } from '../src/lib/fileStatus';
 
 const quiet: StatusInput = {
-  error: null,
   saveError: null,
   conflict: false,
   saving: false,
@@ -29,7 +28,6 @@ describe('fileStatus', () => {
     const busy = { ...quiet, agent: 'x', saving: true, dirty: true };
     expect(fileStatus({ ...busy, conflict: true })).toMatchObject({ problem: true });
     expect(fileStatus({ ...busy, conflict: true }).text).toMatch(/Changed on disk/);
-    expect(fileStatus({ ...busy, error: 'gone' }).text).toBe('Not read: gone');
     expect(fileStatus({ ...busy, conflict: true, saveError: 'full' }).text).toBe('Not saved: full');
   });
 });

@@ -2,7 +2,9 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { fixed, fonts, space, textMin, useTheme } from '../../lib/theme';
-import { CHAT_LOADING_TITLE, EMPTY_STATES } from '../../lib/emptyStates';
+import type { LoadView } from '@patch/client';
+import { EMPTY_STATES } from '../../lib/emptyStates';
+import { NotLoaded } from '../NotLoaded';
 import { EmptyChatArt } from '../EmptyChatArt';
 
 /** The line that closes a turn, with Continue when the turn can be carried on. */
@@ -51,11 +53,26 @@ export function TurnEndDivider({
   );
 }
 
-/** The illustration and title of a chat with nothing in it yet. */
-export function EmptyTranscript({ replaying }: { replaying: boolean }): React.ReactElement {
+/** What an empty transcript shows: the first page of history while it has not come, else a chat with nothing in it yet. */
+export function EmptyTranscript({
+  view,
+  error,
+  onRetry,
+}: {
+  view: LoadView;
+  error: string | null;
+  onRetry: () => void;
+}): React.ReactElement {
   const colors = useTheme();
+  // The transcript list is inverted and flips its empty slot with it: flip it back.
+  if (view !== 'shown') {
+    return (
+      <View style={{ transform: [{ scaleY: -1 }] }}>
+        <NotLoaded view={view} error={view === 'failed' ? error : null} onRetry={onRetry} />
+      </View>
+    );
+  }
   return (
-    // The transcript list is inverted and flips its empty slot with it: flip it back.
     <View
       style={{
         transform: [{ scaleY: -1 }],
@@ -74,7 +91,7 @@ export function EmptyTranscript({ replaying }: { replaying: boolean }): React.Re
           textAlign: 'center',
         }}
       >
-        {replaying ? CHAT_LOADING_TITLE : EMPTY_STATES.chat.title}
+        {EMPTY_STATES.chat.title}
       </Text>
     </View>
   );

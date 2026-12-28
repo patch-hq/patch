@@ -4,7 +4,7 @@
 import React from 'react';
 import { Switch } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useChatRow, useHostName } from '@patch/client';
+import { useChatRow, useHostName, useScreenLoad, waitWords } from '@patch/client';
 import { SPECIAL_THREAD_IDS, count, finishedStatusLine } from '@patch/wire';
 import { api } from '../../api/rest';
 import { Row } from '../ui/Row';
@@ -61,23 +61,15 @@ export function ManagerHome(): React.ReactElement {
 
 /** What is waiting for the Manager and when the last delivery went (spec/06 § Finished chats). */
 function useFinishedStatusLine(): string {
-  const [line, setLine] = React.useState('Loading…');
+  const read = useScreenLoad('manager-finished', () => api.getManagerFinished());
+  // Read again every 30 seconds while the row is up.
   React.useEffect(() => {
-    let live = true;
-    const load = (): void => {
-      api
-        .getManagerFinished()
-        .then((s) => live && setLine(finishedStatusLine(s)))
-        .catch((e: Error) => live && setLine(`Could not read finished chats: ${e.message}`));
-    };
-    load();
-    const timer = setInterval(load, 30_000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, []);
-  return line;
+    const timer = setInterval(() => void read.retry(), 30_000);
+    return () => clearInterval(timer);
+  }, [read.retry]);
+  if (read.value !== undefined) return finishedStatusLine(read.value);
+  if (read.view === 'failed') return `Could not read finished chats: ${read.error}`;
+  return waitWords(read.view);
 }
 
 export function ManagerFinishedStatus(): React.ReactElement {
@@ -92,21 +84,17 @@ export function ManagerFinishedStatus(): React.ReactElement {
 
 /** Context → This session (spec/06 § Bounded context), with Clear. */
 export function ManagerSession(): React.ReactElement {
-  const [session, setSession] = React.useState<
-    { messages: number; startedAt: number } | null | undefined | 'error'
-  >(undefined);
-  const load = React.useCallback(() => {
-    api
-      .getChat(SPECIAL_THREAD_IDS.manager)
-      .then((r) => setSession(r.session ?? null))
-      .catch(() => setSession('error'));
-  }, []);
-  React.useEffect(load, [load]);
+  const read = useScreenLoad('manager-session', async () => {
+    const r = await api.getChat(SPECIAL_THREAD_IDS.manager);
+    return r.session ?? null;
+  });
+  const session = read.value;
+  const load = (): void => void read.retry();
   const text =
-    session === 'error'
+    read.view === 'failed'
       ? 'Could not read the session'
       : session === undefined
-        ? 'Loading…'
+        ? waitWords(read.view)
         : session === null
           ? 'No session yet'
           : `${count(session.messages, 'message')} · started ${new Date(
@@ -126,7 +114,7 @@ export function ManagerSession(): React.ReactElement {
         <SettingsButton
           label="Clear"
           testID="manager-clear"
-          disabled={session === null || session === undefined || session === 'error'}
+          disabled={session === null || session === undefined}
           onPress={() => {
             api
               .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })

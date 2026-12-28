@@ -23,7 +23,8 @@ import {
   draftToBody,
   type HookDraft,
 } from '@patch/client';
-import { Group, Note, Row } from './ui.js';
+import { Group, LoadNote, Note, Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
 
 function problemText(err: unknown): string {
   if (err instanceof ApiError && err.body && typeof err.body === 'object') {
@@ -36,7 +37,9 @@ function problemText(err: unknown): string {
 export function HooksGroups(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const { data, error } = useQuery({ queryKey: ['hooks'], queryFn: () => api.listHooks() });
+  const hooksQuery = useQuery({ queryKey: ['hooks'], queryFn: () => api.listHooks() });
+  const { data, error } = hooksQuery;
+  const read = useQueryView(hooksQuery);
   const [editing, setEditing] = useState<HookDraft | null>(null);
 
   const invalidate = (): Promise<void> => qc.invalidateQueries({ queryKey: ['hooks'] });
@@ -95,10 +98,13 @@ export function HooksGroups(): JSX.Element {
           )
         }
       >
-        {error ? (
-          <Note testid="hooks-error">Could not read hooks: {problemText(error)}</Note>
-        ) : !data ? (
-          <Note>Loading…</Note>
+        {!data ? (
+          <LoadNote
+            view={read.view}
+            testid={read.view === 'failed' ? 'hooks-error' : undefined}
+            failed={`Could not read hooks: ${problemText(error)}`}
+            onRetry={read.retry}
+          />
         ) : hooks.length === 0 && !editing ? (
           <Note testid="hooks-empty">No hooks configured</Note>
         ) : null}

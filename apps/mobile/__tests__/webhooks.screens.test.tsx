@@ -142,7 +142,7 @@ describe('WebhooksList', () => {
     r = renderRN(<WebhooksList />);
     expect(hasText(r.root, 'Loading…')).toBe(true);
     await flush();
-    expect(textOf(findHost(r.root, byTestId('webhooks-error')))).toContain('offline');
+    expect(textOf(findHost(r.root, byTestId('not-loaded')))).toContain('offline');
   });
 });
 
@@ -241,7 +241,7 @@ describe('RequestsTab', () => {
     vi.mocked(api.webhookRequests).mockRejectedValue(new Error('400: bad filter'));
     const r = renderRN(<RequestsTab address="a1" />);
     await flush();
-    expect(textOf(findHost(r.root, byTestId('wh-filter-error')))).toContain('bad filter');
+    expect(textOf(findHost(r.root, byTestId('not-loaded')))).toContain('bad filter');
     vi.mocked(api.webhookRequests).mockResolvedValue(page([]) as never);
     const r2 = renderRN(<RequestsTab address="a1" />);
     await flush();

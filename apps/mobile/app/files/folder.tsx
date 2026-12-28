@@ -1,19 +1,26 @@
 // One folder as a list screen (spec/15 § Files): the path on top with every segment tappable, folders
 // first. A folder opens as the next screen, so Back walks back the way the user came.
 
-import { useHostName, useDirStore, useNavStore, usePlacesStore } from '@patch/client';
+import {
+  useDirStore,
+  useHostAway,
+  useHostName,
+  useLoadView,
+  useNavStore,
+  usePlacesStore,
+} from '@patch/client';
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FolderList } from '../../src/components/files/FolderList';
 import { FolderMenu } from '../../src/components/files/FolderMenu';
 import { FilesHeader } from '../../src/components/files/FilesHeader';
 import { PathCrumbs } from '../../src/components/files/PathCrumbs';
-import { Spinner } from '../../src/components/ui/Spinner';
+import { NotLoaded } from '../../src/components/NotLoaded';
 import { baseName } from '../../src/lib/filePaths';
 import { fileRoute, folderRoute } from '../../src/lib/filesRoutes';
 import { useGoBack } from '../../src/lib/goBack';
-import { fonts, space, typography, useTheme } from '../../src/lib/theme';
+import { fonts, space, useTheme } from '../../src/lib/theme';
 import { useFolderView } from '../../src/lib/useFolderView';
 
 export default function FolderScreen(): React.ReactElement {
@@ -35,7 +42,13 @@ export default function FolderScreen(): React.ReactElement {
     path === '/' ? undefined : (
       <PathCrumbs path={path} home={home} onOpen={(to) => router.push(folderRoute(hostId, to))} />
     );
-  const empty = listing && listing.entries.length === 0 && !listing.loading && !listing.error;
+  const view = useLoadView({
+    hasValue: listing?.loaded === true,
+    pending: !listing || listing.loading,
+    error: listing?.error ?? null,
+  });
+  const away = useHostAway(hostId);
+  const empty = listing?.loaded === true && listing.entries.length === 0;
   return (
     <View testID="folder-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
       <FilesHeader
@@ -53,20 +66,15 @@ export default function FolderScreen(): React.ReactElement {
         }
       />
       {crumbs}
-      {!listing || (listing.loading && listing.entries.length === 0 && !listing.error) ? (
-        <Spinner color={colors.ink3} style={{ alignSelf: 'center', marginTop: space.xl }} />
+      {listing === undefined || view !== 'shown' ? (
+        <NotLoaded
+          view={view}
+          error={view === 'failed' ? (listing?.error ?? null) : null}
+          away={away}
+          onRetry={() => void useDirStore.getState().list(hostId, path)}
+        />
       ) : (
         <>
-          {listing.error ? (
-            <Pressable
-              testID="folder-error"
-              onPress={() => void useDirStore.getState().list(hostId, path)}
-              style={{ padding: space.lg }}
-            >
-              <Text style={{ ...typography.body, color: colors.red }}>{listing.error}</Text>
-              <Text style={{ ...typography.meta, color: colors.ink3 }}>Tap to try again</Text>
-            </Pressable>
-          ) : null}
           {empty ? (
             <Text style={{ fontFamily: fonts.body, color: colors.ink3, padding: space.lg }}>
               Empty folder

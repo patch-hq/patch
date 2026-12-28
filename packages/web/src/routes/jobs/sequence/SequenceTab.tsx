@@ -17,13 +17,17 @@ import {
   swapWithNext,
 } from './edit.js';
 import { useTabDirty } from '../useTabDirty.js';
+import { LoadState } from '../../../components/LoadState.js';
+import { useQueryView } from '../../../lib/useQueryView.js';
 import { StepRow } from './StepRow.js';
 import { useSequenceSave } from './useSequenceSave.js';
 import { followsDraft, shortSchedule } from '@patch/client';
 import { buildSequences } from '../model/sequences.js';
 
 export function SequenceTab({ head, tabId }: { head: string; tabId: string }): JSX.Element {
-  const { data, isLoading } = useJobsQuery();
+  const read = useJobsQuery();
+  const { data } = read;
+  const { view, retry } = useQueryView(read);
   const [edit, setEdit] = useState(NO_EDIT);
   const { saving, save } = useSequenceSave(head, () => setEdit(NO_EDIT));
 
@@ -40,7 +44,11 @@ export function SequenceTab({ head, tabId }: { head: string; tabId: string }): J
   useTabDirty(tabId, dirty);
 
   if (!headJob) {
-    return <p className="seq-page">{isLoading ? 'Loading…' : 'Job not found'}</p>;
+    return data === undefined ? (
+      <LoadState view={view} failed={{ text: read.error?.message ?? '' }} onRetry={retry} />
+    ) : (
+      <p className="seq-page">Job not found</p>
+    );
   }
   const last = steps[steps.length - 1];
 

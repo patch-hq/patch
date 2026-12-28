@@ -2,6 +2,7 @@
 // nothing is saved here: Done goes back to the editor, which saves.
 
 import type { JSX } from 'react';
+import { LoadState } from '../../../components/LoadState.js';
 import { PromptEditor } from '../../../components/PromptEditor.js';
 import { openRef } from '../../../lib/open.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
@@ -19,8 +20,9 @@ export function PromptTab({ jobId }: { jobId: string }): JSX.Element {
 
 function Prompt({ jobId }: { jobId: string }): JSX.Element {
   const state = useJobDraft(jobId);
-  if (state.status === 'loading') return <p className="je-note">Loading…</p>;
-  if (state.status === 'error') return <p className="je-note">{state.message}</p>;
+  if (state.status === 'loading') {
+    return <LoadState view={state.view} failed={{ text: state.message }} onRetry={state.retry} />;
+  }
   if (state.status === 'missing') return <p className="je-note">This job no longer exists.</p>;
   const { draft, update } = state;
   const { action } = draft;

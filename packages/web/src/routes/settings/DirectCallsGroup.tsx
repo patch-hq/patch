@@ -30,7 +30,7 @@ import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/aud
 import { compactModelLabel } from '@patch/wire';
 import { useDevices } from './DevicesRows.js';
 import { saveSettings, useChatStore, usePreference, useVoiceCatalog } from '@patch/client';
-import { Disclosure, Note, Pills, Row } from './ui.js';
+import { Disclosure, Note, Pills, Row, SettingsWait } from './ui.js';
 import { Toggle } from '../../components/Toggle.js';
 import {} from '@patch/wire';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
@@ -287,7 +287,7 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
 export function DirectCallRows(): JSX.Element {
   const { devices } = useDevices();
   const report = devices?.find((d) => d.isCurrent)?.speechEngines;
-  if (devices === null) return <Note>Loading…</Note>;
+  if (devices === null) return <SettingsWait />;
   if (!report) {
     return (
       <Note testid="direct-unreported">This device has not reported its speech engines yet.</Note>

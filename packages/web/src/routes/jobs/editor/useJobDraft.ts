@@ -5,6 +5,8 @@
 // there is no separate flag to keep in step.
 
 import { useJobs } from '../../../lib/jobs.js';
+import { useQueryView } from '../../../lib/useQueryView.js';
+import type { LoadView } from '@patch/client';
 import { useCallback, useMemo } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import { useShallow } from 'zustand/react/shallow';
@@ -24,8 +26,7 @@ import type { Edit } from './Field.js';
 import { mostRecentPair } from './pickers.js';
 
 export type JobDraftState =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
+  | { status: 'loading'; view: LoadView; message: string; retry(): void }
   /** The job was deleted or never existed. */
   | { status: 'missing'; discard(): void }
   | {
@@ -39,7 +40,9 @@ export type JobDraftState =
 
 export function useJobDraft(jobId: string): JobDraftState {
   const isNew = jobId === NEW_JOB_ID;
-  const { data, isLoading, error } = useJobs<Job>();
+  const read = useJobs<Job>();
+  const { data, error } = read;
+  const { view, retry } = useQueryView(read);
   const stored = useJobDraftStore((s) => s.drafts[jobId]);
   const zone = usePreference((p) => p.timezone);
   const pair = useChatStore(
@@ -71,8 +74,7 @@ export function useJobDraft(jobId: string): JobDraftState {
 
   const problems = useMemo(() => (draft && jobs ? validateDraft(draft, jobs) : {}), [draft, jobs]);
 
-  if (error && !jobs) return { status: 'error', message: error.message };
-  if (isLoading || !jobs) return { status: 'loading' };
+  if (!jobs) return { status: 'loading', view, message: error?.message ?? '', retry };
   if (!draft || !fresh) {
     return { status: 'missing', discard: () => useJobDraftStore.getState().clear(jobId) };
   }

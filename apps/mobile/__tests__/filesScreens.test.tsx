@@ -8,6 +8,7 @@ import {
   useNavStore,
   usePlacesStore,
   usePreferencesStore,
+  usePresenceStore,
 } from '@patch/client';
 import type { HostFilesEntry } from '@patch/wire';
 import React from 'react';
@@ -122,8 +123,34 @@ describe('the folder screen', () => {
     const r = renderRN(<FolderScreen />);
     await flush();
     expect(textOf(r)).toContain('permission denied');
-    actSync(() => findHost(r.root, byTestId('folder-error')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
     expect(api.hostFilesList).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for the link, not failing, and fills in by itself when it is back', async () => {
+    usePresenceStore.getState().setConnection('offline');
+    const list = vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('Failed to fetch'));
+    __setLocalSearchParams({ hostId: H, path: '/root' });
+    const r = renderRN(<FolderScreen />);
+    await flush();
+    expect(textOf(r)).toContain("Opens when you're back online");
+    expect(queryHost(r.root, byTestId('not-loaded-retry'))).toBeNull();
+    list.mockResolvedValue({ path: '/root', parent: null, entries: entries(2) });
+    usePresenceStore.getState().setConnection('connected');
+    useDirStore.getState().refreshAll();
+    await flush();
+    expect(textOf(r)).toContain('f0.txt');
+  });
+
+  it('says a host that is away is offline, which is not the phone being offline', async () => {
+    reportHost(H, { hostName: 'home server' }, false);
+    usePresenceStore.getState().setConnection('connected');
+    vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('host offline'));
+    __setLocalSearchParams({ hostId: H, path: '/root' });
+    const r = renderRN(<FolderScreen />);
+    await flush();
+    expect(textOf(r)).toContain('home server is offline');
+    expect(textOf(r)).not.toContain('back online');
   });
 });
 

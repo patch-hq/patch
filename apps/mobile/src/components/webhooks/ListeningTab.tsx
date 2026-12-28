@@ -10,6 +10,7 @@ import type {
   WebhookGroupView,
   WebhookSubscriptionRow,
 } from '@patch/wire/jobs';
+import { combineViews, useScreenLoad } from '@patch/client';
 import { NotLoaded } from '../NotLoaded';
 import { OutsideAccessRow } from './OutsideAccessRow';
 import { useJobs } from '../../lib/useJobs';
@@ -50,27 +51,23 @@ export function ListeningTab({
   groups: readonly WebhookGroupView[];
 }): React.ReactElement {
   const colors = useTheme();
-  const { jobs: held, error: jobsError } = useJobs();
-  const jobs = held as Job[] | undefined;
-  const [subs, setSubs] = React.useState<WebhookSubscriptionRow[] | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const [read, setRead] = React.useState(0);
-  React.useEffect(() => {
-    let live = true;
-    void api
-      .listWebhookSubscriptions()
-      .then((s) => {
-        if (live) setSubs(s.subscriptions);
-      })
-      .catch((e: Error) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [read]);
-  if (error !== null) return <Text style={{ color: colors.red }}>{error}</Text>;
-  if (jobs === undefined || subs === null) return <NotLoaded error={jobsError} />;
+  const held = useJobs();
+  const jobsError = held.error;
+  const jobs = held.jobs as Job[] | undefined;
+  const subsLoad = useScreenLoad('subscriptions', () =>
+    api.listWebhookSubscriptions().then((s) => s.subscriptions),
+  );
+  const subs = subsLoad.value;
+  const view = combineViews(held.view, subsLoad.view);
+  if (jobs === undefined || subs === undefined) {
+    return (
+      <NotLoaded
+        view={view}
+        error={view === 'failed' ? (subsLoad.error ?? jobsError) : null}
+        onRetry={() => void Promise.all([held.retry(), subsLoad.retry()])}
+      />
+    );
+  }
   const rows = listeners(jobs, address);
   const subscribers = subscribersOf(subs, address);
   if (rows.length === 0 && subscribers.length === 0) {
@@ -128,7 +125,7 @@ export function ListeningTab({
             <OutsideAccessRow
               id={s.id}
               access={s.outsideAccess}
-              changed={() => setRead((n) => n + 1)}
+              changed={() => void subsLoad.retry()}
             />
           </View>
         </View>

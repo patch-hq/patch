@@ -14,6 +14,12 @@ export function noAnswer<E extends object>(e: E): E {
   return e;
 }
 
+/** `message` as the error for the failure `e`, still marked as unanswered if `e` was: a loader that words its failure keeps it askable again. */
+export function reworded(e: unknown, message: string): Error {
+  const next = new Error(message);
+  return isNotReached(e) ? noAnswer(next) : next;
+}
+
 /** True for an error `noAnswer` marked. */
 export const isNotReached = (e: unknown): boolean => unanswered.has(e as object);
 

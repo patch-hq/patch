@@ -21,7 +21,6 @@ import {
   VOICE_PROFILES_MAX,
   promptTextById,
   voicePersonPrompt,
-  type RecentVoice,
   type VoiceProfile,
   type VoiceProfileAccess,
 } from '@patch/wire';
@@ -30,7 +29,7 @@ import { api } from '../../api/rest';
 import { space, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
-import { saveSettings } from '@patch/client';
+import { saveSettings, useScreenLoad } from '@patch/client';
 import { SettingsPage } from './SettingsPage';
 import {
   ButtonRow,
@@ -38,6 +37,7 @@ import {
   Disclosure,
   ErrorLine,
   Field,
+  LoadLine,
   Muted,
   RowValue,
   SettingsButton,
@@ -236,25 +236,20 @@ function CutOffRow({ threshold }: { threshold: number }): React.ReactElement {
 
 /** The last voices heard: when, who Patch took each for, and how close the match was. */
 function RecentVoicesRows({ profiles }: { profiles: VoiceProfile[] }): React.ReactElement {
-  const [state, setState] = React.useState<
-    { kind: 'loading' } | { kind: 'ok'; recent: RecentVoice[] } | { kind: 'error'; message: string }
-  >({ kind: 'loading' });
-  React.useEffect(() => {
-    let live = true;
-    api
-      .recentVoices()
-      .then((r) => live && setState({ kind: 'ok', recent: r.recent }))
-      .catch((e: Error) => live && setState({ kind: 'error', message: e.message }));
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (state.kind === 'loading') return <Row title="Loading…" />;
-  if (state.kind === 'error')
-    return <ErrorLine testID="voice-recent-error" message={state.message} />;
+  const read = useScreenLoad('recent-voices', async () => (await api.recentVoices()).recent);
+  if (read.value === undefined) {
+    return (
+      <LoadLine
+        view={read.view}
+        testID={read.view === 'failed' ? 'voice-recent-error' : undefined}
+        failed={`${read.error}`}
+        onRetry={() => void read.retry()}
+      />
+    );
+  }
   return (
     <>
-      {state.recent.map((v) => {
+      {read.value.map((v) => {
         const who = profiles.find((p) => p.id === v.matchedProfileId)?.name;
         return (
           <Row

@@ -2,6 +2,7 @@
 // (spec/14 § Artifacts — The library).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { artifactsCopy, templatesCopy } from '../copy/copies.js';
+import { useLoad, useLoadView, type LoadView } from '../copy/loadView.js';
 import { submitChange } from '../changes/submit.js';
 import { api, type ArtifactTemplate, type LibraryArtifact } from '../rest/index.js';
 import { useLink } from './link.js';
@@ -16,6 +17,8 @@ export interface ArtifactList {
   artifacts: LibraryArtifact[] | undefined;
   total: number;
   error: string | null;
+  /** What to draw while there is nothing to show. */
+  view: LoadView;
   /** Asks for the next page, when there is one. */
   more(): void;
   refresh(): Promise<void>;
@@ -69,10 +72,12 @@ export function useArtifactList({
   const needle = q.trim().toLowerCase();
   const artifacts = shown?.artifacts ?? held?.filter((a) => a.title.toLowerCase().includes(needle));
   const total = shown?.total ?? 0;
+  const view = useLoadView({ hasValue: artifacts !== undefined, pending: error === null, error });
   return {
     artifacts,
     total,
     error,
+    view,
     more: () => {
       // Not while the last one asked for is still on its way.
       if (shown && shown.total > shown.artifacts.length && shown.artifacts.length >= limit)
@@ -85,19 +90,21 @@ export function useArtifactList({
 export interface TemplateList {
   templates: ArtifactTemplate[] | undefined;
   error: string | null;
+  view: LoadView;
+  retry(): Promise<void>;
 }
 
 export function useTemplates(): TemplateList {
   const link = useLink();
   const copy = templatesCopy();
-  const { value, error } = copy.use();
+  const { value, error, view, retry } = useLoad(copy);
   useEffect(() => {
     if (link !== 'up') return;
     void copy.refresh();
     const poll = setInterval(() => void copy.refresh(), POLL_MS);
     return () => clearInterval(poll);
   }, [link, copy]);
-  return { templates: value?.templates, error };
+  return { templates: value?.templates, error, view, retry };
 }
 
 export async function saveAsTemplate(a: LibraryArtifact): Promise<string> {

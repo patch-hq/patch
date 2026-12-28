@@ -50,7 +50,11 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface 
   conn.ownStream(CHAT_STREAM_TYPES, {
     observe(event) {
       if (event.type === 'chat.error') {
-        if (typeof event.chatId === 'string') chats().setReplaying(event.chatId, false);
+        if (typeof event.chatId === 'string') {
+          const asked = chats().replaying[event.chatId] === true;
+          chats().setReplaying(event.chatId, false);
+          if (asked) chats().noteHistoryFailed(event.chatId, event.error.message);
+        }
         if (event.chatId === 'pending-spawn') surfaceHostRefusal(event);
       }
       return surface.observe?.(event);
@@ -111,7 +115,7 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface 
     },
     reset(chatId) {
       chatPlatform().persistence.dropTranscript(chatId);
-      chats().clearTimeline(chatId);
+      chats().clearTimeline(chatId, true);
     },
   });
 

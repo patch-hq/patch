@@ -1,7 +1,15 @@
 // One file, full screen (spec/15 § Files): CodeMirror in a WebView for text, the picture for an image.
 // Opening shows the last known text at once and re-reads in place; saving is automatic.
 
-import { fileKey, parentOf, useFilesStore, useNavStore, usePlacesStore } from '@patch/client';
+import {
+  fileKey,
+  parentOf,
+  useFilesStore,
+  useHostAway,
+  useLoadView,
+  useNavStore,
+  usePlacesStore,
+} from '@patch/client';
 import React from 'react';
 import { BackHandler, ScrollView, View } from 'react-native';
 import { Search } from 'lucide-react-native';
@@ -10,6 +18,7 @@ import { FileEditor, type FileEditorHandle } from '../../src/components/files/Fi
 import { FileMenu } from '../../src/components/files/FileMenu';
 import { FileStatusBar } from '../../src/components/files/FileStatusBar';
 import { FilesHeader, HeaderButton } from '../../src/components/files/FilesHeader';
+import { NotLoaded } from '../../src/components/NotLoaded';
 import { ServedImage } from '../../src/components/chat/timeline/FileCards';
 import { baseName, folderOf, isImagePath } from '../../src/lib/filePaths';
 import { folderRoute } from '../../src/lib/filesRoutes';
@@ -50,6 +59,12 @@ export default function FileScreen(): React.ReactElement {
 
   const file = useFilesStore((s) => s.files[fileKey(hostId, path)]);
   const agent = useEditingChat(hostId, path);
+  const view = useLoadView({
+    hasValue: file?.content != null || file?.draft != null,
+    pending: !file || file.loading,
+    error: file?.error ?? null,
+  });
+  const away = useHostAway(hostId);
 
   return (
     <View testID="file-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -110,6 +125,26 @@ export default function FileScreen(): React.ReactElement {
             })}
             onCursor={setCursor}
           />
+          {view === 'shown' ? null : (
+            // The editor stays mounted under this: it is what asks for the file.
+            <View
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: colors.paper,
+              }}
+            >
+              <NotLoaded
+                view={view}
+                error={view === 'failed' ? (file?.error ?? null) : null}
+                away={away}
+                onRetry={() => void useFilesStore.getState().open(hostId, path)}
+              />
+            </View>
+          )}
           <FileStatusBar
             cursor={cursor}
             onKeepMine={() =>
@@ -118,7 +153,6 @@ export default function FileScreen(): React.ReactElement {
               )
             }
             status={{
-              error: file?.content == null ? (file?.error ?? null) : null,
               saveError: file?.saveError ?? null,
               conflict: file?.conflict != null,
               saving: file?.saving ?? false,

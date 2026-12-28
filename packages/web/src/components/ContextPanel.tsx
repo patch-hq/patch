@@ -1,4 +1,6 @@
 import { problemText } from '@patch/client';
+import { LoadState } from './LoadState.js';
+import { useQueryView } from '../lib/useQueryView.js';
 // ContextPanel — "What the agent received": everything a chat's agent was handed, by where it came
 // from, with how much Patch knows about each piece. Opened from the chat's ⋯ menu.
 // It is its own column on the right, like the Tools panel.
@@ -94,14 +96,16 @@ function ContextBody({
     refetchInterval: 15_000,
   });
 
-  if (query.error) {
+  const read = useQueryView(query);
+  if (!query.data) {
     return (
-      <p className="set-warning" role="alert" data-testid="context-error">
-        Context details unavailable: {problemText(query.error)}
-      </p>
+      <LoadState
+        view={read.view}
+        failed={{ text: `Context details unavailable: ${problemText(query.error)}` }}
+        onRetry={read.retry}
+      />
     );
   }
-  if (!query.data) return <p className="ctx-note">Loading</p>;
   const { context, captures } = query.data;
   const sections = context ? groupContext(context.manifest) : [];
 
@@ -236,14 +240,12 @@ function Text({
     staleTime: Infinity,
     retry: false,
   });
-  if (text.error) {
+  const read = useQueryView(text);
+  if (text.data === undefined) {
     return (
-      <p className="set-warning" role="alert" data-testid={`${testid}-error`}>
-        {problemText(text.error)}
-      </p>
+      <LoadState view={read.view} failed={{ text: problemText(text.error) }} onRetry={read.retry} />
     );
   }
-  if (text.data === undefined) return <p className="ctx-note">Loading</p>;
   return (
     <pre className="ctx-text" data-testid={testid}>
       {text.data}

@@ -4144,6 +4144,9 @@ const fixtureTimelines = useChatStore.getState().timelines;
 chatPlatform().isShown = surfaceShown;
 for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
 useChatStore.setState({ timelines: fixtureTimelines });
+// What is seeded is all there is, so a seeded chat with no messages is empty, not loading.
+for (const id of Object.keys(useChatStore.getState().chats))
+  useChatStore.getState().setReplaying(id, false);
 
 // Which thread to show in the main panel (default: the Manager).
 const params = new URLSearchParams(window.location.search);
