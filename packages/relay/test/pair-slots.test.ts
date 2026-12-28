@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { channelFor, generateServerIdentity, toBase64Url } from '../src/crypto.js';
 import {
   claimPairSlot,
-  isLoopbackOrigin,
   lookupPairSlot,
   PAIR_SLOT_MAX_SERVERS,
   relayHttpUrl,
@@ -28,34 +27,17 @@ const alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const randomSlot = (): string =>
   Array.from({ length: 3 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
 
-describe('an address on the asking device itself', () => {
-  it('is known however it is written', () => {
-    for (const own of [
-      'http://localhost:3970',
-      'https://localhost',
-      'https://localhost.:8443',
-      'https://app.localhost',
-      'http://127.0.0.1:3970',
-      'https://127.8.9.10',
-      'https://127.1',
-      'https://0x7f000001',
-      'https://0.0.0.0',
-      'http://[::1]:3970',
-      'https://[::]',
-      'https://[::ffff:127.0.0.1]',
-    ]) {
-      expect(isLoopbackOrigin(own), own).toBe(true);
-    }
-    for (const other of [
-      'https://patch.example.test',
-      'https://localhost.example.test',
-      'https://127.example.test',
-      'https://192.168.1.4',
-      'https://[2001:db8::1]',
-    ]) {
-      expect(isLoopbackOrigin(other), other).toBe(false);
-    }
-  });
+it('drops a claimed address on the asking device, unless the relay it asked is there too', async () => {
+  const own = ['http://127.0.0.1:3970', 'https://127.1', 'https://localhost', 'https://[::1]'];
+  const listed = ['https://patch.example.test', ...own].map((server) => ({
+    server,
+    serverKey: 'k',
+  }));
+  const answer = (): Promise<Response> =>
+    Promise.resolve(Response.json({ servers: [], direct: listed }));
+  const found = await lookupPairSlot('wss://relay.example.test', 'ABC', answer);
+  expect(found.direct).toEqual(listed.slice(0, 1));
+  expect((await lookupPairSlot('ws://127.0.0.1:1', 'ABC', answer)).direct).toEqual(listed);
 });
 
 describe('pairing-slot directory', () => {

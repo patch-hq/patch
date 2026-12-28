@@ -128,6 +128,8 @@ export interface HarnessOptions {
    * (refuse a turn with a limit, hold one open). The mock stays the only mock.
    */
   wrapSdk?: (mock: MockSdkBackend) => Pick<SdkBackend, 'run'>;
+  /** The main host refuses every spawn it is asked for, as a host with no model list does. */
+  refuseSpawn?: { code: ChatErrorCode; message: string };
   /**
    * The main host's browser, in place of the real Chromium (which on a Mac takes
    * over the screen). Only for tests of what the host does around a hand-off.
@@ -442,6 +444,15 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
             ok: true,
             outcome: callId === undefined ? 'no_call' : 'ended',
           });
+        }
+        if (event.type === 'chat.spawn_request' && opts.refuseSpawn && id === hostId) {
+          send({
+            type: 'chat.error',
+            chatId: event.chatId ?? 'pending-spawn',
+            error: opts.refuseSpawn,
+            seq: hostDaemon.events.allocErrorSeq(event.chatId ?? 'pending-spawn'),
+          });
+          return;
         }
         routeInboundFrame(event, hostDaemon, transcribe, send);
       },

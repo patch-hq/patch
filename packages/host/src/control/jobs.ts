@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { agentsControlChatsOff } from '@patch/wire';
-import { startUnder, toolsOffIn } from '../chat/confinement.js';
+import { startUnder } from '../chat/confinement.js';
 import { FolderNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import {
@@ -191,13 +191,11 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     const caller = callerOf(req);
     if (caller.kind !== 'chat') return body;
     const starts = body.action === undefined || STARTS_A_CHAT.has(body.action.type);
-    const off = starts ? toolsOffIn(daemon.chatState.require(caller.chatId)) : [];
+    const off = starts ? daemon.chatState.require(caller.chatId).disabledTools : undefined;
     return {
       ...body,
       ...(daemon.permissionMode.restrictedNow(caller.chatId) ? { restricted: true as const } : {}),
-      ...(off.length > 0
-        ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] }
-        : {}),
+      ...(off ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] } : {}),
     };
   };
 

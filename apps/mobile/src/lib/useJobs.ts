@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { webhookPreset, type WebhookAddressView } from '@patch/wire/jobs';
 import {
   deviceCopy,
+  isApplied,
   jobsCopy,
   outbox,
   useLoad,
@@ -47,7 +48,7 @@ export function withChanges(rows: readonly JobRow[], entries: readonly ChangeEnt
 }
 
 const isJobChange = (e: QueueEntry): e is ChangeEntry =>
-  e.kind === 'change' && !e.failure && e.name.startsWith('job.');
+  e.kind === 'change' && e.name.startsWith('job.') && isApplied(e);
 
 /**
  * The server sends nothing when a job is added or changed from another device, so a screen that lists

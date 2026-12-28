@@ -4,7 +4,7 @@
 // to be working, so the server is there and not answering.
 
 import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
-import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
+import { NOT_FOUND_CODE, SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
   platform,
@@ -28,6 +28,11 @@ export class ApiError extends Error {
   /** The server's error code, the part of the message that is safe to match on. */
   get code(): string {
     return errorFields(this.body, this.status).code;
+  }
+  /** The thing asked about does not exist: the server said so by its code, which a proxy's bare 404 never carries. */
+  get isNotFound(): boolean {
+    const body = this.body as Record<string, unknown> | null;
+    return this.status === 404 && typeof body === 'object' && body?.['code'] === NOT_FOUND_CODE;
   }
   /** The server's own sentence, when it sent one. */
   get detail(): string | null {

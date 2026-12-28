@@ -12,6 +12,7 @@ import { PermissionMode } from './events.js';
 import { GoalSetInput } from './goals.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
 import { WebhookCheck, WebhookHandshake } from './webhook.js';
+import { zoneFormatter } from './zoneFormatter.js';
 
 export * from './webhook.js';
 
@@ -768,15 +769,16 @@ function minutesOf(hhmm: string): number {
   return Number(h) * 60 + Number(m);
 }
 
+const windowClock = zoneFormatter('en-GB', {
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
 /** Is `nowMs` inside the window, by the wall clock in the window's zone? */
 export function inRunWindow(window: RunWindow, nowMs: number): boolean {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: window.timezone,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(nowMs));
+  const parts = windowClock(window.timezone).formatToParts(new Date(nowMs));
   const get = (t: string): number => Number(parts.find((p) => p.type === t)?.value);
   const now = get('hour') * 60 + get('minute');
   const start = minutesOf(window.start);

@@ -7,6 +7,8 @@ import { errorCopy } from '@patch/wire';
 import type { WebhookAccess } from '@patch/wire/jobs';
 import { api } from '../../api/rest.js';
 import { useChatList, useChatRowsOf } from '@patch/client';
+import { LoadState } from '../../components/LoadState.js';
+import { useQueryView } from '../../lib/useQueryView.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { describeApiError } from '../jobs/editor/describeApiError.js';
 import { PageHead } from './PageHead.js';
@@ -19,20 +21,30 @@ export function AccessTab(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
   const chats = useChatList();
-  const { data, error } = useQuery({
+  const read = useQuery({
     queryKey: ['webhook-access'],
     queryFn: () => api.getWebhookAccess(),
   });
+  const { data } = read;
+  const { view, retry } = useQueryView(read);
   const listedRows = useChatRowsOf(data?.chatIds ?? []);
   const put = useMutation({
     mutationFn: (next: WebhookAccess) => api.putWebhookAccess(next),
     onSuccess: (next) => qc.setQueryData(['webhook-access'], next),
     onError: (e) => pushError(errorCopy.failed('save'), { detail: describeApiError(e) }),
   });
-  if (error) {
+  if (data === undefined) {
     return (
-      <main className="jl-page wh-page" data-testid="wh-access-error">
-        <p className="route-error">Failed to load chat access: {(error as Error).message}</p>
+      <main
+        className="jl-page wh-page"
+        data-testid={view === 'failed' ? 'wh-access-error' : 'wh-access-loading'}
+      >
+        <PageHead crumb="Webhooks" title="Chat access" />
+        <LoadState
+          view={view}
+          failed={{ text: `Failed to load chat access: ${read.error?.message ?? ''}` }}
+          onRetry={retry}
+        />
       </main>
     );
   }

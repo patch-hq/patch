@@ -1,6 +1,7 @@
 // What a chat may start: a spawned chat, a sub-agent or a watch runs within the starting chat's
 // permission mode and folder, and a request narrows them and never widens them. A sub-agent and a
-// spawned chat also inherit the starting chat's switched-off tools.
+// spawned chat also inherit the starting chat's switched-off tools, and a chat with its shell tool
+// off starts no command.
 // A person's own terminal starts things without a starting chat and is not subject to this.
 
 import { realpathSync } from 'node:fs';
@@ -50,13 +51,8 @@ export class StartRefused extends Error {
 
 export type StartingChat = Pick<
   ChatState,
-  'chatId' | 'folder' | 'permissionMode' | 'disabledTools' | 'subagent'
+  'chatId' | 'folder' | 'permissionMode' | 'disabledTools'
 >;
-
-/** Every tool that is off in a chat: what a person switched off, and what a sub-agent was made without. */
-export const toolsOffIn = (chat: Pick<ChatState, 'disabledTools' | 'subagent'>): string[] => [
-  ...new Set([...(chat.disabledTools ?? []), ...(chat.subagent?.disallowedTools ?? [])]),
-];
 
 export interface StartRequest {
   permissionMode?: SdkPermissionMode | undefined;
@@ -90,12 +86,20 @@ export function startUnder(
       `${action}: a chat cannot start a hidden chat; what it starts is shown to the person.`,
     );
   }
+  if (action === 'patch_watch' && parent.disabledTools?.includes('Bash')) {
+    throw new StartRefused(
+      'start_exceeds_parent',
+      `${action}: the shell tool (Bash) is switched off in this chat, so it starts no command: not in a watch, a job or a job's gate. Nothing an agent does changes that.`,
+    );
+  }
   return {
     permissionMode: modeUnder(action, parent, request.permissionMode),
     folder: request.onAnotherHost
       ? folderThere(action, request.folder)
       : folderUnder(action, parent, request.folder, agentsControlChats),
-    disallowedTools: [...new Set([...toolsOffIn(parent), ...(request.disallowedTools ?? [])])],
+    disallowedTools: [
+      ...new Set([...(parent.disabledTools ?? []), ...(request.disallowedTools ?? [])]),
+    ],
   };
 }
 
