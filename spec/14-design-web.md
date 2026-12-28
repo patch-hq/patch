@@ -790,7 +790,9 @@ the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
 returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
-days. Without a credential, its Open Patch link goes to the artifact's tab in the
+days. The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
+and moves only to that artifact's own address, so a link cannot choose where the
+credential is sent. Without a credential, its Open Patch link goes to the artifact's tab in the
 app, which is what shows once the person has signed in. To give anyone else access, the tab's address row has a Share control: one
 switch, Anyone with the link. On, it shows a `?link=` with read scope that lasts
 thirty days, with Copy, and the control is drawn in the accent. On again keeps

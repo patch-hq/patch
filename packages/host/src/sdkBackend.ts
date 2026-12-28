@@ -302,6 +302,8 @@ export interface SdkRunOptions {
   maxTurns?: number | undefined;
   /** Read, Grep and Glob may not leave this folder. */
   confineReadsTo?: string | undefined;
+  /** Asked at each tool call: the only folders of the Patch home a restricted run may name, or undefined while it is not restricted. */
+  patchHomeOnly?: (() => string[] | undefined) | undefined;
   /**
    * SDK `options.permissionMode` (spec/13). Defaults to `'auto'`
    * (spec/02-host.md) when unset.

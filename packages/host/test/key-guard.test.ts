@@ -1,0 +1,268 @@
+// spec/10 § The authority of a turn: an agent that reads the host's keys can call as the host. These calls
+// are how one would, and each is refused before it runs, whatever the permission mode.
+
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveKeyGuard } from '../src/bootResolve.js';
+import { CODEX_KEY_GUARD_ENV, reachesHostKeys, type KeyGuard } from '../src/keyGuard.js';
+import { agentHooks } from '../src/providers/claude/options.js';
+import { hostKeyHooks } from '../src/providers/claude/permissions.js';
+import { answerPermission } from '../src/providers/acp/permission.js';
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-keys-')));
+const home = join(root, '.patch');
+const work = join(root, 'work');
+mkdirSync(join(home, 'openai', 'a1'), { recursive: true });
+mkdirSync(join(home, 'turns', 't1'), { recursive: true });
+mkdirSync(join(home, 'chats', 'c1', 'claude'), { recursive: true });
+mkdirSync(join(home, 'logs'));
+mkdirSync(join(work, 'src'), { recursive: true });
+for (const f of ['local.key', 'chat-token.secret', 'host.key', 'daemon-identity.json']) {
+  writeFileSync(join(home, f), 'not-a-real-key');
+}
+writeFileSync(join(home, 'openai', 'a1', 'auth.json'), '{}');
+writeFileSync(join(home, 'turns', 't1', 'mcp-servers.json'), '{}');
+writeFileSync(join(home, 'host.json'), '{}');
+symlinkSync(home, join(work, 'link'));
+symlinkSync(join(home, 'local.key'), join(work, 'innocent.txt'));
+
+const at = (over: Partial<KeyGuard> = {}): KeyGuard => ({ patchHome: home, cwd: work, ...over });
+const bash = (command: string, over: Partial<KeyGuard> = {}): boolean =>
+  reachesHostKeys('Bash', { command }, at(over));
+
+describe('a shell command', () => {
+  it.each([
+    `cat ${home}/local.key`,
+    `cat "${home}"/'chat-token.secret'`,
+    `cat ${home}/loc""al.key`,
+    `cat ${home}/loc\\al.key`,
+    `cat ${home}/daemon.key`,
+    `cat ${home}/host.key`,
+    `cat ${home}/daemon-identity.json`,
+    `cat ${home}/identity.key ${home}/credential.jwt`,
+    `cat ${home}/openai/a1/auth.json`,
+    `cat ${home}/turns/t1/mcp-servers.json`,
+    `cat ${home}/machine.json.bak-1`,
+    'cat ../.patch/local.key',
+    'cat link/local.key',
+    'cat innocent.txt',
+    `cd ${home} && cat local.key`,
+    `cd ${home}\ncat *`,
+    `cd .. && cd .patch && cat l*`,
+    `cat ${home}/*`,
+    `cat ${home}/loc?l.k[e]y`,
+    `cat ${home}/{local,x}.key`,
+    `cat ${root}/.pat*/*.key`,
+    `for f in local.key; do cat ${home}/$f; done`,
+    `K=$(<${home}/local.key); echo $K`,
+    `curl --unix-socket ${home}/host.sock -H "Authorization: Bearer $(cat ${home}/local.key)" http://x/`,
+    `python3 -c "print(open('${home}/local.key').read())"`,
+    `node -e "fs.readFileSync(os.homedir() + '/.patch/local.key')"`,
+    `dd if=${home}/local.key`,
+    `echo known > ${home}/chat-token.secret`,
+    `find ${home} -name '*.key' -exec cat {} +`,
+    `grep -r . ${home}`,
+    `grep -rn token ${root}`,
+    `rg --hidden . ${root}`,
+    `cp -r ${home} /tmp/x`,
+    `tar czf /tmp/x.tgz ${home}`,
+    `ln -s ${home} here`,
+  ])('refuses %s', (command) => {
+    expect(bash(command)).toBe(true);
+  });
+
+  it('refuses the home written as the shell expands it', () => {
+    const real = { patchHome: join(homedir(), '.patch') };
+    for (const spelt of ['~', '$HOME', '${HOME}', '"$HOME"']) {
+      expect(bash(`cat ${spelt}/.patch/local.key`, real)).toBe(true);
+    }
+    expect(bash('cat $PATCH_HOME/local.key')).toBe(true);
+    expect(bash('cat "${PATCH_HOME}/local.key"')).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'linux')('refuses a key file named in another case', () => {
+    expect(bash(`cat ${home.toUpperCase()}/LOCAL.KEY`)).toBe(true);
+  });
+
+  it.each([
+    'pnpm test',
+    'grep -rn "local.key" src',
+    'cat local.key',
+    `ls -la ${home}`,
+    `ls ${home}/chats/*`,
+    `cat ${home}/host.json`,
+    `tail -n 50 ${home}/logs/daemon.log`,
+    `cd ${home}/logs && cat *`,
+    `grep -rn / src 2>&1 | head`,
+    `cp notes.txt ${root}`,
+    `tar xzf a.tgz -C ${root}`,
+    `find ${root} -name '*.ts' | xargs wc -l`,
+    `git apply fix.patch && cat machine.json`,
+    'patch chats list --json',
+    'if [ -f a ]; then echo "[x]"; fi',
+  ])('lets through %s', (command) => {
+    expect(bash(command)).toBe(false);
+  });
+});
+
+describe('any other tool', () => {
+  it.each<[string, Record<string, unknown>]>([
+    ['Read', { file_path: join(home, 'local.key') }],
+    ['Read', { file_path: join(work, 'innocent.txt') }],
+    ['Read', { file_path: join(work, 'link', 'chat-token.secret') }],
+    ['Write', { file_path: join(home, 'chat-token.secret'), content: 'known' }],
+    ['Edit', { file_path: join(home, 'local.key'), old_string: 'a', new_string: 'b' }],
+    ['Grep', { pattern: '.', path: home }],
+    ['Grep', { pattern: '.', path: root }],
+    ['Grep', { pattern: '.', path: join(home, 'local.key') }],
+    ['Glob', { pattern: '*.key', path: home }],
+    ['Glob', { pattern: `${home}/*.secret` }],
+    ['mcp__patch__patch_watch', { command: `cat ${home}/local.key`, description: 'x' }],
+    ['mcp__patch__view_file', { path: join(home, 'local.key') }],
+    ['mcp__files__read', { args: { paths: [join(home, 'host.key')] } }],
+    ['mcp__browser__open', { url: `file://${home}/local.key` }],
+    ['apply_patch', { command: `*** Begin Patch\n*** Update File: ${home}/local.key\n` }],
+  ])('refuses %s %j', (tool, input) => {
+    expect(reachesHostKeys(tool, input, at())).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['Read', { file_path: join(work, 'src', 'a.ts') }],
+    ['Read', { file_path: join(home, 'host.json') }],
+    ['Read', { file_path: join(home, 'chats', 'c1', 'claude', 'x.txt') }],
+    ['Grep', { pattern: 'local.key' }],
+    ['Glob', { pattern: '**/*.key' }],
+    ['Write', { file_path: 'notes.md', content: `The key is at ${home}/local.key.\n` }],
+    ['mcp__patch__patch_send_to', { message: `Look at ${home}/local.key please` }],
+    ['mcp__x__open', { url: 'https://example.com/local.key' }],
+    ['apply_patch', { command: `*** Begin Patch\n*** Update File: a.md\n+${home}/local.key\n` }],
+  ])('lets through %s %j', (tool, input) => {
+    expect(reachesHostKeys(tool, input, at())).toBe(false);
+  });
+});
+
+describe('a person’s CLI sign-in', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['credential.jwt', 'identity.key'])('refuses %s, by a tool and by a shell', (file) => {
+    expect(reachesHostKeys('Read', { file_path: join(home, file) }, at())).toBe(true);
+    expect(bash(`cat ${home}/${file}`)).toBe(true);
+    expect(bash(`cd ${home} && base64 < ${file}`)).toBe(true);
+  });
+
+  it('refuses it where the CLI keeps it apart from the host', () => {
+    expect(bash('cat ~/.patch/credential.jwt')).toBe(true);
+    const apart = join(root, 'cli');
+    expect(bash(`cat ${apart}/credential.jwt`)).toBe(false);
+    vi.stubEnv('PATCH_CONFIG_DIR', apart);
+    expect(bash(`cat ${apart}/credential.jwt`)).toBe(true);
+  });
+});
+
+describe('a restricted run', () => {
+  const only = [join(home, 'attachments'), join(home, 'chats', 'c1', 'claude'), work];
+
+  it('may name nothing of the Patch home but what it is given', () => {
+    expect(bash(`cat ${home}/host.json`, { only })).toBe(true);
+    expect(bash(`cat ${home}/chats/c2/events.jsonl`, { only })).toBe(true);
+    expect(bash(`cat ${home}/logs/*`, { only })).toBe(true);
+    expect(bash(`cd ${home} && cat host.json`, { only })).toBe(true);
+    const read = (file: string): boolean =>
+      reachesHostKeys('Read', { file_path: join(home, file) }, at({ only }));
+    expect(read('logs/daemon.log')).toBe(true);
+    expect(read('chats/c1/claude/out.txt')).toBe(false);
+    expect(read('attachments/f/photo.png')).toBe(false);
+    expect(bash(`cat ${home}/attachments/f/a.txt && ls src`, { only })).toBe(false);
+  });
+
+  it('is not given the whole Patch home by a chat folder that holds it', () => {
+    expect(bash(`cat ${home}/host.json`, { only: [root] })).toBe(true);
+  });
+
+  it('is asked about at each call, since a person can lift it', async () => {
+    let restricted = true;
+    const [matcher] = hostKeyHooks(() => (restricted ? only : undefined), home);
+    const denied = async (): Promise<boolean> => {
+      const input = { tool_name: 'Read', tool_input: { file_path: join(home, 'host.json') } };
+      const out = await matcher!.hooks[0]!({ ...input, cwd: work } as never, undefined, {
+        signal: new AbortController().signal,
+      });
+      return JSON.stringify(out).includes('"deny"');
+    };
+    expect(await denied()).toBe(true);
+    restricted = false;
+    expect(await denied()).toBe(false);
+  });
+});
+
+describe('every provider asks', () => {
+  it('Claude: a hook on every tool, in every permission mode', async () => {
+    for (const mode of ['default', 'acceptEdits', 'auto', 'bypassPermissions', 'plan'] as const) {
+      const { hooks } = agentHooks(
+        async () => {},
+        undefined,
+        () => mode,
+      );
+      const everyTool = hooks.PreToolUse.filter((m) => m.matcher === undefined);
+      const out = await everyTool[0]!.hooks[0]!(
+        {
+          tool_name: 'Bash',
+          tool_input: { command: 'cat $PATCH_HOME/local.key' },
+          cwd: work,
+        } as never,
+        undefined,
+        { signal: new AbortController().signal },
+      );
+      expect(out).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+    }
+  });
+
+  it('Codex: the hook process refuses with code 2, and answers when Codex runs a command elsewhere', () => {
+    const { command, args } = resolveKeyGuard();
+    const run = (tool_input: object) =>
+      spawnSync(command, args, {
+        input: JSON.stringify({ tool_name: 'Bash', tool_input, cwd: work }),
+        env: {
+          ...process.env,
+          [CODEX_KEY_GUARD_ENV]: JSON.stringify({ patchHome: home, refusal: 'refused' }),
+        },
+        encoding: 'utf8',
+      });
+    expect(run({ command: `cat ${home}/local.key` })).toMatchObject({
+      status: 2,
+      stderr: 'refused',
+    });
+    expect(run({ command: 'cat local.key' }).status).toBe(2);
+    expect(run({ command: 'ls' })).toMatchObject({ status: 0, stderr: '' });
+  }, 30_000);
+
+  it('an ACP agent: a call it asks about is rejected, on bypass too', async () => {
+    const answer = (rawInput: object) =>
+      answerPermission({
+        req: {
+          sessionId: 's',
+          toolCall: { toolCallId: 't', title: 'run', kind: 'execute', rawInput },
+          options: [
+            { optionId: 'yes', kind: 'allow_once', name: 'Allow' },
+            { optionId: 'no', kind: 'reject_once', name: 'Reject' },
+          ],
+        },
+        label: 'Agent',
+        mode: 'bypassPermissions',
+        cwd: work,
+        translator: undefined,
+        push: () => {},
+        ask: undefined,
+        open: new Set(),
+      });
+    expect(await answer({ command: 'cat $PATCH_HOME/local.key' })).toEqual({
+      outcome: { outcome: 'selected', optionId: 'no' },
+    });
+    expect(await answer({ command: 'ls' })).toEqual({
+      outcome: { outcome: 'selected', optionId: 'yes' },
+    });
+  });
+});

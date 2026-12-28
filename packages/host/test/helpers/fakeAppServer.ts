@@ -57,6 +57,10 @@ export class FakeAppServer {
     if (this.refuse[method] !== undefined) throw new Error(this.refuse[method]);
     const reply = this.replies[method];
     if (reply !== undefined) return reply(params);
+    if (method === 'hooks/list') {
+      const key = '/<session-flags>/config.toml:pre_tool_use:0:0';
+      return { data: [{ hooks: [{ key, enabled: true, trustStatus: 'trusted' }] }] };
+    }
     if (method === 'turn/start') {
       if (this.turn !== undefined) throw new Error('ChatGPT RPC -32600: a turn is running');
       const id = `t${++this.turnN}`;
