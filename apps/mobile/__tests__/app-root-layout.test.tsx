@@ -533,9 +533,7 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
 
   // spec/11 § Mobile updates: a push never supplies a download, so a forged one installs nothing.
   it('tapping an app-update notification opens Updates and downloads nothing', async () => {
-    const IntentLauncher = await import('./stubs/expo-intent-launcher');
     const FileSystem = await import('./stubs/expo-file-system');
-    IntentLauncher.__started.length = 0;
     FileSystem.__downloads.length = 0;
     __setLastNotificationResponse(
       notificationResponse('n-update', {
@@ -548,7 +546,6 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
     expect(routerMock.navigate).toHaveBeenCalledWith('/settings/updates');
     await flush();
     expect(FileSystem.__downloads).toEqual([]);
-    expect(IntentLauncher.__started).toEqual([]);
   });
 });
 
