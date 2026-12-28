@@ -12,6 +12,7 @@ import {
   cleanValue,
   type ActionId,
   type Names,
+  type SensitiveUse,
 } from '../src/index.js';
 
 /** A valid subject for every action: a new action cannot be added without one. */
@@ -201,6 +202,17 @@ describe('the list of sensitive actions', () => {
       names,
     );
     expect(card.canAlways).toBe(false);
+  });
+
+  it('lists every chat of a bulk change, or refuses to ask', () => {
+    const remove = (chat: string): SensitiveUse => ({
+      action: 'chat.change',
+      subject: { chat, change: 'Delete it' },
+    });
+    const bulk = (n: number) =>
+      cardOf([remove('first'), ...Array.from({ length: n }, (_, i) => remove(`x${i}`))], names);
+    expect(bulk(2).details.map((d) => d.value)).toEqual(['first', 'Delete it', 'x0', 'x1']);
+    expect(() => bulk(60)).toThrow(/It has 62 details/);
   });
 
   it('refuses a settings write too long to show whole', () => {
