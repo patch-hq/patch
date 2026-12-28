@@ -491,7 +491,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         throw new Error('bootstrapAccount succeeded but no account private key is available');
       }
       const label = parsed.data.label ?? surfaceKind;
-      const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
+      const surfaceId = ulid();
       const issuedAt = Math.floor(now() / 1000);
       const credential = await mintSurfaceCredential({
         userPrivateKey: accountPrivateKey,
@@ -507,7 +507,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         issuedAt,
         deviceId: parsed.data.deviceId,
       });
-      deps.disconnectSurface?.(surfaceId);
       deps.logger.info(
         { accountId: account.accountId, surfaceId, surfaceKind },
         'account bootstrapped + first surface enrolled',
@@ -626,7 +625,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       throw new Error('account exists but no account private key is available');
     }
     const label = parsed.data.label ?? surfaceKind;
-    const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
+    const surfaceId =
+      deps.registry.surfaceIdForDevice(parsed.data.deviceId, parsed.data.devicePublicKey) ?? ulid();
     // Bad client input (expired/unknown nonce, malformed device key) → 400.
     // Anything else (I/O failure, internal bug) is NOT a bad request: rethrow
     // so it surfaces as a real 500 via the app error handler rather than being
@@ -1007,7 +1007,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       const surfaceLabel = label ?? 'web';
       if (deviceId === undefined) throw new Error('sign-in redeemed but its request is gone');
-      const surfaceId = deps.registry.surfaceIdForDevice(deviceId) ?? ulid();
+      const surfaceId = ulid();
       const issuedAt = Math.floor(now() / 1000);
       const credential = await mintSurfaceCredential({
         userPrivateKey: accountPrivateKey,
@@ -1023,7 +1023,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         issuedAt,
         deviceId,
       });
-      deps.disconnectSurface?.(surfaceId);
       deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'signed-in' });
       deps.logger.info({ surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'surface signed in by approval');
       return reply.code(200).send({ credential, accountId: account.accountId, surfaceId });

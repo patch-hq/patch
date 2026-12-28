@@ -165,7 +165,7 @@ describe('the record behind a credential', () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it('2.8: signing in again ends the credential from before, and not the new one', async () => {
+  it('2.8: pairing again ends the credential from before, and not the new one', async () => {
     const old = await surface('phone-1', nowSec() - 100);
     registry.upsertSurface({
       surfaceId: 'phone-1',
@@ -174,6 +174,8 @@ describe('the record behind a credential', () => {
       issuedAt: nowSec() - 100,
       deviceId: 'android-1',
     });
+    const { publicKey } = generateUserKeypair();
+    registry.recordSurfaceKey('phone-1', publicKey);
     const owner = await surface('owner');
     const { nonce } = (await call('POST', '/api/auth/pair/start', owner, {})).json() as {
       nonce: string;
@@ -181,7 +183,7 @@ describe('the record behind a credential', () => {
     const paired = (
       await call('POST', '/api/auth/pair/complete', undefined, {
         nonce,
-        devicePublicKey: generateUserKeypair().publicKey,
+        devicePublicKey: publicKey,
         clientType: 'surface-mobile',
         deviceId: 'android-1',
       })
