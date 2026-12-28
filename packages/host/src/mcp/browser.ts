@@ -324,7 +324,7 @@ export function registerBrowser(ctx: ToolCtx): void {
   );
   browserTool(
     'patch_browser_state',
-    'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on this computer: what you set stays set.',
+    'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on this computer: what you set stays set. Unless agents may work with other chats, all of this covers only the sites your own open tabs are on, so open the site first. A run started by outside content cannot use it.',
     'Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.',
     contract.browserState,
     {
