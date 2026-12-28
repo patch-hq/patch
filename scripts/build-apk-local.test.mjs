@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   APK_OUTPUT,
   apkOutput,
@@ -39,6 +39,23 @@ test('both apps are built by one gradle run', () => {
     'assemblePatchRelease',
     'assembleVoiceRelease',
   ]);
+});
+
+test('building both apps makes their one bundle once', () => {
+  const init = (flavors) => gradleArgs({ box: false, flavors }).indexOf('--init-script');
+  assert.equal(init(['main']), -1);
+  const args = gradleArgs({ box: false, flavors: ['main', 'voice'] });
+  assert.ok(existsSync(args[init(['main', 'voice']) + 1]));
+});
+
+test('the lint an APK build leaves out is run by the job every release waits for', () => {
+  const args = gradleArgs({ box: false, flavors: ['main', 'voice'] });
+  const workflow = readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8');
+  for (const app of ['Patch', 'Voice']) {
+    const lint = `:app:lintVital${app}Release`;
+    assert.equal(args[args.indexOf(lint) - 1], '-x');
+    assert.match(workflow, new RegExp(`[^x] ${lint}\\s`), lint);
+  }
 });
 
 test('an unknown flavour is refused, not built as something else', () => {

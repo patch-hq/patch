@@ -1,0 +1,29 @@
+// A gradle init script for a build of both apps (build-apk-local.mjs). Patch and Patch Voice run
+// one JavaScript bundle (spec/11 § Mobile updates), so it is made once, for Patch, and Voice takes
+// a copy. Making it is a minute of the build, most of it compiling to bytecode.
+//
+// It is not in apps/mobile/android, which is what a phone's installed app is compared with.
+
+gradle.beforeProject { project ->
+  if (project.path != ':app') return
+  project.tasks.configureEach { task ->
+    if (task.name != 'createBundleVoiceReleaseJsAndAssets') return
+    def patch = project.tasks.named('createBundlePatchReleaseJsAndAssets')
+    task.dependsOn(patch)
+    // The bundle, the images it uses, and its source maps.
+    def outputs = ['jsBundleDir', 'resourcesDir', 'jsIntermediateSourceMapsDir', 'jsSourceMapsDir']
+    task.actions = []
+    task.doLast {
+      outputs.each { name ->
+        def from = patch.get()."$name".get().asFile
+        def to = task."$name".get().asFile
+        if (!from.directory) throw new GradleException("Patch's bundle left no $from")
+        project.delete(to)
+        project.copy {
+          it.from(from)
+          it.into(to)
+        }
+      }
+    }
+  }
+}
