@@ -75,6 +75,9 @@ describe('Composer — per-chat draft ownership', () => {
   });
 
   describe('server-owned live sync (spec/14 § Composer)', () => {
+    /** The edit has been sent, so an update is the server's answer to it rather than an edit still owed. */
+    const sent = () => act(() => new Promise<void>((r) => setTimeout(r, 600)));
+
     it('text sent on another surface empties a FOCUSED composer straight away', () => {
       useComposerDraftStore.getState().applyDraftUpdated('c1', 'synced draft', 1000);
       renderComposer('c1', () => {});
@@ -96,26 +99,28 @@ describe('Composer — per-chat draft ownership', () => {
       expect(screen.getByTestId('composer-input')).toHaveValue('typed elsewhere');
     });
 
-    it('a focused composer is not clobbered by an incoming update — applied only on blur', () => {
+    it('a focused composer is not clobbered by an incoming update — applied only on blur', async () => {
       renderComposer('c1', () => {});
       const input = screen.getByTestId('composer-input');
       fireEvent.change(input, { target: { value: 'still typing' } });
       fireEvent.focus(input);
+      await sent();
 
       useComposerDraftStore
         .getState()
-        .applyDraftUpdated('c1', 'from another surface', Date.now() + 60_000);
+        .applyDraftUpdated('c1', 'from another surface', Date.now() + 60_000, undefined, true);
       expect(input).toHaveValue('still typing');
 
       fireEvent.blur(input);
       expect(input).toHaveValue('from another surface');
     });
 
-    it('a clear from another surface empties a non-focused composer', () => {
+    it('a clear from another surface empties a non-focused composer', async () => {
       useComposerDraftStore.getState().setDraft('c1', 'about to vanish');
       renderComposer('c1', () => {});
+      await sent();
       act(() => {
-        useComposerDraftStore.getState().applyDraftCleared('c1', Date.now());
+        useComposerDraftStore.getState().applyDraftCleared('c1', Date.now(), undefined, true);
       });
       expect(screen.getByTestId('composer-input')).toHaveValue('');
     });
