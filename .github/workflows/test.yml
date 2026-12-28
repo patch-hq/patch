@@ -291,6 +291,21 @@ jobs:
       - *java
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # As release.yml § android does. Left to Gradle, a download that arrives as a corrupt zip
+      # fails the job.
+      - name: Android SDK pieces the build needs
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses < <(yes) >/dev/null
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;27.1.12297006" "build-tools;37.0.0"; then
+              exit 0
+            fi
+            echo "sdkmanager attempt $attempt failed" >&2
+            rm -rf "$ANDROID_HOME/ndk/27.1.12297006"
+            sleep 10
+          done
+          exit 1
       # The newest cache a release saved (release.yml § android), matched by prefix. Never
       # saved from here: it is gigabytes, and this job fills only part of it.
       - uses: actions/cache/restore@v4
