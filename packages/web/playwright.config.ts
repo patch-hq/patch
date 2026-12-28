@@ -40,6 +40,8 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: true,
+  // Every core of a CI runner; Playwright's own default is half of them.
+  ...(process.env.CI ? { workers: 4 } : {}),
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
