@@ -96,6 +96,8 @@ function configurableJobsStore(behavior: {
     disable: behavior.disable ?? ((): Job => makeJob()),
     runs: behavior.runs ?? ((): unknown[] => []),
     webhooks: behavior.webhooks ?? ((): unknown[] => []),
+    run: async () => ({ status: 'sent', fireId: 'f1' }),
+    testGate: async () => ({ result: 'run', exitCode: 0, stdout: '' }),
   };
 }
 
