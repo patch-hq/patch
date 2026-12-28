@@ -40,6 +40,7 @@ export async function readAsStringAsync(fileUri: string): Promise<string> {
 
 export async function deleteAsync(fileUri: string, _options?: object): Promise<void> {
   files.delete(fileUri);
+  present.delete(fileUri);
   // A directory goes with what is in it.
   if (fileUri.endsWith('/'))
     for (const name of [...files.keys()]) if (name.startsWith(fileUri)) files.delete(name);
@@ -55,8 +56,7 @@ export async function getFreeDiskStorageAsync(): Promise<number> {
 
 export const __fileNames = (): string[] => [...files.keys()];
 
-// The APK installer (src/lib/apkInstall.ts): a download that reports progress,
-// and the content:// URI the installer reads it through.
+// The APK installer (src/lib/apkInstall.ts): a download that reports progress.
 export interface DownloadProgressData {
   totalBytesWritten: number;
   totalBytesExpectedToWrite: number;
@@ -90,9 +90,6 @@ export function createDownloadResumable(
       return { uri: fileUri, status: __downloadStatus };
     },
   };
-}
-export async function getContentUriAsync(fileUri: string): Promise<string> {
-  return fileUri.replace('file:///cache/', 'content://patch.files/cache/');
 }
 
 // Staged APKs: a finished download is a file; moveAsync promotes the .part.

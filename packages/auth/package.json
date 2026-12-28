@@ -12,6 +12,11 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./release": {
+      "types": "./dist/release.d.ts",
+      "import": "./dist/release.js",
+      "default": "./dist/release.js"
+    },
     "./typed-code": {
       "types": "./dist/typed-code.d.ts",
       "import": "./dist/typed-code.js",
