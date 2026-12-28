@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PR_LANES, allSlices, browserSlices, buckets, inLanes, prSlices } from './ci-plan.mjs';
+import {
+  PR_LANES,
+  allSlices,
+  browserSlices,
+  buckets,
+  changedSpecSlices,
+  inLanes,
+  prSlices,
+} from './ci-plan.mjs';
 
 const SIZES = { '@patch/server': 340, '@patch/web': 420, '@patch/host': 500, '@patch/mobile': 380 };
 const NONE = { '@patch/server': [], '@patch/web': [], '@patch/host': [], '@patch/mobile': [] };
@@ -44,6 +52,20 @@ test('a PR that reaches everything takes six runners, and no browser layer', () 
     'unit rest',
     'checks',
   ]);
+});
+
+test('a PR runs the browser specs it changes on one runner, and the whole layer when they are many', () => {
+  const specs = Array.from({ length: 40 }, (_, i) => `s${i}.spec.ts`);
+  const diff = (files) => files.map((name) => `packages/web/e2e/${name}`);
+  assert.deepEqual(
+    changedSpecSlices(['packages/web/src/a.ts', ...diff(['gone.spec.ts'])], specs),
+    [],
+  );
+  const few = changedSpecSlices(diff(['s3.spec.ts', 's1.spec.ts']), specs);
+  assert.deepEqual(names(few), ['browser changed']);
+  assert.deepEqual([few[0].layers, few[0].specs], ['browser', 's1.spec.ts,s3.spec.ts']);
+  assert.equal(few[0].system, true);
+  assert.deepEqual(changedSpecSlices(diff(specs.slice(0, 11)), specs), browserSlices());
 });
 
 test('a PR that reaches a few tests runs them on one runner, with the small packages', () => {
