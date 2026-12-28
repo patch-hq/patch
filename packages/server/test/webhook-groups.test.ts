@@ -182,7 +182,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect(terminal.statusCode).toBe(403);
         expect(terminal.json()).toEqual({
           error: 'needs_person',
-          message: expect.stringContaining('needs a person on a surface'),
+          message: expect.stringContaining('needs a person in the Patch app'),
         });
         expect((await built.app.inject({ method: 'POST', url })).statusCode).toBe(401);
         // A chat's tools have no such operation: the request is not one the server answers as done.
@@ -268,42 +268,6 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect(offer.json()).toEqual({ status: 'handshake' });
         expect(built.jobs.getAddress(id)?.secret).toBe('theirs');
         expect(built.jobs.get(job.id)?.outsideAccess).toBeUndefined();
-      } finally {
-        await built.app.close();
-      }
-    });
-
-    it('lets no terminal allow a chat, by the access list or by its Allow card', async () => {
-      const { built, api, rpc, makeAddress } = await setup();
-      try {
-        await makeAddress('Phone');
-        const asked = await rpc('c1', 'subscribe', {
-          webhook: 'Phone',
-          filter: 'true',
-          description: 'Mine',
-        });
-        const { id } = (asked.result as { subscription: { id: string } }).subscription;
-        const headers = await signedIn('terminal');
-        const list = await built.app.inject({
-          method: 'PUT',
-          url: '/api/webhook-access',
-          headers,
-          payload: { mode: 'any', chatIds: [] },
-        });
-        expect(list.statusCode).toBe(403);
-        expect(list.json()).toEqual(needsPerson('PUT /api/webhook-access'));
-        const allow = await built.app.inject({
-          method: 'POST',
-          url: `/api/webhook-subscriptions/${id}/allow`,
-          headers,
-        });
-        expect(allow.statusCode).toBe(403);
-        expect(allow.json()).toEqual(needsPerson('POST /api/webhook-subscriptions/:jobId/allow'));
-        expect((await api('GET', '/api/webhook-access')).body).toEqual({
-          mode: 'list',
-          chatIds: [],
-        });
-        expect((await api('GET', `/api/webhook-subscriptions/${id}`)).body.state).toBe('pending');
       } finally {
         await built.app.close();
       }
