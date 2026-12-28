@@ -3,12 +3,20 @@
 // words, when the job next runs, and the zone only when it is not the account's.
 
 import { cronZoneLabel, describeCron } from '@patch/wire';
-import { inRunWindow, type Job, type JobTrigger } from '@patch/wire/jobs';
+import { inRunWindow, type Job, type JobTrigger, type RunWindow } from '@patch/wire/jobs';
 import { parseSchedule, recurrenceWords } from './schedule.js';
 import { WEEKDAYS, activeTime, hasLimits } from './activeTime.js';
 import { deepEqual, draftFromJob, type JobDraft } from './draft.js';
 import { nowOf, onceTime, shapeOf, type FormContext } from './form.js';
-import { addDays, nextCronFire, wallOf, wallToInstant, zoneOrUtc } from './time.js';
+import {
+  addDays,
+  isoWeekday,
+  nextCronFire,
+  startOfDay,
+  wallOf,
+  wallToInstant,
+  zoneOrUtc,
+} from './time.js';
 
 type Scheduled = Extract<JobTrigger, { type: 'cron' | 'recurrence' }>;
 
@@ -149,8 +157,6 @@ export function limitsText(draft: JobDraft, ctx: FormContext): string | null {
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
-const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
-
 /** The next time the job would run, from its schedule and its active time. Null when it cannot say. */
 export function nextRun(draft: JobDraft, ctx: FormContext): number | null {
   const now = nowOf(ctx);
@@ -172,23 +178,31 @@ export function nextRun(draft: JobDraft, ctx: FormContext): number | null {
   const zone = scheduleZone(trigger);
   const start = draft.dates.start === null ? null : Date.parse(draft.dates.start);
   const stop = draft.dates.stop === null ? null : Date.parse(draft.dates.stop);
-  let after = now;
-  // Fires that fall outside the active time are skipped by the server, so they are not "next".
-  for (let i = 0; i < 6000; i += 1) {
-    const at = nextCronFire(
-      trigger.expression,
-      zone,
-      start !== null && start > after ? start - 1 : after,
-    );
+  let after = start !== null && start > now ? start - 1 : now;
+  // Fires that fall outside the active time are skipped by the server, so they are not "next": look
+  // again from when it next opens. A schedule that has not met it in 400 openings never will, or so
+  // rarely that no date is worth showing.
+  for (let i = 0; i < 400; i += 1) {
+    const at = nextCronFire(trigger.expression, zone, after);
     if (at === null) return null;
     if (stop !== null && at > stop) return null;
-    // A schedule that never lands in the active time (07:00 Mondays, 09:00 to 17:00) has no next run: say so
-    // within a year rather than after thousands of searches, which froze the form on every keystroke.
-    if (at - now > YEAR_MS) return null;
     if (!draft.window || inRunWindow(draft.window, at)) return at;
-    after = at;
+    after = Math.max(at, nextOpening(draft.window, at) - 1);
   }
   return null;
+}
+
+/** When a window that is shut at `at` next opens. */
+function nextOpening(window: RunWindow, at: number): number {
+  let day = wallOf(at, window.timezone).day;
+  for (let i = 0; i <= 7; i += 1, day = addDays(day, 1)) {
+    if (window.days && !window.days.includes(isoWeekday(day))) continue;
+    // A start in the hour the clocks skip has no instant: look from the start of that day.
+    const opens =
+      wallToInstant(day, window.start, window.timezone) ?? startOfDay(day, window.timezone);
+    if (opens > at) return opens;
+  }
+  return at;
 }
 
 const onceZoneOf = (t: JobTrigger): string => (t.type === 'cron' ? zoneOrUtc(t.timezone) : 'UTC');

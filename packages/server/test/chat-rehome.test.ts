@@ -100,6 +100,15 @@ describe('rehomeChat', () => {
     expect(w.inbox.pending('A')[0]?.event).toMatchObject({ type: 'chat.moved', track });
   });
 
+  it('carries the chat’s switched-off tools to another host, and leaves the host it stays on its own', async () => {
+    const w = world();
+    w.rows.set('c1', { ...w.rows.get('c1'), disabledTools: ['Bash'] });
+    await rehomeChat(w.deps, { chatId: 'c1', toHostId: 'A', folder: '/other' });
+    expect(w.inbox.pending('A')[0]?.event).not.toHaveProperty('disabledTools');
+    await rehomeChat(w.deps, { chatId: 'c1', toHostId: 'B', folder: '/b' });
+    expect(w.inbox.pending('B')[0]?.event).toMatchObject({ disabledTools: ['Bash'] });
+  });
+
   it('says nothing of branches for a chat with no row yet', async () => {
     const w = world();
     await rehomeChat(w.deps, { chatId: 'new', toHostId: 'B' });

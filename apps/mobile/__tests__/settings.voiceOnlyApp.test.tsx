@@ -30,7 +30,7 @@ import { mockClientApi } from './testUtils/mockClientApi';
 mockClientApi({
   settings: vi.fn(),
   revoke: vi.fn(),
-  surfacePairStart: vi.fn(),
+  voiceAppPairStart: vi.fn(),
   setPreferences: vi.fn(),
 });
 
@@ -48,7 +48,7 @@ const voiceDevice: LinkedDevice = {
 beforeEach(() => {
   vi.mocked(api.revoke).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
-  vi.mocked(api.surfacePairStart).mockReset().mockResolvedValue({
+  vi.mocked(api.voiceAppPairStart).mockReset().mockResolvedValue({
     nonce: 'n0nce',
     expiresAt: 1,
     uri: 'patch-pair://server.example?nonce=n0nce',
@@ -140,7 +140,7 @@ describe('VoiceOnlyAppSection', () => {
 
   it('shows another failure as itself', async () => {
     seedSettings();
-    vi.mocked(api.surfacePairStart).mockRejectedValueOnce(new Error('boom'));
+    vi.mocked(api.voiceAppPairStart).mockRejectedValueOnce(new Error('boom'));
     const r = renderRN(<VoiceOnlyAppSection />);
     await actAsync(async () => {
       findHost(r.root, byTestId('voice-app-setup')).props.onPress();

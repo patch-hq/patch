@@ -24,7 +24,7 @@ interface HookRow {
 export function registerMessageHooksCommands(program: Command): void {
   const hooks = program
     .command('message-hooks')
-    .description('User-message hook CRUD (spec/20-hooks.md)');
+    .description("User-message hooks (spec/20-hooks.md); writing one needs a person's app");
 
   hooks
     .command('list')

@@ -63,6 +63,8 @@ export interface GateOptions {
   /** How long past its own timeout a gate has to be answered before it is a fault. */
   answerSlackMs: number;
   hostOnline: (hostId: string) => boolean;
+  /** What the person calls a host, for the reasons they read. */
+  hostName: (hostId: string) => string;
   /** False when the request could not be sent. */
   sendToHost: (event: WireEvent) => boolean;
   /** The gate let the fire through. */
@@ -76,10 +78,10 @@ export const gateDeadline = (fireId: string): string => `gate:${fireId}`;
 /** A bare `exit 1` gets its own words: the mistake a hand-written gate makes is not knowing that 1 means hold and a hold must say why. */
 function faultMessage(exitCode: number | null, hostError: string | undefined): string {
   if (exitCode === 1) {
-    return 'gate exited 1, which means hold, but printed no reason on stdout — a hold must say why, so this is a fault rather than a quiet week';
+    return 'Exited 1 without printing why. Print a reason to skip the run.';
   }
   if (hostError !== undefined) return hostError;
-  return `gate exited ${exitCode === null ? 'without a code' : String(exitCode)}`;
+  return `Exited ${exitCode === null ? 'without a code' : String(exitCode)}.`;
 }
 
 const recordName = (fireId: string): string => `${fireId}.json`;
@@ -94,7 +96,7 @@ function testResult(event: JobExecResultEvent): JobGateTestResult {
   const stderr = event.stderr.trim();
   return {
     result: 'broken',
-    reason: stderr.length > 0 ? `${why}: ${stderr}` : why,
+    reason: stderr.length > 0 ? `${why}\n${stderr}` : why,
     exitCode,
     stdout,
   };
@@ -123,7 +125,7 @@ export class Gate {
           entry,
           entry.trigger,
           entry.payloadDigest,
-          `the server restarted while the check on host ${entry.hostId} was running, so the fire did not start`,
+          'Patch restarted while the check was running.',
         );
       }
       ledger.remove(name);
@@ -142,9 +144,7 @@ export class Gate {
       stdout: '',
     });
     if (!this.o.hostOnline(gate.hostId)) {
-      return Promise.resolve(
-        broken(`host ${gate.hostId} is offline, so the check could not be asked`),
-      );
+      return Promise.resolve(broken(`${this.o.hostName(gate.hostId)} is offline.`));
     }
     const fireId = this.o.newId();
     const timeoutMs = gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS;
@@ -164,7 +164,7 @@ export class Gate {
       if (!sent) {
         this.testing.delete(fireId);
         this.o.deadlines.clear(gateDeadline(fireId));
-        resolve(broken(`the request could not be sent to host ${gate.hostId}`));
+        resolve(broken(`The check could not be sent to ${this.o.hostName(gate.hostId)}.`));
       }
     });
   }
@@ -180,7 +180,7 @@ export class Gate {
     if (!this.o.hostOnline(gate.hostId)) {
       this.unasked(
         { gate, job, trigger, payloadDigest },
-        `gate host ${gate.hostId} is offline, so the gate could not be asked`,
+        `${this.o.hostName(gate.hostId)} is offline.`,
       );
       this.o.logger.warn(
         { jobId: job.id, fireId, hostId: gate.hostId },
@@ -217,7 +217,7 @@ export class Gate {
       this.o.ledger.remove(recordName(fireId));
       this.unasked(
         { gate, job, trigger, payloadDigest },
-        `the gate request could not be sent to host ${gate.hostId}, so the gate could not be asked`,
+        `The check could not be sent to ${this.o.hostName(gate.hostId)}.`,
       );
       this.o.logger.warn(
         { jobId: job.id, fireId, hostId: gate.hostId },
@@ -255,7 +255,7 @@ export class Gate {
       this.testing.delete(fireId);
       test({
         result: 'broken',
-        reason: 'the host did not answer the check in time',
+        reason: 'The host did not answer the check in time.',
         exitCode: null,
         stdout: '',
       });
@@ -265,10 +265,7 @@ export class Gate {
     if (!fire) return;
     this.gating.delete(gateKey(fireId));
     this.o.ledger.remove(recordName(fireId));
-    this.unasked(
-      fire,
-      `gate host ${fire.gate.hostId} did not answer the gate, so the fire was not dispatched`,
-    );
+    this.unasked(fire, `${this.o.hostName(fire.gate.hostId)} did not answer the check in time.`);
     // A warning, like an offline host: the run log carries the fault, and a host
     // that is slow or gone is the user's to look at, not a Patch bug to auto-file.
     this.o.logger.warn(

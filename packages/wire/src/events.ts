@@ -5395,6 +5395,11 @@ export const ChatSpawnRequestEvent = z
      */
     preferredAccountId: z.string().min(1).optional(),
     /**
+     * Tools the chat starts with switched off (spec/02 § Tools switched off): the list of the job
+     * that starts it, or of the chat it continues. Set by the server (protocol 25).
+     */
+    disabledTools: z.array(z.string().min(1)).optional(),
+    /**
      * Set the chat's goals (spec/04 § Goals) the moment it is created — a job's
      * `spawn`/`continue` action's own `goals` field (spec/08 ## Action).
      * Optional; a user-initiated spawn never sets it.
@@ -8665,7 +8670,9 @@ export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
  * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
  * host's default. `track` is the chat's branch list and active branch as the server holds them, so the
  * new host continues on the same branch; absent for a chat the server holds no row for (it starts on
- * its main branch). Sessions are per host and not carried.
+ * its main branch). `disabledTools` is the chat's switched-off tools as the server holds them, which
+ * replace any the new host kept from before; absent: unchanged (protocol 25). Sessions are per host
+ * and not carried.
  */
 export const ChatMovedEvent = z
   .object({
@@ -8678,6 +8685,7 @@ export const ChatMovedEvent = z
       .object({ branches: z.array(ChatBranch).min(1), activeBranchId: z.string().min(1) })
       .strict()
       .optional(),
+    disabledTools: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;

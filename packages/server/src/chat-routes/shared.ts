@@ -34,6 +34,34 @@ export async function mayChange(
   return caller.kind !== 'agent' || gate.mayReach(caller.chatId, caller.hostId, row.chatId);
 }
 
+/**
+ * Whether the caller may use a route that reads or acts across the account rather than on one chat: a person,
+ * or a host, always; an agent only once `agentsControlChats` is on. Answers 403 when it may not.
+ */
+export function mayReachAccount(
+  gate: Pick<ReachGate, 'switchOn'>,
+  req: FastifyRequest,
+  reply: FastifyReply,
+  caller: Caller,
+): boolean {
+  if (caller.kind !== 'agent' || gate.switchOn()) return true;
+  reply.code(403).send({
+    error: 'forbidden',
+    message: agentsControlChatsOff(
+      `${req.method} ${routeOf(req)}, which acts on the whole account,`,
+    ),
+  });
+  return false;
+}
+
+/** The chats of a listing the caller may be shown: every one, or for an agent the ones it reaches. */
+export async function seenBy(
+  gate: Pick<ReachGate, 'sees'>,
+  caller: Caller,
+): Promise<(row: ChatSummary) => boolean> {
+  return caller.kind === 'agent' ? gate.sees(caller.chatId, caller.hostId) : () => true;
+}
+
 /** The chat's row for a request that changes the chat, or undefined after answering. */
 export async function chatToChange(
   deps: Pick<ChatRoutesDeps, 'chatState' | 'gate'>,

@@ -1738,6 +1738,8 @@ Only a list on a person's own message changes it, and an empty list turns every 
 
 What a chat starts has the chat's list off too: a subagent, and a chat started with `patch_spawn` on this host or another (`disabledTools` on `patch.spawn`). A subagent spun off into its own chat keeps what it had off. A later change in one chat does not reach the other.
 
+A job a chat creates or edits keeps the chat's list with it (`disabledTools` on the job, put there by the host), and every chat the job starts has those tools off. Each such write adds to the job's list and nothing takes from it. A job only a person wrote has none. A chat that continues another (`04-chats-and-folders.md` § Provider switches, § Moving to another host) starts with that chat's list, and the Manager takes its list to the host it moves to; the server sends both from its record of the chat. A host below protocol 25 would start these chats with every tool on, so it is not asked to: the job's run, the new chat or the move fails, saying to update it.
+
 ### What else a chat gets, beside `patch`
 
 A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Settings → Tools (MCP), `07-voice-app.md` § Voice tools) has its `patch_*` tools added to every turn's disabled tools, beside the chat's own off set.
@@ -2028,6 +2030,8 @@ after the last deploy is selectable and a retired one stops being offered. A
 chat's chosen model determines which provider runs it.
 
 The Claude entry is read with a subscription or API-key account only; a Bedrock account has no token, so Anthropic is never asked with none, and a host whose only Claude accounts are on Bedrock has no Claude catalogue and says so: its Claude entry is the error that no account can read it, never an empty list or a built-in one. A missing or expired credential, or a non-2xx from a provider, is returned as an error against that provider, and the surface shows that error in the picker (`14-design-web.md` § Model selector) while models from the providers that answered stay selectable. A cached catalogue is served for its TTL even if a later refresh fails.
+
+The server keeps each host's latest good catalogue (`01-server.md` § Responsibilities), so a host that is asleep still has a model menu. It asks a host for its catalogue each time the host reports its accounts (on every link and whenever an account changes, which is when the list changes) and on every read while the host is online. An answer with any model replaces the saved list; an answer of errors alone never does, and its errors go to the reader beside the saved models and their `fetchedAt`. A host that is offline, or online and not answering, is read from the saved list, which `fetchedAt` dates; the silence is logged. A host with nothing saved that cannot be asked is a `504 daemon_timeout`.
 
 ## Self-upgrade
 

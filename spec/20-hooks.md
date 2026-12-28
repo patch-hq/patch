@@ -338,7 +338,7 @@ nothing blocking a send. How the host acts on a result is
 - Web/desktop (`14-design-web.md` § `/settings` details — Hooks): list, add,
   edit, enable/disable, delete. Mobile has the same (`15-design-mobile.md` §
   Hooks).
-- CLI — the `patch message-hooks` family (`17-cli.md` § Commands), REST-only.
+- CLI — the `patch message-hooks` family (`17-cli.md` § Commands), REST-only. Reading works with the CLI's sign-in; a write needs a person in the Patch app (`10-auth.md` § Callers).
   Reading is open to a host; writing a hook needs a surface credential, so an
   agent cannot change the hooks that check it (`10-auth.md` § Callers).
 - Direct file edit — server watches `/data/hooks/`.

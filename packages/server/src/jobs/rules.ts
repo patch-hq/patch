@@ -32,12 +32,12 @@ export function whyNotAfterCheck(
   const inert = jobInertReason(stored);
   if (inert !== null) {
     return {
-      reason: `the job was ${inert === 'archived' ? 'archived' : 'switched off'} while its check was running, so the fire did not start`,
+      reason: `The job was ${inert === 'archived' ? 'archived' : 'switched off'} while its check was running`,
     };
   }
   // The trigger is how a fire arrived, not what it runs: moving a schedule's zone must not cancel one.
   if (grantedWork({ ...fired, trigger: stored.trigger }) !== grantedWork(stored)) {
-    return { reason: 'the job was edited while its check was running, so the fire did not start' };
+    return { reason: 'The job was edited while its check was running' };
   }
   return null;
 }

@@ -216,21 +216,23 @@ function FilePaneView({
                 </View>
               )}
             </View>
-            <FileStatusBar
-              cursor={cursor}
-              onKeepMine={() =>
-                void (editor.current?.flush() ?? Promise.resolve()).then(() =>
-                  useFilesStore.getState().keepMine(hostId, path),
-                )
-              }
-              status={{
-                saveError: file?.saveError ?? null,
-                conflict: file?.conflict != null,
-                saving: file?.saving ?? false,
-                dirty: file?.dirty ?? false,
-                agent,
-              }}
-            />
+            {view === 'shown' ? (
+              <FileStatusBar
+                cursor={cursor}
+                onKeepMine={() =>
+                  void (editor.current?.flush() ?? Promise.resolve()).then(() =>
+                    useFilesStore.getState().keepMine(hostId, path),
+                  )
+                }
+                status={{
+                  saveError: file?.saveError ?? null,
+                  conflict: file?.conflict != null,
+                  saving: file?.saving ?? false,
+                  dirty: file?.dirty ?? false,
+                  agent,
+                }}
+              />
+            ) : null}
           </>
         )}
       </View>

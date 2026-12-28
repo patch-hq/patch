@@ -56,6 +56,15 @@ export function putSettings(
   });
 }
 
+/** Shared state with one Claude account signed in, so the model list is expected to load. */
+export function signedInShared(): SettingsResponse['shared'] {
+  const { shared } = settingsFixture();
+  return {
+    ...shared,
+    secrets: { ...shared.secrets, claude: [{ id: 'c1', label: 'Work', connected: true }] },
+  };
+}
+
 export function settingsFixture(patch: Partial<SettingsResponse> = {}): SettingsResponse {
   return {
     devices: [],

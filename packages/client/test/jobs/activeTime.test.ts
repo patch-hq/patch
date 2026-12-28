@@ -229,6 +229,25 @@ describe('next run', () => {
     expect(nextRun(d, ctx)).toBeNull();
     expect(Date.now() - started).toBeLessThan(1500);
   });
+  it('says at once that a schedule never meets its active time, and finds one that rarely does', () => {
+    const weekend = { start: '00:00', end: '23:59', timezone: ZONE, days: [6, 7] };
+    const monday = { ...setScheduleText(fresh(), '* * * * 1'), window: weekend };
+    const began = performance.now();
+    expect(nextRun(monday, ctx)).toBeNull();
+    // It runs on every keystroke.
+    expect(performance.now() - began).toBeLessThan(1000);
+    const often = { ...setScheduleText(fresh(), '* * * * *'), window: weekend };
+    expect(nextRun(often, ctx)).toBe(Date.UTC(2027, 0, 2, 0, 0));
+    // The 1st of a month on a weekend: 1 May 2027 is a Saturday.
+    const first = { ...setScheduleText(fresh(), '0 9 1 * *'), window: weekend };
+    expect(nextRun(first, ctx)).toBe(Date.UTC(2027, 4, 1, 8, 0));
+  });
+  it('finds the fire in a window that runs past midnight', () => {
+    const night = { start: '22:00', end: '02:00', timezone: ZONE, days: [5] };
+    const d = { ...setScheduleText(fresh(), '30 1 * * *'), window: night };
+    // The part after midnight belongs to Friday, so it is Saturday 2 January at 01:30.
+    expect(nextRun(d, ctx)).toBe(Date.UTC(2027, 0, 2, 1, 30));
+  });
   it('starts no sooner than the first day', () => {
     const d = setFirstDay(setScheduleText(fresh(), 'every day at 9am'), '2027-01-04', ZONE);
     expect(nextRun(d, ctx)).toBe(Date.UTC(2027, 0, 4, 9, 0));

@@ -84,8 +84,8 @@ export function describeFailure(
 ): Pick<JobAlert, 'reason' | 'fix' | 'fixPath'> {
   if (status === 'gate-error') {
     return {
-      reason: `The job's gate broke, so the job did not run: ${error}`,
-      fix: "Fix the gate script, then check the job's run log.",
+      reason: `The check broke, so the job did not run. ${error}`,
+      fix: "Fix the job's check, then test it.",
     };
   }
   if (error.startsWith(FIRE_BUDGET_REACHED)) {

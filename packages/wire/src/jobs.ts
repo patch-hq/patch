@@ -855,6 +855,11 @@ export const Job = z
     outsideAccess: OutsideAccess.optional(),
     /** A restricted turn created or edited it: every run is restricted. Set, never cleared. */
     restricted: z.literal(true).optional(),
+    /**
+     * The switched-off tools of every chat that wrote it: each chat it starts has them off
+     * (spec/02 § Tools switched off). Added to, never taken from.
+     */
+    disabledTools: z.array(z.string().min(1)).optional(),
     id: z.string().min(1),
     name: z.string().min(1),
     enabled: z.boolean(),
@@ -1120,6 +1125,8 @@ export const JobCreateBody = z
     subscription: z.boolean().optional(),
     /** Set by the host for a restricted turn (spec/08 § Outside content). */
     restricted: z.literal(true).optional(),
+    /** Set by the host for a chat with tools switched off (spec/02 § Tools switched off). */
+    disabledTools: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type JobCreateBody = z.infer<typeof JobCreateBody>;
@@ -1177,6 +1184,8 @@ export const JobPatchBody = z
     expiresAt: z.number().int().nullable().optional(),
     /** Set by the host for a restricted turn; nothing takes it away. */
     restricted: z.literal(true).optional(),
+    /** Set by the host for a chat with tools switched off; added to the job's own, never replacing them. */
+    disabledTools: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type JobPatchBody = z.infer<typeof JobPatchBody>;

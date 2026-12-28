@@ -498,6 +498,16 @@ describe('a file in the Files tab', () => {
     expect(queryHost(r.root, byTestId('file-keep-mine'))).toBeNull();
   });
 
+  it('says nothing of saving a file that never loaded', async () => {
+    vi.spyOn(api, 'hostFileHead').mockResolvedValue({ path: '/p/gone.md', hasBaseline: false });
+    vi.spyOn(api, 'hostFileRead').mockRejectedValue(new Error('not there'));
+    useTabsStore.getState().open(FILES_SUBJECT, { kind: 'file', hostId: H, path: '/p/gone.md' });
+    const r = renderRN(<FilesTab />);
+    await flush();
+    expect(textOf(r)).toContain('not there');
+    expect(queryHost(r.root, byTestId('file-status'))).toBeNull();
+  });
+
   it('shows an image as an image, with no editor', async () => {
     const r = await open('/p/pic.png');
     expect(queryHost(r.root, byTestId('file-editor'))).toBeNull();

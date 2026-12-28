@@ -103,10 +103,17 @@ export function OpenFile({
       return () => press.remove();
     }, [below, up]),
   );
+  const [refused, setRefused] = React.useState<string | null>(null);
+  React.useEffect(() => setRefused(null), [text]);
   const goTyped = async (): Promise<void> => {
     if (!hostId || !typed) return;
-    if ((await kindOf(hostId, typed)) === 'dir') browseTo(typed);
-    else open(typed);
+    setRefused(null);
+    try {
+      if ((await kindOf(hostId, typed)) === 'dir') browseTo(typed);
+      else open(typed);
+    } catch (err) {
+      setRefused(err instanceof Error ? err.message : String(err));
+    }
   };
   const folder = folders.at(-1);
   const edited = (changes ?? []).filter(
@@ -224,15 +231,25 @@ export function OpenFile({
             </Section>
           </>
         ) : typed ? (
-          <Section title="Go to">
-            <FileRow
-              testID="go-typed"
-              name={typed}
-              icon={Folder}
-              chevron
-              onPress={() => void goTyped()}
-            />
-          </Section>
+          <>
+            <Section title="Go to">
+              <FileRow
+                testID="go-typed"
+                name={typed}
+                icon={Folder}
+                chevron
+                onPress={() => void goTyped()}
+              />
+            </Section>
+            {refused ? (
+              <Text
+                testID="go-typed-error"
+                style={{ ...typography.body, color: colors.red, padding: space.lg }}
+              >
+                {refused}
+              </Text>
+            ) : null}
+          </>
         ) : (
           <FileSearchResults
             search={search}
