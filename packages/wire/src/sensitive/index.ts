@@ -27,7 +27,7 @@ export const chatsOf = (use: SensitiveUse): string[] =>
 
 /**
  * The one card for a request, which may need several actions at once: the first gives the title and the rest
- * are named under it. They share an area, so "Always allow" covers all of them or none.
+ * are named under it. Across areas there is no "Always allow", since its label names only one.
  */
 export function cardOf(
   uses: readonly [SensitiveUse, ...SensitiveUse[]],
@@ -35,20 +35,19 @@ export function cardOf(
 ): SensitiveCard {
   const [first, ...rest] = uses;
   const area = areaOf(first.action);
-  if (rest.some((u) => areaOf(u.action) !== area)) {
-    throw new Error(`one request asks across areas: ${uses.map((u) => u.action).join(', ')}`);
-  }
   const details: Detail[] = [
     ...rest.map((u): Detail => ({ label: 'Also', value: ACTIONS[u.action].title, kind: 'text' })),
     ...uses.flatMap((u) => ACTIONS[u.action].details(checkedSubject(u) as never, names)),
-  ].map((d) => ({ ...d, value: cleanValue(d.value, d.kind) }));
+  ].map((d) => ({ ...d, value: cleanValue(d) }));
   const seen = new Map(details.map((d) => [JSON.stringify([d.label, d.value]), d]));
   return SensitiveCard.parse({
     actionId: first.action,
     area,
     title: ACTIONS[first.action].title,
     details: [...seen.values()],
-    canAlways: !uses.some((u) => mintsOf(u.action)),
-    ...(first.askedBy !== undefined ? { askedBy: cleanValue(first.askedBy, 'text') } : {}),
+    canAlways: uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
+    ...(first.askedBy !== undefined
+      ? { askedBy: cleanValue({ label: 'Asked by', value: first.askedBy, kind: 'text' }) }
+      : {}),
   });
 }

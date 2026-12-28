@@ -57,6 +57,7 @@ import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { PermissionMode } from './permission-mode.js';
 import { SensitiveCard } from './sensitive/card.js';
+import { askingFields, sensitiveAnswerField } from './sensitive/check.js';
 import { SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
@@ -7569,6 +7570,7 @@ export const PatchPeekRequestEvent = z
     requestId: z.string().min(1).optional(),
     /** Mirrors `patch_peek`'s own `limit` (default 50, hard cap 200). */
     limit: z.number().int().positive().max(200).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchPeekRequestEvent = z.infer<typeof PatchPeekRequestEvent>;
@@ -7594,6 +7596,7 @@ export const PatchPeekResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchPeekResponseEvent = z.infer<typeof PatchPeekResponseEvent>;
@@ -7625,8 +7628,7 @@ export const PatchSendToEvent = z
     confirmArchived: z.boolean().optional(),
     /** The sending chat, on the frame the server forwards to the owning host. Set only by the server. */
     source: ChatSource.optional(),
-    /** The sending chat or turn is restricted, so the turn this starts is too (protocol 21). */
-    restricted: z.literal(true).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchSendToEvent = z.infer<typeof PatchSendToEvent>;
@@ -7661,6 +7663,7 @@ export const PatchSendToResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchSendToResponseEvent = z.infer<typeof PatchSendToResponseEvent>;
@@ -7679,6 +7682,7 @@ export const PatchReplyRequestEvent = z
     sourceChatId: z.string().min(1),
     targetChatId: z.string().min(1),
     localId: z.string().min(1),
+    ...askingFields,
   })
   .strict();
 export type PatchReplyRequestEvent = z.infer<typeof PatchReplyRequestEvent>;
@@ -7699,6 +7703,7 @@ export const PatchReplyResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchReplyResponseEvent = z.infer<typeof PatchReplyResponseEvent>;
@@ -7729,8 +7734,7 @@ export const PatchSpawnEvent = z
     goal: z.string().min(1).optional(),
     /** Who the prompt is from, stamped by the server's relay. */
     source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
-    /** Set by the asking host when that chat is restricted: the new chat is too (protocol 21). */
-    restricted: z.literal(true).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;
@@ -7768,6 +7772,7 @@ export const PatchSpawnResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchSpawnResponseEvent = z.infer<typeof PatchSpawnResponseEvent>;
@@ -7781,6 +7786,7 @@ export const PatchHistoryRequestEvent = z
     limit: z.number().int().positive().max(200).optional(),
     /** What the server's answer is matched by; absent on the audit record of a read the host did itself. */
     requestId: z.string().min(1).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchHistoryRequestEvent = z.infer<typeof PatchHistoryRequestEvent>;
@@ -7805,6 +7811,7 @@ export const PatchHistoryResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchHistoryResponseEvent = z.infer<typeof PatchHistoryResponseEvent>;
@@ -7824,6 +7831,7 @@ export const PatchHostLogRequestEvent = z
     /** A chat whose owning host's log is wanted. */
     chatId: z.string().min(1).optional(),
     lines: z.number().int().positive().max(2000).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchHostLogRequestEvent = z.infer<typeof PatchHostLogRequestEvent>;
@@ -7846,6 +7854,7 @@ export const PatchHostLogResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchHostLogResponseEvent = z.infer<typeof PatchHostLogResponseEvent>;
@@ -8138,6 +8147,7 @@ export const PatchStopEvent = z
     targetChatId: z.string().min(1),
     /** What `patch.stop.response` is matched by. */
     requestId: z.string().min(1),
+    ...askingFields,
   })
   .strict();
 export type PatchStopEvent = z.infer<typeof PatchStopEvent>;
@@ -8154,6 +8164,7 @@ export const PatchStopResponseEvent = z
       .object({ code: ChatErrorCode, message: z.string().min(1) })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchStopResponseEvent = z.infer<typeof PatchStopResponseEvent>;
@@ -8167,11 +8178,12 @@ export const PatchSnoozeEvent = z
     snoozedUntil: z.number().int().positive().nullable(),
     /** What `patch.snooze.response` is matched by. */
     requestId: z.string().min(1),
+    ...askingFields,
   })
   .strict();
 export type PatchSnoozeEvent = z.infer<typeof PatchSnoozeEvent>;
 
-/** The owning host's answer to a `patch_snooze`; the server answers itself when the account has not allowed agents to control chats. */
+/** The owning host's answer to a `patch_snooze`. */
 export const PatchSnoozeResponseEvent = z
   .object({
     type: z.literal('patch.snooze.response'),
@@ -8183,6 +8195,7 @@ export const PatchSnoozeResponseEvent = z
       .object({ code: ChatErrorCode, message: z.string().min(1) })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchSnoozeResponseEvent = z.infer<typeof PatchSnoozeResponseEvent>;
@@ -8324,8 +8337,7 @@ export const PatchWebhooksRequestEvent = z
     chatId: z.string().min(1),
     op: PatchWebhooksOp,
     body: z.unknown().optional(),
-    /** The calling chat or turn is restricted, and so is what it subscribes to (protocol 21). */
-    restricted: z.literal(true).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchWebhooksRequestEvent = z.infer<typeof PatchWebhooksRequestEvent>;
@@ -8343,6 +8355,7 @@ export const PatchWebhooksResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchWebhooksResponseEvent = z.infer<typeof PatchWebhooksResponseEvent>;
@@ -10994,6 +11007,9 @@ export const PatchAccountsRequestEvent = z
     accountIds: z.array(z.string().min(1)).optional(),
     /** strategy. */
     strategy: AccountStrategy.optional(),
+    /** The chat whose agent asked, as its host vouches; absent for a person at the host's command line. */
+    chatId: z.string().min(1).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchAccountsRequestEvent = z.infer<typeof PatchAccountsRequestEvent>;
@@ -11012,6 +11028,7 @@ export const PatchAccountsResponseEvent = z
       })
       .strict()
       .optional(),
+    ...sensitiveAnswerField,
   })
   .strict();
 export type PatchAccountsResponseEvent = z.infer<typeof PatchAccountsResponseEvent>;
@@ -11032,10 +11049,7 @@ export const PatchApiRequestEvent = z
     body: z.unknown().optional(),
     /** The chat whose agent asked, as its host vouches; absent for a person at the host's command line. */
     chatId: z.string().min(1).optional(),
-    /** The approval a person gave for this exact request, when the server answered the first try `approval_required`. */
-    approvalId: z.string().min(1).optional(),
-    /** The asking chat's turn was started by outside content (spec/08 § Outside content). */
-    restricted: z.literal(true).optional(),
+    ...askingFields,
   })
   .strict();
 export type PatchApiRequestEvent = z.infer<typeof PatchApiRequestEvent>;

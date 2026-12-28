@@ -57,6 +57,7 @@ export const AGENT_ENTRIES = {
       },
     ],
   }),
+  'sensitive-allowances': custom({ label: 'Always allowed' }),
   'watch-check-in-minutes': number({
     path: 'watchCheckInMinutes',
     label: 'Check in every',

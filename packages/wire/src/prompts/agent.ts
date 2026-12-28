@@ -277,6 +277,23 @@ Classifier response: {reason}`,
     default: `Not run: an identical request for "{action}" has already run once under the person's approval. An approval works once. If it did not do what you needed, say so and ask again.`,
   }),
   denial({
+    id: 'denial.sensitive-too-long',
+    title: 'Refused: too long for a person to approve',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+      { name: 'reason', meaning: 'which part is too long, and the limit', required: true },
+    ],
+    default: `Not run: "{action}" needs the person's approval, and they must be able to read all of it: {reason}. Nobody was asked. Send something shorter, or split it.`,
+  }),
+  denial({
+    id: 'denial.sensitive-too-many',
+    title: 'Refused: too many approvals already waiting',
+    slots: [
+      { name: 'action', meaning: 'what was asked, in the words the person sees', required: true },
+    ],
+    default: `Not run: "{action}" needs the person's approval, and too many of your requests are already waiting for one. Nobody was asked. Wait for those to be answered before asking for more, and carry on with what does not depend on them.`,
+  }),
+  denial({
     id: 'denial.sensitive-host-too-old',
     title: 'Refused: this computer cannot ask the person',
     slots: [

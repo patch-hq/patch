@@ -41,8 +41,13 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - Listings stay limited to a chat's lineage unless the setting is Always allow or the chat is always allowed Other chats. They never raise a card.
 - An older app that writes `agentsControlChats` is refused with a message to update.
 - Identical requests waiting at once share one card. One runs; the others are told it ran once.
-- One request is one card, whatever number of actions it needs (a hidden chat in another folder, in a wider mode). The first gives the title, the rest are named under it, and they share an area. An approval covers all of them or none.
-- A card shows the whole of what is approved. A command or message is shown in a box that scrolls, up to 4,000 characters, and says how much is past that. A settings write of more than 12 changes is refused.
+- One request is one card, whatever number of actions it needs (a hidden chat in another folder, in a wider mode). The first gives the title and the rest are named under it. An approval covers all of them or none. One that crosses areas offers no Always allow, and an allowance covers a request only if every area it touches is allowed.
+- A card shows the whole of what is approved, or nobody is asked: a command or message up to 20,000 characters in a box that scrolls, and 12 settings at once. Longer is refused, saying so. Hidden characters are shown as marks.
+- A terminal's credential cannot make itself an app. Once the account has an app, a new one signs in by approval from an app already signed in; a terminal pairs only the first. A local credential never answers a card. Someone who can read the server's own data folder already holds the account: that is outside this.
+- Whoever holds the facts names the actions; the server always decides. Only the host knows a start's or a job's resolved folder and mode, so it makes one check for those, and the server does not gate the message that follows from a protocol 24 host.
+- The host's own key files stay a flat refusal: they are acting as someone else.
+- Always reaching its own chats does not let a chat widen its own freedom: a wider permission mode or trusting a folder asks, for its own chat too.
+- Where the old switch was the only thing stopping an agent, "open" means what an agent could do with it off.
 
 ## Judged on
 

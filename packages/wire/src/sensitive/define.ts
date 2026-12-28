@@ -26,9 +26,13 @@ export const path = (label: string, value: string | undefined): Detail[] =>
 export const quote = (label: string, value: string | undefined): Detail[] =>
   value === undefined || value === '' ? [] : [{ label, value, kind: 'quote' }];
 
-export const chatName = (names: Names, chatId: string): string => names.chat(chatId) ?? chatId;
+const MAX_NAME_CHARS = 120;
+const short = (name: string): string =>
+  name.length > MAX_NAME_CHARS ? `${name.slice(0, MAX_NAME_CHARS)}…` : name;
+export const chatName = (names: Names, chatId: string): string =>
+  short(names.chat(chatId) ?? chatId);
 export const computerName = (names: Names, hostId: string): string =>
-  names.computer(hostId) ?? hostId;
+  short(names.computer(hostId) ?? hostId);
 
 interface Spec<S extends z.ZodTypeAny> {
   area: Area;
