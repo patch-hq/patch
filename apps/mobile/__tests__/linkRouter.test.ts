@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { chatLinkRoute, routeLink } from '../src/lib/linkRouter';
 
 const screen = (route: string) => ({ kind: 'screen', route });
@@ -45,13 +45,16 @@ describe('routeLink — everything else', () => {
     expect(routeLink('HTTP://example.com')).toEqual({ kind: 'browser', url: 'HTTP://example.com' });
   });
 
-  it('a credential link is a request to pair, naming its server', () => {
+  it('a credential link is a request to pair, naming its server, in a test build only', () => {
+    vi.stubEnv('EXPO_PUBLIC_PATCH_TEST_LINKS', 'on');
     const link = 'patch://pair?credential=a.b.c&server=http%3A%2F%2F10.0.2.2%3A23000';
     expect(routeLink(link)).toEqual({ kind: 'pair', link, server: 'http://10.0.2.2:23000' });
     expect(routeLink('patch://pair?credential=a.b.c')).toMatchObject({
       kind: 'pair',
       server: null,
     });
+    vi.unstubAllEnvs();
+    expect(routeLink(link)).toMatchObject({ kind: 'refused' });
   });
 
   it.each([

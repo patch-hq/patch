@@ -1,8 +1,9 @@
 // The credential link: `patch://pair?credential=<credential>&server=<origin>`.
 // It pairs this phone with a credential minted elsewhere (`mint-surface-jwt`),
-// for test rigs and the emulator smoke; people pair by scanning a
-// `patch-pair://` code (app/pair.tsx). No server address is built into the app,
-// so a link that is to yield a usable phone names the server too.
+// for test rigs. Only a test build takes one (src/lib/testLinks.ts); a release
+// refuses it, and people pair by scanning a `patch-pair://` code (app/pair.tsx).
+// No server address is built into the app, so a link that is to yield a usable
+// phone names the server too.
 //
 // A link is checked with the server BEFORE anything on the phone changes. Its
 // credential can already be dead — a link is single-use in effect, because
@@ -13,7 +14,13 @@
 // credential the phone holds waits for its outcome (holdRefusalWhileCheckingLink).
 
 import * as Linking from 'expo-linking';
-import { errorCopy, verdictOfClose, verdictOfFrame, type CredentialVerdict } from '@patch/wire';
+import {
+  errorCopy,
+  serverOrigin,
+  verdictOfClose,
+  verdictOfFrame,
+  type CredentialVerdict,
+} from '@patch/wire';
 import { getRoute, setRoute, wsUrlOf } from '../config';
 import { pairCredential } from './accountData';
 import { helloFrame } from './hello';
@@ -26,19 +33,26 @@ export const LINK_CHECK_TIMEOUT_MS = 15_000;
 /** What a credential link carries. */
 export interface CredentialLink {
   credential: string;
-  /** The server it names, when it names one. */
+  /** The origin of the server it names, when it names one. */
   server: string | null;
 }
 
-/** The credential (and server) `url` carries, or null when it is not a `patch://pair` link. */
+/**
+ * The credential (and server) `url` carries, or null when it is not a `patch://pair` link.
+ * Throws when the server it names is not a plain address.
+ */
 export function parseCredentialLink(url: string): CredentialLink | null {
   const { hostname, queryParams } = Linking.parse(url);
   if (hostname !== 'pair') return null;
   const params = queryParams ?? {};
   const credential = params['credential'];
   if (typeof credential !== 'string' || credential.length === 0) return null;
-  const server = params['server'];
-  return { credential, server: typeof server === 'string' && server.length > 0 ? server : null };
+  const named = params['server'];
+  if (typeof named !== 'string' || named.length === 0) return { credential, server: null };
+  const server = serverOrigin(named);
+  if (server === null)
+    throw new Error('The pairing link names a server that is not a plain address');
+  return { credential, server };
 }
 
 /**

@@ -21,7 +21,7 @@ import { isMain } from './lib/is-main.mjs';
 const BUNDLE = 'assets/index.android.bundle';
 
 /** Read the APK's JS bundle as text (unzip to stdout — no temp files). */
-function bundleText(apkPath) {
+export function bundleText(apkPath) {
   return execFileSync('unzip', ['-p', apkPath, BUNDLE], {
     encoding: 'latin1',
     maxBuffer: 256 * 1024 * 1024,
