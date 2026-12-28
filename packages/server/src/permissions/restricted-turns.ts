@@ -1,0 +1,27 @@
+import type { WireEvent } from '@patch/wire';
+import { startsRestricted } from '../jobs/outside-access.js';
+
+/**
+ * Chats whose latest turn the server handed over as started by outside content (spec/08), so that a host
+ * which does not say so is not taken at its word. A host still says so itself: only it knows of the turns
+ * it starts, and of any from before this server started.
+ */
+export class RestrictedTurns {
+  private readonly chats = new Set<string>();
+
+  /** Every message and spawn on its way to a host. */
+  delivered(event: WireEvent): void {
+    if (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') return;
+    if (event.chatId === undefined) return;
+    if (startsRestricted(event)) this.chats.add(event.chatId);
+    else this.chats.delete(event.chatId);
+  }
+
+  has(chatId: string): boolean {
+    return this.chats.has(chatId);
+  }
+
+  forget(chatId: string): void {
+    this.chats.delete(chatId);
+  }
+}

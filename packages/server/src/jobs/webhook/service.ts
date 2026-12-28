@@ -1,8 +1,8 @@
 // What a webhook is for the people and chats that manage them: create, rotate
 // and delete addresses, read the log, and a chat's subscriptions. One
 // implementation under both the REST routes (the user) and the host bridge
-// (a chat's tools), so the rules cannot differ between them. A chat's call
-// carries its id and is checked against the access list; the user's does not.
+// (a chat's tools), so the rules cannot differ between them. What a chat may do
+// is decided before it gets here (`permissions/`).
 
 import { withoutSecrets } from './redact.js';
 import { randomBytes } from 'node:crypto';
@@ -12,7 +12,6 @@ import {
   replayOf,
   webhookPreset,
   type KeepOldFor,
-  type WebhookAccess,
   type WebhookAddressCreate,
   type WebhookAddressView,
   type WebhookCheck,
@@ -27,7 +26,6 @@ import {
 import type { JobsInterface } from '../types.js';
 import { JobValidationError } from '../validate.js';
 import type { AddressBook, ChangedBy } from './addresses.js';
-import type { AccessStore } from './access.js';
 import type { Subscription } from './subscriptions.js';
 import { RequestQueryError, type RequestLog } from './requests.js';
 
@@ -43,9 +41,6 @@ export class WebhookServiceError extends Error {
   }
 }
 
-export const ACCESS_REFUSAL =
-  'This chat is not allowed to do that. The user must allow it in Jobs → Webhooks → Chat access.';
-
 /** The check a tool's "bearer" sender means; "none" is `NONE_CHECK`, and "other" brings its own. */
 export const BEARER_CHECK: WebhookCheck = {
   type: 'token',
@@ -59,7 +54,6 @@ export type Target = { kind: 'webhook'; id: string } | { kind: 'group'; id: stri
 export interface WebhookServiceDeps {
   jobs: JobsInterface & AddressBook;
   requests: RequestLog;
-  access: AccessStore;
   /** The latest request an address received and the latest it turned away. */
   last: (addressId: string) => WebhookLast;
   /**
@@ -110,25 +104,6 @@ export class WebhookService {
   constructor(private readonly deps: WebhookServiceDeps) {
     this.nowMs = deps.nowMs ?? ((): number => Date.now());
     this.makeSecret = deps.secret ?? ((): string => randomBytes(24).toString('hex'));
-  }
-
-  // ---- access -------------------------------------------------------------
-
-  allows(chatId: string): boolean {
-    return this.deps.access.allows(chatId);
-  }
-
-  /** Throws unless the chat is on the access list. */
-  requireAccess(chatId: string): void {
-    if (!this.allows(chatId)) throw new WebhookServiceError('forbidden', ACCESS_REFUSAL);
-  }
-
-  getAccess(): WebhookAccess {
-    return this.deps.access.get();
-  }
-
-  setAccess(next: WebhookAccess): WebhookAccess {
-    return this.deps.access.set(next);
   }
 
   // ---- lookups ------------------------------------------------------------
@@ -488,19 +463,18 @@ export class WebhookService {
       description: sub.line,
       filter: sub.filter,
       ...this.targetOf(sub),
-      // Held until the user allows the chat; nothing is delivered meanwhile.
-      pending: !this.allows(sub.chatId),
+      pending: false,
     };
   }
 
-  /** A subscription for `chatId`. Without access it waits, and `pending` says the user is to be asked. */
+  /** A subscription for `chatId`. */
   subscribe(
     chatId: string,
     target: Target,
     filter: string,
     description: string,
     restricted?: true,
-  ): { subscription: WebhookSubscription; pending: boolean; target: { id: string; name: string } } {
+  ): { subscription: WebhookSubscription; target: { id: string; name: string } } {
     const resolved =
       target.kind === 'webhook' ? this.resolveAddress(target.id) : this.resolveGroup(target.id);
     let sub: Subscription;
@@ -515,7 +489,6 @@ export class WebhookService {
     }
     return {
       subscription: this.viewSubscription(sub),
-      pending: !this.allows(chatId),
       target: { id: resolved.id, name: resolved.name },
     };
   }
@@ -543,6 +516,15 @@ export class WebhookService {
     }
   }
 
+  subscription(
+    chatId: string,
+    id: string,
+  ): WebhookSubscription & { target?: { id: string; name: string } } {
+    const view = this.viewSubscription(this.subscriptionOf(chatId, id));
+    const target = view.webhook ?? view.group;
+    return { ...view, ...(target ? { target } : {}) };
+  }
+
   subscriptions(chatId: string): WebhookSubscription[] {
     return this.deps.jobs.subscriptions.ofChat(chatId).map((s) => this.viewSubscription(s));
   }
@@ -551,38 +533,17 @@ export class WebhookService {
     this.deps.jobs.unsubscribe(this.subscriptionOf(chatId, id).id);
   }
 
-  /** Where a subscription's Allow card stands. `gone` is a subscription that was denied or has ended. */
-  subscriptionState(id: string): { state: 'pending' | 'allowed' | 'gone'; chatId?: string } {
-    const sub = this.deps.jobs.subscriptions.get(id);
-    if (!sub) return { state: 'gone' };
-    return { state: this.allows(sub.chatId) ? 'allowed' : 'pending', chatId: sub.chatId };
-  }
-
-  /** The user allows the chat: it joins the list, and what it was waiting on starts to be delivered. */
-  allowSubscription(id: string): { chatId: string; access: WebhookAccess } {
-    const sub = this.deps.jobs.subscriptions.get(id);
-    if (!sub) throw new WebhookServiceError('not_found', `no subscription ${id}`);
-    const waiting = this.allows(sub.chatId) ? [] : this.deps.jobs.subscriptions.ofChat(sub.chatId);
-    const access = this.deps.access.allow(sub.chatId);
-    // Every subscription this chat was waiting on is on with it, not only the one answered.
-    for (const s of waiting) {
+  /** Ends the subscriptions of chats the user had not allowed, which were waiting on a card that is gone. */
+  endPending(allowed: (chatId: string) => boolean): void {
+    for (const sub of this.deps.jobs.subscriptions.list()) {
+      if (allowed(sub.chatId)) continue;
+      const target = this.targetWords(sub);
+      this.deps.jobs.unsubscribe(sub.id);
       this.deps.notifyChat(
         sub.chatId,
-        `Your subscription "${s.line}" to ${this.targetWords(s)} is now on: the user allowed this chat to use webhooks.`,
+        `Your subscription "${sub.line}" to ${target} was removed before it began: the user had not allowed it. Subscribe again if you still need it, and they will be asked.`,
       );
     }
-    return { chatId: sub.chatId, access };
-  }
-
-  denySubscription(id: string): void {
-    const sub = this.deps.jobs.subscriptions.get(id);
-    if (!sub) throw new WebhookServiceError('not_found', `no subscription ${id}`);
-    const target = this.targetWords(sub);
-    this.deps.jobs.unsubscribe(id);
-    this.deps.notifyChat(
-      sub.chatId,
-      `Your subscription "${sub.line}" to ${target} was removed: the user did not allow this chat to subscribe.`,
-    );
   }
 
   /** What a subscription listens to, in words: `the webhook "Phone"` or `the group "Personal"`. */

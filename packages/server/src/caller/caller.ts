@@ -3,6 +3,7 @@
 // route needs, and nothing else decides whether a request may run.
 
 import { randomBytes } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
 import {
   CredentialExpiredError,
   isDeviceSurfaceKind,
@@ -11,19 +12,24 @@ import {
   type DeviceSurfaceKind,
   type SurfaceKind,
 } from '@patch/auth';
+import { isLocalSurfaceId } from '../local-admin.js';
+import type { Asker } from '../permissions/permit.js';
 import type { Registry } from '../registry.js';
+import type { AgentRoute } from './routes.js';
 
-export type Scope =
+export const SCOPES = [
   /** The account's ordinary API. */
-  | 'account'
+  'account',
   /** Creating credentials and codes: device tokens, join codes, pairing approval, revoking others. */
-  | 'mint'
+  'mint',
   /** What Patch Voice may do. */
-  | 'voice'
+  'voice',
   /** Hardware's own endpoints. */
-  | 'device'
-  /** What a host or its agents may do. */
-  | 'host';
+  'device',
+  /** What a host may do. */
+  'host',
+] as const;
+export type Scope = (typeof SCOPES)[number];
 
 interface Held {
   scopes: readonly Scope[];
@@ -49,6 +55,8 @@ export interface PublicCaller extends Held {
 export interface SurfaceCaller extends Signed {
   kind: 'surface';
   surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind>;
+  /** The chat whose agent this one request is really from, once it has been allowed (`permissions/`). */
+  onBehalfOf?: string;
 }
 export interface DeviceCaller extends Signed {
   kind: 'device';
@@ -59,10 +67,8 @@ export interface HostCaller extends Known {
   hostId: string;
 }
 /** A chat's agent, calling through its host. */
-export interface AgentCaller extends Known {
+export interface AgentCaller extends Known, Asker {
   kind: 'agent';
-  hostId: string;
-  chatId: string;
 }
 export type Caller = PublicCaller | SurfaceCaller | DeviceCaller | HostCaller | AgentCaller;
 /** A person's app or a piece of hardware: the callers that hold a surface credential. */
@@ -95,11 +101,67 @@ export const hostCaller = (accountId: string, hostId: string): HostCaller => ({
   expiresAt: null,
 });
 
-/** A chat's agent, as its host vouches: the chat counts only where the server's record puts it on that host (`reach-gate.ts`). */
-export const agentCaller = (accountId: string, hostId: string, chatId: string): AgentCaller => ({
-  ...hostCaller(accountId, hostId),
+/** A chat's agent, as its host vouches: the chat counts only where the server's record puts it on that host (`permissions/`). */
+export const agentCaller = (accountId: string, asker: Asker): AgentCaller => ({
+  ...hostCaller(accountId, asker.hostId),
+  ...asker,
   kind: 'agent',
-  chatId,
+});
+
+/** The surfaces a person drives. A terminal's credential is a file, which an agent on that computer may read. */
+const PERSONS_APPS: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', 'screen']);
+
+/** Whether this surface is an app with a person at it. A credential made from the data folder is a file too. */
+export const isPersonsApp = (s: { surfaceKind: string; surfaceId: string }): boolean =>
+  PERSONS_APPS.has(s.surfaceKind) && !isLocalSurfaceId(s.surfaceId);
+
+/** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */
+export const hasPersonsWord = (caller: AuthedCaller): boolean =>
+  isPersonsApp(caller) || onBehalfOf(caller) !== undefined;
+
+/** Whether an existing secret may be in the answer: never when the answer goes to an agent. */
+export const seesSecrets = (caller: AuthedCaller): boolean =>
+  isPersonsApp(caller) && onBehalfOf(caller) === undefined;
+
+const onBehalfOf = (caller: AuthedCaller): string | undefined =>
+  caller.kind === 'surface' ? caller.onBehalfOf : undefined;
+
+/** The app a person drives with this surface id, while it is signed in: who an approval counts from. */
+export function personsApp(
+  registry: Pick<Registry, 'getAccount' | 'getSurface'>,
+  surfaceId: string,
+): SurfaceCaller | undefined {
+  const account = registry.getAccount();
+  const surface = registry.getSurface(surfaceId);
+  if (!account || !surface || surface.revoked === true || !isPersonsApp(surface)) return undefined;
+  return {
+    kind: 'surface',
+    accountId: account.accountId,
+    surfaceId,
+    surfaceKind: surface.surfaceKind as SurfaceCaller['surfaceKind'],
+    label: surface.label,
+    issuedAt: surface.issuedAt,
+    scopes: SURFACE_SCOPES[surface.surfaceKind],
+    expiresAt: null,
+  };
+}
+
+/**
+ * Who an agent's request runs as, once allowed: the person who approved it, or, where nobody had to be asked,
+ * a stand-in that is no person. The verdict let it in, so it holds the account's scopes for this one request.
+ */
+export const allowedAgent = (agent: AgentCaller, approver?: SurfaceCaller): SurfaceCaller => ({
+  ...(approver ?? {
+    kind: 'surface',
+    accountId: agent.accountId,
+    surfaceId: agent.hostId,
+    surfaceKind: 'terminal',
+    label: 'agent',
+    issuedAt: 0,
+    scopes: SURFACE_SCOPES.terminal,
+    expiresAt: null,
+  }),
+  onBehalfOf: agent.chatId,
 });
 
 const INTERNAL_SCHEME = 'Internal ';
@@ -126,6 +188,8 @@ export function senderOf(caller: Exclude<Caller, PublicCaller>): string {
  * once, and is gone when the request it was made for ends.
  */
 export class InternalCallers {
+  /** Decides what an agent asks for (`permissions/agent-requests.ts`). Only this class makes an agent's caller, so it is set here. */
+  judge?: AgentJudge;
   private readonly tickets = new Map<string, Caller>();
 
   /** Runs `request` with an Authorization value that resolves to `caller`. */
@@ -145,6 +209,13 @@ export class InternalCallers {
     return caller;
   }
 }
+
+/** Lets an agent's request on, as the caller it runs as and with the body it runs on, or says why not. */
+export type AgentJudge = (
+  req: FastifyRequest,
+  agent: AgentCaller,
+  route: AgentRoute,
+) => Promise<{ caller: Caller; body?: unknown } | { status: number; refusal: object }>;
 
 /** The caller behind an Authorization header: the one place a credential is verified for HTTP. */
 export async function deriveCaller(

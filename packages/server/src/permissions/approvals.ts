@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { SensitiveCard, SensitiveUse, type SensitiveRefusalCode } from '@patch/wire';
+import { SCOPES } from '../caller/caller.js';
 import { writeAtomic } from '../shared-settings/store.js';
 
 /** As long as every approval a chat asks for. */
@@ -26,6 +27,8 @@ const Approval = z
     /** Of exactly what would run. */
     digest: z.string(),
     uses: z.array(SensitiveUse).nonempty(),
+    /** The scopes the request itself needs, any one of them. */
+    scopes: z.array(z.enum(SCOPES)).optional(),
     card: SensitiveCard,
     expiresAt: z.number(),
     state: z.enum(['waiting', 'approved', 'denied', 'used']),
@@ -35,7 +38,10 @@ const Approval = z
   .strict();
 export type Approval = z.infer<typeof Approval>;
 
-export type Asked = Pick<Approval, 'hostId' | 'chatId' | 'cardChatId' | 'digest' | 'uses' | 'card'>;
+export type Asked = Pick<
+  Approval,
+  'hostId' | 'chatId' | 'cardChatId' | 'digest' | 'uses' | 'scopes' | 'card'
+>;
 /** What a request must match to use an approval. */
 export type Use = Pick<Approval, 'hostId' | 'chatId' | 'digest'>;
 

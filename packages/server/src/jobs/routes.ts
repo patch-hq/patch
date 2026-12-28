@@ -26,7 +26,8 @@ import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
 import { WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
-import { lastShownTo, PERSONS_APP, shownTo } from './outside-access.js';
+import { hasPersonsWord, isPersonsApp } from '../caller/caller.js';
+import { lastShownTo, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
 import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
@@ -231,7 +232,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         }
         try {
           const changed = book.patchAddress(req.params.id, parsed.data, {
-            person: PERSONS_APP.has(auth.surfaceKind),
+            person: isPersonsApp(auth),
           });
           return reply.code(200).send(shownTo(changed, auth));
         } catch (err) {
@@ -323,7 +324,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       let job;
       try {
         job = deps.jobs.patch(req.params.id, parsed.data, {
-          person: PERSONS_APP.has(auth.surfaceKind),
+          person: isPersonsApp(auth),
         });
       } catch (err) {
         if (err instanceof JobValidationError) {
@@ -393,7 +394,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       const rawBody = req.body as { draft?: unknown } | undefined | null;
       if (rawBody && rawBody.draft !== undefined) {
         // The draft would run under the saved job's grant, which only a person's words may.
-        if (saved.outsideAccess !== undefined && !PERSONS_APP.has(auth.surfaceKind)) {
+        if (saved.outsideAccess !== undefined && !hasPersonsWord(auth)) {
           return reply.code(403).send(needsPerson(`POST /api/jobs/${saved.id}/run with a draft`));
         }
         const parsed = JobPatchBody.safeParse(rawBody.draft);
@@ -446,7 +447,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     '/api/jobs/:id/outside-access',
     rl,
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      if (!PERSONS_APP.has(auth.surfaceKind)) {
+      if (!hasPersonsWord(auth)) {
         return reply.code(403).send(needsPerson('PUT /api/jobs/:id/outside-access'));
       }
       const parsed = z.object({ full: z.boolean() }).strict().safeParse(req.body);

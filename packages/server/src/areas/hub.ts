@@ -271,9 +271,8 @@ export function buildHubArea(
       if (!parsed.success) {
         return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'bad command' });
       }
-      const surfaceKind = registry.getSurface(auth.surfaceId)?.surfaceKind;
-      if (surfaceKind === undefined) return reply.code(403).send({ error: 'unknown surface' });
-      const ack = await hub.commandCall({ surfaceId: auth.surfaceId, surfaceKind }, parsed.data);
+      const { surfaceId, surfaceKind } = auth;
+      const ack = await hub.commandCall({ surfaceId, surfaceKind }, parsed.data);
       // Nothing was handed on: say so, so the caller keeps the command rather than reading it as taken.
       return ack === 'later' ? reply.code(503).send({ error: 'host_offline' }) : ack;
     }),
