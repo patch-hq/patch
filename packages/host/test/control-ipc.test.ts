@@ -16,6 +16,7 @@ import { RemoteRelayError } from '../src/remote-relay.js';
 import { ChatLookupError } from '../src/audio/chatLookup.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
 import { loopbackServer } from './helpers/loopbackServer.js';
 import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/jobs-interface.js';
 import type { Job, JobsStore } from '../src/jobs-interface.js';
@@ -110,7 +111,7 @@ const silent = pino({ level: 'silent' });
 const LOCAL_KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 
-function setup(agentsControlChats = false) {
+function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-ctl-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-folder-')));
   mkdirSync(folder, { recursive: true });
@@ -126,7 +127,6 @@ function setup(agentsControlChats = false) {
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
-    agentsControlChats: () => agentsControlChats,
   });
   const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
   return { daemon, sdk, jobs, folder, home, events };
@@ -1612,14 +1612,15 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('rings for a chat on another host, and 404s one that is nowhere on the account', async () => {
     const { daemon, jobs, folder } = setup();
     const callerChatId = await daemon.spawner.spawn({ folder });
-    // The caller did not start the chat it rings, so it reaches it only with the account's say-so.
-    daemon.opts.agentsControlChats = () => true;
+    // The caller did not start the chat it rings, so a person is asked first.
+    const gate = testGate('approve');
     const upstream: WireEvent[] = [];
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate,
         emitWire: (e) => upstream.push(e),
         listAccountChats: async () => [{ chatId: 'far-chat', hostId: 'd2' }],
       }),
@@ -2575,7 +2576,7 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
   });
 
   it('ends the calling chat call, passing the goodbye, and reports whether one was open', async () => {
-    const { daemon, jobs } = setup(true);
+    const { daemon, jobs } = setup();
     const calls: Array<[string, string | undefined]> = [];
     const app = await buildControl(
       testControlDeps({
@@ -2615,7 +2616,7 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
 
 describe('C1 Control IPC: POST /internal/switch_call', () => {
   it('moves the calling chat call to the chat the name means, and says when none is open or the name fits no chat', async () => {
-    const { daemon, jobs } = setup(true);
+    const { daemon, jobs } = setup();
     const asked: Array<[string, string]> = [];
     const app = await buildControl(
       testControlDeps({

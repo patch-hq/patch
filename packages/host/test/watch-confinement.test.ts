@@ -102,13 +102,12 @@ describe('a watch on the host', () => {
     await daemon.spawner.spawn({ folder, prompt: 'plan it', permissionMode: 'plan' });
     const mark = join(folder, 'ran');
 
-    expect(() =>
-      daemon.watches.start('chat-1', {
-        command: `touch ${mark}`,
-        description: 'writes',
-        timeoutSec: 60,
-      }),
-    ).toThrow(/plan mode/);
+    const watch = daemon.watches.prepare('chat-1', {
+      command: `touch ${mark}`,
+      description: 'writes',
+      timeoutSec: 60,
+    });
+    expect(watch.uses.map((u) => u.action)).toEqual(['start.wider-mode']);
     expect(daemon.watches.list('chat-1')).toEqual([]);
     expect(readdirSync(folder)).toEqual([]);
   });

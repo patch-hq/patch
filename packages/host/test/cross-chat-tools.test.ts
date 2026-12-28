@@ -452,7 +452,9 @@ describe('agents cannot start agents', () => {
   it('refuses patch_spawn and patch_delegate from a subagent, allows them from an ordinary chat', async () => {
     const { daemon, jobs, folder } = setup();
     const parent = await daemon.spawner.spawn({ folder, prompt: 'hi' });
-    const { id: sub } = await daemon.delegates.create({ parentChatId: parent, prompt: 'work' });
+    const { id: sub } = await daemon.delegates
+      .prepare({ parentChatId: parent, prompt: 'work' })
+      .run();
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const spawn = await app.inject({
@@ -592,8 +594,11 @@ describe('UDS internal endpoints — patch_snooze', () => {
         expect(res.statusCode).toBe(200);
       }
       expect(snoozeViaServer.mock.calls).toEqual([
-        [{ sourceChatId: 'caller', targetChatId: 'remote-chat', snoozedUntil: Date.parse(until) }],
-        [{ sourceChatId: 'caller', targetChatId: 'remote-chat', snoozedUntil: null }],
+        [
+          { sourceChatId: 'caller', targetChatId: 'remote-chat', snoozedUntil: Date.parse(until) },
+          {},
+        ],
+        [{ sourceChatId: 'caller', targetChatId: 'remote-chat', snoozedUntil: null }, {}],
       ]);
     } finally {
       await app.close();
@@ -632,10 +637,13 @@ describe('UDS internal endpoints — patch_stop answers the server gives', () =>
         payload: {},
       });
       expect(res.statusCode).toBe(200);
-      expect(stopViaServer).toHaveBeenCalledWith({
-        sourceChatId: 'caller',
-        targetChatId: 'remote-chat',
-      });
+      expect(stopViaServer).toHaveBeenCalledWith(
+        {
+          sourceChatId: 'caller',
+          targetChatId: 'remote-chat',
+        },
+        {},
+      );
     } finally {
       await app.close();
     }

@@ -154,7 +154,7 @@ describe('serverAsk', () => {
 
   it('asks for a host log by chat, and says why a refusal was one', async () => {
     const { ask, sent, deliver } = harness();
-    const ok = ask.hostLog('c1', { chatId: 'c2' }, 50);
+    const ok = ask.hostLog('c1', { chatId: 'c2' }, 50, {});
     expect(sent[0]).toEqual({
       type: 'patch.host_log.request',
       requestId: expect.any(String),
@@ -171,7 +171,7 @@ describe('serverAsk', () => {
       result,
     } as WireEvent);
     expect(await ok).toEqual(result);
-    const refused = ask.hostLog('c1', { host: 'zzz' });
+    const refused = ask.hostLog('c1', { host: 'zzz' }, undefined, {});
     await deliver({
       type: 'patch.host_log.response',
       requestId: (sent[1] as { requestId: string }).requestId,
@@ -184,8 +184,8 @@ describe('serverAsk', () => {
 
   it('answers two host-log reads from one chat by request, whatever order they finish in', async () => {
     const { ask, sent, deliver } = harness();
-    const a = ask.hostLog('c1', { host: 'a' });
-    const b = ask.hostLog('c1', { host: 'b' });
+    const a = ask.hostLog('c1', { host: 'a' }, undefined, {});
+    const b = ask.hostLog('c1', { host: 'b' }, undefined, {});
     const id = (i: number) => (sent[i] as { requestId: string }).requestId;
     const reply = (i: number, hostId: string) =>
       deliver({

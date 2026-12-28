@@ -9,6 +9,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
+import { testGate } from './helpers/gate.js';
 import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
@@ -127,6 +128,7 @@ describe('/internal/spawn account', () => {
         localKey: KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         heldAccounts: () => HELD,
         spawnViaServer: async (req) => {
           calls.push(req);
@@ -249,7 +251,7 @@ describe('AccountsClient', () => {
       isLinkOnline: () => true,
       idGen: () => `r${++n}`,
     });
-    const ok = client.request({ op: 'list' });
+    const ok = client.request({ op: 'list' }, {});
     expect(sent[0]).toMatchObject({ type: 'patch.accounts.request', requestId: 'r1', op: 'list' });
     client.handleResponse({
       type: 'patch.accounts.response',
@@ -259,7 +261,10 @@ describe('AccountsClient', () => {
     });
     await expect(ok).resolves.toEqual({ claude: [] });
 
-    const bad = client.request({ op: 'strategy', backendId: 'claude-code', strategy: 'priority' });
+    const bad = client.request(
+      { op: 'strategy', backendId: 'claude-code', strategy: 'priority' },
+      {},
+    );
     client.handleResponse({
       type: 'patch.accounts.response',
       requestId: 'r2',
@@ -275,7 +280,7 @@ describe('AccountsClient', () => {
       isLinkOnline: () => true,
       requestTimeoutMs: 10,
     });
-    await expect(client.request({ op: 'list' })).rejects.toMatchObject({ code: 'timeout' });
+    await expect(client.request({ op: 'list' }, {})).rejects.toMatchObject({ code: 'timeout' });
   });
 });
 

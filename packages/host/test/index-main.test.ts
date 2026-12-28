@@ -46,6 +46,7 @@ import {
   DEFAULT_SHARED_SETTINGS,
   decode,
   encode,
+  type PermissionCheckBody,
   type WireEvent,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
@@ -3117,6 +3118,61 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
         headers: boot.chatAuth(mgr),
         payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
+      // Another computer is beyond the chat's own reach: the server is asked, and has the person asked.
+      const checks: { requestId: string; body: PermissionCheckBody }[] = [];
+      const nextCheck = async () => {
+        const seen = checks.map((c) => c.requestId);
+        const frame = (await boot.fakeServer.waitForFrame(
+          (e) =>
+            e.type === 'patch.api.request' &&
+            e.path === '/api/permissions/check' &&
+            !seen.includes(e.requestId),
+        )) as unknown as (typeof checks)[number];
+        checks.push(frame);
+        return frame;
+      };
+      const card = {
+        actionId: 'start.other-computer',
+        area: 'starting-work' as const,
+        title: 'Start work on another computer',
+        details: [],
+        canAlways: true,
+      };
+      boot.fakeServer.send({
+        type: 'patch.api.response',
+        requestId: (await nextCheck()).requestId,
+        status: 403,
+        body: {
+          error: 'approval_required',
+          approvalId: 'approval-1',
+          expiresAt: Date.now() + 3_600_000,
+          card,
+        },
+      });
+      const shown = await boot.fakeServer.waitForFrame((e) => e.type === 'chat.permission_request');
+      expect(shown).toMatchObject({
+        chatId: mgr,
+        requestId: 'approval-1',
+        request: { sensitive: card },
+      });
+      boot.fakeServer.send({
+        type: 'chat.permission_response',
+        chatId: mgr,
+        requestId: 'approval-1',
+        approve: true,
+        decision: 'approve',
+      });
+      const again = await nextCheck();
+      expect(again.body).toEqual({ ...checks[0]!.body, approvalId: 'approval-1' });
+      expect(again.body.uses).toMatchObject([
+        { action: 'start.other-computer', subject: { computer: 'host-b', folder } },
+      ]);
+      boot.fakeServer.send({
+        type: 'patch.api.response',
+        requestId: again.requestId,
+        status: 200,
+        body: { ok: true },
+      });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',
       )) as { requestId?: string; folder: string; model?: string };
@@ -3162,6 +3218,15 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
         url: '/internal/spawn',
         headers: boot.chatAuth(mgr),
         payload: { folder, host: 'host-b' },
+      });
+      const check = (await boot.fakeServer.waitForFrame(
+        (e) => e.type === 'patch.api.request' && e.path === '/api/permissions/check',
+      )) as { requestId: string };
+      boot.fakeServer.send({
+        type: 'patch.api.response',
+        requestId: check.requestId,
+        status: 200,
+        body: { ok: true },
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',

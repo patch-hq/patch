@@ -16,6 +16,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { RemoteSpawnError } from '../src/control/errors.js';
+import { testGate } from './helpers/gate.js';
 import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
@@ -54,6 +55,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async (req) => {
           calls.push(req);
           return { chatId: 'chat-on-b' };
@@ -92,6 +94,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async (req) => {
           calls.push(req);
           return { chatId: 'c' };
@@ -119,6 +122,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async () => {
           throw new Error('the link exploded');
         },
@@ -145,6 +149,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async () => {
           // eslint-disable-next-line @typescript-eslint/only-throw-error
           throw 'relay blew up with a string';
@@ -172,6 +177,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async () => {
           throw new RemoteSpawnError(
             'no_model_catalogue',
@@ -203,6 +209,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async () => {
           throw new RemoteSpawnError(
             'folder_not_found',
@@ -232,6 +239,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async () => {
           throw new RemoteSpawnError(
             'sdk_error',
@@ -262,6 +270,7 @@ describe('/internal/spawn — cross-host', () => {
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        gate: testGate('approve'),
         spawnViaServer: async () => {
           throw new RemoteSpawnError('host_not_registered', 'patch_spawn: host host-b is offline');
         },

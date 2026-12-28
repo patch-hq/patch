@@ -23,6 +23,7 @@ import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voice
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { CallRegistry } from '../src/calls/callRegistry.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
+import { testGate } from './helpers/gate.js';
 import { withSessions } from './support/sessions.js';
 import { defaultRelay } from './helpers/defaultRelay.js';
 
@@ -198,7 +199,8 @@ function setup(
     awaitReply,
     isLocal: (chatId) => daemon.chatState.has(chatId),
     isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
-    spokenReaches: () => true,
+    related: () => true,
+    gate: testGate(),
     retargetCall: (sessionId, chatId) => retargeted.push([sessionId, chatId]),
     ledger,
     logger: silent,
@@ -697,11 +699,11 @@ describe('chat voice glue', () => {
         job: false,
       },
     );
-    expect(await glue.moveCall(chatA, chatA, 'garden')).toEqual({ open: false });
+    expect(await glue.moveCall(chatA, chatA, 'garden', undefined, {})).toEqual({ open: false });
     const { session, pushed } = fakeSession(chatA);
     byId.set('sess-1', session);
     openCall('call-1', chatA, 'sess-1');
-    const moved = await glue.moveCall(chatA, chatA, 'garden');
+    const moved = await glue.moveCall(chatA, chatA, 'garden', undefined, {});
     expect(moved).toMatchObject({
       open: true,
       outcome: { ok: true, chatId: chatB, name: 'Garden' },
@@ -731,7 +733,7 @@ describe('chat voice glue', () => {
         role: string;
         content: string;
       }>;
-    await glue.moveCall(chatA, chatA, 'garden', 'the curtains are done');
+    await glue.moveCall(chatA, chatA, 'garden', 'the curtains are done', {});
     expect(messages(chatA).map((m) => m.content)).toContain('[call] Call switched to Garden');
     expect(messages(chatB).map((m) => m.content)).toContain('[call] Call switched from Shopping');
     await vi.waitFor(() =>
@@ -742,7 +744,7 @@ describe('chat voice glue', () => {
       ).toBe(true),
     );
     // Without a note no turn starts: the arriving chat only gets the line, which its agent is owed.
-    await glue.moveCall(chatB, chatB, 'shopping');
+    await glue.moveCall(chatB, chatB, 'shopping', undefined, {});
     await new Promise((r) => setTimeout(r, 50));
     expect(messages(chatA).some((m) => m.content.includes('switched here'))).toBe(false);
     expect(messages(chatA).map((m) => m.content)).toContain('[call] Call switched from Garden');
@@ -790,16 +792,16 @@ describe('chat voice glue', () => {
         job: false,
       },
     );
-    expect(await glue.moveCall(chatA, chatA, 'garden')).toEqual({ open: false });
+    expect(await glue.moveCall(chatA, chatA, 'garden', undefined, {})).toEqual({ open: false });
     openCall('call-1', chatA, null);
-    expect(await glue.moveCall(chatA, chatA, 'garden')).toMatchObject({
+    expect(await glue.moveCall(chatA, chatA, 'garden', undefined, {})).toMatchObject({
       open: true,
       outcome: { ok: true, chatId: chatB, name: 'Garden' },
     });
     expect(calls.get('call-1')).toMatchObject({ chatId: chatB });
     expect(retargeted).toEqual([]);
     // A name that fits nothing is refused with the reason, and the record is left alone.
-    expect(await glue.moveCall(chatA, chatA, 'nothing like it')).toMatchObject({
+    expect(await glue.moveCall(chatA, chatA, 'nothing like it', undefined, {})).toMatchObject({
       open: true,
       outcome: { ok: false },
     });
@@ -936,7 +938,7 @@ describe('chat voice glue', () => {
     });
     const { session, pushed } = fakeSession(chatA);
     byId.set('sess-1', session);
-    expect(await glue.moveCall(chatA, chatA, 'nothing like it')).toMatchObject({
+    expect(await glue.moveCall(chatA, chatA, 'nothing like it', undefined, {})).toMatchObject({
       open: true,
       outcome: { ok: false },
     });
