@@ -50,12 +50,11 @@ jobs:
             pnpm --filter-prod '@patch/host^...' build
             pnpm --filter @patch/host build
           done
-          # Sending a Pad draws it in a browser; each release wants its own build of it,
-          # and Ubuntu restricts the user namespaces Chromium's sandbox needs.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Sending a Pad draws it in a browser; each release wants its own build of it.
           for tree in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
             node "$tree/packages/server/node_modules/playwright/cli.js" install --with-deps chromium
           done
+      - uses: ./.github/actions/chromium-sandbox
       - name: Old server, new server, old server again, on one data folder
         run: node scripts/way-back-proof.mjs "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/way-back"
       - name: Say what the servers logged
