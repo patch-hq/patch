@@ -10,9 +10,11 @@ import {
   setAtATime,
   setIdleMinutes,
   setQueueKey,
+  setKind,
   setRun,
   setRunningMode,
   setRuns,
+  setStartsFrom,
   setWhenFinished,
   toBody,
   validateDraft,
@@ -40,6 +42,21 @@ describe('If already running', () => {
     const hook = { ...scheduled, trigger: { type: 'webhook' as const, address: 'a' } };
     expect(runningOptions(hook)[1]!.label).toBe('Queue');
     expect(runningOptions({ ...scheduled, gate: null })[1]!.label).toBe('Queue');
+  });
+  it('a new scheduled job starts on Skip once it has a check, and goes back without one', () => {
+    const checked = setRun(fresh(), 'check', ctx);
+    expect(checked.queueing).toEqual({ mode: 'queue', concurrency: 1 });
+    expect(setRun(checked, 'always', ctx).queueing).toBeNull();
+    expect(setKind(checked, 'oneOff', ctx).queueing).toBeNull();
+    expect(setStartsFrom(checked, 'webhook', ctx).queueing).toBeNull();
+  });
+  it('a choice the person made, and a stored job, are left as they are', () => {
+    const chosen = setRunningMode(setRun(fresh(), 'check', ctx), 'parallel');
+    expect(runningMode(setRun(setRun(chosen, 'always', ctx), 'check', ctx))).toBe('parallel');
+    const one = setAtATime(setRun(fresh(), 'check', ctx), 1);
+    expect(setRun(one, 'always', ctx).queueing).toEqual({ mode: 'queue', concurrency: 1 });
+    const { gate: _g, concurrency: _c, ...stored } = CORPUS.bareConcurrency!;
+    expect(setRun(draftFromJob(stored), 'check', ctx).queueing).toBeNull();
   });
   it('queue sets queueing and clears the older concurrency', () => {
     let d = setRunningMode(draftFromJob(CORPUS.bareConcurrency!), 'parallel');

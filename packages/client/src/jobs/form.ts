@@ -45,6 +45,7 @@ import { blankAddress } from './webhookCheck.js';
 import { defaultCron, type JobDraft } from './draft.js';
 import { blankGate, placeOf, type Place } from './gate.js';
 import type { Shape, ShapeSource, StashedGate } from './formState.js';
+import { withRunningDefault } from './running.js';
 import {
   addDays,
   formatDay,
@@ -238,7 +239,7 @@ function moveTo(draft: JobDraft, target: Shape, ctx: FormContext): JobDraft {
 
   const kind = repeating ? 'repeat' : 'once';
   const fromKind = from.startsWith('repeat-') ? 'repeat' : 'once';
-  return {
+  return withRunningDefault({
     ...draft,
     oneOff: !repeating,
     trigger,
@@ -251,7 +252,7 @@ function moveTo(draft: JobDraft, target: Shape, ctx: FormContext): JobDraft {
       gate: stash,
       last: { ...form.last, [fromKind]: from, [kind]: target },
     },
-  };
+  });
 }
 
 /** "Repeats" or "One-off". */
@@ -302,15 +303,15 @@ export function setRun(draft: JobDraft, run: 'always' | 'check', ctx: FormContex
     const place = placeOf(draft.action);
     const followed =
       place !== null && place.hostId === draft.gate.hostId && place.folder === draft.gate.folder;
-    return {
+    return withRunningDefault({
       ...draft,
       gate: null,
       form: { ...form, gate: { gate: draft.gate, followed, on: false } },
-    };
+    });
   }
   if (draft.gate !== null) return draft;
   const gate = form.gate ? restoreGate(form.gate, draft) : blankGate(draft, ctx.where);
-  return { ...draft, gate, form: { ...form, gate: null } };
+  return withRunningDefault({ ...draft, gate, form: { ...form, gate: null } });
 }
 
 // ------------------------------------------------------------ one-off time

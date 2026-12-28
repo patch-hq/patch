@@ -47,6 +47,8 @@ export interface FormState {
   running: {
     queue: Extract<Queueing, { mode: 'queue' }> | null;
     append: Extract<Queueing, { mode: 'append' }> | null;
+    /** The person has set "If already running", so its default no longer moves with the check. */
+    chosen: boolean;
   };
 }
 
@@ -58,7 +60,7 @@ export function blankForm(): FormState {
     once: null,
     weekdays: null,
     hours: null,
-    running: { queue: null, append: null },
+    running: { queue: null, append: null, chosen: false },
   };
 }
 

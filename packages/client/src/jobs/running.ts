@@ -11,7 +11,7 @@
 // left alone until the person touches this control.
 
 import type { Queueing } from '@patch/wire/jobs';
-import type { JobDraft } from './draft.js';
+import { deepEqual, type JobDraft } from './draft.js';
 
 export type RunningMode = 'parallel' | 'queue' | 'append';
 
@@ -91,12 +91,26 @@ function clean<T extends object>(value: T): T {
 
 function remember(draft: JobDraft): JobDraft['form'] {
   const q = draft.queueing;
-  const running = { ...draft.form.running };
+  const running = { ...draft.form.running, chosen: true };
   if (q?.mode === 'queue') running.queue = q;
   else if (q?.mode === 'append') running.append = q;
   else if (draft.concurrency !== null)
     running.queue = { mode: 'queue', concurrency: draft.concurrency };
   return { ...draft.form, running };
+}
+
+const ONE_AT_A_TIME: QueueMode = { mode: 'queue', concurrency: 1 };
+
+/**
+ * What "If already running" starts on, for a new job nobody has set it for. A scheduled job with a
+ * check runs one at a time: its check would find the same thing again while the last run is still
+ * dealing with it. Any other job starts another. A stored job is never changed by this.
+ */
+export function withRunningDefault(draft: JobDraft): JobDraft {
+  if (draft.base !== null || draft.form.running.chosen || draft.concurrency !== null) return draft;
+  if (draft.queueing !== null && !deepEqual(draft.queueing, ONE_AT_A_TIME)) return draft;
+  const queueing = !draft.oneOff && skipsWhenRunning(draft) ? ONE_AT_A_TIME : null;
+  return deepEqual(draft.queueing, queueing) ? draft : { ...draft, queueing };
 }
 
 /** Choose how a fire that finds the job running is handled. What each way had is kept for coming back to it. */
@@ -127,7 +141,7 @@ function editQueue(draft: JobDraft, change: Partial<QueueMode>): JobDraft {
     ...(cur.key !== '' ? { key: cur.key } : {}),
     ...change,
   } as QueueMode);
-  return { ...draft, queueing: next, concurrency: null };
+  return { ...draft, form: remember(draft), queueing: next, concurrency: null };
 }
 
 /** "Run N at a time". */
