@@ -25,8 +25,8 @@ export interface RunsView {
   history: JobRun[];
   /** Fires turned away, in the history already when `showHeld` is on. */
   heldCount: number;
-  /** The word for them: gate holds are "held", filter rejections "rejected". */
-  heldWord: 'held' | 'rejected';
+  /** The word for them: a check that turned a fire away is "skipped", a filter rejection "rejected". */
+  heldWord: 'skipped' | 'rejected';
   /** Asking for more could return more. */
   hasMore: boolean;
 }
@@ -70,7 +70,7 @@ export function shapeRuns(
     live,
     history: opts.showHeld ? past : past.filter((r) => !isHeldRun(r.status)),
     heldCount: held.length,
-    heldWord: held.some((r) => r.status === 'gate-held') ? 'held' : 'rejected',
+    heldWord: held.some((r) => r.status === 'gate-held') ? 'skipped' : 'rejected',
     hasMore: runs.length >= opts.limit && opts.limit < RUNS_MAX,
   };
 }

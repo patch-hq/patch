@@ -301,6 +301,7 @@ describe('jobs, called by a chat', () => {
     ['DELETE', ''],
     ['POST', '/enable'],
     ['POST', '/disable'],
+    ['POST', '/run'],
     ['GET', '/runs'],
     ['GET', '/webhooks'],
   ];
@@ -351,6 +352,36 @@ describe('jobs, called by a chat', () => {
       expect(asked.statusCode).toBe(200);
     },
   );
+
+  const tryCheck = (t: World, headers: Record<string, string>, gate: object) =>
+    t.call(headers, 'POST', '/internal/jobs/gate-test', { gate });
+
+  it('tries a check for a person and for a chat that may run it, and holds the chat to what it may write', async () => {
+    const t = await setup(true);
+    const gate = { hostId: 'd1', folder: t.folder, command: 'true' };
+    const person = await tryCheck(t, HOST, gate);
+    expect([person.statusCode, person.json().result]).toEqual([200, 'run']);
+    expect((await tryCheck(t, chatAuth(t.me), gate)).statusCode).toBe(200);
+    expect(t.jobs.tested).toEqual([gate, gate]);
+    const fromPlan = await tryCheck(t, chatAuth(t.child), gate);
+    expect([fromPlan.statusCode, fromPlan.json().error]).toEqual([403, 'start_exceeds_parent']);
+    const keys = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
+    const reading = await tryCheck(t, chatAuth(t.me), { ...gate, command: keys });
+    expect([reading.statusCode, reading.json().error]).toEqual([403, 'host_keys']);
+    expect(t.jobs.tested).toHaveLength(2);
+  });
+
+  it('refuses a restricted chat a run and a check, its own job included', async () => {
+    const t = await setup(true);
+    t.daemon.chatState.require(t.me).restricted = true;
+    const gate = { hostId: 'd1', folder: t.folder, command: 'true' };
+    const tried = await tryCheck(t, chatAuth(t.me), gate);
+    const ran = await t.call(chatAuth(t.me), 'POST', `/internal/jobs/${t.mine}/run`);
+    for (const res of [tried, ran]) {
+      expect([res.statusCode, res.json().error]).toEqual([403, 'restricted_chat']);
+    }
+    expect([t.jobs.tested, t.jobs.ran]).toEqual([[], []]);
+  });
 
   const cron = { type: 'cron', expression: '0 0 * * *' } as const;
   const create = (t: World, headers: Record<string, string>, body: object) =>

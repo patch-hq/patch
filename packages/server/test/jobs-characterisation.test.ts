@@ -167,7 +167,7 @@ class Rig {
     await this.settle();
   }
 
-  async fire(j: Job, n: unknown = 1, trigger: 'cron' | 'manual' | 'webhook' = 'cron') {
+  async fire(j: Job, n: unknown = 1, trigger: 'cron' | 'manual' | 'webhook' | 'follows' = 'cron') {
     const result = await this.disp.dispatch(j, { payload: { n } }, trigger);
     await this.settle();
     this.note('result', { status: result.status, id: result.id });
@@ -316,8 +316,10 @@ describe('dispatcher characterisation', () => {
     it('a fire outside the window is held, a manual one is not, and the window opening releases it', async () => {
       const jobs = jobsOf(windowed());
       open({ jobs });
-      await rig.fire(windowed());
+      await rig.fire(windowed(), 1, 'follows');
       await rig.fire(windowed(), 2, 'manual');
+      // The clock's own fires are skipped, not held: another tick follows.
+      await rig.fire(windowed(), 3, 'cron');
       expect(rig.disp.heldCount(JOB)).toBe(1);
       vi.setSystemTime(WINDOW_OPEN);
       await rig.advance(MINUTE);
@@ -328,8 +330,8 @@ describe('dispatcher characterisation', () => {
     it('a held fire whose job is gone is dropped, and one that survives a restart is released', async () => {
       const jobs = jobsOf(windowed(), job({ id: OTHER, window: windowed().window }));
       open({ jobs });
-      await rig.fire(windowed());
-      await rig.fire(job({ id: OTHER, window: windowed().window }), 2);
+      await rig.fire(windowed(), 1, 'follows');
+      await rig.fire(job({ id: OTHER, window: windowed().window }), 2, 'follows');
       jobs.byId.delete(JOB);
       rig.restart({ jobs });
       vi.setSystemTime(WINDOW_OPEN);

@@ -23,7 +23,7 @@ import type { Roster } from '../roster.js';
 import type { HostLink } from '../host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
-import { WebhookAddressPatch } from '@patch/wire/jobs';
+import { JobGateTestBody, WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
 import { isPerson } from '../caller/caller.js';
@@ -443,6 +443,27 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         );
         return reply.code(502).send({ error: 'dispatch failed', message: (err as Error).message });
       }
+    }),
+  );
+
+  // Try a check once, for a job that may not be saved (spec/08 § Gate). It is the same request and the
+  // same reading of the answer a real fire gets, and it is open to exactly who may run a job draft: the
+  // route table gives it the same scope as `POST /api/jobs/:id/run`. A host asks over its link instead
+  // (rpc-bridge.ts), having held its chats to what each may write into a job. No run row, no action,
+  // no fire budget.
+  app.post(
+    '/api/jobs/gate-test',
+    rl,
+    authed(deps.registry, async (req, reply) => {
+      const parsed = JobGateTestBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const { gate } = parsed.data;
+      const unknownHost = checkRegisteredHost(deps.registry, gate.hostId);
+      if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
+      if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
+      return reply.code(200).send(await deps.dispatcher.testGate(gate));
     }),
   );
 

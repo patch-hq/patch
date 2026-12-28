@@ -323,6 +323,7 @@ describe('RemoteJobsStore', () => {
   it('runs/webhooks (callWithLimit) also time out when no response arrives', async () => {
     const h = harness({ requestTimeoutMs: 20 });
     await expect(h.store.runs('job-1')).rejects.toThrow(/timed out/);
+    await expect(h.store.run('job-1')).rejects.toThrow(/timed out/);
   });
 
   it('defaults requestTimeoutMs and idGen when not provided', async () => {

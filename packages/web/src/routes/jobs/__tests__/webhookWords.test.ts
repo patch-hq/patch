@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { webhookPreset } from '@patch/wire/jobs';
-import { keyText, candidates } from '../editor/FieldPicker.js';
+import { keyText, candidates } from '@patch/client';
 import { adviceText, outcomeText } from '../editor/lastRequestCopy.js';
 
 describe('the field picker', () => {

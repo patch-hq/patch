@@ -139,7 +139,6 @@ test.describe('chat options', () => {
     const notify = page.getByTestId('job-spawn-notify-on-complete');
     await expect(notify).toBeChecked();
     await notify.evaluate((el) => (el as HTMLInputElement).click());
-    await expect(page.getByTestId('job-more-toggle')).toContainText('Notify off');
     await page.getByTestId('job-save').click();
     await expect
       .poll(() => writes.patches[0]?.['action'])
@@ -175,7 +174,7 @@ test.describe('chat options', () => {
     await expect(page.locator('.je input[type="checkbox"]:not(.toggle-input)')).toHaveCount(0);
     const rows = page.locator('.je .toggle');
     const count = await rows.count();
-    expect(count).toBeGreaterThan(3);
+    expect(count).toBeGreaterThan(1);
     for (let i = 0; i < count; i++) {
       const row = rows.nth(i);
       const track = (await row.locator('.toggle-track').boundingBox())!;
@@ -200,18 +199,20 @@ test.describe('chat options', () => {
     await expect(page.getByTestId('job-spawn-hidden')).toHaveCount(0);
   });
 
-  test('a loop needs both its interval and its prompt', async ({ page }) => {
-    const writes = await stubEditor(page, { jobs: [KEYED] });
+  test('a loop the form does not draw is kept when the job is saved', async ({ page }) => {
+    const looped = cronJob({
+      action: {
+        type: 'continue',
+        hostId: 'd1',
+        folder: FOLDER,
+        skill: 'app-update',
+        loop: { every: '10m', message: 'check in' },
+      },
+    });
+    const writes = await stubEditor(page, { jobs: [looped] });
     await page.goto(editJob('j_cron'));
-    await page.getByTestId('job-more-toggle').click();
-    await page.getByTestId('job-spawn-loop-every').fill('10m');
+    await page.getByTestId('job-name').fill('Renamed');
     await page.getByTestId('job-save').click();
-    await expect(page.locator('.je-error')).toHaveCount(1);
-    expect(writes.patches).toEqual([]);
-    await page.getByTestId('job-spawn-loop-message').fill('check in');
-    await page.getByTestId('job-save').click();
-    await expect
-      .poll(() => writes.patches[0]?.['action'])
-      .toMatchObject({ loop: { every: '10m', message: 'check in' } });
+    await expect.poll(() => writes.patches[0]).toEqual({ name: 'Renamed' });
   });
 });

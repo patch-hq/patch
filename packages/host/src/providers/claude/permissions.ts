@@ -17,7 +17,7 @@ import { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
  * cron/hooks, so an in-session cron has nothing to fire it. Leaving them visible
  * is a trap: the model is trained to reach for `CronCreate`, "schedules" a
  * reminder, and nothing ever fires. Patch owns durable scheduling via
- * `patch_wake_me` (self-wake, spec/02) and `patch_job_*` (jobs, spec/08).
+ * `patch_wake_me` (self-wake, spec/02) and `patch jobs …` (jobs, spec/08).
  *
  * `SendMessage` and `ListAgents` assume a resident multi-agent "team" the SDK's
  * own harness tracks in-process — the host runs one chat as one `query()` per

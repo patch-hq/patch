@@ -84,9 +84,9 @@ test.describe('unsaved changes', () => {
   test('a new job names what is missing only once Save is pressed', async ({ page }) => {
     const writes = await stubEditor(page);
     await page.goto(NEW_JOB);
-    await expect(page.locator('.je-error')).toHaveCount(0);
+    await expect(page.locator('.jf-problem')).toHaveCount(0);
     await page.getByTestId('job-save').click();
-    await expect(page.locator('.je-error').first()).toBeVisible();
+    await expect(page.locator('.jf-problem').first()).toBeVisible();
     expect(writes.creates).toEqual([]);
   });
 });
@@ -112,7 +112,7 @@ test('a dropdown keeps its text clear of an arrow set in from the edge', async (
   }));
   await stubEditor(page, { jobs: [cronJob()], hosts });
   await page.goto(`${editJob('j_cron')}&hosts=two`);
-  await expect(page.locator('.je-folder-row .select')).toBeVisible();
+  await expect(page.locator('[data-testid="job-spawn-folder-host"]')).toBeVisible();
   await page.getByTestId('job-more-toggle').click();
   const gaps = await page.locator('.je .select').evaluateAll((all) =>
     all.map((el) => {
@@ -125,7 +125,7 @@ test('a dropdown keeps its text clear of an arrow set in from the edge', async (
       return { edge: s.right - arrow.right, text: arrow.left - textEnd };
     }),
   );
-  expect(gaps.length).toBeGreaterThan(5);
+  expect(gaps.length).toBeGreaterThan(3);
   for (const g of gaps) {
     expect(g.edge).toBeGreaterThanOrEqual(10);
     expect(g.text).toBeGreaterThanOrEqual(6);
@@ -142,6 +142,7 @@ test.describe('group', () => {
   test('offers every group in use once, then New group… for free text', async ({ page }) => {
     const writes = await stubEditor(page, { jobs });
     await page.goto(editJob('a'));
+    await page.getByTestId('job-more-toggle').click();
     const group = page.getByTestId('job-group');
     await expect(group.locator('option')).toHaveText([
       'Ungrouped',

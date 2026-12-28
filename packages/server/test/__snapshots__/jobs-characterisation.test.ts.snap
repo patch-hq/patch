@@ -204,21 +204,22 @@ exports[`dispatcher characterisation > restarts > buffered fires and an announce
 
 exports[`dispatcher characterisation > run window > a fire outside the window is held, a manual one is not, and the window opening releases it 1`] = `
 [
-  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"follows","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1"}}",
   "result {"status":"queued","id":"id1"}",
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id3","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id2","hidden":false,"permissionMode":"auto"}",
   "result {"status":"sent","id":"id2"}",
+  "result {"status":"rejected","id":"id4"}",
   "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"manual","payloadDigest":"04c57bf832af4f48","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
-  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id5","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id4","hidden":false,"permissionMode":"auto"}",
-  "row {"ts":1767691820000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id6","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id5","hidden":false,"permissionMode":"auto"}",
+  "row {"ts":1767691820000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"follows","payloadDigest":"6d484fdabae3600e","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
 ]
 `;
 
 exports[`dispatcher characterisation > run window > a held fire whose job is gone is dropped, and one that survives a restart is released 1`] = `
 [
-  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"follows","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1"}}",
   "result {"status":"queued","id":"id1"}",
-  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000013","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000013","status":"queued","trigger":"follows","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1"}}",
   "result {"status":"queued","id":"id2"}",
   "-- restart",
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000013","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000013-id3","hidden":false,"permissionMode":"auto"}",

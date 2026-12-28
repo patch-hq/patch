@@ -48,6 +48,7 @@ import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { JobsInterface } from './jobs/types.js';
 import type { AddressBook } from './jobs/webhook/addresses.js';
+import type { ZoneMovable } from './jobs/zone-move.js';
 import type { JobDispatcher } from './jobs/dispatcher.js';
 import type { HooksInterface } from './hooks/types.js';
 import type { HookRunner } from './hooks/runner.js';
@@ -123,7 +124,7 @@ export interface BuildOptions {
   /** Days a request to a webhook stays in its log (`webhooks.requestRetentionDays`); default 30. */
   webhookRequestRetentionDays?: number;
   /** Inject a jobs store (tests); otherwise constructed from dataDir. */
-  jobsStore?: JobsInterface & AddressBook;
+  jobsStore?: JobsInterface & AddressBook & ZoneMovable;
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
   composerDrafts?: ComposerDraftStore;
   viewPosition?: ViewPositionStore;
