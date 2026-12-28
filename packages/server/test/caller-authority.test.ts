@@ -18,7 +18,6 @@ import {
 } from '../src/caller/authority.js';
 import { SURFACE_SCOPES, type Scope } from '../src/caller/caller.js';
 import { ROUTES } from '../src/caller/routes.js';
-import { PERSONS_APP } from '../src/jobs/outside-access.js';
 import { authed, called, hostAuthed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
@@ -223,9 +222,8 @@ describe('each kind of caller', () => {
       Object.entries(SURFACE_SCOPES)
         .filter(([, scopes]) => scopes.includes(scope))
         .map(([kind]) => kind);
-    expect(new Set(holding('person'))).toEqual(PERSONS_APP);
-    expect(holding('mint').filter((kind) => !PERSONS_APP.has(kind))).toEqual([]);
-    expect(holding('mint')).not.toContain('screen');
+    expect(holding('person').sort()).toEqual(['desktop', 'mobile', 'screen', 'web']);
+    expect(holding('mint').sort()).toEqual(['desktop', 'mobile', 'web']);
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {

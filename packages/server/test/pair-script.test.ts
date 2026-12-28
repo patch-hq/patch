@@ -3,7 +3,7 @@
 // makes the account, so a fresh install needs no other tool.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -75,18 +75,16 @@ describe('pairNewSurface', () => {
     }
   });
 
-  it('keeps its own credential, mode 600, and uses it for the next code', async () => {
-    await pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' });
-    const file = join(dir, 'admin.credential');
-    expect(existsSync(file)).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    const again = await pairNewSurface({
-      baseUrl: base,
-      dataDir: dir,
-      publicUrl: 'https://patch.example.com',
-    });
+  it('opens another code later, and leaves no credential in the data folder', async () => {
+    const pair = () =>
+      pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' });
+    await pair();
+    // As an earlier release left it.
+    writeFileSync(join(dir, 'admin.credential'), 'kept', { mode: 0o600 });
+    const again = await pair();
     expect(again.createdAccount).toBe(false);
     expect(parsePairingUri(again.uri).nonce).toBeTruthy();
+    expect(existsSync(join(dir, 'admin.credential'))).toBe(false);
   });
 
   it('pairs on a server whose account the CLI made', async () => {
@@ -110,49 +108,6 @@ describe('pairNewSurface', () => {
     });
     expect(out.createdAccount).toBe(false);
     expect(parsePairingUri(out.uri).nonce).toBeTruthy();
-  });
-
-  it('replaces the CLI-kind credential an earlier release kept, which may not pair', async () => {
-    const res = await fetch(`${base}/api/auth/account`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
-      },
-      body: JSON.stringify({
-        clientType: 'surface-cli',
-        deviceId: 'server-admin:old',
-        devicePublicKey: generateUserKeypair().publicKey,
-        label: 'server-admin',
-      }),
-    });
-    const { credential } = (await res.json()) as { credential: string };
-    const file = join(dir, 'admin.credential');
-    writeFileSync(file, credential, { mode: 0o600 });
-    const pair = () =>
-      pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' });
-    expect(parsePairingUri((await pair()).uri).nonce).toBeTruthy();
-    const kept = readFileSync(file, 'utf8');
-    expect(kept).not.toBe(credential);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    await pair();
-    expect(readFileSync(file, 'utf8')).toBe(kept);
-  });
-
-  it('refuses a stale credential rather than making a second account', async () => {
-    await pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' });
-    const file = join(dir, 'admin.credential');
-    const jwt = readFileSync(file, 'utf8');
-    await fetch(`${base}/api/auth/revoke`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${jwt.trim()}` },
-      body: JSON.stringify({
-        id: JSON.parse(Buffer.from(jwt.split('.')[1]!, 'base64url').toString()).surface_id,
-      }),
-    });
-    await expect(
-      pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' }),
-    ).rejects.toThrow(/credential/);
   });
 
   it('writes http origins as such so a scanner does not assume https', async () => {

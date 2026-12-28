@@ -81,7 +81,7 @@ export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
 /**
  * A screen is a tablet a person uses, so it has the account's API; it cannot mint, because a credential only ever mints narrower ones.
- * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person (`PERSONS_APP`).
+ * A terminal's credential is a file an agent on that machine can read, so it is not taken as a person.
  */
 export const SURFACE_SCOPES: Record<SurfaceKind, readonly Scope[]> = {
   terminal: ['account', 'revoke'],
@@ -128,6 +128,11 @@ const BEARER_SCHEME = 'Bearer ';
 /** Patch Voice: a surface whose credential opens the voice routes and nothing else. */
 export function isVoiceOnly(caller: Caller): boolean {
   return caller.kind === 'surface' && caller.surfaceKind === 'voice-app';
+}
+
+/** A person in the Patch app, rather than a credential an agent could be holding. */
+export function isPerson(caller: Pick<Caller, 'scopes'>): boolean {
+  return caller.scopes.includes('person');
 }
 
 /** A host or one of its agents: a caller with no person behind it. */
