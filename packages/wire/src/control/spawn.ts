@@ -25,5 +25,5 @@ export const spawn = route({
   method: 'POST',
   path: '/internal/spawn',
   body: SpawnBody,
-  result: z.object({ chatId: z.string(), host: z.string() }),
+  result: z.object({ chatId: z.string(), host: z.string(), link: z.string() }),
 });
