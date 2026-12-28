@@ -96,14 +96,9 @@ declare global {
           text: string,
           updatedAt: number,
           from?: string,
-          instead?: boolean,
+          instead?: number,
         ): void;
-        applyDraftCleared(
-          chatId: string,
-          updatedAt: number,
-          from?: string,
-          instead?: boolean,
-        ): void;
+        applyDraftCleared(chatId: string, updatedAt: number, from?: string, instead?: number): void;
       };
     };
   }
@@ -126,7 +121,7 @@ test.describe('a focused composer is never clobbered under the cursor', () => {
       ([id, text]) => {
         window
           .__composerDraftStore!.getState()
-          .applyDraftUpdated(id, text, Date.now() + 60_000, undefined, true);
+          .applyDraftUpdated(id, text, Date.now() + 60_000, undefined, Date.now());
       },
       [chatId, 'typed on the other surface'] as const,
     );
@@ -155,7 +150,7 @@ test.describe('a focused composer is never clobbered under the cursor', () => {
       ([id]) => {
         window
           .__composerDraftStore!.getState()
-          .applyDraftCleared(id, Date.now() + 60_000, undefined, true);
+          .applyDraftCleared(id, Date.now() + 60_000, undefined, Date.now());
       },
       [chatId] as const,
     );
@@ -182,7 +177,7 @@ test.describe('a focused composer is never clobbered under the cursor', () => {
       ([id, text]) => {
         window
           .__composerDraftStore!.getState()
-          .applyDraftUpdated(id, text, Date.now() + 60_000, undefined, true);
+          .applyDraftUpdated(id, text, Date.now() + 60_000, undefined, Date.now());
       },
       [first, 'newer text while away'] as const,
     );

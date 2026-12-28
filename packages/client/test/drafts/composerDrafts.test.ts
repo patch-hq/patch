@@ -195,6 +195,22 @@ describe('telling the server', () => {
     expect(sent()).toEqual([set('c', 'typed offline')]);
   });
 
+  it('stamps the clock when a write held through an outage leaves, not when it was queued', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const typed = Date.now();
+    setComposerDraft('c', 'typed offline');
+    await wait(1000);
+    await wait(60_000);
+    usePresenceStore.setState({ connection: 'connected' });
+    const back = Date.now();
+    outbox.reconnected();
+    await wait(0);
+    const frame = wire.sent[0] as { event?: Record<string, unknown> };
+    const event = frame.event ?? (frame as Record<string, unknown>);
+    expect(event['at']).toBe(typed);
+    expect(event['sentAt']).toBeGreaterThanOrEqual(back);
+  });
+
   it('ends up sending the last of the edits made while the link is down', async () => {
     usePresenceStore.setState({ connection: 'offline' });
     setComposerDraft('c', 'one');
