@@ -76,7 +76,7 @@ describe('device diagnostics broker', () => {
   it('an answer that never stops growing fails the request at the cap, text or audio', async () => {
     for (const [piece, cap] of [
       [{ output: 'x'.repeat(8192) }, DIAG_OUTPUT_MAX_BYTES],
-      [{ audio: Buffer.alloc(8192).toString('base64') }, DIAG_CLIP_MAX_BYTES],
+      [{ output: '', audio: Buffer.alloc(8192).toString('base64') }, DIAG_CLIP_MAX_BYTES],
     ] as const) {
       let requestId = '';
       const d = new DeviceDiag({ send: (_id, f) => ((requestId = f.requestId), true) });
@@ -86,7 +86,6 @@ describe('device diagnostics broker', () => {
           type: 'diag_result',
           requestId,
           ok: true,
-          output: '',
           more: true,
           ...piece,
         });
