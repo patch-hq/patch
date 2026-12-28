@@ -139,7 +139,7 @@ describe('every voice agent engine', () => {
       expect(out.result).toContain('Refused');
     }
     expect(passed).toHaveLength(0);
-    session.answerPermission('no');
+    session.userSaid('no');
     expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
@@ -162,14 +162,14 @@ describe('every voice agent engine', () => {
         }),
       }),
     );
-    session.answerPermission('no');
+    session.userSaid('no');
     expect(link.answerApproval).not.toHaveBeenCalled();
   });
 
   test('a trusted device acts for the owner', async () => {
     const { session, link } = call(sharedGate());
     expect(session.instructions(await session.readChat())).toContain('bank balance');
-    session.answerPermission('no');
+    session.userSaid('no');
     expect(link.answerApproval).toHaveBeenCalledWith('perm-1', false);
   });
 });
@@ -197,8 +197,10 @@ describe('a device answered by the chat’s agent directly', () => {
       sendAudio: (ev: AudioEvent) => events.push(ev),
       sendBinary: () => {},
       submitUserTurn: submit,
-      waitingApprovals: () => [{ requestId: 'perm-1', request: 'use Bash: ls' }],
-      answerApproval: resolve,
+      approvals: {
+        waitingApprovals: () => [{ requestId: 'perm-1', request: 'use Bash: ls' }],
+        answerApproval: resolve,
+      },
     } as unknown as SessionDeps;
     const session = new VoiceSession(deviceInit, deps);
     session.onSessionStart();

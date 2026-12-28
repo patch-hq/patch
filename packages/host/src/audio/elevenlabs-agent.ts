@@ -410,14 +410,8 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
       this.host.call.flush();
       return;
     }
-    this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
-    this.host.countTurn();
     // ElevenLabs gives the user's words once, whole: that is when they reach the chat.
-    const turn = this.deps.timeline.beginTurn(this.host.call.chatId, 'user');
-    turn.set(text);
-    turn.finish();
-    // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.host.answerPermission(text);
+    this.host.userSaid(text);
     this.host.setState('thinking');
   }
 

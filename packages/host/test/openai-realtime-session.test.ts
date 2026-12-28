@@ -317,6 +317,34 @@ describe('OpenAIRealtimeSession', () => {
     expect(onFatal).not.toHaveBeenCalled();
   });
 
+  test('words OpenAI could not read put the question behind them, and hold nothing up', async () => {
+    const { deps, last, link, passed } = makeDeps();
+    link.waitingApprovals = () => [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+    const session = openOpenAIRealtime(makeInit(), deps);
+    const ws = await open(session, last);
+    const asked = (): number =>
+      ws.sent.filter((m) => JSON.stringify(m).includes('rm -rf build')).length;
+    expect(asked()).toBe(1);
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend(audioDelta(240));
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    await new Promise((r) => setTimeout(r, 30));
+
+    ws.serverSend({ type: 'input_audio_buffer.speech_started', item_id: 'u1' });
+    const handoff = session.callTool('pass_to_agent', { request: 'run the tests' });
+    ws.serverSend({
+      type: 'conversation.item.input_audio_transcription.failed',
+      item_id: 'u1',
+      error: { message: 'bad audio' },
+    });
+    await handoff;
+    expect(passed).toHaveLength(1);
+    // The line is quiet again, so the request is said again, and a yes before that counts for nothing.
+    expect(asked()).toBe(2);
+    session.userSaid('yes');
+    expect(link.answerApproval).not.toHaveBeenCalled();
+  });
+
   test('a reply still playing after a later response with no audio is cut in OpenAI', async () => {
     const { deps, last } = makeDeps();
     const session = openOpenAIRealtime(makeInit(), deps);
