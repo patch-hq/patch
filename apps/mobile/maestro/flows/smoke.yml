@@ -1,15 +1,13 @@
 # Maestro smoke flow for the Patch Android app.
 #
-# Pre-req: device has a build made with `build-apk-local.mjs --test-links` installed; the test stack is
-# running and a valid pairing JWT can be supplied via the deep link below.
+# Pre-req: device has a build installed and the test stack is running (../pair.yml says how to get CODE).
 #
 # Usage (local):
-#   maestro test apps/mobile/maestro/flows/smoke.yml \
-#     --env CRED=eyJhbGciOiJFZERTQSJ9... --env SERVER=<origin>
+#   maestro test apps/mobile/maestro/flows/smoke.yml --env CODE='<pairing code>'
 #
 # What it covers (per group 21 DoD):
 #   1. Launch the app cold.
-#   2. Pair via deep link (skips the camera scan).
+#   2. Pair by pasting a code (skips the camera scan).
 #   3. Land on Chats tab.
 #   4. Switch to Settings, then Voice (Manager), then Chats again.
 #   5. Open the NEW CHAT flow and confirm the folder picker renders.
@@ -24,15 +22,7 @@
 
 appId: dev.patchhq.app
 ---
-- launchApp:
-    clearState: true
-
-# Inject a pairing credential via the dev deep link. The CRED env must be a
-# valid surface-mobile JWT for the test account. Assert the header's wordmark,
-# not chat data — it renders whether or not the WS has hydrated chats yet.
-- openLink: 'patch://pair?credential=${CRED}&server=${SERVER}'
-- tapOn: 'Pair'
-- assertVisible: 'patch'
+- runFlow: ../pair.yml
 - takeScreenshot: 01-chats-empty
 
 # Navigate to Settings tab → assert account section renders.

@@ -120,7 +120,7 @@ describe('POST /api/auth/renew', () => {
   });
 });
 
-// An account's first device, a credential link, sign-in by approval and a
+// An account's first device, sign-in by approval and a
 // desktop join all mint a credential with no device key the surface holds. The
 // surface binds its key while the credential is live, and from then on renews.
 describe('POST /api/auth/device-key', () => {

@@ -733,7 +733,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // Bind the caller's live credential to its device key, so it can be renewed
   // when it runs out (spec/10 § Renewal). Every surface whose credential is not
   // bound to a key it holds calls this once it is connected: an account's first
-  // device, a credential link, sign-in by approval, a desktop join. Authenticated
+  // device, sign-in by approval, a desktop join. Authenticated
   // with the credential itself; the body proves the caller holds the key.
   const DeviceKeyBody = z.object({
     publicKey: z.string().refine(isValidEd25519PublicKey, 'not an Ed25519 public key'),
