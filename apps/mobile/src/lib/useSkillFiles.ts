@@ -12,10 +12,9 @@
 // loaded and reports the error alongside it.
 
 import React from 'react';
-import { useRouter } from 'expo-router';
 import { useChatStore } from '@patch/client';
 import { api } from '../api/rest';
-import { fileRoute } from './filesRoutes';
+import { useOpenFile } from './workspace';
 import { resolveSkillEditTarget } from './skillEditTarget';
 
 export interface SkillFiles {
@@ -113,7 +112,7 @@ export function useOpenSkill(
   chatId: string,
   name: string,
 ): { open: (() => void) | null; reason: string | null; description: string | undefined } {
-  const router = useRouter();
+  const openFile = useOpenFile();
   const { files, error, hostId } = useChatSkillFiles(chatId);
   if (error !== null)
     return { open: null, reason: `couldn't look up skill: ${error}`, description: undefined };
@@ -123,7 +122,7 @@ export function useOpenSkill(
   if (target === null || 'reason' in target)
     return { open: null, reason: target?.reason ?? null, description };
   return {
-    open: () => router.push(fileRoute(target.hostId, target.path)),
+    open: () => openFile(target.hostId, target.path),
     reason: null,
     description,
   };

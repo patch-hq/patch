@@ -649,6 +649,8 @@ describe('chat-detail — kebab menu', () => {
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
       'Read aloud',
+      'Open a file',
+      'Find in chat',
       'New chat',
       'Tools',
       'What the agent received',
@@ -677,6 +679,8 @@ describe('chat-detail — kebab menu', () => {
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
       'Read aloud',
+      'Open a file',
+      'Find in chat',
       'New chat',
       'Tools',
       'Manager settings',
@@ -792,7 +796,7 @@ describe('chat-detail — kebab menu', () => {
     expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
   });
 
-  it('mounts the goal in the header and the status bars above the transcript (tasks, archived)', () => {
+  it('mounts the goal and the status bars above the transcript (goal, tasks, archived)', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -813,7 +817,9 @@ describe('chat-detail — kebab menu', () => {
     useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     openSheet(r);
-    expect(findHost(r.root, byTestId('goal-chip'))).toBeTruthy();
+    expect(
+      queryHost(findHost(r.root, byTestId('status-strip')), byTestId('goal-chip')),
+    ).not.toBeNull();
     expect(hasText(findHost(r.root, byTestId('status-tasks')), 'Port TaskBar')).toBe(true);
     expect(findHost(r.root, byTestId('status-archived'))).toBeTruthy();
   });

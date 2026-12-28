@@ -1,10 +1,9 @@
 import React from 'react';
-import { useRouter } from 'expo-router';
 import { Image, Text, View } from 'react-native';
 import { LinkFileView, ViewFileView } from './helpers';
 import { formatBytes } from '@patch/wire';
 import { openArtifactViewer, openOutside } from '../../ArtifactViewer';
-import { fileRoute, folderRoute } from '../../../lib/filesRoutes';
+import { useOpenFile, useOpenFolder } from '../../../lib/workspace';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -76,12 +75,12 @@ export function LinkFileCard({
   link: LinkFileView;
   hostId: string | undefined;
 }): React.ReactElement {
-  const router = useRouter();
+  const openFile = useOpenFile();
+  const openFolder = useOpenFolder();
   const open = (): void => {
     if (hostId === undefined) return;
-    router.push(
-      link.isDirectory ? folderRoute(hostId, link.absPath) : fileRoute(hostId, link.absPath),
-    );
+    if (link.isDirectory) openFolder(hostId, link.absPath);
+    else openFile(hostId, link.absPath);
   };
   return (
     <Group testID="link-file" style={{ marginBottom: space.sm }}>

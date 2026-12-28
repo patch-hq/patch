@@ -27,7 +27,7 @@
 import React from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronDown, ChevronLeft, Ear, Folder, ListTodo, Phone, X } from 'lucide-react-native';
+import { ChevronDown, Folder, ListTodo, Phone, X } from 'lucide-react-native';
 import {
   backendIdForModel,
   backendUsable,
@@ -40,6 +40,10 @@ import {
 import { randomUUID } from 'expo-crypto';
 import { ensureDraftChat } from '@patch/outbox';
 import { FolderPickerSheet } from '../src/components/FolderPickerSheet';
+import { NewChatMenu } from '../src/components/NewChatMenu';
+import { ScreenHeader } from '../src/components/ScreenHeader';
+import { TabRow } from '../src/components/workspace/TabRow';
+import { WorkspaceHost } from '../src/components/workspace/WorkspaceHost';
 import { draftDictationChatId } from '@patch/wire/audio';
 import { Composer, type NewChatSetup } from '../src/components/Composer';
 import { FirstRunIntro } from '../src/components/FirstRunIntro';
@@ -57,6 +61,8 @@ import {
   useNewChatDraftStore,
   useExperimental,
   useHostModels,
+  useTabsStore,
+  type Subject,
 } from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -128,6 +134,10 @@ export default function NewChat(): React.ReactElement {
     if (hereDraftId && st.get(hereDraftId)) return hereDraftId;
     return st.create(hereFolder ?? undefined);
   });
+  // The draft is the first tab of its own workspace; sending hands that workspace to the new chat.
+  const subject = React.useMemo<Subject>(() => ({ kind: 'newChat', draft: draftId }), [draftId]);
+  const toChat = (chatId: string): void =>
+    useTabsStore.getState().resubject(subject, { kind: 'chat', chatId });
   const failure = useNewChatDraftStore((s) => s.drafts[draftId]?.failure);
   const [sendRequest, setSendRequest] = React.useState(0);
   const [openedDraft] = React.useState(() => useNewChatDraftStore.getState().get(draftId));
@@ -313,6 +323,7 @@ export default function NewChat(): React.ReactElement {
       if (callMode === 'call') void startCallOnChat(chatId);
       else if (callMode === 'video') void startVideoCall(chatId);
       else startVoiceCall(chatId, callMode);
+      toChat(chatId);
       router.replace(newChatRoute(chatId) as `/chats/${string}`);
     } finally {
       callStarting.current = false;
@@ -341,6 +352,7 @@ export default function NewChat(): React.ReactElement {
     // chat drafts — "consumed the moment its first message is sent").
     adoptDictation(chatId);
     useNewChatDraftStore.getState().remove(draftId);
+    toChat(chatId);
     // Always the brand-new chat — never Manager (spec/15 item 16).
     router.replace(newChatRoute(chatId) as `/chats/${string}`);
   };
@@ -365,114 +377,109 @@ export default function NewChat(): React.ReactElement {
     onAccount: setPickedAccountId,
   };
 
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.paper, paddingTop: space.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md }}>
-        <Pressable onPress={goBack} style={{ padding: space.sm }} accessibilityLabel="Cancel">
-          <ChevronLeft size={22} color={colors.ink} />
-        </Pressable>
-        <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
-          <Text
-            testID="new-chat-title"
-            numberOfLines={1}
-            style={{ ...typography.title, color: colors.ink }}
-          >
-            New chat
-          </Text>
-          {continuedFrom !== undefined ? (
+  const screen = (
+    <View style={{ flex: 1, backgroundColor: colors.paper }}>
+      <ScreenHeader
+        testID="new-chat-header"
+        titleTestID="new-chat-title"
+        title="New chat"
+        backLabel="Cancel"
+        onBack={goBack}
+        below={
+          <>
+            {continuedFrom !== undefined ? (
+              <Pressable
+                testID="new-chat-continues"
+                accessibilityRole="link"
+                onPress={() => linkRouter.push(`/chats/${continuedFrom}`)}
+              >
+                <Text numberOfLines={1} style={{ ...typography.secondary, color: colors.inkFaint }}>
+                  Continues {continuedFromName ?? 'New chat'}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
-              testID="new-chat-continues"
-              accessibilityRole="link"
-              onPress={() => linkRouter.push(`/chats/${continuedFrom}`)}
-            >
-              <Text numberOfLines={1} style={{ ...typography.secondary, color: colors.inkFaint }}>
-                Continues {continuedFromName ?? 'New chat'}
-              </Text>
-            </Pressable>
-          ) : null}
-          <Pressable
-            testID="new-chat-folder-pill"
-            onPress={() => setFolderSheetOpen(true)}
-            accessibilityRole="button"
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.xs,
-              maxWidth: '100%',
-              paddingHorizontal: space.sm,
-              paddingVertical: 2,
-              borderRadius: radii.pill,
-              backgroundColor: pressed ? colors.divider : colors.lineSoft,
-            })}
-          >
-            <Folder size={14} color={colors.ink3} />
-            <Text
-              numberOfLines={1}
-              style={{ ...typography.meta, color: colors.ink2, flexShrink: 1 }}
-            >
-              {folder === null
-                ? 'Choose a folder…'
-                : `${folderName(folder)}${chosenHost === null ? '' : ` · ${chosenHost}`}`}
-            </Text>
-            <ChevronDown size={14} color={colors.ink3} />
-          </Pressable>
-          {taskForChat !== undefined ? (
-            <View
-              testID="new-chat-task-chip"
-              style={{
+              testID="new-chat-folder-pill"
+              onPress={() => setFolderSheetOpen(true)}
+              accessibilityRole="button"
+              style={({ pressed }) => ({
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: space.xs,
                 maxWidth: '100%',
-                marginTop: space.xs,
-                paddingLeft: space.sm,
+                paddingHorizontal: space.sm,
+                paddingVertical: 2,
                 borderRadius: radii.pill,
-                backgroundColor: colors.accentTint,
-              }}
+                backgroundColor: pressed ? colors.divider : colors.lineSoft,
+              })}
             >
-              <ListTodo size={14} color={colors.leafSoft} />
+              <Folder size={14} color={colors.ink3} />
               <Text
                 numberOfLines={1}
-                style={{ ...typography.meta, color: colors.leafSoft, flexShrink: 1 }}
+                style={{ ...typography.meta, color: colors.ink2, flexShrink: 1 }}
               >
-                {`Task · ${taskForChat.name}`}
+                {folder === null
+                  ? 'Choose a folder…'
+                  : `${folderName(folder)}${chosenHost === null ? '' : ` · ${chosenHost}`}`}
               </Text>
-              <Pressable
-                testID="new-chat-task-clear"
-                accessibilityRole="button"
-                accessibilityLabel="Remove from task"
-                hitSlop={10}
-                onPress={() => setPickedTaskId(null)}
-                style={{ padding: 4 }}
+              <ChevronDown size={14} color={colors.ink3} />
+            </Pressable>
+            {taskForChat !== undefined ? (
+              <View
+                testID="new-chat-task-chip"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: space.xs,
+                  maxWidth: '100%',
+                  marginTop: space.xs,
+                  paddingLeft: space.sm,
+                  borderRadius: radii.pill,
+                  backgroundColor: colors.accentTint,
+                }}
               >
-                <X size={14} color={colors.leafSoft} />
+                <ListTodo size={14} color={colors.leafSoft} />
+                <Text
+                  numberOfLines={1}
+                  style={{ ...typography.meta, color: colors.leafSoft, flexShrink: 1 }}
+                >
+                  {`Task · ${taskForChat.name}`}
+                </Text>
+                <Pressable
+                  testID="new-chat-task-clear"
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove from task"
+                  hitSlop={10}
+                  onPress={() => setPickedTaskId(null)}
+                  style={{ padding: 4 }}
+                >
+                  <X size={14} color={colors.leafSoft} />
+                </Pressable>
+              </View>
+            ) : null}
+          </>
+        }
+        actions={
+          <>
+            {callsOn ? (
+              <Pressable
+                testID="new-chat-call"
+                onPress={() => void startCall('call')}
+                style={{ padding: space.sm }}
+                accessibilityRole="button"
+                accessibilityLabel="Start voice call"
+              >
+                <Phone size={20} color={colors.ink} />
               </Pressable>
-            </View>
-          ) : null}
-        </View>
-        {callsOn ? (
-          <Pressable
-            testID="new-chat-call"
-            onPress={() => void startCall('call')}
-            style={{ padding: space.sm }}
-            accessibilityRole="button"
-            accessibilityLabel="Start voice call"
-          >
-            <Phone size={20} color={colors.ink} />
-          </Pressable>
-        ) : null}
-        {callsOn ? (
-          <Pressable
-            testID="new-chat-hands-free"
-            onPress={() => void startCall('hands-free')}
-            style={{ padding: space.sm }}
-            accessibilityRole="button"
-            accessibilityLabel="Start hands-free"
-          >
-            <Ear size={20} color={colors.ink} />
-          </Pressable>
-        ) : null}
-      </View>
+            ) : null}
+            <NewChatMenu
+              canOpenFile={folder !== null}
+              handsFree={callsOn ? () => void startCall('hands-free') : null}
+            />
+          </>
+        }
+      />
+      <TabRow />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -540,4 +547,5 @@ export default function NewChat(): React.ReactElement {
       />
     </View>
   );
+  return <WorkspaceHost subject={subject} label="New chat" first={screen} />;
 }

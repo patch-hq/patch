@@ -15,7 +15,8 @@ import {
   flush,
 } from './testUtils/render';
 import { useChatStore, usePresenceStore } from '@patch/client';
-import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
+import { __setLocalSearchParams } from './stubs/expo-router';
+import { openFiles, resetTabs } from './testUtils/tabs';
 
 const skillsMock = vi.fn();
 vi.mock('../src/api/rest', () => ({
@@ -49,6 +50,7 @@ function skillCall(name: string): void {
   } as never);
 }
 
+beforeEach(resetTabs);
 beforeEach(async () => {
   vi.clearAllMocks();
   skillsMock.mockReset();
@@ -88,10 +90,13 @@ describe('Skill tool call row', () => {
     const link = findAllHost(r.root, byTestId('tool-call-skill-link'));
     expect(link).toHaveLength(1);
     actSync(() => link[0]!.props.onPress());
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/file',
-      params: { hostId: 'h1', path: '/home/tom/project/.claude/skills/buy/SKILL.md' },
-    });
+    expect(openFiles({ kind: 'chat', chatId: 'c1' })).toEqual([
+      {
+        kind: 'file',
+        hostId: 'h1',
+        path: '/home/tom/project/.claude/skills/buy/SKILL.md',
+      },
+    ]);
   });
 
   it('a skill the host does not have says so and is not tappable', async () => {

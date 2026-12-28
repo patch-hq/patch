@@ -14,6 +14,7 @@ import type { ComposerDraft } from './useComposerDraft';
 import type { SendFlags } from './useSendPipeline';
 import { useDictationMode, withSettings } from './useDictationMode';
 import { insertDictation } from '@patch/client';
+import { usePaneActive } from '../../lib/workspace';
 
 export type MicState = 'idle' | 'recording' | 'transcribing';
 
@@ -190,6 +191,7 @@ function useComposerVisibility(
   editing: boolean,
   inputRef: React.RefObject<TextInputInstance | null>,
 ) {
+  const paneActive = usePaneActive();
   const rootRef = React.useRef<ViewInstance>(null);
   const [focused, setFocused] = React.useState(true);
   const [inWindow, setInWindow] = React.useState(true);
@@ -201,6 +203,7 @@ function useComposerVisibility(
   }, []);
   useFocusEffect(
     React.useCallback(() => {
+      if (!paneActive) return;
       setFocused(true);
       checkInWindow();
       const unreveal = editing ? undefined : registerReveal(key, () => inputRef.current?.focus());
@@ -208,7 +211,7 @@ function useComposerVisibility(
         setFocused(false);
         unreveal?.();
       };
-    }, [key, editing]),
+    }, [key, editing, paneActive]),
   );
   // An editor is never covered by the pill: it releases the mic when it goes.
   const shown = editing || (focused && inWindow);

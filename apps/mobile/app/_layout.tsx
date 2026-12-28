@@ -58,6 +58,7 @@ import { PermissionExplainerModal } from '../src/components/PermissionExplainerM
 import { useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
+import { showFirstTab } from '../src/lib/workspace';
 import { errorCopy } from '@patch/wire';
 
 // Before anything makes a request: a device paired through a relay reaches its
@@ -159,6 +160,9 @@ function RootLayout(): React.ReactElement | null {
     (route: NavTarget): void => {
       // The user asked for this screen; handover must not replace it.
       noteExplicitNavigation();
+      // A chat already on screen may have a file in front of it.
+      const chatId = /^\/chats\/([^/?#]+)/.exec(route)?.[1];
+      if (chatId) showFirstTab({ kind: 'chat', chatId: decodeURIComponent(chatId) });
       if (navReadyRef.current) {
         // `navigate`, not `push`: tapping a notification for the chat already
         // on screen must land on it, not stack a second copy to back out of.

@@ -9,6 +9,7 @@ import {
   registerFileEvents,
   registerTaskEvents,
   restoreNav,
+  restoreTabs,
   registerReportEvents,
   registerViewPositionEvents,
   registerListViewEvents,
@@ -31,6 +32,7 @@ import { registerVoiceApp } from './voiceApp';
 export function createMobileConnection(): Connection {
   configureConnection(mobileConnectionPlatform);
   restoreNav();
+  restoreTabs();
   const voice = isVoiceApp();
   const conn = new Connection({
     ledger: new HistoryLedger({ seed: heldSpan }),

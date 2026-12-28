@@ -1,5 +1,5 @@
 // The chat-detail ⋯ menu (spec/15 § Chat detail), in three plain groups:
-// Talk (Call, Read aloud), Open (New chat, Tools, Threads) and This
+// Talk (Call, Read aloud), Open (Open a file, Find in chat, New chat, Tools, Threads) and This
 // chat (goal, tasks, wake, the special-thread switches, Snooze, Archive, Move,
 // Delete). The shared chat menu from @patch/wire decides what applies to a
 // given chat; the phone carries a short subset of it. Pin, Hide and Show stay
@@ -103,6 +103,8 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
           },
         ]
       : []),
+    { id: 'open-file', label: 'Open a file', section: 'open' },
+    { id: 'find', label: 'Find in chat', section: 'open' },
     { id: 'new-chat', label: 'New chat', section: 'open' },
   ];
   for (const item of shared.filter((i) => opens.has(i.id))) {

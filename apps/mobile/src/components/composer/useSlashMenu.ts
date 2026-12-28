@@ -1,5 +1,4 @@
 import React from 'react';
-import { useRouter } from 'expo-router';
 import {
   errorCopy,
   providerBuiltinCommands,
@@ -19,7 +18,7 @@ import {
   spliceCompletion,
   jobsCopy,
 } from '@patch/client';
-import { fileRoute } from '../../lib/filesRoutes';
+import { useOpenFile } from '../../lib/workspace';
 import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
 import { SLASH_COMMANDS } from '../../lib/slashCommands';
 import { useSkillFiles } from '../../lib/useSkillFiles';
@@ -56,7 +55,7 @@ export function useSlashMenu({
 }) {
   const { body, cursorPos } = d;
   const trimmedFolder = (folder ?? '').trim();
-  const router = useRouter();
+  const openFile = useOpenFile();
   const pressed = React.useRef(false);
 
   const activeToken = d.selecting ? null : activeSlashToken(body, cursorPos);
@@ -170,7 +169,7 @@ export function useSlashMenu({
         useUiStore
           .getState()
           .pushError(errorCopy.title('openSkillFailed'), { detail: target.reason });
-      else router.push(fileRoute(target.hostId, target.path));
+      else openFile(target.hostId, target.path);
     },
     complete(name: string): void {
       if (skillNames.has(name) && providerCommands.has(name)) return;

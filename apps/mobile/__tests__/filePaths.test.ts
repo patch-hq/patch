@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { crumbs, formatSize, folderOf, isImagePath, tilde } from '../src/lib/filePaths';
-import { fileRoute, folderRoute } from '../src/lib/filesRoutes';
+import { FILES, parseSubject, subjectParams } from '../src/lib/workspace';
 
 describe('crumbs', () => {
   it('starts at / and folds the home folder into ~', () => {
@@ -48,18 +48,17 @@ describe('images and routes', () => {
     expect(isImagePath('/a/b.PNG')).toBe(true);
     expect(isImagePath('/a/b.ts')).toBe(false);
   });
-  it('puts the line in the file route only when given', () => {
-    expect(fileRoute('h', '/a').params).toEqual({ hostId: 'h', path: '/a' });
-    expect(fileRoute('h', '/a', { line: 12 }).params).toEqual({
-      hostId: 'h',
-      path: '/a',
-      line: '12',
-    });
-    expect(fileRoute('h', '/a', { find: 'x' }).params).toEqual({
-      hostId: 'h',
-      path: '/a',
-      find: 'x',
-    });
-    expect(folderRoute('h', '/').params).toEqual({ hostId: 'h', path: '/' });
+  it('carries a subject through route params and back', () => {
+    for (const subject of [
+      FILES,
+      { kind: 'chat', chatId: 'c1' },
+      { kind: 'newChat', draft: 'd1' },
+    ] as const) {
+      expect(parseSubject(subjectParams(subject))).toEqual(subject);
+    }
+  });
+  it('refuses params that name no subject', () => {
+    expect(() => parseSubject({})).toThrow('Not a workspace subject');
+    expect(() => parseSubject({ kind: 'chat' })).toThrow('Not a workspace subject');
   });
 });

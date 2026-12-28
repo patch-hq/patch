@@ -12,8 +12,8 @@ import { resetOutbox } from './testUtils/outbox';
 
 const marked: string[][] = [];
 
-function Probe(): null {
-  useMarkOpenChatRead('c1');
+function Probe({ inFront = true }: { inFront?: boolean }): null {
+  useMarkOpenChatRead('c1', inFront);
   return null;
 }
 
@@ -51,6 +51,15 @@ describe('useMarkOpenChatRead', () => {
     setMarks(3, 3);
     setMarks(4, 3);
     await vi.waitFor(() => expect(marked).toEqual([['c1'], ['c1']]));
+  });
+
+  it('marks nothing while the chat is behind one of its files, and catches up when it is back', async () => {
+    setMarks(3, 1);
+    const r = renderRN(<Probe inFront={false} />);
+    await vi.waitFor(() => expect(outbox.list()).toEqual([]));
+    expect(marked).toEqual([]);
+    actSync(() => r.update(<Probe />));
+    await vi.waitFor(() => expect(marked).toEqual([['c1']]));
   });
 
   it('waits for the app to come to the front', async () => {

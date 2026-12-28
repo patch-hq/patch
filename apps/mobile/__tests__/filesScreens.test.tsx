@@ -7,6 +7,7 @@ import {
   useFilesStore,
   useNavStore,
   usePlacesStore,
+  useTabsStore,
   usePreferencesStore,
   usePresenceStore,
 } from '@patch/client';
@@ -14,14 +15,12 @@ import type { HostFilesEntry } from '@patch/wire';
 import React from 'react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import FilesTab from '../app/(tabs)/files';
-import FileScreen from '../app/files/file';
-import FolderScreen from '../app/files/folder';
 import { FileMenu } from '../src/components/files/FileMenu';
 import { FolderMenu } from '../src/components/files/FolderMenu';
 import { EDITOR_PAGE } from '../src/lib/editorPage';
-import { resetReopen } from '../src/lib/useReopenLast';
+import { FILES_SUBJECT, openFiles, resetTabs } from './testUtils/tabs';
 import { useUiStore } from '../src/stores/uiStore';
-import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
+import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __injected, __resetWebView } from './stubs/webview';
 import {
   actSync,
@@ -40,7 +39,7 @@ beforeEach(() => {
   resetHosts();
   __resetRouterMock();
   __resetWebView();
-  resetReopen();
+  resetTabs();
   useDirStore.getState()._reset();
   useFilesStore.getState()._reset();
   useNavStore.getState()._reset();
@@ -64,16 +63,16 @@ afterEach(() => vi.restoreAllMocks());
 const entries = (n: number): HostFilesEntry[] =>
   Array.from({ length: n }, (_, i) => ({ name: `f${i}.txt`, type: 'file' as const, size: i }));
 
-describe('the folder screen', () => {
+describe('a folder in the Files tab', () => {
   const open = async (path: string, list: HostFilesEntry[]) => {
     vi.spyOn(api, 'hostFilesList').mockResolvedValue({ path, parent: null, entries: list });
-    __setLocalSearchParams({ hostId: H, path });
-    const r = renderRN(<FolderScreen />);
+    useNavStore.getState().trailPush(H, path);
+    const r = renderRN(<FilesTab />);
     await flush();
     return r;
   };
 
-  it('lists folders first, marks what changed, and opens an entry as the next screen', async () => {
+  it('lists folders first, marks what changed, and opens a folder on the trail and a file as a tab', async () => {
     const r = await open('/p', [
       { name: 'b.md', type: 'file', size: 2048 },
       { name: 'src', type: 'dir' },
@@ -83,31 +82,49 @@ describe('the folder screen', () => {
     );
     expect(names).toEqual(['entry-src', 'entry-b.md']);
     expect(queryHost(r.root, byTestId('file-changed'))).not.toBeNull();
-    actSync(() => findHost(r.root, byTestId('entry-src')).props.onPress());
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/folder',
-      params: { hostId: H, path: '/p/src' },
-    });
     actSync(() => findHost(r.root, byTestId('entry-b.md')).props.onPress());
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/file',
-      params: { hostId: H, path: '/p/b.md' },
-    });
+    expect(openFiles(FILES_SUBJECT)).toEqual([{ kind: 'file', hostId: H, path: '/p/b.md' }]);
+    actSync(() => useTabsStore.getState().activate(FILES_SUBJECT, 'first'));
+    actSync(() => findHost(r.root, byTestId('entry-src')).props.onPress());
+    expect(useNavStore.getState().trail.map((t) => t.path)).toEqual(['/p', '/p/src']);
+    expect(routerMock.push).not.toHaveBeenCalled();
   });
 
-  it('walks up from any segment of the path, / included', async () => {
-    const r = await open('/home/tom/p', []);
+  it('walks up from any segment of the path, / included, and returns to a folder already beneath', async () => {
+    useNavStore.getState().trailPush(H, '/a/b');
+    const r = await open('/a/b/c', []);
     actSync(() => findHost(r.root, byTestId('crumb-/')).props.onPress());
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/folder',
-      params: { hostId: H, path: '/' },
-    });
+    expect(useNavStore.getState().trail.map((t) => t.path)).toEqual(['/a/b', '/a/b/c', '/']);
+    useNavStore.getState().trailCutTo(1);
+    await flush();
+    actSync(() => findHost(r.root, byTestId('crumb-/a/b')).props.onPress());
+    expect(useNavStore.getState().trail.map((t) => t.path)).toEqual(['/a/b']);
   });
 
-  it('remembers where it is, for the tab to reopen', async () => {
-    await open('/p', []);
-    expect(useNavStore.getState().last).toEqual({ hostId: H, path: '/p', kind: 'dir' });
-    expect(useNavStore.getState().location[H]).toBe('/p');
+  it('Back cuts the trail by one, to the top level from the first folder', async () => {
+    const r = await open('/p', []);
+    useNavStore.getState().trailPush(H, '/p/src');
+    await flush();
+    actSync(() => findHost(r.root, byTestId('files-back')).props.onPress());
+    expect(useNavStore.getState().trail.map((t) => t.path)).toEqual(['/p']);
+    actSync(() => findHost(r.root, byTestId('files-back')).props.onPress());
+    expect(useNavStore.getState().trail).toEqual([]);
+    expect(textOf(r)).toContain('home server');
+  });
+
+  it('keeps each folder’s scroll, and opens it there again', async () => {
+    const r = await open('/p', entries(500));
+    actSync(() =>
+      findHost(r.root, byTestId('folder-list')).props.onScroll({
+        nativeEvent: { contentOffset: { y: 530 } },
+      }),
+    );
+    expect(useNavStore.getState().trail[0]!.top).toBe(530);
+    useNavStore.getState().trailPush(H, '/p/src');
+    await flush();
+    actSync(() => findHost(r.root, byTestId('files-back')).props.onPress());
+    await flush();
+    expect(findHost(r.root, byTestId('folder-list')).props.initialScrollIndex).toBe(10);
   });
 
   it('virtualises a folder of ten thousand entries', async () => {
@@ -119,8 +136,8 @@ describe('the folder screen', () => {
 
   it('says why a folder could not be read, and reads it again on tap', async () => {
     vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('permission denied'));
-    __setLocalSearchParams({ hostId: H, path: '/root' });
-    const r = renderRN(<FolderScreen />);
+    useNavStore.getState().trailPush(H, '/root');
+    const r = renderRN(<FilesTab />);
     await flush();
     expect(textOf(r)).toContain('permission denied');
     actSync(() => findHost(r.root, byTestId('not-loaded-retry')).props.onPress());
@@ -130,8 +147,8 @@ describe('the folder screen', () => {
   it('waits for the link, not failing, and fills in by itself when it is back', async () => {
     usePresenceStore.getState().setConnection('offline');
     const list = vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('Failed to fetch'));
-    __setLocalSearchParams({ hostId: H, path: '/root' });
-    const r = renderRN(<FolderScreen />);
+    useNavStore.getState().trailPush(H, '/root');
+    const r = renderRN(<FilesTab />);
     await flush();
     expect(textOf(r)).toContain("Opens when you're back online");
     expect(queryHost(r.root, byTestId('not-loaded-retry'))).toBeNull();
@@ -146,8 +163,8 @@ describe('the folder screen', () => {
     reportHost(H, { hostName: 'home server' }, false);
     usePresenceStore.getState().setConnection('connected');
     vi.spyOn(api, 'hostFilesList').mockRejectedValue(new Error('host offline'));
-    __setLocalSearchParams({ hostId: H, path: '/root' });
-    const r = renderRN(<FolderScreen />);
+    useNavStore.getState().trailPush(H, '/root');
+    const r = renderRN(<FilesTab />);
     await flush();
     expect(textOf(r)).toContain('home server is offline');
     expect(textOf(r)).not.toContain('back online');
@@ -187,55 +204,48 @@ describe('the Files tab', () => {
     const r = renderRN(<FilesTab />);
     await flush();
     expect(textOf(r)).toContain('Favourites');
-    actSync(() => findHost(r.root, byTestId('favourite-/p/src')).props.onPress());
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/folder',
-      params: { hostId: H, path: '/p/src' },
-    });
     actSync(() => findHost(r.root, byTestId('favourite-/p/a.md')).props.onPress());
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/file',
-      params: { hostId: H, path: '/p/a.md' },
-    });
+    expect(openFiles(FILES_SUBJECT)).toEqual([{ kind: 'file', hostId: H, path: '/p/a.md' }]);
+    actSync(() => useTabsStore.getState().activate(FILES_SUBJECT, 'first'));
+    actSync(() => findHost(r.root, byTestId('favourite-/p/src')).props.onPress());
+    expect(useNavStore.getState().trail.map((t) => t.path)).toEqual(['/p/src']);
   });
 
-  it('reopens the last folder once, then stays at the top level', async () => {
-    useNavStore.getState().setLast({ hostId: H, path: '/p', kind: 'dir' });
-    renderRN(<FilesTab />);
-    await flush();
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/folder',
-      params: { hostId: H, path: '/p' },
+  it('lists the host’s projects apart from the other places to start from', async () => {
+    vi.spyOn(api, 'hostFilePlaces').mockResolvedValue({
+      home: '/home/tom',
+      places: [
+        { kind: 'skills', label: 'Skills', path: '/home/tom/.claude/skills' },
+        { kind: 'project', label: 'bus-watch', path: '/home/tom/bus-watch' },
+        { kind: 'root', label: 'Whole disk', path: '/' },
+      ],
     });
-    expect(useNavStore.getState().last).not.toBeNull();
-    routerMock.push.mockClear();
-    renderRN(<FilesTab />);
-    await flush();
-    expect(routerMock.push).not.toHaveBeenCalled();
-    expect(useNavStore.getState().last).toBeNull();
-  });
-
-  it('reopens the last file at the file', async () => {
-    useNavStore.getState().setLast({ hostId: H, path: '/p/a.md', kind: 'file' });
-    renderRN(<FilesTab />);
-    await flush();
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/file',
-      params: { hostId: H, path: '/p/a.md' },
-    });
-  });
-
-  it('opens a typed path as the folder or file it is', async () => {
-    vi.spyOn(api, 'hostFilesList').mockResolvedValue({ path: '/etc', parent: '/', entries: [] });
     const r = renderRN(<FilesTab />);
     await flush();
-    actSync(() => findHost(r.root, byTestId('files-search')).props.onChangeText('/etc'));
+    const text = textOf(r);
+    expect(text.indexOf('Projects')).toBeLessThan(text.indexOf('bus-watch'));
+    expect(text.indexOf('bus-watch')).toBeLessThan(text.indexOf('Other places'));
+    expect(text.indexOf('Other places')).toBeLessThan(text.indexOf('Whole disk'));
+  });
+
+  it('opens where it was after a restart, with the folders above it in place', async () => {
+    vi.spyOn(api, 'hostFilesList').mockResolvedValue({ path: '/p/src', parent: '/p', entries: [] });
+    useNavStore.getState().trailPush(H, '/p');
+    useNavStore.getState().trailPush(H, '/p/src');
+    const r = renderRN(<FilesTab />);
     await flush();
-    actSync(() => findHost(r.root, byTestId('go-typed')).props.onPress());
+    expect(findHost(r.root, byTestId('files-title')).props.children).toBe('src');
+    actSync(() => findHost(r.root, byTestId('files-back')).props.onPress());
+    expect(useNavStore.getState().trail.map((t) => t.path)).toEqual(['/p']);
+  });
+
+  it('the search box opens Open a file for the Files tab', async () => {
+    const r = renderRN(<FilesTab />);
     await flush();
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/folder',
-      params: { hostId: H, path: '/etc' },
+    actSync(() => findHost(r.root, byTestId('files-search')).props.onPress());
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/open-file',
+      params: { kind: 'files', hostId: H, typing: '1' },
     });
   });
 
@@ -281,6 +291,25 @@ describe('favourites from the ⋯ menus', () => {
     expect(again).toHaveBeenLastCalledWith({ favouriteFiles: { [H]: [] } });
   });
 
+  it('finds in the file from the ⋯ menu, and offers no Find for a picture', () => {
+    const onFind = vi.fn();
+    const r = renderRN(
+      <FileMenu
+        hostId={H}
+        path="/p/a.md"
+        onFind={onFind}
+        onRenamed={() => {}}
+        onDeleted={() => {}}
+      />,
+    );
+    tap(r, 'file-menu');
+    tap(r, 'file-menu-find');
+    expect(onFind).toHaveBeenCalledTimes(1);
+    const picture = menu('/p/pic.png');
+    tap(picture, 'file-menu');
+    expect(queryHost(picture.root, byTestId('file-menu-find'))).toBeNull();
+  });
+
   it('adds a folder', () => {
     const update = settings({});
     const r = renderRN(<FolderMenu hostId={H} path="/p" onCreated={() => {}} />);
@@ -313,7 +342,7 @@ describe('favourites from the ⋯ menus', () => {
   });
 });
 
-describe('the file screen', () => {
+describe('a file in the Files tab', () => {
   const open = async (path: string) => {
     vi.spyOn(api, 'hostFileRead').mockResolvedValue({
       path,
@@ -322,8 +351,8 @@ describe('the file screen', () => {
       version: 'v1',
     });
     vi.spyOn(api, 'hostFileHead').mockResolvedValue({ path, hasBaseline: true, content: 'hell' });
-    __setLocalSearchParams({ hostId: H, path, line: '3' });
-    const r = renderRN(<FileScreen />);
+    useTabsStore.getState().open(FILES_SUBJECT, { kind: 'file', hostId: H, path, line: 3 });
+    const r = renderRN(<FilesTab />);
     await flush();
     return r;
   };
@@ -344,10 +373,77 @@ describe('the file screen', () => {
     expect(calls).toContain('{"type":"baseline","text":"hell"}');
   });
 
-  it('remembers the file, for Recent and for the tab to reopen', async () => {
+  it('remembers the file for Recent, and takes the link’s jump once', async () => {
     await open('/p/a.md');
     expect(useNavStore.getState().recents[H]).toEqual(['/p/a.md']);
-    expect(useNavStore.getState().last).toEqual({ hostId: H, path: '/p/a.md', kind: 'file' });
+    expect(openFiles(FILES_SUBJECT)[0]!.line).toBeUndefined();
+  });
+
+  it('Back shows the first tab and keeps the file as a tab; closing it removes it', async () => {
+    const r = await open('/p/a.md');
+    actSync(() => findHost(r.root, byTestId('files-back')).props.onPress());
+    expect(useTabsStore.getState().workspaces[0]!.activeId).toBe('first');
+    expect(openFiles(FILES_SUBJECT)).toHaveLength(1);
+    expect(routerMock.back).not.toHaveBeenCalled();
+    const tab = useTabsStore.getState().workspaces[0]!.tabs[1]!.id;
+    actSync(() => useTabsStore.getState().activate(FILES_SUBJECT, tab));
+    actSync(() => findHost(r.root, byTestId('tab-close')).props.onPress());
+    await flush();
+    expect(openFiles(FILES_SUBJECT)).toEqual([]);
+  });
+
+  it('closing asks the page for its last text before the page goes, and saves it', async () => {
+    const write = vi
+      .spyOn(api, 'hostFileWrite')
+      .mockResolvedValue({ path: '/p/a.md', size: 6, version: 'v2' });
+    const r = await open('/p/a.md');
+    const page = findHost(r.root, byTestId('file-editor')).props;
+    const send = (m: object) =>
+      actSync(() => page.onMessage({ nativeEvent: { data: JSON.stringify(m) } }));
+    send({ type: 'ready' });
+    send({ type: 'dirty' });
+    actSync(() => findHost(r.root, byTestId('tab-close')).props.onPress());
+    expect(openFiles(FILES_SUBJECT)).toHaveLength(1);
+    send({ type: 'text', id: 1, text: 'typed just now' });
+    await flush();
+    expect(openFiles(FILES_SUBJECT)).toEqual([]);
+    expect(write).toHaveBeenCalledWith(H, expect.objectContaining({ content: 'typed just now' }));
+  });
+
+  it('opens a file again at the line and scroll it was left at', async () => {
+    const first = await open('/p/a.md');
+    const page = findHost(first.root, byTestId('file-editor')).props;
+    const send = (m: object) =>
+      actSync(() => page.onMessage({ nativeEvent: { data: JSON.stringify(m) } }));
+    send({ type: 'ready' });
+    send({ type: 'cursor', line: 40, col: 2 });
+    send({ type: 'scroll', top: 812 });
+    actSync(() => first.unmount());
+    __resetWebView();
+    const again = renderRN(<FilesTab />);
+    await flush();
+    actSync(() =>
+      findHost(again.root, byTestId('file-editor')).props.onMessage({
+        nativeEvent: { data: '{"type":"ready"}' },
+      }),
+    );
+    expect(__injected.join('\n')).toContain('"line":40,"top":812');
+  });
+
+  it('saves the file when its tab is left', async () => {
+    const write = vi
+      .spyOn(api, 'hostFileWrite')
+      .mockResolvedValue({ path: '/p/a.md', size: 6, version: 'v2' });
+    const r = await open('/p/a.md');
+    const page = findHost(r.root, byTestId('file-editor')).props;
+    const send = (m: object) =>
+      actSync(() => page.onMessage({ nativeEvent: { data: JSON.stringify(m) } }));
+    send({ type: 'ready' });
+    send({ type: 'dirty' });
+    send({ type: 'text', id: 0, text: 'hello!' });
+    actSync(() => findHost(r.root, byTestId('files-back')).props.onPress());
+    await flush();
+    expect(write).toHaveBeenCalledWith(H, expect.objectContaining({ content: 'hello!' }));
   });
 
   it('starts autosave when the page reports a change, and reports Saved after', async () => {

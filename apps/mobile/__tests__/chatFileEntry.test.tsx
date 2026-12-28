@@ -1,79 +1,60 @@
-// Opening files from a chat: the link_file card, a file-changing tool row and the header's folder button.
+// Opening files from a chat: the link_file card and a file-changing tool row.
 
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useChatStore } from '@patch/client';
-import { ChatHeader } from '../src/components/chat/ChatHeader';
+import { useNavStore } from '@patch/client';
+import { SubjectContext } from '../src/lib/workspace';
+import { openFiles, resetTabs } from './testUtils/tabs';
 import { LinkFileCard } from '../src/components/chat/timeline/FileCards';
 import { OpenFileRow } from '../src/components/chat/timeline/toolParts';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
-import { actSync, byTestId, findHost, queryHost, renderRN } from './testUtils/render';
+import { actSync, byTestId, findHost, renderRN } from './testUtils/render';
 
-beforeEach(() => __resetRouterMock());
+beforeEach(() => {
+  __resetRouterMock();
+  resetTabs();
+});
+
+const CHAT = { kind: 'chat', chatId: 'c1' } as const;
+const inChat = (el: React.ReactElement): React.ReactElement => (
+  <SubjectContext.Provider value={CHAT}>{el}</SubjectContext.Provider>
+);
 
 const link = { name: 'a.md', absPath: '/p/a.md', isDirectory: false };
 const press = (root: ReturnType<typeof renderRN>['root']) =>
   actSync(() => findHost(root, (n) => typeof n.props.onPress === 'function').props.onPress());
 
 describe('the link_file card', () => {
-  it('opens the file, or the folder, on the chat’s host', () => {
-    press(renderRN(<LinkFileCard link={link} hostId="h1" />).root);
+  it('opens the file as a tab of the chat, and the folder in Open a file', () => {
+    press(renderRN(inChat(<LinkFileCard link={link} hostId="h1" />)).root);
+    expect(openFiles(CHAT)).toEqual([{ kind: 'file', hostId: 'h1', path: '/p/a.md' }]);
+    press(
+      renderRN(
+        inChat(<LinkFileCard link={{ ...link, absPath: '/p', isDirectory: true }} hostId="h1" />),
+      ).root,
+    );
     expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/file',
-      params: { hostId: 'h1', path: '/p/a.md' },
+      pathname: '/open-file',
+      params: { kind: 'chat', id: 'c1', hostId: 'h1', browse: '/p' },
     });
+  });
+
+  it('opens a folder in the Files tab when it is not in a chat', () => {
     press(
       renderRN(<LinkFileCard link={{ ...link, absPath: '/p', isDirectory: true }} hostId="h1" />)
         .root,
     );
-    expect(routerMock.push).toHaveBeenLastCalledWith({
-      pathname: '/files/folder',
-      params: { hostId: 'h1', path: '/p' },
-    });
+    expect(useNavStore.getState().trail).toEqual([{ hostId: 'h1', path: '/p', top: 0 }]);
+    expect(routerMock.navigate).toHaveBeenCalledWith('/(tabs)/files');
   });
 });
 
 describe('a file-changing tool row', () => {
   it('opens the file where the change is', () => {
-    const r = renderRN(<OpenFileRow hostId="h1" path="/p/a.ts" at={{ find: 'const y' }} />);
+    const r = renderRN(inChat(<OpenFileRow hostId="h1" path="/p/a.ts" at={{ find: 'const y' }} />));
     actSync(() => findHost(r.root, byTestId('tool-call-open-file')).props.onPress());
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/file',
-      params: { hostId: 'h1', path: '/p/a.ts', find: 'const y' },
-    });
-  });
-});
-
-describe('the chat header’s folder button', () => {
-  const row = (folder: string, hostId: string) =>
-    ({
-      chatId: 'c1',
-      name: 'x',
-      folder,
-      hostId,
-      chatStatus: { state: 'idle', since: 0 },
-      status: 'active',
-      pinned: false,
-      lastUpdated: 1,
-      todos: [],
-    }) as never;
-  beforeEach(() => useChatStore.getState()._reset());
-
-  it('opens the chat’s folder on its host', () => {
-    const r = renderRN(
-      <ChatHeader chatId="c1" row={row('/p/bus', 'h1')} title="x" onToggleFind={() => {}} />,
-    );
-    actSync(() => findHost(r.root, byTestId('chat-folder-open')).props.onPress());
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/folder',
-      params: { hostId: 'h1', path: '/p/bus' },
-    });
-  });
-
-  it('is absent for a chat with no folder', () => {
-    const r = renderRN(
-      <ChatHeader chatId="c1" row={row('', 'h1')} title="x" onToggleFind={() => {}} />,
-    );
-    expect(queryHost(r.root, byTestId('chat-folder-open'))).toBeNull();
+    expect(openFiles(CHAT)).toEqual([
+      { kind: 'file', hostId: 'h1', path: '/p/a.ts', find: 'const y' },
+    ]);
   });
 });

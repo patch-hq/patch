@@ -9,12 +9,14 @@ import {
   Copy,
   Eraser,
   Eye,
+  FileSearch,
   EyeOff,
   GitFork,
   ListPlus,
   Phone,
   Pin,
   Plus,
+  Search,
   Power,
   ScrollText,
   ShieldOff,
@@ -28,6 +30,8 @@ import {
 
 export const CHAT_MENU_ICONS: Record<string, LucideIcon> = {
   call: Phone,
+  'open-file': FileSearch,
+  find: Search,
   'new-chat': Plus,
   'manager-settings': SlidersHorizontal,
   'auto-notify': Bell,

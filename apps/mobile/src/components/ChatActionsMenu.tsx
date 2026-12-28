@@ -8,9 +8,10 @@
 // - Read aloud turns read-everything on or off for this device (ticked when on).
 // - New chat opens the type-first new-chat screen already set to THIS chat's
 //   folder on THIS chat's host. Nothing is created until the first send.
+// - Open a file pushes the Open a file screen; Find in chat opens the find bar.
 // - Tools and Threads push their full-screen pages; the Manager's
 //   menu adds Manager settings.
-// - Set goal… / Add tasks summon the status rows; Loop or wake… opens its sheet.
+// - Set goal… opens the goal editor; Add tasks summons the status rows; Loop or wake… opens its sheet.
 // - Disable / Enable and Clear context are the special-thread switches, same
 //   routes as web; the Manager's Auto-notify is the account-wide reach.
 // - Snooze / Archive call the very functions the Chats-tab row tools call.
@@ -48,6 +49,7 @@ import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
 import { confirmArchive } from '../lib/confirmArchive';
 import { showGoalEditor } from './goal/GoalEditorSheet';
+import { useOpenFileScreen } from '../lib/workspace';
 
 /** Items whose test handles predate the grouped menu. */
 const TEST_IDS: Readonly<Record<string, string>> = {
@@ -63,12 +65,15 @@ function chatToolsRoute(chatId: string): `/chats/${string}/tools` {
 export function ChatActionsMenu({
   chatId,
   row,
+  onFind,
 }: {
   chatId: string;
   row: ChatRow | undefined;
+  onFind(): void;
 }): ReactElement {
   const colors = useTheme();
   const router = useRouter();
+  const openFileScreen = useOpenFileScreen();
   const readAloud = useExperimental('experimentalReadAloud');
   const menu = usePopover();
   const readAll = useReadAloud((s) => s.readAll);
@@ -131,6 +136,12 @@ export function ChatActionsMenu({
 
   const onSelect = (id: string): void => {
     switch (id) {
+      case 'open-file':
+        openFileScreen();
+        return;
+      case 'find':
+        onFind();
+        return;
       case 'new-chat':
         openNewChatHere(router, chatId, row);
         return;

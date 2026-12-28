@@ -23,6 +23,7 @@ import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/cl
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { FILES_SUBJECT, openFiles, resetTabs } from './testUtils/tabs';
 import { resetSkillFilesCache } from '../src/lib/useSkillFiles';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));
@@ -71,6 +72,7 @@ function tapAt(r: ReactTestRenderer, caret: number): void {
   selectCaret(r, caret);
 }
 
+beforeEach(resetTabs);
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
@@ -172,10 +174,9 @@ describe('Composer — skill chips (mobile)', () => {
     });
     update(r, <Composer chatId="c1" folder="work" />);
     tapAt(r, 8);
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/file',
-      params: { hostId: 'd1', path: '/home/tom/.claude/skills/plant/SKILL.md' },
-    });
+    expect(openFiles(FILES_SUBJECT).map((f) => f.path)).toEqual([
+      '/home/tom/.claude/skills/plant/SKILL.md',
+    ]);
   });
 
   it('a caret that no press placed opens nothing', async () => {
