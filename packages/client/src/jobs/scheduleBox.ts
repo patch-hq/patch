@@ -149,6 +149,8 @@ export function limitsText(draft: JobDraft, ctx: FormContext): string | null {
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
+const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
+
 /** The next time the job would run, from its schedule and its active time. Null when it cannot say. */
 export function nextRun(draft: JobDraft, ctx: FormContext): number | null {
   const now = nowOf(ctx);
@@ -180,6 +182,9 @@ export function nextRun(draft: JobDraft, ctx: FormContext): number | null {
     );
     if (at === null) return null;
     if (stop !== null && at > stop) return null;
+    // A schedule that never lands in the active time (07:00 Mondays, 09:00 to 17:00) has no next run: say so
+    // within a year rather than after thousands of searches, which froze the form on every keystroke.
+    if (at - now > YEAR_MS) return null;
     if (!draft.window || inRunWindow(draft.window, at)) return at;
     after = at;
   }

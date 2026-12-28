@@ -7,6 +7,7 @@ import {
   insertValues,
   keyText,
   nearestName,
+  previewParts,
   previewPrompt,
   renderTemplate,
   runWords,
@@ -294,6 +295,16 @@ describe('preview', () => {
   });
   it('values with no sample yet are empty', () => {
     expect(previewPrompt('[{{gate.stdout}}]', { ...checked, test: undefined })).toBe('[]');
+  });
+  it('previewParts says which text was filled in, and reads as previewPrompt does', () => {
+    const text = 'Say what is new:\n\n{{gate.stdout}}\n{{#payload.nope}}x{{/payload.nope}}';
+    const parts = previewParts(text, checked)!;
+    expect(parts.map((p) => p.text).join('')).toBe(previewPrompt(text, checked));
+    expect(parts.filter((p) => p.filled).map((p) => p.text)).toEqual(['./beach.jpg\n./dog.jpg']);
+    expect(previewParts('{{#a}}', webhook)).toBeNull();
+    expect(previewParts('[{{gate.stdout}}]', { ...checked, test: undefined })).toEqual([
+      { text: '[]', filled: false },
+    ]);
   });
 });
 

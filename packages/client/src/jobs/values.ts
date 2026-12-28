@@ -329,3 +329,49 @@ export function previewPrompt(template: string, ctx: ValueContext): string | nul
     throw err;
   }
 }
+
+/** A piece of the preview: text from the prompt itself, or a value filled in. */
+export interface PreviewPart {
+  text: string;
+  filled: boolean;
+}
+
+const OPEN = '\u0001';
+const CLOSE = '\u0002';
+
+/** Mark every non-empty value in the view, so the rendered text says which of it was filled in. Truthiness is unchanged. */
+function marked(v: unknown): unknown {
+  if (typeof v === 'string') return v === '' ? v : `${OPEN}${v}${CLOSE}`;
+  if (typeof v === 'number') return v !== 0 && Number.isFinite(v) ? `${OPEN}${v}${CLOSE}` : v;
+  if (Array.isArray(v)) return v.map(marked);
+  if (typeof v === 'object' && v !== null) {
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, marked(x)]));
+  }
+  return v;
+}
+
+/** `previewPrompt`, split into the prompt's own text and the values filled into it, in order. Null when the template does not parse. */
+export function previewParts(template: string, ctx: ValueContext): PreviewPart[] | null {
+  let text: string;
+  try {
+    text = renderTemplate(template, marked(sampleView(ctx)));
+  } catch (err) {
+    if (err instanceof TemplateError) return null;
+    throw err;
+  }
+  const parts: PreviewPart[] = [];
+  let filled = false;
+  let at = '';
+  const flush = (): void => {
+    if (at !== '') parts.push({ text: at, filled });
+    at = '';
+  };
+  for (const ch of text) {
+    if (ch === OPEN || ch === CLOSE) {
+      flush();
+      filled = ch === OPEN;
+    } else at += ch;
+  }
+  flush();
+  return parts;
+}
