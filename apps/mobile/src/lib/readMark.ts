@@ -10,8 +10,8 @@ export function markChatRead(chatId: string): void {
   void submitChange('chat.read', { chatId });
 }
 
-/** While the chat is open, the app in front and the chat unread, mark it read once per new agent message. */
-export function useMarkOpenChatRead(chatId: string): void {
+/** While the chat is in front (not behind one of its files), the app in front and the chat unread, mark it read once per new agent message. */
+export function useMarkOpenChatRead(chatId: string, inFront: boolean): void {
   const [foreground, setForeground] = React.useState(AppState.currentState === 'active');
   React.useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setForeground(s === 'active'));
@@ -23,6 +23,6 @@ export function useMarkOpenChatRead(chatId: string): void {
     return row !== undefined && isUnread(row);
   });
   React.useEffect(() => {
-    if (foreground && unread) markChatRead(chatId);
-  }, [chatId, foreground, unread, lastMessageSeq]);
+    if (foreground && inFront && unread) markChatRead(chatId);
+  }, [chatId, foreground, inFront, unread, lastMessageSeq]);
 }

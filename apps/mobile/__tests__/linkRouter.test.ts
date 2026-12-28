@@ -65,6 +65,13 @@ describe('routeLink — everything else', () => {
     'patch://settings/no-such-page',
     'patch://screen',
     'patch://pads/p1',
+    // The file screens are tabs of a workspace, not routes: no link reaches them, even by their old paths.
+    'patch://files/file?hostId=h&path=%2Fa',
+    'patch://files/folder?hostId=h&path=%2Fa',
+    'patch:///files/file?hostId=h&path=%2Fa',
+    '/files/file?hostId=h&path=%2Fa',
+    '/files/folder?hostId=h&path=%2Fa',
+    'patch://open-file?kind=files',
     'intent://scan/#Intent;scheme=zxing;end',
     'tel:+441234567890',
     'sms:+441234567890?body=hi',

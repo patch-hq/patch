@@ -3,7 +3,7 @@
 // the primary action sits under the thumb for one-handed use. Files is an
 // ordinary tab to its right, drawn like Chats/Jobs/Settings.
 
-import { useExperimental } from '@patch/client';
+import { FIRST_TAB, useExperimental, useNavStore, useWorkspace } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View, type ColorValue } from 'react-native';
 import { Redirect, Tabs, useRouter } from 'expo-router';
@@ -21,6 +21,7 @@ import { usePopover } from '../../src/components/ui/Popover';
 import { fixed, fonts, radii, textMin, useTheme } from '../../src/lib/theme';
 import { getRoute } from '../../src/config';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { FILES, showFirstTab } from '../../src/lib/workspace';
 
 /** The tab bar's drawn height (its `tabBarStyle.height`) — the pill floats above it. */
 const TAB_BAR_HEIGHT = 64;
@@ -100,7 +101,15 @@ function TabLabel({
 export default function TabLayout(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
+  // A file open in the Files tab fills the screen; folders keep the bar.
+  const filesWorkspace = useWorkspace(FILES);
+  const fileFilling = filesWorkspace !== undefined && filesWorkspace.activeId !== FIRST_TAB;
   if (getRoute() === null) return <Redirect href="/pair" />;
+  const tabBarStyle = {
+    backgroundColor: colors.paperRaised,
+    borderTopColor: colors.lineSoft,
+    height: TAB_BAR_HEIGHT,
+  };
   return (
     <View style={{ flex: 1 }}>
       <Tabs
@@ -111,11 +120,7 @@ export default function TabLayout(): React.ReactElement {
           headerShown: false,
           tabBarActiveTintColor: colors.leaf,
           tabBarInactiveTintColor: colors.ink3,
-          tabBarStyle: {
-            backgroundColor: colors.paperRaised,
-            borderTopColor: colors.lineSoft,
-            height: TAB_BAR_HEIGHT,
-          },
+          tabBarStyle,
           tabBarLabel: TabLabel,
         }}
       >
@@ -153,8 +158,17 @@ export default function TabLayout(): React.ReactElement {
         />
         <Tabs.Screen
           name="files"
+          // Tapping the tab while on it goes back to its top level.
+          listeners={({ navigation }) => ({
+            tabPress: () => {
+              if (!navigation.isFocused()) return;
+              useNavStore.getState().trailCutTo(-1);
+              showFirstTab(FILES);
+            },
+          })}
           options={{
             title: 'Files',
+            tabBarStyle: fileFilling ? { display: 'none' } : tabBarStyle,
             tabBarIcon: ({ color, size }) => <Folder size={size} color={color} />,
           }}
         />

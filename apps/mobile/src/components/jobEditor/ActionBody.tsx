@@ -1,9 +1,8 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
-import { useRouter } from 'expo-router';
 import { withAction, withChatMode, permissionModeLabel } from '@patch/client';
 import { resolvePermissionModeForModel, type PermissionMode } from '@patch/wire';
-import { fileRoute } from '../../lib/filesRoutes';
+import { useOpenFile } from '../../lib/workspace';
 import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
 import { PERMISSION_MODE_ORDER, offeredPermissionModes } from '../../lib/permissionModes';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
@@ -36,7 +35,7 @@ function SkillEditLink({
   hostId: string;
 }) {
   const colors = useTheme();
-  const router = useRouter();
+  const openFile = useOpenFile();
   const target = resolveSkillEditTarget({ skill, paths, hostId });
   if (target === null) return null;
   if ('reason' in target) {
@@ -50,10 +49,7 @@ function SkillEditLink({
     );
   }
   return (
-    <Pressable
-      onPress={() => router.push(fileRoute(target.hostId, target.path))}
-      style={{ marginTop: space.xs }}
-    >
+    <Pressable onPress={() => openFile(target.hostId, target.path)} style={{ marginTop: space.xs }}>
       <Text
         testID="job-skill-edit"
         style={{ color: colors.leaf, fontSize: textMin, fontFamily: fonts.bodyBold }}

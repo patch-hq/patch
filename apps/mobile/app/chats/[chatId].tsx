@@ -11,7 +11,7 @@ import { useChatStatus } from '../../src/components/chat/status/useChatStatus';
 import { ComposerArea } from '../../src/components/chat/ComposerArea';
 import { SubscribedRows } from '../../src/components/chat/SubscribedRows';
 import { MessageActionsHost } from '../../src/components/MessageActions';
-import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Transcript } from '../../src/components/chat/Transcript';
 import { deriveChatTitle } from '../../src/lib/labels';
 import { getRoute } from '../../src/config';
@@ -19,12 +19,15 @@ import { goHome } from '../../src/lib/goBack';
 import { parseSeqParam } from '../../src/lib/chatJump';
 import { useChatFind } from '../../src/components/chat/useChatFind';
 import { useChatOpen } from '../../src/components/chat/useChatOpen';
-import { useChatLookup, useChatStore, useReadEverything } from '@patch/client';
+import { useChatLookup, useChatStore, useReadEverything, type Subject } from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
 import { useReadAloud } from '../../src/lib/readAloud';
 import { useVoiceStore } from '../../src/stores/voiceStore';
 import { ChatHostContext } from '../../src/lib/fileLink';
 import { useTheme } from '../../src/lib/theme';
+import { TabRow } from '../../src/components/workspace/TabRow';
+import { WorkspaceHost } from '../../src/components/workspace/WorkspaceHost';
+import { showFirstTab, usePaneActive } from '../../src/lib/workspace';
 import { useTranscriptRows } from '../../src/components/chat/useTranscriptRows';
 import { useTranscriptScroll } from '../../src/components/chat/useTranscriptScroll';
 
@@ -49,11 +52,19 @@ export default function ChatDetailScreen(): React.ReactElement {
 // not-found with no composer or call button to send anything anywhere else.
 function ChatDetailGate({ chatId }: { chatId: string }): React.ReactElement {
   const lookup = useChatLookup(chatId);
+  const subject = React.useMemo<Subject>(() => ({ kind: 'chat', chatId }), [chatId]);
+  // The name is all the workspace asks of the chat: what it streams redraws the chat's tab, never the files.
+  const title = useChatStore((s) => {
+    const row = s.chats[chatId];
+    return row ? deriveChatTitle(row) : 'Chat';
+  });
+  // Coming to a chat shows the chat, with the files left open in it as tabs beside it.
+  React.useLayoutEffect(() => showFirstTab(subject), [subject]);
   if (lookup.phase !== 'found') return <ChatNotFound chatId={chatId} lookup={lookup} />;
-  return <ChatDetailBody />;
+  return <WorkspaceHost subject={subject} label={title} first={<ChatTab />} />;
 }
 
-function ChatDetailBody(): React.ReactElement {
+function ChatTab(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   // `seq`: opened from a search hit (spec/03 § Chat search), land on that message. `justCreated`: the reveal
@@ -64,20 +75,24 @@ function ChatDetailBody(): React.ReactElement {
   useLeaveWhenArchivedElsewhere(chatId, router, '/(tabs)/chats');
   const routerRef = React.useRef(router);
   routerRef.current = router;
-  // The hardware/gesture back goes home too, not to the previous screen.
-  React.useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      goHome(routerRef.current);
-      return true;
-    });
-    return () => sub.remove();
-  }, []);
+  // The hardware/gesture back goes home too, not to the previous screen; behind a file it is the file's.
+  const inFront = usePaneActive();
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!inFront) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        goHome(routerRef.current);
+        return true;
+      });
+      return () => sub.remove();
+    }, [inFront]),
+  );
 
-  useChatOpen(chatId, row);
+  useChatOpen(chatId, row, inFront);
   const transcript = useTranscriptRows(chatId, row);
   // A live call reads the replies itself; a second reader would talk over it.
   const callLive = useVoiceStore((s) => s.activeSession !== null);
-  useReadEverything(useReadAloud, chatId, transcript.timeline, callLive);
+  useReadEverything(useReadAloud, chatId, transcript.timeline, callLive || !inFront);
   const scroll = useTranscriptScroll({
     chatId,
     timeline: transcript.timeline,
@@ -104,7 +119,8 @@ function ChatDetailBody(): React.ReactElement {
   return (
     <ChatHostContext.Provider value={row?.hostId ?? null}>
       <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
-        <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
+        <ChatHeader chatId={chatId} row={row} title={title} onFind={find.toggle} />
+        <TabRow />
         <FolderTrustChip row={row} />
         {find.open ? <ChatFindBar {...find.barProps} /> : null}
         <ChatStatus chatId={chatId} status={status} />

@@ -11,9 +11,13 @@ import { getWs } from '../../api/ws';
 import { useMarkOpenChatRead } from '../../lib/readMark';
 import { useUiStore } from '../../stores/uiStore';
 
-/** Everything that happens because a chat is open: snooze-back, active chat, focus report, history. */
-export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
-  useMarkOpenChatRead(chatId);
+/**
+ * Everything that happens because a chat is open: snooze-back, active chat, focus report, history. A chat
+ * behind one of its files is open but not in front: it is not being read, so it is not the active chat, is not
+ * reported as focused and marks nothing read.
+ */
+export function useChatOpen(chatId: string, row: ChatRow | undefined, inFront: boolean): void {
+  useMarkOpenChatRead(chatId, inFront);
   // spec/04 § Snooze → Back: opening a chat that came back from a snooze clears the Back state for its whole
   // set. The host does the clearing; this only says the chat was opened.
   const backSetId = row ? (backRecord(row.snoozeRecords)?.setId ?? null) : null;
@@ -25,6 +29,7 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
   }, [chatId, backSetId]);
 
   React.useEffect(() => {
+    if (!inFront) return;
     useActiveChatStore.getState().setActiveChat(chatId);
     // Reading the chat clears its notifications: on open, and when the app returns to the foreground.
     const clear = () =>
@@ -39,13 +44,15 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
       sub.remove();
       useActiveChatStore.getState().setActiveChat(null);
     };
-  }, [chatId]);
+  }, [chatId, inFront]);
 
   // spec/09 § `### push` — tell the server which chat is in front, so a notification for any OTHER chat
   // still reaches the user and a chat's needs-you reminders stop once it is opened. Only while this screen is
-  // focused and the app foregrounded: a screen pushed over the chat (a Pad, a file) is not the chat open.
+  // focused, its chat tab showing and the app foregrounded: a screen pushed over the chat (a Pad) or a file
+  // tab in front of it is not the chat open.
   useFocusEffect(
     React.useCallback(() => {
+      if (!inFront) return;
       const reportFocus = (open: boolean) =>
         getWs().safeSend({ type: 'chat.focus_change', chatId: open ? chatId : null });
       if (AppState.currentState === 'active') reportFocus(true);
@@ -54,7 +61,7 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
         sub.remove();
         reportFocus(false);
       };
-    }, [chatId]),
+    }, [chatId, inFront]),
   );
 
   // spec/15 § Batch view — opening a chat anywhere counts; the server no-ops unless `chatId` is in the

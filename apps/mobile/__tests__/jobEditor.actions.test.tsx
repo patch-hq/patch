@@ -21,8 +21,8 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { fileRoute } from '../src/lib/filesRoutes';
+import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import { FILES_SUBJECT, openFiles, resetTabs } from './testUtils/tabs';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
 import { lightColors } from '../src/lib/theme';
@@ -53,6 +53,7 @@ const createJobSpy = vi.fn();
 const patchJobSpy = vi.fn();
 const listJobsSpy = vi.fn();
 
+beforeEach(resetTabs);
 beforeEach(() => {
   clearDeviceCopies();
   resetOutbox();
@@ -319,9 +320,9 @@ describe('JobEditor — Skill Edit link', () => {
     const edit = findHost(r.root, byTestId('job-skill-edit'));
     expect(edit).toBeDefined();
     findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'Edit')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith(
-      fileRoute(HOST, '/home/tom/.claude/skills/life-coach/SKILL.md'),
-    );
+    expect(openFiles(FILES_SUBJECT)).toEqual([
+      { kind: 'file', hostId: HOST, path: '/home/tom/.claude/skills/life-coach/SKILL.md' },
+    ]);
   });
 
   it("for a message action, links through the RECIPIENT chat's host, not the spawn host", async () => {
@@ -349,9 +350,13 @@ describe('JobEditor — Skill Edit link', () => {
     await flush();
     pickOption(r, 'job-skill', 'life-coach');
     findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'Edit')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith(
-      fileRoute('other-host', '/home/tom/chatfolder/.claude/skills/life-coach/SKILL.md'),
-    );
+    expect(openFiles(FILES_SUBJECT)).toEqual([
+      {
+        kind: 'file',
+        hostId: 'other-host',
+        path: '/home/tom/chatfolder/.claude/skills/life-coach/SKILL.md',
+      },
+    ]);
   });
 });
 

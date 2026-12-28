@@ -8,7 +8,7 @@ import { childPath } from '../../lib/filePaths';
 import { useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 import { usePopover } from '../ui/Popover';
-import { HeaderButton } from './FilesHeader';
+import { HeaderButton } from '../ScreenHeader';
 import { NameDialog } from './NameDialog';
 
 type Step = 'file' | 'folder' | null;

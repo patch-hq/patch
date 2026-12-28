@@ -51,14 +51,14 @@ type Kind = AboutKind | 'context';
 export interface StatusEntry {
   kind: Kind;
   text: string;
-  /** Beside the text: the goal's position, or tasks done of all. */
+  /** Beside the text: tasks done of all. */
   count?: string | undefined;
   warn?: boolean | undefined;
 }
 
 const own = (kind: Kind, text: string, count?: string): StatusEntry => ({ kind, text, count });
 
-/** The chat's about entries (its goal has the header's own button), then what only the phone adds: the task list to summon and provider context. */
+/** The chat's about entries (its goal is the strip's own chip), then what only the phone adds: the task list to summon and provider context. */
 export function aboutEntries(ctx: AboutContext, view: ChatStatusView): StatusEntry[] {
   const { queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
   const queued = queuedTasks ? ` · ${queuedTasks} queued` : '';

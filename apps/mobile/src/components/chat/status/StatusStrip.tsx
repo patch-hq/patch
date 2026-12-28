@@ -8,7 +8,8 @@ import type { StatusItem } from './types';
 export const BACKGROUND = 'background';
 export const ARTIFACTS = 'artifact';
 
-const chipStyle = (raised: string) =>
+/** The look of one thing on the strip. */
+export const stripChip = (raised: string) =>
   ({
     flexDirection: 'row',
     alignItems: 'center',
@@ -29,7 +30,7 @@ function AboutChip({ item, onPress }: { item: StatusItem; onPress: () => void })
       accessibilityRole="button"
       accessibilityLabel={item.summary}
       onPress={onPress}
-      style={[chipStyle(colors.paperRaised), { maxWidth: 220, flexShrink: 1 }]}
+      style={[stripChip(colors.paperRaised), { maxWidth: 220, flexShrink: 1 }]}
     >
       <Icon size={14} color={tone} />
       <Text numberOfLines={1} style={{ ...typography.meta, flexShrink: 1, color: tone }}>
@@ -65,7 +66,7 @@ function CountChip({
       accessibilityRole="button"
       accessibilityLabel={`${n} ${label}`}
       onPress={onPress}
-      style={chipStyle(colors.paperRaised)}
+      style={stripChip(colors.paperRaised)}
     >
       <Icon size={14} color={colors.ink2} />
       <Text style={{ ...typography.meta, color: colors.ink2, fontVariant: ['tabular-nums'] }}>
@@ -76,23 +77,23 @@ function CountChip({
 }
 
 /**
- * One row: the goal, which flexes and truncates; the counts of background work and of artifacts
- * and pads; then what the chat is about, scrolling when it does not fit.
+ * One row: the goal; the counts of background work and of artifacts and pads; then what the chat is about,
+ * scrolling when it does not fit.
  */
 export function StatusStrip({
+  goal,
   about,
   backgroundCount,
   artifactCount,
   onOpen,
 }: {
+  goal: React.ReactNode;
   about: StatusItem[];
   backgroundCount: number;
   artifactCount: number;
   /** Opens the sheet at a section. */
   onOpen: (section: string) => void;
 }): ReactElement {
-  const goal = about[0]?.id === 'goal' ? about[0] : undefined;
-  const rest = goal ? about.slice(1) : about;
   return (
     <View
       testID="status-strip"
@@ -104,7 +105,7 @@ export function StatusStrip({
         marginBottom: space.sm,
       }}
     >
-      {goal ? <AboutChip item={goal} onPress={() => onOpen(goal.id)} /> : null}
+      {goal}
       <CountChip
         id={BACKGROUND}
         label="running in the background"
@@ -125,7 +126,7 @@ export function StatusStrip({
         style={{ flexShrink: 1 }}
         contentContainerStyle={{ gap: space.sm }}
       >
-        {rest.map((item) => (
+        {about.map((item) => (
           <AboutChip key={item.id} item={item} onPress={() => onOpen(item.id)} />
         ))}
       </ScrollView>

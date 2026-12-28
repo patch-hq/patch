@@ -20,6 +20,8 @@ import { useUiStore } from '../../stores/uiStore';
 
 export interface FileEditorHandle {
   find(): void;
+  /** Bring a line into view, with the cursor on it. */
+  goTo(line: number): void;
   /** Leaving: resolves once the page's latest text is held, ready to be saved. */
   flush(): Promise<void>;
 }
@@ -29,10 +31,12 @@ export const FileEditor = React.forwardRef<
   {
     hostId: string;
     path: string;
-    at?: { line?: number; find?: string };
+    at?: { line?: number; find?: string; top?: number };
+    /** How far the page is scrolled, once it settles. */
+    onScroll(top: number): void;
     onCursor(position: { line: number; col: number }): void;
   }
->(function FileEditor({ hostId, path, at, onCursor }, ref) {
+>(function FileEditor({ hostId, path, at, onCursor, onScroll }, ref) {
   const colors = useTheme();
   const web = React.useRef<React.ComponentRef<typeof WebView>>(null);
   const ready = React.useRef(false);
@@ -51,6 +55,7 @@ export const FileEditor = React.forwardRef<
         send,
         edit: (source) => useFilesStore.getState().edit(hostId, path, source),
         onCursor,
+        onScroll,
         onChunks: () => {},
         onError: (message) =>
           useUiStore
@@ -62,7 +67,11 @@ export const FileEditor = React.forwardRef<
 
   React.useImperativeHandle(
     ref,
-    () => ({ find: () => send({ type: 'find' }), flush: () => bridge.flush() }),
+    () => ({
+      find: () => send({ type: 'find' }),
+      goTo: (line) => send({ type: 'goto', line }),
+      flush: () => bridge.flush(),
+    }),
     [send, bridge],
   );
 

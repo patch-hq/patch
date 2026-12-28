@@ -11,6 +11,7 @@ function setup(at?: { line?: number; find?: string }) {
     send: (c) => sent.push(c),
     edit: (source) => edits.push(source),
     onCursor: vi.fn(),
+    onScroll: vi.fn(),
     onChunks: vi.fn(),
     onError: vi.fn(),
   });

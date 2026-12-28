@@ -17,6 +17,7 @@ const PageMessage = z.discriminatedUnion('type', [
   /** The text, answering command `id`, or offered after a typing pause (id 0). */
   z.object({ type: z.literal('text'), id: z.number().int(), text: z.string() }),
   z.object({ type: z.literal('cursor'), line: z.number().int(), col: z.number().int() }),
+  z.object({ type: z.literal('scroll'), top: z.number() }),
   z.object({ type: z.literal('chunks'), count: z.number().int() }),
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
@@ -42,6 +43,8 @@ export type PageCommand =
       doc: string;
       baseline: string | null;
       line?: number;
+      /** How far down to open, over where `line` alone would put it. */
+      top?: number;
       readOnly: boolean;
     }
   | { type: 'set'; doc: string }

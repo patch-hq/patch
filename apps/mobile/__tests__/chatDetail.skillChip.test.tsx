@@ -13,6 +13,9 @@ import { useUiStore } from '../src/stores/uiStore';
 import { hasText } from './testUtils/render';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
+import { openFiles, resetTabs } from './testUtils/tabs';
+import { SubjectContext } from '../src/lib/workspace';
+import type { Subject } from '@patch/client';
 
 const skillsMock = vi.fn();
 vi.mock('../src/api/rest', () => ({
@@ -45,6 +48,7 @@ function sent(content: string): void {
   } as never);
 }
 
+beforeEach(resetTabs);
 beforeEach(async () => {
   vi.clearAllMocks();
   skillsMock.mockReset();
@@ -77,11 +81,15 @@ beforeEach(async () => {
 const NO_DETAILS = { paths: {}, descriptions: {}, frontmatter: {} };
 const SKILL_PATH = '/home/tom/project/.claude/skills/process-bits/SKILL.md';
 
+const CHAT: Subject = { kind: 'chat', chatId: 'c1' };
+
 function chip(name: string): React.ReactElement {
   return (
-    <SkillChipChatContext.Provider value="c1">
-      <SkillChip name={name} />
-    </SkillChipChatContext.Provider>
+    <SubjectContext.Provider value={CHAT}>
+      <SkillChipChatContext.Provider value="c1">
+        <SkillChip name={name} />
+      </SkillChipChatContext.Provider>
+    </SubjectContext.Provider>
   );
 }
 
@@ -142,10 +150,7 @@ describe('Skill chips in sent messages', () => {
     expect(hasText(r.root, 'Process bits')).toBe(true);
     const node = findHost(r.root, byTestId('msg-skill-chip'));
     actSync(() => node.props.onPress());
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/file',
-      params: { hostId: 'h1', path: SKILL_PATH },
-    });
+    expect(openFiles(CHAT).map((f) => f.path)).toEqual([SKILL_PATH]);
   });
 
   it('says why on tap when the host has no file for the skill', async () => {
@@ -190,15 +195,11 @@ describe('Skill chips in sent messages', () => {
     skillsMock.mockReturnValue(new Promise((r) => (answer = r)));
     const r = renderRN(chip('process-bits'));
     actSync(() => findHost(r.root, byTestId('msg-skill-chip')).props.onPress());
-    expect(routerMock.push).not.toHaveBeenCalled();
+    expect(openFiles(CHAT)).toEqual([]);
     await actAsync(async () => {
       answer({ ...NO_DETAILS, skills: ['process-bits'], paths: { 'process-bits': SKILL_PATH } });
       await flush();
     });
-    expect(routerMock.push).toHaveBeenCalledTimes(1);
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/files/file',
-      params: { hostId: 'h1', path: SKILL_PATH },
-    });
+    expect(openFiles(CHAT).map((f) => f.path)).toEqual([SKILL_PATH]);
   });
 });

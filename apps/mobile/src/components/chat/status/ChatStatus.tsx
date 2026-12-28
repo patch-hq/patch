@@ -1,10 +1,13 @@
 // ChatStatus — what the chat says about itself, between the header and the transcript (spec/15 §
 // Chat detail → Status). Only what the user must act on or that is wrong gets a full-width line.
-// Everything else is a strip: the goal, counts of background work and of artifacts, and what the chat is about; each opens a sheet with all of it in full.
+// Everything else is a strip: the goal, counts of background work and of artifacts, and what the chat is
+// about; each opens a sheet with all of it in full.
 // An ordinary chat renders nothing.
 
 import React, { type ReactElement } from 'react';
 import { View } from 'react-native';
+import { useChatStore } from '@patch/client';
+import { GoalStripButton } from '../../goal/GoalStripButton';
 import { useUiStore } from '../../../stores/uiStore';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { AwareLine } from './AwareLine';
@@ -33,6 +36,9 @@ export function ChatStatus({
     if (empty) setFocus(null);
   }, [empty]);
 
+  const row = useChatStore((s) => s.chats[chatId]);
+  const goal = row?.goalSet ? <GoalStripButton row={row} /> : null;
+
   const close = (): void => {
     setFocus(null);
     useUiStore.getState().setTaskAddChatId(null);
@@ -43,8 +49,9 @@ export function ChatStatus({
       {aware.map((item) => (
         <AwareLine key={item.id} item={item} />
       ))}
-      {empty ? null : (
+      {empty && goal === null ? null : (
         <StatusStrip
+          goal={goal}
           about={about}
           backgroundCount={backgroundCount}
           artifactCount={artifacts.length}

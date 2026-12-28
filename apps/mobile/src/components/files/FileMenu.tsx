@@ -12,7 +12,7 @@ import { baseName, childPath } from '../../lib/filePaths';
 import { typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 import { usePopover } from '../ui/Popover';
-import { HeaderButton } from './FilesHeader';
+import { HeaderButton } from '../ScreenHeader';
 import { NameDialog } from './NameDialog';
 
 type Step = 'rename' | 'delete' | null;
@@ -20,11 +20,14 @@ type Step = 'rename' | 'delete' | null;
 export function FileMenu({
   hostId,
   path,
+  onFind,
   onRenamed,
   onDeleted,
 }: {
   hostId: string;
   path: string;
+  /** Find in this file; absent for a picture. */
+  onFind?: () => void;
   onRenamed(path: string): void;
   onDeleted(): void;
 }): React.ReactElement {
@@ -47,6 +50,7 @@ export function FileMenu({
       <AnchoredMenu
         of={menu}
         items={[
+          ...(onFind ? [{ id: 'find', label: 'Find in file', testID: 'file-menu-find' }] : []),
           {
             id: 'favourite',
             label: favourite ? 'Remove from favourites' : 'Add to favourites',
@@ -56,7 +60,8 @@ export function FileMenu({
           { id: 'delete', label: 'Delete', destructive: true, testID: 'file-menu-delete' },
         ]}
         onSelect={(id) => {
-          if (id === 'favourite') {
+          if (id === 'find') onFind?.();
+          else if (id === 'favourite') {
             setFavourite(hostId, path, 'file', !favourite).catch(favouritesFailed);
           } else setStep(id === 'rename' ? 'rename' : 'delete');
         }}

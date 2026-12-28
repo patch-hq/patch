@@ -1,4 +1,4 @@
-// Searching one host's files from the Files top level (spec/02 § Searching): names first, then lines.
+// Searching one host's files from Open a file (spec/02 § Searching): names first, then lines.
 //
 // Typing restarts both searches after a short pause; they run side by side in the search store.
 
@@ -9,8 +9,9 @@ import React from 'react';
 const TYPING_PAUSE_MS = 250;
 
 export interface FileSearch {
-  /** Paths relative to `root`. */
+  /** Paths relative to `root`, or absolute for a project outside it; the matches under `first` ahead of the rest. */
   names: string[];
+  folders: string[];
   lines: HostSearchMatch[];
   searching: boolean;
   truncated: boolean;
@@ -19,7 +20,13 @@ export interface FileSearch {
 
 let sessions = 0;
 
-export function useFileSearch(hostId: string, root: string | null, query: string): FileSearch {
+/** `first`: the folder (the chat's project) whose matches the host puts before every other. */
+export function useFileSearch(
+  hostId: string,
+  root: string | null,
+  first: string | undefined,
+  query: string,
+): FileSearch {
   const { names, content } = useSearchStore();
   const session = React.useRef(`names-${Date.now().toString(36)}-${sessions++}`);
   const started = React.useRef(false);
@@ -34,11 +41,20 @@ export function useFileSearch(hostId: string, root: string | null, query: string
     const timer = setTimeout(() => {
       started.current = true;
       const search = useSearchStore.getState();
-      search.start({ hostId, root, kind: 'names', query: text, indexId: session.current });
-      search.start({ hostId, root, kind: 'content', query: text });
+      search.start({
+        hostId,
+        root,
+        kind: 'names',
+        query: text,
+        indexId: session.current,
+        folders: true,
+        outsideProjects: true,
+        ...(first !== undefined && { first }),
+      });
+      search.start({ hostId, root, kind: 'content', query: text, outsideProjects: true });
     }, TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [active, hostId, root, text]);
+  }, [active, hostId, root, first, text]);
 
   React.useEffect(() => {
     const id = session.current;
@@ -51,6 +67,7 @@ export function useFileSearch(hostId: string, root: string | null, query: string
 
   return {
     names: names.files,
+    folders: names.folders,
     lines: content.matches,
     searching: active && !(names.done && content.done),
     truncated: names.truncated || content.truncated,
