@@ -21,8 +21,9 @@ import { fakeAccountService, withAvailability } from '../src/testingAccountServi
 
 const MIN = 60_000;
 
-// The chat tools an agent reads through MCP: every one tells its times in words.
-describe('cross-chat MCP tools carry spoken times', () => {
+// The chat tools an agent reads through MCP: every one tells its times in words,
+// and a listed chat its link (spec/14 § Message links).
+describe('cross-chat MCP tools carry spoken times and links', () => {
   it('tells times in whichever zone the account is set to, naming it', async () => {
     setAccountTimeZone('Pacific/Auckland');
     try {
@@ -169,5 +170,14 @@ describe('cross-chat MCP tools carry spoken times', () => {
       messages: { tsSpoken: string }[];
     };
     expect(r.messages[0]!.tsSpoken).toMatch(SPOKEN);
+  });
+
+  it.each([
+    ['patch_list_chats', {}, 'chats'],
+    ['patch_list_open_chats', {}, 'chats'],
+    ['patch_search_chats', { query: 'done' }, 'results'],
+  ])('%s: each chat comes with the link that opens it', async (tool, args, key) => {
+    const r = (await call(tool, args)) as Record<string, { link: string }[]>;
+    expect(r[key]!.map((c) => c.link)).toEqual(['patch://chats/c1']);
   });
 });

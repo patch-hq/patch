@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { resolveAccountRef } from '../accountsClient.js';
 import type { SpawnChatOptions } from '../sendOptions.js';
 import type { CrossChatDeps } from './crossChat.js';
+import { chatLink } from '@patch/wire';
 import { spawn, type SpawnBody } from '@patch/wire/control';
 import { RemoteRelayError } from '../remote-relay.js';
 import { startUnder } from '../chat/confinement.js';
@@ -109,7 +110,7 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
         ...(hidden === true ? { hidden } : {}),
         ...(goal !== undefined ? { goal } : {}),
       });
-      return { chatId: created.chatId, host: hostId };
+      return { chatId: created.chatId, host: hostId, link: chatLink(created.chatId) };
     } catch (err) {
       if (err instanceof Refusal) throw err;
       const code =

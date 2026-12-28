@@ -294,6 +294,7 @@ export * from './account-timezone.js';
 export * from './telemetry.js';
 export * from './tv-bedtime.js';
 export * from './spokenTime.js';
+export * from './chatLink.js';
 // The one natural-language renderer for a cron expression, shared by every
 // surface that shows a schedule (spec/08 § Cron).
 export * from './cron-describe.js';

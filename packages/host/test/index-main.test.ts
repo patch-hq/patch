@@ -3133,7 +3133,11 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       });
       const res = await pending;
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ host: 'host-b', chatId: 'chat-created-on-b' });
+      expect(res.json()).toEqual({
+        host: 'host-b',
+        chatId: 'chat-created-on-b',
+        link: 'patch://chats/chat-created-on-b',
+      });
     } finally {
       await boot.cleanup();
     }

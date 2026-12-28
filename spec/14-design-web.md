@@ -669,7 +669,9 @@ app's own origin — is an in-app link, and bare `patch://<route>` text in a
 message becomes one too (not inside code). A plain click opens that page in the current pane without a
 page load. A modified or middle click
 keeps the browser's new-tab meaning. On mobile a tap on such a link opens that
-chat in the app.
+chat in the app. `patch_list_chats`, `patch_list_open_chats`, `patch_search_chats` and
+`patch_spawn` give an agent each chat's `link` (`patch://chats/<id>`), so it can link to
+any chat it names.
 
 ## New windows
 
