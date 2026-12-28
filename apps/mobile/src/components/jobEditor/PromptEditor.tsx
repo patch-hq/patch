@@ -134,6 +134,19 @@ export function PromptEditor(): React.ReactElement | null {
         value={text}
         onChange={set}
         onClose={() => setExpanded(false)}
+        selection={forced}
+        onSelection={(s) => {
+          setSelection(s);
+          setForced(null);
+        }}
+        actions={
+          <SmallButton
+            label="Insert value"
+            testID="job-prompt-expanded-insert"
+            onPress={() => setInserting(true)}
+            icon={<Braces size={14} color={colors.ink} />}
+          />
+        }
         testID="job-prompt-expanded"
       />
     </Field>

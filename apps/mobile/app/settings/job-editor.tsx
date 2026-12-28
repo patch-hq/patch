@@ -107,14 +107,16 @@ export default function JobEditor(): React.ReactElement {
   // After a refused save the first problem on the page is brought into view, opening More options for one inside it.
   const [tried, setTried] = React.useState(0);
   const first = orderedProblems(problems).find(([k]) => !LOOSE.includes(k))?.[0];
+  const shownFor = React.useRef(0);
   React.useEffect(() => {
-    if (tried === 0 || first === undefined) return;
+    // Once per attempt, as soon as there is a problem to show; typing in a field must not move the page.
+    if (tried === 0 || tried === shownFor.current || first === undefined) return;
+    shownFor.current = tried;
     if (inMoreOptions(first)) setMoreOpen(true);
     // Let the section open before measuring where the field is.
     const t = setTimeout(() => setReveal((r) => ({ key: first, n: (r?.n ?? 0) + 1 })), 50);
     return () => clearTimeout(t);
-    // Only a new attempt moves the page; typing in a field must not.
-  }, [tried]);
+  }, [tried, first]);
 
   // Back — the header's and the system's — asks before dropping edits.
   const leave = React.useCallback((): boolean => {

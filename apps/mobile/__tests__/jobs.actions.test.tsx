@@ -410,16 +410,13 @@ describe('Jobs tab — delete', () => {
     await confirmDelete(r);
     await actAsync(flush);
     expect(visibleRowIds(r)).toEqual(['j1']);
-    // The server's own reason is read beside the title, not left in a log.
-    const reason = findAllHost(r.root, (i) =>
-      String(i.props['testID'] ?? '').startsWith('job-change-detail-'),
-    );
-    expect(reason.map(textOf).join(' ')).toContain('only the owner may delete');
     const note = findAllHost(r.root, (i) =>
       String(i.props['testID'] ?? '').startsWith('job-change-note-'),
     );
     expect(note).toHaveLength(1);
     expect(textOf(note[0]!)).toContain('Delete job');
+    // The server's own sentence is what is read, not just that the host refused.
+    expect(textOf(note[0]!)).toContain('only the owner may delete');
     const discard = findAllHost(r.root, (i) =>
       String(i.props['testID'] ?? '').startsWith('job-change-discard-'),
     )[0]!;

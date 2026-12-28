@@ -48,7 +48,7 @@ export function ModelPill({
         borderRadius: field ? radii.radius : radii.pill,
         ...(field
           ? {
-              alignSelf: 'flex-start',
+              alignSelf: 'stretch',
               minWidth: 160,
               minHeight: fieldHeight,
               justifyContent: 'space-between',

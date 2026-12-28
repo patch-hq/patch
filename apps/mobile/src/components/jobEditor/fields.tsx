@@ -72,6 +72,8 @@ export function Field({
       ref={(node) => {
         if (first !== undefined) for (const k of keys) form.place(k, node);
       }}
+      // A plain wrapper is flattened away on Android and then cannot be measured to scroll to.
+      collapsable={false}
       style={{ marginBottom: space.lg }}
     >
       {label ? (

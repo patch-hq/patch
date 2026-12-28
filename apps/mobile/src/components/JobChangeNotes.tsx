@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { laneOf, notSentDetail, notSentText, phaseOf } from '@patch/outbox';
+import { laneOf, notSentDetail, notSentText, phaseOf, type QueueEntry } from '@patch/outbox';
 import {
   CHANGE_LABELS,
   discardChange,
@@ -10,6 +10,13 @@ import {
   useQueueStats,
 } from '@patch/client';
 import { space, typography, useTheme } from '../lib/theme';
+
+/** What the server said about a change it refused, in its own words; the code in front of it is left out. */
+function reasonOf(e: QueueEntry): string {
+  const detail = notSentDetail(e);
+  if (detail !== null) return `Not sent: ${detail.replace(/^[a-z_]+: /, '')}`;
+  return notSentText(e) ?? 'Not sent';
+}
 
 /** Above the job list: a job change the server did not take (a delete, an edit), and what to do about it. */
 export function JobChangeNotes(): React.ReactElement | null {
@@ -39,16 +46,8 @@ export function JobChangeNotes(): React.ReactElement | null {
             style={{ ...typography.meta, color: colors.red }}
           >
             {e.kind === 'change' ? `${CHANGE_LABELS[e.name] ?? 'Job'} · ` : ''}
-            {notSentText(e) ?? 'Not sent'}
+            {reasonOf(e)}
           </Text>
-          {notSentDetail(e) !== null ? (
-            <Text
-              testID={`job-change-detail-${e.localId}`}
-              style={{ ...typography.meta, color: colors.red, flexBasis: '100%' }}
-            >
-              {notSentDetail(e)}
-            </Text>
-          ) : null}
           <Pressable
             testID={`job-change-send-again-${e.localId}`}
             accessibilityRole="button"

@@ -92,6 +92,7 @@ export function CodeBox({
         onClose={() => setExpanded(false)}
         mono
         actions={expandedButtons}
+        footer={below}
         testID={`${testID}-expanded`}
       />
     </View>

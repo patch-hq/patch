@@ -15,6 +15,9 @@ function Body({
   onClose,
   mono,
   actions,
+  footer,
+  selection,
+  onSelection,
   testID,
 }: {
   title: string;
@@ -23,6 +26,9 @@ function Body({
   onClose: () => void;
   mono: boolean;
   actions?: React.ReactNode;
+  footer?: React.ReactNode;
+  selection?: { start: number; end: number } | null;
+  onSelection?: (s: { start: number; end: number }) => void;
   testID: string;
 }): React.ReactElement {
   const colors = useTheme();
@@ -63,6 +69,8 @@ function Body({
         onChangeText={onChange}
         multiline
         autoFocus
+        selection={selection ?? undefined}
+        onSelectionChange={(e) => onSelection?.(e.nativeEvent.selection)}
         autoCapitalize={mono ? 'none' : 'sentences'}
         autoCorrect={!mono}
         testID={`${testID}-input`}
@@ -76,6 +84,7 @@ function Body({
           ...(mono ? typography.code : typography.body),
         }}
       />
+      {footer}
     </View>
   );
 }
@@ -89,6 +98,10 @@ export function ExpandedEditor(props: {
   mono?: boolean;
   /** Buttons beside the close control: Test check, Insert value. */
   actions?: React.ReactNode;
+  /** Under the text: what Test check answered. */
+  footer?: React.ReactNode;
+  selection?: { start: number; end: number } | null;
+  onSelection?: (s: { start: number; end: number }) => void;
   testID: string;
 }): React.ReactElement {
   const { visible, mono = false, ...rest } = props;
