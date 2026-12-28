@@ -65,13 +65,16 @@
   border-radius: var(--radius-sm);
 }
 
-.permission-buttons {
-  display: flex;
-  gap: var(--space-sm);
+.permission-what {
+  margin: var(--space-xs) 0 0;
+  overflow-wrap: anywhere;
 }
+.permission-buttons,
 .permission-reason {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-sm);
+  margin-top: var(--space-md);
 }
 .permission-reason input {
   flex: 1;
@@ -91,6 +94,8 @@
   cursor: pointer;
 }
 .permission-buttons button {
+  display: inline-flex;
+  align-items: center;
   background: transparent;
   color: var(--ink);
   border: 1px solid var(--line);
@@ -101,12 +106,13 @@
 .permission-buttons button:hover {
   background: var(--bg-soft);
 }
-.permission-buttons button:first-child {
+/* An unreadable question offers only Cancel, which is not the answer to lead with. */
+:where(.permission:not(.question-card-broken)) .permission-buttons button:first-child {
   background: var(--accent);
   color: var(--on-accent);
   border-color: var(--accent);
 }
-.permission-buttons button:first-child:hover {
+:where(.permission:not(.question-card-broken)) .permission-buttons button:first-child:hover {
   background: var(--accent-strong);
 }
 /* spec/02 § Permission mode — the Plan Mode escape hatch sits apart from the
@@ -526,6 +532,7 @@
   line-height: 20px;
   padding: 0 5px;
   margin-left: 10px;
+  flex: none;
   text-align: center;
   font-size: var(--text-min);
   font-weight: 600;
@@ -724,10 +731,6 @@
   margin: var(--space-xs) 0 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
-}
-.sc-head ~ .permission-buttons,
-.sc-head ~ .permission-reason {
-  margin-top: 10px;
 }
 /* Approved but waiting on someone at the computer: still a card waiting on you, so not dimmed. */
 .permission.resolved:has(.sc-waiting) {

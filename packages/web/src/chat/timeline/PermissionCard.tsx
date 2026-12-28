@@ -149,10 +149,14 @@ export function PermissionCard({
       {isScreen ? (
         <ScreenControlCardBody entry={entry} chatId={chatId} hostId={hostId} hostName={hostName} />
       ) : (
-        <p>
-          <strong>{entry.tool}</strong>
-          {entry.permissionDescription ? ` — ${entry.permissionDescription}` : ''}
-        </p>
+        <>
+          <p>
+            <strong>{entry.tool}</strong>
+          </p>
+          {entry.permissionDescription ? (
+            <p className="permission-what">{entry.permissionDescription}</p>
+          ) : null}
+        </>
       )}
       {resolved ? null : <PermissionDiff chatId={chatId} tool={entry.tool} args={entry.toolArgs} />}
       {permissionCommand(entry.toolArgs) !== undefined ? (
@@ -174,7 +178,7 @@ export function PermissionCard({
             type="text"
             autoFocus
             data-testid="permission-reason-input"
-            placeholder="Tell Claude why (optional)"
+            placeholder="Reason (optional)"
             value={denyReason}
             onChange={(e) => setDenyReason(e.target.value)}
             onKeyDown={(e) => {
@@ -222,7 +226,7 @@ export function PermissionCard({
                 ? namesHost && hostName
                   ? `Always allow on ${hostName}`
                   : 'Always allow'
-                : `Yes, allow all ${entry.tool ?? 'tools'} during this session`}{' '}
+                : `Allow all ${entry.tool ?? 'tools'} this session`}{' '}
               <KeyChip k={PERMISSION_KEYS.session} />
             </button>
           ) : null}

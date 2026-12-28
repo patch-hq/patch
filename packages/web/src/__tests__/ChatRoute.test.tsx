@@ -1453,7 +1453,7 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(card.querySelectorAll('button')).map((b) => b.textContent);
     expect(labels).toEqual([
       'Approve 1',
-      'Yes, allow all Bash during this session 2',
+      'Allow all Bash this session 2',
       'Deny 3',
       'Approve & resume bypass 5',
     ]);
@@ -1494,10 +1494,10 @@ describe('ChatRoute regression', () => {
     const labels = Array.from(screen.getByTestId('permission').querySelectorAll('button')).map(
       (b) => b.textContent,
     );
-    expect(labels).toEqual(['Approve 1', 'Yes, allow all Edit during this session 2', 'Deny 3']);
+    expect(labels).toEqual(['Approve 1', 'Allow all Edit this session 2', 'Deny 3']);
   });
 
-  it('omits "allow all <tool> during this session" under bypass, where a card is only a safety check', () => {
+  it('omits "Allow all <tool> this session" under bypass, where a card is only a safety check', () => {
     seedChat('c-perm-bypass', [{ seq: 1, kind: 'permission', tool: 'Bash', requestId: 'req-bp' }]);
     renderChat('c-perm-bypass');
     expect(screen.queryByTestId('permission-approve-session')).toBeNull();
@@ -1518,7 +1518,7 @@ describe('ChatRoute regression', () => {
     expect(labels).toEqual(['Approve 1', 'Always allow 2', 'Deny 3']);
   });
 
-  it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', async () => {
+  it('offers "Allow all <tool> this session" and sends approve_with_session_allow', async () => {
     seedChat(
       'c-perm-sess',
       [
