@@ -166,6 +166,16 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
       const result = await daemon.branches.sendBackToParent(e.chatId, e.branchId);
       if (!result.ok) send(chatErrorFrame(e.chatId, 'send_back_failed', result.error));
     },
+    // A card settled elsewhere (a second surface, a double tap) is stale, not a fault: the state frame already shows it settled.
+    'chat.decision_request': async (e) => {
+      const { type: _t, chatId, decisionId, ...action } = e;
+      try {
+        await chats.decision(chatId, decisionId, action);
+      } catch (err) {
+        if ((err as { code?: string }).code !== 'decision_not_open') throw err;
+        logger.info({ chatId, decisionId }, 'decision already settled; answer ignored');
+      }
+    },
     'chat.question_activity': (e) => daemon.permissions.noteQuestionActivity(e.chatId),
     // Fire-and-forget from the server's scheduler: a refusal (mid-turn, no digest generator, digest failure) is logged and dropped.
     'chat.rotate_request': async (e) => {
