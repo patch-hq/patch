@@ -13,7 +13,9 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
-import { callerChat, reaches, reaching } from './caller.js';
+import { isRelated } from '../permission/reach.js';
+import { chatChange, onChat } from '../permission/uses.js';
+import { callerChat, callerOf } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
   browserClick,
@@ -44,7 +46,7 @@ import {
   type RouteParts,
   type RouteResult,
 } from '@patch/wire/control';
-import type { RouteKit } from './kit.js';
+import { asks, open, type RouteKit } from './kit.js';
 
 export interface BrowserDeps {
   daemon: Daemon;
@@ -76,20 +78,17 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   const browser = (): BrowserService => daemon.browser;
   const manager = (): BrowserManager => browser().manager;
 
-  /** Whether the caller sees `tabId`: a tab is its opening chat's, and one with no chat recorded is anyone's. */
-  const seesTab = (req: FastifyRequest, tabId: string): boolean => {
+  /** Whether the caller is shown `tabId`: a tab is its opening chat's, and one with no chat recorded is anyone's. */
+  const isShown = (req: FastifyRequest, tabId: string): boolean => {
     const owner = manager().ownerOf(tabId);
-    return owner === undefined || reaches(req, owner, daemon);
+    const caller = callerOf(req);
+    return owner === undefined || caller.kind === 'host' || isRelated(caller.chatId, owner, daemon);
   };
 
-  /** `tabId`, on a route that acts on that tab. */
-  const tabOf = (req: FastifyRequest, tabId: string): string => {
-    const owner = manager().ownerOf(tabId);
-    if (owner !== undefined) reaching(req, owner, daemon);
-    return tabId;
-  };
-
-  /** One JSON in, one JSON out; a body naming a tab passes `tabOf` first; every browser failure answers through `browserFailure`. The manager's answer is passed through, so it is asserted to be the route's result. */
+  /**
+   * One JSON in, one JSON out; using another chat's tab is a change to that chat; every browser failure answers through `browserFailure`. The manager's answer is passed through, so it is
+   * asserted to be the route's result.
+   */
   const browserRoute = <D extends RouteDef & { body: object }>(
     entry: D,
     run: (
@@ -98,19 +97,38 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
       reply: FastifyReply,
     ) => Promise<unknown> | unknown,
   ): void => {
-    kit.route(app, entry, async ({ body, req, reply }) => {
-      try {
+    kit.route(
+      app,
+      entry,
+      asks(({ body, req, reply }) => {
         const { tabId } = body as { tabId?: string };
-        if (tabId !== undefined) tabOf(req, tabId);
-        const result = await run(body, req, reply);
+        const owner = tabId === undefined ? undefined : manager().ownerOf(tabId);
+        const what = entry.path.replace('/internal/browser/', '');
         return {
-          ok: true,
-          ...(result && typeof result === 'object' ? result : {}),
-        } as RouteResult<D>;
-      } catch (err) {
-        throw browserFailure(err);
-      }
-    });
+          uses:
+            owner === undefined
+              ? []
+              : onChat(
+                  req,
+                  owner,
+                  daemon,
+                  chatChange(owner, `Use its browser: ${what}`, JSON.stringify(body, null, 2)),
+                ),
+          value: { route: entry.path, owner, body },
+          run: async () => {
+            try {
+              const result = await run(body, req, reply);
+              return {
+                ok: true,
+                ...(result && typeof result === 'object' ? result : {}),
+              } as RouteResult<D>;
+            } catch (err) {
+              throw browserFailure(err);
+            }
+          },
+        };
+      }),
+    );
   };
 
   browserRoute(browserOpen, ({ url, profile }, req) =>
@@ -175,7 +193,7 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
         b.tabId,
         b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
       )
-    ).filter((d) => seesTab(req, d.tabId)),
+    ).filter((d) => isShown(req, d.tabId)),
   }));
   browserRoute(browserState, async ({ tabId, ...req }) => {
     const result = await browser().state(tabId, req);
@@ -190,8 +208,12 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   }));
   browserRoute(browserNetwork, ({ tabId, ...o }) => browser().network(tabId, o));
   browserRoute(browserViewport, ({ tabId, ...req }) => manager().setViewport(tabId, req));
-  kit.route(app, browserTabs, async ({ req }) => ({
-    ok: true,
-    tabs: (await manager().tabs()).filter((t) => seesTab(req, t.tabId)),
-  }));
+  kit.route(
+    app,
+    browserTabs,
+    open(async ({ req }) => ({
+      ok: true,
+      tabs: (await manager().tabs()).filter((t) => isShown(req, t.tabId)),
+    })),
+  );
 }

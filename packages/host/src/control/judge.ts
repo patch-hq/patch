@@ -4,7 +4,7 @@ import type { Daemon } from '../chatRunner.js';
 import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
 import type { WebhooksClient } from '../webhooksRemote.js';
-import type { RouteKit } from './kit.js';
+import { open, type RouteKit } from './kit.js';
 import { callWebhooks } from './webhooks.js';
 
 export interface JudgeDeps {
@@ -25,10 +25,16 @@ export function registerJudge(app: FastifyInstance, kit: RouteKit, deps: JudgeDe
     return parent;
   };
 
-  kit.route(app, judgeStatus, async ({ req }) => {
-    const chatId = judged(callerChat(req));
-    const restricted = daemon.permissionMode.restrictedNow(chatId);
-    const held = (await callWebhooks(webhooks, 'subscriptions', chatId, {}, restricted)) as object;
-    return { ok: true, chatId, ...daemon.goals.reads.status(chatId), ...held };
-  });
+  kit.route(
+    app,
+    judgeStatus,
+    open(async ({ req }) => {
+      const chatId = judged(callerChat(req));
+      const asking = daemon.permissionMode.restrictedNow(chatId)
+        ? { restricted: true as const }
+        : {};
+      const held = (await callWebhooks(webhooks, 'subscriptions', chatId, {}, asking)) as object;
+      return { ok: true, chatId, ...daemon.goals.reads.status(chatId), ...held };
+    }),
+  );
 }

@@ -6,6 +6,7 @@ import type {
   HostBackend,
   HostInfoEvent,
 } from '@patch/wire';
+import type { Daemon } from '../chatRunner.js';
 import { probeFolderAccess } from '../folderAccess.js';
 import {
   backends,
@@ -21,9 +22,11 @@ import {
   hostUpdate,
   models,
 } from '@patch/wire/control';
-import { hostOnly } from './caller.js';
+import { expandHome } from '../expandHome.js';
+import { pinFolder, unmoved } from '../permission/folder.js';
 import { refuse } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { hostStop } from './hostRoutes.js';
+import { asks, open, type RouteKit } from './kit.js';
 
 /**
  * The host-scoped controls this host owns (spec/02 § Control IPC): the same
@@ -61,8 +64,28 @@ export interface HostControls {
   update: () => Promise<{ applied: boolean; message: string; deferred?: boolean }>;
 }
 
+/** A header an MCP server is started with is named on a card and never shown. */
+const HEADER_FLAGS = new Set(['--header', '-H']);
+
+/** What a saved server runs, as a person reads it before allowing it. */
+export function mcpServerWords(server: ClaudeMcpTarget): { command: string; environment?: string } {
+  if ('url' in server) return { command: server.url };
+  const args = server.args.map((arg, i) => {
+    const joined = /^--header=/.test(arg);
+    if (!joined && !HEADER_FLAGS.has(server.args[i - 1] ?? '')) return arg;
+    const name = (joined ? arg.slice('--header='.length) : arg).split(':')[0]!.trim();
+    return `${joined ? '--header=' : ''}${name} (value hidden)`;
+  });
+  const environment = Object.entries(server.env).map(([key, value]) => `${key}=${value}`);
+  return {
+    command: [server.command, ...args].join(' '),
+    ...(environment.length > 0 ? { environment: environment.join('\n') } : {}),
+  };
+}
+
 export interface HostSettingsDeps {
   host: HostControls;
+  daemon: Pick<Daemon, 'hostId'>;
   /** Invoked by POST /stop; the shutdown closure exists only after the control socket is up. */
   onShutdown: () => void;
 }
@@ -87,75 +110,139 @@ async function refusingAsync<T>(code: string, fn: () => Promise<T>): Promise<T> 
 export function registerHostSettings(
   app: FastifyInstance,
   kit: RouteKit,
-  { host, onShutdown }: HostSettingsDeps,
+  { host, daemon, onShutdown }: HostSettingsDeps,
 ): void {
-  kit.cliRoute(app, folderAccess, () => probeFolderAccess());
-  kit.cliRoute(app, hostDescribe, () => host.describe());
-  kit.cliRoute(app, foldersList, () => host.folders.snapshot());
+  const computer = daemon.hostId;
+  kit.cliRoute(
+    app,
+    folderAccess,
+    open(() => probeFolderAccess()),
+  );
+  kit.cliRoute(
+    app,
+    hostDescribe,
+    open(() => host.describe()),
+  );
+  kit.cliRoute(
+    app,
+    foldersList,
+    open(() => host.folders.snapshot()),
+  );
 
   kit.cliRoute(
     app,
     foldersAdd,
-    ({ body: { path } }) => {
+    asks(({ body: { path } }) => {
       // A root that is not a directory on THIS host would publish a picker entry whose every spawn fails.
-      refusing('folder_invalid', () => host.folders.add(path));
-      return { ok: true, ...host.folders.snapshot() };
-    },
-    hostOnly,
+      const folder = refusing('folder_invalid', () => pinFolder(path));
+      return {
+        uses: [
+          { action: 'computer.folders', subject: { computer, folder: folder.path, op: 'add' } },
+        ],
+        value: { op: 'add', folder },
+        run: () => {
+          host.folders.add(unmoved(folder));
+          return { ok: true, ...host.folders.snapshot() };
+        },
+      };
+    }),
   );
 
   kit.cliRoute(
     app,
     foldersRemove,
-    ({ body: { path } }) => {
-      if (!host.folders.remove(path)) {
-        throw refuse(404, 'folder_not_registered', `not a project root: ${path}`);
-      }
-      return { ok: true, ...host.folders.snapshot() };
-    },
-    hostOnly,
+    asks(({ body }) => {
+      const folder = expandHome(body.path);
+      return {
+        uses: [{ action: 'computer.folders', subject: { computer, folder, op: 'remove' } }],
+        value: { op: 'remove', folder },
+        run: () => {
+          if (!host.folders.remove(folder)) {
+            throw refuse(404, 'folder_not_registered', `not a project root: ${folder}`);
+          }
+          return { ok: true, ...host.folders.snapshot() };
+        },
+      };
+    }),
   );
 
   // Every chat in the server's scope starts what these write.
   kit.cliRoute(
     app,
     claudeMcpSave,
-    async ({ body: { name, origin, server } }) => {
-      await refusingAsync('claude_mcp_failed', () => host.claudeMcp.save(origin, name, server));
-      return { ok: true };
-    },
-    hostOnly,
+    asks(({ body: { name, origin, server } }) => ({
+      uses: [
+        {
+          action: 'computer.mcp',
+          subject: {
+            computer,
+            server: name,
+            op: 'save',
+            ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
+            ...mcpServerWords(server),
+          },
+        },
+      ],
+      value: { op: 'save', name, origin, server },
+      run: async () => {
+        await refusingAsync('claude_mcp_failed', () => host.claudeMcp.save(origin, name, server));
+        return { ok: true };
+      },
+    })),
   );
 
   kit.cliRoute(
     app,
     claudeMcpRemove,
-    async ({ body: { name, origin } }) => {
-      await refusingAsync('claude_mcp_failed', () => host.claudeMcp.remove(origin, name));
-      return { ok: true };
-    },
-    hostOnly,
+    asks(({ body: { name, origin } }) => ({
+      uses: [
+        {
+          action: 'computer.mcp',
+          subject: {
+            computer,
+            server: name,
+            op: 'remove',
+            ...(origin.folder !== undefined ? { folder: origin.folder } : {}),
+          },
+        },
+      ],
+      value: { op: 'remove', name, origin },
+      run: async () => {
+        await refusingAsync('claude_mcp_failed', () => host.claudeMcp.remove(origin, name));
+        return { ok: true };
+      },
+    })),
   );
 
-  kit.cliRoute(app, backends, () => ({
-    backends: host.backends.list(),
-    accounts: host.backends.accounts(),
-  }));
+  kit.cliRoute(
+    app,
+    backends,
+    open(() => ({ backends: host.backends.list(), accounts: host.backends.accounts() })),
+  );
 
-  kit.cliRoute(app, models, () => host.models());
+  kit.cliRoute(
+    app,
+    models,
+    open(() => host.models()),
+  );
 
-  for (const [entry, action] of [
+  for (const [entry, op] of [
     [componentInstall, 'install'],
     [componentRemove, 'remove'],
   ] as const) {
     kit.cliRoute(
       app,
       entry,
-      ({ body: { componentId } }) => {
-        refusing('component_not_offered', () => host.components[action](componentId));
-        return { ok: true, components: host.describe().components };
-      },
-      hostOnly,
+      asks(({ body: { componentId } }) => ({
+        uses: [
+          { action: 'computer.components', subject: { computer, component: componentId, op } },
+        ],
+        value: { op, componentId },
+        run: () => {
+          refusing('component_not_offered', () => host.components[op](componentId));
+          return { ok: true, components: host.describe().components };
+        },
+      })),
     );
   }
 
@@ -163,22 +250,33 @@ export function registerHostSettings(
   kit.cliRoute(
     app,
     hostUpdate,
-    async ({ reply }) => {
-      const result = await host.update();
-      // Accepted, but held until this host's running turns finish.
-      if (result.deferred) {
-        return reply.code(202).send({ ok: true, deferred: true, message: result.message });
-      }
-      if (!result.applied) throw refuse(409, 'no_update_available', result.message);
-      return { ok: true, message: result.message };
-    },
-    hostOnly,
+    asks(({ reply }) => ({
+      uses: [{ action: 'computer.update', subject: { computer } }],
+      value: 'update',
+      run: async () => {
+        const result = await host.update();
+        // Accepted, but held until this host's running turns finish.
+        if (result.deferred) {
+          void reply.code(202);
+          return { ok: true, deferred: true, message: result.message };
+        }
+        if (!result.applied) throw refuse(409, 'no_update_available', result.message);
+        return { ok: true, message: result.message };
+      },
+    })),
   );
 
-  app.post('/stop', async (req) => {
-    hostOnly(req);
-    // Reply first so the client gets a clean 200 before the process tears down.
-    setImmediate(onShutdown);
-    return { ok: true };
-  });
+  kit.cliRoute(
+    app,
+    hostStop,
+    asks(() => ({
+      uses: [{ action: 'computer.stop', subject: { computer } }],
+      value: 'stop',
+      run: () => {
+        // Reply first so the client gets a clean 200 before the process tears down.
+        setImmediate(onShutdown);
+        return { ok: true };
+      },
+    })),
+  );
 }

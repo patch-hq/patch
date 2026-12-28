@@ -5,6 +5,7 @@
 
 import { PatchWebhooksResponseEvent, type PatchWebhooksOp, type WireEvent } from '@patch/wire';
 import type { LinkPort } from './linkPort.js';
+import { throwIfSensitive, type Asking } from './permission/asking.js';
 import { PendingRequests } from './pendingRequests.js';
 
 /** The server refused, with a code the tool's caller can act on. */
@@ -20,7 +21,7 @@ export class WebhooksError extends Error {
 
 /** What the control routes need of the server's webhooks. */
 export interface WebhooksClient {
-  call(op: PatchWebhooksOp, chatId: string, body: unknown, restricted?: boolean): Promise<unknown>;
+  call(op: PatchWebhooksOp, chatId: string, body: unknown, asking: Asking): Promise<unknown>;
 }
 
 export class RemoteWebhooks implements WebhooksClient {
@@ -44,6 +45,7 @@ export class RemoteWebhooks implements WebhooksClient {
     if (!parsed.success) return false;
     return this.pending.settle(parsed.data.requestId, () => {
       if (parsed.data.ok) return parsed.data.result;
+      throwIfSensitive(parsed.data.sensitive);
       const e = parsed.data.error ?? {
         code: 'internal' as const,
         message: 'webhooks response error',
@@ -52,7 +54,7 @@ export class RemoteWebhooks implements WebhooksClient {
     });
   }
 
-  call(op: PatchWebhooksOp, chatId: string, body: unknown, restricted?: boolean): Promise<unknown> {
+  call(op: PatchWebhooksOp, chatId: string, body: unknown, asking: Asking): Promise<unknown> {
     return this.pending.send<unknown>(
       (requestId) => ({
         type: 'patch.webhooks.request',
@@ -60,7 +62,7 @@ export class RemoteWebhooks implements WebhooksClient {
         chatId,
         op,
         ...(body !== undefined ? { body } : {}),
-        ...(restricted ? { restricted: true as const } : {}),
+        ...asking,
       }),
       {
         offline: () => new WebhooksError('offline', 'webhooks: the link to the server is offline'),

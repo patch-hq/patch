@@ -182,7 +182,6 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
-      agentsControlChats: options.agentsControlChats ?? (() => false),
       // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.
       emit: (event) => {
         const chatId = (event as { chatId?: unknown }).chatId;
@@ -276,7 +275,8 @@ export class Daemon implements ChatContext {
       },
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
-      confine: (chatId, command, cwd) => this.watches.confine(chatId, command, cwd),
+      confine: (chatId, command, cwd, approvedMode) =>
+        this.watches.confine(chatId, command, cwd, approvedMode),
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watches.checkIn,

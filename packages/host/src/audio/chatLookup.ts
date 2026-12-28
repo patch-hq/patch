@@ -183,6 +183,8 @@ function onlyCurrent(matches: ChatEntry[]): ChatEntry | undefined {
  * the words must pick out one chat. A name that fits none or several is a
  * {@link ChatLookupError} naming the choices, for the voice to ask about.
  */
+const CHAT_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
 export function resolveChat(listing: ChatEntry[], chat: string, callerChatId?: string): ChatEntry {
   const all = namedChats(listing, callerChatId);
   const wanted = chat.trim();
@@ -205,6 +207,10 @@ export function resolveChat(listing: ChatEntry[], chat: string, callerChatId?: s
   if (partial.length === 1) return partial[0]!;
   const partialCurrent = onlyCurrent(partial);
   if (partialCurrent) return partialCurrent;
+  // A listing leaves out chats the caller has not started; naming one by its id is asked about when it is used.
+  if (CHAT_ID.test(wanted)) {
+    return { chatId: wanted, name: null, folder: '', status: 'active', hidden: false };
+  }
   if (partial.length === 0) {
     throw new ChatLookupError(`No chat matches "${wanted}".`);
   }

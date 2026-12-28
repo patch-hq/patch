@@ -12,6 +12,8 @@ import type { AudioServerHandle } from '../audio/server.js';
 import type { createRemoteHost } from '../link/remoteHost.js';
 import type { createServerAsk } from '../serverAsk.js';
 import type { ServerApiClient } from '../accountsClient.js';
+import type { Asking } from '../permission/asking.js';
+import type { ApprovalGate } from '../permission/gate.js';
 import type { createServerLink } from '../serverLink.js';
 import type { assembleAccounts } from './accounts.js';
 import type { assembleLink } from './link.js';
@@ -41,6 +43,7 @@ export interface ControlDeps {
   accounts: ReturnType<typeof assembleAccounts>;
   linked: ReturnType<typeof assembleLink>;
   remote: ReturnType<typeof createRemoteHost>;
+  gate: ApprovalGate;
   serverAsk: ReturnType<typeof createServerAsk>;
   serverApiClient: ServerApiClient;
   audioServer: () => AudioServerHandle | undefined;
@@ -73,6 +76,7 @@ export async function assembleControl(d: ControlDeps) {
     sourceChatId: string,
     targetChatId: string,
     action: CallAction,
+    asking: Asking,
   ): Promise<string> => {
     const here = await runCallAction(
       { targetChatId, action },
@@ -82,7 +86,9 @@ export async function assembleControl(d: ControlDeps) {
     // say goes to the call the user is on, whichever chat that is.
     const answered =
       here !== 'no_call' || (action.kind !== 'say' && daemon.chatState.has(targetChatId));
-    return !answered ? await callActionViaServer({ sourceChatId, targetChatId, action }) : here;
+    return !answered
+      ? await callActionViaServer({ sourceChatId, targetChatId, action }, asking)
+      : here;
   };
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
@@ -93,6 +99,7 @@ export async function assembleControl(d: ControlDeps) {
       patchHome: d.patchHome,
     }),
     daemon,
+    gate: d.gate,
     localKey,
     chatTokenSecret: d.chatTokenSecret,
     serverRefusal: d.serverRefusal,
@@ -128,25 +135,25 @@ export async function assembleControl(d: ControlDeps) {
     snoozeViaServer,
     // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
     // The call may be run by any host: this one first, then whichever the server finds.
-    interruptOpenCall: async (chatId: string, text: string, callerChatId: string) =>
-      (await actOnCall(callerChatId, chatId, { kind: 'say', text })) === 'said',
-    endOpenCall: async (chatId: string, goodbye: string | undefined, callerChatId: string) =>
-      (await actOnCall(callerChatId, chatId, {
-        kind: 'end',
-        ...(goodbye !== undefined ? { goodbye } : {}),
-      })) === 'ended',
-    playCallClip: async (chatId: string, pcm24: Int16Array, callerChatId: string) =>
-      (await actOnCall(callerChatId, chatId, {
-        kind: 'play',
-        pcm24: clipToBase64(pcm24),
-      })) as ClipOutcome,
+    interruptOpenCall: async (chatId, text, callerChatId, asking) =>
+      (await actOnCall(callerChatId, chatId, { kind: 'say', text }, asking)) === 'said',
+    endOpenCall: async (chatId, goodbye, callerChatId, asking) =>
+      (await actOnCall(
+        callerChatId,
+        chatId,
+        { kind: 'end', ...(goodbye !== undefined ? { goodbye } : {}) },
+        asking,
+      )) === 'ended',
+    playCallClip: async (chatId, pcm24, callerChatId, asking) =>
+      (await actOnCall(
+        callerChatId,
+        chatId,
+        { kind: 'play', pcm24: clipToBase64(pcm24) },
+        asking,
+      )) as ClipOutcome,
     callChatNamed: (fromChatId: string, chat: string) => d.chatVoice.chatNamed(fromChatId, chat),
-    switchOpenCall: (
-      fromChatId: string,
-      chat: string,
-      message: string | undefined,
-      callerChatId: string,
-    ) => d.chatVoice.moveCall(callerChatId, fromChatId, chat, message),
+    switchOpenCall: (fromChatId, chat, message, callerChatId, asking) =>
+      d.chatVoice.moveCall(callerChatId, fromChatId, chat, message, asking),
     agentsCanCall: () => settings.agentsCanCall,
     emitWire: emit,
     experimentalPhoneControl: () => settings.experimentalPhoneControl,

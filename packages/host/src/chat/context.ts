@@ -54,7 +54,7 @@ import type { TurnRun } from './turnRun.js';
 import type { VoiceBridge } from './voiceBridge.js';
 
 /** The host's options with the ones it defaults filled in. */
-type Defaulted = 'now' | 'generateChatId' | 'discoverMcpServers' | 'agentsControlChats';
+type Defaulted = 'now' | 'generateChatId' | 'discoverMcpServers';
 export type ChatOpts = Required<Pick<HostOptions, Defaulted>> & Omit<HostOptions, Defaulted>;
 
 /**

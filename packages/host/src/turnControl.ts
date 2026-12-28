@@ -182,6 +182,11 @@ export class TurnControl<Run = unknown> {
     return this.running.get(turnKey(chatId, branchId))?.run;
   }
 
+  /** Aborted when the turn running now is ended. */
+  signalOf(chatId: string): AbortSignal | undefined {
+    return this.running.get(chatId)?.abort.signal;
+  }
+
   /** A side branch is running while its line is open, even between two of its turns. */
   isRunning(chatId: string, branchId?: string): boolean {
     const key = turnKey(chatId, branchId);

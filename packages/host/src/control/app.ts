@@ -32,7 +32,7 @@ import { registerJudge } from './judge.js';
 import { registerHostSettings } from './hostSettings.js';
 import { registerJobs } from './jobs.js';
 import { registerWebhooks } from './webhooks.js';
-import { createRouteKit } from './kit.js';
+import { createRouteKit, open, requireStances } from './kit.js';
 import { registerVoice } from './voice.js';
 
 export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> {
@@ -46,21 +46,26 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   });
   if (deps.accessLog) installAccessLog(app, deps.accessLog.path, deps.accessLog.logger);
   installErrorHandlers(app);
+  requireStances(app);
 
   // 60 calls per minute per caller, applied to the mutating cross-chat tools.
   const limiter = deps.rateLimiter ?? new RateLimiter({ windowMs: 60_000, max: 60 });
-  const kit = createRouteKit({ limiter });
+  const kit = createRouteKit({ limiter, gate: deps.gate });
 
-  kit.route(app, hostHealthz, (): HealthzResponse => {
-    const serverRefused = deps.serverRefusal?.();
-    return {
-      ok: true,
-      version: VERSION,
-      gitSha: GIT_SHA,
-      loopLag: processLoopLag.summary(),
-      ...(serverRefused !== undefined ? { serverRefused } : {}),
-    };
-  });
+  kit.route(
+    app,
+    hostHealthz,
+    open((): HealthzResponse => {
+      const serverRefused = deps.serverRefusal?.();
+      return {
+        ok: true,
+        version: VERSION,
+        gitSha: GIT_SHA,
+        loopLag: processLoopLag.summary(),
+        ...(serverRefused !== undefined ? { serverRefused } : {}),
+      };
+    }),
+  );
 
   // The whole socket is gated, not just the CLI half: `/internal/*` spawns
   // chats, fires notifications and edits jobs with the host user's authority

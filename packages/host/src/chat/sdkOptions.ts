@@ -84,7 +84,7 @@ async function askPerson(
     ask.decisionReason,
   );
   if (
-    result.expired === true &&
+    result.by === 'expiry' &&
     result.denyMessage !== undefined &&
     !HARNESS_TRAITS[harness].refusalSaysWhy
   ) {

@@ -1,18 +1,22 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { z } from 'zod';
 import type { ServerApiRpc } from '../accountsClient.js';
 import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
-import { askingChat, callerId, hostOnly, listedChats, reaching } from './caller.js';
-import { Refusal, linkFailure, parseCli, refuse, relayFailure } from './errors.js';
+import { sensitiveIn, throwIfSensitive } from '../permission/asking.js';
+import { shownChats } from '../permission/reach.js';
+import { chatChange, chatRead, diagnostics, onChat } from '../permission/uses.js';
+import { unmoved } from '../permission/folder.js';
+import { freely, type Work } from '../permission/work.js';
+import { askingChat, callerId } from './caller.js';
+import { Refusal, askServer, linkFailure, refuse, relayFailure } from './errors.js';
+import { chatFiles, chatGet, chatSpawnHere, chatStopHere, chatsHere } from './hostRoutes.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
-  SpawnBody,
   chatArchive,
   chatContinueTurn,
   chatDisable,
@@ -25,9 +29,7 @@ import {
   hostClean,
 } from '@patch/wire/control';
 import { spawnAccount, spawnOptions, spawnStart } from './spawn.js';
-import type { RouteKit } from './kit.js';
-
-const ChatIdBody = z.object({ chatId: z.string().min(1) }).strict();
+import { asks, open, serverDecides, type Attempt, type RouteKit } from './kit.js';
 
 export interface ChatsDeps extends Pick<
   CrossChatDeps,
@@ -89,123 +91,150 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   const { daemon } = deps;
   // Chats this host could not load at all, for `patch doctor`. Only this host can know;
   // every list of chats and their status comes from the server.
-  kit.cliRoute(app, chatsUnreadable, () => ({ unreadable: daemon.unreadableChats() }), hostOnly);
+  kit.cliRoute(
+    app,
+    chatsUnreadable,
+    asks(() => ({
+      uses: [diagnostics(daemon.hostId, 'List the chats it could not load')],
+      value: 'unreadable',
+      run: () => ({ unreadable: daemon.unreadableChats() }),
+    })),
+  );
 
   // Host-mediated folder discovery for the CLI's picker and `--folder` completion, from this
   // host's filesystem wherever the CLI runs.
-  kit.cliRoute(app, chatsFolders, ({ query, req }) => ({
-    recents: recentFolders(listedChats(req, daemon)),
-    completions: query.path ? folderCompletions(query.path) : [],
-  }));
+  kit.cliRoute(
+    app,
+    chatsFolders,
+    open(({ query, req }) => ({
+      recents: recentFolders(shownChats(req, daemon)),
+      completions: query.path ? folderCompletions(query.path) : [],
+    })),
+  );
 
   // `patch chats get`: the chat's entry and status as the server holds them, for a chat on any
   // host. `:id` is a full chatId or a unique prefix; a prefix of one of this host's chats resolves here.
-  app.get<{ Params: { id: string } }>('/chats/:id', async (req) => {
-    const chatId = daemon.chatState.resolve(req.params.id)?.chatId ?? req.params.id;
-    try {
-      const remote = await deps.peekFromServer({
-        sourceChatId: callerId(req),
-        targetChatId: chatId,
-        limit: 1,
-      });
-      return remote.chat_state;
-    } catch (err) {
-      throw relayFailure(err);
-    }
-  });
+  kit.route(
+    app,
+    chatGet,
+    serverDecides(async ({ params: { id }, req, attempt }) => {
+      const targetChatId = daemon.chatState.resolve(id)?.chatId ?? id;
+      try {
+        const remote = await attempt((asking) =>
+          deps.peekFromServer({ sourceChatId: callerId(req), targetChatId, limit: 1 }, asking),
+        );
+        return remote.chat_state;
+      } catch (err) {
+        throw relayFailure(err);
+      }
+    }),
+  );
 
   // The commands the server link runs; this layer adds body defaults, forwarding to the owning host and the status mapping.
   const chats = createChatCommands(daemon, app.log);
 
-  /** The command on this host's chats; an unknown chat is a 404. */
-  const onChat = async <T>(call: () => T | Promise<T>): Promise<T> => {
-    try {
-      return await call();
-    } catch (err) {
-      if (err instanceof ChatNotFoundError) throw refuse(404, 'not found');
-      throw err;
-    }
-  };
-
   /**
-   * A command on a chat: run here when the chat is this host's, else through the server to the host
-   * that has it. The server holds an agent to the reach it has here (`askingChat`).
+   * A change to a chat: worked out here when the chat is this host's, else sent through the server to the
+   * host that has it, which decides about it there.
    */
   const onOwner = <T>(
-    req: FastifyRequest,
-    id: string,
+    { params, req, attempt }: { params: { id: string }; req: FastifyRequest; attempt: Attempt },
     action: string,
-    body: unknown,
-    here: () => T | Promise<T>,
-  ): Promise<T> =>
-    onChat(async () => {
-      if (chats.find(id) !== undefined) return await here();
-      const ans = await deps
-        .serverApi({
-          method: 'POST',
-          path: `/api/chats/${encodeURIComponent(id)}/${action}`,
-          ...(body !== undefined && body !== null ? { body } : {}),
-          ...askingChat(req),
-        })
-        .catch((err: unknown) => {
-          throw linkFailure(err, 500);
-        });
-      if (ans.status >= 400) throw new Refusal(ans.status, ans.body as Refusal['body']);
-      return ans.body as T;
-    });
+    here: (chatId: string) => { change: string; value?: string; run: () => T | Promise<T> },
+  ): Work<T> => {
+    const chatId = chats.find(params.id);
+    if (chatId === undefined) {
+      const path = `/api/chats/${encodeURIComponent(params.id)}/${action}`;
+      const body = req.body ?? undefined;
+      const call = { method: 'POST' as const, path, ...(body !== undefined ? { body } : {}) };
+      return freely(() =>
+        attempt(
+          (asking) =>
+            askServer(deps.serverApi, { ...call, ...askingChat(req), ...asking }) as Promise<T>,
+        ),
+      );
+    }
+    const { change, value, run } = here(chatId);
+    return {
+      uses: onChat(req, chatId, daemon, chatChange(chatId, change, value)),
+      value: { chatId, action, value },
+      run: async () => {
+        try {
+          return await run();
+        } catch (err) {
+          throw err instanceof ChatNotFoundError ? refuse(404, 'not found') : err;
+        }
+      },
+    };
+  };
 
   /** `patch stop`: the server routes it to the owning host, so a chat here and a chat elsewhere stop the same way. */
   const stopThroughServer = async (
-    req: FastifyRequest,
-    chatId: string,
+    { req, attempt }: { req: FastifyRequest; attempt: Attempt },
+    targetChatId: string,
     notFoundCode: string,
-  ): Promise<void> => {
+  ): Promise<{ ok: boolean }> => {
     try {
-      await deps.stopViaServer({ sourceChatId: callerId(req), targetChatId: chatId });
+      await attempt((asking) =>
+        deps.stopViaServer({ sourceChatId: callerId(req), targetChatId }, asking),
+      );
+      return { ok: true };
     } catch (err) {
       const failure = relayFailure(err);
       throw failure.status === 404 ? refuse(404, notFoundCode, err) : failure;
     }
   };
 
-  /** The chat an id or prefix names, for a route that acts on it here rather than through the server's gate. */
-  const reached = (req: FastifyRequest, idOrPrefix: string): string =>
-    reaching(req, chats.find(idOrPrefix) ?? idOrPrefix, daemon);
-
-  kit.cliRoute(app, chatStop, ({ params, req }) =>
-    onChat(async () => {
-      // A prefix is expanded against this host's chats; the stop itself goes through the server.
-      await stopThroughServer(req, chats.find(params.id) ?? params.id, 'not found');
-      return { ok: true };
-    }),
+  // A prefix is expanded against this host's chats; the stop itself goes through the server.
+  kit.cliRoute(
+    app,
+    chatStop,
+    serverDecides((ctx) =>
+      stopThroughServer(ctx, chats.find(ctx.params.id) ?? ctx.params.id, 'not found'),
+    ),
   );
 
-  kit.cliRoute(app, chatResumeNow, ({ params, req }) =>
-    onOwner(req, params.id, 'resume-now', req.body, () => ({
-      ok: true,
-      resumed: chats.resumeNow(reached(req, params.id)),
-    })),
+  kit.cliRoute(
+    app,
+    chatResumeNow,
+    asks((ctx) =>
+      onOwner(ctx, 'resume-now', (chatId) => ({
+        change: 'Resume it now',
+        run: () => ({ ok: true, resumed: chats.resumeNow(chatId) }),
+      })),
+    ),
   );
 
-  kit.cliRoute(app, chatContinueTurn, ({ params, req }) =>
-    onOwner(req, params.id, 'continue-turn', req.body, async () => ({
-      ok: true,
-      continued: await chats.continueTurn(reached(req, params.id)),
-    })),
+  kit.cliRoute(
+    app,
+    chatContinueTurn,
+    asks((ctx) =>
+      onOwner(ctx, 'continue-turn', (chatId) => ({
+        change: 'Continue its last turn',
+        run: async () => ({ ok: true, continued: await chats.continueTurn(chatId) }),
+      })),
+    ),
   );
 
   // The server says what an archive cancelled (a wake, watches, a running turn), so every
-  // archive goes through it, which also holds an agent to its reach. A prefix is expanded against this host's chats.
-  kit.cliRoute(app, chatArchive, ({ params: { id }, req, reply }) =>
-    onChat(async () => {
+  // archive goes through it. A prefix is expanded against this host's chats.
+  kit.cliRoute(
+    app,
+    chatArchive,
+    serverDecides(async ({ params: { id }, req, reply, attempt }) => {
       const body = req.body as { archived?: boolean } | undefined;
-      const chatId = chats.find(id) ?? id;
+      const path = `/api/chats/${encodeURIComponent(chats.find(id) ?? id)}/archive`;
+      const call = {
+        method: 'POST' as const,
+        path,
+        body: { archived: body?.archived ?? true },
+        ...askingChat(req),
+      };
       try {
-        const ans = await deps.serverApi({
-          method: 'POST',
-          path: `/api/chats/${encodeURIComponent(chatId)}/archive`,
-          body: { archived: body?.archived ?? true },
-          ...askingChat(req),
+        const ans = await attempt(async (asking) => {
+          const answer = await deps.serverApi({ ...call, ...asking });
+          throwIfSensitive(sensitiveIn(answer));
+          return answer;
         });
         return reply.code(ans.status).send(ans.body ?? '');
       } catch (err) {
@@ -216,48 +245,68 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
 
   // A refused change (unknown model, no catalogue) is a 400 with the host's code and leaves
   // the chat on the model it had.
-  kit.cliRoute(app, chatModel, ({ params: { id }, req }) =>
-    onOwner(req, id, 'model', req.body, async () => {
-      const model = (req.body as { model?: unknown } | undefined)?.model;
-      if (typeof model !== 'string' || model.length === 0) throw refuse(400, 'model is required');
-      const chatId = reached(req, id);
-      try {
-        await chats.setModel(chatId, model);
-      } catch (err) {
-        const code = (err as { code?: string }).code;
-        if (code === 'unknown_model' || code === 'no_model_catalogue') {
-          throw refuse(400, code, err);
-        }
-        throw err;
-      }
-      return { ok: true, chatId, model };
-    }),
+  kit.cliRoute(
+    app,
+    chatModel,
+    asks((ctx) =>
+      onOwner(ctx, 'model', (chatId) => {
+        const model = (ctx.req.body as { model?: unknown } | undefined)?.model;
+        if (typeof model !== 'string' || model.length === 0) throw refuse(400, 'model is required');
+        return {
+          change: 'Change its model',
+          value: model,
+          run: async () => {
+            try {
+              await chats.setModel(chatId, model);
+            } catch (err) {
+              const code = (err as { code?: string }).code;
+              if (code === 'unknown_model' || code === 'no_model_catalogue') {
+                throw refuse(400, code, err);
+              }
+              throw err;
+            }
+            return { ok: true, chatId, model };
+          },
+        };
+      }),
+    ),
   );
 
-  kit.cliRoute(app, chatDisable, ({ params: { id }, req }) =>
-    onOwner(req, id, 'disable', req.body, async () => {
-      await chats.disable(
-        reached(req, id),
-        (req.body as { disabled?: boolean } | undefined)?.disabled ?? true,
-      );
-      return { ok: true };
-    }),
+  kit.cliRoute(
+    app,
+    chatDisable,
+    asks((ctx) =>
+      onOwner(ctx, 'disable', (chatId) => {
+        const off = (ctx.req.body as { disabled?: boolean } | undefined)?.disabled ?? true;
+        return {
+          change: off ? 'Turn it off' : 'Turn it on',
+          value: String(off),
+          run: async () => {
+            await chats.disable(chatId, off);
+            return { ok: true };
+          },
+        };
+      }),
+    ),
   );
 
   // Through the server, like `patch stop`, so a chat here and a chat elsewhere snooze the same way.
   // A past timestamp is refused by the host that has the chat; the caller is never given "now".
-  kit.cliRoute(app, chatSnooze, ({ params: { id }, req }) =>
-    onChat(async () => {
+  kit.cliRoute(
+    app,
+    chatSnooze,
+    serverDecides(async ({ params: { id }, req, attempt }) => {
       const snoozedUntil = (req.body as { snoozedUntil?: number | null } | undefined)?.snoozedUntil;
       if (snoozedUntil === undefined) {
         throw refuse(400, 'snoozedUntil is required (number ms epoch or null)');
       }
+      const snooze = {
+        sourceChatId: callerId(req),
+        targetChatId: chats.find(id) ?? id,
+        snoozedUntil,
+      };
       try {
-        await deps.snoozeViaServer({
-          sourceChatId: callerId(req),
-          targetChatId: chats.find(id) ?? id,
-          snoozedUntil,
-        });
+        await attempt((asking) => deps.snoozeViaServer(snooze, asking));
       } catch (err) {
         throw relayFailure(err);
       }
@@ -265,42 +314,76 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     }),
   );
 
-  app.get('/list', async (req) => ({
-    chats: listedChats(req, daemon).filter((c) => !c.subagent),
-  }));
+  kit.route(
+    app,
+    chatsHere,
+    open(({ req }) => ({ chats: shownChats(req, daemon).filter((c) => !c.subagent) })),
+  );
 
-  app.post('/spawn-chat', async (req) => {
-    const body = parseCli(SpawnBody, req.body);
-    const preferredAccountId = spawnAccount(deps.heldAccounts, body);
-    try {
-      const start = spawnStart(daemon, req, body);
-      return { chatId: await daemon.spawner.spawn(spawnOptions(body, preferredAccountId, start)) };
-    } catch (err) {
-      if (err instanceof FolderNotFoundError) throw refuse(400, 'folder_not_found', err);
-      // A host that has never read a model catalogue has no model to take: said with the
-      // wire contract's code, never a 500 and never a guessed model.
-      if (err instanceof NoModelCatalogueError) throw refuse(409, err.code, err);
-      throw err;
-    }
-  });
+  kit.cliRoute(
+    app,
+    chatSpawnHere,
+    asks(({ body, req }) => {
+      const failure = (err: unknown): unknown => {
+        if (err instanceof FolderNotFoundError) return refuse(400, 'folder_not_found', err);
+        // A host that has never read a model catalogue has no model to take: said with the
+        // wire contract's code, never a 500 and never a guessed model.
+        if (err instanceof NoModelCatalogueError) return refuse(409, err.code, err);
+        return err;
+      };
+      try {
+        const { start, needs, pinned } = spawnStart(daemon, req, body);
+        const chat = spawnOptions(body, spawnAccount(deps.heldAccounts, body), start);
+        return {
+          uses: needs,
+          value: { chat, pinned },
+          run: async () => {
+            try {
+              const folder = pinned !== undefined ? unmoved(pinned) : chat.folder;
+              return { chatId: await daemon.spawner.spawn({ ...chat, folder }) };
+            } catch (err) {
+              throw failure(err);
+            }
+          },
+        };
+      } catch (err) {
+        throw failure(err);
+      }
+    }),
+  );
 
-  app.post('/stop-chat', async (req) => {
-    const { chatId } = parseCli(ChatIdBody, req.body);
-    await stopThroughServer(req, chatId, 'chat_not_found');
-    return { ok: true };
-  });
+  kit.cliRoute(
+    app,
+    chatStopHere,
+    serverDecides((ctx) => stopThroughServer(ctx, ctx.body.chatId, 'chat_not_found')),
+  );
 
   // Removes meta.json entries for chats Claude Code has lost (`patch host clean`).
-  kit.cliRoute(app, hostClean, () => daemon.cleanup.cleanStaleChats(), hostOnly);
+  kit.cliRoute(
+    app,
+    hostClean,
+    asks(() => ({
+      uses: [{ action: 'computer.clean', subject: { computer: daemon.hostId } }],
+      value: 'clean',
+      run: () => daemon.cleanup.cleanStaleChats(),
+    })),
+  );
 
   // The entries under a chat's pinned folder, for the surfaces' file-browser tree.
-  app.get<{ Params: { chatId: string }; Querystring: { path?: string } }>(
-    '/internal/files/:chatId',
-    async (req) => {
-      const state = daemon.chatState.get(reaching(req, req.params.chatId, daemon));
-      if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${req.params.chatId}`);
-      const rel = (req.query?.path ?? '').replace(/^\/+/, '');
-      return { path: rel, entries: listChatFolder(state.folder, rel) };
-    },
+  kit.route(
+    app,
+    chatFiles,
+    asks(({ params: { chatId }, query, req }) => {
+      const rel = (query.path ?? '').replace(/^\/+/, '');
+      return {
+        uses: onChat(req, chatId, daemon, chatRead(chatId, 'files')),
+        value: { chatId, rel },
+        run: () => {
+          const state = daemon.chatState.get(chatId);
+          if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${chatId}`);
+          return { path: rel, entries: listChatFolder(state.folder, rel) };
+        },
+      };
+    }),
   );
 }

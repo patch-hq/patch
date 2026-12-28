@@ -44,6 +44,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { PermissionMode } from '@patch/wire';
 import { DetachedProcesses } from './detachedProcess.js';
 import { prompts, type PromptStore } from './promptStore.js';
 import type { WatchLaunch } from './watchConfinement.js';
@@ -98,6 +99,8 @@ export const WatchRecord = z
     rerunAt: z.number().int().optional(),
     /** A restricted chat or turn started it: every turn it starts is restricted. */
     restricted: z.literal(true).optional(),
+    /** The wider permission mode a person approved it to run under; absent, it runs under its chat's. */
+    approvedMode: PermissionMode.optional(),
   })
   .passthrough();
 export type WatchRecord = z.infer<typeof WatchRecord>;
@@ -120,7 +123,7 @@ export interface WatchSchedulerDeps {
   /** What the chat's running list shows of its watches may have changed; `quiet` for output progress that is only worth showing now and then. */
   onChange?(chatId: string, opts?: { quiet?: boolean }): void;
   /** What the command runs as under the chat's permission mode and sandbox; throws when it may not run. */
-  confine(chatId: string, command: string, cwd: string): WatchLaunch;
+  confine(chatId: string, command: string, cwd: string, approvedMode?: PermissionMode): WatchLaunch;
   now(): number;
   logger: Logger;
   /** Injectable so tests never spawn a real process. */
@@ -438,7 +441,7 @@ export class WatchScheduler {
   /**
    * Spawn `command` as a detached process group and persist its record
    * BEFORE returning — mirrors wake.ts's "persisted before armed". `cwd` is
-   * resolved by the caller (ChatWatches.start defaults it to the chat's own
+   * resolved by the caller (ChatWatches.prepare defaults it to the chat's own
    * folder); this class has no opinion about it.
    */
   start(opts: {
@@ -451,6 +454,7 @@ export class WatchScheduler {
     wakeOnMatch?: string;
     rerunOnReboot?: boolean;
     restricted?: boolean;
+    approvedMode?: PermissionMode;
   }): WatchRecord {
     if (opts.wakeOnMatch !== undefined) {
       try {
@@ -468,7 +472,15 @@ export class WatchScheduler {
     const exitFile = join(dir, `${taskId}.exit`);
     let child: ChildProcess;
     try {
-      child = this.spawnProcess(opts.chatId, taskId, opts.command, opts.cwd, outputFile, exitFile);
+      child = this.spawnProcess(
+        opts.chatId,
+        taskId,
+        opts.command,
+        opts.cwd,
+        outputFile,
+        exitFile,
+        opts.approvedMode,
+      );
     } catch (err) {
       rmSync(outputFile, { force: true });
       throw err;
@@ -490,6 +502,7 @@ export class WatchScheduler {
       ...(opts.wakeOnMatch !== undefined ? { wakeOnMatch: opts.wakeOnMatch, matchOffset: 0 } : {}),
       ...(opts.rerunOnReboot !== undefined ? { rerunOnReboot: opts.rerunOnReboot } : {}),
       ...(opts.restricted ? { restricted: true as const } : {}),
+      ...(opts.approvedMode !== undefined ? { approvedMode: opts.approvedMode } : {}),
       status: 'running',
     };
     this.writeRecord(rec);
@@ -504,9 +517,10 @@ export class WatchScheduler {
     cwd: string,
     outputFile: string,
     exitFile: string,
+    approvedMode: PermissionMode | undefined,
   ): ChildProcess {
     // Before the output file is opened: a refusal leaves nothing behind.
-    const run = this.deps.confine(chatId, command, cwd);
+    const run = this.deps.confine(chatId, command, cwd, approvedMode);
     rmSync(exitFile, { force: true });
     const fd = openSync(outputFile, 'a');
     let child: ChildProcess;
@@ -762,6 +776,7 @@ export class WatchScheduler {
         rec.cwd,
         rec.outputFile,
         rec.exitFile!,
+        rec.approvedMode,
       );
     } catch (err) {
       this.deps.logger.error(

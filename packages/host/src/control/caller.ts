@@ -3,11 +3,8 @@
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { HOST_CALLER_ID, agentsControlChatsOff, hostOnlyRefusal } from '@patch/wire';
-import { mayReach } from '../chat/confinement.js';
-import type { Daemon } from '../chatRunner.js';
-import type { ChatState } from '../chatState.js';
-import { Refusal, refuse } from './errors.js';
+import { HOST_CALLER_ID } from '@patch/wire';
+import { refuse } from './refusal.js';
 
 export type ControlCaller = { kind: 'host' } | { kind: 'chat'; chatId: string };
 
@@ -68,13 +65,6 @@ export function callerChat(req: FastifyRequest): string {
   return caller.chatId;
 }
 
-/** Refuses a chat, on a route that changes this host or the account for everyone on it. */
-export function hostOnly(req: FastifyRequest): void {
-  if (callerOf(req).kind === 'chat') {
-    throw new Refusal(403, hostOnlyRefusal(`${req.method} ${req.routeOptions.url}`));
-  }
-}
-
 const SERVER = 'http://server';
 
 /**
@@ -89,22 +79,6 @@ export function serverPath(path: string): URL {
   return url;
 }
 
-/**
- * Refuses a chat while `agentsControlChats` is off, on a route that acts with this host's whole
- * authority on the account rather than on one chat.
- */
-export function acrossAccount(req: FastifyRequest, daemon: Pick<Daemon, 'opts'>): void {
-  if (callerOf(req).kind === 'chat' && !daemon.opts.agentsControlChats()) {
-    throw refuse(
-      403,
-      'agents_control_chats_off',
-      agentsControlChatsOff(
-        `${req.method} ${req.routeOptions.url}, which acts on the whole account,`,
-      ),
-    );
-  }
-}
-
 /** What a call relayed to the server says of who asks: the chat, when an agent asks. */
 export function askingChat(req: FastifyRequest): { chatId?: string } {
   const caller = callerOf(req);
@@ -115,42 +89,4 @@ export function askingChat(req: FastifyRequest): { chatId?: string } {
 export function callerId(req: FastifyRequest): string {
   const caller = callerOf(req);
   return caller.kind === 'chat' ? caller.chatId : HOST_CALLER_ID;
-}
-
-type Reached = Pick<Daemon, 'chatState' | 'opts' | 'listAll'>;
-
-/** Whether the caller reaches `targetChatId` on this host: a person's own terminal any chat, a chat what `mayReach` gives it. */
-export function reaches(req: FastifyRequest, targetChatId: string, daemon: Reached): boolean {
-  const caller = callerOf(req);
-  return (
-    caller.kind === 'host' ||
-    mayReach(caller.chatId, targetChatId, daemon.chatState, daemon.opts.agentsControlChats())
-  );
-}
-
-/**
- * `targetChatId`, on a route this host serves without the server's reach gate. A caller that
- * does not reach it is refused before the route says whether the target exists.
- */
-export function reaching(req: FastifyRequest, targetChatId: string, daemon: Reached): string {
-  if (!reaches(req, targetChatId, daemon)) {
-    throw refuse(
-      403,
-      'agents_control_chats_off',
-      agentsControlChatsOff(
-        `${req.method} ${req.routeOptions.url} on chat ${targetChatId}, which this chat did not start and which did not start it,`,
-      ),
-    );
-  }
-  return targetChatId;
-}
-
-/** This host's chats as a listing shows them to the caller: all of them, or the ones a chat may reach. */
-export function listedChats(req: FastifyRequest, daemon: Reached): ChatState[] {
-  const all = daemon.listAll();
-  const caller = callerOf(req);
-  if (caller.kind === 'host') return all;
-  const rows = new Map(all.map((c) => [c.chatId, c]));
-  const switchOn = daemon.opts.agentsControlChats();
-  return all.filter((c) => mayReach(caller.chatId, c.chatId, rows, switchOn));
 }

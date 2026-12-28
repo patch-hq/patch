@@ -4,6 +4,7 @@ import {
   isReservedSpecialThread,
   providerDescriptor,
   providerForModel,
+  HOST_CALLER_ID,
   SPECIAL_THREAD_IDS,
   type ChatMovedEvent,
   type ManagerFinishedChat,
@@ -429,11 +430,11 @@ export class SpecialThread {
     chat: ManagerFinishedChat,
     peekFromServer: RemoteHost['peekFromServer'],
   ): Promise<FinishedReply> {
-    const peek = await peekFromServer({
-      sourceChatId: SPECIAL_THREAD_IDS.manager,
-      targetChatId: chat.chatId,
-      limit: 1,
-    });
+    // Patch reads it, for the wake the person switched on: no agent asks.
+    const peek = await peekFromServer(
+      { sourceChatId: HOST_CALLER_ID, targetChatId: chat.chatId, limit: 1 },
+      {},
+    );
     const state = peek.chat_state as {
       lastMessages?: unknown;
       lastMessage?: unknown;
