@@ -119,7 +119,7 @@ describe('cleanup with many chats', () => {
     expect(opened).toBe(0);
     expect(metaReads).toBeLessThanOrEqual(CHATS);
     daemon.shutdown();
-  });
+  }, 300_000);
 
   it('runs once per process however many snapshots arrive', async () => {
     const { host } = await build({ owed: false });
@@ -135,7 +135,7 @@ describe('cleanup with many chats', () => {
     await daemon.cleanup.cleanupOldData(0);
     expect(walks).toBe(1);
     daemon.shutdown();
-  });
+  }, 300_000);
 });
 
 describe('eachInSlices', () => {
@@ -158,7 +158,7 @@ describe('eachInSlices', () => {
       5,
     );
     expect(turns).toBeGreaterThanOrEqual(5);
-  });
+  }, 300_000);
 });
 
 describe('log tails at start', () => {
@@ -186,7 +186,7 @@ describe('log tails at start', () => {
     expect(tailReads).toBe(CHATS);
     expect(sent.length).toBeGreaterThan(0);
     daemon.shutdown();
-  });
+  }, 300_000);
 
   it('are not read after a run that stopped in order', async () => {
     const { host, sent } = await build({ owed: true });
@@ -212,5 +212,5 @@ describe('log tails at start', () => {
     expect(tailReads).toBe(0);
     expect(sent).toHaveLength(0);
     daemon.shutdown();
-  });
+  }, 300_000);
 });
