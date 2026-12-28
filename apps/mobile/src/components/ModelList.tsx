@@ -126,6 +126,8 @@ export function ModelList({
         : null}
       {catalog.status !== 'ready' ? (
         <ModelsLoading />
+      ) : catalog.models.length === 0 ? (
+        <PopoverNote testID="new-chat-model-empty">This host offers no models</PopoverNote>
       ) : entries.length === 0 ? (
         <PopoverNote testID="new-chat-model-empty">No models match</PopoverNote>
       ) : (

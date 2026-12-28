@@ -79,7 +79,12 @@ export function ModelPopup({
       </div>
     );
   } else if (catalog.models.length === 0) {
-    body = <ModelsLoading />;
+    body =
+      catalog.status === 'ready' ? (
+        <Status testId="model-popup-empty">This host offers no models</Status>
+      ) : (
+        <ModelsLoading />
+      );
   } else if (sections.length === 0) {
     body = <Status testId="model-popup-empty">No models match</Status>;
   } else {

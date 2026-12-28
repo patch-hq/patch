@@ -51,6 +51,8 @@ export function Popover({
   const [rect, setRect] = useState(() => anchorRef.current?.getBoundingClientRect() ?? null);
   const [left, setLeft] = useState<number | null>(null);
   useDismissOnClickOff(true, [panelRef, anchorRef], onClose);
+  // Read while rendering: a child with autoFocus has taken focus by the time an effect runs.
+  const [openedFrom] = useState(() => document.activeElement);
 
   useLayoutEffect(() => {
     function measure(): void {
@@ -94,6 +96,10 @@ export function Popover({
       data-testid={testId}
       data-direction={placement.direction}
       style={style}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented && openedFrom instanceof HTMLElement)
+          openedFrom.focus();
+      }}
     >
       {children}
     </div>,
