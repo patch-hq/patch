@@ -583,9 +583,15 @@ dependency from reading the keys, not from putting code into what is signed.
 Both sign while the commit's tests are still running; neither result is published
 unless they pass.
 
+A desktop app the release has no new build of is carried from the last release. The
+`sign` job alone carries one (`scripts/carry-apps.sh`): that release's signature must
+verify against the committed key, and every carried file must be one it was signed over.
+So a carried app is the bytes an earlier run built and checked, whatever has been done to
+the published files since.
+
 The Mac app follows its release. `release.yml` publishes without waiting for the
-app: the release carries the last Mac app published, checked against that
-release's signature, and starts `mac-app.yml` to build the new one. Once the app is
+app: the release carries the last one published, and starts `mac-app.yml` to build
+the new one. Once the app is
 signed, notarised and run, and the commit's own release is out, that workflow's
 `publish` job takes the newest dev release, checks its signature and every file,
 swaps the Mac app's files, signs `release.json` again with the same release key and
