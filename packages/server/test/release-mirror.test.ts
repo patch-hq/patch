@@ -791,8 +791,12 @@ describe('planMirror against the release workflow', () => {
   // upload-artifact paths and release steps, and the wildcard ones with a
   // sample filled in. Directory-wide uploads (`out/*`) are covered by the
   // manifest names the workflow writes into them.
-  const workflow = ['release.yml', 'mac-app.yml']
-    .map((f) => readFileSync(join(import.meta.dirname, '../../../.github/workflows', f), 'utf8'))
+  const workflow = [
+    '.github/workflows/release.yml',
+    '.github/workflows/mac-app.yml',
+    'scripts/carry-apps.sh',
+  ]
+    .map((f) => readFileSync(join(import.meta.dirname, '../../..', f), 'utf8'))
     .join('\n');
   const published = new Set<string>();
   for (const m of workflow.matchAll(
