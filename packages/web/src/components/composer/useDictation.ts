@@ -461,7 +461,7 @@ export function useDictation({
           off();
           if (keptRef.current === reading) void readAndLand(reading, prefix);
         });
-      } else keep(failure.sentence);
+      } else keep(failure.detail || failure.sentence);
       return;
     }
     if (keptRef.current !== reading) return;

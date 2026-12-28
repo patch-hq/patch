@@ -22,6 +22,11 @@ export function UnreadRecordings(): JSX.Element | null {
               {r.state.kind === 'waiting'
                 ? `Waiting for a host to read your recording into ${r.label}`
                 : `${r.state.sentence}. Your recording into ${r.label} is kept`}
+              {r.state.kind === 'refused' && r.state.detail !== '' ? (
+                <span className="ur-reason" data-testid="unread-reason">
+                  {` ${r.state.detail}`}
+                </span>
+              ) : null}
             </span>
             {r.state.kind === 'refused' ? (
               <button type="button" className="btn btn-sm" onClick={() => r.retry()}>

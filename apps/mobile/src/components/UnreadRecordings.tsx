@@ -39,6 +39,11 @@ export function UnreadRecordings(): React.ReactElement | null {
             {r.state.kind === 'waiting'
               ? `Waiting for a host to read your recording into ${r.label}`
               : `${r.state.sentence}. Your recording into ${r.label} is kept`}
+            {r.state.kind === 'refused' && r.state.detail !== '' ? (
+              <Text testID="unread-reason" style={{ color: colors.ink3 }}>
+                {` ${r.state.detail}`}
+              </Text>
+            ) : null}
           </Text>
           {r.state.kind === 'refused' ? (
             <Pressable

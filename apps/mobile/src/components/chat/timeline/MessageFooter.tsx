@@ -157,6 +157,11 @@ function Transcribing({ localId }: { localId: string | undefined }): React.React
           {kept.state.kind === 'waiting'
             ? 'Waiting for a host to read it'
             : `Not sent: ${kept.state.sentence}`}
+          {kept.state.kind === 'refused' && kept.state.detail !== '' ? (
+            <Text testID="transcribing-reason" style={{ color: colors.ink3 }}>
+              {` ${kept.state.detail}`}
+            </Text>
+          ) : null}
         </Text>
         <Pressable
           testID="transcribing-retry"

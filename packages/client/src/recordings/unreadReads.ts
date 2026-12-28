@@ -8,11 +8,19 @@
 import { createSignal } from '../connection/signal.js';
 import { createAccountStore } from '../stores/accountStore.js';
 import { TryLater } from '@patch/outbox';
+import { errorCopy } from '@patch/wire';
+import { ApiError } from '../rest/request.js';
 import { asOutboxFailure } from '../delivery/outbox.js';
 import { hostBack } from '../files/hostAway.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
-export type UnreadState = { kind: 'waiting' } | { kind: 'refused'; sentence: string };
+/**
+ * `sentence` is the plain title (errorCopy's); `detail` is why, as the server or the engine said it, kept apart as
+ * errorCopy does and drawn beside it: empty when nothing was said.
+ */
+export type UnreadState =
+  | { kind: 'waiting' }
+  | { kind: 'refused'; sentence: string; detail: string };
 
 export interface UnreadRead {
   id: string;
@@ -31,10 +39,19 @@ export interface UnreadRead {
   sendWhenRead?(): void;
 }
 
-/** Why a read failed, by the one rule the outbox uses: no host to read it is "not now", anything else a plain refusal. */
+/**
+ * Why a read failed. "Not now" is the outbox's rule (`TryLater`, the only waiting); anything else is a refusal told
+ * by errorCopy's title for a read, with the reason beside it.
+ */
 export function readFailure(e: unknown): UnreadState {
-  const f = asOutboxFailure(e, 'host');
-  return f instanceof TryLater ? { kind: 'waiting' } : { kind: 'refused', sentence: f.message };
+  if (asOutboxFailure(e, 'host') instanceof TryLater) return { kind: 'waiting' };
+  const human = errorCopy.fromCode(
+    e instanceof ApiError
+      ? { code: e.code, message: e.detail ?? undefined }
+      : { message: (e as Error).message },
+    'read',
+  );
+  return { kind: 'refused', sentence: human.title.text, detail: human.detail };
 }
 
 export const useUnreadReads = createAccountStore<{ reads: Record<string, UnreadRead> }>(() => ({
