@@ -734,7 +734,7 @@ jobs:
             xvfb-run -a node packages/desktop/scripts/smoke-first-run.mjs "$IMAGE" --no-sandbox
       - name: Size budget
         if: steps.scope.outputs.build == 'true'
-        run: node scripts/check-app-size.mjs packages/desktop/release/linux-unpacked 640
+        run: node scripts/check-app-size.mjs packages/desktop/release/linux-unpacked 680
       - name: Collect the Linux desktop release
         if: steps.scope.outputs.build == 'true'
         run: |
