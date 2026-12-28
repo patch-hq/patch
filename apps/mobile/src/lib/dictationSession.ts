@@ -19,7 +19,12 @@ import { randomUUID } from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   createDeviceStore,
+  dropUnread,
+  keepUnread,
+  readFailure,
   samplesToBytes,
+  useUnreadReads,
+  type UnreadRead,
   startRecordingLog,
   type NoteFacts,
   type RecordingLog,
@@ -128,9 +133,58 @@ function dropRow(s: DictationSession): void {
   if (s.row !== null) clearTranscribing(s.target.key, s.row);
 }
 
-/** Put a recording that could not be read to one side, for Try again or Clear. A Send pressed stays pressed. */
-function keep(s: DictationSession, reading: Reading, error: string): void {
-  patch(s.id, { phase: 'error', reading, error, handle: null });
+/**
+ * What a recording that could not be read is, for the screens: `useUnreadReads` is the one owner. Retry reads it
+ * again (from the phone's copy, in order with any other), Discard throws it away with its Send row, and a Send
+ * pressed meanwhile is kept with the recording.
+ */
+function unreadEntry(
+  s: DictationSession,
+  rec: NonNullable<DictationSession['recording']>,
+  state: UnreadRead['state'],
+): UnreadRead {
+  const clearRow = (): void => {
+    if (s.row !== null) clearTranscribing(s.target.key, s.row);
+  };
+  return {
+    id: rec.id,
+    label: s.target.label,
+    target: s.target.key,
+    ...(s.row !== null ? { row: s.row } : {}),
+    state,
+    retry: () => {
+      dropUnread(rec.id);
+      clearRow();
+      void resumeRecordings();
+    },
+    discard: () => {
+      dropUnread(rec.id);
+      clearRow();
+      void removeAudio(rec.id).then((removed) => (removed ? resumeRecordings() : undefined));
+    },
+    sendWhenRead: () => {
+      void recordings.store.patch(rec.id, { sendAfter: true }).then(() => {
+        useUnreadReads.getState().reads[rec.id]?.retry();
+      });
+    },
+  };
+}
+
+/**
+ * A read that failed leaves the one session: the recording stays on the phone and the next one is not held up by it.
+ * The failure is said, and carried on from, by `useUnreadReads` alone.
+ */
+async function unread(s: DictationSession, cause: unknown): Promise<void> {
+  if (store.getState().session?.id === s.id) store.setState({ session: null });
+  const rec = s.recording;
+  if (!rec) {
+    // Nothing on the phone to read again: said, not kept as though it could be.
+    dropRow(s);
+    toast(errorCopy.title('recordingFailed'), 'There is no recording on the phone to read again');
+    return;
+  }
+  await rec.log?.end().catch(() => undefined);
+  keepUnread(unreadEntry(s, rec, readFailure(cause)));
 }
 
 /**
@@ -180,8 +234,8 @@ async function settle(id: number, ending: Ending): Promise<void> {
       sends = nothing = true;
       break;
     case 'failed':
-      toast(errorCopy.failed('transcription'), `${ending.reason} — recording kept`);
-      keep(s, ending.reading, ending.reason);
+      await unread(s, ending.cause);
+      await resumeRecordings();
       return;
     case 'partial':
     case 'engine-error':
@@ -343,10 +397,10 @@ async function sendNote(id: number): Promise<void> {
     return;
   }
   if (transcript instanceof Error) {
-    toast(errorCopy.failed('voice note'), `${transcript.message} — recording kept`);
-    patch(id, { phase: 'error', error: transcript.message });
+    await unread(live, transcript);
     hooks?.failed();
     noteHooks.delete(rec.id);
+    await resumeRecordings();
     return;
   }
   noteHooks.delete(rec.id);
@@ -383,9 +437,10 @@ export async function resumeRecordings(): Promise<void> {
   if (store.getState().session || resuming) return;
   resuming = true;
   try {
-    // A recording still being made (a voice note held by its overlay) is not taken up.
+    // Not taken up: a recording still being made (a voice note held by its overlay), or one that could not be read
+    // and waits in the unread list for a host, or for Retry or Discard.
     const [meta] = (await recordings.store.list(recordings.accountId())).filter(
-      (m) => !beingMade.has(m.id),
+      (m) => !beingMade.has(m.id) && !useUnreadReads.getState().reads[m.id],
     );
     // A dictation that began while the list was read has the microphone and its own recording.
     if (!meta || store.getState().session) return;
@@ -532,16 +587,21 @@ async function retry(): Promise<void> {
   const live = current(s.id);
   if (!live) return;
   if (text instanceof Error) {
-    toast(errorCopy.failed('transcription'), `${text.message} — recording kept`);
-    keep(live, reading, text.message);
+    await unread(live, text);
+    await resumeRecordings();
   } else if (text.length === 0) await settle(s.id, { kind: 'no-speech' });
   else await settle(s.id, { kind: 'text', text });
 }
 
 /** Send was pressed mid-dictation, or while its recording waits to be read again: send once the words have landed. */
-function requestSend(): void {
+function requestSend(key?: string): void {
   const s = store.getState().session;
-  if (!s) return;
+  if (!s) {
+    // A recording that could not be read for this input: Send waits for its words, as it does for a live one.
+    const held = Object.values(useUnreadReads.getState().reads).find((r) => r.target === key);
+    if (held && held.row === undefined) held.sendWhenRead?.();
+    return;
+  }
   const row = s.row ?? (s.editor || s.target.draft ? null : showTranscribing(s.target.key));
   patch(s.id, { sendAfter: true, row });
   if (s.recording) void keepFact(s.recording, { sendAfter: true });

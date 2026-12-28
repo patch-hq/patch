@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { formatElapsed } from '../../lib/callStatus';
-import { space, textMin, typography, useTheme } from '../../lib/theme';
+import { space, textMin, useTheme } from '../../lib/theme';
 import { Waveform } from '../CallParts';
 import { FIELD_BUTTON_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
 import { useNow } from '@patch/client';
@@ -98,44 +98,5 @@ export function DictationWave({
         ) : null}
       </View>
     </>
-  );
-}
-
-/** A recording whose transcription failed, kept for another try. */
-export function RetryClip({
-  onRetry,
-  onDiscard,
-}: {
-  onRetry(): void;
-  onDiscard(): void;
-}): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <View
-      testID="voice-retry"
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.md,
-        paddingHorizontal: space.xs,
-      }}
-    >
-      <Pressable
-        testID="voice-retry-button"
-        onPress={onRetry}
-        accessibilityRole="button"
-        accessibilityLabel="Retry transcription"
-      >
-        <Text style={{ ...typography.label, color: colors.ink }}>Retry transcription</Text>
-      </Pressable>
-      <Pressable
-        testID="voice-retry-discard"
-        onPress={onDiscard}
-        accessibilityRole="button"
-        accessibilityLabel="Discard recording"
-      >
-        <Text style={{ ...typography.label, color: colors.ink3 }}>Discard</Text>
-      </Pressable>
-    </View>
   );
 }

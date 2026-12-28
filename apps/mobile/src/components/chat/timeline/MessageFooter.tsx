@@ -11,8 +11,8 @@ import {
   sendAgain,
   uploadingWords,
   useLinkDown,
+  useUnreadReads,
 } from '@patch/client';
-import { dictationSession, useDictationSessionStore } from '../../../lib/dictationSession';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { SideThreadMarkers } from './SideThreadMarkers';
@@ -146,21 +146,22 @@ function DeliveryLine({
 function Transcribing({ localId }: { localId: string | undefined }): React.ReactElement {
   const colors = useTheme();
   const waiting = useLinkDown();
-  const kept = useDictationSessionStore((s) =>
-    s.session !== null && s.session.row === localId && s.session.phase === 'error'
-      ? s.session
-      : null,
+  // The one owner of a read that could not be read says so; this row only draws it.
+  const kept = useUnreadReads((s) =>
+    localId === undefined ? undefined : Object.values(s.reads).find((r) => r.row === localId),
   );
   if (kept) {
     return (
       <View style={row}>
         <Text testID="transcribing-not-sent" style={{ color: colors.red, fontSize: textMin }}>
-          {`Not sent: ${kept.error ?? 'the words could not be read'}`}
+          {kept.state.kind === 'waiting'
+            ? 'Waiting for a host to read it'
+            : `Not sent: ${kept.state.detail || kept.state.sentence}`}
         </Text>
         <Pressable
           testID="transcribing-retry"
           accessibilityRole="button"
-          onPress={() => void dictationSession.retry()}
+          onPress={kept.retry}
           hitSlop={8}
         >
           <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>
@@ -170,7 +171,7 @@ function Transcribing({ localId }: { localId: string | undefined }): React.React
         <Pressable
           testID="transcribing-discard"
           accessibilityRole="button"
-          onPress={dictationSession.cancel}
+          onPress={kept.discard}
           hitSlop={8}
         >
           <Text style={{ color: colors.red, fontSize: textMin }}>Discard</Text>

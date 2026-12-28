@@ -14,6 +14,7 @@ import {
   getComposerDraft,
   useComposerDraftStore,
   useNewChatDraftStore,
+  useUnreadReads,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { readingOf } from '@patch/wire/recording-pieces';
@@ -98,6 +99,7 @@ beforeEach(async () => {
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+  useUnreadReads.setState({ reads: {} });
   useNewChatDraftStore.setState({ drafts: {}, order: [] });
   usePresenceStore.setState({
     connection: 'connected',
@@ -157,7 +159,12 @@ describe('Composer — a dictation outlives the screen it started on', () => {
 
   it('a failed read keeps the recording for Try again, which lands the words', async () => {
     const kept = readingOf(new Int16Array(16_000));
-    const { factory } = fakeFactory({ kind: 'failed', reading: kept, reason: 'timeout' });
+    const { factory } = fakeFactory({
+      kind: 'failed',
+      reading: kept,
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     const transcribe = vi
       .spyOn(await import('../src/lib/dictation'), 'transcribeReading')
       .mockResolvedValue('second try');
@@ -167,12 +174,14 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     await actAsync(async () => {
       dictationSession.stop();
     });
-    expect(session()?.phase).toBe('error');
-    expect(session()?.reading).toBe(kept);
+    expect(session()).toBeNull();
+    const [entry] = Object.values(useUnreadReads.getState().reads);
+    expect(entry!.state.kind).toBe('refused');
     await actAsync(async () => {
-      dictationSession.retry();
+      entry!.retry();
     });
-    expect(transcribe).toHaveBeenCalledWith(kept);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(transcribe).toHaveBeenCalledTimes(1);
     expect(getComposerDraft('c1')).toBe('second try');
     expect(session()).toBeNull();
   });

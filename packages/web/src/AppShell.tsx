@@ -43,6 +43,7 @@ import { callSurface } from './lib/callSurface.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
+import { UnreadRecordings } from './components/UnreadRecordings.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { VoicePermissionBanner } from './components/VoicePermissionBanner.js';
 import { ShortcutCheatSheet } from './components/ShortcutCheatSheet.js';
@@ -606,6 +607,7 @@ export function AppShell(): JSX.Element {
       <VoiceBar />
       {/* A dictation whose input is off screen: Natter-style pill, spec/07. */}
       <DictationPopup />
+      <UnreadRecordings />
       <div className={`three-col ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
         {sidebarCollapsed || zen ? null : sidebarMini ? <MiniSidebar /> : <Sidebar />}
         <SidebarBackdrop />

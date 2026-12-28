@@ -52,6 +52,7 @@ import {
 import { HandoverChip } from '../src/components/HandoverChip';
 import { ErrorToasts } from '../src/components/ErrorToasts';
 import { DictationPill } from '../src/components/DictationPill';
+import { UnreadRecordings } from '../src/components/UnreadRecordings';
 import { TimersBar } from '../src/components/TimersBar';
 import { CardsBar } from '../src/components/CardsBar';
 import { PermissionExplainerModal } from '../src/components/PermissionExplainerModal';
@@ -359,6 +360,7 @@ function RootLayout(): React.ReactElement | null {
               <RemoteCallPill />
               <TimersBar />
               <CardsBar />
+              <UnreadRecordings />
             </SettingsGate>
           )}
           {/* The call's self-preview floats over the screens, below the call bar (spec/07 § Video on a call). */}

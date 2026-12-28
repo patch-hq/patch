@@ -63,7 +63,7 @@ export type DictationOutcome =
    * The recording could not be read. It is kept in `reading`, which knows which of its pieces were
    * read, so Try again reads only what is left — the spoken message is never thrown away with the error.
    */
-  | { kind: 'failed'; reading: Reading; reason: string };
+  | { kind: 'failed'; reading: Reading; reason: string; cause: unknown };
 
 export interface DictationHandle {
   /**

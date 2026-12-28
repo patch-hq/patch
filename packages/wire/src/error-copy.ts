@@ -131,6 +131,7 @@ const TITLES = {
   hostOffline: 'Host offline',
   hostNotAnswering: 'Host not answering',
   hostRefused: 'Host refused',
+  recordingNotRead: 'Recording not read',
   badRequest: 'Request not valid',
   hostNotFound: 'Host not found',
   hostUnnamed: 'Host has no name',
@@ -308,7 +309,7 @@ export const STEP_LABEL: Record<ErrorStep, string> = {
 };
 
 /** Where a coded failure happened: the same code can want a different title. */
-export type ErrorSite = 'models' | 'spawn' | 'browse' | 'host';
+export type ErrorSite = 'models' | 'spawn' | 'browse' | 'host' | 'read';
 
 export interface HumanError {
   title: ErrorTitle;
@@ -348,6 +349,7 @@ const GENERIC: Record<ErrorSite, TitleKey> = {
   spawn: 'chatNotStarted',
   browse: 'folderNotOpened',
   host: 'hostRefused',
+  read: 'recordingNotRead',
 };
 
 export const errorCopy = {

@@ -22,7 +22,7 @@ import {
   resumeRecordings,
   useDictationSessionStore,
 } from '../src/lib/dictationSession';
-import { useChatStore } from '@patch/client';
+import { useChatStore, useUnreadReads } from '@patch/client';
 import * as Audio from 'expo-audio';
 
 // Mock the REST surface with a spy for `voiceNote` so we can assert the upload
@@ -87,6 +87,7 @@ beforeEach(async () => {
   });
   useUiStore.setState({ errors: [] });
   useDictationSessionStore.setState({ session: null });
+  useUnreadReads.setState({ reads: {} });
   for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
   // Flush any module-level recording left behind by a previous test so each
   // case starts with a clean recorder.
@@ -197,8 +198,10 @@ describe('voice note — upload path', () => {
     await endVoiceNote(true);
 
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
-    const errors = useUiStore.getState().errors.map((e) => toastText(e));
-    expect(errors.some((m) => /voice note failed: server 500/i.test(m))).toBe(true);
+    expect(useDictationSessionStore.getState().session).toBeNull();
+    expect(Object.values(useUnreadReads.getState().reads).map((r) => r.state)).toEqual([
+      { kind: 'refused', sentence: 'Recording not read', detail: 'server 500' },
+    ]);
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
@@ -269,9 +272,7 @@ describe('voice note — optimistic echo into the transcript (the bug fix)', () 
     await endVoiceNote(true);
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.some((e) => e.kind === 'message' && e.role === 'user')).toBe(false);
-    expect(useUiStore.getState().errors.some((e) => /voice note failed/i.test(e.message))).toBe(
-      true,
-    );
+    expect(Object.values(useUnreadReads.getState().reads)).toHaveLength(1);
   });
 });
 
@@ -402,8 +403,11 @@ describe('voice note — live words', () => {
 
 describe('voice note — kept on the phone until the server has it', () => {
   const kept = () => recordings.store.list('a1');
-  const kill = () =>
+  const unread = () => Object.values(useUnreadReads.getState().reads);
+  const kill = () => {
     useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+    useUnreadReads.setState({ reads: {} });
+  };
 
   it('is gone once the server has it, and was sent under the id it was kept with', async () => {
     startVoiceNote('c1', 'hold');
@@ -417,12 +421,10 @@ describe('voice note — kept on the phone until the server has it', () => {
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
     expect(await kept()).toHaveLength(1);
-    expect(useDictationSessionStore.getState().session).toMatchObject({
-      phase: 'error',
-      error: 'offline',
-    });
-    await dictationSession.retry();
-    expect(await kept()).toEqual([]);
+    expect(useDictationSessionStore.getState().session).toBeNull();
+    expect(unread().map((r) => r.state.kind)).toEqual(['refused']);
+    unread()[0]!.retry();
+    await vi.waitFor(async () => expect(await kept()).toEqual([]));
     const [first, second] = voiceNoteSpy.mock.calls;
     expect(second![3]).toBe(first![3]);
   });
@@ -442,7 +444,7 @@ describe('voice note — kept on the phone until the server has it', () => {
     voiceNoteSpy.mockRejectedValueOnce(new Error('offline'));
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
-    dictationSession.cancel();
+    unread()[0]!.discard();
     await vi.waitFor(async () => expect(await kept()).toEqual([]));
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
   });

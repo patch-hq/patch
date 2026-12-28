@@ -45,7 +45,7 @@ import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import type { HostLink } from '../host-link.js';
 import { authed } from '../http/authed.js';
-import { hostAsker, type NoAnswer } from './ask-host.js';
+import { askAnyHost, hostAsker, type NoAnswer } from './ask-host.js';
 import type { SurfaceCalls } from './surface-calls.js';
 
 /**
@@ -222,7 +222,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     engine?: 'whisper',
   ): Promise<{ ok: true; transcript: string } | { ok: false; status: number; body: object }> {
     const audioBase64 = audio.toString('base64');
-    const result = await askTranscript(deps.hostLink.hostId(), surfaceId, (requestId) => ({
+    const result = await askAnyHost(askTranscript, deps.hostLink, surfaceId, (requestId) => ({
       type: 'patch.voice_note.transcribe_request',
       requestId,
       surfaceKind,
@@ -329,7 +329,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (audio.byteLength > MAX_CLIP_BYTES) {
         return reply.code(413).send({ error: 'audio clip too large' });
       }
-      const result = await askTurn(deps.hostLink.hostId(), auth.surfaceId, (requestId) => ({
+      const result = await askAnyHost(askTurn, deps.hostLink, auth.surfaceId, (requestId) => ({
         type: 'patch.voice.turn_check_request',
         requestId,
         audioBase64: audio.toString('base64'),
