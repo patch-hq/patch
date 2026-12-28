@@ -5,6 +5,7 @@
 import React from 'react';
 import { JobListEntry, jobIdFromUuid } from '@patch/wire/jobs';
 import {
+  ApiError,
   blankDraft,
   defaultHostId,
   draftFromJob,
@@ -14,8 +15,10 @@ import {
   usePresenceStore,
   usePreference,
   validateDraft,
+  type FormContext,
   type JobDraft,
   type LoadView,
+  type Problems,
 } from '@patch/client';
 import { randomUUID } from 'expo-crypto';
 import { api } from '../api/rest';
@@ -23,8 +26,7 @@ import { useJobs } from './useJobs';
 import { buildRecentFolders } from './folderPicker';
 import { useFolderStore } from '../stores/folderStore';
 import { useRosterRows } from '../stores/rosterIndex';
-import type { Job } from '@patch/wire/jobs';
-import { inform, reportFailure } from './dialogs';
+import type { Job, WebhookLast } from '@patch/wire/jobs';
 
 export interface JobEditor {
   draft: JobDraft;
@@ -36,6 +38,14 @@ export interface JobEditor {
   dirty: boolean;
   /** The host and folder a job placed nowhere starts on. */
   where: { hostId: string; folder: string };
+  /** What the form knows of the world: the account's zone, and where a new check goes. */
+  ctx: FormContext;
+  /** What is wrong with the form, once a save has been tried; each names its own field. */
+  problems: Problems;
+  /** Why the last save was refused, in the server's words; null when it was not. */
+  saveError: string | null;
+  /** The last request the job's address received, for a webhook job that has one. */
+  last: WebhookLast | undefined;
   save: (jobs: readonly Job[]) => Promise<boolean>;
 }
 
@@ -67,6 +77,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
     [chats, hostFolders, hostId],
   );
   const where = React.useMemo(() => ({ hostId, folder }), [hostId, folder]);
+  const ctx = React.useMemo<FormContext>(() => ({ zone, where }), [zone, where]);
 
   const { jobs, error, view, retry } = useJobs();
   const copied = jobs?.find((j) => j['id'] === id);
@@ -85,10 +96,42 @@ export function useJobEditor(id: string | undefined): JobEditor {
     setFresh((d) => seeded(d, where));
   }, [isNew, where]);
 
-  const save = async (jobs: readonly Job[]): Promise<boolean> => {
-    const first = Object.values(validateDraft(draft, jobs))[0];
-    if (first) {
-      inform('Check the form', first);
+  const [last, setLast] = React.useState<WebhookLast | undefined>(undefined);
+  const savedId = draft.base?.id;
+  const webhook = draft.trigger.type === 'webhook';
+  React.useEffect(() => {
+    if (!webhook || savedId === undefined) {
+      setLast(undefined);
+      return undefined;
+    }
+    let live = true;
+    api
+      .jobWebhooks(savedId)
+      .then((r) => live && setLast(r.last))
+      // A job that has had no request has no sample to offer; the list says so.
+      .catch(() => live && setLast(undefined));
+    return () => {
+      live = false;
+    };
+  }, [webhook, savedId]);
+
+  const [attempted, setAttempted] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
+  const problems = React.useMemo<Problems>(
+    () =>
+      attempted
+        ? validateDraft(draft, (jobs as Job[] | undefined) ?? [], {
+            ...ctx,
+            ...(last ? { last } : {}),
+          })
+        : {},
+    [attempted, draft, jobs, ctx, last],
+  );
+
+  const save = async (all: readonly Job[]): Promise<boolean> => {
+    setAttempted(true);
+    setSaveError(null);
+    if (Object.keys(validateDraft(draft, all, { ...ctx, ...(last ? { last } : {}) })).length > 0) {
       return false;
     }
     try {
@@ -99,7 +142,9 @@ export function useJobEditor(id: string | undefined): JobEditor {
         : submitChange('job.patch', { id: out.id, body: out.body }));
       return true;
     } catch (e) {
-      reportFailure(isNew ? 'create' : 'save', e);
+      // The server's own sentence when it sent one, never a bare title.
+      const detail = e instanceof ApiError ? e.detail : null;
+      setSaveError(detail ?? (e instanceof Error ? e.message : String(e)));
       return false;
     }
   };
@@ -113,6 +158,10 @@ export function useJobEditor(id: string | undefined): JobEditor {
     retry,
     dirty: isDirty(draft, fresh),
     where,
+    ctx,
+    problems,
+    saveError,
+    last,
     save,
   };
 }

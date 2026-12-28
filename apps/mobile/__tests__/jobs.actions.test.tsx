@@ -303,7 +303,7 @@ describe('Jobs tab — archive', () => {
     expect(hasText(r.root, 'Archived')).toBe(true);
   });
 
-  it('run now fires the job and opens it, with no alert', async () => {
+  it('run now fires the job and stays on the list, with no alert', async () => {
     listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
@@ -313,7 +313,7 @@ describe('Jobs tab — archive', () => {
     });
     expect(api.runJob).toHaveBeenCalledWith('j1');
     expect(__getLastAlert()).toBeNull();
-    expect(routerMock.push).toHaveBeenCalledWith('/settings/job-editor?id=j1');
+    expect(routerMock.push).not.toHaveBeenCalled();
   });
 
   it('a failed run now alerts and stays on the list', async () => {
