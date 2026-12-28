@@ -108,7 +108,13 @@ describe('Composer — per-chat draft ownership', () => {
 
       useComposerDraftStore
         .getState()
-        .applyDraftUpdated('c1', 'from another surface', Date.now() + 60_000, undefined, true);
+        .applyDraftUpdated(
+          'c1',
+          'from another surface',
+          Date.now() + 60_000,
+          undefined,
+          Date.now(),
+        );
       expect(input).toHaveValue('still typing');
 
       fireEvent.blur(input);
@@ -120,7 +126,7 @@ describe('Composer — per-chat draft ownership', () => {
       renderComposer('c1', () => {});
       await sent();
       act(() => {
-        useComposerDraftStore.getState().applyDraftCleared('c1', Date.now(), undefined, true);
+        useComposerDraftStore.getState().applyDraftCleared('c1', Date.now(), undefined, Date.now());
       });
       expect(screen.getByTestId('composer-input')).toHaveValue('');
     });
