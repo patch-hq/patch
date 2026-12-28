@@ -3,7 +3,8 @@
 // spec/08 § Gate.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import type { JobGateTestResult } from '@patch/wire/jobs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -219,6 +220,173 @@ describe('a job that changes while its check is running', () => {
     await rig.answer(ask!.fireId, job.id, 0, 'go\n');
     await d.settled();
     expect(rig.spawns()).toBe(1);
+  });
+});
+
+describe('a check in flight when the server restarts', () => {
+  let rig: Rig;
+  beforeEach(() => {
+    rig = new Rig();
+  });
+  afterEach(() => rig.close());
+
+  it.each(['webhook', 'follows', 'manual'] as const)(
+    'a %s fire gets a gate-error row, and is never run',
+    async (trigger) => {
+      const job = rig.create();
+      await rig.dispatcher().dispatch(job, {}, trigger);
+      const [ask] = rig.execs();
+      expect(rig.runs(job.id)).toEqual([]);
+      // The server goes down and comes back.
+      rig.dispatchers.pop()!.close();
+      const again = rig.dispatcher();
+      const [row] = rig.runs(job.id);
+      expect(row?.status).toBe('gate-error');
+      expect(row?.trigger).toBe(trigger);
+      expect(row?.error).toContain('restarted');
+      // The host's answer arrives afterwards: nothing waits for it, so nothing runs.
+      await rig.answer(ask!.fireId, job.id, 0, 'go\n');
+      await again.settled();
+      expect(rig.spawns()).toBe(0);
+      expect(rig.runs(job.id)).toHaveLength(1);
+    },
+  );
+
+  it('says it once: a second restart finds nothing owed', async () => {
+    const job = rig.create();
+    await rig.dispatcher().dispatch(job, {}, 'webhook');
+    rig.dispatchers.pop()!.close();
+    rig.dispatcher();
+    rig.dispatchers.pop()!.close();
+    rig.dispatcher();
+    expect(rig.runs(job.id)).toHaveLength(1);
+  });
+
+  it('a scheduled fire is not owed a row: the next tick asks again', async () => {
+    const job = rig.create();
+    await rig.dispatcher().dispatch(job, {}, 'cron');
+    rig.dispatchers.pop()!.close();
+    rig.dispatcher();
+    expect(rig.runs(job.id)).toEqual([]);
+  });
+
+  it('an answered check is not owed a row', async () => {
+    const job = rig.create();
+    const d = rig.dispatcher();
+    await d.dispatch(job, {}, 'webhook');
+    const [ask] = rig.execs();
+    await rig.answer(ask!.fireId, job.id, 1, 'not yet\n');
+    d.close();
+    rig.dispatchers.pop();
+    rig.dispatcher();
+    expect(rig.runs(job.id).map((r) => r.status)).toEqual(['gate-held']);
+  });
+
+  it('a job deleted in the meantime has no row to write, and leaves nothing behind', async () => {
+    const job = rig.create();
+    await rig.dispatcher().dispatch(job, {}, 'webhook');
+    rig.dispatchers.pop()!.close();
+    rig.jobs.delete(job.id);
+    rig.dispatcher();
+    expect(rig.runs(job.id)).toEqual([]);
+    rig.dispatchers.pop()!.close();
+    rig.create();
+    rig.dispatcher();
+    expect(existsSync(join(rig.dir, 'gates')) ? readdirSync(join(rig.dir, 'gates')) : []).toEqual(
+      [],
+    );
+  });
+});
+
+describe('testing a check', () => {
+  let rig: Rig;
+  let d: JobDispatcher;
+  const gate = { hostId: 'd1', folder: '/work', command: 'echo go' };
+  beforeEach(() => {
+    rig = new Rig();
+    d = rig.dispatcher();
+  });
+  afterEach(() => rig.close());
+
+  /** Ask a test and answer it with what the host would say. */
+  const test = async (
+    exitCode: number | null,
+    stdout = '',
+    extra: { stderr?: string; error?: string } = {},
+  ): Promise<JobGateTestResult> => {
+    const pending = d.testGate(gate);
+    const ask = rig.execs().at(-1);
+    await rig.link.emit({
+      type: 'job.exec_result',
+      jobId: ask!.jobId,
+      fireId: ask!.fireId,
+      ok: exitCode === 0,
+      exitCode,
+      durationMs: 5,
+      stdout,
+      stderr: extra.stderr ?? '',
+      ...(extra.error !== undefined ? { error: extra.error } : {}),
+    });
+    return pending;
+  };
+
+  it('exit 0 is run, and the output comes back', async () => {
+    expect(await test(0, 'a\nb\n')).toEqual({ result: 'run', exitCode: 0, stdout: 'a\nb\n' });
+  });
+
+  it('exit 1 with a reason is skip', async () => {
+    expect(await test(1, 'not due\n')).toEqual({
+      result: 'skip',
+      reason: 'not due',
+      exitCode: 1,
+      stdout: 'not due\n',
+    });
+  });
+
+  it('exit 1 with nothing printed is broken, and says what to do', async () => {
+    const r = await test(1, '', { stderr: 'curl: (7) refused' });
+    expect(r.result).toBe('broken');
+    expect(r.reason).toContain('printed no reason');
+    expect(r.reason).toContain('curl: (7) refused');
+  });
+
+  it('any other exit code, and a killed command, are broken', async () => {
+    expect((await test(2, 'oops')).result).toBe('broken');
+    const killed = await test(null, '', { error: 'timed out after 60000ms' });
+    expect(killed).toMatchObject({
+      result: 'broken',
+      reason: 'timed out after 60000ms',
+      exitCode: null,
+    });
+  });
+
+  it('a host that is offline is broken, and nothing is sent', async () => {
+    const r = await d.testGate({ ...gate, hostId: 'elsewhere' });
+    expect(r.result).toBe('broken');
+    expect(r.reason).toContain('offline');
+    expect(rig.execs()).toEqual([]);
+  });
+
+  it('a request that cannot be sent is broken at once', async () => {
+    rig.link.reachable = false;
+    expect((await d.testGate(gate)).result).toBe('broken');
+  });
+
+  it('a host that never answers is broken when the time is up', async () => {
+    const fast = rig.dispatcher({ ackTimeoutMs: 10 });
+    const pending = fast.testGate({ ...gate, timeoutMs: 1000 });
+    const r = await pending;
+    expect(r).toMatchObject({ result: 'broken', exitCode: null });
+    expect(r.reason).toContain('did not answer');
+  });
+
+  it('records nothing and spends no fire budget', async () => {
+    const job = rig.create({ fireBudget: 1 });
+    for (let i = 0; i < 5; i++) await test(0, 'go');
+    expect(rig.runs(job.id)).toEqual([]);
+    expect(rig.jobs.get(job.id)?.enabled).toBe(true);
+    // The one fire the job has is still its own.
+    expect((await d.dispatch(rig.jobs.get(job.id)!, {}, 'webhook')).status).toBe('gating');
   });
 });
 

@@ -8,6 +8,7 @@
 import { join } from 'node:path';
 import { monotonicFactory } from 'ulid';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
+import type { JobGate, JobGateTestResult } from '@patch/wire/jobs';
 import { isFinished } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
@@ -22,7 +23,8 @@ import type {
 } from './dispatch-types.js';
 import { scopeOf, type LiveFire } from './fire.js';
 import { FireStore, type Group } from './fire-store.js';
-import { Gate, type GatePassed } from './gate.js';
+import { FireDir } from './fire-dir.js';
+import { Gate, type GatePassed, type GateRecord } from './gate.js';
 import { HeldFires } from './held.js';
 import { HostOutage } from './host-outage.js';
 import { readLegacyFires } from './legacy-import.js';
@@ -127,11 +129,13 @@ export class JobDispatcher {
       nowMs: this.nowMs,
       newId: this.newId,
       deadlines: this.deadlines,
+      ledger: new FireDir<GateRecord>(join(o.dataDir, 'gates'), o.logger, 'check in flight'),
       answerSlackMs: o.ackTimeoutMs ?? ACK_TIMEOUT_MS,
       hostOnline: (hostId) => o.hostLink.isOnline(hostId),
       sendToHost: (event) => o.hostLink.send(SURFACE, event),
       passed: (job, payload, trigger, gated) => void this.afterCheck(job, payload, trigger, gated),
     });
+    this.gate.recover((jobId) => o.jobs?.get(jobId) ?? null);
     this.outage = new HostOutage({
       logger: o.logger,
       nowMs: this.nowMs,
@@ -716,6 +720,14 @@ export class JobDispatcher {
     if (this.o.jobs.get(job.id)?.enabled === true) this.o.jobs.disable(job.id);
     this.outcomes.failed(job.id, trigger, why, payload, job.action.type);
     return { status: 'rejected', id: this.newId() };
+  }
+
+  /**
+   * Asks a check once for a person trying it, as a real fire would be asked. No run row, no action, and
+   * no fire budget: nothing here is a fire.
+   */
+  testGate(gate: JobGate): Promise<JobGateTestResult> {
+    return this.gate.test(gate, { payload: { firedAt: new Date(this.nowMs()).toISOString() } });
   }
 
   heldCount(jobId: string): number {

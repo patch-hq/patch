@@ -7,6 +7,11 @@ import { grantedWork } from './grants.js';
 import type { RunTrigger } from './outcomes.js';
 import type { Job } from './types.js';
 
+/** A fire the clock makes: another follows at the next tick, so it is the only kind that may be skipped. */
+export function scheduledTrigger(trigger: RunTrigger): boolean {
+  return trigger === 'cron' || trigger === 'recurrence';
+}
+
 /** A manual run is a person asking for it now, so it is never held. */
 export function heldByWindow(job: Job, trigger: RunTrigger, now: number): boolean {
   return job.window !== undefined && trigger !== 'manual' && !inRunWindow(job.window, now);
