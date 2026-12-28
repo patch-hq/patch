@@ -3,9 +3,10 @@
 
 import type { SideThreadsCore } from '../stores/sideThreadsStore.js';
 import { errorCopy } from '@patch/wire';
-import { submitChange } from '../changes/submit.js';
+import { changeNow, submitChange } from '../changes/submit.js';
+import { outbox } from '../delivery/outbox.js';
 import { platform } from '../platform.js';
-import { sendAction } from './sendAction.js';
+import { sendRefused, storageWorked } from './storageRefused.js';
 
 function makeLocalId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -23,28 +24,45 @@ export function startSideThread(
   message: string,
   fromBranchId?: string,
 ): void {
+  const localId = makeLocalId('side');
   store.expectNewTab(chatId);
-  const sent = sendAction('send', {
+  // Discarded, or never kept by the device: no tab is coming, and another surface's branch must not
+  // be taken for this one's (it would drop the unsent draft).
+  const unwatch = outbox.subscribe((change) => {
+    if (change.type !== 'remove' || change.localId !== localId) return;
+    unwatch();
+    if (!change.delivered) store.cancelNewTab(chatId);
+  });
+  changeNow('chat.side', {
     type: 'chat.side_request',
     chatId,
     seq,
     message,
-    localId: makeLocalId('side'),
+    localId,
     ...(fromBranchId !== undefined ? { branchId: fromBranchId } : {}),
   });
-  // Nothing was asked for, so no tab is coming: another surface's branch must not be taken for
-  // this one's (it would drop the unsent draft).
-  if (!sent) store.cancelNewTab(chatId);
 }
 
-export function sendToBranch(chatId: string, branchId: string, message: string): void {
-  sendAction('send', {
-    type: 'chat.input',
-    chatId,
-    branchId,
-    message,
-    localId: makeLocalId('branch-input'),
-  });
+/** Send to a side thread. Resolves false when the device could not keep it (which it has said): the text is still the person's. */
+export async function sendToBranch(
+  chatId: string,
+  branchId: string,
+  message: string,
+): Promise<boolean> {
+  try {
+    await submitChange('chat.sideInput', {
+      type: 'chat.input',
+      chatId,
+      branchId,
+      message,
+      localId: makeLocalId('branch-input'),
+    });
+    storageWorked();
+    return true;
+  } catch (e) {
+    sendRefused(e);
+    return false;
+  }
 }
 
 export function stopBranch(chatId: string, branchId: string): void {
@@ -54,7 +72,7 @@ export function stopBranch(chatId: string, branchId: string): void {
 }
 
 export function sendBackToChat(chatId: string, branchId: string): void {
-  sendAction('send', { type: 'chat.send_back_request', chatId, branchId });
+  changeNow('chat.sendBack', { chatId, branchId });
 }
 
 /**

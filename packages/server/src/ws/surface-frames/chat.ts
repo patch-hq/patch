@@ -230,14 +230,16 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
           : sanitized;
       try {
         if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
-          if (!relayToHost(conn, sanitizedEvent, log)) return;
+          // Not accepted: sent as a change (a side thread's message), it stays with its sender.
+          if (!relayToHost(conn, sanitizedEvent, log)) return 'later';
           deps.serverQueue?.ack(conn.surfaceId, sanitizedEvent);
         }
       } catch (err) {
         refuseUnsaved(conn, sanitizedEvent, err as Error, log);
-        return;
+        return 'later';
       }
       if (!fromApp) void deps.onUserInput?.(event.chatId);
+      return undefined;
     },
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.

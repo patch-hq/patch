@@ -36,7 +36,13 @@ import {
   stopBranch,
   sendBackToChat,
   ownThreadEvents,
+  useBranchSends,
+  useDeliveryState,
+  useDraftSend,
+  useSendBackPending,
+  type BranchSend,
 } from '@patch/client';
+import { DeliveryLine } from '../chat/timeline/DeliveryStatus.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSideThreadsStore, orderTabs } from '../stores/sideThreadsStore.js';
@@ -52,6 +58,7 @@ interface BranchHistoryEvent {
   seq: number;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  localId?: string;
 }
 
 const QUOTE_MAX = 90;
@@ -323,10 +330,12 @@ export function SideThreadsPanel({
 
 function DraftTab({ chatId, draft }: { chatId: string; draft: SideThreadDraft }): JSX.Element {
   const closeDraft = useSideThreadsStore((s) => s.closeDraft);
+  const expecting = useSideThreadsStore((s) => s.pendingNewTab[chatId] ?? false);
   const [text, setText] = useState('');
+  const asked = useDraftSend(chatId, draft, expecting);
   const send = (): void => {
     const trimmed = text.trim();
-    if (trimmed === '') return;
+    if (trimmed === '' || asked) return;
     startSideThread(chatId, draft.seq, trimmed, draft.fromBranchId);
   };
   return (
@@ -339,7 +348,8 @@ function DraftTab({ chatId, draft }: { chatId: string; draft: SideThreadDraft })
         <textarea
           data-testid="stp-draft-composer"
           autoFocus
-          value={text}
+          readOnly={asked !== null}
+          value={asked?.message ?? text}
           placeholder="Ask a side question…"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -348,15 +358,37 @@ function DraftTab({ chatId, draft }: { chatId: string; draft: SideThreadDraft })
             send();
           }}
         />
+        {asked ? (
+          <DeliveryLine chatId={asked.lane} localId={asked.localId} state={asked.state} />
+        ) : null}
         <div className="stp-composer-row">
           <button type="button" className="stp-cancel" onClick={() => closeDraft(chatId)}>
             Cancel
           </button>
-          <button type="button" className="stp-send" data-testid="stp-draft-send" onClick={send}>
+          <button
+            type="button"
+            className="stp-send"
+            data-testid="stp-draft-send"
+            disabled={asked !== null}
+            onClick={send}
+          >
             Send
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A message on its way to the thread, until the thread's own transcript has it. */
+function UnsentMessage({ chatId, send }: { chatId: string; send: BranchSend }): JSX.Element {
+  const state = useDeliveryState(chatId, send.localId, { lane: send.lane });
+  return (
+    <div className="msg msg-user" data-testid="stp-unsent">
+      <div className="content md">
+        <Markdown content={send.message} />
+      </div>
+      <DeliveryLine chatId={send.lane} localId={send.localId} state={state} />
     </div>
   );
 }
@@ -382,6 +414,8 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
     (data?.events ?? []) as unknown as BranchHistoryEvent[],
     branch.forkFromSeq,
   );
+  const unsent = useBranchSends(chatId, branchId, events);
+  const sendBack = useSendBackPending(chatId, branchId);
 
   const quoted = (() => {
     if (branch.forkFromSeq === null) return null;
@@ -399,8 +433,10 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
-    sendToBranch(chatId, branchId, trimmed);
     setText('');
+    void sendToBranch(chatId, branchId, trimmed).then((kept) => {
+      if (!kept) setText((now) => (now === '' ? trimmed : `${trimmed}\n${now}`));
+    });
   };
 
   return (
@@ -428,7 +464,10 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
             </button>
           </div>
         ))}
-        {permissions.map((p) => {
+        {unsent.map((s) => (
+          <UnsentMessage key={s.localId} chatId={chatId} send={s} />
+        ))}
+                {permissions.map((p) => {
           const onAnswer = (answer: PermissionAnswer): void =>
             answerPermission({ chatId, branchId, requestId: p.requestId }, answer);
           return (
@@ -479,11 +518,14 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
           type="button"
           className="stp-send-back"
           data-testid="stp-send-back"
-          disabled={branch.sentBack === true}
+          disabled={branch.sentBack === true || sendBack !== null}
           onClick={() => sendBackToChat(chatId, branchId)}
         >
           {branch.sentBack ? 'Sent back' : 'Send back to chat'}
         </button>
+        {sendBack ? (
+          <DeliveryLine chatId={sendBack.lane} localId={sendBack.localId} state={sendBack.state} />
+        ) : null}
       </div>
       <div className="stp-composer">
         <textarea

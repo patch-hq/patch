@@ -26,7 +26,7 @@ const row = {
 } as const;
 
 /** The one line under a message this phone has not finished sending: its upload, what it waits for, or why it is not sent. */
-function DeliveryLine({
+export function DeliveryLine({
   chatId,
   localId,
   state,

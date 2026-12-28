@@ -196,7 +196,7 @@ export interface E2EHarness {
   inputsReceived: Array<
     Pick<
       Extract<WireEvent, { type: 'chat.input' }>,
-      'chatId' | 'localId' | 'message' | 'attachments'
+      'chatId' | 'localId' | 'message' | 'attachments' | 'branchId'
     >
   >;
   /**
@@ -417,8 +417,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           return;
         }
         if (event.type === 'chat.input') {
-          const { chatId, localId, message, attachments } = event;
-          inputsReceived.push({ chatId, localId, message, attachments });
+          const { chatId, localId, message, attachments, branchId } = event;
+          inputsReceived.push({ chatId, localId, message, attachments, branchId });
         }
         if (event.type === 'call.command') return calls.command(event);
         if (event.type === 'call.surface_gone') return calls.surfaceGone(event.surfaceId);

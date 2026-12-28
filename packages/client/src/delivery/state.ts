@@ -34,13 +34,20 @@ export const uploadingWords = (percent: number): string =>
 /** How long a handed-over message may go unanswered before it is said to be sending: a send the server confirms at once says nothing. */
 export const SENDING_AFTER_MS = 1000;
 
-const unansweredSince = (entry: QueueEntry, now: number): boolean =>
-  entry.handedAt !== undefined && now - entry.handedAt >= SENDING_AFTER_MS;
+/** When it was handed over. A change is not marked when it is, so it counts from when it was made or sent again. */
+const handedAtOf = (entry: QueueEntry): number | undefined =>
+  entry.kind === 'change' ? (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) : entry.handedAt;
+
+const unansweredSince = (entry: QueueEntry, now: number): boolean => {
+  const at = handedAtOf(entry);
+  return at !== undefined && now - at >= SENDING_AFTER_MS;
+};
 
 /** The next moment this entry's state changes by itself: its hour, or the second after it was handed over. */
 export function nextChangeAt(entry: QueueEntry, now: number): number | null {
   if (entry.failure) return null;
-  const sending = entry.handedAt === undefined ? null : entry.handedAt + SENDING_AFTER_MS;
+  const at = handedAtOf(entry);
+  const sending = at === undefined ? null : at + SENDING_AFTER_MS;
   return sending !== null && sending > now ? sending : expiresAt(entry);
 }
 
@@ -95,12 +102,21 @@ export function deliveryStateOf(
     }
     // With nothing to carry it, an upload waits like any other message.
     if (phase === 'uploading' && line === null) return { phase, ...NONE, upload };
+  } else if (entry) {
+    if (phaseOf(entry, now) === 'notSent') {
+      return {
+        ...NONE,
+        phase: 'notSent',
+        line: notSentText(entry, now),
+        detail: notSentDetail(entry),
+      };
+    }
   } else if (!queued) {
     return { phase: 'delivered', ...NONE };
   }
   if (line !== null) return { phase: 'waiting', ...NONE, line, retryable: true };
   if (!entry) return { phase: 'delivered', ...NONE };
-  if (blocked && entry.handedAt === undefined) {
+  if (blocked && (entry.kind === 'change' || entry.handedAt === undefined)) {
     return { phase: 'waiting', ...NONE, line: DELIVERY_WORDS.behind };
   }
   return {
@@ -129,10 +145,17 @@ export function deliveryIdOf(entry: {
     : undefined;
 }
 
-/** The delivery state of one message in a chat's transcript, read from the outbox, the link and the chat's server status. */
-export function useDeliveryState(chatId: string, localId: string): DeliveryState {
+/**
+ * The delivery state of one message of a chat, read from the outbox, the link and the chat's server status. `lane` is
+ * where the outbox keeps it, when that is not the chat's own; `held` says the server has it and its host does not yet.
+ */
+export function useDeliveryState(
+  chatId: string,
+  localId: string,
+  { lane = chatId, held = false }: { lane?: string; held?: boolean } = {},
+): DeliveryState {
   const v = useOutboxVersion();
-  const entry = useMemo(() => outbox.get(chatId, localId), [chatId, localId, v]);
+  const entry = useMemo(() => outbox.get(lane, localId), [lane, localId, v]);
   const chatStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
   const queued = useChatStore(
@@ -149,7 +172,7 @@ export function useDeliveryState(chatId: string, localId: string): DeliveryState
         )
       : 0,
   );
-  const above = useMemo(() => outbox.ahead(chatId, localId), [chatId, localId, v]);
+  const above = useMemo(() => outbox.ahead(lane, localId), [lane, localId, v]);
   const [, tick] = useState(0);
   const now = Date.now();
   const blocked = above.some(
@@ -168,5 +191,5 @@ export function useDeliveryState(chatId: string, localId: string): DeliveryState
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, due - Date.now()) + 1);
     return () => clearTimeout(timer);
   }, [due]);
-  return deliveryStateOf(entry, queued, status, hostName, now, blocked, sent);
+  return deliveryStateOf(entry, queued || held, status, hostName, now, blocked, sent);
 }
