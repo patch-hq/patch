@@ -500,12 +500,17 @@ interface Boot {
 function geminiHarness(): {
   ctor: NonNullable<MainTestHooks['geminiWsCtor']>;
   userSays: (words: string) => void;
+  voiceSays: (words: string) => void;
+  /** How many times the voice has been given `text` to speak about. */
+  toldOf: (text: string) => number;
   handOff: (request: string) => void;
 } {
   const sockets: EventEmitter[] = [];
+  const sent: string[] = [];
   const ctor = function (): EventEmitter {
     const ws = Object.assign(new EventEmitter(), {
       send(data: string): void {
+        sent.push(data);
         if ((JSON.parse(data) as { setup?: unknown }).setup) {
           queueMicrotask(() => ws.emit('message', JSON.stringify({ setupComplete: {} }), false));
         }
@@ -523,6 +528,18 @@ function geminiHarness(): {
     ctor,
     userSays: (words) => {
       say({ serverContent: { inputTranscription: { text: words } } });
+      say({ serverContent: { turnComplete: true } });
+    },
+    toldOf: (text) =>
+      sent.filter((d) => 'clientContent' in (JSON.parse(d) as object) && d.includes(text)).length,
+    voiceSays: (words) => {
+      const data = Buffer.alloc(480).toString('base64');
+      say({
+        serverContent: {
+          outputTranscription: { text: words },
+          modelTurn: { parts: [{ inlineData: { data, mimeType: 'audio/pcm;rate=24000' } }] },
+        },
+      });
       say({ serverContent: { turnComplete: true } });
     },
     handOff: (request) => {
@@ -1674,7 +1691,16 @@ describe('src/index.ts main() — full host boot', () => {
       boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run a command');
       gemini.userSays('no');
       await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
-      boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run another command');
+      const second = boot.ready.daemon.permissions.inject(chatId, 'Bash', 'run another command');
+      // A yes before the voice has said the request, or inside a sentence, is not an answer to it.
+      await waitFor(() => gemini.toldOf('run another command') === 1, 10_000);
+      gemini.userSays('Yes.');
+      await waitFor(() => gemini.toldOf('run another command') === 2, 10_000);
+      gemini.voiceSays('It wants to run another command. Yes or no?');
+      gemini.userSays('okay, and also add a summary');
+      await waitFor(() => gemini.toldOf('run another command') === 3, 10_000);
+      expect(boot.ready.daemon.permissions.pendingFor(chatId)).toBe(second);
+      gemini.voiceSays('It wants to run another command. Yes or no?');
       gemini.userSays('Yes.');
       await waitFor(() => boot.ready.daemon.permissions.pendingFor(chatId) === undefined, 10_000);
       // Words that are not an answer leave a waiting permission alone.
