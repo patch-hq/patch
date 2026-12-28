@@ -869,7 +869,7 @@ On mobile the same holds for the chat composer and the new-chat draft: the dicta
 
 Send pressed while dictating is a send. On mobile the chat shows the turn at once as a `Transcribing…` row and the composer is free to leave: when the words land they are sent from the chat's draft whether or not the composer is still on screen, and the row goes. A read that fails or finds no speech takes the row away and falls back to the failure handling below.
 
-Failures lose nothing either. A read that fails keeps what the user said: the words heard live land in the input (and the failure is shown), and where the engine has no live words the recording is kept and Try again reads it again. A read that finds no speech says so.
+Failures lose nothing either. A read that fails keeps what the user said: the words heard live land in the input (and the failure is shown), and where the engine has no live words the recording is kept and Try again reads it again. A read that finds no speech says so. A clip is read by a host that is linked now, the last to connect of those that are; with none linked, or when the one reading it leaves, the surface is told `host_offline` at once rather than after the wait for an answer.
 
 On a Pad (`14-design-web.md` § Pads), the same holds for a note box's mic: the recording is the app's, the note waits for its words when ended mid-dictation, and words with no box to take them open as a note.
 

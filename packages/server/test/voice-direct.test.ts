@@ -19,10 +19,10 @@ class FakeDirectHost extends InProcessHostLink {
   /** How a streamed speak is answered: chunks then the answer, or a death part-way. */
   streaming: 'chunks' | 'dies' | 'out-of-order' | 'hold' = 'chunks';
 
-  override send(surfaceId: string, event: WireEvent): void {
-    super.send(surfaceId, event);
+  override send(surfaceId: string, event: WireEvent): boolean {
+    const sent = super.send(surfaceId, event);
     this.sent.push(event);
-    if (this.answer === 'silent') return;
+    if (this.answer === 'silent') return sent;
     if (event.type === 'patch.voice.direct_transcribe_request') {
       this.emit(
         this.answer === 'ok'
@@ -79,7 +79,7 @@ class FakeDirectHost extends InProcessHostLink {
               },
         );
       }
-      return;
+      return sent;
     }
     if (event.type === 'patch.voice.direct_speak_request') {
       this.emit(
@@ -99,6 +99,7 @@ class FakeDirectHost extends InProcessHostLink {
             },
       );
     }
+    return sent;
   }
 }
 

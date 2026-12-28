@@ -45,6 +45,7 @@ import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import type { HostLink } from '../host-link.js';
 import { authed } from '../http/authed.js';
+import { hostAsker, type NoAnswer } from './ask-host.js';
 import type { SurfaceCalls } from './surface-calls.js';
 
 /**
@@ -68,6 +69,8 @@ const DIRECT_SPEECH_TIMEOUT_MS = 30_000;
  * "HTTP 502" instead of the engine's words. The `error` code says which.
  */
 const DIRECT_FAILED_STATUS = 424;
+/** 503, which Cloudflare passes on as it is. */
+const NO_HOST = { error: 'host_offline', message: 'The host is offline' };
 
 /**
  * The kind a direct call is tagged with for the host. Patch Voice calls exactly as the
@@ -136,38 +139,11 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     return false;
   }
 
-  // Correlate `patch.voice_note.transcribe_response` frames back to the
-  // awaiting HTTP call (same pattern as secrets/skills/files RPCs).
-  const pending = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.voice_note.transcribe_response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
-  deps.hostLink.onEvent((event: WireEvent) => {
-    if (event.type !== 'patch.voice_note.transcribe_response') return;
-    const w = pending.get(event.requestId);
-    if (!w) return;
-    pending.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
-
-  function awaitHost(
-    surfaceId: string,
-    build: (requestId: string) => WireEvent,
-  ): Promise<Extract<WireEvent, { type: 'patch.voice_note.transcribe_response' }> | 'timeout'> {
-    const requestId = deps.idGenerator();
-    return new Promise((resolveP) => {
-      const timeout = setTimeout(() => {
-        pending.delete(requestId);
-        resolveP('timeout');
-      }, deps.transcribeTimeoutMs ?? TRANSCRIBE_REQUEST_TIMEOUT_MS);
-      pending.set(requestId, { resolve: resolveP, timeout });
-      deps.hostLink.send(surfaceId, build(requestId));
-    });
-  }
+  const askTranscript = hostAsker(
+    deps,
+    ['patch.voice_note.transcribe_response'],
+    deps.transcribeTimeoutMs ?? TRANSCRIBE_REQUEST_TIMEOUT_MS,
+  );
 
   // Shared multipart parser for both routes: an optional `chatId` field, an
   // optional `surfaceKind` field, and the `audio` file (whose extension/mimetype
@@ -246,7 +222,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     engine?: 'whisper',
   ): Promise<{ ok: true; transcript: string } | { ok: false; status: number; body: object }> {
     const audioBase64 = audio.toString('base64');
-    const result = await awaitHost(surfaceId, (requestId) => ({
+    const result = await askTranscript(deps.hostLink.hostId(), surfaceId, (requestId) => ({
       type: 'patch.voice_note.transcribe_request',
       requestId,
       surfaceKind,
@@ -255,8 +231,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       audioBase64,
       ...(engine !== undefined ? { engine } : {}),
     }));
+    if (result === 'offline') return { ok: false, status: 503, body: NO_HOST };
     if (result === 'timeout') {
-      deps.logger.warn('voice: host transcription timed out');
       return { ok: false, status: 504, body: { error: 'daemon_timeout' } };
     }
     if (!result.ok || typeof result.transcript !== 'string') {
@@ -334,21 +310,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     }),
   );
 
-  const pendingTurn = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.voice.turn_check_response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
-  deps.hostLink.onEvent((event: WireEvent) => {
-    if (event.type !== 'patch.voice.turn_check_response') return;
-    const w = pendingTurn.get(event.requestId);
-    if (!w) return;
-    pendingTurn.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
+  const askTurn = hostAsker(deps, ['patch.voice.turn_check_response'], TURN_CHECK_TIMEOUT_MS);
 
   // POST /api/voice/turn-check — dictation mode (spec/07 § Dictation mode)
   // asks, at a short silence, whether the speaker has finished. The host runs
@@ -367,23 +329,13 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (audio.byteLength > MAX_CLIP_BYTES) {
         return reply.code(413).send({ error: 'audio clip too large' });
       }
-      const requestId = deps.idGenerator();
-      const result = await new Promise<
-        Extract<WireEvent, { type: 'patch.voice.turn_check_response' }> | 'timeout'
-      >((resolveP) => {
-        const timeout = setTimeout(() => {
-          pendingTurn.delete(requestId);
-          resolveP('timeout');
-        }, TURN_CHECK_TIMEOUT_MS);
-        pendingTurn.set(requestId, { resolve: resolveP, timeout });
-        deps.hostLink.send(auth.surfaceId, {
-          type: 'patch.voice.turn_check_request',
-          requestId,
-          audioBase64: audio.toString('base64'),
-        });
-      });
+      const result = await askTurn(deps.hostLink.hostId(), auth.surfaceId, (requestId) => ({
+        type: 'patch.voice.turn_check_request',
+        requestId,
+        audioBase64: audio.toString('base64'),
+      }));
+      if (result === 'offline') return reply.code(503).send(NO_HOST);
       if (result === 'timeout') {
-        deps.logger.warn('voice: host turn check timed out');
         return reply.code(504).send({
           error: 'daemon_timeout',
           message: 'the host did not answer the turn check — it may need updating',
@@ -446,10 +398,11 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     WireEvent,
     { type: 'patch.voice.direct_transcribe_response' | 'patch.voice.direct_speak_response' }
   >;
-  const pendingDirect = new Map<
-    string,
-    { resolve: (ev: DirectResponse) => void; timeout: NodeJS.Timeout }
-  >();
+  const askDirect = hostAsker(
+    deps,
+    ['patch.voice.direct_transcribe_response', 'patch.voice.direct_speak_response'],
+    deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS,
+  );
   /** Streamed speaks waiting on their host: its audio chunks and then its answer. */
   const pendingStream = new Map<
     string,
@@ -485,39 +438,15 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     ) {
       return;
     }
-    const streaming = pendingStream.get(event.requestId);
-    if (streaming) {
-      streaming.final(event);
-      return;
-    }
-    const w = pendingDirect.get(event.requestId);
-    if (!w) return;
-    pendingDirect.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
+    pendingStream.get(event.requestId)?.final(event);
   });
-  function awaitDirect(
-    surfaceId: string,
-    build: (requestId: string) => WireEvent,
-  ): Promise<DirectResponse | 'timeout'> {
-    const requestId = deps.idGenerator();
-    return new Promise((resolveP) => {
-      const timeout = setTimeout(() => {
-        pendingDirect.delete(requestId);
-        resolveP('timeout');
-      }, deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS);
-      pendingDirect.set(requestId, { resolve: resolveP, timeout });
-      // `chatId` on the frame routes it to the chat's own host.
-      deps.hostLink.send(surfaceId, build(requestId));
-    });
-  }
   function directFailure(
     reply: FastifyReply,
-    result: DirectResponse | 'timeout',
+    result: DirectResponse | NoAnswer,
     what: string,
   ): FastifyReply {
+    if (result === 'offline') return reply.code(503).send(NO_HOST);
     if (result === 'timeout') {
-      deps.logger.warn(`voice: host did not answer a direct call ${what}`);
       return reply.code(DIRECT_FAILED_STATUS).send({
         error: 'daemon_timeout',
         message: `the chat's host did not answer the ${what} — it may be offline or need updating`,
@@ -550,16 +479,17 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = TranscribeBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      if (!(await deps.roster.get(body.data.chatId))) {
+      const chat = await deps.roster.get(body.data.chatId);
+      if (!chat) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'transcribe', auth.surfaceId, body.data.chatId)) return reply;
-      const result = await awaitDirect(auth.surfaceId, (requestId) => ({
+      const result = await askDirect(chat.hostId, auth.surfaceId, (requestId) => ({
         type: 'patch.voice.direct_transcribe_request',
         requestId,
         ...body.data,
       }));
-      if (result === 'timeout' || !result.ok || !('transcript' in result)) {
+      if (typeof result === 'string' || !result.ok || !('transcript' in result)) {
         return directFailure(reply, result, 'transcription');
       }
       return reply
@@ -856,11 +786,12 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         resolve(reply);
       });
       arm();
-      deps.hostLink.send(surfaceId, {
+      const sent = deps.hostLink.send(surfaceId, {
         type: 'patch.voice.direct_speak_request',
         requestId,
         ...data,
       });
+      if (!sent) fail(NO_HOST.error, NO_HOST.message);
     });
   }
 
@@ -869,17 +800,23 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = SpeakBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      if (!(await deps.roster.get(body.data.chatId))) {
+      const chat = await deps.roster.get(body.data.chatId);
+      if (!chat) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'speak', auth.surfaceId, body.data.chatId)) return reply;
       if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, body.data);
-      const result = await awaitDirect(auth.surfaceId, (requestId) => ({
+      const result = await askDirect(chat.hostId, auth.surfaceId, (requestId) => ({
         type: 'patch.voice.direct_speak_request',
         requestId,
         ...body.data,
       }));
-      if (result === 'timeout' || !result.ok || !('pcmBase64' in result) || !result.pcmBase64) {
+      if (
+        typeof result === 'string' ||
+        !result.ok ||
+        !('pcmBase64' in result) ||
+        !result.pcmBase64
+      ) {
         return directFailure(reply, result, 'speech');
       }
       return reply.code(200).send({
