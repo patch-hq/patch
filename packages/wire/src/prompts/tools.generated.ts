@@ -1554,7 +1554,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_webhook_request",
-      "description": "One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.",
+      "description": "One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret).",
       "blurb": "Reads one request in full, with why it was turned away if it was.",
       "signature": "id: string",
       "params": [

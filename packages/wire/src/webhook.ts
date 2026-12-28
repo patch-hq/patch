@@ -244,10 +244,11 @@ export const WebhookRejection = z
   .strict();
 export type WebhookRejection = z.infer<typeof WebhookRejection>;
 
-/** The signature a request carried, the one it should have carried, and the text that was signed. */
-export const WebhookSignatureDetail = z
-  .object({ received: z.string(), expected: z.string(), signedText: z.string() })
-  .strict();
+/**
+ * The signature a request carried and the text it should have signed, never the one expected: that
+ * would sign the caller's own body. Not strict, so one in an older record is dropped as it is read.
+ */
+export const WebhookSignatureDetail = z.object({ received: z.string(), signedText: z.string() });
 export type WebhookSignatureDetail = z.infer<typeof WebhookSignatureDetail>;
 
 /** The most recent request that passed, or was turned away, as the job saw it. */

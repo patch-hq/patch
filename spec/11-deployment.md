@@ -560,6 +560,9 @@ A release also carries what updaters from before `release.json` read:
 same job) and `patch-server.tar.gz.sha256`. They let those installs take a
 release; no current updater reads them.
 
+Only main signs. Each job that reads a secret names a GitHub environment that main
+alone may use (deploy.md § Secrets); a run on another branch builds and tests.
+
 A stable release is the dev release's files published again
 (`scripts/promote.mjs`), so its `release.json` and signature are the same
 bytes and still verify. The fixed-name copies it adds for the website are not

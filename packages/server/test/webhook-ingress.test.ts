@@ -3,7 +3,7 @@
 // and the record of the last request.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHmac } from 'node:crypto';
@@ -33,10 +33,10 @@ describe('webhook ingress', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function setup() {
+  async function setup(logger: boolean | object = false) {
     const registry = Registry.load(dir);
     const link = new InProcessHostLink();
-    const built = await buildAll({ logger: false, registry, hostLink: link });
+    const built = await buildAll({ logger, registry, hostLink: link });
     const hook = (trigger: Record<string, unknown>, extra: Partial<JobCreateBody> = {}) =>
       built.jobs.create({
         name: 'hook',
@@ -590,6 +590,37 @@ describe('webhook ingress', () => {
         await built.app.close();
       }
     });
+  });
+
+  it('leaves no valid signature for a rejected body in the log, the last request or the server log', async () => {
+    const lines: string[] = [];
+    const stream = { write: (line: string) => void lines.push(line) };
+    const { built, hook, last, post, addr, requests } = await setup({ level: 'info', stream });
+    try {
+      const j = hook({ check: webhookPreset('github')!.check, secret: 'k' });
+      const url = `/api/webhooks/${addr(j)}`;
+      const body = '{"run":"theirs"}';
+      const valid = createHmac('sha256', 'k').update(body).digest('hex');
+      const res = await post(url, body, {
+        'content-type': 'application/json',
+        'x-hub-signature-256': 'sha256=00',
+      });
+      expect(res.statusCode).toBe(401);
+      const signature = { received: '00', signedText: body };
+      expect((await requests(addr(j)))[0]?.signature).toEqual(signature);
+      expect(last(addr(j)).rejected?.signature).toEqual(signature);
+      const warned = lines.filter((l) => l.includes('webhook: rejected'));
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toContain('mismatch');
+      expect(lines.join('')).not.toContain(valid);
+      const kept = readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile())
+        .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'));
+      expect(kept.join('')).toContain('theirs');
+      expect(kept.join('')).not.toContain(valid);
+    } finally {
+      await built.app.close();
+    }
   });
 
   it('does not serve an address that does not exist', async () => {
