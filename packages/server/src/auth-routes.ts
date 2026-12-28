@@ -56,6 +56,7 @@ import {
   isPerson,
   isPersonsApp,
   isVoiceOnly,
+  readsForAgent,
   type AuthedCaller,
 } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
@@ -1197,6 +1198,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     }),
   );
 
+  const settingsFor = (caller: AuthedCaller) =>
+    readsForAgent(caller) ? deps.accountSettings?.heldView() : deps.accountSettings?.changedEvent();
+
   // ---- GET /api/settings ----
   // Aggregates the read-only state the Settings page renders (spec/14 ##
   // Routes + design/web-lo-fi-settings.html): account, linked devices (with
@@ -1226,6 +1230,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
             : {}),
         });
       }
+      const seen = settingsFor(auth);
       const account = deps.registry.getAccount();
       // Linked devices: non-revoked surfaces joined with their live presence.
       const presenceById = new Map(deps.presence.snapshot().map((p) => [p.surfaceId, p] as const));
@@ -1290,14 +1295,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         /* v8 ignore next */
         projectFolders: account ? deps.registry.getProjectFolders(account.accountId) : [],
         // Account-wide preferences (spec/14 § `/settings` details — Manager).
-        preferences: deps.accountSettings?.current() ?? DEFAULT_SETTINGS,
+        preferences: seen?.settings ?? DEFAULT_SETTINGS,
         // The rest of the shared settings a surface may see (spec/01 § Settings):
         // secrets as source and last four only, and each host's applied version.
-        ...(deps.accountSettings
-          ? (({ type: _type, settings: _settings, ...shared }) => ({ shared }))(
-              deps.accountSettings.changedEvent(),
-            )
-          : {}),
+        ...(seen ? (({ type: _type, settings: _settings, ...shared }) => ({ shared }))(seen) : {}),
       });
     }),
   );
@@ -1318,10 +1319,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
       try {
-        const preferences = await deps.accountSettings.update(parsed.data, {
-          person: isPerson(auth),
-        });
-        return reply.code(200).send({ preferences });
+        await deps.accountSettings.update(parsed.data, { person: isPerson(auth) });
+        return reply.code(200).send({ preferences: settingsFor(auth)?.settings });
       } catch (e) {
         if (e instanceof SettingsError) {
           return reply.code(e.status).send({ error: e.code, message: e.message });

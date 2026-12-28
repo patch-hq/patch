@@ -209,7 +209,7 @@ describe('one network: the same answer for a thing on the asking host and on ano
       method: 'PATCH',
       url: '/api/settings',
       headers: person,
-      payload: { agentsControlChats: on },
+      payload: { sensitiveActions: on ? 'always' : 'off' },
     });
     expect(res.statusCode).toBe(200);
   };

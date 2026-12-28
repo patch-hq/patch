@@ -100,13 +100,13 @@ async function setup() {
     });
     await built.store.records.append(events);
   };
-  /** The account switch: without it a host is only told about chats it holds. */
+  /** Without it an agent is only told about its own lineage. */
   const allowAcross = async () => {
     const res = await built.app.inject({
       method: 'PATCH',
       url: '/api/settings/shared',
       headers: { authorization: `Bearer ${jwt}` },
-      payload: { agentsControlChats: true },
+      payload: { sensitiveActions: 'always' },
     });
     expect(res.statusCode).toBeLessThan(300);
   };

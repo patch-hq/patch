@@ -40,7 +40,13 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import { isHostSide, isPerson, isVoiceOnly, type KnownCaller } from './caller/caller.js';
+import {
+  isHostSide,
+  isPerson,
+  isVoiceOnly,
+  readsForAgent,
+  type KnownCaller,
+} from './caller/caller.js';
 import { authed, called } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
@@ -177,7 +183,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         }
         throw e;
       }
-      const event = isHostSide(caller) ? shared.heldView() : shared.changedEvent();
+      const event = readsForAgent(caller) ? shared.heldView() : shared.changedEvent();
       const { type: _type, ...state } = event;
       // A voice-only app is shown the settings a call reads and no more (spec/07 § What its credential can do).
       if (isVoiceOnly(caller)) {

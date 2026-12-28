@@ -150,7 +150,6 @@ export class CallSwitcher {
         asker,
         uses: [use('chat.call', { fromChat: fromChatId, toChat: targetChatId, text: message })],
         runs: { op: event.type },
-        lineage: 'unless-restricted',
       });
       if (!permission.ok) return { moved: false, ...notAllowed(permission.refusal) };
     }
@@ -158,7 +157,7 @@ export class CallSwitcher {
     if (found === null || found.record.state === 'ringing') return { moved: false, none: true };
     return await this.switchCall(found.record.callId, targetChatId, {
       ...(message !== undefined ? { message } : {}),
-      ...(event.restricted === true ? { restricted: true } : {}),
+      ...(d.permissions.isRestricted(asker) ? { restricted: true } : {}),
     });
   }
 

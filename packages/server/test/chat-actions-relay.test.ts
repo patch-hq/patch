@@ -6,13 +6,12 @@
 import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
-import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
-import { agentsControlChatsOff } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, type SensitiveActionsMode, type WireEvent } from '@patch/wire';
 import { registerChatActionRelay } from '../src/chat-actions-relay.js';
-import { reachGate } from '../src/reach-gate.js';
 import type { ChatState } from '../src/chat-state.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
+import { permissionsRig } from './helpers/permissions-rig.js';
 
 interface Sent {
   hostId: string;
@@ -33,7 +32,7 @@ function harness(
     >;
     online?: string[];
     removed?: string[];
-    agentsControlChats?: boolean;
+    mode?: SensitiveActionsMode;
     protocol?: number;
   } = {},
 ) {
@@ -65,15 +64,18 @@ function harness(
     isRegisteredHost: (id: string) => !(opts.removed ?? []).includes(id),
     hostLabel: (id: string) => (id === 'host-b' ? 'Studio Mac' : id),
   } as unknown as Registry;
+  const rig = permissionsRig((id) => chatState.open(id), opts.mode ?? 'always');
+  rig.state.protocol = opts.protocol ?? 21;
   const dispose = registerChatActionRelay({
     logger: pino({ level: 'silent' }),
     hostLink,
     chatState,
     registry,
-    gate: reachGate(chatState, () => opts.agentsControlChats ?? true),
+    permissions: rig.permissions,
     refuseAway: makeRefuseAway(registry, { hostAwayKind: () => 'offline' }),
   });
   return {
+    ...rig,
     sent,
     dispose,
     feed: async (event: WireEvent, from: string | null = 'host-a'): Promise<void> =>
@@ -137,6 +139,9 @@ const sendResponse = (over: Record<string, unknown> = {}): WireEvent =>
     ...over,
   }) as WireEvent;
 
+/** A restricted chat reaches its own lineage, and asks about anything further. */
+const startedHere = { 'chat-remote': { hostId: 'host-b', parentChatId: 'chat-src' } };
+
 describe('patch.send_to', () => {
   it('goes to the owning host and the answer comes back to the caller', async () => {
     const h = harness();
@@ -151,14 +156,14 @@ describe('patch.send_to', () => {
   });
 
   it('carries a restricted sender’s flag to the owning host', async () => {
-    const h = harness({ protocol: 21 });
+    const h = harness({ protocol: 21, chats: startedHere });
     await h.feed(sendFrame({ restricted: true }));
     expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { restricted: true } }]);
     h.dispose();
   });
 
   it('holds the flag with a message for an offline host', async () => {
-    const h = harness({ online: ['host-a'] });
+    const h = harness({ online: ['host-a'], chats: startedHere });
     await h.feed(sendFrame({ restricted: true }));
     expect(h.sent).toContainEqual({
       hostId: 'host-b',
@@ -458,7 +463,7 @@ describe('patch.spawn', () => {
   } as unknown as WireEvent;
 
   it('carries a restricted chat’s restriction to another computer', async () => {
-    const h = harness();
+    const h = harness({ protocol: 24 });
     await h.feed(restricted);
     expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { restricted: true } }]);
   });
@@ -552,7 +557,7 @@ describe('patch.spawn', () => {
   });
 });
 
-describe('reach, with the account switch off', () => {
+describe('what an agent may do to another chat', () => {
   const chats = {
     parent: { hostId: 'host-b' },
     me: { hostId: 'host-a', parentChatId: 'parent' },
@@ -565,18 +570,80 @@ describe('reach, with the account switch off', () => {
     ['patch_stop', stopFrame],
     ['patch_snooze', snoozeFrame],
   ] as const;
-  const off = () => harness({ chats, agentsControlChats: false });
+  const off = () => harness({ chats, mode: 'off' });
 
-  it.each(actions)('%s is refused outside the lineage, naming the switch', async (tool, frame) => {
+  it.each(actions)('%s outside the lineage is refused when Off', async (_, frame) => {
     const h = off();
     await h.feed(frame({ sourceChatId: 'me', targetChatId: 'stranger' }));
     expect(h.sent).toMatchObject([
       {
         hostId: 'host-a',
-        event: { ok: false, error: { code: 'forbidden', message: agentsControlChatsOff(tool) } },
+        event: { ok: false, error: { code: 'forbidden' }, sensitive: { error: 'sensitive_off' } },
       },
     ]);
     h.dispose();
+  });
+
+  it.each(actions)('%s outside the lineage runs once a person approves it', async (_, frame) => {
+    const h = harness({ chats, mode: 'ask', protocol: 24 });
+    const event = { sourceChatId: 'me', targetChatId: 'stranger' };
+    await h.feed(frame(event));
+    const refused = h.sent[0]!.event as unknown as { sensitive: { approvalId: string } };
+    expect(refused).toMatchObject({ ok: false, sensitive: { error: 'approval_required' } });
+    const { approvalId } = refused.sensitive;
+    h.answer(approvalId);
+    h.sent.length = 0;
+    // The same request over again has ids of its own.
+    await h.feed(frame({ ...event, approvalId, requestId: 'req-2' }));
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { requestId: 'req-2' } }]);
+    expect(h.sent[0]!.event).not.toHaveProperty('approvalId');
+    h.dispose();
+  });
+
+  it('shows the goal and the waking of an archived chat on the card, and spends nothing on a send that cannot go', async () => {
+    const h = harness({
+      chats: { ...chats, stranger: { hostId: 'host-b', status: 'archived' } },
+      mode: 'ask',
+      protocol: 24,
+    });
+    const event = { sourceChatId: 'me', targetChatId: 'stranger', goal: 'win' };
+    await h.feed(sendFrame(event));
+    expect(h.sent.at(-1)!.event).toMatchObject({ error: { code: 'target_archived' } });
+    await h.feed(sendFrame({ ...event, confirmArchived: true }));
+    const { sensitive } = h.sent.at(-1)!.event as unknown as {
+      sensitive: { card: { details: { label: string; value: string }[] } };
+    };
+    const values = sensitive.card.details.map((d) => d.value);
+    expect(values).toEqual(
+      expect.arrayContaining(['do the thing', 'win', 'Bring it back from the archive']),
+    );
+    h.dispose();
+  });
+
+  it('marks what a restricted chat sends when its host leaves that out', async () => {
+    const h = harness({ chats });
+    h.restrictedTurns.delivered(sendFrame({ targetChatId: 'me', restricted: true }));
+    await h.feed(sendFrame({ sourceChatId: 'me', targetChatId: 'child' }));
+    await h.feed(spawnFrame({ sourceChatId: 'me', hostId: 'host-a' }));
+    expect(h.sent).toMatchObject([
+      { event: { restricted: true } },
+      { event: { restricted: true } },
+    ]);
+    h.dispose();
+  });
+
+  it("leaves a start to a host that asks about it itself, and says an older one's cannot be asked about", async () => {
+    const start = spawnFrame({ sourceChatId: 'me' });
+    const asks = harness({ chats, mode: 'ask', protocol: 24 });
+    await asks.feed(start);
+    expect(asks.sent).toMatchObject([{ hostId: 'host-b', event: start }]);
+    asks.dispose();
+    const older = harness({ chats, mode: 'ask' });
+    await older.feed(start);
+    expect(older.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, sensitive: { error: 'host_too_old' } } },
+    ]);
+    older.dispose();
   });
 
   it.each(actions)(
@@ -631,7 +698,7 @@ describe('reach, with the account switch off', () => {
     h.dispose();
   });
 
-  it.each(actions)('%s reaches any chat once the switch is on', async (_, frame) => {
+  it.each(actions)('%s reaches any chat under Always allow', async (_, frame) => {
     const h = harness({ chats });
     const event = frame({ sourceChatId: 'me', targetChatId: 'stranger' });
     await h.feed(event);
@@ -652,17 +719,15 @@ describe('reach, with the account switch off', () => {
         event: {
           type: 'patch.spawn.response',
           ok: false,
-          error: {
-            code: 'forbidden',
-            message: agentsControlChatsOff('patch_spawn on another computer'),
-          },
+          error: { code: 'forbidden' },
+          sensitive: { error: 'sensitive_off' },
         },
       },
     ]);
     h.dispose();
   });
 
-  it('a chat starts a chat on another computer once the switch is on; the command line whether or not', async () => {
+  it('a chat starts a chat on another computer under Always allow; the command line whatever is set', async () => {
     const h = off();
     const cli = spawnFrame({ sourceChatId: 'cli' });
     await h.feed(cli);

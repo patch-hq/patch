@@ -179,6 +179,10 @@ export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
   return caller.kind === 'host' || caller.kind === 'agent';
 }
 
+/** Whether the answer goes to a host or an agent, one a person allowed included: it is never handed a stored secret. */
+export const readsForAgent = (caller: KnownCaller): boolean =>
+  isHostSide(caller) || onBehalfOf(caller) !== undefined;
+
 /** Who a frame sent to a host on this caller's behalf is from: the surface, or the asking host. */
 export function senderOf(caller: KnownCaller): string {
   return isHostSide(caller) ? caller.hostId : caller.surfaceId;

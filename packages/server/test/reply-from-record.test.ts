@@ -14,6 +14,7 @@ import { registerCrossHostBridge } from '../src/cross-host.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
 import type { ActivityReader } from '../src/activity.js';
+import { permissionsRig } from './helpers/permissions-rig.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -146,7 +147,7 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
       records,
       registry: { isRegisteredHost: () => true } as unknown as Registry,
       activity: {} as ActivityReader,
-      agentsControlChats: () => true,
+      permissions: permissionsRig((id) => chatState.open(id), 'always').permissions,
     } as never);
     const fromHostB = (e: WireEvent) => records.append([e]);
     const ask = (requestId: string, localId: string, targetChatId = 'c-laptop') =>
@@ -154,7 +155,7 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
         {
           type: 'patch.reply.request',
           requestId,
-          sourceChatId: 'thread_manager',
+          sourceChatId: 'cli',
           targetChatId,
           localId,
         } as WireEvent,
