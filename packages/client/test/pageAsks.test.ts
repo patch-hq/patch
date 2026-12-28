@@ -4,12 +4,12 @@ import {
   MAX_PAGE_ASKS,
   PAGE_ASKS_READ_MS,
   PageAskGate,
-  mediaApi,
   pageAskIn,
   sendPageAsks,
   type PageAsk,
   type PageAsksShown,
 } from '../src/index.js';
+import { mediaApi } from '../src/rest/endpoints/media.js';
 
 const said = (id: string, text = `Step done ${id}`) => ({
   type: 'patch:artifact-action',
