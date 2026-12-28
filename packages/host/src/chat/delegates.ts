@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RunningItem } from '@patch/wire';
-import { PROMPT_CATALOGUE, formatAgentReturn, spokenTime } from '@patch/wire';
+import { PROMPT_CATALOGUE, formatAgentReturn, patchToolId, spokenTime } from '@patch/wire';
+import * as routes from '@patch/wire/control';
 import { prompts } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
@@ -37,38 +38,44 @@ export interface DelegateSummary {
 /**
  * Tools a `patch_agent` subagent never gets, on top of whatever the user has
  * switched off for the chat (spec/02 § Background work: talking to the user is
- * the parent's job). Fully-qualified MCP ids, same form as the user's own Tools-panel toggle (wire's
- * `patchToolId`).
+ * the parent's job), each with the control route behind it, which the socket refuses a subagent.
  */
-export const DISALLOWED_PATCH_TOOLS = [
-  'mcp__patch__patch_notify',
-  'mcp__patch__patch_report',
-  'mcp__patch__patch_call',
-  'mcp__patch__patch_end_call',
-  'mcp__patch__patch_switch_call',
-  'mcp__patch__patch_play_audio',
-  'mcp__patch__patch_speak',
-  'mcp__patch__patch_ask_human',
-  'mcp__patch__patch_decide',
-  'mcp__patch__patch_offer_feature',
-  'mcp__patch__patch_decisions',
-  'mcp__patch__patch_artifact',
-  'mcp__patch__patch_pad_create',
-  'mcp__patch__patch_pad_update',
-  'mcp__patch__patch_pad_reply',
-  'mcp__patch__patch_pad_list',
-  'mcp__patch__patch_pad_collect',
-  'mcp__patch__patch_view_set',
-  'mcp__patch__patch_view_patch',
-  'mcp__patch__patch_view_read',
-  'mcp__patch__patch_experimental_list',
+const PARENTS_ONLY = {
+  patch_notify: routes.notify,
+  patch_report: routes.report,
+  patch_call: routes.placeCall,
+  patch_end_call: routes.endCall,
+  patch_switch_call: routes.switchCall,
+  patch_play_audio: routes.playCallAudio,
+  patch_speak: routes.notify,
+  patch_ask_human: routes.decide,
+  patch_decide: routes.decide,
+  patch_offer_feature: routes.offerFeature,
+  patch_decisions: routes.decisions,
+  patch_artifact: routes.artifact,
+  patch_pad_create: routes.pad,
+  patch_pad_update: routes.pad,
+  patch_pad_reply: routes.pad,
+  patch_pad_list: routes.pad,
+  patch_pad_collect: routes.pad,
+  patch_view_set: routes.view,
+  patch_view_patch: routes.view,
+  patch_view_read: routes.view,
+  patch_experimental_list: routes.experimentalList,
   // A subagent's final reply IS its report: the host hands it to the parent.
   // Offering a way to "send it to the parent" (refused: there is no side
   // branch, and the parent is not addressable) let the child swap the report
   // for a note about the failure.
-  'mcp__patch__patch_send_back',
-  'mcp__patch__patch_send_to',
-];
+  patch_send_back: routes.sendBack,
+  patch_send_to: routes.sendTo,
+};
+export const DISALLOWED_PATCH_TOOLS = Object.keys(PARENTS_ONLY).map(patchToolId);
+const PARENTS_ONLY_ROUTES = new Set(
+  Object.values(PARENTS_ONLY).map((r) => `${r.method} ${r.path}`),
+);
+
+export const isParentsOnly = (method: string, path: string | undefined): boolean =>
+  PARENTS_ONLY_ROUTES.has(`${method} ${path}`);
 
 /** Appended to a `patch_agent` child's system prompt: its final reply already reaches the parent. */
 export const SUBAGENT_REPLY_INSTRUCTION = PROMPT_CATALOGUE.get('agent.subagent-reply').default;

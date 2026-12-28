@@ -34,7 +34,8 @@ traced across phone, host and server with one grep.
 to upload its developer log for that window to the host it is talking to, saved
 under `~/.patch/logs/devices/<device>/`. It is refused while `developerLogging`
 is off. This CLI is the only way agents read a developer log; there is no
-Patch tool for it.
+Patch tool for it. A chat needs Let agents reach other chats, folders and
+computers for it.
 
 ## Report a problem
 

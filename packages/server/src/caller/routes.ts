@@ -18,7 +18,7 @@
 // what the person is asked. A route that admits a host must say.
 
 import type { Scope } from './caller.js';
-import { asItself, tells, type AgentStance } from '../permissions/stance.js';
+import { asItself, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -152,7 +152,7 @@ export const ROUTES = {
   'DELETE /api/batch/members/:chatId': ['account'],
   'POST /api/batch/check-in-now': ['account'],
   'POST /api/batch/opened': ['account'],
-  'POST /api/calls/command': agent(['account'], tells(useCall)),
+  'POST /api/calls/command': agent(['account'], tells(parentsOnly(useCall))),
   'POST /api/chats/:chatId/tts': ['account'],
   'POST /api/chats': agent(['account'], tells(startChat)),
   'GET /api/chats/folders': ['account'],
@@ -187,8 +187,8 @@ export const ROUTES = {
   'POST /api/chats/:id/untrust-folder': agent(['account'], changeChat('Stop trusting its folder')),
   'POST /api/chats/:id/reminder': agent(['account'], tells(changeChat('Set its reminder'))),
   'POST /api/chats/:id/loop': agent(['account'], tells(changeChat('Set its loop'))),
-  'POST /api/chats/:id/send-to': agent(['account'], tells(sendToChat)),
-  'POST /api/threads/:thread/send-to': agent(['account'], tells(sendToThread)),
+  'POST /api/chats/:id/send-to': agent(['account'], tells(parentsOnly(sendToChat))),
+  'POST /api/threads/:thread/send-to': agent(['account'], tells(parentsOnly(sendToThread))),
   'POST /api/chats/:id/continue-turn': agent(
     ['account', 'host'],
     changeChat('Carry on its failed turn', 'unless-restricted'),

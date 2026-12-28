@@ -11,8 +11,8 @@
 //
 //   way-back-proof.mjs <old-tree> <new-tree> <work-dir>
 //
-// Both trees are built checkouts. The key store is the machine's own (systemd-creds on Linux),
-// since that is what the old server has. NO FALLBACK: every miss is listed and the run fails.
+// Both trees are built checkouts. The key store is the machine's own (systemd-creds on Linux), or
+// the folder PATCH_KEY_DIR names, which keeps a run on a person's computer out of its keychain. NO FALLBACK: every miss is listed and the run fails.
 
 import { spawn } from 'node:child_process';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
@@ -71,6 +71,7 @@ async function start(tree, name) {
       PORT: String(PORT),
       HOST: '127.0.0.1',
       PATCH_DATA_DIR: data,
+      ...(process.env.PATCH_KEY_DIR ? { PATCH_KEY_DIR: process.env.PATCH_KEY_DIR } : {}),
       // Nothing listens there. It is set so the server has a relay key to keep.
       PATCH_RELAY_URL: 'ws://127.0.0.1:9',
     },

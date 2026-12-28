@@ -6,11 +6,15 @@
   font-weight: 600;
 }
 .sensitive-details {
+  box-sizing: border-box;
+  max-height: max(96px, min(45dvh, 100dvh - 400px));
   margin-top: var(--space-sm);
+  overflow: hidden auto;
+  border-bottom: 1px solid transparent;
   font-size: var(--text-sm);
 }
-.sensitive-details > .scroll-box-view {
-  max-height: max(96px, min(45dvh, 100dvh - 400px));
+.sensitive-details[data-more] {
+  border-color: var(--line);
 }
 .sensitive-details dl {
   display: grid;
@@ -26,6 +30,7 @@
   overflow-wrap: anywhere;
 }
 .sensitive-details dd {
+  position: relative;
   margin: 0;
   min-width: 0;
   overflow: clip;
@@ -36,15 +41,49 @@
 .sensitive-details [data-kind='quote'] > * {
   grid-column: 1 / -1;
 }
+/* Kept clear of text for the arrow. */
+.sensitive-details[data-gutter] :is(dd, [data-kind='quote'] > dt) {
+  padding-right: 40px;
+}
 .sensitive-quote {
-  overflow: hidden;
+  box-sizing: border-box;
+  max-height: 25dvh;
+  padding: var(--space-sm) 10px;
+  overflow: hidden auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-panel);
 }
-.sensitive-quote > .scroll-box-view {
-  max-height: 25dvh;
-  padding: var(--space-sm) 10px;
+.sensitive-details-top,
+.sensitive-details-bottom {
+  position: sticky;
+  z-index: 1;
+  height: 0;
+}
+.sensitive-details-top {
+  top: 0;
+}
+.sensitive-details-bottom {
+  bottom: 0;
+}
+.sensitive-arrow {
+  position: absolute;
+  right: 0;
+  bottom: var(--space-xs);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+}
+.sensitive-arrow[data-up] {
+  top: var(--space-xs);
+  bottom: auto;
 }
 .permission-sensitive:focus,
 .permission-sensitive:focus-visible {
@@ -55,10 +94,10 @@
   margin-left: var(--space-sm);
 }
 @media (max-width: 760px) {
-  .sensitive-details > .scroll-box-view {
+  .sensitive-details {
     max-height: max(96px, min(45dvh, 100dvh - 520px));
   }
-  .sensitive-quote > .scroll-box-view {
+  .sensitive-quote {
     max-height: 20dvh;
   }
 }
