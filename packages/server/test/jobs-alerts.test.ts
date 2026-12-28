@@ -53,7 +53,7 @@ describe('describeFailure', () => {
   it('describes a broken gate', () => {
     const d = describeFailure('gate-error', 'gate exited 2');
     expect(d.reason).toContain('gate exited 2');
-    expect(d.fix).toMatch(/gate script/);
+    expect(d.fix).toMatch(/test it/);
   });
 });
 
