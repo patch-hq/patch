@@ -803,6 +803,8 @@ test.describe('meeting mode — capture with a real (fake) microphone', () => {
         actions: [],
         transcript: [],
         error: null,
+        // A host that keeps clips says so; one that does not is never sent them.
+        audio: { received: {}, failed: 0 },
       });
     });
     await expect(page.getByTestId('meeting-panel')).toBeVisible();

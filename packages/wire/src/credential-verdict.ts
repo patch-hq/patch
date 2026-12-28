@@ -79,7 +79,7 @@ export function credentialDeviceKey(credential: string): string | null {
 /**
  * Whether a surface should register its device key now: the credential is not
  * already bound to this device's key. Credentials
- * minted for an account's first device, by a credential link, by sign-in by
+ * minted for an account's first device, by sign-in by
  * approval or by a desktop join carry no key, or one this device does not hold.
  */
 export function needsDeviceKey(credential: string, devicePublicKey: string): boolean {

@@ -49,7 +49,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
     unsub = attachJobsRpcBridge({ link, jobs, logs, dispatcher, logger: silentLogger });
   });
 
-  let dispatched: Array<{ id: string; trigger: string }>;
+  let dispatched: Array<{ id: string; trigger: string | undefined }>;
   let answerCheck: ((r: JobGateTestResult) => void) | null;
   const dispatcher: AttachOptions['dispatcher'] = {
     dispatch: async (job, _payload, trigger) => {
