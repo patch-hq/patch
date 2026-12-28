@@ -7,7 +7,8 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
    cheap layers plus the unit, contract and integration tests its diff can
    affect (`scripts/affected-tests.mjs` follows the imports; a change to what
-   every test runs on, such as the lockfile, runs them all), compiles the phone's
+   every test runs on, such as the lockfile, runs them all) and the browser tests it adds or
+   changes, a few of them three times over to catch one that passes only sometimes. It compiles the phone's
    Kotlin and runs its JVM tests when the diff can reach them, and is merged,
    rebased onto main, as soon as that is green: no
    other run is needed. Pull requests share 14 of the account's 20 runners and
@@ -72,9 +73,9 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    over-the-air update — or, when a release needs a new APK, gets one push
    and installs it in place (spec/11 § Mobile updates).
 
-A merge reaches every device in roughly the longer of main's tests and the
-build (~25 min) plus signing and two, or longer when main's previous release is
-still going.
+A merge is published in about 15 minutes, the longer of main's tests and the
+builds plus signing, and longer when main's previous release is still going. A
+changed Mac app follows in its own time (step 1).
 
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`

@@ -85,6 +85,7 @@ async function setup({
     origins: [origin('https://app.mine.example'), origin('https://bank.example')],
   };
   const added: string[] = [];
+  const evaluated: string[] = [];
   const context = {
     storageState: async () => structuredClone(profile),
     cookies: async () => structuredClone(profile.cookies),
@@ -108,11 +109,15 @@ async function setup({
         context: () => context,
         url: () => at.get(tabId)!,
         isClosed: () => false,
-        evaluate: async () => undefined,
+        evaluate: async (script: string) => void evaluated.push(script),
         close: async () => undefined,
       },
       profile: 'logged-in',
       lastUrl: url,
+      get place() {
+        return new URL(at.get(tabId)!).origin;
+      },
+      moves: 0,
       crashed: false,
       contextDead: false,
       notices: [],
@@ -136,14 +141,24 @@ async function setup({
     }),
   );
   app = a;
-  const state = async (body: object, headers: Record<string, string> = chatAuth(mine)) => {
+  const call = async (
+    route: string,
+    body: object,
+    headers: Record<string, string> = chatAuth(mine),
+  ) => {
     const res = await a.inject({
       method: 'POST',
-      url: '/internal/browser/state',
+      url: `/internal/browser/${route}`,
       headers,
       payload: { tabId: 'mine', ...body },
     });
     return { status: res.statusCode, body: res.json() };
+  };
+  const state = (body: object, headers?: Record<string, string>) => call('state', body, headers);
+  /** The tabs as a restarted host has them: on its saved list, none reopened. */
+  const restart = () => {
+    (d.browser.manager as unknown as { persistTabs(): void }).persistTabs();
+    tabs.clear();
   };
   /** What the person was asked, each as the card's subject without the computer's id. */
   const asked = () =>
@@ -153,7 +168,8 @@ async function setup({
         return { action, ...rest };
       }),
     );
-  return { state, profile, added, asked, at, file: join(root, 'state.json') };
+  const file = join(root, 'state.json');
+  return { call, state, restart, profile, added, evaluated, asked, at, file };
 }
 
 const names = (state: { cookies: Array<{ name: string }> }) => state.cookies.map((c) => c.name);
@@ -297,9 +313,22 @@ describe('what was approved is what runs', () => {
     let move = () => {};
     const t = await setup({ restricted: true, answer: 'approve', meanwhile: () => move() });
     move = () => t.at.set('mine', `${BANK}/`);
-    const res = await t.state({ action: 'set', localStorage: { k: 'v' } });
-    expect(res).toMatchObject({ status: 400, body: { message: expect.stringMatching(/moved/) } });
+    for (const body of [
+      { action: 'set', localStorage: { k: 'v' } },
+      { action: 'clear', localStorage: true },
+    ]) {
+      t.at.set('mine', `${MINE}/`);
+      expect(await t.state(body)).toMatchObject({ status: 409, body: { error: 'tab_moved' } });
+    }
+    expect(t.evaluated).toEqual([]);
   });
+});
+
+it("another chat's tab is asked about before a restarted host has reopened it", async () => {
+  const t = await setup();
+  t.restart();
+  expect((await t.call('close', { tabId: 'theirs' })).status).toBe(403);
+  expect(t.asked()).toHaveLength(1);
 });
 
 it('gives a person’s own terminal the whole profile, asking nobody', async () => {

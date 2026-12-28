@@ -24,9 +24,13 @@ function repo(files) {
   writeFileSync(path.join(nodeDir, 'LICENSE'), 'MIT');
   return { repoRoot: path.join(root, 'repo'), desktopDir: path.join(root, 'desktop'), nodeDir };
 }
+// Where build-server.mjs puts the server's modules in a release.
+const MODULES = path.join('server', 'node_modules', '.pnpm');
 const fakeRelease = (out) => {
   const dir = path.join(out, 'patch-server-1');
-  mkdirSync(path.join(dir, 'server'), { recursive: true });
+  for (const platform of ['darwin-arm64', 'linux-x64', 'linuxmusl-x64']) {
+    mkdirSync(path.join(dir, MODULES, `@img+sharp-${platform}@1`), { recursive: true });
+  }
   writeFileSync(path.join(dir, 'patch-server'), '#!/bin/sh');
   return dir;
 };
@@ -48,6 +52,9 @@ test('carries the manifest, the installer and only this Mac’s host build', () 
     'patch-host-1-darwin-arm64.tar.gz.sig',
   ]);
   assert.deepEqual(readdirSync(path.join(staged, 'server')).sort(), ['patch-server', 'server']);
+  assert.deepEqual(readdirSync(path.join(staged, 'server', MODULES)), [
+    '@img+sharp-darwin-arm64@1',
+  ]);
   assert.deepEqual(readdirSync(staged).sort(), ['host', 'node', 'server']);
   // The Node that runs the local server: the app's own binary cannot be one.
   assert.ok(existsSync(path.join(staged, 'node', 'bin', 'node')));
@@ -153,4 +160,5 @@ test('prunes sharp builds for other platforms, with their links, and keeps this 
     'sharp-libvips-darwin-arm64',
   ]);
   assert.equal(existsSync(path.join(pnpm, '@img+sharp-darwin-arm64@1', 'x.node')), true);
+  assert.throws(() => pruneNativeModules(server, 'darwin-arm64'), /no other platform's sharp/);
 });

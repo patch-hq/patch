@@ -7,12 +7,13 @@
 //   node scripts/ci-plan.mjs --browser           the browser layer alone: what a PR's
 //                                                own run leaves out
 //   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
-//                                                unit tests this diff can affect
+//                                                unit tests this diff can affect, and
+//                                                the browser specs it changes
 //
-// Each slice is {name, layers, packages, tests, shard, unitShard, system}: the verify.mjs
+// Each slice is {name, layers, packages, tests, shard, specs, unitShard, system}: the verify.mjs
 // --layers, --packages and --unit-shard it runs, the test files it runs of other packages
-// (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD, and whether the runner needs Chromium, Xvfb and
-// the keyring. A PR's slices also have a `lane`. No runner repeats another's work.
+// (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD or PATCH_BROWSER_SPECS, and whether the runner
+// needs Chromium, Xvfb and the keyring. A PR's slices also have a `lane`. No runner repeats another's work.
 //
 // A PR runs the tests its diff can affect: of the big suites, the files affected-tests.mjs
 // finds; of the small packages, the whole of each one the diff touches or that depends on it
@@ -28,6 +29,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { affectedTests, reachesAll, repoGraph, suiteSizes } from './affected-tests.mjs';
+import { browserSpecs } from './lib/browser-share.mjs';
 import { isMain } from './lib/is-main.mjs';
 
 // The suites big enough to want runners of their own, and how many each is split over by vitest
@@ -59,6 +61,7 @@ const slice = (fields) => ({
   packages: '',
   tests: '',
   shard: '',
+  specs: '',
   unitShard: '',
   system: false,
   ...fields,
@@ -71,6 +74,22 @@ export function browserSlices() {
   return shardsOf(BROWSER_SHARDS).map((shard) =>
     slice({ name: `browser ${shard}`, layers: 'browser', shard, system: true }),
   );
+}
+
+const E2E = 'packages/web/e2e/';
+
+/**
+ * The browser specs a PR adds or changes, which run before it merges; the rest of the layer
+ * waits for the release. More than a runner's share of them is run as the whole layer.
+ *
+ * @param {string[]} changed every path in the diff
+ * @param {string[]} specs every browser spec there is (browser-share.mjs)
+ */
+export function changedSpecSlices(changed, specs) {
+  const mine = specs.filter((spec) => changed.includes(`${E2E}${spec}`));
+  if (mine.length === 0) return [];
+  if (mine.length > specs.length / BROWSER_SHARDS) return browserSlices();
+  return [slice({ name: 'browser changed', layers: 'browser', specs: mine.join(), system: true })];
 }
 
 export function unitSlices(packages) {
@@ -222,7 +241,7 @@ function planFor(base) {
   const cause = changed.find(reachesAll);
   return [
     `${cause ? `everything, for ${cause}` : `${changed.length} changed file(s)`}: ${counts.join(', ')}; whole: ${rest.join(', ') || 'none'}`,
-    prSlices(affected, sizes, rest),
+    [...changedSpecSlices(changed, browserSpecs(E2E)), ...prSlices(affected, sizes, rest)],
   ];
 }
 

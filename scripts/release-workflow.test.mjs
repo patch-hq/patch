@@ -119,11 +119,13 @@ test('the Mac app is published only once checked, and only after its own commit 
   assert.deepEqual(needsOf(macJobs.publish), ['released']);
   assert.deepEqual(needsOf(macJobs.released), ['verify']);
   assert.match(macJobs.publish, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
-  // The new release is whole and checked before the old one goes.
-  const steps = ['check-release.sh assets "${TAG#dev-}"', '--draft', '.assets | length'];
-  const at = [...steps, '-X DELETE "$api/$old"', 'draft=false'].map((x) =>
-    macJobs.publish.indexOf(x),
-  );
+  // The release is checked as it is to be before any of it goes up (swap-mac-app.test.mjs).
+  const steps = [
+    '--mac-app app',
+    'check-release.sh assets "${TAG#dev-}"',
+    'swap-mac-app.sh "$TAG"',
+  ];
+  const at = steps.map((x) => macJobs.publish.indexOf(x));
   assert.ok(at[0] > 0);
   assert.deepEqual(
     at,
@@ -134,13 +136,31 @@ test('the Mac app is published only once checked, and only after its own commit 
 test("the Mac app's first run passes before the app is signed", () => {
   const { build } = macJobs;
   assert.match(build, /PATCH_E2E_THIS_COMPUTER: '1'/);
-  assert.ok(build.indexOf('name: mac-app-unsigned') < build.indexOf('e2e:first-run'));
-  assert.deepEqual(needsOf(macJobs.sign), ['build']);
+  // It runs beside the upload of a copy taken before it, and the job ends with its result.
+  const steps = ['cp "$REL/$DMG" "$OUT/"', 'e2e:first-run', 'name: mac-app-unsigned'];
+  const at = [...steps, '[ "$(cat "$RUNNER_TEMP/first-run.status")" = 0 ]'].map((x) =>
+    build.indexOf(x),
+  );
+  assert.ok(at[0] > 0);
+  assert.deepEqual(
+    at,
+    at.toSorted((a, b) => a - b),
+  );
+  assert.deepEqual(needsOf(macJobs.sign), ['build', 'host']);
+});
+
+test('the app is built around the unsigned host, and signed only once that host is', () => {
+  assert.match(macJobs.build, /name: mac-unsigned\n/);
+  assert.doesNotMatch(macJobs.build, /name: mac-host\n/);
+  assert.match(macJobs.sign, /name: mac-host\n/);
+  assert.match(macJobs.host, /select\(\.name == "mac-sign"\)/);
+  assert.ok(jobs['mac-sign']);
 });
 
 test('mac-app.yml runs only a commit on main', () => {
   assert.deepEqual(needsOf(macJobs.build), ['commit']);
-  assert.deepEqual(needsOf(macJobs.sign), ['build']);
+  assert.deepEqual(needsOf(macJobs.host), ['commit']);
+  assert.deepEqual(needsOf(macJobs.sign), ['build', 'host']);
   assert.deepEqual(needsOf(macJobs.verify), ['sign']);
   const script = /\n        run: \|\n([\s\S]*)$/.exec(macJobs.commit)[1];
   const sha = 'a'.repeat(40);
@@ -231,7 +251,7 @@ test('one Mac app is built at a time, and the next does not wait for the last to
 });
 
 test("release.yml starts the Mac app's run from main only, and waits for none of it", () => {
-  assert.deepEqual(needsOf(jobs['mac-app']), ['mac', 'mac-sign']);
+  assert.deepEqual(needsOf(jobs['mac-app']), ['mac']);
   assert.match(jobs['mac-app'], /gh workflow run mac-app\.yml .*--ref main/);
   assert.ok(!needsOf(jobs.sign).some((need) => need.startsWith('mac-app')));
 });
@@ -244,6 +264,26 @@ test('no workflow a release waits for can hang on a stalled checkout', () => {
       /\nenv:\n  GIT_HTTP_LOW_SPEED_LIMIT: 1000\n  GIT_HTTP_LOW_SPEED_TIME: 20\n/,
       `${name}.yml`,
     );
+    // A checkout that hangs is stopped and made once more, from the same action and with the
+    // same settings; if that fails too, so does the job.
+    const steps = text
+      .split(/\n(?=      - )/)
+      .filter((step) => step.startsWith('      - uses: actions/checkout@'));
+    assert.ok(steps.length > 0 && steps.length % 2 === 0, `${name}.yml`);
+    for (let i = 0; i < steps.length; i += 2) {
+      const [first, second] = [steps[i], steps[i + 1]];
+      const uses = (step) => /uses: .*/.exec(step)[0];
+      const settings = (step, mark) => new RegExp(`with: \\${mark}(.*)`).exec(step)?.[1];
+      assert.match(first, /\n {8}id: code\n {8}timeout-minutes: 2\n {8}continue-on-error: true/);
+      assert.match(
+        second,
+        /\n {8}if: steps\.code\.outcome == 'failure'\n {8}timeout-minutes: 2(\n|$)/,
+      );
+      assert.doesNotMatch(second, /continue-on-error/);
+      assert.equal(uses(second), uses(first));
+      assert.equal(settings(second, '*'), settings(first, '&'));
+      assert.equal(/\n {8}with:/.test(second), /\n {8}with:/.test(first));
+    }
   }
 });
 
@@ -297,7 +337,7 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
   assert.match(tag, /\non:\n  push:\n    branches: \[main\]\n\n/);
   assert.doesNotMatch(tag, /concurrency/);
   assert.equal(tag.match(/contents: write/g).length, 1);
-  assert.deepEqual(tag.match(/uses: .*/g), ['uses: actions/checkout@v4']);
+  assert.deepEqual(new Set(tag.match(/uses: .*/g)), new Set(['uses: actions/checkout@v4']));
   assert.deepEqual(tag.match(/\brun: .*/g), [
     'run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
   ]);

@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CodexBackend } from '../src/codexBackend.js';
-import { CodexClient, type CodexRunner } from '../src/codexClient.js';
+import { CodexClient, recoverCodexProcess, type CodexRunner } from '../src/codexClient.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexTurnError } from '../src/codexTranslate.js';
 import {
@@ -392,6 +392,10 @@ describe('a Codex chat session over a real runner', () => {
     await s1.send({ localId: 'a', content: 'one please' });
     await s1.send({ localId: 'b', content: 'two please' });
     await until(() => ledger.in('started').length === 2, 'both taken');
+    expect([...recoverCodexProcess(join(config.turnsDir, 'chat1')).given]).toEqual([
+      messageUuid('a'),
+      messageUuid('b'),
+    ]);
     const pid = runnerPid();
     detachDurableTurns();
     resetDurableTurnsForTest();

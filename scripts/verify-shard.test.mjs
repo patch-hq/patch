@@ -37,7 +37,8 @@ test('shard 1/4 runs its slice of the browser specs, then the load targets alone
   const lines = plan('1/4');
   const browser = lines.findIndex((l) => l.startsWith('browser: '));
   const targets = lines.findIndex((l) => l.startsWith('load targets: '));
-  assert.match(lines[browser], /--project=chromium --shard=1\/4$/);
+  assert.match(lines[browser], /--project=chromium \/e2e\/\S+\.spec\.ts\$/);
+  assert.doesNotMatch(lines[browser], /--shard/);
   assert.match(lines[targets], /--project=load-targets$/);
   assert.ok(targets > browser);
 });
@@ -45,7 +46,22 @@ test('shard 1/4 runs its slice of the browser specs, then the load targets alone
 test('the other shards run their slice and no load targets', () => {
   for (const shard of ['2/4', '3/4', '4/4']) {
     const lines = plan(shard);
-    assert.ok(lines.some((l) => l.endsWith(`--project=chromium --shard=${shard}`)));
+    assert.ok(lines.some((l) => /--project=chromium \/e2e\/\S+\.spec\.ts\$/.test(l)));
     assert.ok(!lines.some((l) => l.startsWith('load targets: ')));
   }
+});
+
+test('PATCH_BROWSER_SPECS runs those specs three times over, and no load targets', () => {
+  const run = (specs) =>
+    spawnSync('node', [verify, '--layers=browser', '--plan'], {
+      env: { ...process.env, PATCH_BROWSER_SPECS: specs, PATCH_RUN_BROWSER_GATE: '1' },
+      encoding: 'utf8',
+    });
+  const good = run('bad-link.spec.ts');
+  assert.equal(good.status, 0, good.stderr);
+  assert.match(good.stdout, /--project=chromium \/e2e\/bad-link\.spec\.ts\$ --repeat-each=3\n/);
+  assert.doesNotMatch(good.stdout, /load targets/);
+  const bad = run('bad-link.spec.ts,nowhere.spec.ts');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /names "nowhere\.spec\.ts", which is not a browser spec/);
 });

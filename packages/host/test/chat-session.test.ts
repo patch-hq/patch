@@ -30,6 +30,7 @@ class FakeProvider implements ProviderSession {
   bytes = 0;
   cancellable = true;
   takes: Takes = { steer: true, afterTurn: true };
+  given = new Set<string>();
   onEvent(h: (e: SessionEvent) => void): void {
     this.handler = h;
   }
@@ -693,6 +694,32 @@ describe('resuming after a restart', () => {
     await h.session.resume({ provider: survivor, spec: baseSpec, live: {} });
     expect(survivor.sent.map((m) => m.uuid)).toEqual([uuidOf('a')]);
     expect(h.session.state).toBe('busy');
+  });
+
+  it('hands a surviving process again only what its record does not show it was given', async () => {
+    const h = harness();
+    for (const id of ['a', 'b']) {
+      h.ledger.accept({ localId: id, uuid: uuidOf(id), mode: 'normal', content: id });
+      h.ledger.advance(uuidOf(id), 'handed');
+    }
+    const survivor = new FakeProvider();
+    survivor.given.add(uuidOf('a'));
+    await h.session.resume({ provider: survivor, spec: baseSpec, live: {} });
+    expect(survivor.sent.map((m) => m.uuid)).toEqual([uuidOf('b')]);
+    expect(h.ledger.in('handed').map((e) => e.localId)).toEqual(['a', 'b']);
+  });
+
+  it('starts a new process for what is owed when the idle survivor was started differently', async () => {
+    const h = harness();
+    h.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
+    const survivor = new FakeProvider();
+    await h.session.takeOver(async () => ({
+      provider: survivor,
+      spec: { ...baseSpec, controlContract: 1 },
+      live: {},
+    }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect([survivor.closed, h.procs.length, h.session.state]).toEqual([true, 1, 'busy']);
   });
 
   const leftByLastHost = (): string => {

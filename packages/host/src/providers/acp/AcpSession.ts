@@ -82,6 +82,7 @@ function modeOf(mode: string | undefined, label: string): AcpPermissionMode {
 
 export class AcpSession implements ProviderSession {
   readonly takes = { steer: false, afterTurn: false };
+  readonly given: ReadonlySet<string>;
   private handler: (event: SessionEvent) => void = () => undefined;
   private readonly conn: AcpConnection;
   private nativeId = '';
@@ -103,6 +104,7 @@ export class AcpSession implements ProviderSession {
     recovered: Recovered | undefined,
   ) {
     this.mode = modeOf(opts.permissionMode, ctx.agent.label);
+    this.given = recovered?.given ?? new Set();
     this.conn = new AcpConnection(
       (line) => runner.write(line),
       {

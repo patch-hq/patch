@@ -329,21 +329,19 @@ export class ChatSession {
 
   /**
    * Pick up after a host restart. With the previous host's process still running it is taken over, and
-   * anything written down but never handed to it is handed over now. Without one, what it had begun is owed
+   * anything written down that never reached it is handed over now. Without one, what it had begun is owed
    * again as it stands, and the owner asks whether it can go (Q1) and what to send (Q2).
    */
   async resume(survivor: StartedProcess | undefined): Promise<void> {
     if (survivor !== undefined) {
+      const { ledger } = this.deps;
       this.attach(survivor);
-      const busy = this.deps.ledger.in('handed', 'started', 'accepted').length > 0;
-      this.setState(busy ? 'busy' : 'idle');
+      ledger.requeueHanded(ledger.in('handed').filter((e) => !survivor.provider.given.has(e.uuid)));
+      this.setState(ledger.in('handed', 'started').length > 0 ? 'busy' : 'idle');
+      if (this.owes()) void this.deliverOwed();
       // An idle process taken over for a chat no person is in is closed now, as at settle.
-      if (!busy && !this.deps.keepWarm()) {
-        void this.close('machine');
-        return;
-      }
-      if (!busy) this.armIdleTimer();
-      this.flush();
+      else if (!this.deps.keepWarm()) void this.close('machine');
+      else this.armIdleTimer();
       return;
     }
     this.requeueUnfinished();

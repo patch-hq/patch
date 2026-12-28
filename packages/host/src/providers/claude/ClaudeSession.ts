@@ -71,6 +71,7 @@ function userMessage(m: SessionMessage): SDKUserMessage {
 
 export class ClaudeSession implements ProviderSession {
   readonly takes = { steer: true, afterTurn: true };
+  readonly given: ReadonlySet<string>;
   private handler: (event: SessionEvent) => void = () => undefined;
   private readonly input = new PushStream<SDKUserMessage>();
   private readonly toolNames = new Map<string, string>();
@@ -87,7 +88,9 @@ export class ClaudeSession implements ProviderSession {
     private readonly live: LiveRun,
     private readonly sup: McpSupervisor | undefined,
     private q: CancellableQuery | undefined = undefined,
-  ) {}
+  ) {
+    this.given = durable.said?.given ?? new Set();
+  }
 
   /** Start claude, or reattach to the one a previous host left running when `opts.durableTurn.attach` is set. */
   static async start(opts: SdkRunOptions): Promise<ClaudeSession> {

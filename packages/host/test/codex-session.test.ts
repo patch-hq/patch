@@ -382,7 +382,7 @@ describe('CodexSession after a host restart', () => {
       durable,
       ...open({
         durable: durable as never,
-        recovered: { answered: new Set(answered), maxRequestId: 0 },
+        recovered: { answered: new Set(answered), given: new Set(), maxRequestId: 0 },
         onPermissionRequest: async () => ({ approve: true }),
       }),
     };

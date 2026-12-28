@@ -24,6 +24,7 @@ function agent(over: { stopHangs?: boolean } = {}) {
   let closes = 0;
   const session: ProviderSession = {
     takes: { steer: true, afterTurn: true },
+    given: new Set(),
     onEvent: (h) => {
       handler = h;
     },

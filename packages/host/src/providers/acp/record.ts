@@ -36,6 +36,8 @@ export interface Recovered {
   /** The highest request id the previous host used. */
   maxRequestId: number;
   openPrompts: OpenPrompt[];
+  /** The messages the agent was sent. */
+  given: Set<string>;
   /** Ids of the agent's own requests that the previous host answered. */
   answered: Set<number | string>;
 }
@@ -47,6 +49,7 @@ export function recover(dir: string): Recovered {
     record,
     maxRequestId: -1,
     openPrompts: [],
+    given: new Set(),
     answered: new Set(),
   };
   const sent = join(dir, RUNNER_IN);
@@ -63,8 +66,9 @@ export function recover(dir: string): Recovered {
     else if (typeof m.id === 'number') {
       recovered.maxRequestId = Math.max(recovered.maxRequestId, m.id);
       const uuid = m.params?._meta?.patchMessage;
-      if (m.method === 'session/prompt' && uuid !== undefined && m.id > record.doneThrough)
-        recovered.openPrompts.push({ id: m.id, uuid });
+      if (m.method !== 'session/prompt' || uuid === undefined) continue;
+      recovered.given.add(uuid);
+      if (m.id > record.doneThrough) recovered.openPrompts.push({ id: m.id, uuid });
     }
   }
   return recovered;

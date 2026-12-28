@@ -200,7 +200,7 @@ function frameHalf(): string {
 }
 
 /** A file from a Pad's own folder: agent-written, so sandboxed, and a design page gets its frame half. */
-function sendPadFile(reply: FastifyReply, root: string, rel: string): FastifyReply {
+function sendPadFile(reply: FastifyReply, root: string, rel: string): Promise<FastifyReply> {
   const f = serveFileUnder(root, rel);
   return serveContent(reply, {
     body: f.type.startsWith('text/html')

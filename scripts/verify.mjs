@@ -33,6 +33,7 @@ import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSER_GATE_PATHS } from './deploy-scope.mjs';
+import { browserShare, browserSpecs } from './lib/browser-share.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -69,6 +70,24 @@ if (BROWSER_SHARD !== undefined && !/^[1-9]\d*\/[1-9]\d*$/.test(BROWSER_SHARD)) 
   console.error(`verify: PATCH_BROWSER_SHARD must look like 2/4, got "${BROWSER_SHARD}"`);
   process.exit(1);
 }
+// PATCH_BROWSER_SPECS=a.spec.ts,b.spec.ts runs those alone: the ones a PR changes. A few are
+// run three times over, as a test that passes only sometimes would stop the releases after it.
+const ALL_SPECS = browserSpecs(resolve(REPO_ROOT, 'packages/web/e2e'));
+const CHANGED_SPECS = process.env['PATCH_BROWSER_SPECS']?.split(',');
+for (const spec of CHANGED_SPECS ?? []) {
+  if (!ALL_SPECS.includes(spec)) {
+    console.error(`verify: PATCH_BROWSER_SPECS names "${spec}", which is not a browser spec`);
+    process.exit(1);
+  }
+}
+const BROWSER_SHARE =
+  BROWSER_SHARD === undefined
+    ? (CHANGED_SPECS ?? [])
+    : browserShare(ALL_SPECS, ...BROWSER_SHARD.split('/').map(Number));
+const BROWSER_FILES = [
+  ...BROWSER_SHARE.map((spec) => `/e2e/${spec}$`),
+  ...(CHANGED_SPECS && CHANGED_SPECS.length <= 10 ? ['--repeat-each=3'] : []),
+];
 
 // CI splits the gate across runners (.github/workflows/test.yml): each runner
 // runs a slice with --layers, and the slices together are the whole gate.
@@ -184,7 +203,7 @@ const ALL_STEPS = [
       'playwright',
       'test',
       '--project=chromium',
-      ...(BROWSER_SHARD === undefined ? [] : [`--shard=${BROWSER_SHARD}`]),
+      ...BROWSER_FILES,
     ],
     env: BROWSER_ENV,
     // The one step that is skippable, and only on the narrowest of grounds: it
@@ -198,7 +217,7 @@ const ALL_STEPS = [
   // server, so they run alone, after the rest of the browser layer: a
   // one-second target measured while other workers hold the CPU measures the
   // CPU. Once per gate — on the first shard — not split across shards.
-  ...(BROWSER_SHARD === undefined || BROWSER_SHARD.startsWith('1/')
+  ...(!CHANGED_SPECS && (BROWSER_SHARD === undefined || BROWSER_SHARD.startsWith('1/'))
     ? [
         {
           id: 'browser',
