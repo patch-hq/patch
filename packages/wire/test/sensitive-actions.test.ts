@@ -28,7 +28,14 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'start.wider-mode': { kind: 'watch', ownMode: 'plan', mode: 'auto' },
   'start.hidden': { kind: 'subagent', prompt: 'p' },
   'start.trust-folder': { folder: '/srv/x', computer: 'h1' },
-  'start.chat': { kind: 'chat', folder: '/srv/x', name: 'n', prompt: 'p' },
+  'start.chat': {
+    kind: 'chat',
+    folder: '/srv/x',
+    name: 'n',
+    prompt: 'p',
+    model: 'm',
+    account: 'a1',
+  },
   'chat.send': { chat: 'c1', text: 't' },
   'chat.stop': { chat: 'c1' },
   'chat.snooze': { chat: 'c1', until: 'tomorrow' },
@@ -84,6 +91,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
 const names: Names = {
   chat: (id) => (id === 'c1' ? 'Nightly sweep' : undefined),
   computer: (id) => (id === 'h1' ? 'Studio Mac' : undefined),
+  account: (id) => (id === 'a1' ? 'Work' : undefined),
 };
 
 const hostile = (subject: unknown, mark: string): unknown =>
@@ -163,6 +171,20 @@ describe('the list of sensitive actions', () => {
       names,
     );
     expect(folder.details.find((d) => d.label === 'Folder')?.kind).toBe('path');
+  });
+
+  it('names the model and account a start asks for, the account by its id when it has no name', () => {
+    const start = (account: string) =>
+      cardOf(
+        [{ action: 'start.chat', subject: { kind: 'chat', model: 'claude-opus-5-5', account } }],
+        names,
+      );
+    expect(start('a1').details).toEqual([
+      { label: 'Starting', value: 'A chat', kind: 'text' },
+      { label: 'Model', value: 'Opus 5.5', kind: 'text' },
+      { label: 'Account', value: 'Work', kind: 'text' },
+    ]);
+    expect(start('a9').details).toContainEqual({ label: 'Account', value: 'a9', kind: 'text' });
   });
 
   it('names the subagent that asked, cleaned', () => {

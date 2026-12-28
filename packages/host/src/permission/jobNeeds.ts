@@ -85,6 +85,8 @@ export function heldJob<B extends Body>(
       permissionMode: asked.permissionMode,
       prompt: [asked.skill && `/${asked.skill}`, asked.prompt].filter(Boolean).join('\n'),
       name,
+      model: asked.model,
+      preferredAccountId: asked.preferredAccountId,
     });
     if (asked.startHidden) {
       needs.push({

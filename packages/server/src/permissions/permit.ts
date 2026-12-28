@@ -66,6 +66,7 @@ export interface PermissionDeps {
   chats: Pick<ChatState, 'open'>;
   protocolOf: (hostId: string) => number | undefined;
   computerName: (hostId: string) => string | undefined;
+  accountName: (accountId: string) => string | undefined;
   /** The app a person drives with this surface id, while it is signed in. */
   personsApp: (surfaceId: string) => SurfaceCaller | undefined;
   allowances: Allowances;
@@ -155,6 +156,7 @@ export class Permissions {
           return chatIds.size > 1 ? toldApart(name, id) : name;
         },
         computer: this.deps.computerName,
+        account: this.deps.accountName,
       },
     );
   }

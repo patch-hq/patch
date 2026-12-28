@@ -1,3 +1,4 @@
+import { isWiderMode, PermissionMode } from '@patch/wire';
 import type { Request, Uses } from '../permit.js';
 import {
   field,
@@ -100,19 +101,17 @@ export const useCall: Subject = (req, look) => {
   return need('chat.voice', { chat: chatId, what }, { shows: 'all' });
 };
 
-/** Most confined first, as a host ranks them. */
-const MODES_BY_CONFINEMENT = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
-const isWider = (mode: string, own: string | undefined): boolean =>
-  own === undefined || MODES_BY_CONFINEMENT.indexOf(mode) > MODES_BY_CONFINEMENT.indexOf(own);
-
 export const startChat: Subject = async ({ body, chatId }, look) => {
-  const mode = textField(body, 'permissionMode');
+  // A mode the route does not take starts nothing.
+  const mode = PermissionMode.safeParse(field(body, 'permissionMode')).data;
   const start = {
     kind: 'chat',
     computer: textField(body, 'hostId'),
     folder: textField(body, 'folder'),
     mode,
     prompt: textField(body, 'prompt'),
+    model: textField(body, 'model'),
+    account: textField(body, 'preferredAccountId'),
   };
   const uses: Uses = [
     use('start.chat', {
@@ -122,7 +121,7 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
     }),
   ];
   const ownMode = (await look.chat(chatId))?.permissionMode;
-  if (mode !== undefined && isWider(mode, ownMode)) {
+  if (mode !== undefined && (ownMode === undefined || isWiderMode(mode, ownMode))) {
     uses.push(use('start.wider-mode', { ...start, ownMode: ownMode ?? 'Not known' }));
   }
   const hidden = field(body, 'hidden') === true;
@@ -138,7 +137,17 @@ export const startChat: Subject = async ({ body, chatId }, look) => {
   return {
     uses,
     shows: [
-      ...['hostId', 'folder', 'permissionMode', 'prompt', 'name', 'continuedFrom', 'parentChatId'],
+      ...[
+        'hostId',
+        'folder',
+        'permissionMode',
+        'prompt',
+        'name',
+        'model',
+        'preferredAccountId',
+        'continuedFrom',
+        'parentChatId',
+      ],
       ...(hidden ? ['hidden'] : []),
     ],
   };
@@ -155,6 +164,7 @@ export const startDraft: Subject = ({ params, body }, look) => {
         computer: draft?.hostId,
         folder: draft?.folder,
         prompt: draft?.text,
+        model: draft?.model,
       }),
       use('chat.change', { chat: textField(body, 'chatId'), change: "Give it the draft's files" }),
     ],

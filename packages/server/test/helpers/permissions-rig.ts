@@ -48,6 +48,7 @@ export function permissionsRig(
     chats: { open: async (id: string) => await open(id) } as never,
     protocolOf: () => state.protocol,
     computerName: (hostId) => `Computer ${hostId}`,
+    accountName: (accountId) => `Account ${accountId}`,
     personsApp,
     allowances,
     approvals,

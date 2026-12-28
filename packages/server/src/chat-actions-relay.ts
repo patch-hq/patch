@@ -79,6 +79,8 @@ const startElsewhere = (event: PatchSpawnEvent) =>
     folder: event.folder,
     mode: event.permissionMode,
     prompt: event.prompt,
+    model: event.model,
+    account: event.preferredAccountId,
   });
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {

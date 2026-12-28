@@ -4,26 +4,11 @@
 // A person's own terminal starts things without a starting chat and is not subject to this.
 
 import { relative, resolve } from 'node:path';
-import type { ActionId, SensitiveUse } from '@patch/wire';
+import { isWiderMode, type ActionId, type SensitiveUse } from '@patch/wire';
 import type { ChatState, SdkPermissionMode } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { escapesFolder } from '../pathEscape.js';
 import { pinFolder, type PinnedFolder } from '../permission/folder.js';
-
-/**
- * Most confined first. `auto` runs edits and commands unasked unless one looks risky, so it sits
- * above `acceptEdits`, which still asks before every command.
- */
-export const PERMISSION_MODES_BY_CONFINEMENT: readonly SdkPermissionMode[] = [
-  'plan',
-  'default',
-  'acceptEdits',
-  'auto',
-  'bypassPermissions',
-];
-
-const wider = (a: SdkPermissionMode, b: SdkPermissionMode): boolean =>
-  PERMISSION_MODES_BY_CONFINEMENT.indexOf(a) > PERMISSION_MODES_BY_CONFINEMENT.indexOf(b);
 
 export type StartKind = 'chat' | 'subagent' | 'watch' | 'job';
 
@@ -55,6 +40,9 @@ export interface StartRequest {
   name?: string | undefined;
   /** What it is told, or the command it runs. */
   prompt?: string | undefined;
+  model?: string | undefined;
+  /** The id of the signed-in account it is locked to. */
+  preferredAccountId?: string | undefined;
   /** Another computer's id: `folder` is a directory there. */
   computer?: string | undefined;
 }
@@ -75,7 +63,7 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
   const held = parent.permissionMode;
   if (held === undefined) throw new Error(`chat ${parent.chatId} carries no permission mode`);
   const least = LEAST_MODE[kind];
-  const permissionMode = request.permissionMode ?? (wider(least, held) ? least : held);
+  const permissionMode = request.permissionMode ?? (isWiderMode(least, held) ? least : held);
 
   const own = pinFolder(parent.folder);
   const pinned =
@@ -92,6 +80,8 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
     folder,
     ...(computer !== undefined ? { computer } : {}),
     ...(request.prompt ? { prompt: request.prompt } : {}),
+    ...(request.model !== undefined ? { model: request.model } : {}),
+    ...(request.preferredAccountId !== undefined ? { account: request.preferredAccountId } : {}),
   };
   const needs: SensitiveUse[] = [];
   const need = (action: ActionId, extra: object = {}): void => {
@@ -103,7 +93,7 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
   }
   if (computer !== undefined) need('start.other-computer');
   else if (escapesFolder(relative(own.path, folder))) need('start.outside-folder');
-  if (wider(permissionMode, held)) {
+  if (isWiderMode(permissionMode, held)) {
     need('start.wider-mode', { ownMode: held, mode: permissionMode });
   }
   if (request.hidden) need('start.hidden');
