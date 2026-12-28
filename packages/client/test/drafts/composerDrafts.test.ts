@@ -521,7 +521,7 @@ describe('the server’s echo of this surface’s own write, on a slow link', ()
   it('keeps an edit made after a write that lost, and that edit then wins', async () => {
     setComposerDraft('c', 'one');
     await wait();
-    const lostAt = (wire.sent[0] as { event: { at: number } }).event.at;
+    const lostAt = (wire.sent[0] as unknown as { event: { at: number } }).event.at;
     // The link drops after write 1 is answered as stale; edit 2 is typed and waits, stored, for the link.
     changeFrames.result({
       type: 'change.result',
