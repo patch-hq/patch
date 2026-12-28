@@ -1,4 +1,4 @@
-import type { WireEvent } from '../../src/index.js';
+import type { SensitiveCard, WireEvent } from '../../src/index.js';
 
 const C = 'c1';
 const ev = (e: Record<string, unknown>): WireEvent => ({ chatId: C, ...e }) as WireEvent;
@@ -50,12 +50,13 @@ export const permission = (
   requestId: string,
   tool = 'Bash',
   args: unknown = {},
+  sensitive?: SensitiveCard,
 ): WireEvent =>
   ev({
     type: 'chat.permission_request',
     seq,
     requestId,
-    request: { tool, description: 'd', args },
+    request: { tool, description: 'd', args, ...(sensitive ? { sensitive } : {}) },
   });
 export const answered = (requestId: string, approve = true): WireEvent =>
   ev({ type: 'chat.permission_response', requestId, approve });
