@@ -2,7 +2,6 @@ package dev.patchhq.app
 
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -167,7 +166,8 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
   }
 
   private fun copyToCache(uri: Uri, intentType: String?): WritableMap {
-    SharedUri.refusal(uri.scheme, uri.authority, ownAuthorities())?.let { throw SecurityException(it) }
+    SharedUri.refusal(uri.scheme, uri.authority, SharedUri.ownAuthorities(ctx))
+      ?.let { throw SecurityException(it) }
     val resolver = ctx.contentResolver
     val name = (displayName(uri) ?: uri.lastPathSegment ?: "shared").replace('/', '_')
     // The provider's own type first; the intent's type only when it names one
@@ -187,15 +187,6 @@ class PatchShareModule(private val ctx: ReactApplicationContext) :
       putString("mimeType", mime)
     }
   }
-
-  /** Every content provider this app declares, its libraries' included. */
-  private fun ownAuthorities(): Set<String> =
-    ctx.packageManager
-      .getPackageInfo(ctx.packageName, PackageManager.GET_PROVIDERS)
-      .providers
-      .orEmpty()
-      .flatMap { it.authority.orEmpty().split(';') }
-      .toSet()
 
   private fun displayName(uri: Uri): String? =
     try {
