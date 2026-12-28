@@ -4,13 +4,27 @@
 // before it. Names are answered from a file list the host keeps for a session (`indexId`), which
 // `closeNames` ends.
 
-import type { HostSearchMatch, PatchHostSearchRequestEvent, WireEvent } from '@patch/wire';
+import {
+  HOST_SEARCH_FIELDS_PROTOCOL,
+  type HostSearchMatch,
+  type PatchHostSearchRequestEvent,
+  type WireEvent,
+} from '@patch/wire';
 import { createAccountStore } from '../stores/accountStore.js';
 import { deliveryPlatform } from '../platform.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 
 export type SearchRequest = Pick<
   PatchHostSearchRequestEvent,
-  'hostId' | 'root' | 'kind' | 'query' | 'caseSensitive' | 'indexId'
+  | 'hostId'
+  | 'root'
+  | 'kind'
+  | 'query'
+  | 'caseSensitive'
+  | 'indexId'
+  | 'folders'
+  | 'first'
+  | 'outsideProjects'
 >;
 
 export type SearchEvent = Extract<
@@ -27,6 +41,8 @@ interface Search {
   matches: HostSearchMatch[];
   /** `names`: the best matches, paths relative to the root. */
   files: string[];
+  /** `names` asked with `folders`: the best matching folders. Empty when the host did not answer with any. */
+  folders: string[];
   /** The host finished; `truncated` says more matched than it sent. */
   done: boolean;
   truncated: boolean;
@@ -50,6 +66,7 @@ const idle = (): Search => ({
   request: null,
   matches: [],
   files: [],
+  folders: [],
   done: false,
   truncated: false,
   error: null,
@@ -59,6 +76,26 @@ const KINDS: readonly SearchKind[] = ['names', 'content'];
 
 let counter = 0;
 const newSearchId = (): string => `search-${Date.now().toString(36)}-${(counter++).toString(36)}`;
+
+/**
+ * The request as the server can read it: a server older than `HOST_SEARCH_FIELDS_PROTOCOL` may refuse a request
+ * carrying `folders`, `first` or `outsideProjects`, so they go only to one that takes them. A host that is older drops them itself.
+ */
+function wireRequest({
+  folders,
+  first,
+  outsideProjects,
+  ...request
+}: SearchRequest): SearchRequest {
+  const protocol = usePresenceStore.getState().serverProtocol;
+  const takes = protocol !== null && protocol >= HOST_SEARCH_FIELDS_PROTOCOL;
+  return {
+    ...request,
+    ...(takes && folders !== undefined ? { folders } : {}),
+    ...(takes && first !== undefined ? { first } : {}),
+    ...(takes && outsideProjects !== undefined ? { outsideProjects } : {}),
+  };
+}
 
 function stop({ searchId, done }: Search): void {
   if (searchId !== null && !done) {
@@ -73,7 +110,11 @@ export const useSearchStore = createAccountStore<SearchState>((set, get) => ({
     stop(get()[request.kind]);
     const searchId = newSearchId();
     set({ [request.kind]: { ...idle(), searchId, request } });
-    deliveryPlatform().send({ type: 'patch.host_search.request', searchId, ...request });
+    deliveryPlatform().send({
+      type: 'patch.host_search.request',
+      searchId,
+      ...wireRequest(request),
+    });
   },
   cancel() {
     for (const kind of KINDS) stop(get()[kind]);
@@ -92,6 +133,7 @@ export const useSearchStore = createAccountStore<SearchState>((set, get) => ({
           ...current,
           matches: event.matches ? [...current.matches, ...event.matches] : current.matches,
           files: event.files ?? current.files,
+          folders: event.folders ?? current.folders,
         },
       });
     } else {

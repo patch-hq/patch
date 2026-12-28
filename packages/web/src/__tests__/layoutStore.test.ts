@@ -152,6 +152,23 @@ describe('closing', () => {
   });
 });
 
+describe('a rename or delete of files', () => {
+  const file = (hostId: string, path: string): Ref => ({ kind: 'file', hostId, path });
+  const shown = () => tabsOf(store()).map((t) => t.ref);
+
+  it('moves the tabs on it, closes one it replaces, and leaves another host alone', async () => {
+    store().load(
+      layout(
+        group('g', 'w'),
+        'g',
+        ws('w', [chat('a'), file('h1', '/d/x'), file('h1', '/e/x'), file('h2', '/d/x')]),
+      ),
+    );
+    await store().moveFiles('h1', '/d', '/e');
+    expect(shown()).toEqual([chat('a'), file('h1', '/e/x'), file('h2', '/d/x')]);
+  });
+});
+
 describe('unsaved changes', () => {
   const answer = (ok: boolean) => {
     const dialogs: string[] = [];

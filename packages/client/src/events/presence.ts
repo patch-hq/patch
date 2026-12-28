@@ -40,6 +40,7 @@ export function registerPresenceEvents(conn: Connection): void {
     authenticated: (ok) => {
       presence().noteGreeted();
       presence().setIdentity(ok.accountId, ok.surfaceId);
+      presence().setServerProtocol(ok.protocol);
       presence().setHosts(ok.hosts);
       hostsCopy().set(ok.hosts);
     },

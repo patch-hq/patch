@@ -13,25 +13,35 @@ import type {
 } from '@patch/wire';
 import { isCanonicalAbsolute } from '../hostFiles/errors.js';
 import { HOST_SEARCH_MAX_MATCHES, searchContent } from './content.js';
-import { buildIndex, listFiles, MAX_NAME_INDEXES, searchNames, type NameIndex } from './names.js';
+import { fillIndex, firstPrefix, MAX_NAME_INDEXES, NameIndex, NameQuery } from './names.js';
+import { planUnits } from './units.js';
 
 type DoneError = NonNullable<Extract<WireEvent, { type: 'patch.host_search.done' }>['error']>;
 type Frame = PatchHostSearchRequestEvent | PatchHostSearchCancelEvent | PatchHostSearchCloseEvent;
 
+/** How much longer the list is before a search is answered again. */
+const ANSWER_GROWTH = 1.5;
+
 export interface HostSearchManagerOptions {
   emit: (event: WireEvent) => void;
   logger: Logger;
+  /** The host's project folders, most recently used first. */
+  projects: () => readonly string[];
 }
 
 interface Running {
   cancelled: boolean;
-  kill: () => void;
+  stop: AbortController;
 }
 
 interface Session {
   root: string;
-  index: Promise<NameIndex>;
-  kill: () => void;
+  outside: boolean;
+  /** Fills in as the listing goes. */
+  index: NameIndex;
+  /** Settles when every unit is listed; rejects when the listing failed. */
+  finished: Promise<void>;
+  stop: AbortController;
 }
 
 export class HostSearchManager {
@@ -57,12 +67,12 @@ export class HostSearchManager {
     const r = this.running.get(searchId);
     if (!r) return;
     r.cancelled = true;
-    r.kill();
+    r.stop.abort();
     this.running.delete(searchId);
   }
 
   private dropSession(indexId: string): void {
-    this.sessions.get(indexId)?.kill();
+    this.sessions.get(indexId)?.stop.abort();
     this.sessions.delete(indexId);
   }
 
@@ -77,7 +87,7 @@ export class HostSearchManager {
     const fail = (code: DoneError['code'], message: string): void =>
       done(false, { error: { code, message } });
 
-    const control: Running = { cancelled: false, kill: () => {} };
+    const control: Running = { cancelled: false, stop: new AbortController() };
     this.running.set(searchId, control);
     if (!isCanonicalAbsolute(root)) {
       return fail('path_invalid', `root must be absolute and normalised: ${root}`);
@@ -114,8 +124,15 @@ export class HostSearchManager {
   ): Promise<boolean> {
     let count = 0;
     let truncated = false;
-    const run = searchContent(
+    const plan = planUnits(
       event.root,
+      this.opts.projects(),
+      control.stop.signal,
+      {},
+      event.outsideProjects === true,
+    );
+    const dropped = await searchContent(
+      plan,
       event.query,
       event.caseSensitive === true,
       (batch: HostSearchMatch[]) => {
@@ -125,43 +142,74 @@ export class HostSearchManager {
         send({ type: 'patch.host_search.result', searchId: event.searchId, matches });
         if (count >= HOST_SEARCH_MAX_MATCHES) {
           truncated = true;
-          run.kill();
+          control.stop.abort();
         }
       },
+      control.stop.signal,
     );
-    control.kill = run.kill;
-    await run.done;
-    return truncated;
+    return truncated || dropped;
   }
 
+  /** Answers from what is listed so far, and again each time that changes the answer, until the listing ends. */
   private async names(
     event: PatchHostSearchRequestEvent,
     control: Running,
     send: (e: WireEvent) => void,
   ): Promise<boolean> {
     // Cancelling a keystroke leaves the file listing running: the next one needs it.
-    const index = await this.sessionFor(event).index;
-    if (control.cancelled) return false;
-    const { files, truncated } = searchNames(index, event.query);
-    send({ type: 'patch.host_search.result', searchId: event.searchId, files });
-    return truncated;
+    const { index, finished } = this.sessionFor(event);
+    const query = new NameQuery(index, event.query, {
+      folders: event.folders === true,
+      first: firstPrefix(event.root, event.first),
+    });
+    const answer = () => {
+      const a = query.answer();
+      if (a.changed && !control.cancelled) {
+        const { files, folders } = a;
+        send({
+          type: 'patch.host_search.result',
+          searchId: event.searchId,
+          files,
+          ...(folders ? { folders } : {}),
+        });
+      }
+      return a;
+    };
+    answer();
+    // Growth between answers is a proportion, so a search sends a few dozen frames however long the list.
+    let answeredAt = index.paths.length;
+    const unwatch = index.watch(() => {
+      if (index.paths.length < answeredAt * ANSWER_GROWTH) return;
+      answeredAt = index.paths.length;
+      answer();
+    });
+    const cancelled = new Promise<void>((resolve) =>
+      control.stop.signal.addEventListener('abort', () => resolve(), { once: true }),
+    );
+    try {
+      await Promise.race([finished, cancelled]);
+    } finally {
+      unwatch();
+    }
+    return control.cancelled ? false : answer().truncated;
   }
 
   /** The surface's name-search session for this root, listing the files on its first keystroke. */
   private sessionFor(event: PatchHostSearchRequestEvent): Session {
     const id = event.indexId ?? event.searchId;
+    const outside = event.outsideProjects === true;
     const existing = this.sessions.get(id);
-    if (existing?.root === event.root) return existing;
+    if (existing?.root === event.root && existing.outside === outside) return existing;
     this.dropSession(id);
-    let kill = (): void => {};
-    const index = listFiles(event.root, (k) => (kill = k)).then((listing) =>
-      buildIndex(event.root, listing),
-    );
+    const stop = new AbortController();
+    const index = new NameIndex();
+    const plan = planUnits(event.root, this.opts.projects(), stop.signal, {}, outside);
+    const finished = fillIndex(index, plan, stop.signal);
     // A failed listing is not kept: the next keystroke lists again.
-    index.catch(() => {
-      if (this.sessions.get(id)?.root === event.root) this.sessions.delete(id);
+    finished.catch(() => {
+      if (this.sessions.get(id)?.finished === finished) this.sessions.delete(id);
     });
-    const session: Session = { root: event.root, index, kill: () => kill() };
+    const session: Session = { root: event.root, outside, index, finished, stop };
     this.sessions.set(id, session);
     if (this.sessions.size > MAX_NAME_INDEXES) this.dropSession(this.sessions.keys().next().value!);
     return session;

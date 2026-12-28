@@ -55,6 +55,7 @@ export function createSessions(d: SessionsDeps) {
   const search = new HostSearchManager({
     emit: (event) => searchSend?.(event),
     logger,
+    projects: () => d.folderRegistry().list(),
   });
   d.lifecycle.own('host searches', 'work', () => search.cancelAll());
 

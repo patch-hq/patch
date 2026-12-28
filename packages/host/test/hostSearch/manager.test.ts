@@ -1,7 +1,7 @@
 // Host search sessions (spec/02 § Searching) on the real bundled `rg` over real files.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -16,11 +16,13 @@ const logger = pino({ level: 'silent' });
 let dir: string;
 let frames: WireEvent[];
 let mgr: HostSearchManager;
+let projects: string[];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'patch-hostsearch-'));
   frames = [];
-  mgr = new HostSearchManager({ emit: (e) => frames.push(e), logger });
+  projects = [];
+  mgr = new HostSearchManager({ emit: (e) => frames.push(e), logger, projects: () => projects });
 });
 afterEach(() => {
   mgr.cancelAll();
@@ -45,7 +47,12 @@ async function search(
     searchId?: string;
     root?: string;
   },
-): Promise<{ matches: NonNullable<Result['matches']>; files: string[]; done: Done }> {
+): Promise<{
+  matches: NonNullable<Result['matches']>;
+  files: string[];
+  folders: string[] | undefined;
+  done: Done;
+}> {
   const searchId = req.searchId ?? 's1';
   mgr.handle({
     type: 'patch.host_search.request',
@@ -59,6 +66,7 @@ async function search(
   return {
     matches: results.flatMap((r) => r.matches ?? []),
     files: results.flatMap((r) => r.files ?? []),
+    folders: results.find((r) => r.folders)?.folders,
     done: doneOf(searchId)!,
   };
 }
@@ -256,5 +264,115 @@ describe('name search', () => {
     const r = await search({ kind: 'names', query: 'readme', indexId: 'ix', searchId: 's2' });
     expect(r.files).toEqual(['README.md']);
     expect(doneOf('s1')).toBeUndefined();
+  });
+});
+
+describe('over a root holding projects', () => {
+  function nested(): void {
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, '.gitignore'), 'inner/\n');
+    mkdirSync(join(dir, 'inner', '.git'), { recursive: true });
+    writeFileSync(join(dir, 'inner', '.git', 'HEAD'), 'x');
+    writeFileSync(join(dir, 'inner', 'needle.ts'), 'const needle = 1;\n');
+    writeFileSync(join(dir, 'top.ts'), 'const needle = 2;\n');
+  }
+
+  it('finds a repository the outer ignore file hides, by name and by content', async () => {
+    nested();
+    expect((await search({ kind: 'names', query: 'needle', indexId: 'ix' })).files).toEqual([
+      'inner/needle.ts',
+    ]);
+    const hits = (await search({ kind: 'content', query: 'needle', searchId: 's2' })).matches;
+    expect(hits.map((h) => h.path).sort()).toEqual(['inner/needle.ts', 'top.ts']);
+  });
+
+  it('answers folders only when asked', async () => {
+    mkdirSync(join(dir, 'src', 'lib'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'lib', 'a.ts'), 'x');
+    expect((await search({ kind: 'names', query: 'lib', indexId: 'ix' })).folders).toBeUndefined();
+    const r = await search({
+      kind: 'names',
+      query: 'lib',
+      indexId: 'ix',
+      folders: true,
+      searchId: 's2',
+    });
+    expect(r.folders).toEqual(['src/lib']);
+  });
+
+  it('puts the current project first, and ignores one that is not under the root', async () => {
+    for (const p of ['mine', 'zzz']) mkdirSync(join(dir, p));
+    for (let i = 0; i < 120; i++) writeFileSync(join(dir, 'zzz', `item${i}.ts`), 'x');
+    writeFileSync(join(dir, 'mine', 'some-long-item-name-x.ts'), 'x');
+    const first = await search({
+      kind: 'names',
+      query: 'item',
+      indexId: 'ix',
+      first: join(dir, 'mine'),
+    });
+    expect(first.files[0]).toBe('mine/some-long-item-name-x.ts');
+    const outside = await search({
+      kind: 'names',
+      query: 'item',
+      indexId: 'ix',
+      first: tmpdir(),
+      searchId: 's2',
+    });
+    expect(outside.files).not.toContain('mine/some-long-item-name-x.ts');
+  });
+
+  it('answers from the units listed so far, and sends nothing when more listed changes nothing', async () => {
+    mkdirSync(join(dir, 'proj', '.git'), { recursive: true });
+    writeFileSync(join(dir, 'proj', '.git', 'HEAD'), 'x');
+    writeFileSync(join(dir, 'proj', 'item.ts'), 'x');
+    for (let i = 0; i < 50; i++) writeFileSync(join(dir, `noise${i}.txt`), 'x');
+    projects = [join(dir, 'proj')];
+    const r = await search({ kind: 'names', query: 'item', indexId: 'ix' });
+    expect(r.files).toEqual(['proj/item.ts']);
+    expect(resultsOf('s1')).toHaveLength(1);
+  });
+
+  it('answers a growing list a bounded number of times, and ends on the full answer', async () => {
+    const root = join(dir, 'many');
+    projects = Array.from({ length: 60 }, (_, i) => join(root, `p${i}`));
+    projects.forEach((p, i) => {
+      mkdirSync(p, { recursive: true });
+      writeFileSync(join(p, `item${i}.ts`), 'x');
+    });
+    await search({ kind: 'names', query: 'item', indexId: 'ix', root });
+    expect(resultsOf('s1').at(-1)!.files).toHaveLength(60);
+    expect(resultsOf('s1').length).toBeLessThan(15);
+  });
+
+  it('searches projects outside the root when asked, naming their files by absolute path', async () => {
+    const out = realpathSync(mkdtempSync(join(tmpdir(), 'patch-outside-')));
+    try {
+      writeFileSync(join(out, 'far-needle.ts'), 'const needle = 1;\n');
+      mkdirSync(join(dir, 'root'));
+      writeFileSync(join(dir, 'root', 'near.ts'), 'x');
+      projects = [out];
+      const root = join(dir, 'root');
+      const plain = await search({ kind: 'names', query: 'needle', indexId: 'a', root });
+      expect(plain.files).toEqual([]);
+      const wide = await search({
+        kind: 'names',
+        query: 'needle',
+        indexId: 'b',
+        root,
+        outsideProjects: true,
+        searchId: 's2',
+      });
+      expect(wide.files).toEqual([join(out, 'far-needle.ts')]);
+      const text = await search({
+        kind: 'content',
+        query: 'needle',
+        root,
+        outsideProjects: true,
+        searchId: 's3',
+      });
+      expect(text.matches.map((m) => m.path)).toEqual([join(out, 'far-needle.ts')]);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
   });
 });

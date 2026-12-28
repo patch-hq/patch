@@ -20,12 +20,19 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host restricts a webhook's run
  * unless its `job` source says `access`, and what a restricted chat sends or schedules says `restricted`;
  * a host holds no credential and asks the server for each one as it uses it (`credential.request`)
- * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22). A peer below the minimum is
+ * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22); a search takes `folders`, `first` and `outsideProjects` (23). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 22;
+export const WIRE_PROTOCOL_VERSION = 23;
 export const MIN_HOST_PROTOCOL = 20;
 export const MIN_SERVER_PROTOCOL = 21;
+/**
+ * The server protocol from which a surface may send `folders`, `first` and `outsideProjects` on a search. A server below it
+ * either drops them (it reads with `decodeCompat`) or refuses the whole request (one that still decodes strictly),
+ * so a surface sends them only past this. A host below it reads with `decodeCompat` and drops them, answering
+ * without folders, so no host version is checked.
+ */
+export const HOST_SEARCH_FIELDS_PROTOCOL = 23;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.

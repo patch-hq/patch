@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rankPaths, scorePath } from '../../src/hostSearch/fuzzy.js';
+import { Best, scorePath } from '../../src/hostSearch/fuzzy.js';
 import { verifyRipgrep } from '../../src/hostSearch/rg.js';
 
 describe('scorePath', () => {
@@ -24,7 +24,16 @@ describe('scorePath', () => {
   });
 });
 
-describe('rankPaths', () => {
+function rankPaths(lower: readonly string[], query: string, limit: number) {
+  const top = new Best(limit);
+  lower.forEach((p, i) => {
+    const score = scorePath(p, query);
+    if (score !== null) top.add(i, score);
+  });
+  return top;
+}
+
+describe('Best', () => {
   const lower = ['readme.md', 'src/read.ts', 'docs/readme-extra.md', 'unrelated.txt'];
 
   it('returns the best first, the count of all matches, and no more than the limit', () => {

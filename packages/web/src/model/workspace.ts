@@ -1,10 +1,10 @@
 // Workspaces: the tabs a group is a window onto, and every operation that changes one.
 // A subject (any ref) has at most one workspace, shown by at most one group.
-import { newDraftId } from '@patch/client';
+import { newDraftId, newTab, newWorkspace, withTab, withoutTab } from '@patch/client';
 import { withHistory } from './history.js';
 import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
 import { findGroup, newGroup, updateGroup } from './tree.js';
-import { newTab, newWorkspace, refKey, sameRef } from './tab.js';
+import { refKey, sameRef } from './tab.js';
 import {
   KINDS,
   type Group,
@@ -138,21 +138,6 @@ export function remap(layout: Layout, to: (ref: Ref) => Ref): Layout {
       entries: layout.history.entries.map((e) => ({ ...e, ref: to(e.ref) })),
     },
   };
-}
-
-/** Insert at `index` (clamped past the subject tab) and make the tab active. */
-export function withTab(workspace: Workspace, tab: Tab, index: number): Workspace {
-  const tabs = [...workspace.tabs];
-  tabs.splice(Math.max(1, Math.min(index, tabs.length)), 0, tab);
-  return { ...workspace, tabs, activeId: tab.id };
-}
-
-/** Remove a tab; if it was active the tab that takes its slot (else the previous one) is. */
-export function withoutTab(workspace: Workspace, tabId: string): Workspace {
-  const i = workspace.tabs.findIndex((t) => t.id === tabId);
-  const tabs = workspace.tabs.filter((t) => t.id !== tabId);
-  const activeId = workspace.activeId === tabId ? (tabs[i] ?? tabs[i - 1])!.id : workspace.activeId;
-  return { ...workspace, tabs, activeId };
 }
 
 /** Add `ref` to the group's workspace and focus the group. A tab already on it is activated instead. */

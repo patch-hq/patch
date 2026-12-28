@@ -31,6 +31,7 @@ import {
   isUtf8Text,
 } from '../../src/hostFiles/errors.js';
 import { handleHostFilesRequest, type HostFilesDeps } from '../../src/hostFiles/handler.js';
+import { MAX_PROJECT_PLACES } from '../../src/hostFiles/places.js';
 
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>();
@@ -52,7 +53,7 @@ afterEach(() => {
 });
 
 const noop: HostFilesDeps = {
-  projectRoots: () => [],
+  projects: () => [],
   recentChanges: () => [],
   changed: () => {},
   saved: () => {},
@@ -481,7 +482,7 @@ describe('places and recent', () => {
     mkdirSync(join(dir, '.claude', 'skills'), { recursive: true });
     const project = join(dir, 'proj');
     mkdirSync(project);
-    const res = await ask({ op: 'places' }, { home: dir, projectRoots: () => [project] });
+    const res = await ask({ op: 'places' }, { home: dir, projects: () => [project] });
     expect(res.home).toBe(dir);
     expect(res.places).toEqual([
       { kind: 'skills', label: 'Skills', path: join(dir, '.claude', 'skills') },
@@ -490,6 +491,18 @@ describe('places and recent', () => {
       { kind: 'home', label: 'Home', path: dir },
       { kind: 'root', label: 'Whole disk', path: '/' },
     ]);
+  });
+
+  it('offers project folders most recent first, without home or the whole disk, and at most a screenful', async () => {
+    const names = Array.from({ length: 25 }, (_, i) => `p${i}`);
+    for (const n of names) mkdirSync(join(dir, n));
+    const res = await ask(
+      { op: 'places' },
+      { home: dir, projects: () => [dir, '/', ...names.map((n) => join(dir, n))] },
+    );
+    const projects = res.places!.filter((p) => p.kind === 'project');
+    expect(projects).toHaveLength(MAX_PROJECT_PLACES);
+    expect(projects[0]!.path).toBe(join(dir, 'p0'));
   });
 
   it('leaves out a place that is not there', async () => {

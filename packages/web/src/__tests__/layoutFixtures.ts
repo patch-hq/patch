@@ -2,7 +2,7 @@ import { pathOf } from '../layout/tabKinds.js';
 import { withHistory } from '../model/history.js';
 import { focusedRef, focusedTab, workspaceOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
-import { newTab } from '../model/tab.js';
+import { newTab } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { Group, Layout, Node, Ref, Split, Workspace } from '../model/types.js';
 
