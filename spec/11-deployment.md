@@ -542,9 +542,8 @@ updates itself. The script is unversioned and changes whenever Anthropic changes
 it, and the binary it fetches is checked against a manifest from the same
 origin, so neither is pinned by this project.
 
-The signature is made in one place, the `sign` job of `release.yml`. It is the
-only job that can write to the repository and the only one given the release,
-artifact, phone-update and Android keys. It
+A build is signed in one place, the `sign` job of `release.yml`, the only job
+given the artifact, phone-update and Android keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,
 which imports only Node's own modules, so nothing a build job installed runs
 beside a key. The script refuses a key that is not the committed public key's
@@ -561,10 +560,13 @@ release; no current updater reads them.
 Only main signs. Each job that reads a secret names a GitHub environment that main
 alone may use (deploy.md § Secrets); a run on another branch builds and tests.
 
-A stable release is the dev release's files published again
-(`scripts/promote.mjs`), so its `release.json` and signature are the same
-bytes and still verify. The fixed-name copies it adds for the website are not
-in the manifest, and servers do not mirror them.
+A stable release is the dev release's files published again by `promote.yml`,
+with one line added to `release.json`, `"channel": "stable"`, and the manifest
+signed again. A development build has no such line. A server on the stable channel
+refuses a release that is not signed as stable, whatever GitHub's prerelease flag
+says; the flag only says where to look. Signing one needs the approval of the
+`stable` environment's reviewer. The fixed-name copies a stable release adds for
+the website are not in the manifest, and servers do not mirror them.
 
 The APKs are built under a key made for the run and thrown away; the sign job
 puts the Android release key's signature on them and refuses to publish one whose
