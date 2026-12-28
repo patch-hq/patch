@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
+import type { SurfaceKind } from '@patch/auth';
 import { SENSITIVE_ACTIONS_PROTOCOL, WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { accountDirOf } from '../../src/account-data.js';
 import { callerRig } from '../helpers/caller-rig.js';
@@ -69,7 +70,7 @@ describe('a sensitive action, asked about and answered', () => {
 
   /** Signs an app in on a socket of its own and answers a card there. */
   const answerFrom = async (
-    kind: 'mobile' | 'terminal' | 'voice-app',
+    kind: SurfaceKind,
     requestId: string,
     decision: 'approve' | 'deny' | 'approve_with_session_allow',
   ) => {
@@ -100,7 +101,7 @@ describe('a sensitive action, asked about and answered', () => {
         decision,
       }),
     );
-    return { seen, close: () => ws.close() };
+    return { seen, close: () => ws.close(), closed: () => ws.readyState === WebSocket.CLOSED };
   };
 
   const relayed = (requestId: string) =>
@@ -217,18 +218,31 @@ describe('a sensitive action, asked about and answered', () => {
     ).toEqual({ ok: true, cancelled: true });
   });
 
-  it.each(['terminal', 'voice-app'] as const)('takes no answer from a %s', async (kind) => {
+  it.each(['terminal', 'voice-app', 'screen'] as const)(
+    'takes no answer from a %s',
+    async (kind) => {
+      const id = await cardFor();
+      const other = await answerFrom(kind, id, 'approve');
+      await vi.waitFor(() =>
+        expect(other.seen).toContainEqual(
+          expect.objectContaining({
+            type: 'chat.error',
+            error: expect.objectContaining({ code: 'forbidden' }),
+          }),
+        ),
+      );
+      other.close();
+      expect(relayed(id)).toBe(false);
+      expect(stateOnDisk(id)).toBe('waiting');
+      await call(hostA, 'POST', '/api/permissions/cancel', { approvalId: id });
+    },
+  );
+
+  it.each(['tv', 'voice-device'] as const)('gives a %s no socket to answer on', async (kind) => {
     const id = await cardFor();
     const other = await answerFrom(kind, id, 'approve');
-    await vi.waitFor(() =>
-      expect(other.seen).toContainEqual(
-        expect.objectContaining({
-          type: 'chat.error',
-          error: expect.objectContaining({ code: 'forbidden' }),
-        }),
-      ),
-    );
-    other.close();
+    await vi.waitFor(() => expect(other.closed()).toBe(true));
+    expect(other.seen.map(({ type }) => type)).toEqual(['auth.revoked']);
     expect(relayed(id)).toBe(false);
     expect(stateOnDisk(id)).toBe('waiting');
     await call(hostA, 'POST', '/api/permissions/cancel', { approvalId: id });
@@ -267,7 +281,9 @@ describe('a sensitive action, asked about and answered', () => {
       expect.objectContaining({ chatId: AGENT, areas: [expect.any(String)] }),
     ]);
     const one = `/api/permissions/allowances/${AGENT}/${listed.allowances[0].areas[0]}`;
-    expect((await call(await rig.surface('terminal'), 'DELETE', one)).statusCode).toBe(403);
+    for (const kind of ['terminal', 'voice-app', 'screen', 'tv', 'voice-device'] as const) {
+      expect((await call(await rig.surface(kind), 'DELETE', one)).statusCode, kind).toBe(403);
+    }
     expect((await rig.bridge('host-a', 'DELETE', one, undefined, AGENT)).body).toMatchObject({
       error: 'never_for_agents',
     });
