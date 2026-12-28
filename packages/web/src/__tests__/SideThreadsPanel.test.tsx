@@ -396,6 +396,39 @@ describe('SideThreadsPanel', () => {
     expect(screen.queryByText('the forked message')).toBeNull();
   });
 
+  it('an answer that lands between polls shows in the open thread, and so does a turn that failed', async () => {
+    const thread = {
+      branchId: 'c1-b1',
+      parentBranchId: 'c1-b0',
+      forkFromSeq: 4,
+      label: 'side 1',
+      createdAt: 1,
+      sideThread: true,
+    };
+    const question = { type: 'chat.message', seq: 10, role: 'user', content: 'side question' };
+    const answer = { type: 'chat.message', seq: 11, role: 'assistant', content: 'the answer' };
+    const failure = {
+      type: 'chat.error',
+      seq: 12,
+      error: { code: 'folder_missing', message: 'the folder is gone' },
+    };
+    vi.mocked(api.getChatHistory).mockResolvedValue({ events: [question] });
+    seedBranches('c1', [thread]);
+    openExistingSideThread('c1', 'c1-b1');
+    renderPanel('c1');
+    await screen.findByText('side question');
+
+    // The turn came and went: the graph is stated again, no longer running.
+    vi.mocked(api.getChatHistory).mockResolvedValue({ events: [question, answer] });
+    act(() => seedBranches('c1', [thread]));
+    await screen.findByText('the answer');
+
+    vi.mocked(api.getChatHistory).mockResolvedValue({ events: [question, answer, failure] });
+    act(() => seedBranches('c1', [thread]));
+    expect((await screen.findByTestId('turn-error')).textContent).toContain('the folder is gone');
+    expect(screen.getAllByTestId('stp-msg')).toHaveLength(2);
+  });
+
   it('branching again from a message inside a tab opens a draft with fromBranchId set to that tab', async () => {
     vi.mocked(api.getChatHistory).mockResolvedValue({
       events: [{ seq: 10, role: 'assistant', content: 'the answer' }],

@@ -2,7 +2,8 @@
 // transcript cut that belongs to the thread itself. Each surface owns its own store, passed in.
 
 import type { SideThreadsCore } from '../stores/sideThreadsStore.js';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, isTransientChatError, type WireEvent } from '@patch/wire';
+import type { ChatEventEntry } from '../chat/types.js';
 import { changeNow, submitChange } from '../changes/submit.js';
 import { outbox } from '../delivery/outbox.js';
 import { platform } from '../platform.js';
@@ -87,4 +88,20 @@ export function ownThreadEvents<T extends { seq: number }>(
   return forkFromSeq === null || forkFromSeq === undefined
     ? [...events]
     : events.filter((e) => e.seq > forkFromSeq);
+}
+
+/** The error row for a turn of the thread that failed; null for any other entry of its history. */
+export function threadError(event: object): ChatEventEntry | null {
+  const e = event as WireEvent;
+  if (e.type !== 'chat.error' || e.seq === undefined || isTransientChatError(e.error.code)) {
+    return null;
+  }
+  const { code, message, provider } = e.error;
+  return {
+    seq: e.seq,
+    kind: 'error',
+    errorCode: code,
+    content: message,
+    turnFailure: { seq: e.seq, code, message, ...(provider === undefined ? {} : { provider }) },
+  };
 }
