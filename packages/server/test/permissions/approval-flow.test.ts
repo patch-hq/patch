@@ -132,6 +132,42 @@ describe('a sensitive action, asked about and answered', () => {
     expect((await rename(id)).body).toMatchObject({ error: 'approval_used' });
   });
 
+  it("for a webhook's settings holds for that check and that secret only, and shows no secret", async () => {
+    const check = { type: 'token', from: { in: 'header', name: 'x' } };
+    const made = await call(web, 'POST', '/api/jobs', {
+      name: 'hook',
+      trigger: { type: 'webhook', check, secret: 'first' },
+      action: { type: 'spawn', hostId: 'host-a', folder: '/work', prompt: 'go' },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const { address } = (made.json() as { trigger: { address: string } }).trigger;
+    const change = (body: object, approvalId?: string) =>
+      rig.bridge(
+        'host-a',
+        'PATCH',
+        `/api/addresses/${address}`,
+        body,
+        AGENT,
+        approvalId ? { approvalId } : {},
+      );
+    const wanted = { check, secret: 'shown-to-nobody' };
+    const asked = await change(wanted);
+    expect(asked.body).toMatchObject({ error: 'approval_required' });
+    expect(JSON.stringify(asked.body)).not.toContain(wanted.secret);
+    const id = (asked.body as { approvalId: string }).approvalId;
+    const phone = await answerFrom('mobile', id, 'approve');
+    await vi.waitFor(() => expect(relayed(id)).toBe(true));
+    phone.close();
+    for (const swapped of [
+      { ...wanted, secret: 'swapped' },
+      { ...wanted, check: { type: 'token', from: { in: 'header', name: 'y' } } },
+    ]) {
+      expect((await change(swapped, id)).body).toMatchObject({ error: 'approval_not_given' });
+    }
+    const res = await change(wanted, id);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  });
+
   it('is not run on the word of the host', async () => {
     const id = await cardFor();
     await rig.hostLink.emit(
