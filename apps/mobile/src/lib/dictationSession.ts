@@ -19,7 +19,14 @@ import { randomUUID } from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   createDeviceStore,
+  dropUnread,
+  hostOfChat,
+  hostReturned,
+  keepUnread,
+  readFailure,
   samplesToBytes,
+  useUnreadReads,
+  type UnreadState,
   startRecordingLog,
   type NoteFacts,
   type RecordingLog,
@@ -66,6 +73,8 @@ export interface DictationSession {
   error: string | null;
   /** The recording that could not be read, kept for `retry`. */
   reading: Reading | null;
+  /** Why a kept recording is waiting: for its host (it carries on when that host returns) or refused. */
+  unread?: UnreadState;
   /** When the recording began (ms), so an input that shows it later shows its real length. */
   startedAt: number;
   /** Send was pressed: send once the words have landed. */
@@ -128,9 +137,56 @@ function dropRow(s: DictationSession): void {
   if (s.row !== null) clearTranscribing(s.target.key, s.row);
 }
 
-/** Put a recording that could not be read to one side, for Try again or Clear. A Send pressed stays pressed. */
-function keep(s: DictationSession, reading: Reading, error: string): void {
-  patch(s.id, { phase: 'error', reading, error, handle: null });
+/** What a kept recording says, by the one rule: waiting for its host, or the plain sentence of a refusal. */
+const unreadText = (state: UnreadState): string =>
+  state.kind === 'waiting' ? 'Waiting for the host' : state.sentence;
+
+/** The host a kept recording is read by. */
+const hostOfSession = (s: DictationSession): string | null =>
+  hostOfChat(s.recording?.note?.chatId ?? s.target.key);
+
+/**
+ * Put a recording that could not be read to one side, for Try again or Clear. A Send pressed stays pressed. A host
+ * that is away is waited for: the recording is read again when that host returns.
+ */
+function keep(s: DictationSession, reading: Reading | null, state: UnreadState): void {
+  patch(s.id, { phase: 'error', reading, error: unreadText(state), unread: state, handle: null });
+  if (state.kind !== 'waiting') return;
+  const off = hostReturned.subscribe((hostId) => {
+    const live = current(s.id);
+    if (!live || live.phase !== 'error') return off();
+    const host = hostOfSession(live);
+    if (host !== null && host !== hostId) return;
+    off();
+    if (live.recording?.note) void sendNote(live.id);
+    else void retry();
+  });
+}
+
+/**
+ * A kept recording that must not hold up the next one: it leaves the phone's one session and is drawn from the
+ * unread list. A host that is away is waited for there; a refusal waits for Retry or Discard.
+ */
+async function park(s: DictationSession): Promise<void> {
+  const rec = s.recording;
+  if (!rec || !s.unread) return;
+  await rec.log?.end().catch(() => undefined);
+  dropRow(s);
+  store.setState({ session: null });
+  keepUnread({
+    id: rec.id,
+    label: s.target.label,
+    hostId: hostOfSession(s),
+    state: s.unread,
+    retry: () => {
+      dropUnread(rec.id);
+      void resumeRecordings();
+    },
+    discard: () => {
+      dropUnread(rec.id);
+      void removeAudio(rec.id).then((removed) => (removed ? resumeRecordings() : undefined));
+    },
+  });
 }
 
 /**
@@ -180,8 +236,8 @@ async function settle(id: number, ending: Ending): Promise<void> {
       sends = nothing = true;
       break;
     case 'failed':
-      toast(errorCopy.failed('transcription'), `${ending.reason} — recording kept`);
-      keep(s, ending.reading, ending.reason);
+      keep(s, ending.reading, readFailure(ending.cause));
+      await resumeRecordings();
       return;
     case 'partial':
     case 'engine-error':
@@ -343,10 +399,10 @@ async function sendNote(id: number): Promise<void> {
     return;
   }
   if (transcript instanceof Error) {
-    toast(errorCopy.failed('voice note'), `${transcript.message} — recording kept`);
-    patch(id, { phase: 'error', error: transcript.message });
+    keep(live, null, readFailure(transcript));
     hooks?.failed();
     noteHooks.delete(rec.id);
+    await resumeRecordings();
     return;
   }
   noteHooks.delete(rec.id);
@@ -380,15 +436,22 @@ let resuming = false;
 
 /** A launch (or a finished dictation) takes up the oldest recording still waiting on this phone: read it, land its words, send if Send was pressed. */
 export async function resumeRecordings(): Promise<void> {
-  if (store.getState().session || resuming) return;
+  const held = store.getState().session;
+  // A kept recording that could not be read is not a dictation in progress: it makes way for the next one.
+  const makesWay = held?.phase === 'error' && held.unread !== undefined && held.recording;
+  if ((held && !makesWay) || resuming) return;
   resuming = true;
   try {
-    // A recording still being made (a voice note held by its overlay) is not taken up.
+    // Not taken up: a recording still being made (a voice note held by its overlay), one waiting in the unread list, or the one in hand.
     const [meta] = (await recordings.store.list(recordings.accountId())).filter(
-      (m) => !beingMade.has(m.id),
+      (m) =>
+        !beingMade.has(m.id) &&
+        !useUnreadReads.getState().reads[m.id] &&
+        m.id !== (makesWay ? makesWay.id : undefined),
     );
     // A dictation that began while the list was read has the microphone and its own recording.
-    if (!meta || store.getState().session) return;
+    if (!meta || store.getState().session !== held) return;
+    if (held) await park(held);
     if (meta.landed) {
       // Its words landed before the app went; only the audio is left.
       if (!(await removeAudio(meta.id))) return;
@@ -532,8 +595,8 @@ async function retry(): Promise<void> {
   const live = current(s.id);
   if (!live) return;
   if (text instanceof Error) {
-    toast(errorCopy.failed('transcription'), `${text.message} — recording kept`);
-    keep(live, reading, text.message);
+    keep(live, reading, readFailure(text));
+    await resumeRecordings();
   } else if (text.length === 0) await settle(s.id, { kind: 'no-speech' });
   else await settle(s.id, { kind: 'text', text });
 }

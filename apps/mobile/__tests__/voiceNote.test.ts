@@ -197,8 +197,10 @@ describe('voice note — upload path', () => {
     await endVoiceNote(true);
 
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
-    const errors = useUiStore.getState().errors.map((e) => toastText(e));
-    expect(errors.some((m) => /voice note failed: server 500/i.test(m))).toBe(true);
+    expect(useDictationSessionStore.getState().session).toMatchObject({
+      phase: 'error',
+      error: 'Host refused',
+    });
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
@@ -269,9 +271,7 @@ describe('voice note — optimistic echo into the transcript (the bug fix)', () 
     await endVoiceNote(true);
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.some((e) => e.kind === 'message' && e.role === 'user')).toBe(false);
-    expect(useUiStore.getState().errors.some((e) => /voice note failed/i.test(e.message))).toBe(
-      true,
-    );
+    expect(useDictationSessionStore.getState().session?.phase).toBe('error');
   });
 });
 
@@ -419,7 +419,7 @@ describe('voice note — kept on the phone until the server has it', () => {
     expect(await kept()).toHaveLength(1);
     expect(useDictationSessionStore.getState().session).toMatchObject({
       phase: 'error',
-      error: 'offline',
+      error: 'Host refused',
     });
     await dictationSession.retry();
     expect(await kept()).toEqual([]);

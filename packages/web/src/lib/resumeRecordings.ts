@@ -3,7 +3,16 @@
 // before the mark reads the recording again and puts the words in twice (which the person can see and delete),
 // never none; a crash after it only removes the audio (spec/07 § Nothing said is lost).
 
-import { samplesToBytes, type RecordingMeta } from '@patch/client';
+import {
+  dropUnread,
+  hostOfChat,
+  keepUnread,
+  readFailure,
+  samplesToBytes,
+  useUnreadReads,
+  type RecordingMeta,
+  type UnreadState,
+} from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { readingOf } from '@patch/wire/recording-pieces';
 import {
@@ -89,7 +98,7 @@ export async function takeUpNow(id: string): Promise<void> {
 export async function resumeRecordings(): Promise<void> {
   if (sessions().session) return;
   for (const meta of await recordings.store.list(recordings.accountId())) {
-    if (given.has(meta.id)) continue;
+    if (given.has(meta.id) || useUnreadReads.getState().reads[meta.id]) continue;
     const release = await holdRecording(meta.id);
     if (release) {
       await takeUp(meta, release);
@@ -98,7 +107,17 @@ export async function resumeRecordings(): Promise<void> {
   }
 }
 
-async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void): Promise<void> {
+async function takeUp(
+  meta: RecordingMeta<DictationTarget>,
+  releaseLock: () => void,
+): Promise<void> {
+  // Let go once, however many ways there are to end: a read that failed lets go and is taken up again later.
+  let released = false;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    releaseLock();
+  };
   const nothingHeard = (): void =>
     useUiStore
       .getState()
@@ -146,6 +165,27 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
   const unfollow = followRetargets(token, (target) => {
     void recordings.store.patch(meta.id, { target });
   });
+  // A read that failed is kept for the screens to draw and leaves the way free for the next recording. "Not now" carries
+  // on by itself when its host returns; a refusal waits for Retry or Discard.
+  const park = (state: UnreadState): void => {
+    unfollow();
+    sessions().end(token);
+    keepUnread({
+      id: meta.id,
+      label: meta.target.label,
+      hostId: hostOfChat(meta.note?.chatId ?? meta.target.id),
+      state,
+      retry: () => {
+        dropUnread(meta.id);
+        void resumeRecordings();
+      },
+      discard: () => {
+        dropUnread(meta.id);
+        discard();
+      },
+    });
+    release();
+  };
   const read = async (): Promise<void> => {
     sessions().setPhase(token, 'transcribing');
     let words = '';
@@ -167,17 +207,8 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
       if (setAside) return;
       noteHooks.get(meta.id)?.failed();
       noteHooks.delete(meta.id);
-      sessions().setPhase(
-        token,
-        'error',
-        `${meta.note ? 'Not sent' : 'Not read'}: ${(e as Error).message}`,
-      );
-      sessions().setControls(token, {
-        stop: () => undefined,
-        cancel: discard,
-        aside,
-        retry: () => void read(),
-      });
+      park(readFailure(e));
+      await resumeRecordings();
       return;
     }
     if (setAside) return;

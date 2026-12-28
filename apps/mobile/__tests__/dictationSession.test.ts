@@ -280,7 +280,12 @@ describe('dictation session — send pressed mid-dictation', () => {
   it('a failed read keeps the Send pressed: the row stays, nothing is sent, and Try again sends it once', async () => {
     const run = begin();
     dictationSession.requestSend();
-    run.settleWith({ kind: 'failed', reading: recording(), reason: 'timeout' });
+    run.settleWith({
+      kind: 'failed',
+      reading: recording(),
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     await flush();
     expect(sent).not.toHaveBeenCalled();
     expect(rows('c1')).toHaveLength(1);
@@ -297,7 +302,12 @@ describe('dictation session — send pressed mid-dictation', () => {
   it('a new dictation sets a kept recording aside: it starts at once and the recording stays on the device', async () => {
     const run = begin();
     const stopping = dictationSession.stop();
-    run.settleWith({ kind: 'failed', reading: recording(), reason: 'timeout' });
+    run.settleWith({
+      kind: 'failed',
+      reading: recording(),
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     await stopping;
     const before = toasts();
     const factory = vi.fn(() => ({ finish: async () => ({ kind: 'discarded' }) }));
@@ -319,7 +329,12 @@ describe('dictation session — send pressed mid-dictation', () => {
   it('Send pressed on a kept recording waits for its words and sends them once, however often it is pressed', async () => {
     const run = begin();
     const stopping = dictationSession.stop();
-    run.settleWith({ kind: 'failed', reading: recording(), reason: 'timeout' });
+    run.settleWith({
+      kind: 'failed',
+      reading: recording(),
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     await stopping;
     let resolve!: (t: string) => void;
     transcribe.mockReturnValue(new Promise<string>((r) => (resolve = r)));
@@ -336,7 +351,12 @@ describe('dictation session — send pressed mid-dictation', () => {
   it('discarding the kept recording takes the row away and sends nothing', async () => {
     const run = begin();
     dictationSession.requestSend();
-    run.settleWith({ kind: 'failed', reading: recording(), reason: 'timeout' });
+    run.settleWith({
+      kind: 'failed',
+      reading: recording(),
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     await flush();
     dictationSession.cancel();
     expect(rows('c1')).toHaveLength(0);
@@ -376,14 +396,19 @@ describe('dictation session — a kept recording', () => {
   async function failed(): Promise<void> {
     const run = begin();
     const stopping = dictationSession.stop();
-    run.settleWith({ kind: 'failed', reading: kept, reason: 'timeout' });
+    run.settleWith({
+      kind: 'failed',
+      reading: kept,
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     await stopping;
   }
   const kept = recording();
 
   it('stays as an error with its recording, and Try again lands the words', async () => {
     await failed();
-    expect(session()).toMatchObject({ phase: 'error', reading: kept, error: 'timeout' });
+    expect(session()).toMatchObject({ phase: 'error', reading: kept, error: 'Host refused' });
     transcribe.mockResolvedValue('second try');
     await dictationSession.retry();
     expect(transcribe).toHaveBeenCalledWith(kept);
@@ -396,8 +421,7 @@ describe('dictation session — a kept recording', () => {
     transcribe.mockRejectedValueOnce(new Error('down'));
     await dictationSession.retry();
     expect(session()).toMatchObject({ phase: 'error', reading: kept });
-    expect(session()?.error).toContain('down');
-    expect(toasts()).toBe(2);
+    expect(session()?.error).toBe('Host refused');
   });
 
   it('a read that finds no speech says so and lets the recording go', async () => {

@@ -7,6 +7,8 @@ import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
+  ApiError,
+  hostReturned,
   usePreferencesStore,
   usePresenceStore,
   useComposerDraftStore,
@@ -188,10 +190,38 @@ describe('web dictation is kept on the device', () => {
     d.speak(2);
     fireEvent.mouseDown(d.mic);
     await waitFor(() => expect(session()?.phase).toBe('error'));
-    expect(session()?.error).toBe('Not read: the transcriber is not answering');
+    expect(session()?.error).toBe('Not read: Host refused');
     expect(await kept()).toHaveLength(1);
     expect(input().value).toBe('');
     act(() => session()!.controls.retry!());
+    await waitFor(() => expect(input().value).toBe('all of it'));
+    await waitFor(async () => expect(await kept()).toEqual([]));
+  });
+
+  it('a read whose host is away waits, says no raw code, and reads again by itself when a host returns', async () => {
+    usePreferencesStore.setState({
+      preferences: {
+        ...usePreferencesStore.getState().preferences!,
+        voiceConfig: {
+          ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+          dictation: { ...DEFAULT_SHARED_SETTINGS.voiceConfig.dictation, computer: 'whisper' },
+        },
+      },
+    });
+    const read = vi
+      .fn<(clip: Blob) => Promise<{ transcript: string }>>()
+      .mockRejectedValueOnce(
+        new ApiError(503, 'host_offline: The host is offline', { error: 'host_offline' }),
+      )
+      .mockResolvedValue({ transcript: 'all of it' });
+    const d = dictate(async () => 'unused', read);
+    await listening(d);
+    d.speak(2);
+    fireEvent.mouseDown(d.mic);
+    await waitFor(() => expect(session()?.phase).toBe('error'));
+    expect(session()?.error).toBe('Waiting for the host to read it');
+    expect(await kept()).toHaveLength(1);
+    act(() => hostReturned.emit('h1'));
     await waitFor(() => expect(input().value).toBe('all of it'));
     await waitFor(async () => expect(await kept()).toEqual([]));
   });
@@ -260,7 +290,7 @@ describe('web dictation is kept on the device', () => {
       await listening(d);
       d.speak(3);
       fireEvent.mouseDown(d.mic);
-      await waitFor(() => expect(session()?.error).toBe('Not read: offline'));
+      await waitFor(() => expect(session()?.error).toBe('Not read: Host refused'));
       expect(await kept()).toHaveLength(1);
       act(() => session()!.controls.retry!());
       await waitFor(() => expect(input().value).toBe('later'));

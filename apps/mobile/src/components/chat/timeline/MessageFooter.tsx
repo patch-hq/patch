@@ -155,7 +155,9 @@ function Transcribing({ localId }: { localId: string | undefined }): React.React
     return (
       <View style={row}>
         <Text testID="transcribing-not-sent" style={{ color: colors.red, fontSize: textMin }}>
-          {`Not sent: ${kept.error ?? 'the words could not be read'}`}
+          {kept.unread?.kind === 'waiting'
+            ? kept.error
+            : `Not sent: ${kept.error ?? 'the words could not be read'}`}
         </Text>
         <Pressable
           testID="transcribing-retry"

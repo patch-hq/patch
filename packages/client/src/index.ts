@@ -114,4 +114,5 @@ export * from './lib/trustFolder.js';
 export * from './account/accountData.js';
 export * from './recordings/log.js';
 export * from './recordings/liveLeg.js';
+export * from './recordings/unreadReads.js';
 export * from './tabs/index.js';

@@ -306,13 +306,14 @@ describe('Composer — send while dictating', () => {
       kind: 'failed',
       reading: readingOf(new Int16Array(16_000)),
       reason: 'transcription timed out after 45s',
+      cause: new Error('transcription timed out after 45s'),
     });
     await actAsync(() => {
       findHost(r.root, byLabel('Send message')).props['onPress']();
     });
     await flush();
     expect(submitSpy).not.toHaveBeenCalled();
-    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('recording kept');
+    expect(useDictationSessionStore.getState().session?.phase).toBe('error');
     vi.mocked(api.voiceTranscribe).mockResolvedValueOnce({ ok: true, transcript: 'my question' });
     await actAsync(async () => {
       dictationSession.retry();

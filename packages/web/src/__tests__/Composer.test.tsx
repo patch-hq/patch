@@ -2085,7 +2085,7 @@ describe('Composer', () => {
       fireEvent.click(screen.getByTestId('send-btn'));
       // The recording is kept, not dropped, with the Send still pressed (spec/07 § Nothing said is lost).
       await waitFor(() =>
-        expect(useDictationSessionStore.getState().session?.error).toBe('Not sent: groq 500'),
+        expect(useDictationSessionStore.getState().session?.error).toBe('Not sent: Host refused'),
       );
       expect(onSend).not.toHaveBeenCalled();
       expect(input().value).toBe('typed first');
@@ -2178,7 +2178,7 @@ describe('Composer', () => {
       await waitFor(() => expect(rec.stop).not.toHaveBeenCalled());
       fireEvent.mouseDown(mic);
       await waitFor(() =>
-        expect(useDictationSessionStore.getState().session?.error).toBe('Not read: groq 500'),
+        expect(useDictationSessionStore.getState().session?.error).toBe('Not read: Host refused'),
       );
       expect(input().value).toBe('');
       act(() => useDictationSessionStore.getState().session!.controls.cancel());

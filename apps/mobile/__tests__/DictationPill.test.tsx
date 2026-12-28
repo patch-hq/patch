@@ -1,6 +1,7 @@
 // The floating pill for a dictation whose input is not on screen (spec/07 §
 // Dictation into the composer — When the input is off screen).
 
+import { readingOf } from '@patch/wire/recording-pieces';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
@@ -13,6 +14,8 @@ import {
   textOf,
 } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { __clearAllMmkv } from './stubs/mmkv';
+import { recordings } from '../src/lib/recordings';
 import { DictationPill } from '../src/components/DictationPill';
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
 import type { DictationOutcome } from '../src/lib/dictation';
@@ -43,7 +46,9 @@ function begin(key: string, label: string, draft = false): void {
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  __clearAllMmkv();
+  for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   __resetRouterMock();
 });
@@ -62,7 +67,7 @@ describe('DictationPill', () => {
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
   });
 
-  it('shows the live words, then Transcribing, then the failure, with only a cancel button left', async () => {
+  it('shows the live words, then Transcribing, then the failure, with Try again and cancel left', async () => {
     const r = renderRN(<DictationPill />);
     actSync(() => begin('c1', 'Chat'));
     actSync(() => onPartial('make the heading bigger please'));
@@ -76,9 +81,18 @@ describe('DictationPill', () => {
     actSync(() => void dictationSession.stop());
     actSync(() => undefined);
     expect(st().session?.phase).toBe('transcribing');
-    await actAsync(async () => fail({ kind: 'failed', uri: 'file:///c.wav', reason: 'timeout' }));
-    expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe('Not read: timeout');
-    expect(queryHost(r.root, byTestId('dictation-pill-retry'))).toBeNull();
+    await actAsync(async () =>
+      fail({
+        kind: 'failed',
+        uri: 'file:///c.wav',
+        reason: 'timeout',
+        cause: new Error('timeout'),
+      }),
+    );
+    expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe(
+      'Not read: Host refused',
+    );
+    expect(queryHost(r.root, byTestId('dictation-pill-retry'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('dictation-pill-cancel'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('dictation-pill-send'))).toBeNull();
   });

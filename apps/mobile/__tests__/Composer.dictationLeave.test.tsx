@@ -157,7 +157,12 @@ describe('Composer — a dictation outlives the screen it started on', () => {
 
   it('a failed read keeps the recording for Try again, which lands the words', async () => {
     const kept = readingOf(new Int16Array(16_000));
-    const { factory } = fakeFactory({ kind: 'failed', reading: kept, reason: 'timeout' });
+    const { factory } = fakeFactory({
+      kind: 'failed',
+      reading: kept,
+      reason: 'timeout',
+      cause: new Error('timeout'),
+    });
     const transcribe = vi
       .spyOn(await import('../src/lib/dictation'), 'transcribeReading')
       .mockResolvedValue('second try');

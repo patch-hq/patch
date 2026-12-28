@@ -1,6 +1,10 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ApiError,
+  hostReturned,
+  useChatStore,
+  useUnreadReads,
   startRecordingLog,
   usePresenceStore,
   useComposerDraftStore,
@@ -42,6 +46,7 @@ describe('a recording on the device when the page opens', () => {
     usePresenceStore.setState({ accountId: 'a1' });
     useComposerDraftStore.getState().setDraft('c1', '');
     useDictationSessionStore.setState({ session: null });
+    useUnreadReads.setState({ reads: {} });
     transcribe.mockReset();
     for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
   });
@@ -53,20 +58,6 @@ describe('a recording on the device when the page opens', () => {
     expect(useComposerDraftStore.getState().get('c1')).toBe('hello there');
     expect(await recordings.store.list('a1')).toEqual([]);
     expect(transcribe).toHaveBeenCalledTimes(1);
-  });
-
-  it('is kept, and said so, when it cannot be read; Retry reads it again', async () => {
-    await record('r1');
-    transcribe.mockRejectedValueOnce(new Error('offline'));
-    await resumeRecordings();
-    const s = useDictationSessionStore.getState().session!;
-    expect(s.phase).toBe('error');
-    expect(s.error).toBe('Not read: offline');
-    expect(await recordings.store.list('a1')).toHaveLength(1);
-    transcribe.mockResolvedValue({ transcript: 'back again' });
-    s.controls.retry!();
-    await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('back again'));
-    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
   });
 
   it('only has its audio removed when its words had already landed', async () => {
@@ -82,15 +73,6 @@ describe('a recording on the device when the page opens', () => {
     expect(transcribe).not.toHaveBeenCalled();
     expect(await recordings.store.list('a2')).toHaveLength(1);
     await recordings.store.remove('r1');
-  });
-
-  it('is thrown away by Discard', async () => {
-    await record('r1');
-    transcribe.mockRejectedValue(new Error('offline'));
-    await resumeRecordings();
-    useDictationSessionStore.getState().session!.controls.cancel();
-    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
-    expect(useComposerDraftStore.getState().get('c1')).toBe('');
   });
 
   it('leaves a recording another page is still making or reading, and takes it up once that page is gone', async () => {
@@ -126,13 +108,13 @@ describe('a recording on the device when the page opens', () => {
     expect(useComposerDraftStore.getState().get('c1')).toBe('once');
   });
 
-  it('holds its lock while a failed read is kept, and lets go when it is discarded', async () => {
+  it('lets go of its lock when a read fails, so Retry or another page can take it up', async () => {
     await record('r1');
     transcribe.mockRejectedValue(new Error('offline'));
     await resumeRecordings();
-    expect(await holdRecording('r1')).toBeNull();
-    useDictationSessionStore.getState().session!.controls.cancel();
-    await vi.waitFor(async () => expect(await holdRecording('r1')).not.toBeNull());
+    const lock = await holdRecording('r1');
+    expect(lock).not.toBeNull();
+    lock!();
   });
 
   it('words whose new-chat draft is gone are kept in a new draft of their own, not only in a notice', async () => {
@@ -307,12 +289,11 @@ describe('a recording on the device when the page opens', () => {
       await keepNote('n2');
       voiceNote.mockRejectedValueOnce(new Error('offline'));
       await resumeRecordings();
-      const waiting = useDictationSessionStore.getState().session!;
-      expect(waiting.phase).toBe('error');
-      expect(waiting.error).toBe('Not sent: offline');
+      const [waiting] = Object.values(useUnreadReads.getState().reads);
+      expect(waiting!.state.kind).toBe('refused');
       expect(await recordings.store.list('a1')).toHaveLength(1);
       voiceNote.mockResolvedValue({ ok: true, transcript: 'hi', text: 'typed hi' });
-      waiting.controls.retry!();
+      waiting!.retry();
       await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
       expect(voiceNote.mock.calls.map((c) => c[3])).toEqual(['note-n2', 'note-n2']);
     });
@@ -321,10 +302,92 @@ describe('a recording on the device when the page opens', () => {
       await keepNote('n3');
       voiceNote.mockRejectedValueOnce(new Error('offline'));
       await resumeRecordings();
-      useDictationSessionStore.getState().session!.controls.cancel();
+      Object.values(useUnreadReads.getState().reads)[0]!.discard();
       await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
       expect(useVoiceStore.getState().composerRestore).toEqual({ chatId: 'c1', text: 'typed' });
       expect(voiceNote).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('a recording whose read fails', () => {
+  const offline = () =>
+    new ApiError(503, 'host_offline: The host is offline', { error: 'host_offline' });
+  const unread = () => Object.values(useUnreadReads.getState().reads);
+  beforeEach(async () => {
+    usePresenceStore.setState({ accountId: 'a1' });
+    useComposerDraftStore.getState().setDraft('c1', '');
+    useComposerDraftStore.getState().setDraft('c2', '');
+    useChatStore.setState({ chats: { c1: { hostId: 'h1' }, c2: { hostId: 'h2' } } } as never);
+    useDictationSessionStore.setState({ session: null });
+    useUnreadReads.setState({ reads: {} });
+    transcribe.mockReset();
+    for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
+  });
+
+  it('waits for its host when the host leaves mid-read, says no raw code, and carries on when the host returns', async () => {
+    await record('r1');
+    transcribe.mockRejectedValueOnce(offline());
+    await resumeRecordings();
+    expect(useDictationSessionStore.getState().session).toBeNull();
+    expect(unread().map((r) => [r.id, r.hostId, r.state.kind])).toEqual([['r1', 'h1', 'waiting']]);
+    expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('host_offline');
+    expect(await recordings.store.list('a1')).toHaveLength(1);
+    transcribe.mockResolvedValue({ transcript: 'back again' });
+    hostReturned.emit('h1');
+    await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('back again'));
+    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
+    expect(unread()).toEqual([]);
+  });
+
+  it('a refusal is a plain sentence kept with Retry and Discard, and the recording stays', async () => {
+    await record('r1');
+    transcribe.mockRejectedValueOnce(
+      new ApiError(400, 'bad_audio: could not decode', {
+        error: 'bad_audio',
+        message: 'could not decode',
+      }),
+    );
+    await resumeRecordings();
+    const [read] = unread();
+    expect(read!.state.kind).toBe('refused');
+    expect(JSON.stringify(read!.state)).not.toContain('bad_audio');
+    expect(await recordings.store.list('a1')).toHaveLength(1);
+    transcribe.mockResolvedValue({ transcript: 'second try' });
+    read!.retry();
+    await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('second try'));
+    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
+  });
+
+  it('Discard throws the kept recording away', async () => {
+    await record('r1');
+    transcribe.mockRejectedValueOnce(new Error('disk gone'));
+    await resumeRecordings();
+    unread()[0]!.discard();
+    await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
+    expect(unread()).toEqual([]);
+  });
+
+  it('two recordings waiting for different hosts: neither holds up the other, and each goes when its own host is back', async () => {
+    await record('r1');
+    await record('r2', 'a1', { target: { kind: 'composer', id: 'c2', label: 'Other' } });
+    transcribe.mockRejectedValue(offline());
+    await resumeRecordings();
+    expect(
+      unread()
+        .map((r) => [r.id, r.hostId])
+        .sort(),
+    ).toEqual([
+      ['r1', 'h1'],
+      ['r2', 'h2'],
+    ]);
+    transcribe.mockReset();
+    transcribe.mockResolvedValue({ transcript: 'for two' });
+    hostReturned.emit('h2');
+    await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c2')).toBe('for two'));
+    expect(useComposerDraftStore.getState().get('c1')).toBe('');
+    expect(unread().map((r) => r.id)).toEqual(['r1']);
+    hostReturned.emit('h1');
+    await vi.waitFor(() => expect(useComposerDraftStore.getState().get('c1')).toBe('for two'));
   });
 });

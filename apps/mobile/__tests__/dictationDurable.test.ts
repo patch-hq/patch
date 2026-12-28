@@ -3,7 +3,14 @@
 // stay where they are, as files do.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { getComposerDraft, useComposerDraftStore, useChatStore } from '@patch/client';
+import {
+  ApiError,
+  getComposerDraft,
+  hostReturned,
+  useComposerDraftStore,
+  useChatStore,
+  useUnreadReads,
+} from '@patch/client';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -28,8 +35,10 @@ import {
 
 const session = () => useDictationSessionStore.getState().session;
 const flush = () => new Promise((r) => setTimeout(r, 20));
-const kill = () =>
+const kill = () => {
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+  useUnreadReads.setState({ reads: {} });
+};
 const frame = (v: number) => new Int16Array(16000).fill(v);
 
 /** Start a dictation on a fake engine that feeds `seconds` of audio, each second holding its own number. */
@@ -65,6 +74,7 @@ beforeEach(async () => {
   kill();
   useComposerDraftStore.getState()._reset();
   useChatStore.getState()._reset();
+  useUnreadReads.setState({ reads: {} });
   useUiStore.setState({ errors: [] });
   sent.mockReset().mockResolvedValue('m1');
   transcribe.mockReset();
@@ -114,6 +124,7 @@ describe('a dictation kept on the phone as it is spoken', () => {
       kind: 'failed',
       reading: readingOf(new Int16Array(3 * 16000)),
       reason: 'offline',
+      cause: new Error('offline'),
     });
     await stopping;
     await flush();
@@ -229,7 +240,7 @@ describe('a dictation kept on the phone as it is spoken', () => {
         void dictationSession.stop();
         end(run);
         await flush();
-        expect(session()).toMatchObject({ phase: 'error', error: 'offline' });
+        expect(session()).toMatchObject({ phase: 'error', error: 'Host refused' });
         expect(await recordings.store.list('a1')).toHaveLength(1);
         transcribe.mockResolvedValue('later');
         await dictationSession.retry();
@@ -345,5 +356,89 @@ describe('a dictation kept on the phone as it is spoken', () => {
       expect(getComposerDraft('c1')).toBe('hello');
       expect(remove.mock.calls.length).toBeLessThanOrEqual(3);
     });
+  });
+});
+
+describe('a kept recording whose read fails', () => {
+  const offline = () =>
+    new ApiError(503, 'host_offline: The host is offline', { error: 'host_offline' });
+  const unread = () => Object.values(useUnreadReads.getState().reads);
+  const keepOne = async (key: string): Promise<void> => {
+    dictate(3, { key, draft: false, label: key });
+    await flush();
+    kill();
+  };
+  beforeEach(() => {
+    useChatStore.setState({ chats: { c1: { hostId: 'h1' }, c2: { hostId: 'h2' } } } as never);
+  });
+
+  it('waits for its host when the host leaves, says no raw code, and carries on when the host returns', async () => {
+    await keepOne('c1');
+    transcribe.mockRejectedValueOnce(offline());
+    await resumeRecordings();
+    await flush();
+    expect(session()).toMatchObject({ phase: 'error', error: 'Waiting for the host' });
+    expect(JSON.stringify(session())).not.toContain('host_offline');
+    expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('host_offline');
+    expect(await recordings.store.list('a1')).toHaveLength(1);
+    transcribe.mockResolvedValue('back again');
+    hostReturned.emit('h1');
+    await flush();
+    expect(getComposerDraft('c1')).toBe('back again');
+    expect(await recordings.store.list('a1')).toHaveLength(0);
+    expect(session()).toBeNull();
+  });
+
+  it('a refusal is a plain sentence kept with Retry and Discard, and the recording stays', async () => {
+    await keepOne('c1');
+    transcribe.mockRejectedValueOnce(
+      new ApiError(400, 'bad_audio: could not decode', {
+        error: 'bad_audio',
+        message: 'could not decode',
+      }),
+    );
+    await resumeRecordings();
+    await flush();
+    expect(session()?.phase).toBe('error');
+    expect(session()?.error).not.toContain('bad_audio');
+    expect(await recordings.store.list('a1')).toHaveLength(1);
+    transcribe.mockResolvedValue('second try');
+    await dictationSession.retry();
+    await flush();
+    expect(getComposerDraft('c1')).toBe('second try');
+    expect(await recordings.store.list('a1')).toHaveLength(0);
+  });
+
+  it('Discard throws the kept recording away', async () => {
+    await keepOne('c1');
+    await keepOne('c2');
+    transcribe.mockRejectedValue(new Error('disk gone'));
+    await resumeRecordings();
+    await flush();
+    const [read] = unread();
+    expect(read).toBeDefined();
+    read!.discard();
+    await flush();
+    expect(unread()).toEqual([]);
+  });
+
+  it('two recordings waiting for different hosts: neither holds up the other, and each goes when its own host is back', async () => {
+    await keepOne('c1');
+    await keepOne('c2');
+    transcribe.mockRejectedValue(offline());
+    await resumeRecordings();
+    await flush();
+    expect(unread().map((r) => r.hostId)).toEqual(['h1']);
+    expect(session()).toMatchObject({ phase: 'error', error: 'Waiting for the host' });
+    transcribe.mockReset();
+    transcribe.mockResolvedValue('for two');
+    hostReturned.emit('h2');
+    await flush();
+    expect(getComposerDraft('c2')).toBe('for two');
+    expect(getComposerDraft('c1')).toBe('');
+    expect(unread().map((r) => r.hostId)).toEqual(['h1']);
+    hostReturned.emit('h1');
+    await flush();
+    expect(getComposerDraft('c1')).toBe('for two');
   });
 });

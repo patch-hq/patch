@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { joinWords } from '@patch/client';
+import { hostReturned, joinWords, readFailure } from '@patch/client';
 import { errorCopy, liveWordsNotice, type VoiceFailure } from '@patch/wire';
 import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
@@ -435,11 +435,11 @@ export function useDictation({
         aside: asideRecording,
       });
     }
-    const keep = (e: Error): void => {
+    const keep = (said: string, waiting = false): void => {
       if (token === null) return;
       const st = useDictationSessionStore.getState();
       const what = sendAfterDictationRef.current ? 'Not sent' : 'Not read';
-      st.setPhase(token, 'error', `${what}: ${e.message}`);
+      st.setPhase(token, 'error', waiting ? said : `${what}: ${said}`);
       st.setControls(token, {
         stop: () => undefined,
         cancel: cancelRecording,
@@ -451,14 +451,24 @@ export function useDictation({
     try {
       transcript = joinWords(prefix, await transcribeReading(reading, transcribeClip));
     } catch (e) {
-      if (keptRef.current === reading) keep(e as Error);
+      if (keptRef.current !== reading) return;
+      // The one rule for a read that failed: a host that is away is waited for and read again when it returns,
+      // anything else is said as a plain sentence, never the server's raw code.
+      const failure = readFailure(e);
+      if (failure.kind === 'waiting') {
+        keep('Waiting for the host to read it', true);
+        const off = hostReturned.subscribe(() => {
+          off();
+          if (keptRef.current === reading) void readAndLand(reading, prefix);
+        });
+      } else keep(failure.sentence);
       return;
     }
     if (keptRef.current !== reading) return;
     try {
       landRef.current(transcript);
     } catch (e) {
-      keep(e as Error);
+      keep((e as Error).message);
       return;
     }
     settle();
