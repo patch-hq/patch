@@ -91,6 +91,24 @@ async function makePair(
 }
 
 describe('InboundHostLink', () => {
+  it('gives a frame that names no host to a linked one, not to the last to attach once that has gone', () => {
+    const link = newLink();
+    const [stays, leaves] = [fakeSocket(), fakeSocket()];
+    link.attach(stays as unknown as WebSocket, 'd1', EPOCH);
+    link.attach(leaves as unknown as WebSocket, 'd2', EPOCH);
+    expect(link.hostId()).toBe('d2');
+    leaves.terminate();
+    expect(link.hostId()).toBe('d1');
+    stays.sent.length = 0;
+    const sent = link.send('srf-1', {
+      type: 'patch.voice.turn_check_request',
+      requestId: 'r1',
+      audioBase64: 'AAEC',
+    });
+    expect(sent).toBe(true);
+    expect(stays.frames().map((f) => f['type'])).toEqual(['patch.voice.turn_check_request']);
+  });
+
   let http: HttpServer;
   let wss: WebSocketServer;
   let url: string;

@@ -71,8 +71,8 @@ export interface HostLink {
    * host once there is more than one. `null` before any host has ever
    * attached, in which case there is nothing truthful to announce.
    *
-   * With several hosts linked this is the ACCOUNT-DEFAULT host (the one
-   * most recently attached): the one an unaddressed, chat-less frame belongs to. Anything
+   * With several hosts linked this is the ACCOUNT-DEFAULT host (the linked
+   * one most recently attached): the one an unaddressed, chat-less frame belongs to. Anything
    * host-specific must use `sendTo` / `onlineHostIds` instead.
    */
   hostId(): string | null;
@@ -292,10 +292,13 @@ export class InboundHostLink implements HostLink {
   }
 
   /**
-   * The account-default host: the host that most recently attached, else any
-   * host we have ever seen. `null` when no host has ever attached.
+   * The account-default host: of the hosts linked now, the one that attached last; with none linked, the last
+   * that was. `null` when no host has ever attached.
    */
   hostId(): string | null {
+    const linked = [...this.hosts.entries()].filter(([, l]) => l.socket && l.status === 'online');
+    if (linked.length > 0)
+      return linked.reduce((a, b) => (b[1].connectedAt! >= a[1].connectedAt! ? b : a))[0];
     if (this.lastAttachedHostId !== null) return this.lastAttachedHostId;
     return this.hosts.keys().next().value ?? null;
   }

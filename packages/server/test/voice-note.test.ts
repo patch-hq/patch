@@ -33,9 +33,9 @@ class FakeTranscribeHost extends InProcessHostLink {
   mode: 'ok' | 'unsupported' | 'failed' = 'ok';
   transcript = 'buy oat milk';
 
-  override send(surfaceId: string, event: WireEvent): void {
-    super.send(surfaceId, event);
-    if (event.type !== 'patch.voice_note.transcribe_request') return;
+  override send(surfaceId: string, event: WireEvent): boolean {
+    const sent = super.send(surfaceId, event);
+    if (event.type !== 'patch.voice_note.transcribe_request') return sent;
     this.lastRequest = event;
     if (this.mode === 'ok') {
       this.emit({
@@ -59,6 +59,7 @@ class FakeTranscribeHost extends InProcessHostLink {
         error: { code: 'transcription_failed', message: 'groq 500' },
       });
     }
+    return sent;
   }
 }
 
@@ -601,6 +602,46 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  it('says at once that the host is offline when the clip could not be sent', async () => {
+    const host = new InProcessHostLink();
+    vi.spyOn(host, 'send').mockReturnValue(false);
+    const { built } = await makeApp({ host });
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(503);
+      expect((res.json() as { error: string }).error).toBe('host_offline');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('says so at once when the host leaves while it is reading the clip', async () => {
+    const host = new InProcessHostLink();
+    host.addOnlineHost('d2');
+    host.setHostId('d2');
+    const { built } = await makeApp({ host });
+    try {
+      const body = multipartBody({ audio: Buffer.from('x') });
+      const res = built.app.inject({
+        method: 'POST',
+        url: '/api/voice/transcribe',
+        headers: body.headers,
+        payload: body.payload,
+      });
+      await vi.waitFor(() => expect(host.sent).toHaveLength(1), { timeout: 5000 });
+      host.dropOnlineHost('d2');
+      expect((await res).statusCode).toBe(503);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('returns 504 when the host never replies to the transcribe request', async () => {
     // A plain InProcessHostLink (unlike FakeTranscribeHost) never replies to the transcribe request.
     const { built } = await makeApp({ host: new InProcessHostLink(), timeoutMs: 50 });
@@ -1008,11 +1049,11 @@ class FakeTurnHost extends InProcessHostLink {
   answer: 'ok' | 'missing' | 'silent' = 'ok';
   probability = 0.87;
 
-  override send(surfaceId: string, event: WireEvent): void {
-    super.send(surfaceId, event);
-    if (event.type !== 'patch.voice.turn_check_request') return;
+  override send(surfaceId: string, event: WireEvent): boolean {
+    const sent = super.send(surfaceId, event);
+    if (event.type !== 'patch.voice.turn_check_request') return sent;
     this.lastRequest = event;
-    if (this.answer === 'silent') return;
+    if (this.answer === 'silent') return sent;
     this.emit(
       this.answer === 'ok'
         ? {
@@ -1028,6 +1069,7 @@ class FakeTurnHost extends InProcessHostLink {
             error: { code: 'model_unavailable', message: 'no smart_turn.onnx' },
           },
     );
+    return sent;
   }
 }
 
