@@ -13,8 +13,9 @@
 #                 builds alongside it, and publishes only when this run is
 #                 green, so a failure here stops the release, not the merges.
 #
-# Run by hand on a branch it runs only what the branch's PR does not: the browser
-# layer and the desktop app's first run (`scope: all` runs the whole gate).
+# Run by hand on a branch it runs the browser layer, which the branch's PR leaves
+# out (`scope: all` runs the whole gate). The desktop first run has a workflow of
+# its own: off main it waits for one of GitHub's Macs, often for an hour.
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
@@ -247,7 +248,7 @@ jobs:
 
   # The packaged desktop app's first run on a fresh Mac. Release gate only.
   first-run:
-    if: github.repository == 'patch-hq/patch' && github.event_name != 'pull_request'
+    if: github.repository == 'patch-hq/patch' && inputs.scope == 'all'
     uses: ./.github/workflows/desktop-first-run.yml
 
   # The one check branch protection looks at: green only when the plan and every

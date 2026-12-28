@@ -9,8 +9,9 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    its diff can reach (all of them if it touches anything outside the packages
    but docs), and is merged, rebased onto main, as soon as that is green: no
    other run is needed. To run the browser layer on a branch before it merges,
-   `gh workflow run test.yml --ref <branch>` runs that and the desktop app's
-   first run, the parts its PR leaves out (`-f scope=all` runs everything).
+   `gh workflow run test.yml --ref <branch>` runs that layer alone (`-f
+scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
+   first run the same way, once GitHub has a Mac free.
    There is no merge queue. Every push to `main` runs the whole gate, inside
    its release run (step 1): every package, the browser layer, and the desktop
    app's first run on a Mac. Main's runs queue, and only the newest waiting
