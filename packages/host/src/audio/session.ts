@@ -902,7 +902,8 @@ export class VoiceSession implements VoiceSessionLike {
     }
     // A yes or no to the permission this session asked about answers it, and is
     // not a turn (spec/07 § Permission prompts during voice).
-    if (this.approval?.answer(transcript, Math.max(0, this.playsUntil - Date.now()))) {
+    const leftMs = Math.max(0, this.playsUntil - Date.now());
+    if (this.approval?.answer(transcript, { finished: true, leftMs })) {
       this.setState('listening');
       this.permissionWaiting();
       return;

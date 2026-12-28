@@ -104,7 +104,8 @@ interface GeminiServerMessage {
     modelTurn?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }> };
     turnComplete?: boolean;
     interrupted?: boolean;
-    inputTranscription?: { text?: string };
+    /** Comes in pieces, in no order with the reply. `finished` is in Google's SDK types, not in the v1beta schema. */
+    inputTranscription?: { text?: string; finished?: boolean };
     outputTranscription?: { text?: string };
   };
   usageMetadata?: GeminiUsageMetadata;
@@ -209,6 +210,8 @@ class GeminiLiveAdapter implements EngineAdapter {
   /** The turn called a tool: its speech comes with the tool's answer, in the next turn. */
   private turnHadToolCall = false;
   private inputTranscriptBuf = '';
+  /** Gemini marked the last piece of the user's words as the end of them. */
+  private inputFinished = false;
   private userWritten = false;
   /** The user's words this turn, in the chat from their first words and grown as they stream. */
   private userTurn?: VoiceTurnWriter;
@@ -419,6 +422,7 @@ class GeminiLiveAdapter implements EngineAdapter {
         text: this.inputTranscriptBuf.trim(),
       });
     }
+    if (sc.inputTranscription) this.inputFinished = sc.inputTranscription.finished === true;
     if (sc.interrupted) {
       // Gemini's own activity detection heard the user speak over its reply.
       this.host.bargeIn();
@@ -434,8 +438,7 @@ class GeminiLiveAdapter implements EngineAdapter {
       this.host.log('model speaking', { prompted: this.turnHadInput, relaying: this.relaying });
     }
     if (outText) this.turnModelText += outText;
-    // The model has started answering, so the utterance is finished: it goes
-    // into the chat ahead of the reply.
+    // The user's words go into the chat ahead of the reply, though more may still come.
     if (hasAudio || outText) this.commitUserWords();
     if (this.relaying && (hasAudio || outText)) this.relayHadOutput = true;
     // Everything the voice says is written into the chat, including its words about an
@@ -507,6 +510,7 @@ class GeminiLiveAdapter implements EngineAdapter {
     }
     this.deps.sendAudio({ type: 'audio.tts_end', sessionId: this.host.sessionId });
     this.inputTranscriptBuf = '';
+    this.inputFinished = false;
     this.turnHadInput = false;
     this.turnHadAudioOut = false;
     this.turnInterrupted = false;
@@ -521,13 +525,13 @@ class GeminiLiveAdapter implements EngineAdapter {
     this.host.call.flush();
   }
 
-  /** Settle the finished utterance in the chat, once, and tell the surface it is final. */
+  /** Settle the utterance in the chat, once, and tell the surface it is final. */
   private commitUserWords(): void {
     if (!this.turnHadInput || this.userWritten) return;
     this.userWritten = true;
     const text = this.inputTranscriptBuf.trim();
     if (text.length === 0) return;
-    this.host.userSaid(text, this.userTurn && { turn: this.userTurn });
+    this.host.userSaid(text, { finished: this.inputFinished, turn: this.userTurn });
   }
 
   /** Hands-free: the shared gate heard the user speak over the reply. Gemini has no message to cancel one, so the rest is dropped here. */

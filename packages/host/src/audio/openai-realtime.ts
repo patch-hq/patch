@@ -549,7 +549,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     if (text !== '') this.speakers.words(itemId, text);
     const turn = this.turnByItem.get(itemId);
     this.turnByItem.delete(itemId);
-    this.host.userSaid(text, { ...(turn && { turn }), written: this.speakers.label(text) });
+    this.host.userSaid(text, { finished: true, turn, written: this.speakers.label(text) });
     this.releaseHeldReply();
     if (this.host.getState() === 'transcribing') {
       this.host.setState(text === '' ? 'listening' : 'thinking');
