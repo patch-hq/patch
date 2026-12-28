@@ -195,6 +195,12 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
           'Let agents do anything in Patch?',
         );
         await shot(page, `web-settings-warning-${size}-${colorScheme}`);
+        await page.keyboard.press('Enter');
+        await expect(page.getByTestId('confirm-modal')).toHaveCount(0);
+        await select.selectOption('always');
+        await page.getByTestId('confirm-modal').getByRole('paragraph').click();
+        await page.keyboard.press('Enter');
+        await expect(page.getByTestId('confirm-modal')).toBeVisible();
         await page.getByTestId('confirm-cancel').click();
         await expect(select).toHaveValue('ask');
         expect(server.patches).toEqual([]);
