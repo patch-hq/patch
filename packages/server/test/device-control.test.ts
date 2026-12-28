@@ -174,6 +174,8 @@ describe('voice device control on the server', () => {
     const claims = await verifyVoiceToken({ publicKey: user.publicKey, token: start1.voiceToken });
     expect(claims.surfaceId).toBe('dev-kitchen');
     expect(claims.chatId).toBe('thread_manager');
+    // Without it, a device that declares itself a phone is an app call, where whoever speaks is the owner.
+    expect(claims.shared).toBe(true);
 
     const audio = new WebSocket(`${url}/audio/${start1.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
