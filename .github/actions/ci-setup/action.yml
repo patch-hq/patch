@@ -15,6 +15,17 @@ inputs:
 runs:
   using: composite
   steps:
+    # First, and beside the steps after it: they take the longest and need none of them.
+    # "Install Chromium" waits for the status file and shows the log.
+    - name: Start on the system packages
+      if: inputs.system-deps == 'true'
+      shell: bash
+      run: |
+        (
+          status=0
+          bash "$GITHUB_ACTION_PATH/system-packages.sh" || status=$?
+          echo "$status" > "$RUNNER_TEMP/system-packages.status"
+        ) > "$RUNNER_TEMP/system-packages.log" 2>&1 &
     - uses: actions/setup-node@v4
       with:
         node-version-file: .nvmrc
@@ -30,41 +41,37 @@ runs:
         sudo swapon /mnt/ci-extra.swap
     - run: corepack enable
       shell: bash
-    # The system packages install beside it; their output follows when both are done.
-    - name: Install dependencies
+    - run: pnpm install --frozen-lockfile
       shell: bash
-      env:
-        SYSTEM: ${{ inputs.system-deps }}
-      run: |
-        if [ "$SYSTEM" = true ]; then
-          bash "$GITHUB_ACTION_PATH/system-packages.sh" > "$RUNNER_TEMP/system-packages.log" 2>&1 &
-          packages=$!
-        fi
-        pnpm install --frozen-lockfile
-        if [ "$SYSTEM" = true ]; then
-          status=0
-          wait "$packages" || status=$?
-          cat "$RUNNER_TEMP/system-packages.log"
-          exit "$status"
-        fi
     - uses: ./.github/actions/chromium-sandbox
       if: inputs.system-deps == 'true'
-    # Three attempts, matching system-packages.sh.
+    # Three attempts each, matching system-packages.sh. Playwright's own packages wait for
+    # that script's, as apt does one thing at a time; it refreshes the package index itself.
     - name: Install Chromium and its system packages
       if: inputs.system-deps == 'true'
       shell: bash
       run: |
-        for attempt in 1 2 3; do
-          pnpm --filter @patch/web exec playwright install --with-deps chromium && exit 0
-          [ "$attempt" = 3 ] && break
-          wait=$((30 + RANDOM % 31))
-          echo "::warning::playwright install: attempt $attempt failed; retrying in ${wait}s"
-          sleep "$wait"
-          # A 404 means the runner package index is stale: refresh it.
-          sudo apt-get update -qq || true
+        attempts() {
+          local attempt wait
+          for attempt in 1 2 3; do
+            if "$@"; then return 0; fi
+            [ "$attempt" = 3 ] && break
+            wait=$((30 + RANDOM % 31))
+            echo "::warning::$*: attempt $attempt failed; retrying in ${wait}s"
+            sleep "$wait"
+          done
+          echo "::error::$*: failed after 3 attempts"
+          return 1
+        }
+        attempts pnpm --filter @patch/web exec playwright install chromium
+        status="$RUNNER_TEMP/system-packages.status"
+        for ((i = 0; i < 900; i++)); do
+          [ -s "$status" ] && break
+          sleep 1
         done
-        echo "::error::playwright install: failed after 3 attempts"
-        exit 1
+        cat "$RUNNER_TEMP/system-packages.log"
+        [ "$(cat "$status")" = 0 ] || { echo "::error::the system packages did not install"; exit 1; }
+        attempts pnpm --filter @patch/web exec playwright install-deps chromium
     # Some suites run against built output (the server serves the web build).
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
     # The plan job built this commit; turbo restores a package only when its
