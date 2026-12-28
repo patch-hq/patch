@@ -8,13 +8,13 @@ import {
   gradleArgs,
   gradleEnv,
   parseArgs,
-  parseFlavor,
+  parseFlavors,
 } from './build-apk-local.mjs';
 
 const info = { version: '1.1.9999', gitSha: 'test', builtAt: '2026-12-16T00:00:00Z' };
 
 test('the phone app is the default flavour, and its output path is the one it is built to', () => {
-  assert.equal(parseFlavor(['--version', 'v']), 'main');
+  assert.deepEqual(parseFlavors(['--version', 'v']), ['main']);
   assert.equal(APK_OUTPUT, apkOutput('main'));
   assert.equal(
     apkOutput('main'),
@@ -23,21 +23,29 @@ test('the phone app is the default flavour, and its output path is the one it is
 });
 
 test('Patch Voice builds its own gradle task to its own output', () => {
-  assert.equal(parseFlavor(['--flavor', 'voice']), 'voice');
+  assert.deepEqual(parseFlavors(['--flavor', 'voice']), ['voice']);
   assert.equal(
     apkOutput('voice'),
     'apps/mobile/android/app/build/outputs/apk/voice/release/app-voice-release.apk',
   );
-  assert.equal(gradleArgs({ box: false, flavor: 'voice' })[0], 'assembleVoiceRelease');
+  assert.equal(gradleArgs({ box: false, flavors: ['voice'] })[0], 'assembleVoiceRelease');
   assert.equal(gradleArgs({ box: false })[0], 'assemblePatchRelease');
-  assert.ok(gradleArgs({ box: true, flavor: 'voice' }).includes('--no-daemon'));
+  assert.ok(gradleArgs({ box: true, flavors: ['voice'] }).includes('--no-daemon'));
+});
+
+test('both apps are built by one gradle run', () => {
+  const flavors = parseFlavors(['--flavor', 'main,voice']);
+  assert.deepEqual(gradleArgs({ box: false, flavors }).slice(0, 2), [
+    'assemblePatchRelease',
+    'assembleVoiceRelease',
+  ]);
 });
 
 test('an unknown flavour is refused, not built as something else', () => {
-  assert.throws(() => parseFlavor(['--flavor', 'tv']), /main or voice/);
-  assert.throws(() => parseFlavor(['--flavor']), /main or voice/);
+  assert.throws(() => parseFlavors(['--flavor', 'main,tv']), /main and voice/);
+  assert.throws(() => parseFlavors(['--flavor']), /main and voice/);
   assert.throws(() => apkOutput('tv'), /unknown flavor/);
-  assert.throws(() => gradleArgs({ box: false, flavor: 'tv' }), /unknown flavor/);
+  assert.throws(() => gradleArgs({ box: false, flavors: ['tv'] }), /unknown flavor/);
 });
 
 test('the stamps are still required whatever the flavour', () => {
@@ -59,9 +67,9 @@ test('a capped box build carries the flavour to the script it runs', () => {
     info,
     unit: 'u',
     baseGradleOpts: '',
-    flavor: 'voice',
+    flavors: ['main', 'voice'],
   });
-  assert.deepEqual(args.slice(args.indexOf('--flavor')), ['--flavor', 'voice', '--box']);
+  assert.deepEqual(args.slice(args.indexOf('--flavor')), ['--flavor', 'main,voice', '--box']);
 });
 
 test('the phone APK gets a versionCode that rises with the build, so an older one cannot install over it', () => {
