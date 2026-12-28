@@ -11,7 +11,7 @@ import android.widget.Toast
  * Pairing, over network ADB (spec/16 § TV): the setup command starts this with
  * the server's address and the TV's token, which Settings shows once. It is
  * exported so that command can reach it, which also lets any app on the TV
- * start it: what it may do unasked is [setupStep]'s to say.
+ * start it, so a server or token is taken only when someone agrees on the TV.
  */
 class SetupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,7 +25,6 @@ class SetupActivity : Activity() {
         val prefs = Prefs(this)
         when (val step = setupStep(prefs.server, prefs.token, server, token)) {
             SetupStep.Unchanged -> done()
-            SetupStep.Apply -> apply(prefs, server, token)
             is SetupStep.Confirm ->
                 if (TvService.lockShown) refuse("Enter the PIN before changing this TV's server.")
                 else confirm(step) { apply(prefs, server, token) }
