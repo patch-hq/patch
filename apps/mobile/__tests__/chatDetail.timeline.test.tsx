@@ -1095,7 +1095,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const denyBtn = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '3. No'),
+      hasText(p, '3. Deny'),
     )!;
     actSync(() => denyBtn.props.onPress());
     // Deny opens the reason box first; nothing is sent until it is confirmed.
@@ -1125,7 +1125,7 @@ describe('permission request', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     const denyBtn = findAllHost(r.root, (i) => i.type === 'Pressable').find((p) =>
-      hasText(p, '3. No'),
+      hasText(p, '3. Deny'),
     )!;
     actSync(() => denyBtn.props.onPress());
     actSync(() =>
@@ -1190,9 +1190,7 @@ describe('permission request', () => {
     const pressables = findAllHost(r.root, (i) => i.type === 'Pressable');
     expect(pressables.some((p) => hasText(p, 'Allow all Bash this session'))).toBe(false);
     expect(pressables.some((p) => hasText(p, '1. Approve'))).toBe(true);
-    expect(pressables.some((p) => hasText(p, '2. No, tell the agent what to do differently'))).toBe(
-      true,
-    );
+    expect(pressables.some((p) => hasText(p, '2. Deny'))).toBe(true);
     expect(pressables.some((p) => hasText(p, '3. '))).toBe(false);
   });
 });
