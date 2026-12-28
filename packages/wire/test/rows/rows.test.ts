@@ -468,6 +468,19 @@ describe('what an event adds to an entry', () => {
     expect(rowsOf(state)[2]).toMatchObject({ entry: { midTurn: true } });
   });
 
+  it('keeps a sensitive action’s card on its row', () => {
+    const sensitive = {
+      actionId: 'chat.stop',
+      area: 'other-chats' as const,
+      title: 'T',
+      details: [],
+      canAlways: true,
+    };
+    const asked = permission(1, 'p');
+    const { state } = build([{ ...asked, request: { ...asked.request, sensitive } }]);
+    expect(rowsOf(state)[0]).toMatchObject({ entry: { permissionSensitive: sensitive } });
+  });
+
   it('keeps the approval a person gave when an interrupt then denies it', () => {
     const { state } = build([permission(1, 'p')], [answered('p')], [answered('p', false)]);
     expect(rowsOf(state)[0]).toMatchObject({

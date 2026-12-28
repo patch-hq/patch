@@ -5,6 +5,7 @@ const READS = {
   recent: 'Its recent messages',
   history: 'Its whole history',
   reply: 'Its next reply',
+  files: 'Its files',
   diagnostics: 'Its diagnostics',
 } as const;
 
@@ -33,7 +34,10 @@ export const CHAT_ACTIONS = {
   'chat.read': action({
     area: 'other-chats',
     title: 'Read another chat',
-    subject: strict({ chat: str, what: z.enum(['recent', 'history', 'reply', 'diagnostics']) }),
+    subject: strict({
+      chat: str,
+      what: z.enum(['recent', 'history', 'reply', 'files', 'diagnostics']),
+    }),
     details: (s, n) => [...text('Chat', chatName(n, s.chat)), ...text('Reads', READS[s.what])],
     chats: (s) => [s.chat],
   }),

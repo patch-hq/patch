@@ -105,6 +105,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
         ],
       },
       { title: 'Control', entries: ['sensitive-actions'] },
+      { title: 'Always allowed', entries: ['sensitive-allowances'] },
       {
         title: 'Background tasks',
         entries: ['watch-check-in-minutes', 'prompt:agent.watch-check-in'],

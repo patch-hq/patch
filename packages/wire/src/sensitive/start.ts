@@ -56,10 +56,19 @@ export const START_ACTIONS = {
     subject: strict(start),
     details: startDetails,
   }),
+  'start.trust-folder': action({
+    area: 'starting-work',
+    title: "Trust a folder's own settings and hooks",
+    subject: strict({ folder: str, computer: optStr }),
+    details: (s, n) => [
+      ...text('Computer', s.computer === undefined ? undefined : computerName(n, s.computer)),
+      ...path('Folder', s.folder),
+    ],
+  }),
   'start.chat': action({
     area: 'starting-work',
     title: 'Start a chat',
-    subject: strict({ ...start, kind: z.literal('chat'), name: optStr }),
+    subject: strict({ ...start, name: optStr }),
     details: (s, n) => [
       ...text('Computer', s.computer === undefined ? undefined : computerName(n, s.computer)),
       ...text('Name', s.name),
