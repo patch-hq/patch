@@ -102,7 +102,6 @@ import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 import { authed } from './http/authed.js';
 import type { MediaLinks } from './media-links.js';
-import { safeChatId } from './chat-id.js';
 import { serveContent } from './http/content.js';
 
 const STORE_REQUEST_TIMEOUT_MS = 30_000;
@@ -481,7 +480,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         return reply.code(401).send({ error });
       }
       const { chatId, id } = req.params;
-      if (!ID_RE.test(id) || !safeChatId(chatId)) {
+      if (!ID_RE.test(id)) {
         return reply.code(404).send({ error: 'not found' });
       }
       const thumb = parseThumbWidth(req.query.w);
