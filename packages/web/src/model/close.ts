@@ -1,12 +1,13 @@
 // Closing and moving. The subject tab is permanent: closing it closes the group and
 // discards the workspace, and it never moves.
+import { newWorkspace, withTab, withoutTab } from '@patch/client';
 import { forget } from './history.js';
 import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
-import { newWorkspace, refKey } from './tab.js';
+import { refKey } from './tab.js';
 import { group } from './place.js';
 import { findGroup, groupsOf, newGroup, removeGroup } from './tree.js';
 import type { Edge, Layout, Ref } from './types.js';
-import { newDraft, put, withTab, withoutTab } from './workspace.js';
+import { newDraft, put } from './workspace.js';
 
 export type MoveTarget = { groupId: string; index: number } | { groupId: string; edge: Edge };
 

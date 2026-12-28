@@ -1,12 +1,4 @@
-import { KINDS, fieldNames, idFieldNames, type Ref, type Tab, type Workspace } from './types.js';
-
-export function newTab(ref: Ref, id: string = crypto.randomUUID()): Tab {
-  return { id, ref };
-}
-
-export function newWorkspace(subject: Ref, tab: Tab = newTab(subject)): Workspace {
-  return { id: crypto.randomUUID(), subject, tabs: [tab], activeId: tab.id };
-}
+import { KINDS, fieldNames, idFieldNames, type Ref, type Tab } from './types.js';
 
 /** Identity of a ref: kind plus its `id` fields. Two refs with the same key are the same page. */
 export function refKey(ref: Ref): string {

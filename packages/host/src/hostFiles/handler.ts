@@ -18,8 +18,8 @@ import { places } from './places.js';
 export interface HostFilesDeps {
   /** Where a path-less `list` starts. The host user's home directory. */
   home?: string;
-  /** The host's published project folders, offered as places. */
-  projectRoots: () => readonly string[];
+  /** The host's project folders, most recently used first, offered as places. */
+  projects: () => readonly string[];
   /** The agent-change list, newest first. */
   recentChanges: () => readonly HostFileChange[];
   /** A create, write, rename, mkdir or delete landed on `path`. */
@@ -34,7 +34,7 @@ async function run(event: PatchHostFilesRequestEvent, deps: HostFilesDeps): Prom
   const { op } = event;
   if (op === 'places') {
     const home = deps.home ?? homedir();
-    return { home, places: await places(home, deps.projectRoots()) };
+    return { home, places: await places(home, deps.projects()) };
   }
   if (op === 'recent') return { changes: [...deps.recentChanges()] };
   if (op === 'list' && event.path === undefined) return ops.list(deps.home ?? homedir());

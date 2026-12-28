@@ -38,20 +38,17 @@ export interface Ranked {
   score: number;
 }
 
-/** The `limit` best paths for `query`, best first, and how many matched in all. */
-export function rankPaths(
-  lowerPaths: readonly string[],
-  query: string,
-  limit: number,
-): { best: Ranked[]; matched: number } {
-  const q = query.toLowerCase();
-  const best: Ranked[] = [];
-  let matched = 0;
-  for (let index = 0; index < lowerPaths.length; index++) {
-    const score = scorePath(lowerPaths[index]!, q);
-    if (score === null) continue;
-    matched++;
-    if (best.length === limit && score <= best[limit - 1]!.score) continue;
+/** The `limit` best-scoring items offered to it, best first, and how many were offered. */
+export class Best {
+  readonly best: Ranked[] = [];
+  matched = 0;
+
+  constructor(private readonly limit: number) {}
+
+  add(index: number, score: number): void {
+    this.matched++;
+    const { best, limit } = this;
+    if (best.length === limit && score <= best[limit - 1]!.score) return;
     let lo = 0;
     let hi = best.length;
     while (lo < hi) {
@@ -62,5 +59,4 @@ export function rankPaths(
     best.splice(lo, 0, { index, score });
     if (best.length > limit) best.pop();
   }
-  return { best, matched };
 }

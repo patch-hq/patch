@@ -1,7 +1,7 @@
 // The layout store: the only mutable state for what is open, where, and what is
 // focused. Every action builds the next layout with the pure model, then `commit`s it.
 import { create } from 'zustand';
-import { isUnder, useFilesStore } from '@patch/client';
+import { pathAfter, useFilesStore } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import {
@@ -170,15 +170,11 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     closeOthers: (tabId) => unlessDirty((l) => closeOthers(l, tabId)),
     closeWhere: (gone) => unlessDirty((l) => closeWhere(l, gone)),
     moveFiles: (hostId, from, to) => {
-      const at = (ref: Ref, path: string): boolean =>
-        ref.kind === 'file' && ref.hostId === hostId && isUnder(ref.path, path);
+      const after = pathAfter(hostId, from, to);
       return unlessDirty((l) =>
         remap(
-          closeWhere(l, (ref) => at(ref, to)),
-          (ref) =>
-            ref.kind === 'file' && at(ref, from)
-              ? { ...ref, path: to + ref.path.slice(from.length) }
-              : ref,
+          closeWhere(l, (ref) => ref.kind === 'file' && after(ref.hostId, ref.path) === null),
+          (ref) => (ref.kind === 'file' ? { ...ref, path: after(ref.hostId, ref.path)! } : ref),
         ),
       );
     },

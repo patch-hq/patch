@@ -1,3 +1,4 @@
+import { HOST_SEARCH_FIELDS_PROTOCOL } from '@patch/wire';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
@@ -47,6 +48,44 @@ describe('search', () => {
     search().ingest({ type: 'patch.host_search.result', searchId, files: ['a', 'b'] });
     search().ingest({ type: 'patch.host_search.result', searchId, files: ['b'] });
     expect(search().names.files).toEqual(['b']);
+  });
+
+  it('sends folders and first to a server that takes them, and keeps the folders it hears', () => {
+    usePresenceStore.getState().setServerProtocol(HOST_SEARCH_FIELDS_PROTOCOL);
+    search().start({
+      ...request,
+      kind: 'names',
+      indexId: 'ix',
+      folders: true,
+      first: '/r/p',
+      outsideProjects: true,
+    });
+    const sent = wire.sent[0] as { searchId: string };
+    expect(sent).toMatchObject({ folders: true, first: '/r/p', outsideProjects: true });
+    search().ingest({
+      type: 'patch.host_search.result',
+      searchId: sent.searchId,
+      files: ['p/a'],
+      folders: ['p'],
+    });
+    expect(search().names).toMatchObject({ files: ['p/a'], folders: ['p'] });
+  });
+
+  it('leaves them out for a server that would refuse them, and for one not yet heard from', () => {
+    for (const protocol of [HOST_SEARCH_FIELDS_PROTOCOL - 1, null]) {
+      wire.reset();
+      usePresenceStore.setState({ serverProtocol: protocol });
+      search().start({
+        ...request,
+        kind: 'names',
+        folders: true,
+        first: '/r/p',
+        outsideProjects: true,
+      });
+      expect(wire.sent[0]).not.toHaveProperty('folders');
+      expect(wire.sent[0]).not.toHaveProperty('outsideProjects');
+      expect(wire.sent[0]).not.toHaveProperty('first');
+    }
   });
 
   it('a name search and a content search run side by side', () => {

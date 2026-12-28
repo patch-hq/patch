@@ -178,6 +178,56 @@ describe('places and favourites', () => {
   });
 });
 
+describe('the folder trail', () => {
+  const nav = () => useNavStore.getState();
+  const paths = () => nav().trail.map((s) => s.path);
+
+  it('grows by folder, cuts back to a folder, and an empty cut is the top level', () => {
+    for (const p of ['/a', '/a/b', '/a/b/c']) nav().trailPush(H, p);
+    nav().trailCutTo(1);
+    expect(paths()).toEqual(['/a', '/a/b']);
+    nav().trailCutTo(-1);
+    expect(nav().trail).toEqual([]);
+  });
+
+  it('keeps scroll in memory and saves it with the next change; survives a restart', () => {
+    nav().trailPush(H, '/a');
+    nav().trailSetTop(0, 80);
+    nav().trailPush(H, '/a/b');
+    useNavStore.setState({ trail: [] });
+    restoreNav();
+    expect(nav().trail).toEqual([
+      { hostId: H, path: '/a', top: 80 },
+      { hostId: H, path: '/a/b', top: 0 },
+    ]);
+  });
+
+  it('follows a rename, and ends at a folder that was deleted or replaced', async () => {
+    for (const p of ['/a', '/a/b', '/a/b/c']) nav().trailPush(H, p);
+    nav().trailPush('h2', '/a/b');
+    await pathMoved(H, '/a', '/z');
+    expect(paths()).toEqual(['/z', '/z/b', '/z/b/c', '/a/b']);
+    await pathMoved(H, '/z/b', null);
+    expect(paths()).toEqual(['/z']);
+  });
+
+  it('loads a value stored before the trail existed, and drops a damaged trail loudly', () => {
+    memory.set(
+      'patch.files.nav.v1',
+      JSON.stringify({ last: { hostId: H, path: '/a', kind: 'dir' }, host: H }),
+    );
+    restoreNav();
+    expect(nav().trail).toEqual([]);
+    expect(nav().host).toBe(H);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    memory.set('patch.files.nav.v1', JSON.stringify({ trail: [{ path: 1 }] }));
+    restoreNav();
+    expect(nav().trail).toEqual([]);
+    expect(log).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+});
+
 describe('recents and the remembered folder', () => {
   it('keeps recent edits folded until opened, and as they were left after a restart', () => {
     useNavStore.getState()._reset();
@@ -201,14 +251,14 @@ describe('recents and the remembered folder', () => {
   it('survives a restart, per host', () => {
     useNavStore.getState().noteOpened(H, '/p/a');
     useNavStore.getState().setLocation(H, '/p');
-    useNavStore.getState().setLast({ hostId: H, path: '/p/a', kind: 'file' });
+    useNavStore.getState().trailPush(H, '/p');
     useNavStore.getState().setHost(H);
     useNavStore.getState()._reset();
     restoreNav();
     expect(useNavStore.getState()).toMatchObject({
       recents: { [H]: ['/p/a'] },
       location: { [H]: '/p' },
-      last: { hostId: H, path: '/p/a', kind: 'file' },
+      trail: [{ hostId: H, path: '/p', top: 0 }],
       host: H,
     });
   });

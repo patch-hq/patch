@@ -9784,7 +9784,7 @@ export type PatchTtsResponseEvent = z.infer<typeof PatchTtsResponseEvent>;
 
 export const HostSearchMatch = z
   .object({
-    /** Relative to the search root. */
+    /** Relative to the search root, or absolute for a project outside it (`outsideProjects`). */
     path: z.string().min(1),
     /** 1-based. */
     line: z.number().int().positive(),
@@ -9816,6 +9816,18 @@ export const PatchHostSearchRequestEvent = z
      * later keystrokes, until `patch.host_search.close` or a different `root`.
      */
     indexId: z.string().min(1).optional(),
+    /** `names` only: also answer with folders (`patch.host_search.result` `folders`). */
+    folders: z.boolean().optional(),
+    /**
+     * `names` only: an absolute folder under `root` whose matches come before every other, however
+     * many others match. Outside `root`, or `root` itself or a folder holding it, it changes nothing.
+     */
+    first: z.string().min(1).optional(),
+    /**
+     * Also search the host's project folders that are not under `root`. What they hold comes back as
+     * absolute paths, where everything under `root` is relative to it.
+     */
+    outsideProjects: z.boolean().optional(),
     forSurfaceId: z.string().min(1).optional(),
   })
   .strict();
@@ -9847,8 +9859,10 @@ export const PatchHostSearchResultEvent = z
     searchId: z.string().min(1),
     /** `content`: a batch of hits. */
     matches: z.array(HostSearchMatch).optional(),
-    /** `names`: the best matches, best first, relative to the root. */
+    /** `names`: the best matches, best first, relative to the root (absolute for a project outside it). Each later frame replaces the one before. */
     files: z.array(z.string().min(1)).optional(),
+    /** `names`, when asked for: the best matching folders, best first, relative to the root. */
+    folders: z.array(z.string().min(1)).optional(),
     forSurfaceId: z.string().min(1).optional(),
   })
   .strict();

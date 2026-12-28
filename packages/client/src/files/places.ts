@@ -4,6 +4,7 @@
 
 import type { HostFilePlace } from '@patch/wire';
 import { createAccountStore } from '../stores/accountStore.js';
+import { createSignal } from '../connection/signal.js';
 import { platform } from '../platform.js';
 import { api } from '../rest/endpoints/index.js';
 import { isUnder } from './keys.js';
@@ -65,9 +66,26 @@ const moved = (paths: readonly string[], from: string, to: string | null): strin
   ),
 ];
 
-/** `from` was renamed to `to`, or deleted (`null`): the recent files and favourites on it, or inside it, follow. Rejects when the favourites could not be saved. */
+/** `from` on `hostId` was renamed to `to`, or deleted (`null`). Whoever holds paths follows it. */
+export const pathsMoved = createSignal<{ hostId: string; from: string; to: string | null }>();
+
+/**
+ * Where `path` on `on` ends up when `from` on `hostId` becomes `to` (`null`: deleted): the new path, or
+ * `null` when it goes. A path already at the destination goes too, as the file there is replaced.
+ */
+export const pathAfter =
+  (hostId: string, from: string, to: string | null) =>
+  (on: string, path: string): string | null => {
+    if (on !== hostId) return path;
+    if (to !== null && isUnder(path, to)) return null;
+    if (!isUnder(path, from)) return path;
+    return to === null ? null : to + path.slice(from.length);
+  };
+
+/** `from` was renamed to `to`, or deleted (`null`): the recent files, folder trail, open file tabs and favourites on it, or inside it, follow. Rejects when the favourites could not be saved. */
 export async function pathMoved(hostId: string, from: string, to: string | null): Promise<void> {
-  useNavStore.getState().moveRecents(hostId, from, to);
+  useNavStore.getState().movePaths(hostId, from, to);
+  pathsMoved.emit({ hostId, from, to });
   const patch: { filePins?: ByHost; favouriteFiles?: ByHost } = {};
   for (const kind of ['dir', 'file'] as const) {
     const all = held(kind);
@@ -78,11 +96,11 @@ export async function pathMoved(hostId: string, from: string, to: string | null)
   if (Object.keys(patch).length > 0) await usePreferencesStore.getState().update(patch);
 }
 
-/** The folder or file a surface was last showing; the Files tab reopens there. */
-export interface LastShown {
+/** A folder open in the Files tab and how far it is scrolled. */
+export interface TrailStep {
   hostId: string;
   path: string;
-  kind: 'dir' | 'file';
+  top: number;
 }
 
 interface Nav {
@@ -91,7 +109,8 @@ interface Nav {
   location: Record<string, string>;
   /** The folders open in each host's tree. */
   expanded: Record<string, string[]>;
-  last: LastShown | null;
+  /** The folders open in the Files tab, outermost first; empty at its top level. */
+  trail: TrailStep[];
   /** The host the Files top level shows. */
   host: string | null;
   /** The phone's Recently edited by agents section is unfolded. */
@@ -100,12 +119,17 @@ interface Nav {
 
 interface NavState extends Nav {
   noteOpened(hostId: string, path: string): void;
-  moveRecents(hostId: string, from: string, to: string | null): void;
+  /** `from` became `to`, or went (`null`): recents and the trail follow, and the trail ends at a folder that went. */
+  movePaths(hostId: string, from: string, to: string | null): void;
   /** Root the tree at `path` on `hostId`. */
   setLocation(hostId: string, path: string): void;
   setExpanded(hostId: string, paths: string[]): void;
-  /** The screen to reopen; null once the user is back at the top level. */
-  setLast(last: LastShown | null): void;
+  /** Open a folder at the end of the trail. */
+  trailPush(hostId: string, path: string): void;
+  /** Keep the trail up to and including `index`; -1 is the top level. */
+  trailCutTo(index: number): void;
+  /** Remember how far the folder at `index` is scrolled. Kept in memory until the trail next changes. */
+  trailSetTop(index: number, top: number): void;
   setHost(hostId: string): void;
   setRecentEditsOpen(open: boolean): void;
   _reset(): void;
@@ -120,7 +144,7 @@ function readNav(): Nav {
       recents: nav.recents ?? {},
       location: nav.location ?? {},
       expanded: nav.expanded ?? {},
-      last: nav.last ?? null,
+      trail: readTrail(nav.trail),
       host: nav.host ?? null,
       recentEditsOpen: nav.recentEditsOpen ?? false,
     };
@@ -131,11 +155,24 @@ function readNav(): Nav {
   }
 }
 
+function readTrail(value: unknown): TrailStep[] {
+  if (value === undefined) return [];
+  const sound =
+    Array.isArray(value) &&
+    value.every(
+      (s) =>
+        typeof s?.hostId === 'string' && typeof s.path === 'string' && typeof s.top === 'number',
+    );
+  if (sound) return value as TrailStep[];
+  console.error('stored folder trail unreadable, dropped');
+  return [];
+}
+
 const NO_NAV: Nav = {
   recents: {},
   location: {},
   expanded: {},
-  last: null,
+  trail: [],
   host: null,
   recentEditsOpen: false,
 };
@@ -153,13 +190,19 @@ export const useNavStore = createAccountStore<NavState>((set, get) => ({
     set({ recents });
     saveNav({ ...get(), recents });
   },
-  moveRecents(hostId, from, to) {
+  movePaths(hostId, from, to) {
     const recents = {
       ...get().recents,
       [hostId]: moved(get().recents[hostId] ?? [], from, to),
     };
-    set({ recents });
-    saveNav({ ...get(), recents });
+    const after = pathAfter(hostId, from, to);
+    const gone = get().trail.findIndex((s) => after(s.hostId, s.path) === null);
+    const trail = (gone < 0 ? get().trail : get().trail.slice(0, gone)).map((s) => ({
+      ...s,
+      path: after(s.hostId, s.path)!,
+    }));
+    set({ recents, trail });
+    saveNav({ ...get(), recents, trail });
   },
   setLocation(hostId, path) {
     const location = { ...get().location, [hostId]: path };
@@ -171,9 +214,18 @@ export const useNavStore = createAccountStore<NavState>((set, get) => ({
     set({ expanded });
     saveNav({ ...get(), expanded });
   },
-  setLast(last) {
-    set({ last });
-    saveNav({ ...get(), last });
+  trailPush(hostId, path) {
+    const trail = [...get().trail, { hostId, path, top: 0 }];
+    set({ trail });
+    saveNav({ ...get(), trail });
+  },
+  trailCutTo(index) {
+    const trail = get().trail.slice(0, index + 1);
+    set({ trail });
+    saveNav({ ...get(), trail });
+  },
+  trailSetTop(index, top) {
+    set({ trail: get().trail.map((s, i) => (i === index ? { ...s, top } : s)) });
   },
   setHost(host) {
     set({ host });

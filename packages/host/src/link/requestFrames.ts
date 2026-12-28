@@ -137,7 +137,7 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
       'patch.host_files.request': (event, sender) =>
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
-          projectRoots: () => folderRegistry.roots(),
+          projects: () => folderRegistry.list(),
           recentChanges: () => daemon.agentChanges.list(),
           changed: (path, version) =>
             daemon.events.emit({
