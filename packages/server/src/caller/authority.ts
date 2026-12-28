@@ -47,6 +47,10 @@ export function accessOf(method: string, route: string): RouteAccess | undefined
   return undefined;
 }
 
+/** Whether the table opens this route to a host. */
+export const admitsHost = (access: RouteAccess | undefined): boolean =>
+  access !== undefined && access !== 'public' && withStance(access).scopes.includes('host');
+
 const registered = new WeakMap<FastifyInstance, Set<string>>();
 
 /** The table keys of every route registered on a server, so a test can find a table entry no route answers to. */
@@ -92,10 +96,7 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
   app.addHook('onReady', async () => {
     const refusing = [...takesNoHost].filter((key) => {
       const [method, route] = key.split(' ') as [string, string];
-      const access = accessOf(method, route);
-      return (
-        access !== undefined && access !== 'public' && withStance(access).scopes.includes('host')
-      );
+      return admitsHost(accessOf(method, route));
     });
     if (refusing.length > 0) {
       throw new Error(

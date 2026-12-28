@@ -13,6 +13,7 @@ import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { admitsHost } from '../src/caller/authority.js';
 import { ROUTES } from '../src/caller/routes.js';
 
 const CLI_SRC = join(dirname(fileURLToPath(import.meta.url)), '../../cli/src');
@@ -150,8 +151,7 @@ describe('CLI server paths', () => {
 function hostMayCall(path: string): boolean {
   return Object.entries(ROUTES).some(
     ([key, access]) =>
-      access !== 'public' &&
-      (access as readonly string[]).includes('host') &&
+      admitsHost(access) &&
       key
         .split(' ')[1]!
         .split('/')
