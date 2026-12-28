@@ -764,12 +764,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The commit is the tag's: a release published onto a tag that exists says only "main".
           # Not this commit's own release, which may publish before this job runs.
+          tags=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -rV)
           last=""; BEFORE=""
-          read -r last BEFORE < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$GITHUB_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true) || true
+          for tag in $tags; do
+            commit=$(git rev-parse "refs/tags/$tag^{commit}")
+            [ "$commit" != "$GITHUB_SHA" ] || continue
+            last=$tag; BEFORE=$commit
+            break
+          done
           echo "last dev release: ${last:-none} at ${BEFORE:-unknown}"
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BEFORE" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- packages/relay-worker packages/relay/src; then
             echo "the relay did not change; not deploying"
