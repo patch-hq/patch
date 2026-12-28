@@ -202,6 +202,8 @@ A link lets a request in without a credential, for a page, frame or media elemen
 
 An image, video or download cannot send a header, so a surface asks for a link to each file it shows: `POST /api/media/links` with its credential and `{paths}` (1 to 200 bare paths) answers `{links, expiresAt}`, each path mapped to the same path with its `?link=`. It takes chat and new-chat draft attachment paths, artifact paths and blob paths; any other is a 400 `not_a_file_path` naming it, and no links are issued. Each link opens its own path, to read, with whatever else is in the query (`?w=`). It expires at the end of the twelve-hour window after the one it was minted in, so a path keeps one address for hours and the browser's copy of the file stays usable. The attachment and blob routes take a surface credential or such a link and answer 401 otherwise, with `credential expired` for a link or credential past its time; a request that carries a credential is judged on it alone.
 
+`?w=<px>` on an artifact, attachment or blob address answers a copy of a still image scaled down to that width. An image of more than about 50 megapixels is not decoded: `?w=` on it is a 413 `too_large`, and its address without `?w=` still serves the original. The server resizes two images at a time and the rest wait.
+
 ## Cross-refs
 
 - Auth/token model: `10-auth.md`

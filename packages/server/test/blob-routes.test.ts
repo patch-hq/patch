@@ -205,6 +205,29 @@ describe('blob routes', () => {
     }
   });
 
+  it('?w= refuses an image with too many pixels to decode; the original is still served', async () => {
+    const bomb = await sharp({
+      create: { width: 9000, height: 6000, channels: 3, background: '#c33' },
+    })
+      .png()
+      .toBuffer();
+    const built = await boot(
+      new FakeBlobHost(() => ({ ok: true, mime: 'image/png', data: bomb.toString('base64') })),
+    );
+    const url = `/api/chats/c1/blob/${SHA}`;
+    const thumb = await built.app.inject({
+      method: 'GET',
+      headers: built.auth,
+      url: `${url}?w=480`,
+    });
+    expect(thumb.statusCode).toBe(413);
+    expect(thumb.json()).toMatchObject({ error: 'too_large' });
+
+    const full = await built.app.inject({ method: 'GET', headers: built.auth, url });
+    expect(full.statusCode).toBe(200);
+    expect(full.rawPayload.equals(bomb)).toBe(true);
+  });
+
   it('rejects a sha that is not a content hash before touching anything', async () => {
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }));
     const built = await boot(link);
