@@ -251,6 +251,29 @@
       "path": "/internal/jobs/j1/disable"
     }
   ],
+  "jobs run j1": [
+    {
+      "method": "POST",
+      "path": "/internal/jobs/j1/run"
+    }
+  ],
+  "jobs test-gate j1": [
+    {
+      "method": "GET",
+      "path": "/internal/jobs"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/jobs/gate-test",
+      "body": {
+        "gate": {
+          "hostId": "h1",
+          "folder": "/f",
+          "command": "./check.sh"
+        }
+      }
+    }
+  ],
   "jobs runs j1 --limit 7": [
     {
       "method": "GET",

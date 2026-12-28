@@ -165,6 +165,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "DELETE /api/hooks/x",
   "POST /api/hooks/x/enable",
   "POST /api/hooks/x/disable",
+  "POST /api/jobs/gate-test {"gate":{"hostId":"h","folder":"/f","command":"true"}}",
   "GET /api/jobs/x/webhooks?limit=1",
   "GET /api/jobs/x/runs?limit=5",
   "GET /api/jobs/x/queue",

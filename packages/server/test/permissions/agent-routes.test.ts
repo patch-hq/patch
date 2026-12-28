@@ -139,6 +139,7 @@ describe('every route, asked for by an agent', () => {
       ['POST', '/api/jobs', { name: 'j', action: { type: 'spawn' }, gate: SCRIPT }],
       ['PATCH', '/api/jobs/j1', { action: SCRIPT }],
       ['POST', '/api/jobs/j1/run', { draft: { action: SCRIPT } }],
+      ['POST', '/api/jobs/gate-test', { gate: SCRIPT }],
       // A host takes the server over with these, the account's signing key among them.
       ['GET', '/api/server-move/keys?moveId=m1', undefined],
       ['POST', '/api/server-move/commit', {}],

@@ -98,7 +98,9 @@ async function stubEditorAux(page: import('@playwright/test').Page): Promise<voi
 // say so — the list's own grouping was the only place either fact was visible
 // (Patch Updates — "patch cant see end condition in job ui").
 test.describe('job editor — end condition chips', () => {
-  test('a pending one-off job shows a One-off chip and no Expired chip', async ({ page }) => {
+  test('a pending one-off job is a One-off in the Job row and has no Expired chip', async ({
+    page,
+  }) => {
     await stubJobs(page, [PENDING_ONE_OFF]);
     await stubEditorAux(page);
     // `**/api/jobs**` above answers the list shape; the editor's own
@@ -114,11 +116,11 @@ test.describe('job editor — end condition chips', () => {
     );
     await page.goto(JOBS_ROUTE);
     await editJob(page, 'parcel');
-    await expect(page.getByTestId('job-editor-oneoff')).toHaveText('One-off');
+    await expect(page.getByTestId('job-kind-oneOff')).toHaveClass(/on/);
     await expect(page.getByTestId('job-editor-expired')).toHaveCount(0);
   });
 
-  test('an expired job shows both an Expired chip and a One-off chip', async ({ page }) => {
+  test('an expired job shows an Expired chip, and is a One-off', async ({ page }) => {
     await stubJobs(page, [EXPIRED_A]);
     await stubEditorAux(page);
     await page.route('**/api/jobs/spent', (route) =>
@@ -131,10 +133,10 @@ test.describe('job editor — end condition chips', () => {
     await page.goto(JOBS_ROUTE);
     await editJob(page, 'spent');
     await expect(page.getByTestId('job-editor-expired')).toHaveText('Expired');
-    await expect(page.getByTestId('job-editor-oneoff')).toHaveText('One-off');
+    await expect(page.getByTestId('job-kind-oneOff')).toHaveClass(/on/);
   });
 
-  test('an ordinary recurring job shows neither chip', async ({ page }) => {
+  test('an ordinary recurring job is Repeats and has no Expired chip', async ({ page }) => {
     await stubJobs(page, [RECURRING]);
     await stubEditorAux(page);
     await page.route('**/api/jobs/bus', (route) =>
@@ -147,7 +149,7 @@ test.describe('job editor — end condition chips', () => {
     await page.goto(JOBS_ROUTE);
     await editJob(page, 'bus');
     await expect(page.getByTestId('job-editor')).toBeVisible();
-    await expect(page.getByTestId('job-editor-oneoff')).toHaveCount(0);
+    await expect(page.getByTestId('job-kind-repeats')).toHaveClass(/on/);
     await expect(page.getByTestId('job-editor-expired')).toHaveCount(0);
   });
 });

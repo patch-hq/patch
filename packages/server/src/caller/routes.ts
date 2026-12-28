@@ -499,6 +499,8 @@ export const ROUTES = {
   'POST /api/jobs/:id/enable': agent(['account'], changeJob('Turn it on')),
   'POST /api/jobs/:id/disable': agent(['account'], changeJob('Turn it off')),
   'POST /api/jobs/:id/run': agent(['account'], tells(runJob)),
+  // A command, which an agent runs only as its own host lets it (`patch jobs test-gate`).
+  'POST /api/jobs/gate-test': agent(['account'], 'never'),
   'PUT /api/jobs/:id/outside-access': agent(['person'], jobOutsideAccess),
   'GET /api/jobs/:id/runs': agent(['account'], readJob('Its past runs')),
   'GET /api/jobs/:id/webhooks': agent(['account'], readJobRequests),

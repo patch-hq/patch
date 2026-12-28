@@ -445,6 +445,7 @@ export interface Received {
 export class RealStack {
   readonly dir: string;
   readonly serverData: string;
+  private readonly keyDir: string;
   readonly hostHome: string;
   readonly fakeDir: string;
   readonly folder: string;
@@ -466,11 +467,15 @@ export class RealStack {
   constructor(private readonly opts: StackOptions) {
     this.dir = join(RUN_ROOT, `${opts.name.slice(0, 8)}${Math.random().toString(36).slice(2, 6)}`);
     this.serverData = join(this.dir, 'server');
+    this.keyDir = join(this.dir, 'keys');
     this.hostHome = join(this.dir, 'host');
     this.fakeDir = join(this.dir, 'fake');
     mkdirSync(this.serverData, { recursive: true });
     mkdirSync(this.hostHome, { recursive: true });
     mkdirSync(this.fakeDir, { recursive: true });
+    mkdirSync(this.keyDir, { recursive: true, mode: 0o700 });
+    // The registry seeded in this process and the server must find the same keys.
+    process.env['PATCH_KEY_DIR'] = this.keyDir;
     mkdirSync(join(this.dir, 'home'), { recursive: true });
     mkdirSync(join(this.dir, 'claude'), { recursive: true });
     mkdirSync(join(this.dir, 'folder'), { recursive: true });
@@ -535,6 +540,7 @@ export class RealStack {
         PORT: String(this.serverPort),
         HOST: '127.0.0.1',
         PATCH_DATA_DIR: this.serverData,
+        PATCH_KEY_DIR: this.keyDir,
         PATCH_INTERNAL_TOKEN: TOKEN,
         HOME: join(this.dir, 'home'),
       },
@@ -793,7 +799,10 @@ export class RealStack {
           socketPath: this.socketPath,
           path,
           method,
-          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+          headers: {
+            authorization: `Bearer ${key}`,
+            ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+          },
         },
         (res) => {
           let text = '';

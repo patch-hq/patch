@@ -269,6 +269,7 @@ describe('each kind of caller', () => {
       ['PATCH', '/api/jobs/j1'],
       ['DELETE', '/api/jobs/j1'],
       ['POST', '/api/jobs/j1/run'],
+      ['POST', '/api/jobs/gate-test'],
       ['GET', '/api/hooks'],
       ['POST', '/api/hooks'],
       ['GET', '/api/hooks/h1'],
@@ -347,6 +348,14 @@ describe('a host through its link', () => {
       ['POST', '/api/hooks', 'POST /api/hooks', {}],
       ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id', undefined],
       ['POST', '/api/jobs', 'POST /api/jobs', {}],
+      // A check is a command run on a host unasked, so it is barred from whoever is barred from a draft run.
+      ['POST', '/api/jobs/j1/run', 'POST /api/jobs/:id/run', { draft: {} }],
+      [
+        'POST',
+        '/api/jobs/gate-test',
+        'POST /api/jobs/gate-test',
+        { gate: { hostId: 'host-a', folder: '/', command: 'true' } },
+      ],
       ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
       ['DELETE', '/api/memories/m1', 'DELETE /api/memories/:id', undefined],
       ['GET', '/api/chats/some-chat', 'GET /api/chats/:id', undefined],
