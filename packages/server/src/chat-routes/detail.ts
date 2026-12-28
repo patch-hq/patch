@@ -3,7 +3,7 @@ import { SPECIAL_THREAD_IDS, voiceAppChatRow, type WireEvent } from '@patch/wire
 import { replyForbidden } from '../caller/authority.js';
 import { isHostSide, isVoiceOnly } from '../caller/caller.js';
 import { authed, called } from '../http/authed.js';
-import { knownChat } from './shared.js';
+import { chatToChange, knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const HISTORY_PAGE_MAX = 200;
@@ -42,7 +42,8 @@ export function registerDetailRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (isHostSide(caller) && req.params.id !== SPECIAL_THREAD_IDS.manager) {
         return replyForbidden(req, reply);
       }
-      const row = await knownChat(deps, reply, req.params.id);
+      // An agent reads it only where it reaches the Manager, as `patch_peek` does.
+      const row = await chatToChange(deps, req, reply, caller, req.params.id);
       if (!row) return reply;
       // A voice-only app is shown what its chat list draws and no more (spec/07).
       if (isVoiceOnly(caller)) return reply.code(200).send(voiceAppChatRow(row));

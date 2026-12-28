@@ -92,8 +92,9 @@ export class EditorBridge {
         this.mirror = msg.text;
         this.unsent = false;
         if (msg.id === 0) this.o.edit(() => this.mirror);
-        this.waiting.get(msg.id)?.();
-        this.waiting.delete(msg.id);
+        // Text that arrives after a flush asked holds every change known when it asked, whichever sent it.
+        for (const done of this.waiting.values()) done();
+        this.waiting.clear();
         return;
       case 'cursor':
         this.o.onCursor(msg);
