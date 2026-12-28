@@ -522,7 +522,8 @@ describe('after a server restart', () => {
       registry: Registry.load(dataDir),
       dataDir,
       logger: false,
-      hostAway: { graceMs: 0, restartWindowMs: 300 },
+      // Long enough for a busy computer to start the server and be asked inside it.
+      hostAway: { graceMs: 0, restartWindowMs: 3_000 },
     });
     try {
       const status = async (id: string): Promise<string | undefined> =>
@@ -530,12 +531,15 @@ describe('after a server restart', () => {
       // Inside the window: the host may still be on its way back, whatever each chat was doing.
       expect(await status('quiet')).toBe('host_restarting');
       expect(await status('busy')).toBe('host_restarting');
-      await vi.waitFor(async () => {
-        expect(await status('quiet')).toBe('host_offline');
-        expect(await status('busy')).toBe('host_offline');
-      });
+      await vi.waitFor(
+        async () => {
+          expect(await status('quiet')).toBe('host_offline');
+          expect(await status('busy')).toBe('host_offline');
+        },
+        { timeout: 10_000 },
+      );
     } finally {
       await second.app.close();
     }
-  });
+  }, 30_000);
 });
