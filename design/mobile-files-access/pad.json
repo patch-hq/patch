@@ -1,0 +1,54 @@
+{
+ "screens": [
+  {
+   "id": "chat",
+   "name": "Chat, no files open",
+   "path": "index.html"
+  },
+  {
+   "id": "chat-tabs",
+   "name": "Chat with files open",
+   "path": "chat-tabs.html"
+  },
+  {
+   "id": "file",
+   "name": "A file, chat one tap away",
+   "path": "file.html"
+  },
+  {
+   "id": "open",
+   "name": "Open a file, from + or the menu",
+   "path": "open.html"
+  },
+  {
+   "id": "chat-menu",
+   "name": "Chat: the full menu",
+   "path": "chat-menu.html"
+  },
+  {
+   "id": "new-chat",
+   "name": "New chat: the menu",
+   "path": "new-chat.html"
+  },
+  {
+   "id": "files",
+   "name": "Files tab",
+   "path": "files.html"
+  },
+  {
+   "id": "find",
+   "name": "Find, from anywhere",
+   "path": "find.html"
+  },
+  {
+   "id": "folder",
+   "name": "Folder, tabs stay",
+   "path": "folder.html"
+  },
+  {
+   "id": "before",
+   "name": "Before (today)",
+   "path": "before.html"
+  }
+ ]
+}
