@@ -34,7 +34,6 @@ describe('POST /api/jobs/gate-test', () => {
       dataDir: dir,
       hostLink: link,
       jobsWatch: false,
-      gcalSubscriptions: false,
     });
     const mint = async (surfaceId: string, surfaceKind: 'web' | 'voice-app') => ({
       authorization: `Bearer ${await mintSurfaceCredential({

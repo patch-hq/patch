@@ -227,7 +227,6 @@ describe('through a running server', () => {
       dataDir: dir,
       hostLink: new InProcessHostLink(),
       jobsWatch: false,
-      gcalSubscriptions: false,
     });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
