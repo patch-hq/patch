@@ -12,6 +12,7 @@ import {
 } from '@patch/client';
 import { PermissionDiff } from '../../files/PermissionDiff.js';
 import { useUiStore } from '../../stores/uiStore.js';
+import { PermissionOutcome } from './PermissionOutcome.js';
 import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
 import { rendererFor } from './tools/toolRenderers.js';
 import {
@@ -245,25 +246,7 @@ export function PermissionCard({
           ) : null}
         </div>
       ) : null}
-      {resolved && !isScreen ? (
-        <p
-          className="permission-outcome"
-          data-testid="permission-outcome"
-          data-state={resolved === 'approve' && !entry.permissionCancelled ? 'ok' : undefined}
-        >
-          {resolved === 'approve'
-            ? entry.permissionCancelled
-              ? 'Not run: the turn was stopped before your approval arrived'
-              : runState === 'running'
-                ? 'Approved · running'
-                : runState === 'done'
-                  ? 'Approved · done'
-                  : runState === 'failed'
-                    ? 'Approved · failed'
-                    : 'Approved'
-            : 'Denied'}
-        </p>
-      ) : null}
+      {resolved && !isScreen ? <PermissionOutcome entry={entry} run={runState} /> : null}
     </div>
   );
 }

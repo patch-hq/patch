@@ -1,6 +1,5 @@
 // A chat's own webhook subscriptions (spec/08 § Subscriptions): the records it owns that listen on a
-// webhook or a group. The Subscribed rows under the chat header and the Allow card above the
-// composer read the same list, so answering the card moves the row without a second request.
+// webhook or a group. The Subscribed rows under the chat header read it.
 
 import { createAccountStore } from '@patch/client';
 import type { WebhookSubscriptionRow } from '@patch/wire/jobs';

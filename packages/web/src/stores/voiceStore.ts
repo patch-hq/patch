@@ -15,6 +15,7 @@
 // end / read its sessionId without importing the audio module.
 
 import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';
+import type { SensitiveCard } from '@patch/wire';
 import { createCallRecordSlice } from '@patch/client';
 import { pausedClock } from '@patch/wire/audio';
 import {
@@ -172,6 +173,8 @@ export interface VoicePermission {
   chatId: string;
   /** Human-readable summary of what's being requested. */
   summary: string;
+  /** A sensitive action's card. Only a tap answers it, never a spoken yes. */
+  sensitive?: SensitiveCard;
 }
 
 interface VoiceState extends CallStore {

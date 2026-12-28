@@ -82,7 +82,6 @@ import { useFrontChatReport } from './lib/frontChat.js';
 import {
   type Connection,
   isHidden,
-  changeNow,
   useChatStore,
   useBatchView,
   requirePreferences,
@@ -644,35 +643,7 @@ export function AppShell(): JSX.Element {
       <SignInApprovalPrompt />
       <TimeZoneOffer />
       <VoiceNoteOverlay />
-      <VoicePermissionBanner
-        onRespond={(requestId, approve) => {
-          try {
-            const perm = useVoiceStore.getState().permission;
-            if (!perm || perm.requestId !== requestId) {
-              throw new Error(`no voice permission for request ${requestId}`);
-            }
-            changeNow('chat.answer', {
-              type: 'chat.permission_response',
-              chatId: perm.chatId,
-              requestId,
-              approve,
-              decision: approve ? 'approve' : 'deny',
-            });
-            // Tapping Approve/Deny on the in-voice banner must resolve the
-            // SAME pending request the inline message-list card shows — not
-            // just dismiss the banner. Optimistically flip the inline card
-            // (the host's `chat.permission_response` echo settles it too,
-            // and resolvePermission is idempotent), mirroring the inline and
-            // right-rail tap paths. The voiceStore permission carries the
-            // chatId since the banner only forwards requestId/approve.
-            useChatStore
-              .getState()
-              .resolvePermission(perm.chatId, requestId, approve ? 'approve' : 'deny');
-          } catch (e) {
-            pushError(errorCopy.failed('permission'), { detail: e as Error });
-          }
-        }}
-      />
+      <VoicePermissionBanner />
       <ShortcutCheatSheet />
       <ErrorToasts />
       <SnoozeSheet />

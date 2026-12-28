@@ -10,7 +10,6 @@ import { ListeningTab, listeners } from '../src/components/webhooks/ListeningTab
 import { Seg } from '../src/components/webhooks/Seg';
 import WebhookScreen from '../app/webhooks/[id]';
 import { SubscribedRows } from '../src/components/chat/SubscribedRows';
-import { SubscriptionAskCards } from '../src/components/chat/SubscriptionAskCard';
 import { subscriptionsOf, useSubscriptionsStore } from '../src/stores/subscriptionsStore';
 import { api } from '../src/api/rest';
 import { clearDeviceCopies } from '@patch/client';
@@ -37,7 +36,6 @@ vi.mock('../src/api/rest', () => ({
     webhookRequest: vi.fn(),
     rotateSecret: vi.fn(),
     endPreviousSecret: vi.fn(),
-    answerWebhookSubscription: vi.fn(),
   },
 }));
 
@@ -495,49 +493,6 @@ describe('a chat’s subscriptions', () => {
     expect(api.listWebhookSubscriptions).toHaveBeenCalledTimes(2);
     r.unmount();
     vi.useRealTimers();
-  });
-
-  it('asks above the composer for one not allowed yet, and Allow turns it into a row', async () => {
-    const waiting = sub('s1', {
-      pending: true,
-      webhook: undefined,
-      group: { id: 'g1', name: 'Personal messages' },
-    });
-    serve(waiting);
-    vi.mocked(api.answerWebhookSubscription).mockImplementation((async () => {
-      serve({ ...waiting, pending: false });
-      return { state: 'allowed' };
-    }) as never);
-    const rows = renderRN(<SubscribedRows chatId="c1" />);
-    const card = renderRN(<SubscriptionAskCards chatId="c1" />);
-    await flush();
-    expect(hasText(card.root, 'Personal messages')).toBe(true);
-    expect(hasText(card.root, ' webhooks for Delivery updates from Royal Mail?')).toBe(true);
-    expect(hasText(card.root, 'Refuse')).toBe(true);
-    await actAsync(() =>
-      findHost(card.root, byTestId('webhook-subscription-allow')).props.onPress(),
-    );
-    await flush();
-    expect(api.answerWebhookSubscription).toHaveBeenCalledWith('s1', 'allow');
-    expect(findAllHost(card.root, byTestId('webhook-subscription-card'))).toHaveLength(0);
-    expect(findAllHost(rows.root, byTestId('subscribed-row'))).toHaveLength(1);
-  });
-
-  it('Refuse sends the deny, and an answer that fails is said on the card', async () => {
-    serve(sub('s1', { pending: true }));
-    vi.mocked(api.answerWebhookSubscription).mockRejectedValue(new Error('not allowed'));
-    const rows = renderRN(<SubscribedRows chatId="c1" />);
-    const card = renderRN(<SubscriptionAskCards chatId="c1" />);
-    await flush();
-    expect(hasText(card.root, 'Phone')).toBe(true);
-    expect(hasText(card.root, ' webhook for Delivery updates from Royal Mail?')).toBe(true);
-    await actAsync(() =>
-      findHost(card.root, byTestId('webhook-subscription-deny')).props.onPress(),
-    );
-    await flush();
-    expect(api.answerWebhookSubscription).toHaveBeenCalledWith('s1', 'deny');
-    expect(textOf(findHost(card.root, byTestId('webhook-subscription-error')))).toBe('not allowed');
-    rows.unmount();
   });
 
   it('keeps what it last knew and records a failed read', async () => {

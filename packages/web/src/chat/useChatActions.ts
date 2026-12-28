@@ -86,8 +86,8 @@ export function useChatActions(
     [ws, chatId, pushError, resolvePermission],
   );
 
-  // A one-off sweep of what is outstanding now. Question cards are skipped: no
-  // blanket approval can honestly answer them.
+  // A one-off sweep of what is outstanding now. Question cards and sensitive
+  // actions are skipped: no blanket approval can honestly answer them.
   const handleApproveAllPending = useCallback((): void => {
     timelineRef.current
       .filter(isSweepablePermission)

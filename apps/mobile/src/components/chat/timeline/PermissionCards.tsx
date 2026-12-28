@@ -1,9 +1,10 @@
 import React from 'react';
 import { ASK_USER_QUESTION } from '@patch/wire';
-import { type ChatEventEntry } from '@patch/client';
+import { answerPermission, type ChatEventEntry } from '@patch/client';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
+import { SensitiveCard } from '../SensitiveCard';
 import { PermissionOptions } from './PermissionOptions';
 import { PermissionOutcome } from './PermissionOutcome';
 import { QuestionPermission } from './QuestionPermission';
@@ -22,6 +23,22 @@ export function PermissionItem({
     return <ScreenControlPermission chatId={chatId} entry={entry} />;
   }
   const resolved = entry.permissionResolved;
+  const { requestId, permissionSensitive: card } = entry;
+  if (card) {
+    return resolved ? (
+      <SensitiveCard
+        card={card}
+        outcome={<PermissionOutcome chatId={chatId} entry={entry} resolved={resolved} />}
+      />
+    ) : (
+      <SensitiveCard
+        card={card}
+        onAnswer={
+          requestId ? (answer) => answerPermission({ chatId, requestId }, answer) : undefined
+        }
+      />
+    );
+  }
   return (
     <Group
       testID={resolved ? 'permission-resolved' : 'permission'}

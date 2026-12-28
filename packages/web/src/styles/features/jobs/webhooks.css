@@ -229,8 +229,7 @@
   background: var(--bg-elevated);
   box-shadow: var(--shadow);
 }
-.wh-gedit-h,
-.wh-card-h {
+.wh-gedit-h {
   margin: 0 0 10px;
   font-size: var(--text-sm);
   font-weight: 600;
@@ -466,41 +465,6 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.wh-accsel {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  margin: 0 0 var(--space-lg);
-  font-size: var(--text-sm);
-}
-.wh-card-h {
-  padding: 14px var(--space-lg) 0;
-}
-.wh-run {
-  display: flex;
-  align-items: center;
-  gap: var(--space-lg);
-  padding: 10px var(--space-lg);
-  border-top: 1px solid var(--line-soft);
-  font-size: var(--text-sm);
-}
-.wh-run-name {
-  min-width: 180px;
-  font-weight: 500;
-}
-.wh-run-sub {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-min);
-}
-.wh-add {
-  padding: var(--space-md) var(--space-lg);
-  border-top: 1px solid var(--line-soft);
-}
-.wh-add select,
 .wh-form select {
   box-sizing: border-box;
   max-width: 100%;
@@ -630,23 +594,6 @@
   .wh-head > .btn {
     flex: 1;
     justify-content: center;
-  }
-  .wh-accsel {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-sm);
-  }
-  .wh-run {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-  .wh-run-name {
-    min-width: 0;
-    flex: 1;
-  }
-  .wh-run-sub {
-    order: 3;
-    flex-basis: 100%;
   }
   .wh-detail {
     padding: var(--space-xs) var(--space-md) var(--space-md);

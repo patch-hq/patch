@@ -14,6 +14,7 @@ import { MessageEntry } from './MessageEntry.js';
 import { InboundRow } from './InboundRow.js';
 import { stripVoiceTag } from './NoticeLines.js';
 import { PermissionCard } from './PermissionCard.js';
+import { SensitivePermission } from './SensitivePermission.js';
 import { SystemLines } from './SystemLine.js';
 import { ToolCall } from './tools/ToolCall.js';
 import { ToolResult } from './tools/toolResult.js';
@@ -161,6 +162,9 @@ export const TimelineEntry = memo(function TimelineEntry({
           onActivity={onQuestionActivity}
         />
       );
+    }
+    if (entry.permissionSensitive) {
+      return <SensitivePermission chatId={chatId} entry={entry} card={entry.permissionSensitive} />;
     }
     return (
       <PermissionCard

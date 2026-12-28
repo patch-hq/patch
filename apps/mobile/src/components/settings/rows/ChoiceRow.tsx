@@ -8,7 +8,10 @@ import {
 } from '@patch/wire/settings';
 import { OptionPicker } from '../../OptionPicker';
 import { Row } from '../../ui/Row';
-import { saveSettings } from '@patch/client';
+import { chooseOption, saveSettings } from '@patch/client';
+import { confirm } from '../../../lib/dialogs';
+import { Text } from 'react-native';
+import { useTheme } from '../../../lib/theme';
 import { Chips } from '../ui';
 import type { RowProps } from './shared';
 
@@ -21,19 +24,26 @@ export function ChoiceRow({
   settings,
   disabled,
 }: RowProps<ChoiceEntry>): React.ReactElement {
+  const colors = useTheme();
   const options = choiceOptions(entry, settings);
   const saved = String(readValue(entry, settings));
   const byKey = new Map(options.map((o) => [String(o.value), o]));
   const label = (key: string): string => byKey.get(key)?.label ?? key;
   const select = (key: string): void => {
     const option = byKey.get(key);
-    if (option !== undefined) {
-      void saveSettings(entry.label, writeValue(entry, settings, option.value));
-    }
+    if (option === undefined) return;
+    void chooseOption(
+      option,
+      readValue(entry, settings),
+      ({ title, message, action }) => confirm(title, action, message),
+      (value) => saveSettings(entry.label, writeValue(entry, settings, value)),
+    );
   };
   const asPicker =
     (entry.control?.phone ?? (options.length > CHIP_LIMIT ? 'picker' : 'chips')) === 'picker';
-  const subtitle = hintOf(entry, settings);
+  const hint = hintOf(entry, settings);
+  const warned = (key: string): boolean => byKey.get(key)?.confirm !== undefined;
+  const subtitle = hint && warned(saved) ? <Text style={{ color: colors.red }}>{hint}</Text> : hint;
   if (asPicker) {
     return (
       <Row
@@ -64,6 +74,7 @@ export function ChoiceRow({
             ? (key) => byKey.get(key)?.hint ?? ''
             : undefined
         }
+        dangerOf={warned}
         disabled={disabled}
         testIDPrefix={id}
         labelPrefix={entry.label}
