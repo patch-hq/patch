@@ -184,6 +184,37 @@ describe('a chat that needs the user', () => {
     expect(t.pushed).toHaveLength(1);
   });
 
+  it('is not an error when the chat is answered while its requests are being read', async () => {
+    const r = await stateRig();
+    const errors: unknown[] = [];
+    const logger = { warn: () => {}, error: (...a: unknown[]) => void errors.push(a) };
+    const notifier = new NeedsYouNotifier({
+      db: r.store.db,
+      chats: r.state,
+      router: { route: async () => {} },
+      openRequests: async () => {
+        await r.observe(hostSnapshot('c1', {}));
+        await r.observe(frame('c1'));
+        await r.state.settled();
+        return [];
+      },
+      bell: () => {},
+      isSnoozed: () => false,
+      reminderMinutes: () => 30,
+      logger,
+      now: Date.now,
+    });
+    running.push(notifier);
+    await r.observe({ type: 'chat.spawned', hostId: 'h1', chatId: 'c1', folder: '/p' });
+    await r.observe(hostSnapshot('c1', { declaredQuestion: true }));
+    const f = frame('c1');
+    await r.observe(f);
+    await r.state.settled();
+    notifier.observe(f);
+    await pause(50);
+    expect(errors).toEqual([]);
+  });
+
   it('is not pushed to when it is archived, or is a special thread', async () => {
     const t = await rigWith(() => 30);
     await t.asks('c1', list, { status: 'archived' });
