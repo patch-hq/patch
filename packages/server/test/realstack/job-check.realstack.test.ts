@@ -103,11 +103,15 @@ check(
     expect(tried.body).toMatchObject({ result: 'skip', reason: 'not yet' });
 
     const id = await createJob(c, 'sleep 2; echo "5 new photos"');
-    const fired = await st.hostControl<{ fireId: string }>(
-      chat,
-      'POST',
-      `/internal/jobs/${id}/run`,
-    );
+    const run = () => st.hostControl<{ fireId: string }>(chat, 'POST', `/internal/jobs/${id}/run`);
+    // Not this chat's own job: a person has to let agents reach past their chat first.
+    expect((await run()).status).toBe(403);
+    expect((await st.api('PATCH', '/api/settings', { agentsControlChats: true })).status).toBe(200);
+    let fired = await run();
+    await until('the host to hear of the switch', 20_000, async () => {
+      if (fired.status === 403) fired = await run();
+      return fired.status !== 403;
+    });
     c.note('fired', fired);
     expect(fired.status).toBe(200);
     expect(fired.body.fireId).toBeTruthy();

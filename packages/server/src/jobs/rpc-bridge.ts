@@ -154,8 +154,8 @@ async function handle(
         }
         return reply(logs.readWebhooks(event.jobId, event.limit ?? 50));
       default: {
-        const unknown: never = event.op;
-        refuse('invalid_input', `unknown op: ${String(unknown)}`);
+        const unknown: never = event;
+        refuse('invalid_input', `unknown op: ${(unknown as { op: string }).op}`);
       }
     }
   } catch (err) {
