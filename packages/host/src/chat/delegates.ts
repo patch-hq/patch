@@ -38,7 +38,7 @@ export interface DelegateSummary {
  * the parent's job). Fully-qualified MCP ids, same form as the user's own Tools-panel toggle (wire's
  * `patchToolId`).
  */
-const DISALLOWED_PATCH_TOOLS = [
+export const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_notify',
   'mcp__patch__patch_report',
   'mcp__patch__patch_call',
@@ -300,10 +300,10 @@ export class Delegates {
         permissionMode: start.permissionMode,
         ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
         prompt: opts.prompt,
+        disabledTools: start.disallowedTools,
         subagent: {
           parentChatId: opts.parentChatId,
           label,
-          ...(start.disallowedTools.length ? { disallowedTools: start.disallowedTools } : {}),
           ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
         },
       });
@@ -402,9 +402,6 @@ export class Delegates {
     const sub = this.own(parentChatId, id);
     const state = this.host.chatState.get(id);
     if (!sub || !state) return undefined;
-    // What it could not use as a subagent stays off, now on the chat's own list.
-    const off = [...new Set([...(state.disabledTools ?? []), ...(sub.disallowedTools ?? [])])];
-    if (off.length > 0) state.disabledTools = off;
     this.host.metaStore.update(id, (m) => {
       const { subagent: _s, ...rest } = m;
       return {
@@ -447,13 +444,6 @@ export class Delegates {
     if (!sub) return;
     if (sub.userPaused) this.patch(chatId, ({ userPaused: _u, ...rest }) => rest);
     this.changed(chatId);
-  }
-
-  /** The chat's disabled tools, widened for a subagent: talking to the user is its parent's job. */
-  disabledTools(chatId: string, base: string[] | undefined): string[] | undefined {
-    const sub = this.host.chatState.get(chatId)?.subagent;
-    if (!sub) return base;
-    return [...(base ?? []), ...(sub.disallowedTools ?? []), ...DISALLOWED_PATCH_TOOLS];
   }
 
   /** What a subagent's system prompt adds: its final reply already reaches the parent. */

@@ -47,7 +47,7 @@ export function wantedSpec(
   return {
     cwd: state.folder,
     accountId: state.preferredAccountId ?? '',
-    disabledTools: host.disabledTools(chatId, state.disabledTools) ?? [],
+    disabledTools: host.disabledTools(chatId) ?? [],
     systemPrompt: [
       prompts.text('agent.system-prompt'),
       joinAppended(host.appendedPromptFor(chatId)),

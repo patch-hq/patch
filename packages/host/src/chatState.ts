@@ -344,8 +344,6 @@ export interface ChatSubagentInfo {
   runStartedAt?: number;
   /** The current run is a follow-up wake of a settled subagent. */
   followUp?: boolean;
-  /** Tools the parent withheld from this subagent. */
-  disallowedTools?: string[];
   /** The parent's tool-use id for the patch_agent call that created this subagent. */
   callId?: string;
   /** The user paused it: idle and alive, not settled, until a turn runs again. */
@@ -412,7 +410,7 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     ...(meta.preferredAccountId !== undefined
       ? { preferredAccountId: meta.preferredAccountId }
       : {}),
-    disabledTools: meta.disabledTools,
+    disabledTools: meta.disabledTools ?? meta.subagent?.disallowedTools,
     nextSeq: meta.nextSeq,
     pinned: meta.pinned ?? false,
     pinnedAt: meta.pinnedAt ?? null,
