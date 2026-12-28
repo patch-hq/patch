@@ -196,7 +196,6 @@ function ArtifactBody({
   error: string | null;
   rev: number;
 }): React.ReactElement {
-  const colors = useTheme();
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const message = error ?? loadError;
   const view = useLoadView({
