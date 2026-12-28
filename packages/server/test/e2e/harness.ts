@@ -591,7 +591,7 @@ function routeInboundFrame(
       return;
     case 'patch.host_files.request':
       void handleHostFilesRequest(event, send, silent, event.hostId, {
-        projectRoots: () => [],
+        projects: () => [],
         recentChanges: () => daemon.agentChanges.list(),
         changed: () => {},
         saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),
