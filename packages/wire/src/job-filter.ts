@@ -1,9 +1,11 @@
-// Structured narrowing for the Jobs list (spec/14 § Jobs view).
+// Structured narrowing for the Jobs list (spec/14 § Jobs view, spec/15 § Jobs screen).
 //
 // A filter: criteria in, list out. It answers what the free-text field cannot
 // — "which of these are switched off", "which of these are webhooks" — and
 // composes with it by AND. Kept out of the JSX so the rule is one testable
-// function, the way jobGroups.ts holds the grouping rule.
+// function, the way job-groups.ts holds the grouping rule.
+
+import { compactModelLabel } from './modelLabel.js';
 
 export type JobStatusFilter = 'all' | 'enabled' | 'disabled';
 export type JobTriggerFilter = 'all' | 'schedule' | 'follows' | 'webhook';
@@ -44,8 +46,17 @@ export const NO_JOB_FILTER: JobFilter = { status: 'all', trigger: 'all', model: 
 /** The only fields the filter looks at — anything Job-shaped will do. */
 export interface FilterableJob {
   enabled: boolean;
-  trigger: { type: string };
-  action?: { type: string; model?: string | undefined };
+  trigger?: { type?: string | undefined } | undefined;
+  action?: { type?: string | undefined; model?: string | undefined } | undefined;
+}
+
+/** How many axes the filter is narrowing on. */
+export function activeJobFilters(filter: JobFilter): number {
+  return [
+    filter.status !== NO_JOB_FILTER.status,
+    filter.trigger !== NO_JOB_FILTER.trigger,
+    filter.model !== NO_JOB_FILTER.model,
+  ].filter(Boolean).length;
 }
 
 /** Action types whose chat runs on a model (spec/08 § Action). */
@@ -53,20 +64,26 @@ function carriesModel(job: FilterableJob): boolean {
   return job.action?.type === 'spawn' || job.action?.type === 'ensure';
 }
 
-/** The distinct models the given jobs pin, sorted, for the model control. */
-export function jobModels(jobs: readonly FilterableJob[]): string[] {
-  const ids = new Set<string>();
-  for (const j of jobs) if (carriesModel(j) && j.action?.model) ids.add(j.action.model);
-  return [...ids].sort();
-}
-
-/** True when some job runs a model-carrying action with no model stored. */
-export function hasUnsetModelJob(jobs: readonly FilterableJob[]): boolean {
-  return jobs.some((j) => carriesModel(j) && !j.action?.model);
+/**
+ * The model control's options after "all": every pinned model, "no model set" when
+ * some job has none, and the current choice even once no job carries it.
+ */
+export function jobModelOptions(
+  jobs: readonly FilterableJob[],
+  selected: JobModelFilter,
+): Array<{ value: JobModelFilter; label: string }> {
+  const running = jobs.filter(carriesModel);
+  const ids = new Set(running.map((j) => j.action?.model || UNSET_MODEL));
+  if (selected !== ALL_MODELS) ids.add(selected);
+  const unset = ids.delete(UNSET_MODEL);
+  return [
+    ...[...ids].sort().map((id) => ({ value: id, label: compactModelLabel(id) })),
+    ...(unset ? [{ value: UNSET_MODEL, label: 'No model set' }] : []),
+  ];
 }
 
 /** Keep the jobs that satisfy every axis of the filter. */
-export function filterJobs<T extends FilterableJob>(jobs: readonly T[], filter: JobFilter): T[] {
+export function narrowJobs<T extends FilterableJob>(jobs: readonly T[], filter: JobFilter): T[] {
   return jobs.filter(
     (job) =>
       matchesStatus(job, filter.status) &&
@@ -83,8 +100,8 @@ function matchesStatus(job: FilterableJob, status: JobStatusFilter): boolean {
 function matchesTrigger(job: FilterableJob, trigger: JobTriggerFilter): boolean {
   if (trigger === 'all') return true;
   if (trigger === 'schedule')
-    return job.trigger.type === 'cron' || job.trigger.type === 'recurrence';
-  return job.trigger.type === trigger;
+    return job.trigger?.type === 'cron' || job.trigger?.type === 'recurrence';
+  return job.trigger?.type === trigger;
 }
 
 function matchesModel(job: FilterableJob, model: JobModelFilter): boolean {
