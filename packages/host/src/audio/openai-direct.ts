@@ -76,10 +76,9 @@ class OpenAIDirectAdapter implements EngineAdapter {
   /** The voice's words in the chat, one message per reply. */
   private readonly replyTurns = new Map<string, VoiceTurnWriter>();
   /**
-   * The user is speaking or their words have not landed: the voice's words wait,
-   * so the chat reads in order (what was said, then what was answered).
+   * The voice's words, while the user is speaking or their words have not landed:
+   * the chat reads in order (what was said, then what was answered).
    */
-  private userPending = false;
   private readonly heldReplies = new Map<string, AudioDirectTranscriptEvent>();
 
   constructor(
@@ -178,10 +177,6 @@ class OpenAIDirectAdapter implements EngineAdapter {
     return this.host.getState() === 'listening';
   }
 
-  awaitingWords(): boolean {
-    return this.userPending;
-  }
-
   reloadTools(): string {
     return 'the voice keeps the tools it started the call with; the next call has the new ones';
   }
@@ -214,10 +209,10 @@ class OpenAIDirectAdapter implements EngineAdapter {
     // anything else when the user cut it off.
     if (this.host.getState() === 'speaking' && next !== 'speaking') {
       if (next === 'listening') this.host.call.approval.replyEnded();
-      else this.host.call.approval.replyCut({ finished: false, leftMs: 0 });
+      else this.host.call.approval.drop();
     }
     this.host.noteState(next);
-    if (next === 'transcribing') this.userPending = true;
+    if (next === 'transcribing') this.host.userSpeaking();
     if (next !== 'connecting' && !this.host.live) this.host.attachCall();
     else this.host.call.flush();
   }
@@ -248,25 +243,18 @@ class OpenAIDirectAdapter implements EngineAdapter {
     }
     turn?.set(frame.text);
     if (!frame.final) return;
-    turn?.finish();
     this.userTurns.delete(frame.itemId);
-    if (frame.text !== '') {
-      this.host.countTurn();
-      // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-      this.host.answerPermission(frame.text);
-    }
+    this.host.userSaid(frame.text, turn && { turn });
     this.releaseHeldReplies();
   }
 
   private releaseHeldReplies(): void {
-    this.userPending = false;
-    this.host.wordsSettled();
     for (const held of this.heldReplies.values()) this.onReplyWords(held);
     this.heldReplies.clear();
   }
 
   private onReplyWords(frame: AudioDirectTranscriptEvent): void {
-    if (this.userPending) {
+    if (this.host.awaitingWords) {
       this.heldReplies.set(frame.itemId, frame);
       return;
     }

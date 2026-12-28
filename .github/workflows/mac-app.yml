@@ -29,7 +29,7 @@ run-name: mac app ${{ inputs.sha }}
 
 on:
   workflow_dispatch:
-    inputs: &inputs
+    inputs:
       run:
         description: The release.yml run whose signed host the app carries
         type: string
@@ -38,18 +38,12 @@ on:
         description: The full commit that run released
         type: string
         required: true
-      rehearsal:
-        description: Do everything with the real keys, and publish nothing
-        type: boolean
-        default: false
-  workflow_call:
-    inputs: *inputs
 
 permissions:
   contents: read
 
 concurrency:
-  group: mac-app${{ inputs.rehearsal && format('-{0}', github.run_id) || '' }}
+  group: mac-app
   cancel-in-progress: false
 
 # A download that has stalled is dropped after 20 seconds and tried again by the checkout
@@ -70,7 +64,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
           SHA: ${{ inputs.sha }}
-          REHEARSAL: ${{ inputs.rehearsal }}
         run: |
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$RUN" =~ ^[0-9]+$ ]] || { echo "not a commit and a run" >&2; exit 1; }
@@ -79,8 +72,6 @@ jobs:
             echo "run $RUN is $path for $of, not a release of $SHA" >&2
             exit 1
           fi
-          # A branch's rehearsal takes its own commit, on GitHub's machines.
-          if [ "$REHEARSAL" = true ] && [ "$SHA" = "$GITHUB_SHA" ]; then exit 0; fi
           where=$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)
           case "$where" in
             ahead | identical) ;;
@@ -165,6 +156,9 @@ jobs:
 
   sign:
     needs: [build]
+    environment:
+      name: release
+      deployment: false
     # A job of its own, in its own throwaway VM on main, so no dependency code runs
     # where the certificate is.
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
@@ -359,7 +353,6 @@ jobs:
 
   released:
     needs: [verify]
-    if: ${{ !inputs.rehearsal }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -389,17 +382,18 @@ jobs:
           fi
 
   publish:
-    needs: [verify, released]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && (inputs.rehearsal || needs.released.outputs.published == 'true') }}
+    needs: [released]
+    if: needs.released.outputs.published == 'true'
+    environment:
+      name: release
+      deployment: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
     # Never while release.yml is publishing: the newest release must stay the newest.
     concurrency:
-      group: publish${{ inputs.rehearsal && format('-{0}', github.run_id) || '' }}
+      group: publish
       cancel-in-progress: false
-    env:
-      NAMESPACE: ${{ inputs.rehearsal && 'patch-release-rehearsal' || 'patch-release' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -424,7 +418,7 @@ jobs:
           tag=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft \
             --jq '.[] | select(.isDraft | not) | .tagName | select(startswith("dev-"))' | sort -V | tail -1)
           bash scripts/gh-retry.sh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
-          bash scripts/check-release.sh assets "${tag#dev-}" patch-release
+          bash scripts/check-release.sh assets "${tag#dev-}"
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - name: Put the app in it and sign its manifest again
         env:
@@ -437,11 +431,10 @@ jobs:
           printf '%s\n' "$RELEASE_KEY" > "$keys/release.key"
           unset RELEASE_KEY
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
-            node scripts/sign-release.mjs assets --mac-app app ${{ inputs.rehearsal && '--rehearsal' || '' }}
+            node scripts/sign-release.mjs assets --mac-app app
       - name: Verify the signature and every file against the committed key
-        run: bash scripts/check-release.sh assets "${TAG#dev-}" "$NAMESPACE"
+        run: bash scripts/check-release.sh assets "${TAG#dev-}"
       - name: Replace the release
-        if: ${{ !inputs.rehearsal }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

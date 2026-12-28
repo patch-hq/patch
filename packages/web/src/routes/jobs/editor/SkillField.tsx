@@ -4,6 +4,7 @@ import { ExternalLink } from 'lucide-react';
 import { api } from '../../../api/rest.js';
 import { resolveSkillEditTarget } from '@patch/client';
 import { openFile } from '../../../files/openFile.js';
+import { Select } from '../../../components/Select.js';
 
 interface SkillFieldProps {
   value: string;
@@ -36,14 +37,14 @@ export function SkillField({
       <label>
         <span>Skill</span>
         <div className="je-with-action">
-          <select value={value} onChange={(e) => onChange(e.target.value)} data-testid={testid}>
+          <Select value={value} onChange={(e) => onChange(e.target.value)} data-testid={testid}>
             <option value="">None</option>
             {opts.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
             ))}
-          </select>
+          </Select>
           {target === null ? null : (
             <button
               type="button"

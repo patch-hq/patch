@@ -51,7 +51,7 @@ import { PendingWork } from './chat/pendingWork.js';
 import { WakeScheduler } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { BranchGraph } from './chat/branchGraph.js';
-import { Delegates } from './chat/delegates.js';
+import { DISALLOWED_PATCH_TOOLS, Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
 import { ChatNotFoundError, refuseUnlessCapable } from './chat/errors.js';
 import { HostFacts } from './chat/hostFacts.js';
@@ -404,15 +404,19 @@ export class Daemon implements ChatContext {
   harnessConfig: NonNullable<HostOptions['harnessConfig']> = {};
 
   /**
-   * The tools a chat's agent loses this turn: what the user switched off for
-   * the chat, plus every tool of a group whose Agent switch is off on this
-   * host (spec/07 § Voice tools). A group off is a ceiling: a chat can switch
-   * more off, never a tool of an off group back on.
+   * The tools a chat's agent loses this turn: what is switched off for the chat, every tool of a
+   * group whose Agent switch is off on this host (spec/07 § Voice tools), and for a subagent the
+   * ones that talk to the user, which is its parent's job. A group off is a ceiling: a chat can
+   * switch more off, never a tool of an off group back on.
    */
-  private effectiveDisabledTools(chatOff: string[] | undefined): string[] | undefined {
-    const groupOff = agentDisabledToolIds(this.harnessConfig.agentToolGroupsOff ?? []);
-    if (groupOff.length === 0) return chatOff;
-    return [...new Set([...(chatOff ?? []), ...groupOff])];
+  disabledTools(chatId: string): string[] | undefined {
+    const chat = this.chatState.require(chatId);
+    const off = new Set([
+      ...(chat.disabledTools ?? []),
+      ...agentDisabledToolIds(this.harnessConfig.agentToolGroupsOff ?? []),
+      ...(chat.subagent ? DISALLOWED_PATCH_TOOLS : []),
+    ]);
+    return off.size > 0 ? [...off] : undefined;
   }
 
   /** What the next turn starts with besides the chat's own settings: the host's extra MCP servers, shared or remote. */
@@ -449,10 +453,6 @@ export class Daemon implements ChatContext {
       // Also on refusal: a surface offering this was out of date.
       this.emitState(chatId);
     }
-  }
-
-  disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined {
-    return this.delegates.disabledTools(chatId, this.effectiveDisabledTools(chatOff));
   }
 
   /** Update the per-host harness config — applies to the next turn. */

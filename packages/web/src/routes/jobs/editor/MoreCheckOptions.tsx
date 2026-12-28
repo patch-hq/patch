@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import type { WebhookHandshake, WebhookSource } from '@patch/wire/jobs';
 import { Field } from './Field.js';
 import { type Signature } from '@patch/client';
+import { Select } from '../../../components/Select.js';
 
 type Edit = (next: Signature) => void;
 type Where = 'none' | 'sigkey' | 'header' | 'query' | 'body';
@@ -39,13 +40,13 @@ function Pick<T extends string>({
 }): JSX.Element {
   return (
     <Field label={label}>
-      <select value={value} data-testid={testid} onChange={(e) => onChange(e.target.value as T)}>
+      <Select value={value} data-testid={testid} onChange={(e) => onChange(e.target.value as T)}>
         {options.map(([v, text]) => (
           <option key={v} value={v}>
             {text}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }

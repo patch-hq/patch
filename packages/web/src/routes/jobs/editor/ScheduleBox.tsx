@@ -11,6 +11,7 @@ import { describeCron, recurrenceLabel } from '@patch/wire';
 import { describeApiError } from './describeApiError.js';
 import { Field, type SectionProps } from './Field.js';
 import { timeZoneOptions } from './pickers.js';
+import { Select } from '../../../components/Select.js';
 
 type Scheduled = Extract<SectionProps['draft']['trigger'], { type: 'cron' | 'recurrence' }>;
 
@@ -141,7 +142,7 @@ export function ScheduleBox({
       )}
       {zoneOpen ? (
         <Field label="Time zone">
-          <select
+          <Select
             value={zoneOf(trigger)}
             data-testid="job-cron-timezone"
             onChange={(e) => setZone(e.target.value)}
@@ -151,7 +152,7 @@ export function ScheduleBox({
                 {zone}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       ) : null}
       {rawOpen ? (

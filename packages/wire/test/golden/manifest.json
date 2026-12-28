@@ -205,7 +205,7 @@
   "tool.patch_webhook_group_remove": "30eb6e4912e53f0785046235f0929adb7563b9b9ef5505137961fbfb07700552",
   "tool.patch_webhook_group_rename": "c228292d3ebf54e33eb882b0e0d5bdf2ae33c7477ba4ee39687cb65b4440e8dc",
   "tool.patch_webhook_groups": "20d86844cb55df1c7892b7c27a824c20f5839c86b4ee120e7fd3947f54e6cb55",
-  "tool.patch_webhook_request": "62fb53d8acc68f8c332e131b1b5fc0c002815984493480335583b817750a3e27",
+  "tool.patch_webhook_request": "dbd850d5e75157357e5c3ce21d82b07f74f01c6f168084a38cdf2067c046e56d",
   "tool.patch_webhook_requests": "dae5cfbd3098e34fa1df19e648525a776f149b4ca770decdc058bc0371edffc3",
   "tool.patch_webhook_rotate_secret": "1d55da435b96d1dce67ee60a47d4136558db841d7af101f297df31b840676d78",
   "tool.patch_webhook_update": "7378b31519319b1cc97e3e5ff7ea8093b88e86f4befdfc23342fc878074231b2",

@@ -2,16 +2,16 @@
 # Checks a folder of release files against the signed manifest in it, with the
 # runner's own ssh-keygen and sha256sum and the committed public key.
 #
-#   bash scripts/check-release.sh <dir> <version> <namespace>
+#   bash scripts/check-release.sh <dir> <version>
 #
 # Every file in the folder must be one release.json was signed over.
 set -euo pipefail
-dir=$1 version=$2 namespace=$3
+dir=$1 version=$2
 signers=$(mktemp)
 trap 'rm -f "$signers"' EXIT
-awk -v ns="$namespace" '{ print "patch-release namespaces=\"" ns "\" " $1 " " $2 }' release/patch-release.pub > "$signers"
+awk '{ print "patch-release namespaces=\"patch-release\" " $1 " " $2 }' release/patch-release.pub > "$signers"
 cd "$dir"
-ssh-keygen -Y verify -f "$signers" -I patch-release -n "$namespace" -s release.json.sig < release.json
+ssh-keygen -Y verify -f "$signers" -I patch-release -n patch-release -s release.json.sig < release.json
 if ! grep -qxF "  \"version\": \"$version\"," release.json; then
   echo "release.json is not signed as version $version" >&2
   exit 1

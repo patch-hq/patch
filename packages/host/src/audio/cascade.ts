@@ -556,13 +556,7 @@ export class CascadeAdapter implements EngineAdapter {
       this.setState('listening');
       return;
     }
-    this.host.countTurn();
-    const written = turn ?? this.d.timeline.beginTurn(this.call.chatId, 'user');
-    written.set(text);
-    written.finish();
-    this.d.sendAudio({ type: 'audio.transcript_final', sessionId: this.init.sessionId, text });
-    // A spoken yes / no answers a waiting permission (spec/07 § Permission prompts during voice).
-    if (this.host.answerPermission(text)) {
+    if (this.host.userSaid(text, turn && { turn })) {
       // Kept for the model to know of, and answered by nobody.
       this.addHistory({ role: 'user', content: text });
       this.setState('listening');

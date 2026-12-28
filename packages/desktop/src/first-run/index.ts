@@ -38,8 +38,6 @@ export interface FirstRunEnv {
   resources: string;
   /** The relay a phone reaches this Mac's server through. */
   relayUrl: string;
-  /** The app is run from source rather than from a package. */
-  devBuild: boolean;
   /** What servers call this app in their device lists. */
   label: string;
   /** This computer's fixed identity (`machine-id.ts`). */
@@ -118,7 +116,6 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
     label: env.label,
     deviceId: env.deviceId,
     relayUrl: env.relayUrl,
-    devBuild: env.devBuild,
     installHost: async (origin, credential, name) => {
       const started = await post(origin, '/api/auth/daemon/pair/start', {}, { bearer: credential });
       if (started.status !== 200 || !started.json.nonce) {

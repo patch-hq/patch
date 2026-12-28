@@ -26,8 +26,8 @@ import { useMemoriesStore } from '../../stores/memoriesStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { problemText } from '@patch/client';
-import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton } from './ui';
+import { problemText, useLoadView } from '@patch/client';
+import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, LoadLine, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { confirmDestructive } from '../../lib/dialogs';
 
@@ -39,7 +39,9 @@ function useMemories(query: string, type: MemoryTypeFilter, scope: string) {
   const [pages, setPages] = React.useState<MemoryList[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [more, setMore] = React.useState(false);
-  const key = `${query}|${type}|${scope}|${version}`;
+  const [moreError, setMoreError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
+  const key = `${query}|${type}|${scope}|${version}|${attempt}`;
   const read = React.useCallback(
     async (offset: number): Promise<MemoryList> =>
       api.memories({
@@ -66,16 +68,25 @@ function useMemories(query: string, type: MemoryTypeFilter, scope: string) {
   const total = pages?.[0]?.total ?? 0;
   const loadMore = async (): Promise<void> => {
     setMore(true);
+    setMoreError(null);
     try {
       const next = await read(entries.length);
       setPages((p) => [...(p ?? []), next]);
     } catch (e) {
-      setError(problemText(e));
+      setMoreError(problemText(e));
     } finally {
       setMore(false);
     }
   };
+  const view = useLoadView({
+    hasValue: pages !== null,
+    pending: error === null,
+    error,
+  });
   return {
+    view,
+    retry: () => setAttempt((n) => n + 1),
+    moreError,
     loaded: pages !== null,
     entries,
     total,
@@ -126,9 +137,14 @@ export function MemoriesBrowser(): React.ReactElement {
           />
         ) : null}
       </View>
-      {list.error ? (
-        <ErrorLine testID="memories-error" message={`Could not read the memories: ${list.error}`} />
-      ) : !list.loaded ? null : list.total === 0 ? (
+      {!list.loaded ? (
+        <LoadLine
+          view={list.view}
+          failed={`Could not read the memories: ${list.error}`}
+          onRetry={list.retry}
+          testID="memories-error"
+        />
+      ) : list.total === 0 ? (
         <SettingsSection>
           <NoticeRow testID="memories-empty" text={filtered ? 'No matches' : 'No memories yet'} />
         </SettingsSection>
@@ -170,6 +186,13 @@ export function MemoriesBrowser(): React.ReactElement {
               </SettingsSection>
             </View>
           ))}
+          {list.moreError !== null ? (
+            <ErrorLine
+              testID="memories-more-error"
+              message={`Could not read more memories: ${list.moreError}`}
+              onRetry={() => void list.loadMore()}
+            />
+          ) : null}
           {list.entries.length < list.total ? (
             <ButtonRow>
               <SettingsButton

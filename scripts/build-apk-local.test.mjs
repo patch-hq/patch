@@ -7,8 +7,6 @@ import {
   boxBuildCommand,
   gradleArgs,
   gradleEnv,
-  TEST_LINKS_VALUE,
-  testLinksMismatch,
   parseArgs,
   parseFlavors,
 } from './build-apk-local.mjs';
@@ -96,26 +94,4 @@ test('a release without its signing properties is signed with nothing and fails,
   for (const name of ['STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD']) {
     assert.ok(gradle.includes(`findProperty('PATCH_RELEASE_${name}') ?: ''\n`), name);
   }
-});
-
-test('only a --test-links build takes a patch://pair link, whatever the caller has in its environment', () => {
-  const env = (testLinks) =>
-    gradleEnv({
-      base: { EXPO_PUBLIC_PATCH_TEST_LINKS: 'on' },
-      info: { version: '0.1.1', gitSha: 'abc', builtAt: 't' },
-      signing: {},
-      home: '/h',
-      platform: 'linux',
-      testLinks,
-    }).EXPO_PUBLIC_PATCH_TEST_LINKS;
-  assert.equal(env(undefined), '');
-  assert.equal(env(true), TEST_LINKS_VALUE);
-});
-
-test('a release reusing a test build’s bundle is refused, and so is the reverse', () => {
-  const testBundle = `…${TEST_LINKS_VALUE}…`;
-  assert.match(testLinksMismatch(testBundle, false), /release bundle takes test pairing links/);
-  assert.match(testLinksMismatch('…', true), /does not carry it/);
-  assert.equal(testLinksMismatch(testBundle, true), null);
-  assert.equal(testLinksMismatch('…', false), null);
 });

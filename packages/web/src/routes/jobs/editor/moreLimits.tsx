@@ -5,6 +5,7 @@ import { Toggle } from '../../../components/Toggle.js';
 import { Field, NumberField, type SectionProps } from './Field.js';
 import { timeZoneOptions } from './pickers.js';
 import { QueueingField } from './QueueingField.js';
+import { Select } from '../../../components/Select.js';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
@@ -68,7 +69,7 @@ function ActiveHours({ draft, update, problems }: SectionProps): JSX.Element {
             </div>
           </Field>
           <Field label="Time zone">
-            <select
+            <Select
               value={window.timezone}
               data-testid="job-window-timezone"
               onChange={(e) => set({ ...window, timezone: e.target.value })}
@@ -78,7 +79,7 @@ function ActiveHours({ draft, update, problems }: SectionProps): JSX.Element {
                   {zone}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         </>
       ) : null}
@@ -132,17 +133,6 @@ export function MoreLimits(props: SectionProps): JSX.Element {
         testid="job-one-off"
         onChange={(on) => update((d) => ({ ...d, oneOff: on }))}
       />
-      {draft.trigger.type === 'cron' || draft.wakeHost ? (
-        <>
-          <Toggle
-            checked={draft.wakeHost}
-            label="Wake host"
-            testid="job-wake-host"
-            onChange={(on) => update((d) => ({ ...d, wakeHost: on }))}
-          />
-          {problems.wakeHost ? <span className="je-error">{problems.wakeHost}</span> : null}
-        </>
-      ) : null}
     </div>
   );
 }

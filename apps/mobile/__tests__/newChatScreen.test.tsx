@@ -56,7 +56,12 @@ import '../src/stores/pendingRows';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import {
+  routerMock,
+  __resetRouterMock,
+  __setLocalSearchParams,
+  __setFocused,
+} from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn(), startCall: vi.fn() }));
@@ -817,6 +822,19 @@ describe('NewChat — the first send creates the chat', () => {
   beforeEach(() => {
     saveLastNewChat({ hostId: HOST, folder: '/p/one', model: null, permissionMode: null });
     useChatStore.setState({ chats: { a: chat({ chatId: 'a', folder: '/p/one' }) } });
+  });
+
+  it('does not pull a person who has left the screen into the chat it made', async () => {
+    const r = await renderReady();
+    typeText(r, 'fix the build');
+    __setFocused(false);
+    try {
+      await send(r);
+      await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
+      expect(routerMock.replace).not.toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
+    } finally {
+      __setFocused(true);
+    }
   });
 
   it('creates the chat with only what was chosen, sends into it, and opens it', async () => {

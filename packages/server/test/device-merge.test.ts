@@ -74,7 +74,7 @@ describe('Registry.recordDevice', () => {
     surface('local-mac-cli', 100);
     expect(registry.recordDevice('local-mac-cli', 'mac', 'Mac')).toEqual({ merged: [], kept: [] });
     expect(revoked('desktop')).toBe(false);
-    expect(registry.surfaceIdForDevice('mac')).toBe('desktop');
+    expect(registry.getSurface('local-mac-cli')?.deviceId).toBeUndefined();
   });
 
   it('a local credential reissued later still revokes nothing', () => {
@@ -93,7 +93,21 @@ describe('Registry.recordDevice', () => {
 
   it('a sign-in for a device never reuses a local credential that once stated its id', () => {
     surface('local-mac-cli', 100, 'mac');
-    expect(registry.surfaceIdForDevice('mac')).toBeUndefined();
+    registry.recordSurfaceKey('local-mac-cli', 'key');
+    expect(registry.surfaceIdForDevice('mac', 'key')).toBeUndefined();
+  });
+
+  it('a device listed twice keeps its id when it pairs again, so the older row still merges', () => {
+    surface('old', 100, 'mac');
+    surface('new', 200, 'mac');
+    registry.pairSurface({
+      surfaceId: 'new',
+      surfaceKind: 'web',
+      label: 'Mac',
+      issuedAt: 300,
+      deviceId: 'mac',
+    });
+    expect(registry.recordDevice('new', 'mac', 'Mac').merged).toEqual(['old']);
   });
 
   it('a revoked row is not merged again', () => {

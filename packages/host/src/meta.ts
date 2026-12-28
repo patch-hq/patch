@@ -382,7 +382,7 @@ export const ChatMeta = z
         runStartedAt: z.number().int().optional(),
         /** The current run was a follow-up wake of a settled subagent, not its first run. */
         followUp: z.boolean().optional(),
-        /** Tools the parent withheld from this subagent (patch_delegate `disallowedTools`). */
+        /** Where hosts before this one kept what is now the subagent's own `disabledTools`; read, never written. */
         disallowedTools: z.array(z.string().min(1)).optional(),
         /** The parent's tool-use id for the patch_agent call that created this subagent. */
         callId: z.string().min(1).optional(),

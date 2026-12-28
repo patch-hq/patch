@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import type { Queueing } from '@patch/wire/jobs';
 import { Toggle } from '../../../components/Toggle.js';
 import { Field, NumberField, type SectionProps } from './Field.js';
+import { Select } from '../../../components/Select.js';
 
 type Mode = Queueing['mode'] | 'none';
 
@@ -26,7 +27,7 @@ export function QueueingField({ draft, update, problems }: SectionProps): JSX.El
   return (
     <>
       <Field label="Queueing" error={problems.queueing}>
-        <select
+        <Select
           value={q?.mode ?? 'none'}
           data-testid="job-queue-mode"
           onChange={(e) => {
@@ -38,7 +39,7 @@ export function QueueingField({ draft, update, problems }: SectionProps): JSX.El
           <option value="parallel">Run every fire at once</option>
           <option value="queue">Queue</option>
           <option value="append">Append to one chat</option>
-        </select>
+        </Select>
       </Field>
       {q?.mode === 'queue' ? (
         <div className="je-row">
