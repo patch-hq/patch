@@ -441,7 +441,7 @@ jobs:
             sleep $((attempt * 30))
           done
           new=$(drafts)
-          [ "$(gh api "$api/$new" --jq '.assets | length')" = "$(ls assets | wc -l)" ] || { echo "the draft is missing files" >&2; exit 1; }
+          [ "$(gh api "$api/$new" --jq '.assets | length')" -eq "$(ls assets | wc -l)" ] || { echo "the draft is missing files" >&2; exit 1; }
           # One tag holds one published release, so the old one goes first; the tag stays.
           gh api -X DELETE "$api/$old"
           for attempt in 1 2 3 4 5 6 7 8; do
