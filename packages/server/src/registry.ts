@@ -24,7 +24,6 @@ import type { SealedStore } from './sealed-store.js';
 import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
 import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
-import { kindCovers } from './caller/caller.js';
 
 const SurfaceRecord = z
   .object({
@@ -425,45 +424,24 @@ export class Registry {
 
   /**
    * A surface states who it is (its fixed device id and its device name) every
-   * time it connects. The id is only its word, so it never takes one another live
-   * row holds, and revokes nothing by claiming it. Two rows that both already
-   * hold the id are one device listed twice: the older is revoked when the newer
-   * connects, unless it may do more than the one connecting. A local credential
-   * takes no device id and revokes nothing. Returns the ids revoked, and the rows
-   * with that id left alone.
+   * time it connects. The id is only its word, so it is taken when no live row
+   * holds it, and signs nobody out. A local credential (`local-*`, spec/10 §
+   * Local credentials) is not a device: it runs wherever its tool does, so its
+   * row is left as it is. Returns another row that holds the id, if one does.
    */
-  recordDevice(
-    surfaceId: string,
-    deviceId: string,
-    name: string,
-  ): { merged: string[]; kept: string[] } {
+  recordDevice(surfaceId: string, deviceId: string, name: string): string | undefined {
     const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
     const surface = this.state.surfaces[idx];
     if (surface === undefined)
       throw new Error(`Registry.recordDevice: unknown surface ${surfaceId}`);
-    const merged: string[] = [];
-    const kept: string[] = [];
-    if (isLocalSurfaceId(surfaceId)) return { merged, kept };
-    const holdsId = surface.deviceId === deviceId;
-    for (const s of this.holdersOf(deviceId)) {
-      if (s.surfaceId === surfaceId) continue;
-      if (
-        !holdsId ||
-        s.issuedAt > surface.issuedAt ||
-        !kindCovers(surface.surfaceKind, s.surfaceKind)
-      ) {
-        kept.push(s.surfaceId);
-        continue;
-      }
-      this.state.surfaces[this.state.surfaces.indexOf(s)] = { ...s, revoked: true };
-      merged.push(s.surfaceId);
-    }
-    const takesId = !holdsId && kept.length === 0;
-    if (takesId || surface.label !== name || merged.length > 0) {
+    if (isLocalSurfaceId(surfaceId)) return undefined;
+    const holders = this.holdersOf(deviceId);
+    const takesId = holders.length === 0;
+    if (takesId || surface.label !== name) {
       this.state.surfaces[idx] = { ...surface, ...(takesId ? { deviceId } : {}), label: name };
       this.flush();
     }
-    return { merged, kept };
+    return holders.find((s) => s.surfaceId !== surfaceId)?.surfaceId;
   }
 
   /**
