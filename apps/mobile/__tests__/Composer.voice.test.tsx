@@ -80,7 +80,6 @@ import { Composer } from '../src/components/Composer';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
-import { dictationSession } from '../src/lib/dictationSession';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { mockClientApi } from './testUtils/mockClientApi';
 

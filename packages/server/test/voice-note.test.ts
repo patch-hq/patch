@@ -65,7 +65,11 @@ class FakeTranscribeHost extends InProcessHostLink {
         | { ok: false; error: { code: string; message: string } },
     ): void => {
       void this.emit(
-        { type: 'patch.voice_note.transcribe_response', requestId: event.requestId, ...body },
+        {
+          type: 'patch.voice_note.transcribe_response',
+          requestId: event.requestId,
+          ...body,
+        } as WireEvent,
         from,
       );
     };

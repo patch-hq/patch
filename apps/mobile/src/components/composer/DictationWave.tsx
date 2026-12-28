@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { formatElapsed } from '../../lib/callStatus';
-import { space, textMin, typography, useTheme } from '../../lib/theme';
+import { space, textMin, useTheme } from '../../lib/theme';
 import { Waveform } from '../CallParts';
 import { FIELD_BUTTON_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
 import { useNow } from '@patch/client';
