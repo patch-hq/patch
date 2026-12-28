@@ -8,8 +8,8 @@ import { MCP_CONNECT_WAIT_MS } from '../../mcpSupervisor.js';
 import type { SettingSource } from '@anthropic-ai/claude-agent-sdk';
 import { SdkRunOptions } from '../../sdkBackend.js';
 
-/** A little over the longest hand-off (`timeoutSeconds` max 3600). */
-const MCP_TOOL_TIMEOUT_MS = 3_660_000;
+/** A little over the longest a `patch` tool waits on a person: a browser hand-off, or an approval. */
+export const MCP_TOOL_TIMEOUT_MS = 3_660_000;
 
 /**
  * A server a chat gets beside `patch`: a stdio child of its own, or (once the

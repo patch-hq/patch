@@ -37,6 +37,8 @@ export interface PermissionResult {
   approve: boolean;
   updatedInput?: Record<string, unknown>;
   denyMessage?: string;
+  /** Nobody answered in time. */
+  expired?: boolean;
   /** "Allow all of this tool for the session" was picked. */
   sessionAllow?: boolean;
 }
@@ -321,6 +323,7 @@ export class ChatPermissions {
       ...(decision === 'approve_with_session_allow' ? { sessionAllow: true } : {}),
       ...(updatedInput !== undefined ? { updatedInput } : {}),
       ...(denyMessage !== undefined ? { denyMessage } : {}),
+      ...(ans.by === 'expiry' ? { expired: true } : {}),
     });
     if (editError) {
       this.host.logger.error(

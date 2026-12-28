@@ -451,6 +451,8 @@ export class SessionTurns {
     const { host } = this;
     const { branches, activeBranchId } = host.branches.graph(chatId);
     const carried = new Set<string>();
+    // Before any runner is taken over: an agent still waiting on an answer asks again, as a new request.
+    abandonPendingDecisions(chatDirOf(host.metaStore, chatId), chatId, (e) => host.opts.emit(e));
     for (const { branchId } of branches) {
       // The active branch is always picked up: it is where a host from before sessions left what it owed.
       if (branchId !== activeBranchId && !this.hasWork(chatId, branchId)) continue;
@@ -492,8 +494,6 @@ export class SessionTurns {
         carried,
       );
     }
-    if (!turns.side)
-      abandonPendingDecisions(chatDirOf(host.metaStore, chatId), chatId, (e) => host.opts.emit(e));
     // Not awaited: the runners open once every chat has resumed, and what is owed waits on them.
     session.resume(undefined).catch((err: unknown) => {
       host.opts.logger.error({ chatId, branchId, err }, 'a chat could not carry on what it owed');

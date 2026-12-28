@@ -233,6 +233,27 @@ describe('other ways a host goes away', () => {
     expect(createMetaStore(home).read(chatId)?.lastError ?? null).toBeNull();
   }, 60000);
 
+  it('closes a card the previous host left open, on an agent it takes over', async () => {
+    const { folder, cfg, attached } = setupLive();
+    const first = host(fakeClaudeSessions(attached), cfg);
+    const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
+    await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
+    first.permissions.raise(chatId, { requestId: 'left-open', tool: 'Bash', args: {} });
+
+    restart();
+    const next = host(fakeClaudeSessions(attached), cfg);
+    next.startup.hydrate();
+    await until(() => attached.length === 2, 'the next host to reattach');
+    expect(events.filter((e) => e.type === 'chat.permission_response')).toMatchObject([
+      { chatId, requestId: 'left-open', approve: false },
+    ]);
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
+  }, 60000);
+
   it('loads the live and the snoozed chat among idle, snoozed and live ones, and keeps the others as they were', async () => {
     const { folder, cfg, attached } = setupLive();
     let n = 0;

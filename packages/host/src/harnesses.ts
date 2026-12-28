@@ -103,6 +103,8 @@ export interface HarnessTraits {
    * `codex`, the host runs the command in Codex's own; `none`, there is nothing to run it in.
    */
   readonly watchSandbox: 'refused-when-on' | 'codex' | 'none';
+  /** Does a refused call tell the agent why? Where it cannot, the reason is sent to the chat as a message. */
+  readonly refusalSaysWhy: boolean;
   /** Can a chat's session move to another host with the chat? */
   readonly sessionMovable: boolean;
   /** Does the host build this provider's account report itself, rather than a bare connected flag? */
@@ -145,6 +147,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionBoundToAccount: true,
     hostCreditAggregate: true,
     watchSandbox: 'refused-when-on',
+    refusalSaysWhy: true,
     sessionMovable: true,
     buildsAccountReport: true,
     signedOutMessage: (hostId) =>
@@ -177,6 +180,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionBoundToAccount: false,
     hostCreditAggregate: false,
     watchSandbox: 'codex',
+    refusalSaysWhy: false,
     sessionMovable: false,
     buildsAccountReport: false,
     signedOutMessage: (_hostId, reason) => reason,
@@ -209,6 +213,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionBoundToAccount: false,
     hostCreditAggregate: false,
     watchSandbox: 'none',
+    refusalSaysWhy: false,
     sessionMovable: false,
     buildsAccountReport: false,
     signedOutMessage: (_hostId, reason) => reason,
