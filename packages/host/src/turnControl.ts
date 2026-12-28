@@ -239,7 +239,8 @@ export class TurnControl<Run = unknown> {
    * State why the running turn ends and end it: every blocker is released (the
    * turn was ended, so what it was parked on goes with it), then the turn is
    * aborted. A stop by the user is remembered even with no turn running, so it
-   * still holds the goal; a stop by anything else does not. The first end stated
+   * still holds the goal; a stop by anything else does not. A stop also settles what an
+   * ended turn left waiting on the person. The first end stated
    * wins, except that a stop outranks an interruption and the user's stop
    * outranks another's. Returns the turn that was running, if any.
    *
@@ -253,7 +254,10 @@ export class TurnControl<Run = unknown> {
       this.stopHeld.add(chatId);
     }
     const turn = this.running.get(turnKey(chatId, branchId));
-    if (!turn) return undefined;
+    if (!turn) {
+      if (stated.cause === 'stopped') this.releaseWhere(chatId, ownedBy(branchId), 'stopped');
+      return undefined;
+    }
     if (turn.stated === undefined || outranks(stated, turn.stated)) turn.stated = stated;
     const now = turn.stated;
     if (now.cause === 'stopped') {

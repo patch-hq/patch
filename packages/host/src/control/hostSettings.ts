@@ -85,7 +85,7 @@ export function mcpServerWords(server: ClaudeMcpTarget): { command: string; envi
 
 export interface HostSettingsDeps {
   host: HostControls;
-  daemon: Pick<Daemon, 'hostId'>;
+  daemon: Daemon;
   /** Invoked by POST /stop; the shutdown closure exists only after the control socket is up. */
   onShutdown: () => void;
 }

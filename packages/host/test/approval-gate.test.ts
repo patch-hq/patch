@@ -160,7 +160,7 @@ describe('work an agent asks this host to do', () => {
     expect(ran).toEqual([]);
   });
 
-  it('is cancelled when the chat is stopped with the card open', async () => {
+  it('is cancelled when the chat is stopped with the card open, its turn over or not', async () => {
     const t = await setup();
     const ran: string[] = [];
     const asked = refusal(t.gate.run(t.chatId, work(ran)));

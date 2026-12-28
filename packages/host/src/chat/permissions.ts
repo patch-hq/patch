@@ -132,7 +132,9 @@ export class ChatPermissions {
 
   /** The most recent request outstanding on `chatId` that a spoken yes/no may answer. */
   pendingFor(chatId: string): string | undefined {
-    return this.requestsFor(chatId).findLast((ev) => ev.request.sensitive === undefined)?.requestId;
+    return this.requestsFor(chatId)
+      .filter((ev) => ev.request.sensitive === undefined)
+      .at(-1)?.requestId;
   }
 
   /** Files the agent has proposed to edit and the user has not yet approved. */
