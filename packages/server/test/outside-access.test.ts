@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { markWebhookText, type ChatInputEvent, type JobSource, type WireEvent } from '@patch/wire';
 import type { WebSocket } from 'ws';
 import { HostInbox } from '../src/host-inbox.js';
-import { Job } from '@patch/wire/jobs';
+import { Job, type JobTriggerInput } from '@patch/wire/jobs';
 import { wireFor, withWebhookMark } from '../src/jobs/build.js';
 import type { LiveFire } from '../src/jobs/fire.js';
 import { defaultPromptText } from '../src/prompt-text.js';
@@ -239,6 +239,37 @@ describe('the stored grant', () => {
     const { id } = hook();
     store.setOutsideAccess(id, 'granted');
     expect(store.patch(id, { autonomyPrompt: 'do anything' }).outsideAccess).toBeUndefined();
+  });
+
+  it("is dropped by anyone else changing the job's own address through the job", () => {
+    const check = { type: 'token' as const, from: { in: 'header' as const, name: 'x' } };
+    const settings = { type: 'webhook' as const, check, secret: 's' };
+    const { id, trigger } = store.create({
+      name: 'hook',
+      trigger: settings,
+      action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+    });
+    const address = trigger.type === 'webhook' ? trigger.address! : '';
+    const saveSecret = { type: 'saveSecret' as const, field: 'token' };
+    const granted = (sent: JobTriggerInput, by?: { person: boolean }): boolean => {
+      store.patchAddress(address, { check, secret: 's', handshake: null }, { person: true });
+      store.setOutsideAccess(id, 'granted');
+      const patched = store.patch(id, { trigger: sent }, by);
+      expect(patched.trigger).toEqual(trigger);
+      expect(store.get(id)?.outsideAccess).toBe(patched.outsideAccess);
+      return patched.outsideAccess === 'granted';
+    };
+    const unchecked = { type: 'webhook' as const, check: { type: 'none' as const } };
+    expect(granted(unchecked)).toBe(false);
+    expect(store.getAddress(address)?.check).toEqual({ type: 'none' });
+    expect(granted({ ...settings, secret: 'theirs' })).toBe(false);
+    expect(granted({ type: 'webhook', check })).toBe(false);
+    expect(granted({ ...settings, handshake: saveSecret })).toBe(false);
+    expect(granted(settings)).toBe(true);
+    expect(granted(unchecked, { person: true })).toBe(true);
+    // Running a draft writes nothing, so it takes nothing away.
+    store.preview(id, { trigger: { ...settings, secret: 'theirs' } });
+    expect(store.get(id)?.outsideAccess).toBe('granted');
   });
 
   it('is dropped by anyone else widening who reaches the job', () => {
