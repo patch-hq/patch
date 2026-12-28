@@ -67,6 +67,17 @@ describe('opening at a change', () => {
 });
 
 describe('typing', () => {
+  it('a flush is answered by text the page sent of its own accord', async () => {
+    const { bridge, file } = setup();
+    file('a');
+    bridge.message({ type: 'ready' });
+    bridge.message({ type: 'dirty' });
+    const flushed = bridge.flush();
+    bridge.message({ type: 'text', id: 0, text: 'ab' });
+    await flushed;
+    expect(bridge.text).toBe('ab');
+  });
+
   it('re-arms the save on each change and again when the text arrives', () => {
     const { bridge, edits, file } = setup();
     file('a');

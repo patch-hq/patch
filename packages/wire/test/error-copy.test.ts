@@ -41,6 +41,13 @@ describe('fromCode', () => {
     expect(out.detail).toContain(HOST_PARAGRAPH);
   });
 
+  it('reads an offline or silent host as a sentence at the models site', () => {
+    expect(errorCopy.fromCode({ code: 'host_offline' }, 'models').title.text).toBe('Host offline');
+    expect(errorCopy.fromCode({ code: 'daemon_timeout' }, 'models').title.text).toBe(
+      'Host not answering',
+    );
+  });
+
   it('offers Settings as the next step for a sign-in failure only', () => {
     expect(errorCopy.fromCode({ code: 'oauth_unavailable' }, 'models').step).toBe('settings');
     expect(errorCopy.fromCode({ code: 'daemon_timeout' }, 'models').step).toBeNull();

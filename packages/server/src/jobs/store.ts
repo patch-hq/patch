@@ -260,15 +260,19 @@ export class JobStore implements JobsInterface {
   }
 
   /**
-   * A server from before `restricted` does not load a record that says it, so it would not count
-   * it as a listener and could delete the address, secret and all, with another listener.
+   * A server from before `restricted` or a job's `disabledTools` does not load a record that says
+   * it, so it would not count it as a listener and could delete the address, secret and all, with
+   * another listener.
    */
-  private keepForOlderServers(restricted: true | undefined, addressId: string | undefined): void {
-    if (restricted && addressId !== undefined) this.addresses.keep(addressId);
+  private keepForOlderServers(unread: boolean, addressId: string | undefined): void {
+    if (unread && addressId !== undefined) this.addresses.keep(addressId);
   }
 
   private writeAtomic(job: Job): void {
-    this.keepForOlderServers(job.restricted, addressOf(job));
+    this.keepForOlderServers(
+      job.restricted === true || job.disabledTools !== undefined,
+      addressOf(job),
+    );
     // Defense-in-depth: id is server-generated as `j_<ulid>` so this should
     // never throw, but assert anyway so a future bug can't open a traversal.
     assertValidJobId(job.id);
@@ -340,6 +344,7 @@ export class JobStore implements JobsInterface {
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.disabledTools?.length ? { disabledTools: body.disabledTools } : {}),
       // `null` means "use the default" same as omitted, since a brand-new
       // job has no stored override to clear either way (spec/08 § Autonomy
       // prompt).
@@ -696,7 +701,7 @@ export class JobStore implements JobsInterface {
       ...(rest.expiresAt !== undefined ? { expiresAt: rest.expiresAt } : {}),
       createdAt: this.nowMs(),
     };
-    this.keepForOlderServers(sub.restricted, sub.address);
+    this.keepForOlderServers(sub.restricted === true, sub.address);
     this.subscriptions.put(sub);
     return sub;
   }
@@ -716,7 +721,7 @@ export class JobStore implements JobsInterface {
     if (!by.person && (next.filter !== sub.filter || next.line !== sub.line)) {
       delete next.outsideAccess;
     }
-    this.keepForOlderServers(next.restricted, next.address);
+    this.keepForOlderServers(next.restricted === true, next.address);
     this.subscriptions.put(next);
     return next;
   }
@@ -914,6 +919,11 @@ export class JobStore implements JobsInterface {
       // string-field semantics, no separate null-to-clear convention.
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.disabledTools?.length
+        ? {
+            disabledTools: [...new Set([...(existing.disabledTools ?? []), ...body.disabledTools])],
+          }
+        : {}),
       ...(body.autonomyPrompt !== undefined && body.autonomyPrompt !== null
         ? { autonomyPrompt: body.autonomyPrompt }
         : {}),

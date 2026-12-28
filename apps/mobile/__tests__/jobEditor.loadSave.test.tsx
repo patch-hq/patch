@@ -34,7 +34,8 @@ import { putSettings } from './testUtils/settingsFixtures';
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
 
-import { clearDeviceCopies, outbox } from '@patch/client';
+import { clearDeviceCopies, outbox, resetModelCatalog } from '@patch/client';
+const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
 import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
@@ -42,7 +43,6 @@ vi.mock('../src/api/rest', () => ({
     deleteJob: vi.fn(),
     runJob: vi.fn(),
     skills: vi.fn(),
-    models: vi.fn(),
     listAddresses: vi.fn(),
   },
 }));
@@ -90,7 +90,9 @@ beforeEach(() => {
   storedJob.mockReset();
   createJobSpy.mockReset().mockResolvedValue({});
   patchJobSpy.mockReset().mockResolvedValue({});
+  resetModelCatalog();
   mockClientApi({
+    models: modelsSpy,
     createJob: createJobSpy,
     patchJob: patchJobSpy,
     listJobs: async () => {
@@ -103,7 +105,7 @@ beforeEach(() => {
   vi.mocked(api.deleteJob).mockReset();
   vi.mocked(api.runJob).mockReset();
   vi.mocked(api.skills).mockReset().mockResolvedValue({ skills: [] });
-  vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
+  modelsSpy.mockReset().mockResolvedValue({ models: [] });
   listJobsSpy.mockReset().mockResolvedValue({ jobs: [] });
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   __resetRouterMock();
@@ -135,13 +137,6 @@ beforeEach(() => {
 // two-step interaction a real tap does.
 function openPicker(r: ReturnType<typeof renderRN>, pickerTestId: string): void {
   findHost(r.root, byTestId(pickerTestId)).props.onPress();
-}
-function pickOption(r: ReturnType<typeof renderRN>, pickerTestId: string, optionId: string): void {
-  openPicker(r, pickerTestId);
-  findHost(
-    r.root,
-    byTestId(`${pickerTestId}-option-${optionId === '' ? 'default' : optionId}`),
-  ).props.onPress();
 }
 function pickerLabel(r: ReturnType<typeof renderRN>, pickerTestId: string): string {
   return textOf(findHost(r.root, byTestId(pickerTestId)));
@@ -608,7 +603,7 @@ describe('JobEditor — unsaved changes', () => {
 // contact with a catalogue that no longer lists it, and that saving without one
 // sends no `model` at all so each fire takes the host's last-used.
 describe('JobEditor — model round-trip', () => {
-  it('keeps a saved model as a chip when the catalogue does not list it', async () => {
+  it('keeps a saved model as the pinned choice when the catalogue does not list it', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     storedJob.mockResolvedValue({
       ...baseJob,
@@ -616,17 +611,17 @@ describe('JobEditor — model round-trip', () => {
     } as Job);
     // The host now serves a different set — the pinned id must not vanish, or
     // editing an unrelated field would silently unpin the job.
-    vi.mocked(api.models).mockResolvedValue({
+    modelsSpy.mockResolvedValue({
       models: [{ id: 'claude-opus-5', label: 'Opus 5' }],
     });
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(pickerLabel(r, 'job-spawn-model')).toBe('claude-retired-1');
+    expect(pickerLabel(r, 'job-spawn-model')).toBe('Retired 1');
     openPicker(r, 'job-spawn-model');
-    expect(findHost(r.root, byTestId('job-spawn-model-option-claude-retired-1'))).toBeDefined();
+    expect(findHost(r.root, byTestId('new-chat-model-option-claude-retired-1'))).toBeDefined();
   });
 
-  it('saving a job left on Host default does not send its action', async () => {
+  it('saving a job left on Job default does not send its action', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     storedJob.mockResolvedValue(baseJob);
     patchJobSpy.mockResolvedValue(baseJob);
@@ -644,12 +639,13 @@ describe('JobEditor — model round-trip', () => {
     __setLocalSearchParams({ id: 'job-1' });
     storedJob.mockResolvedValue(baseJob);
     patchJobSpy.mockResolvedValue(baseJob);
-    vi.mocked(api.models).mockResolvedValue({
+    modelsSpy.mockResolvedValue({
       models: [{ id: 'claude-opus-5', label: 'Opus 5' }],
     });
     const r = renderRN(<JobEditor />);
     await flush();
-    pickOption(r, 'job-spawn-model', 'claude-opus-5');
+    openPicker(r, 'job-spawn-model');
+    findHost(r.root, byTestId('new-chat-model-option-claude-opus-5')).props.onPress();
     await actAsync(async () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();

@@ -3,7 +3,13 @@
 // route Fastify matched, so an encoded path is judged as the route it reaches.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { AUTH_CLOSE_REASONS, VOICE_APP_FORBIDDEN, hostOnlyRefusal, needsPerson } from '@patch/wire';
+import {
+  AUTH_CLOSE_REASONS,
+  NEEDS_PERSON_ERROR,
+  VOICE_APP_FORBIDDEN,
+  hostOnlyRefusal,
+  needsPerson,
+} from '@patch/wire';
 import { signedIn } from '../edge/index.js';
 import { handlerTakesHost } from '../http/authed.js';
 import { routeOf } from '../logging.js';
@@ -55,6 +61,15 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   req.log.warn({ route, caller: caller.kind }, 'caller refused');
   if (isHostSide(caller)) return reply.code(403).send(needsPerson(route));
   if (isVoiceOnly(caller)) return reply.code(403).send(VOICE_APP_FORBIDDEN);
+  if (caller.kind === 'surface' && caller.surfaceKind === 'terminal') {
+    const access = accessOf(req.method, routeOf(req));
+    if (access !== 'public' && access?.some((scope) => scope === 'mint' || scope === 'person')) {
+      return reply.code(403).send({
+        error: NEEDS_PERSON_ERROR,
+        message: `${route} needs a person in the Patch app: a CLI sign-in cannot do this`,
+      });
+    }
+  }
   return reply.code(403).send({ error: 'forbidden' });
 }
 

@@ -109,7 +109,7 @@ async function openNew(): Promise<Rendered> {
 const ON_THE_WIRE = Object.entries(CORPUS).filter(([name]) => name !== 'payloadSections');
 
 describe('every stored job opens and saves unchanged', () => {
-  it.each(ON_THE_WIRE)('%s', { timeout: 30_000 }, async (_name, job) => {
+  it.each(ON_THE_WIRE)('%s', async (_name, job) => {
     stored = Object.values(CORPUS);
     __setLocalSearchParams({ id: job.id });
     const r = renderRN(<JobEditor />);

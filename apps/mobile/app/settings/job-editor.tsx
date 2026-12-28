@@ -58,11 +58,7 @@ export default function JobEditor(): React.ReactElement {
     action.type === 'message'
       ? { hostId: recipient?.hostId ?? '', folder: recipient?.folder ?? '' }
       : { hostId: action.hostId, folder: action.folder };
-  const spawns = action.type === 'spawn' || action.type === 'continue';
-  const lookups = useJobLookups(
-    skillScope,
-    spawns && action.hostId.trim() !== '' ? action.hostId.trim() : null,
-  );
+  const lookups = useJobLookups(skillScope);
   const test = useGateTest(draft);
 
   const [saving, setSaving] = React.useState(false);
@@ -195,7 +191,6 @@ export default function JobEditor(): React.ReactElement {
             lookups: {
               jobs: lookups.jobs,
               addresses: lookups.addresses,
-              models: lookups.models,
               skills: lookups.skills,
               skillScope,
             },

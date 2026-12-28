@@ -3,6 +3,7 @@
 import React from 'react';
 import {
   chatModeOf,
+  useJobDefaultLabel,
   withAction,
   withActionKind,
   withChatMode,
@@ -12,6 +13,7 @@ import {
 import { folderName } from '@patch/wire';
 import { useAccountChoice } from '../../lib/useAccountChoice';
 import { useRosterRows } from '../../stores/rosterIndex';
+import { ModelPicker } from '../ModelPicker';
 import { OptionPicker } from '../OptionPicker';
 import { Seg } from '../webhooks/Seg';
 import { CodeBox } from './CodeBox';
@@ -98,11 +100,13 @@ function ChatChoice(): React.ReactElement | null {
 }
 
 function ModelAndAccount(): React.ReactElement | null {
-  const { draft, update, lookups } = useForm();
+  const { draft, update } = useForm();
   const { action } = draft;
   const spawns = action.type === 'spawn' || action.type === 'continue';
   const model = spawns ? (action.model ?? '') : '';
   const account = spawns ? (action.preferredAccountId ?? '') : '';
+  const hostId = spawns ? action.hostId.trim() : '';
+  const jobDefault = useJobDefaultLabel(hostId === '' ? null : hostId);
   const { options, choosable } = useAccountChoice({
     pinnedId: account,
     ranOnId: null,
@@ -110,12 +114,6 @@ function ModelAndAccount(): React.ReactElement | null {
     hostId: spawns ? action.hostId || null : null,
   }).choice;
   if (!spawns) return null;
-  // A saved model stays offered when the list does not hold it, so editing another field cannot change it.
-  const models = [
-    { id: '', label: 'Job default' },
-    ...(model && !lookups.models.some((m) => m.id === model) ? [{ id: model, label: model }] : []),
-    ...lookups.models,
-  ];
   const accounts = options.map((o) => ({
     id: o.id ?? '',
     label: o.detail ? `${o.label} · ${o.detail}` : o.label,
@@ -135,17 +133,18 @@ function ModelAndAccount(): React.ReactElement | null {
           />
         </Field>
       ) : null}
-      <Field label="Model" field="model">
-        <OptionPicker
-          block
-          testID="job-spawn-model"
-          selectedId={model}
-          selectedLabel={models.find((m) => m.id === model)?.label ?? model}
-          emptyText="No models on this host."
-          options={models}
-          onSelect={(id) => update((d) => withModel(d, id))}
-        />
-      </Field>
+      {hostId === '' ? null : (
+        <Field label="Model" field="model">
+          <ModelPicker
+            variant="field"
+            hostId={hostId}
+            testID="job-spawn-model"
+            selected={model === '' ? null : model}
+            lead={{ label: jobDefault, onPick: () => update((d) => withModel(d, '')) }}
+            onSelect={(id) => update((d) => withModel(d, id))}
+          />
+        </Field>
+      )}
     </>
   );
 }

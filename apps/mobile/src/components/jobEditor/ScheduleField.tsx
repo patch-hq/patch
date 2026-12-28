@@ -11,13 +11,7 @@ import { useForm } from './formContext';
 export function ScheduleField(): React.ReactElement {
   const colors = useTheme();
   const { draft, update, ctx } = useForm();
-  // Working out the next run can take a while for a schedule that seldom meets its active time, so it
-  // is done again only when something it reads has changed, not on every keystroke elsewhere.
-  const { trigger, window, dates, base, oneOff, form } = draft;
-  const { lines } = React.useMemo(
-    () => scheduleSummary(draft, ctx),
-    [trigger, window, dates, base, oneOff, form.once, ctx.zone],
-  );
+  const { lines } = scheduleSummary(draft, ctx);
   return (
     <Field label="Schedule" field="schedule">
       <Input

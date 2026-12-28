@@ -27,7 +27,6 @@ export interface GateTest {
 export interface Lookups {
   jobs: readonly Job[];
   addresses: readonly WebhookAddressView[];
-  models: Array<{ id: string; label: string }>;
   skills: { skills: string[]; paths: Record<string, string> | undefined };
   skillScope: { hostId: string; folder: string };
 }

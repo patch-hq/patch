@@ -50,6 +50,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "PUT /api/tv/bedtime {"start":"x","end":"x"}",
   "PUT /api/tv/pin {"pin":"x"}",
   "POST /api/auth/pair/start {"short":true}",
+  "POST /api/auth/pair/start {"clientType":"surface-voice-app"}",
   "POST /api/chats/x/artifacts/archive {"artifactIds":"x","archived":true}",
   "GET /api/chats/x/artifacts",
   "GET /api/chats/x/artifacts/x",

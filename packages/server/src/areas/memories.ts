@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { isMemoryFileName, type MemoryChange, type MemoryChangesEvent } from '@patch/wire';
 import { authed, called } from '../http/authed.js';
+import { mayReachAccount } from '../chat-routes/shared.js';
+import type { ReachGate } from '../reach-gate.js';
 import { MemoryStore } from '../memories.js';
 import type { CoreArea } from './core.js';
 
@@ -32,7 +34,11 @@ function batches(entries: MemoryChange[]): MemoryChange[][] {
  * lacks and to all of them when one changes, read and edited by surfaces over
  * REST. A surface is only told that something changed, never given the list.
  */
-export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryStore {
+export function buildMemoriesArea(
+  app: FastifyInstance,
+  core: CoreArea,
+  gate: Pick<ReachGate, 'switchOn'>,
+): MemoryStore {
   const { registry, accountDir, hostLink, connections, now } = core;
   const store = new MemoryStore(`${accountDir}/memories.jsonl`, now);
 
@@ -87,7 +93,8 @@ export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryS
   type ById = { Params: { id: string } };
   app.get<ListQuery>(
     '/api/memories',
-    called<ListQuery>(async (req) => {
+    called<ListQuery>(async (req, reply, caller) => {
+      if (!mayReachAccount(gate, req, reply, caller)) return reply;
       const { scope, type, q, offset, limit } = req.query;
       return store.list({
         ...(scope ? { scope } : {}),
@@ -100,7 +107,8 @@ export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryS
   );
   app.get<ById>(
     '/api/memories/:id',
-    called<ById>(async (req, reply) => {
+    called<ById>(async (req, reply, caller) => {
+      if (!mayReachAccount(gate, req, reply, caller)) return reply;
       const memory = store.get(req.params.id);
       return memory ?? reply.code(404).send({ error: 'not_found', message: 'no such memory' });
     }),

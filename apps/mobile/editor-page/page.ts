@@ -46,6 +46,14 @@ let scrolled: ReturnType<typeof setTimeout> | undefined;
 
 const sendText = (id: number): void => post({ type: 'text', id, text: editor?.getText() ?? '' });
 
+/** Text typed and not yet sent goes now: a hidden page may be stopped before the pause is over. */
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || settle === undefined) return;
+  clearTimeout(settle);
+  settle = undefined;
+  sendText(0);
+});
+
 function open(c: Extract<Command, { type: 'open' }>): void {
   editor?.destroy();
   clearTimeout(settle);
@@ -62,7 +70,10 @@ function open(c: Extract<Command, { type: 'open' }>): void {
     onChange() {
       post({ type: 'dirty' });
       clearTimeout(settle);
-      settle = setTimeout(() => sendText(0), SETTLE_MS);
+      settle = setTimeout(() => {
+        settle = undefined;
+        sendText(0);
+      }, SETTLE_MS);
     },
     onCursor: (position) => post({ type: 'cursor', ...position }),
     onChunks: (count) => post({ type: 'chunks', count }),
