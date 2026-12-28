@@ -1585,6 +1585,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'patch.host_search.cancel': { type: 'patch.host_search.cancel', searchId: 'hs1' },
   'patch.host_search.close': { type: 'patch.host_search.close', hostId: 'host-a', indexId: 'ix1' },
+  'patch.host_files.open': {
+    type: 'patch.host_files.open',
+    hostId: 'host-a',
+    paths: ['/home/dev/project/a.ts'],
+  },
   'patch.host_file_changed': {
     type: 'patch.host_file_changed',
     hostId: 'host-a',

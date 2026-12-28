@@ -14,6 +14,8 @@ export const DIAG_ANSWER_MS = 20_000;
 const DIAG_COMMAND_MAX_MS = 60_000;
 /** The longest clip a command may carry (the firmware keeps 15 s). */
 export const DIAG_CLIP_MAX_BYTES = 16_000 * 2 * 15;
+/** The most text one answer may add up to (the firmware's whole log ring is 16 KB). */
+export const DIAG_OUTPUT_MAX_BYTES = 64 * 1024;
 /**
  * PCM bytes per chunk of a clip: its base64 and the frame around it stay under
  * the device's 4 KB control-socket frame.
@@ -30,7 +32,7 @@ export interface DiagAnswer {
 
 export class DiagError extends Error {
   constructor(
-    readonly code: 'device_offline' | 'device_timeout',
+    readonly code: 'device_offline' | 'device_timeout' | 'device_answer_too_large',
     message: string,
   ) {
     super(message);
@@ -41,8 +43,11 @@ interface Waiting {
   deviceId: string;
   ok: boolean;
   output: string;
+  outputBytes: number;
   audio: Buffer[];
+  audioBytes: number;
   resolve: (a: DiagAnswer) => void;
+  reject: (e: DiagError) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -82,7 +87,17 @@ export class DeviceDiag {
         );
       }, timeoutMs);
       timer.unref();
-      this.waiting.set(requestId, { deviceId, ok: true, output: '', audio: [], resolve, timer });
+      this.waiting.set(requestId, {
+        deviceId,
+        ok: true,
+        output: '',
+        outputBytes: 0,
+        audio: [],
+        audioBytes: 0,
+        resolve,
+        reject,
+        timer,
+      });
       if (!this.sendAll(deviceId, requestId, command, clip)) {
         clearTimeout(timer);
         this.waiting.delete(requestId);
@@ -108,13 +123,30 @@ export class DeviceDiag {
     return true;
   }
 
-  /** A device's answer, or a chunk of it. False when no request of that device's is waiting. */
+  /**
+   * A device's answer, or a chunk of it. False when no request of that device's
+   * is waiting. An answer over the caps fails its request, and none of it is kept.
+   */
   result(deviceId: string, frame: DeviceDiagResultFrame): boolean {
     const w = this.waiting.get(frame.requestId);
     if (!w || w.deviceId !== deviceId) return false;
     w.ok = w.ok && frame.ok;
+    const audio = Buffer.from(frame.audio ?? '', 'base64');
+    w.outputBytes += Buffer.byteLength(frame.output);
+    w.audioBytes += audio.length;
+    if (w.outputBytes > DIAG_OUTPUT_MAX_BYTES || w.audioBytes > DIAG_CLIP_MAX_BYTES) {
+      clearTimeout(w.timer);
+      this.waiting.delete(frame.requestId);
+      w.reject(
+        new DiagError(
+          'device_answer_too_large',
+          `the device sent more than an answer may hold: ${DIAG_OUTPUT_MAX_BYTES} bytes of text, ${DIAG_CLIP_MAX_BYTES} of audio`,
+        ),
+      );
+      return true;
+    }
     w.output += frame.output;
-    if (frame.audio) w.audio.push(Buffer.from(frame.audio, 'base64'));
+    if (audio.length > 0) w.audio.push(audio);
     if (frame.more) return true;
     clearTimeout(w.timer);
     this.waiting.delete(frame.requestId);

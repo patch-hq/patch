@@ -44,9 +44,16 @@ export const PAIR_CODE_GUESSES = 1000;
 /** Typed-code requests one caller may make in a minute, on each of the two routes. */
 export const PAIR_CODE_REQUESTS_PER_MINUTE = 20;
 
-/** WebSockets one address may hold open at once. */
+/**
+ * Relayed devices are limited one by one, but a device gets a new id by
+ * reconnecting, so all of them together are held to this many times what one
+ * caller may do.
+ */
+export const RELAYED_TOTAL_FACTOR = 5;
+
+/** WebSockets one caller (an address, or a relayed device) may hold open at once. */
 export const SOCKETS_PER_ADDRESS = 100;
-/** WebSocket upgrades one address may ask for in a minute. */
+/** WebSocket upgrades one caller may ask for in a minute. */
 export const UPGRADES_PER_MINUTE = 120;
 
 /**

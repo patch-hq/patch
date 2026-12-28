@@ -5,25 +5,6 @@
 // autolinked), same pattern as withCrashCapture.js. POST_PROMOTED_NOTIFICATIONS
 // is already in app.config.ts's permissions for the call notification.
 
-const fs = require('fs');
-const path = require('path');
-const { withDangerousMod } = require('expo/config-plugins');
-const registerPackage = require('./registerPackage');
+const withNativeModule = require('./withNativeModule');
 
-const PKG_PATH = 'dev/patchhq/app';
-const FILES = ['PatchReadyChipModule.kt', 'PatchReadyChipPackage.kt'];
-
-const withNativeFiles = (config) =>
-  withDangerousMod(config, [
-    'android',
-    (cfg) => {
-      const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/java', PKG_PATH);
-      fs.mkdirSync(javaDir, { recursive: true });
-      for (const f of FILES) {
-        fs.writeFileSync(path.join(javaDir, f), fs.readFileSync(path.join(__dirname, 'native', f)));
-      }
-      return cfg;
-    },
-  ]);
-
-module.exports = (config) => registerPackage(withNativeFiles(config), 'PatchReadyChipPackage');
+module.exports = (config) => withNativeModule(config, 'PatchReadyChip');

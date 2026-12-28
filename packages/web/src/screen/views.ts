@@ -16,7 +16,7 @@ import {
   type ScreenChats,
   type ThreadItem,
 } from './chats.js';
-import { formatDuration, relativeTime, type ChatRow } from '@patch/client';
+import { formatDuration, relativeTime, type ChatRow, type PageActionsAsked } from '@patch/client';
 import { icon, type IconName } from './icons.js';
 import { drawMessage } from './richText.js';
 
@@ -601,6 +601,40 @@ export interface ArtifactView extends View {
 /** How long what was said stays up: a moment to look over, and the time it takes to read. */
 export const readingMs = (said: readonly Line[]): number =>
   Math.min(30_000, 8000 + 60 * said.reduce((n, l) => n + l.text.length, 0));
+
+export interface PageAskView {
+  root: HTMLElement;
+  show(asked: PageActionsAsked): void;
+  /** The page is not the one showing. */
+  away(away: boolean): void;
+}
+
+/** What a page asks to put to its agent, over the page's foot: nothing goes until Send is pressed. */
+export function pageAskView(send: () => void, discard: () => void): PageAskView {
+  const root = el('div', 'page-ask');
+  root.setAttribute('role', 'group');
+  root.setAttribute('aria-label', 'Send');
+  const text = el('div', 'page-ask-text');
+  const go = button('btn pri', 'Send', send);
+  root.append(text, button('btn', 'Discard', discard), go);
+  let any = false;
+  let hidden = false;
+  const draw = (): void => void (root.hidden = hidden || !any);
+  draw();
+  return {
+    root,
+    show: ({ actions, ready }) => {
+      any = actions.length > 0;
+      text.replaceChildren(...actions.map((a) => el('div', '', a.text)));
+      go.disabled = !ready;
+      draw();
+    },
+    away: (is) => {
+      hidden = is;
+      draw();
+    },
+  };
+}
 
 /**
  * The one row over an artifact, which has the rest of the screen (it is in the page's box). What

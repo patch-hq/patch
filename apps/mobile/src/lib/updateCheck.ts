@@ -12,6 +12,13 @@
 // either (spec/11 § Mobile OTA "NO automatic reload"). The single reload in the
 // app is the "Restart to update" button in Settings → Version.
 
+import {
+  compareVersions,
+  RELEASE_MANIFEST,
+  RELEASE_SIGNATURE,
+  verifyRelease,
+  type ReleaseManifest,
+} from '@patch/auth/release';
 import * as Updates from 'expo-updates';
 import { noAnswer } from '@patch/client';
 import { RELEASE_REPO } from '@patch/wire';
@@ -35,98 +42,77 @@ export function recordUpdateCheck(nowIso: string): void {
   store().set(LAST_CHECKED_KEY, nowIso);
 }
 
-/** The APK the box currently publishes for this app (android-latest.json, or android-voice-latest.json for Patch Voice). */
+/** The APK the server publishes for this app, as the signed release describes it. */
 export interface PublishedApk {
   version: string;
-  gitSha: string;
-  builtAt: string;
-  /** Direct download URL for the APK itself. */
+  /** Its file name in the release. */
+  file: string;
   url: string;
-  /** True when the box has published a build more recent than the one this
-   *  phone is running — i.e. there is something to install, by whatever path. */
-  newer: boolean;
-  /** The native runtime the published APK runs. */
-  runtimeVersion: string;
   /**
-   * The published build is newer AND on another runtime, so no update check
-   * can bring this phone to it: only installing the APK will. A newer build on
-   * this phone's own runtime arrives over the air instead.
+   * Newer than this phone AND on another native runtime, so only installing it
+   * will do: a newer build on this phone's own runtime arrives over the air.
    */
   needsInstall: boolean;
+  /** Verified on this phone; what the downloaded file is held to. */
+  release: ReleaseManifest;
 }
 
-/**
- * This app's APK on the project's own release, over https. The server supplies
- * only the tag and file name, and neither can point anywhere else: the
- * repository is the one this build names, and the file must be this app's.
- */
+/** This app's APK on the project's own release: of what the server says, only the tag is used. */
 function releaseApkUrl(tag: string | undefined, file: string): string {
   if (tag === undefined || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag)) {
     throw new Error('This server names no release to download a new build from');
   }
-  if (!new RegExp(`^${apkStem()}-\\d+(\\.\\d+)*\\.apk$`).test(file)) {
-    throw new Error(`${file} is not this app's APK`);
-  }
   return `https://github.com/${RELEASE_REPO}/releases/download/${tag}/${file}`;
 }
 
-/**
- * What APK the box publishes, and whether this phone is missing it.
- *
- * This is the question OTA cannot answer BY ITSELF. An OTA only swaps JS under
- * a fixed native build, so when a native change ships — bumping
- * `runtimeVersion` and requiring a new APK — every OTA published after that
- * point is invisible to a phone still on the old native shell: EAS Update only
- * ever serves an update matching the querying device's runtimeVersion, so
- * `checkForUpdateAsync` correctly, and misleadingly, reports "nothing
- * available" forever. (Same story, simpler cause, when the installed APK has
- * no update channel at all and can never receive an OTA.) Comparing the
- * published build against the running one catches both.
- *
- * `newer` is a BUILD-TIME comparison, not a bare commit inequality — the two
- * legitimately disagree in the healthy case too, because an OTA moves the JS
- * ahead of the native shell it launched under, so the running commit is
- * usually AHEAD of the last APK build, not behind it. Only "the published
- * build is more recent than mine" means there is something to install; falls
- * back to a plain sha comparison when this phone's own build time is unknown
- * (an unstamped/dev build).
- *
- * Returns null when the box publishes no APK sidecar. NO FALLBACK: a network or
- * parse failure throws to the caller, which surfaces it rather than reporting
- * "up to date".
- */
-export async function fetchPublishedApk(): Promise<PublishedApk | null> {
-  const { sidecar: sidecarName } = apkSidecar();
-  const res = await fetch(apiUrl(`/api/download/${sidecarName}`)).catch((e: unknown) => {
+/** A file the paired server publishes, or null when it has none. */
+async function fetchPublished(
+  folder: 'download' | 'desktop',
+  name: string,
+): Promise<Response | null> {
+  const res = await fetch(apiUrl(`/api/${folder}/${name}`)).catch((e: unknown) => {
     throw noAnswer(e as Error);
   });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`${sidecarName} returned HTTP ${res.status}`);
-  const sidecar = (await res.json()) as {
-    version: string;
-    gitSha: string;
-    builtAt: string;
-    file: string;
-    runtimeVersion: string;
-    releaseTag?: string;
-  };
-  const running = mobileBuildInfo();
-  const newer = running.builtAt
-    ? new Date(sidecar.builtAt).getTime() > new Date(running.builtAt).getTime()
-    : sidecar.gitSha !== running.gitSha;
-  const otherRuntime = sidecar.runtimeVersion !== Updates.runtimeVersion;
+  if (!res.ok) throw new Error(`${name} returned HTTP ${res.status}`);
+  return res;
+}
+
+/**
+ * What APK the server publishes, and whether this phone needs it. An over-the-air
+ * update only reaches a phone on its own runtime, so nothing else can tell the
+ * phone that a native change has shipped.
+ *
+ * The version, and so which file it is and whether it is newer, comes from the
+ * signed release alone (spec/11 § Release verification). Null when the server
+ * publishes no APK; any other failure throws.
+ */
+export async function fetchPublishedApk(): Promise<PublishedApk | null> {
+  const described = await fetchPublished('download', apkSidecar().sidecar);
+  if (!described) return null;
+  const sidecar = (await described.json()) as { runtimeVersion: string; releaseTag?: string };
+  const manifest = await fetchPublished('desktop', RELEASE_MANIFEST);
+  const signature = await fetchPublished('desktop', RELEASE_SIGNATURE);
+  if (!manifest || !signature) {
+    throw new Error('This server has no signed release, so its app update cannot be verified');
+  }
+  const release = verifyRelease(
+    new Uint8Array(await manifest.arrayBuffer()),
+    await signature.text(),
+  );
+  const file = `${apkStem()}-${release.version}.apk`;
+  // An unstamped development build has no version to compare, and is offered nothing.
+  const newer = (compareVersions(release.version, mobileBuildInfo().version) ?? 0) > 0;
   return {
-    version: sidecar.version,
-    gitSha: sidecar.gitSha,
-    builtAt: sidecar.builtAt,
+    version: release.version,
+    file,
     // Native code downloads it and has no relay connection.
     url:
       getRoute()?.kind === 'relay'
-        ? releaseApkUrl(sidecar.releaseTag, sidecar.file)
-        : apiUrl(`/api/download/${sidecar.file}`),
-    newer,
-    runtimeVersion: sidecar.runtimeVersion,
-    needsInstall: newer && otherRuntime,
+        ? releaseApkUrl(sidecar.releaseTag, file)
+        : apiUrl(`/api/download/${file}`),
+    needsInstall: newer && sidecar.runtimeVersion !== Updates.runtimeVersion,
+    release,
   };
 }
 

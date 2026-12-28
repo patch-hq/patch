@@ -1445,3 +1445,53 @@ test('the chat list stays where it was scrolled when a chat changes', async ({ p
   await expect(page.locator('.big-row')).toHaveCount(1);
   expect(await list.evaluate((e) => e.scrollTop)).toBeGreaterThan(600);
 });
+
+test('an artifact puts nothing to its agent until Send is pressed on the screen itself', async ({
+  page,
+}, info) => {
+  const base = '/api/chats/c1/artifact/a1';
+  await page.route(`**${base}/view`, (r) => r.fulfill({ json: { url: `${base}?link=x` } }));
+  await page.route(`**${base}?**`, (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><h1>Plan</h1><script>parent.postMessage({type:'patch:artifact-action',id:'x1',at:'2026-01-01T10:00:00+00:00',text:'Step done'},'*')</script>`,
+    }),
+  );
+  const sent: unknown[] = [];
+  await page.route(`**${base}/action`, (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ status: 204 });
+  });
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+    messages: {
+      c1: [
+        { role: 'user', content: 'Make me a plan' },
+        {
+          type: 'chat.artifact',
+          chatId: 'c1',
+          seq: 1,
+          artifactId: 'a1',
+          title: 'Christmas plan',
+          url: base,
+          path: 'plan.html',
+          ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+          updatedAt: Date.now(),
+        } as { type: 'chat.artifact' },
+      ],
+    },
+  });
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.locator('.made', { hasText: 'Christmas plan' }).click();
+  const ask = page.locator('.page-ask');
+  await expect(ask.locator('.page-ask-text')).toHaveText('Step done');
+  const send = ask.getByRole('button', { name: 'Send' });
+  await expect(send).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('ask.png') });
+  expect(sent).toEqual([]);
+  await send.click();
+  await expect(ask).toBeHidden();
+  expect(sent).toEqual([{ id: 'x1', at: '2026-01-01T10:00:00+00:00', text: 'Step done' }]);
+});

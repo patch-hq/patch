@@ -769,7 +769,7 @@ a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
 written back (debounced, and on `pagehide`) with `PUT
 /api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
-was opened with. Saving needs a bearer or a link with write
+was opened with. Saving needs a bearer or a link with save
 scope; a page opened by a link that only reads (a share link, or the one a
 surface shows it with) is served a shim that
 keeps its state for the visit and never calls the server, and a `PUT` with such
@@ -792,8 +792,9 @@ the app gets the bare address: the `patch_artifact` tool hands the agent
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
-returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
-days. The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
+returns: a `?link=` (`01-server.md` § Links) with save scope that lasts seven
+days: it reads the page and keeps the page's state, and cannot act for the user.
+The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
 and moves only to that artifact's own address, so a link cannot choose where the
 credential is sent. Without a credential, its Open Patch link goes to the artifact's tab in the
 app, which is what shows once the person has signed in. To give anyone else access, the tab's address row has a Share control: one
@@ -829,20 +830,38 @@ server (`PUT /api/chats/:id/artifacts/:artifactId/data`). A file that stays unre
 for five seconds is told to the chat once, and the page keeps what it had. Every page
 the server serves has a `patch` object: `patch.data`; `patch.on('data' | 'saved' |
 'sent', f)`; `patch.acts`, whether this link may act; `patch.waiting`, how many actions
-have yet to reach the server. A page that does not listen for `data` reloads
+have yet to be taken. A page that does not listen for `data` reloads
 when it changes. While it is in view a page holds one event stream (`GET
 …/artifact/:artifactId/live`), and on coming back is given what it missed.
 
-Page actions. What the user does in a page reaches its chat in the messages of the MCP
-Apps standard, posted to `…/artifact/:artifactId/ui`. `patch.state(value)`
-(`ui/update-model-context`) replaces what the agent will next be told of the page and
-wakes nobody. `patch.act(name, detail)` (`ui/message`) wakes the agent when the page
+Page actions. What the user does in a page reaches its chat in two ways.
+`patch.state(value)` (`ui/update-model-context` of the MCP Apps standard, posted to
+`…/artifact/:artifactId/ui` by the page's link) replaces what the agent will next be told
+of the page and wakes nobody. `patch.act(name, detail)` wakes the agent when the page
 declares that name with `wake: true`, in a JSON script with the id `patch-actions`; one
 declared without it sends nothing, and an undeclared one throws. The page decides what
-wakes its agent, so ticking ten ingredients can wake nobody. Actions are gathered until
-three seconds pass without another (fifteen at most) and arrive as one message with the
-latest state, marked as coming from the page. An action is held in the page until the
-server has it, and only something the user did can wake the agent.
+wakes its agent, so ticking ten ingredients can wake nobody.
+
+Only the user can wake the agent, and script in the page is not the user, so an action is
+never sent by the page. The page asks the surface that shows it (`patch:artifact-action`,
+by `postMessage`), which shows the exact text on a bar of its own outside the page, with
+Discard and Send. Several asked for together are one list and one Send. Send does nothing
+for half a second after the list changes, so a page cannot swap the words under a press.
+On Send the surface posts each to `POST …/artifact/:artifactId/action` with its own
+credential and tells the page the outcome. The server takes an action only if the page as
+published declares it as waking, written as its name alone or its name and its detail in
+JSON, on one line; anything else is a 403 `action_not_declared`. The declaration is read
+from the published HTML, so one the page adds by script does not count. A link never sends
+an action: 403 `surface_must_send`. A page open in a browser tab of its own has no surface,
+so `patch.acts` is false there. Actions are gathered until three seconds pass without
+another (fifteen at most) and arrive as one message with the latest state, marked as coming
+from the page.
+
+A surface below protocol 26 does not send for its page. While `MIN_SURFACE_PROTOCOL` allows
+one, `…/view` gives a surface that last connected with such a protocol a link with write
+scope, by which the page posts its actions to `…/ui` (`ui/message`) itself. The server holds
+them to the same declaration, but cannot tell the user's tap from the page's script. This
+goes when the minimum reaches 26.
 
 The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
 and a search. Artifacts lists every chat's, newest first, without archived ones and
