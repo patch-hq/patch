@@ -138,10 +138,7 @@ export async function startProcess(
   );
   if (branch.track === undefined)
     host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
-  const provider = await host.opts.sdkBackend.openChatSession({
-    ...opts,
-    restricted: () => host.permissionMode.inRestrictedTurn(chatId, branch.branchId),
-  });
+  const provider = await host.opts.sdkBackend.openChatSession(opts);
   // A provider that names its sessions itself says which one it opened.
   const minted = newSessionId === undefined ? undefined : (provider.sessionId ?? newSessionId);
   return {

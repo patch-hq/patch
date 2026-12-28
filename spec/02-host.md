@@ -1379,26 +1379,35 @@ installation), and two parts of it belong to the account, not to one host:
   has not named, so a host's own keys survive. The text a host gets has no `env`
   block: Patch asks for that as it starts a run (`10-auth.md` § Credentials on
   a host).
-- Memory entries: Claude Code's persistent-memory files, one per topic, under
-  each project's `~/.claude/projects/<project>/memory/` with a `MEMORY.md`
-  index. The server holds the account's memories (`memories.jsonl`, append-only,
-  deletions kept as tombstones, a sequence cursor) and every host mirrors them.
-  A memory belongs to a project (the normalised git origin of the folder,
-  else the folder name) or, for `user` and `feedback` types, to the account.
-  A host keeps a manifest (`memory-manifest.json`: cursor, folders, and each
-  file's id, revision and hash). It enrols a folder at connect and on a chat's
-  first turn, sends only files whose hash changed (`host.memory_up`), asks for
-  what is new since its cursor (`host.memory_sync`) and writes what arrives
-  (`memory.changes`), updating each folder's `MEMORY.md` once per batch. The
-  last write to reach the server wins; a new file whose name collides is kept
-  as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
-  the server announces a change. A name that is not a plain markdown file name
-  is refused by the server and by the host. What changes in any folder during a
-  restricted turn (`08-triggers-and-jobs.md` § Outside content), or in its own
-  folder until the restriction lifts, is withheld: it stays on that host, is
-  recorded in the manifest and is never reported, whether written, edited or
-  deleted. Files do not say who wrote them, so another chat's memory written at
-  the same moment is withheld too; the host's log names each one.
+- Memory entries: Claude Code's persistent-memory files, one per topic, with a
+  `MEMORY.md` index. The server holds the account's memories (`memories.jsonl`,
+  append-only, deletions kept as tombstones, a sequence cursor) and every host
+  keeps a copy. A memory belongs to a project (the normalised git origin of the
+  folder, else the folder name) or, for `user` and `feedback` types, to the
+  account. A host asks for what is new since its cursor (`host.memory_sync`) and
+  keeps what arrives (`memory.changes`) in a manifest (`memory-manifest.json`:
+  cursor, memories, folders, and each file's id and hash).
+  - Each branch of a chat remembers in a folder of its own
+    (`~/.patch/chats/<id>/claude/memory/<branch>/`), which its Claude process is
+    told to use. It is filled with the account's and its project's memories
+    before the process starts and removed when the process ends. After a turn the
+    host sends only the files whose hash changed (`host.memory_up`). The last
+    write to reach the server wins; a new file whose name collides is kept as
+    `name-2.md`.
+  - A folder a restricted turn has had (`08-triggers-and-jobs.md` § Outside
+    content) is not reported from, whether files were written, edited or deleted,
+    and is made afresh as the next unrestricted turn begins.
+  - Every project's `~/.claude/projects/<project>/memory/` is given the memories
+    too, for Claude Code run outside Patch. Nothing is reported from there, since
+    a file does not say who wrote it: a memory made outside Patch stays on its
+    host. A file changed there is never overwritten.
+  - Nothing polls: sync runs on connect, after a turn, and when the server
+    announces a change. A name that is not a plain markdown file name is refused
+    by the server and by the host.
+  - All chats run as the host's user, so a process that sets out to can write into
+    another chat's folder, and that chat then reports it. The refusal of
+    `10-auth.md` § The authority of a turn stops the plain attempt on Claude Code
+    and not on Codex; closing it takes a separate user or a sandbox per chat.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
