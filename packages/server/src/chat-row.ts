@@ -134,6 +134,7 @@ export function rowOnState(
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
   const folderUntrusted = e.folderUntrusted ?? was.folderUntrusted;
+  const disabledTools = e.disabledTools ?? was.disabledTools;
   const folderCanUntrust = e.folderCanUntrust ?? was.folderCanUntrust;
   // A subagent that was spun off stops saying so: the frame names its parent while it still is one.
   const { archivedAt: _archived, deletedAt: _deleted, subagentOf: _agent, ...kept } = was;
@@ -161,6 +162,7 @@ export function rowOnState(
     folder: e.folder ?? was.folder,
     ...(folderUntrusted !== undefined ? { folderUntrusted } : {}),
     ...(folderCanUntrust !== undefined ? { folderCanUntrust } : {}),
+    ...(disabledTools !== undefined ? { disabledTools } : {}),
     status,
     ...lifecycleStamps(was, status, now),
     pinned: fromHost('pinned', e.pinned ?? was.pinned, was.pinned),
@@ -224,6 +226,7 @@ export function stateEventOf(
     ...(row.folder ? { folder: row.folder } : {}),
     ...(row.folderUntrusted !== undefined ? { folderUntrusted: row.folderUntrusted } : {}),
     ...(row.folderCanUntrust !== undefined ? { folderCanUntrust: row.folderCanUntrust } : {}),
+    ...(row.disabledTools !== undefined ? { disabledTools: row.disabledTools } : {}),
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,

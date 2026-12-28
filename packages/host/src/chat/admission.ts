@@ -47,6 +47,20 @@ export class Admission {
     this.host.logger.info({ chatId, localId }, 'duplicate localId, re-acked without re-running');
   }
 
+  /**
+   * The chat's switched-off tools change only by a list on a person's message (spec/02 § Tools
+   * switched off). A message that carries none leaves them as they are.
+   */
+  takeDisabledTools(req: SendInputOptions, state: ChatState): void {
+    if (req.disabledTools === undefined || !isPersonsMessage(req) || req.from !== undefined) return;
+    const next = [...new Set(req.disabledTools)].sort();
+    const now = [...(state.disabledTools ?? [])].sort();
+    if (next.length === now.length && next.every((name, i) => name === now[i])) return;
+    state.disabledTools = next.length > 0 ? next : undefined;
+    this.host.metaStore.update(req.chatId, (m) => ({ ...m, disabledTools: state.disabledTools }));
+    this.host.emitState(req.chatId);
+  }
+
   /** What taking a message into the chat changes, once it is held for certain. */
   accepted(req: SendInputOptions, state: ChatState): void {
     const { host } = this;
@@ -55,7 +69,7 @@ export class Admission {
       state.lastUserActivity = host.now();
       host.metaStore.update(chatId, (m) => ({ ...m, lastUserActivity: state.lastUserActivity }));
     }
-    state.disabledTools = req.disabledTools;
+    this.takeDisabledTools(req, state);
     if (req.source?.kind === 'pad') host.decisions.settlePad(chatId, req.source.padId);
     // The facts go before the ack so the server never reads the chat idle between the ack and the turn.
     host.hostFacts.emit(chatId);
