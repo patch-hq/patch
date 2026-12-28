@@ -10,8 +10,8 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    every test runs on, such as the lockfile, runs them all), compiles the phone's
    Kotlin and runs its JVM tests when the diff can reach them, and is merged,
    rebased onto main, as soon as that is green: no
-   other run is needed. Pull requests share 12 of the account's 20 runners and
-   take turns on them (`PR_LANES`), so a release never waits behind them all.
+   other run is needed. Pull requests share 14 of the account's 20 runners and
+   take turns on them (`PR_LANES`), each job joining the shortest queue, so a release never waits behind them all.
    To run the browser layer on a branch before it merges,
    `gh workflow run test.yml --ref <branch>` runs that layer alone (`-f
 scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's

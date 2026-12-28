@@ -68,6 +68,10 @@ jobs:
   plan:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    # Reading Actions is for how many jobs each lane holds.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       slices: ${{ steps.plan.outputs.slices }}
       phone: ${{ steps.plan.outputs.phone }}
@@ -84,6 +88,7 @@ jobs:
         env:
           SCOPE: ${{ inputs.scope }}
           BASE: origin/${{ github.base_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           case "$SCOPE" in

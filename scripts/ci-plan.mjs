@@ -151,16 +151,41 @@ export function prSlices(affected, sizes, rest) {
 
 // How many of the account's 20 runners pull requests may test on at once. GitHub hands out
 // runners in no order of importance, so without a limit a busy hour of pull requests holds up
-// every release; this leaves a release eight.
-export const PR_LANES = 12;
+// every release; this leaves a release six.
+export const PR_LANES = 14;
 
 /**
  * Give each slice of a PR a lane. One job runs in a lane at a time and the others wait their
- * turn (test.yml § verify). Each run starts five lanes on from the one before, so runs of a
- * few slices spread over them all.
+ * turn (test.yml § verify). A job cannot change lanes once it is in one, so each slice joins
+ * the shortest. Among equals each run starts at a different one: two runs planned at the same
+ * moment see the same lanes.
+ *
+ * @param {number[]} queued how many jobs each lane holds, running and waiting
  */
-export const inLanes = (slices, runNumber) =>
-  slices.map((s, i) => ({ ...s, lane: ((runNumber % PR_LANES) * 5 + i) % PR_LANES }));
+export function inLanes(slices, runNumber, queued) {
+  const length = [...queued];
+  const order = length.map((_, i) => (runNumber * 5 + i) % length.length);
+  return slices.map((s) => {
+    const lane = order.reduce((best, l) => (length[l] < length[best] ? l : best));
+    length[lane] += 1;
+    return { ...s, lane };
+  });
+}
+
+/** How many jobs a lane holds. GitHub answers 404 for one that is empty. */
+async function jobsInLane(lane) {
+  const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN } = process.env;
+  const res = await fetch(
+    `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/concurrency_groups/pr-tests-${lane}`,
+    {
+      headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  if (res.status === 404) return 0;
+  if (!res.ok) throw new Error(`ci-plan: lane ${lane}: ${res.status} ${await res.text()}`);
+  return (await res.json()).total_count;
+}
 
 /** The release gate: every layer of every package. */
 export const allSlices = (packages) => [...unitSlices(packages), ...browserSlices(), CHECKS];
@@ -217,7 +242,8 @@ if (isMain(import.meta.url)) {
     const [why, slices] = planFor(argv[1]);
     const run = Number(process.env['GITHUB_RUN_NUMBER'] || NaN);
     if (!Number.isInteger(run)) throw new Error('ci-plan: --base needs GITHUB_RUN_NUMBER');
-    print(why, inLanes(slices, run));
+    const queued = await Promise.all(Array.from({ length: PR_LANES }, (_, i) => jobsInLane(i)));
+    print(`${why}; jobs in each lane: ${queued.join(' ')}`, inLanes(slices, run, queued));
   } else {
     throw new Error('ci-plan: pass --all, --browser or --base <ref>');
   }
