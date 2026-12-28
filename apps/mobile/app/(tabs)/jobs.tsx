@@ -20,10 +20,11 @@ import {
   useLinkDown,
   usePresenceStore,
 } from '@patch/client';
-import { useJobs, useSenders } from '../../src/lib/useJobs';
+import { useJobs, useJobsRefreshing, useSenders } from '../../src/lib/useJobs';
 import { Seg } from '../../src/components/webhooks/Seg';
 import { WebhooksList } from '../../src/components/webhooks/WebhooksList';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
+import { useUiStore } from '../../src/stores/uiStore';
 import React from 'react';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
@@ -176,6 +177,7 @@ export default function Jobs(): React.ReactElement {
   const colors = useTheme();
   // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
   useRaisedStatusBar();
+  useJobsRefreshing();
   const held = useJobs();
   const jobs = React.useMemo(
     () => (held.jobs === undefined ? [] : normalise(held.jobs)),
@@ -225,7 +227,7 @@ export default function Jobs(): React.ReactElement {
   const run = (job: JobShape): void => {
     void api
       .runJob(job.id)
-      .then(() => openEditor(job.id))
+      .then(() => useUiStore.getState().pushOk(`Started ${job.name}`))
       .catch((e: Error) => reportFailure('run', e));
   };
 
@@ -290,10 +292,23 @@ export default function Jobs(): React.ReactElement {
         : '/settings/job-editor') as `/settings/job-editor`,
     );
   };
+  // A job's own page is its runs; Edit is on it.
+  const openRuns = (jobId: string): void => {
+    router.push(`/settings/job-runs?id=${jobId}` as `/settings/job-runs`);
+  };
   const openChat = (chatId: string): void => {
     router.push(`/chats/${chatId}`);
   };
-  const rowActions: RowActions = { toggle, run, archive, remove, openEditor, openChat, colors };
+  const rowActions: RowActions = {
+    toggle,
+    run,
+    archive,
+    remove,
+    openEditor,
+    openRuns,
+    openChat,
+    colors,
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -553,6 +568,7 @@ interface RowActions {
   archive: (job: JobShape, next: boolean) => void;
   remove: (job: JobShape) => void;
   openEditor: (jobId?: string) => void;
+  openRuns: (jobId: string) => void;
   openChat: (chatId: string) => void;
   colors: ReturnType<typeof useTheme>;
 }
@@ -689,7 +705,7 @@ function JobRow({ job: j, actions }: { job: Row; actions: RowActions }): React.R
       }}
     >
       <Pressable
-        onPress={() => actions.openEditor(j.id)}
+        onPress={() => actions.openRuns(j.id)}
         testID={`job-row-${j.id}`}
         accessibilityRole="button"
         accessibilityLabel={`Open job ${j.name ?? j.id}`}

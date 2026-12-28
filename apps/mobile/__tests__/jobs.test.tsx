@@ -22,6 +22,7 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
+import { JOBS_REFRESH_MS } from '../src/lib/useJobs';
 import { __clearLastAlert, __getLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
@@ -248,12 +249,12 @@ describe('Jobs — job rows', () => {
     expect(findHost(r.root, byTestId('job-row-job-1'))).toBeDefined();
   });
 
-  it('tapping a row opens the editor with that job id in the query string', async () => {
+  it('tapping a row opens the job and its runs, with its id in the query string', async () => {
     listJobsSpy.mockResolvedValue({ jobs });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('job-row-job-1')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith('/settings/job-editor?id=job-1');
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/job-runs?id=job-1');
   });
 
   it("toggling a row's Switch OFF optimistically flips only that row and commits as a job.patch", async () => {
@@ -303,5 +304,41 @@ describe('Jobs — job rows', () => {
     expect(switchesAfter[0]!.props.value).toBe(true); // reverted
     expect(switchesAfter.slice(1).map((s) => s.props.value)).toEqual(otherSwitchesBefore);
     expect(__getLastAlert()).toBeNull();
+  });
+});
+
+describe('Jobs — a job added from another device', () => {
+  it('appears while the list is open, on its own timer, without leaving and returning', async () => {
+    const added = {
+      id: 'job-9',
+      name: 'Added elsewhere',
+      enabled: true,
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
+    };
+    listJobsSpy.mockResolvedValue({ jobs: [] });
+    const ticks: Array<() => void> = [];
+    const real = globalThis.setInterval;
+    const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+    ) => {
+      if (ms === JOBS_REFRESH_MS) {
+        ticks.push(fn);
+        return 0 as never;
+      }
+      return real(fn, ms);
+    }) as never);
+    const r = renderRN(<Jobs />);
+    await flush();
+    spy.mockRestore();
+    expect(ticks).toHaveLength(1);
+    expect(hasText(r.root, 'Added elsewhere')).toBe(false);
+    listJobsSpy.mockResolvedValue({ jobs: [added] });
+    await actAsync(async () => {
+      ticks[0]?.();
+      await flush();
+    });
+    expect(hasText(r.root, 'Added elsewhere')).toBe(true);
   });
 });

@@ -315,6 +315,9 @@ export const View = React.forwardRef<unknown, Record<string, unknown>>((props, r
   React.useImperativeHandle(ref, () => ({
     measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) =>
       cb(0, 0, _window.width, _window.height),
+    // Every View sits 120 down its parent, so a test can see that a scroll went to it.
+    measureLayout: (_to: unknown, cb: (x: number, y: number, w: number, h: number) => void) =>
+      cb(0, 120, _window.width, 40),
   }));
   React.useEffect(() => {
     if (collapsable === false) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, ..._window } } });
