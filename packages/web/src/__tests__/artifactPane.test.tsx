@@ -88,6 +88,32 @@ describe('ArtifactPane', () => {
     await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
   });
 
+  it('sends what the page asks only when the user presses Send outside the frame', async () => {
+    const act_ = vi.spyOn(mediaApi, 'actOnArtifact').mockResolvedValue(null);
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    const said = {
+      type: 'patch:artifact-action',
+      id: 'x1',
+      at: '2026-01-01T10:00:00+00:00',
+      text: 'Step done {"step":"peel"}',
+    };
+    const say = (source: Window): void =>
+      act(() => void window.dispatchEvent(new MessageEvent('message', { source, data: said })));
+    say(window);
+    expect(screen.queryByTestId('page-ask')).toBeNull();
+    say(frame.contentWindow as Window);
+    expect(screen.getByTestId('page-ask-text')).toHaveTextContent(said.text);
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    await waitFor(() => expect(send).toBeEnabled());
+    expect(act_).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    const { id, at, text } = said;
+    await waitFor(() => expect(act_).toHaveBeenCalledWith(chatId, 'abc', { id, at, text }));
+    await waitFor(() => expect(screen.queryByTestId('page-ask')).toBeNull());
+  });
+
   it('asks for a new link on reload', async () => {
     render(pane);
     const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
