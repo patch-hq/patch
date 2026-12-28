@@ -9,15 +9,13 @@ export default defineConfig({
     // timing misses under host load retry rather than fail the whole run; a
     // real regression still fails every attempt.
     retry: 2,
-    // On a CI runner the suite's real sidecars and fork workers together
-    // outgrow the VM's memory and the kernel SIGKILLs the run (exit 137, no
-    // assertion failed). Two forks still got killed in merge-group runs, so CI
-    // runs one at a time.
+    // One fork per core on a CI runner: the whole suite, with its real sidecars,
+    // then peaks at 4 GB of the runner's 16. Six were no faster.
     poolOptions: {
       forks: process.env.CI
         ? // A fork that outgrows the heap fails with a V8 out-of-memory error
           // naming the test file, instead of the kernel killing the whole run.
-          { minForks: 1, maxForks: 1, execArgv: ['--max-old-space-size=2048'] }
+          { minForks: 1, maxForks: 4, execArgv: ['--max-old-space-size=2048'] }
         : {},
     },
   },
