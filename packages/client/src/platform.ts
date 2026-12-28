@@ -17,7 +17,15 @@ export interface KeyValueStorage {
 
 /** A toast the surface draws. */
 export interface ToastPort {
-  error(title: ErrorTitle, opts?: { detail?: string | Error; retry?: () => void }): void;
+  error(
+    title: ErrorTitle,
+    opts?: {
+      detail?: string | Error;
+      retry?: () => void;
+      /** A named button in place of Retry, for a next step that is not a retry. */
+      action?: { label: string; run: () => void };
+    },
+  ): void;
   ok(message: string): void;
 }
 

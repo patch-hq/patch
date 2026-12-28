@@ -23,7 +23,11 @@ configureClient({
     error: (title, opts) =>
       useUiStore.getState().pushError(title, {
         detail: opts?.detail,
-        ...(opts?.retry ? { action: { label: 'Retry', run: opts.retry } } : {}),
+        ...(opts?.action
+          ? { action: opts.action }
+          : opts?.retry
+            ? { action: { label: 'Retry', run: opts.retry } }
+            : {}),
       }),
     ok: (message) => useUiStore.getState().pushOk(message),
   },
