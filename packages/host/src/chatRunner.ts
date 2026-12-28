@@ -291,6 +291,7 @@ export class Daemon implements ChatContext {
     this.browser = new BrowserService(this, {
       ...(options.browser ? { manager: options.browser } : {}),
       root: join(patchHomeOf(this.metaStore), 'browser'),
+      runDir: join(patchHomeOf(this.metaStore), 'run'),
       ...(options.webBotAuth ? { webBotAuth: options.webBotAuth } : {}),
       ...(options.appBrowser ? { appBrowser: options.appBrowser } : {}),
       ...(options.computerUse ? { computerUse: options.computerUse } : {}),

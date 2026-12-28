@@ -1,49 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFolderGroups, mostRecentPair, resolveSkillLink } from '../editor/pickers.js';
-
-describe('resolveSkillLink', () => {
-  const base = { hostId: 'd1', folder: '/p', chatId: 'c1' };
-
-  it('is silent (not an explanation) when no skill is chosen', () => {
-    expect(resolveSkillLink({ ...base, skill: '', paths: { a: '/p/a.md' } })).toBeNull();
-  });
-
-  it('does not treat a sibling folder with a shared prefix as inside the folder', () => {
-    // `/project-other` starts with `/project` as a STRING but is a different
-    // directory — a prefix test without the separator would link into it.
-    expect(
-      resolveSkillLink({
-        hostId: 'd1',
-        folder: '/project',
-        chatId: 'c1',
-        skill: 'a',
-        paths: { a: '/project-other/.claude/skills/a.md' },
-      }),
-    ).toEqual({ reason: 'skill lives outside this folder' });
-  });
-
-  it('says so when no chat is open in the folder to open the file through', () => {
-    expect(
-      resolveSkillLink({ ...base, chatId: undefined, skill: 'a', paths: { a: '/p/a.md' } }),
-    ).toEqual({ reason: 'no chat in this folder to open it through' });
-  });
-
-  it('tells a skill missing on this host from one that resolves', () => {
-    expect(resolveSkillLink({ ...base, skill: 'chrome-cdp', paths: undefined })).toBeNull();
-    // `plant` resolves fine from the SAME `paths` map that has no `chrome-cdp`
-    // key — proving the fetch succeeded and this one skill simply isn't on
-    // this host, not that the host can't answer at all.
-    const paths = { plant: '/p/.claude/skills/plant/SKILL.md' };
-    expect(resolveSkillLink({ ...base, skill: 'chrome-cdp', paths })).toEqual({
-      reason: 'skill not found on this host',
-    });
-    expect(resolveSkillLink({ ...base, skill: 'plant', paths })).toEqual({
-      chatId: 'c1',
-      path: '.claude/skills/plant/SKILL.md',
-      name: 'SKILL.md',
-    });
-  });
-});
+import { buildFolderGroups, mostRecentPair } from '../editor/pickers.js';
 
 // Recent-folder selection rule on the job editor (spec/04 § Folders,
 // spec/14 § Jobs view). The editor's folder select and its MRU seed both read

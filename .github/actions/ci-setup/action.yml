@@ -1,6 +1,6 @@
 # The machine setup every test job shares: Node, swap, dependencies, and the
 # built workspace (some suites run against built output, and the server serves
-# the web build). With system-deps, also Chromium, Xvfb and the keyring the
+# the web build), which test.yml's plan job built once for the run. With system-deps, also Chromium, Xvfb and the keyring the
 # browser layer and the host's suites need, from an apt mirror that answers.
 # The caller checks the repository out first (with fetch-depth: 0).
 
@@ -30,76 +30,24 @@ runs:
         sudo swapon /mnt/ci-extra.swap
     - run: corepack enable
       shell: bash
-    - run: pnpm install --frozen-lockfile
+    # The system packages install beside it; their output follows when both are done.
+    - name: Install dependencies
       shell: bash
-    # Runners have been failing to resolve every *.ubuntu.com name (azure.archive,
-    # archive, security) while other hosts such as packages.microsoft.com resolve,
-    # so apt -- and with it `playwright install --with-deps` -- failed every shard
-    # before a test ran. Point apt at a mirror outside ubuntu.com instead: the
-    # deb822 sources read /etc/apt/apt-mirrors.txt through their mirror+file: URIs,
-    # and any source naming an ubuntu.com host directly is rewritten too. The
-    # retry and timeout settings apply to every apt call, including Playwright's.
-    - name: Use a non-ubuntu.com apt mirror
-      if: inputs.system-deps == 'true'
-      shell: bash
+      env:
+        SYSTEM: ${{ inputs.system-deps }}
       run: |
-        # kernel.org is last: on 2026-11-24 it passed the probe, then failed the amd64v3 .debs apt fetched.
-        # Probe: one mirror is sometimes unreachable from a runner (kernel.org timed
-        # out on every connection on 2026-11-12), so use the first that answers.
-        codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
-        mirror=
-        for m in https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/ https://mirrors.edge.kernel.org/ubuntu/; do
-          # InRelease alone is not enough: a mirror has answered it while failing every
-          # .deb download (kernel.org, 2026-11-15), so also fetch a real package file.
-          # Download to a file first: piping into awk-with-exit makes zcat die of
-          # SIGPIPE, and under pipefail that reads as a failed mirror.
-          # Playwright's fonts live in universe, so probe a universe .deb as well
-          # (2026-12-01: azure served main and the universe index, then timed out on
-          # every universe .deb).
-          ok=1
-          for comp in main universe; do
-            deb=
-            if curl -4 -fsS --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/${comp}/binary-amd64/Packages.gz"; then
-              deb=$(zcat /tmp/apt-Packages.gz | awk '/^Filename: /{print $2; exit}' || true)
-            fi
-            if [ -z "$deb" ] || ! curl -4 -fsS --max-time 20 -o /dev/null "${m}${deb}"; then ok=0; break; fi
-          done
-          if [ "$ok" = 1 ]; then mirror=$m; break; fi
-          echo "::warning::apt mirror unreachable: $m"
-        done
-        [ -n "$mirror" ] || { echo "::error::no apt mirror reachable"; exit 1; }
-        echo "using apt mirror $mirror"
-        # The chosen mirror first, then the others: apt's mirror+file method moves on to the
-        # next line when a download from one times out (azure timed out on a single
-        # universe .deb, three tries running, on 2026-12-10).
-        { echo "$mirror"; printf '%s\n' https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/ | grep -vxF "$mirror"; } \
-          | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
-        sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
-          -exec sed -E -i "s#https?://([a-z0-9-]+\.)*(archive|security)\.ubuntu\.com/ubuntu/?#$mirror#g" {} +
-        # IPv4 only: runners have also failed to connect to the mirror over IPv6.
-        printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAcquire::ForceIPv4 "true";\n' \
-          | sudo tee /etc/apt/apt.conf.d/99ci-mirror >/dev/null
-        grep -rhE '^(URIs|deb) ' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null || true
-        # Image 20261207 shipped runners with no Ubuntu source at all (apt listed only
-        # packages.microsoft.com, so every Playwright font package was "not found").
-        # Say so, and configure the chosen mirror.
-        if ! grep -rqsE "^(URIs:|deb )[^#]*(mirror\+file|ubuntu\.com|$(printf '%s' "$mirror" | sed -E 's#https?://##; s#/.*$##'))" /etc/apt/sources.list /etc/apt/sources.list.d/; then
-          echo "::warning::runner image has no Ubuntu apt source; writing one for $mirror"
-          ls -la /etc/apt/sources.list.d/ || true
-          printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates %s-backports %s-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
-            "$mirror" "$codename" "$codename" "$codename" "$codename" \
-            | sudo tee /etc/apt/sources.list.d/ci-ubuntu.sources >/dev/null
+        if [ "$SYSTEM" = true ]; then
+          bash "$GITHUB_ACTION_PATH/system-packages.sh" > "$RUNNER_TEMP/system-packages.log" 2>&1 &
+          packages=$!
         fi
-        # The runner image's Microsoft package repo is not used here, and when it answers 403
-        # (2026-12-11) apt-get update fails on it and takes every job's setup down too.
-        sudo find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
-          -exec grep -lE 'packages\.microsoft\.com' {} + | xargs -r sudo rm -f
-        # Refresh the index from the new mirror; a failure here is the failure.
-        sudo apt-get update -qq
-        # And the index must now carry Playwright's fonts, or fail here with the reason.
-        apt-cache policy fonts-unifont | grep -q 'Candidate: [0-9]' \
-          || { echo "::error::apt has no fonts-unifont candidate after refresh"; apt-cache policy | head -20; exit 1; }
-    # Three attempts, matching the Xvfb install below.
+        pnpm install --frozen-lockfile
+        if [ "$SYSTEM" = true ]; then
+          status=0
+          wait "$packages" || status=$?
+          cat "$RUNNER_TEMP/system-packages.log"
+          exit "$status"
+        fi
+    # Three attempts, matching system-packages.sh.
     - name: Install Chromium and its system packages
       if: inputs.system-deps == 'true'
       shell: bash
@@ -115,25 +63,13 @@ runs:
         done
         echo "::error::playwright install: failed after 3 attempts"
         exit 1
-    # The host's browser tests drive a headed Chromium on Xvfb, and its Codex
-    # tests keep credentials in the native keyring (Secret Service over D-Bus).
-    - name: Install Xvfb and the keyring
-      if: inputs.system-deps == 'true'
-      shell: bash
-      run: |
-        for attempt in 1 2 3; do
-          sudo apt-get update -qq && sudo apt-get install -y -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=20 \
-            xvfb x11-utils gnome-keyring libsecret-tools dbus-x11 && exit 0
-          [ "$attempt" = 3 ] && break
-          wait=$((30 + RANDOM % 31))
-          echo "::warning::apt-get install: attempt $attempt failed; retrying in ${wait}s"
-          sleep "$wait"
-          # A 404 means the runner package index is stale: refresh it.
-          sudo apt-get update -qq || true
-        done
-        echo "::error::apt-get install: failed after 3 attempts"
-        exit 1
     # Some suites run against built output (the server serves the web build).
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
+    # The plan job built this commit; turbo restores a package only when its
+    # inputs hash the same here, and builds it here when they do not.
+    - uses: actions/download-artifact@v4
+      with:
+        name: workspace-build
+        path: .turbo/cache
     - run: pnpm turbo build --filter='!@patch/mobile' --output-logs=errors-only
       shell: bash

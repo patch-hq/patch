@@ -15,6 +15,7 @@ import {
   buildVersionReport,
   computeDrift,
   desktopBuild,
+  desktopRunFor,
   releaseRunFor,
   readPublishedArtifact,
   readWebLayer,
@@ -273,6 +274,31 @@ describe('releaseRunFor', () => {
   it('throws when GitHub cannot say', async () => {
     const down = (async () => new Response('no', { status: 503 })) as typeof fetch;
     await expect(releaseRunFor('o/r', 'abc', down)).rejects.toThrow(/503/);
+  });
+});
+
+describe('desktopRunFor', () => {
+  const github = (release: object[], app: object[]): typeof fetch =>
+    (async (url: string) =>
+      new Response(
+        JSON.stringify({ workflow_runs: url.includes('/mac-app.yml/') ? app : release }),
+      )) as unknown as typeof fetch;
+  const done = { status: 'completed', conclusion: 'success' };
+  const failed = { status: 'completed', conclusion: 'failure' };
+  const going = { status: 'in_progress', conclusion: null };
+
+  it('is the release run until that has succeeded', async () => {
+    const app = { ...failed, display_title: 'mac app abc' };
+    expect(await desktopRunFor('o/r', 'abc', github([going], [app]))).toEqual(going);
+    expect(await desktopRunFor('o/r', 'abc', github([failed], []))).toEqual(failed);
+    expect(await desktopRunFor('o/r', 'abc', github([], [app]))).toBeNull();
+  });
+
+  it("is then the app's own run, found by the commit in its title", async () => {
+    const other = { ...going, display_title: 'mac app def' };
+    const app = { ...failed, display_title: 'mac app abc' };
+    expect(await desktopRunFor('o/r', 'abc', github([done], [other, app]))).toEqual(app);
+    expect(await desktopRunFor('o/r', 'abc', github([done], [other]))).toBeNull();
   });
 });
 

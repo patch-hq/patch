@@ -40,9 +40,11 @@ export function registerDiag(app: FastifyInstance, _kit: RouteKit, deps: DiagDep
 
   // Drives the bounded-buffer cap on the running host, where an organic flood is infeasible (cross-chat
   // send-to is rate-limited). Drop the link first so events buffer, then read /link to see the cap.
+  // A large count holds up every chat on the host while it runs.
   app.post('/internal/diag/flood-buffer', async (req) => {
+    hostOnly(req);
     const { chatId, count } = parse(FloodBufferBody, req.body);
-    return { bufferSize: serverLink.floodBuffer(reaching(req, chatId, daemon), count) };
+    return { bufferSize: serverLink.floodBuffer(chatId, count) };
   });
 
   // The resume argument handed to the SDK on the chat's latest query, so restart-resume can be observed.

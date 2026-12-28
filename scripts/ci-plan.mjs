@@ -4,6 +4,8 @@
 //
 //   node scripts/ci-plan.mjs --all               main: every layer, every package,
 //                                                the browser layer in shards
+//   node scripts/ci-plan.mjs --browser           the browser layer alone: what a PR's
+//                                                own run leaves out
 //   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
 //                                                unit suites this diff reaches
 //
@@ -18,8 +20,9 @@
 // nothing by its reckoning. So any change outside packages/ and apps/ that is
 // not plain documentation runs every package. Main always runs everything.
 //
-// The browser slices come first: they are the longest, so they take the first
-// free runners and the short unit slices fill in around them.
+// The big suites come first, then the browser slices: a run is as long as its last
+// slice to finish, so the longest take the first free runners and the short ones fill
+// in around them.
 
 import { execFileSync } from 'node:child_process';
 import { isMain } from './lib/is-main.mjs';
@@ -29,7 +32,7 @@ import { isMain } from './lib/is-main.mjs';
 // `system`: the suite drives a real Chromium or the native keyring. Installing them takes a runner
 // half a minute, so only the suites that use them do.
 const OWN_RUNNERS = {
-  '@patch/host': { shards: 3, system: true },
+  '@patch/host': { shards: 4, system: true },
   '@patch/server': { shards: 3, system: true },
   '@patch/web': { shards: 2, system: false },
   '@patch/mobile': { shards: 1, system: false },
@@ -55,49 +58,39 @@ export function buckets(packages) {
   ];
 }
 
-// The browser layer is about 28 minutes of tests plus 3 minutes of setup per runner. Eight
-// shards end level with the longest unit slice, and with the eleven other slices and the Mac
-// first run fill the 20 runners GitHub gives a free account.
+// The browser layer is about 28 minutes of tests. Eight shards end level with the longest unit
+// slice.
 export const BROWSER_SHARDS = 8;
 
-/** The matrix: the browser shards if asked for, the cheap layers and the unit buckets. */
-export function slices(packages, { browser }) {
-  const out = [];
-  if (browser) {
-    for (let i = 1; i <= BROWSER_SHARDS; i++) {
-      const shard = `${i}/${BROWSER_SHARDS}`;
-      out.push({
-        name: `browser ${shard}`,
-        layers: 'browser',
-        packages: '',
-        shard,
-        unitShard: '',
-        system: true,
-      });
-    }
-  }
-  out.push({
-    name: 'checks',
-    layers: 'lint,types,mock,personal,scripts',
-    packages: '',
-    shard: '',
-    unitShard: '',
-    system: false,
-  });
-  for (const b of buckets(packages)) {
-    for (let i = 1; i <= b.shards; i++) {
-      out.push({
-        name: b.shards === 1 ? `unit ${b.name}` : `unit ${b.name} ${i}/${b.shards}`,
-        layers: 'unit',
-        packages: b.packages,
-        shard: '',
-        unitShard: b.shards === 1 ? '' : `${i}/${b.shards}`,
-        system: b.system,
-      });
-    }
-  }
-  return out;
+/** One slice; what it does not set is empty. */
+const slice = (fields) => ({ packages: '', shard: '', unitShard: '', system: false, ...fields });
+
+/** Every shard of a job split `n` ways: `1/n` to `n/n`. */
+const shardsOf = (n) => Array.from({ length: n }, (_, i) => `${i + 1}/${n}`);
+
+export function browserSlices() {
+  return shardsOf(BROWSER_SHARDS).map((shard) =>
+    slice({ name: `browser ${shard}`, layers: 'browser', shard, system: true }),
+  );
 }
+
+export function unitSlices(packages) {
+  return buckets(packages).flatMap((b) => {
+    const unit = { layers: 'unit', packages: b.packages, system: b.system };
+    if (b.shards === 1) return [slice({ ...unit, name: `unit ${b.name}` })];
+    return shardsOf(b.shards).map((unitShard) =>
+      slice({ ...unit, name: `unit ${b.name} ${unitShard}`, unitShard }),
+    );
+  });
+}
+
+export const CHECKS = slice({ name: 'checks', layers: 'lint,types,mock,personal,scripts' });
+
+/** What a PR waits for: the unit suites its diff reaches and the cheap layers. */
+export const prSlices = (packages) => [...unitSlices(packages), CHECKS];
+
+/** The release gate: every layer of every package. */
+export const allSlices = (packages) => [...unitSlices(packages), ...browserSlices(), CHECKS];
 
 function turboLs(extraArgs, env) {
   const out = execFileSync('pnpm', ['exec', 'turbo', 'ls', ...extraArgs, '--output=json'], {
@@ -109,35 +102,38 @@ function turboLs(extraArgs, env) {
   return json.packages.items.map((i) => i.name);
 }
 
+/** The packages the diff from `base` can reach, and why. */
+function affectedBy(base) {
+  const changed = execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], {
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .filter(Boolean);
+  const outside = changed.filter((f) => forcesAll([f]));
+  return outside.length > 0
+    ? [`all packages: the diff changes ${outside.slice(0, 5).join(', ')}`, turboLs([])]
+    : [
+        `affected by ${changed.length} changed file(s)`,
+        turboLs(['--affected'], { TURBO_SCM_BASE: base }),
+      ];
+}
+
+function print(why, slices) {
+  console.error(`ci-plan: ${why}`);
+  console.log(JSON.stringify(slices));
+}
+
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
-  const all = argv.includes('--all');
-  const baseIdx = argv.indexOf('--base');
-  const base = baseIdx === -1 ? undefined : argv[baseIdx + 1];
-  if (!all && !base) throw new Error('ci-plan: pass --all or --base <ref>');
-
-  let packages;
-  let why;
-  if (all) {
-    packages = turboLs([]);
-    why = 'all packages (--all)';
+  const mode = argv[0];
+  if (mode === '--all') {
+    print('everything', allSlices(turboLs([])));
+  } else if (mode === '--browser') {
+    print('the browser layer', browserSlices());
+  } else if (mode === '--base' && argv[1]) {
+    const [why, packages] = affectedBy(argv[1]);
+    print(`${why}: ${packages.join(', ') || 'none'}`, prSlices(packages));
   } else {
-    const changed = execFileSync('git', ['diff', '--name-only', `${base}...HEAD`], {
-      encoding: 'utf8',
-    })
-      .split('\n')
-      .filter(Boolean);
-    if (forcesAll(changed)) {
-      packages = turboLs([]);
-      why = `all packages: the diff changes files outside the packages (${changed
-        .filter((f) => forcesAll([f]))
-        .slice(0, 5)
-        .join(', ')})`;
-    } else {
-      packages = turboLs(['--affected'], { TURBO_SCM_BASE: base });
-      why = `affected by ${changed.length} changed file(s)`;
-    }
+    throw new Error('ci-plan: pass --all, --browser or --base <ref>');
   }
-  console.error(`ci-plan: ${why}: ${packages.join(', ') || 'none'}`);
-  console.log(JSON.stringify(slices(packages, { browser: all })));
 }

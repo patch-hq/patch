@@ -57,7 +57,7 @@ describeRealBrowser('BrowserManager — Web Bot Auth, real Chromium', () => {
     seen.length = 0;
   });
 
-  async function start(webBotAuth: boolean, display: string): Promise<string> {
+  async function start(webBotAuth: boolean): Promise<string> {
     server = createServer((req, res) => {
       seen.push({ path: req.url ?? '', headers: req.headers });
       if (req.url === '/') {
@@ -73,7 +73,7 @@ describeRealBrowser('BrowserManager — Web Bot Auth, real Chromium', () => {
     manager = new BrowserManager({
       root,
       logger: silent,
-      virtualDisplay: display,
+      runDir: join(root, 'run'),
       ...(webBotAuth
         ? {
             webBotAuth: {
@@ -99,15 +99,12 @@ describeRealBrowser('BrowserManager — Web Bot Auth, real Chromium', () => {
     expect(verify(null, Buffer.from(base), pub, sig)).toBe(true);
   }
 
-  for (const [profile, display] of [
-    ['logged-in', ':96'],
-    ['logged-out', ':97'],
-  ] as const) {
+  for (const profile of ['logged-in', 'logged-out'] as const) {
     it(
       `signs navigation and sub-resource requests on the ${profile} profile`,
       { timeout: 60000 },
       async () => {
-        const base = await start(true, display);
+        const base = await start(true);
         await manager!.open({ url: `${base}/`, profile });
         await new Promise((r) => setTimeout(r, 500));
         const authority = new URL(base).host;
@@ -121,7 +118,7 @@ describeRealBrowser('BrowserManager — Web Bot Auth, real Chromium', () => {
   }
 
   it('sends no signature headers when off', { timeout: 60000 }, async () => {
-    const base = await start(false, ':98');
+    const base = await start(false);
     await manager!.open({ url: `${base}/`, profile: 'logged-out' });
     const page = seen.find((s) => s.path === '/')!;
     expect(page.headers['signature']).toBeUndefined();
@@ -129,7 +126,7 @@ describeRealBrowser('BrowserManager — Web Bot Auth, real Chromium', () => {
   });
 
   it('turns signing on and off for an existing browser session', { timeout: 60000 }, async () => {
-    const base = await start(false, ':99');
+    const base = await start(false);
     await manager!.open({ url: `${base}/?state=off`, profile: 'logged-out' });
     expect(seen.find((s) => s.path === '/?state=off')!.headers['signature']).toBeUndefined();
 

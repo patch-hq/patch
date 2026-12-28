@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Signs a built release (spec/11 § Release verification). Run by the `sign` job of
-// release.yml over the folder of files about to be published, and by nothing else.
+// release.yml over the folder of files about to be published, and by the `publish` job
+// of mac-app.yml to put a Mac app into a release already signed; by nothing else.
 //
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
 //
 //   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234 [--rehearsal]
+//   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir> [--rehearsal]
+//                                 (needs the release key alone)
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
 //   PATCH_UPDATE_SIGNING_KEY     path to the phone's update key (RSA, PEM), whose certificate
@@ -26,10 +29,12 @@ import {
   verify,
 } from 'node:crypto';
 import {
+  copyFileSync,
   createReadStream,
   existsSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -207,6 +212,16 @@ function render(manifest) {
   );
 }
 
+function writeManifest(dir, manifest, key, rehearsal) {
+  const body = render(manifest);
+  JSON.parse(body);
+  writeFileSync(join(dir, MANIFEST), body);
+  writeFileSync(
+    join(dir, SIGNATURE),
+    sshSign(Buffer.from(body), key, rehearsal ? REHEARSAL_NAMESPACE : NAMESPACE),
+  );
+}
+
 export async function signRelease({
   dir,
   version,
@@ -249,33 +264,87 @@ export async function signRelease({
     const path = join(dir, name);
     files[name] = { bytes: statSync(path).size, sha256: await sha256File(path) };
   }
-  const body = render({
-    version,
-    gitSha,
-    builtAt: builtAt ?? new Date().toISOString(),
-    files,
-    hosts,
-    thirdParty,
-  });
-  JSON.parse(body);
-  writeFileSync(join(dir, MANIFEST), body);
-  writeFileSync(
-    join(dir, SIGNATURE),
-    sshSign(Buffer.from(body), key, rehearsal ? REHEARSAL_NAMESPACE : NAMESPACE),
+  writeManifest(
+    dir,
+    {
+      version,
+      gitSha,
+      builtAt: builtAt ?? new Date().toISOString(),
+      files,
+      hosts,
+      thirdParty,
+    },
+    key,
+    rehearsal,
   );
   return { files: Object.keys(files).length, hosts: hosts.length };
+}
+
+/** The Mac app's files in a release: the zip, its block map, the disk image and their feed. */
+const MAC_APP =
+  /^(?:Patch-[\d.]+-arm64(?:-mac\.zip(?:\.blockmap)?|\.dmg)|latest-mac\.yml|desktop-latest\.json)$/;
+
+/**
+ * Swap the Mac app in a signed release for the one in `appDir` and sign its manifest
+ * again. Every other file must still be exactly what the manifest was signed over: the
+ * version, the commit and what is said of them do not change.
+ */
+export async function replaceMacApp({
+  dir,
+  appDir,
+  releaseKeyPath,
+  rehearsal = false,
+  repoRoot = REPO_ROOT,
+}) {
+  const key = releaseKey(
+    releaseKeyPath,
+    readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8'),
+  );
+  const app = readdirSync(appDir).sort();
+  const stray = app.filter((name) => !MAC_APP.test(name));
+  if (stray.length > 0) throw new Error(`not part of a Mac app: ${stray.join(', ')}`);
+  const { file, dmg } = JSON.parse(readFileSync(join(appDir, 'desktop-latest.json'), 'utf8'));
+  for (const name of [file, `${file}.blockmap`, dmg, 'latest-mac.yml']) {
+    if (!app.includes(name)) throw new Error(`the Mac app has no ${name}`);
+  }
+
+  const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
+  const kept = Object.entries(manifest.files).filter(([name]) => !MAC_APP.test(name));
+  for (const [name, { sha256 }] of kept) {
+    if ((await sha256File(join(dir, name))) !== sha256)
+      throw new Error(`${name} is not the file the release was signed over`);
+  }
+  for (const name of readdirSync(dir)) if (MAC_APP.test(name)) rmSync(join(dir, name));
+  for (const name of app) {
+    copyFileSync(join(appDir, name), join(dir, name));
+    kept.push([
+      name,
+      { bytes: statSync(join(dir, name)).size, sha256: await sha256File(join(dir, name)) },
+    ]);
+  }
+  const files = Object.fromEntries(kept.sort(([a], [b]) => (a < b ? -1 : 1)));
+  writeManifest(dir, { ...manifest, files }, key, rehearsal);
+  return { version: manifest.version, app: file };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, ...rest] = process.argv.slice(2);
   const arg = (flag) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
+  const rehearsal = rest.includes('--rehearsal');
+  const releaseKeyPath = process.env.PATCH_RELEASE_SIGNING_KEY;
+  const appDir = arg('--mac-app');
   try {
+    if (appDir) {
+      const done = await replaceMacApp({ dir, appDir, releaseKeyPath, rehearsal });
+      process.stdout.write(`sign-release: ${done.version} signed again with ${done.app}\n`);
+      process.exit(0);
+    }
     const done = await signRelease({
       dir,
       version: arg('--version'),
       gitSha: arg('--git-sha'),
-      rehearsal: rest.includes('--rehearsal'),
-      releaseKeyPath: process.env.PATCH_RELEASE_SIGNING_KEY,
+      rehearsal,
+      releaseKeyPath,
       artifactKeyPath: process.env.PATCH_ARTIFACT_SIGNING_KEY,
       updateKeyPath: process.env.PATCH_UPDATE_SIGNING_KEY,
     });

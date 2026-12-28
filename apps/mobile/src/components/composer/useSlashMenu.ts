@@ -17,9 +17,9 @@ import {
   setLastUsedSkill,
   spliceCompletion,
   jobsCopy,
+  resolveSkillEditTarget,
 } from '@patch/client';
 import { useOpenFile } from '../../lib/workspace';
-import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
 import { SLASH_COMMANDS } from '../../lib/slashCommands';
 import { useSkillFiles } from '../../lib/useSkillFiles';
 import { useUiStore } from '../../stores/uiStore';

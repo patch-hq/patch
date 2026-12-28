@@ -27,7 +27,7 @@ test('electron-builder appId is the id installed shells update under', () => {
 
 test('the release refuses to publish under a different id than the Mac bundle', () => {
   const release = readFileSync(
-    join(__dirname, '..', '..', '..', '.github', 'workflows', 'release.yml'),
+    join(__dirname, '..', '..', '..', '.github', 'workflows', 'mac-app.yml'),
     'utf8',
   );
   assert.ok(release.includes(`Identifier=${PUBLISHED_APP_ID}`));

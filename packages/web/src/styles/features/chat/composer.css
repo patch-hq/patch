@@ -444,7 +444,7 @@
   margin: 0 -3px;
   background: var(--accent-tint);
   color: var(--accent);
-  cursor: default;
+  cursor: pointer;
 }
 .composer-chip.command {
   background: var(--amber-tint);

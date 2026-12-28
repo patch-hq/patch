@@ -227,7 +227,7 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
     m = new BrowserManager({
       root,
       logger: silent,
-      virtualDisplay: ':71',
+      runDir: join(root, 'run'),
       onActivity: (c) => activity.push(c),
     });
   }, 30_000);
@@ -746,9 +746,9 @@ describeRealBrowser('agent browser — a crashed tab or a closed browser heals i
     await fx.close();
   });
 
-  function fresh(display: string): BrowserManager {
+  function fresh(): BrowserManager {
     root = mkdtempSync(join(tmpdir(), 'patch-browser-heal-'));
-    m = new BrowserManager({ root, logger: silent, virtualDisplay: display });
+    m = new BrowserManager({ root, logger: silent, runDir: join(root, 'run') });
     return m;
   }
   /**
@@ -782,7 +782,7 @@ describeRealBrowser('agent browser — a crashed tab or a closed browser heals i
   }
 
   it('recovers a tab whose renderer crashed: same tabId, reloaded where it was, and says so once', async () => {
-    const mm = fresh(':72');
+    const mm = fresh();
     try {
       const { tabId } = await mm.open({ url: `${fx.base}/nav2`, chatId: 'c' });
       await mm.navigate(tabId, 'goto', `${fx.base}/nav1`);
@@ -805,7 +805,7 @@ describeRealBrowser('agent browser — a crashed tab or a closed browser heals i
   }, 40_000);
 
   it('recovers when the whole browser is killed: relaunches it and reopens every tab', async () => {
-    const mm = fresh(':73');
+    const mm = fresh();
     try {
       const a = (await mm.open({ url: `${fx.base}/nav1` })).tabId;
       const b = (await mm.open({ url: `${fx.base}/nav2` })).tabId;
@@ -827,7 +827,7 @@ describeRealBrowser('agent browser — a crashed tab or a closed browser heals i
   }, 60_000);
 
   it('recovers a throwaway (logged-out) tab when its browser dies', async () => {
-    const mm = fresh(':74');
+    const mm = fresh();
     try {
       const t = (await mm.open({ url: `${fx.base}/nav1`, profile: 'logged-out' })).tabId;
       const tab = tabsById(mm).get(tabId0(t))!;
@@ -846,7 +846,7 @@ describeRealBrowser('agent browser — a crashed tab or a closed browser heals i
   }, 60_000);
 
   it('does not resurrect a tab the user closed by hand', async () => {
-    const mm = fresh(':75');
+    const mm = fresh();
     try {
       const a = (await mm.open({ url: `${fx.base}/nav1` })).tabId;
       const b = (await mm.open({ url: `${fx.base}/nav2` })).tabId;

@@ -108,6 +108,7 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
     expect(link.present()).toBe(true);
     browser = new BrowserManager({
       root: join(home, 'browser'),
+      runDir: join(home, 'run'),
       logger: silent,
       appBrowser: link,
     });

@@ -92,52 +92,6 @@ export function mostRecentPair(
 }
 
 /**
- * Where the Edit link beside the Skill dropdown should point, or why there is
- * no link to offer (spec/14 § Jobs view).
- *
- * The file browser is rooted at a CHAT's folder — `patch.files.request` is
- * keyed on chatId and the host rejects anything escaping that chat's root.
- * So a skill is reachable only through a chat sitting on the same (host,
- * folder) as the action, and only when the skill's file lives under it. Both
- * conditions genuinely fail sometimes: a job that has never run has no chat,
- * and a host-wide skill in `~/.claude/skills` is outside every project
- * folder. NO FALLBACK — a path is never guessed and a link that would 404 is
- * never rendered; the caller shows `reason` instead.
- */
-export type SkillLinkTarget =
-  | { chatId: string; path: string; name: string }
-  | { reason: string }
-  | null;
-
-export function resolveSkillLink(input: {
-  /** The selected skill's name — empty when none is chosen. */
-  skill: string;
-  /** Absolute host-side file per skill name, as reported by GET /api/skills. */
-  paths: Record<string, string> | undefined;
-  /** The action's host + folder. */
-  hostId: string;
-  folder: string;
-  /** A chat open in that folder on that host, if there is one: the file is opened through it. */
-  chatId: string | undefined;
-}): SkillLinkTarget {
-  // No skill chosen — there is nothing to link to and nothing to explain.
-  if (input.skill === '') return null;
-  // The skills have not loaded: there is nothing to link to yet.
-  if (input.paths === undefined) return null;
-  // A host-level skill (e.g. chrome-cdp lives only in `~/.claude/skills` on the host with Chrome)
-  // is absent from the paths of a host that does not have it.
-  const file = input.paths[input.skill];
-  if (file === undefined) return { reason: 'skill not found on this host' };
-  if (input.chatId === undefined) return { reason: 'no chat in this folder to open it through' };
-  // The separator is part of the test: `/project-other/x` starts with
-  // `/project` as a string but is a different directory.
-  const root = `${input.folder}/`;
-  if (!file.startsWith(root)) return { reason: 'skill lives outside this folder' };
-  const path = file.slice(root.length);
-  return { chatId: input.chatId, path, name: path.slice(path.lastIndexOf('/') + 1) };
-}
-
-/**
  * Every zone this runtime knows, with `UTC` pinned first (it is the meaning of
  * a trigger with no `timezone`, so it must always be selectable). Read once at
  * module load — the list cannot change while the page is open.

@@ -13,6 +13,10 @@
 #                 builds alongside it, and publishes only when this run is
 #                 green, so a failure here stops the release, not the merges.
 #
+# Run by hand on a branch it runs the browser layer, which the branch's PR leaves
+# out (`scope: all` runs the whole gate). The desktop first run has a workflow of
+# its own: off main it waits for one of GitHub's Macs, often for an hour.
+#
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
 # busy day backed up for hours. Main is tested instead, inside its release run
@@ -20,9 +24,10 @@
 # every PR merged meanwhile). A red main stops releases until a fix lands
 # (deploy.md: who fixes it).
 #
-# scripts/ci-plan.mjs decides the slices: the browser shards first, one for the
-# cheap layers, one or more for each big suite, one for the remaining packages.
-# No runner repeats another's work.
+# scripts/ci-plan.mjs decides the slices, longest first: one or more for each big
+# suite, the browser shards, one for the cheap layers, one for the remaining
+# packages. No runner repeats another's work: the plan job builds the workspace
+# once and every slice starts from that build.
 #
 # Runs only in the project's public repository: Actions minutes are free there.
 
@@ -31,16 +36,33 @@ name: test
 on:
   pull_request:
   workflow_call:
+    inputs:
+      scope:
+        type: string
+        default: all
   workflow_dispatch:
+    inputs:
+      scope:
+        description: What to run. A PR's own check already runs everything but the browser layer
+        type: choice
+        options: [browser, all]
+        default: browser
 
 permissions:
   contents: read
 
-# A newer push to a PR makes the older run pointless, so it is cancelled. Every
-# other run has a group of its own; main's runs are ordered by release.yml.
+# A newer push to a PR makes the older run pointless, so it is cancelled, and so
+# is an older browser run of the same branch. Every other run has a group of its
+# own; main's runs are ordered by release.yml.
 concurrency:
-  group: test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: test-${{ github.event_name == 'pull_request' && github.ref || inputs.scope == 'browser' && format('browser-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.scope == 'browser' }}
+
+# A download that has stalled is dropped after 20 seconds and tried again by the checkout
+# step, instead of holding its job until the job's own limit.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
 
 jobs:
   plan:
@@ -59,23 +81,36 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: plan
         env:
-          FULL: ${{ github.event_name != 'pull_request' }}
+          SCOPE: ${{ inputs.scope }}
           BASE: origin/${{ github.base_ref }}
         run: |
           set -euo pipefail
-          if [ "$FULL" = true ]; then
-            slices=$(node scripts/ci-plan.mjs --all)
-          else
-            slices=$(node scripts/ci-plan.mjs --base "$BASE")
-          fi
+          case "$SCOPE" in
+            all | browser) args=("--$SCOPE") ;;
+            '') args=(--base "$BASE") ;;
+            *) echo "unknown scope $SCOPE" >&2; exit 1 ;;
+          esac
+          slices=$(node scripts/ci-plan.mjs "${args[@]}")
           echo "slices=$slices" >> "$GITHUB_OUTPUT"
+      # Only builds are in this cache, never a test's result, and it lives as long
+      # as the run: nothing carries over from another commit.
+      - name: Build the workspace for every slice
+        run: pnpm turbo build --filter='!@patch/mobile' --output-logs=errors-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workspace-build
+          path: .turbo/cache
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   verify:
     name: ${{ matrix.slice.name }}
     needs: [plan]
     runs-on: ubuntu-latest
     # No max-parallel: the account's 20 runners are the only limit, and jobs
-    # take them in matrix order, browser shards first.
+    # take them in matrix order, longest first.
     permissions:
       contents: read
       issues: write
@@ -183,7 +218,7 @@ jobs:
 
   # The system installer's ownership rules, which only hold under a real root.
   root-install:
-    if: github.repository == 'patch-hq/patch'
+    if: github.repository == 'patch-hq/patch' && inputs.scope != 'browser'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -194,7 +229,7 @@ jobs:
 
   # The Patch TV app's own unit tests (apps/tv): bedtime, PIN and update logic.
   tv:
-    if: github.repository == 'patch-hq/patch'
+    if: github.repository == 'patch-hq/patch' && inputs.scope != 'browser'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -219,7 +254,7 @@ jobs:
 
   # The packaged desktop app's first run on a fresh Mac. Release gate only.
   first-run:
-    if: github.repository == 'patch-hq/patch' && github.event_name != 'pull_request'
+    if: github.repository == 'patch-hq/patch' && inputs.scope == 'all'
     uses: ./.github/workflows/desktop-first-run.yml
 
   # The one check branch protection looks at: green only when the plan and every

@@ -4,7 +4,9 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", "build/**"]
+      // tsc's build info too: without it a restored build reads as out of date
+      // and the next `tsc -b` compiles it all again.
+      "outputs": ["*.tsbuildinfo", "dist/**", "build/**"]
     },
     "typecheck": {
       "dependsOn": ["^build"],
