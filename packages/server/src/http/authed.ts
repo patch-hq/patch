@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest, RouteGenericInterface } from 'fastify';
 import { AUTH_CLOSE_REASONS } from '@patch/wire';
-import type { AuthedCaller, Caller, PublicCaller } from '../caller/caller.js';
+import type { AuthedCaller, KnownCaller } from '../caller/caller.js';
 import type { Registry } from '../registry.js';
 
 export type { AuthedCaller } from '../caller/caller.js';
@@ -79,7 +79,7 @@ export function hostAuthed<R extends RouteGenericInterface = RouteGenericInterfa
 
 /** Handler for a route the table opens to more than one kind of caller: it is handed the caller and deals with each kind. */
 export function called<R extends RouteGenericInterface = RouteGenericInterface>(
-  handler: Handler<R, Exclude<Caller, PublicCaller>>,
+  handler: Handler<R, KnownCaller>,
 ): Route<R> {
   return taking(true, async (req, reply) => {
     const { caller } = req;

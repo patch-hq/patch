@@ -93,6 +93,11 @@ export class Permissions {
     return (await this.deps.chats.open(chatId))?.hostId === hostId;
   }
 
+  /** Whether outside content started the asking turn: the host says so, or the server knows it. */
+  isRestricted({ chatId, restricted }: Asker): boolean {
+    return restricted === true || this.deps.restrictedTurns.has(chatId);
+  }
+
   async permit(request: Request): Promise<Permission> {
     const { asker, uses } = request;
     const { approvals, chats } = this.deps;
@@ -100,7 +105,7 @@ export class Permissions {
     if (source?.hostId !== asker.hostId) return this.refuse('never_for_agents', uses);
 
     const cardChatId = source.subagentOf ?? source.chatId;
-    const restricted = asker.restricted === true || this.deps.restrictedTurns.has(asker.chatId);
+    const restricted = this.isRestricted(asker);
     const reached = await this.rows(uses.flatMap(chatsOf));
     const digest = digestOf({ uses, runs: request.runs, restricted });
     const use = { hostId: asker.hostId, chatId: asker.chatId, digest };
@@ -154,7 +159,8 @@ export class Permissions {
    * Which chats a listing may show this chat: its lineage, or every chat where reading any of them
    * would not be asked about. A listing never asks.
    */
-  async sees({ hostId, chatId, restricted }: Asker): Promise<(row: ChatSummary) => boolean> {
+  async sees(asker: Asker): Promise<(row: ChatSummary) => boolean> {
+    const { hostId, chatId } = asker;
     if (chatId === HOST_CALLER_ID) return () => true;
     const source = await this.deps.chats.open(chatId);
     if (source?.hostId !== hostId) return () => false;
@@ -162,7 +168,7 @@ export class Permissions {
       {
         mode: this.deps.mode(),
         mints: false,
-        restricted: restricted === true || this.deps.restrictedTurns.has(chatId),
+        restricted: this.isRestricted(asker),
         allowed: this.deps.allowances.allows(source.subagentOf ?? chatId, 'other-chats'),
         inLineage: false,
       },

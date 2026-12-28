@@ -50,7 +50,14 @@ import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
 import { limitKey } from './edge/index.js';
 import { replyForbidden } from './caller/authority.js';
-import { isHostSide, isVoiceOnly } from './caller/caller.js';
+import {
+  hasPersonsWord,
+  isHostSide,
+  isPerson,
+  isPersonsApp,
+  isVoiceOnly,
+  type AuthedCaller,
+} from './caller/caller.js';
 import { authed, called } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
@@ -416,6 +423,8 @@ export interface AuthRoutesDeps {
 
 export interface AuthRoutesHandle {
   nonceStore: PairingNonceStore;
+  /** What the device asking to sign in calls itself. */
+  signInLabel(id: string): string | undefined;
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): AuthRoutesHandle {
@@ -509,15 +518,27 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
+  /**
+   * Whether this caller may let in another app. A terminal's credential and a local one are files an agent may
+   * read, so they pair the account's first app and no more: with one signed out since, there has still been one.
+   */
+  const mayLetIn = (caller: AuthedCaller): boolean =>
+    hasPersonsWord(caller) || !deps.registry.listSurfaces().some(isPersonsApp);
+  const FROM_AN_APP = {
+    error: 'needs_app',
+    message: 'Sign in on the new device, and approve it from an app that is already signed in.',
+  };
+
   // ---- POST /api/auth/pair/start ----
   // Open a pairing window (spec/10 § Surface linking). Authenticated with the
-  // opener's own surface credential — ANY linked surface may link another. The
+  // opener's own surface credential: any app may link another. The
   // opener does NOT know the new surface's public key, so the nonce binds only
   // to itself + a 5-min expiry; the device key is bound at /pair/complete.
   app.post(
     '/api/auth/pair/start',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, auth) => {
+      if (!mayLetIn(auth)) return reply.code(403).send(FROM_AN_APP);
       const wantsShort = PairStartBody.safeParse(req.body ?? {});
       if (!wantsShort.success) {
         return reply.code(400).send({ error: 'invalid body', issues: wantsShort.error.issues });
@@ -1087,6 +1108,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/signin/:id/approve',
     authed(deps.registry, async (req, reply, auth) => {
+      if (!hasPersonsWord(auth)) return reply.code(403).send(FROM_AN_APP);
       const { id } = req.params as { id: string };
       const approved = signInStore.approve(id, now());
       if (!approved) return reply.code(404).send({ error: 'no such pending sign-in request' });
@@ -1286,7 +1308,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // not parse is a 400 naming the problem, never a silently-ignored write.
   app.patch(
     '/api/settings',
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, auth) => {
       if (!deps.accountSettings) {
         return reply.code(503).send({ error: 'account settings are not configured' });
       }
@@ -1296,7 +1318,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
       try {
-        const preferences = await deps.accountSettings.update(parsed.data);
+        const preferences = await deps.accountSettings.update(parsed.data, {
+          person: isPerson(auth),
+        });
         return reply.code(200).send({ preferences });
       } catch (e) {
         if (e instanceof SettingsError) {
@@ -1617,5 +1641,5 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
-  return { nonceStore };
+  return { nonceStore, signInLabel: (id) => signInStore.get(id, now())?.label };
 }

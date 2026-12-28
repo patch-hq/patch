@@ -47,6 +47,8 @@ export interface WsHubDeps {
   sharedSettings?: () => WireEvent;
   /** The shared devices the owner has said trust everyone; none when absent. */
   voiceTrustedDevices?: () => readonly string[];
+  /** Who may do what (`permissions/`): the calls an agent asks to move, and the answers people give. */
+  permissions: Pick<PermissionsArea, 'permissions' | 'answers'>;
   /** Every live timer, sent in every greeting so a surface that reconnects is current. */
   timersSnapshot?: () => WireEvent;
   /** The glance cards held now, sent in the greeting (spec/16 § Glance cards). */
@@ -138,8 +140,6 @@ export interface WsHubDeps {
   /** ULID generator for server-side ChatId allocation. */
   idGenerator: () => string;
   /** A call an agent placed rang unanswered: the user is told by notification. */
-  /** The account switch a host's call requests are held to. */
-  agentsControlChats: () => boolean;
   onCallMissed?: (record: import('@patch/wire').CallRecord) => void;
   /** A ring ended, answered or not (spec/09 § `patch_call`). */
   onCallRingEnded?: (record: import('@patch/wire').CallRecord) => void;

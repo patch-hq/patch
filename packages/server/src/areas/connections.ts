@@ -17,6 +17,8 @@ export interface ConnectedSurface {
   accountId: string;
   surfaceId: string;
   surfaceKind: SurfaceKind;
+  /** The wire protocol the app said in its hello. */
+  protocol: number;
   /**
    * Chats this surface is actively watching for *detail-level* events
    * (chat.message / chat.tool_call / chat.tool_result). Populated by

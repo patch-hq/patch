@@ -10,18 +10,23 @@ import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
 import {
   HOST_CALLER_ID,
+  SENSITIVE_ACTIONS_PROTOCOL,
+  type ApprovalRequired,
   type ChatErrorCode,
   type PatchSendToEvent,
   type PatchSendToResponseEvent,
   type PatchSnoozeEvent,
   type PatchSpawnEvent,
   type PatchStopEvent,
+  type SensitiveRefusal,
   type WireEvent,
 } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import type { HostLink } from './host-link.js';
 import { RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
-import { switchOff, type ReachGate } from './reach-gate.js';
+import { wordsFor } from './permissions/answer.js';
+import type { Asker, Permissions, Request, Uses } from './permissions/permit.js';
+import { use } from './permissions/stance.js';
 import type { Registry } from './registry.js';
 
 /** Surface id used for server-originated frames on the host link. */
@@ -35,7 +40,7 @@ export interface ChatActionRelayDeps {
   hostLink: HostLink;
   chatState: Pick<ChatState, 'open'>;
   registry: Registry;
-  gate: ReachGate;
+  permissions: Pick<Permissions, 'permit' | 'isItself' | 'isRestricted' | 'refusal'>;
   refuseAway: RefuseAway;
 }
 
@@ -46,10 +51,32 @@ interface Route {
   timer: NodeJS.Timeout;
 }
 
-type Refusal = { code: ChatErrorCode; message: string };
+interface Refusal {
+  code: ChatErrorCode;
+  message: string;
+  sensitive?: ApprovalRequired | SensitiveRefusal;
+}
+
+/** A refusal as an answer frame carries it. */
+const refused = ({ sensitive, ...error }: Refusal) => ({
+  ok: false as const,
+  error,
+  ...(sensitive === undefined ? {} : { sensitive }),
+});
+
+type Asking = PatchSendToEvent | PatchStopEvent | PatchSnoozeEvent | PatchSpawnEvent;
+
+const startElsewhere = (event: PatchSpawnEvent) =>
+  use('start.other-computer', {
+    kind: 'chat',
+    computer: event.hostId,
+    folder: event.folder,
+    mode: event.permissionMode,
+    prompt: event.prompt,
+  });
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
-  const { logger, hostLink, chatState, registry, gate, refuseAway } = deps;
+  const { logger, hostLink, chatState, registry, permissions, refuseAway } = deps;
 
   /** requestId → who is waiting. Request ids are minted per tool by each host, with their own prefix. */
   const routes = new Map<string, Route>();
@@ -77,10 +104,35 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     message: `no such chat: ${chatId}`,
   });
 
-  const notYours = (chatId: string): Refusal => ({
+  const notAllowed = (sensitive: ApprovalRequired | SensitiveRefusal): Refusal => ({
     code: 'forbidden',
-    message: `chat ${chatId} is not on the computer that asked to send from it. Nothing was sent.`,
+    message: wordsFor(sensitive),
+    sensitive,
   });
+
+  const askerOf = (event: Asking, hostId: string): Asker => ({
+    hostId,
+    chatId: event.sourceChatId,
+    approvalId: event.approvalId,
+    restricted: event.restricted,
+  });
+
+  /** Why the asking chat's agent may not do this now. The host's own person is not asked about. */
+  const denied = async (
+    event: Asking,
+    fromHostId: string,
+    uses: Uses,
+    runs: Request['runs'],
+  ): Promise<Refusal | undefined> => {
+    if (event.sourceChatId === HOST_CALLER_ID) return undefined;
+    const asker = askerOf(event, fromHostId);
+    const permission = await permissions.permit({
+      asker,
+      uses,
+      runs: { op: event.type, ...(runs as object) },
+    });
+    return permission.ok ? undefined : notAllowed(permission.refusal);
+  };
 
   const tooOld = (hostId: string): Refusal => ({
     code: 'capability_unsupported',
@@ -112,7 +164,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   };
 
   const forward = (
-    event: PatchSendToEvent | PatchStopEvent | PatchSnoozeEvent | PatchSpawnEvent,
+    { approvalId: _spent, ...event }: Asking,
     fromHostId: string,
     toHostId: string,
     targetWasArchived = false,
@@ -135,16 +187,19 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ok: true,
         ...outcome,
       });
-    const refuse = ({ code, message }: Refusal): void => {
-      logger.warn({ from: fromHostId, target: event.targetChatId, code }, 'patch.send_to refused');
-      respond({ ok: false, error: { code, message } });
+    const refuse = (refusal: Refusal): void => {
+      logger.warn(
+        { from: fromHostId, target: event.targetChatId, code: refusal.code },
+        'patch.send_to refused',
+      );
+      respond(refused(refusal));
     };
 
     // Who sent it is stated here, from this server's record of the chat the asking host owns:
     // nothing the host wrote says so.
     const sender = await chatState.open(event.sourceChatId);
     if (sender?.hostId !== fromHostId) {
-      refuse(notYours(event.sourceChatId));
+      refuse(notAllowed(permissions.refusal('never_for_agents')));
       return;
     }
     const source = {
@@ -157,8 +212,6 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       refuse(notFound(event.targetChatId));
       return;
     }
-    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId)))
-      return refuse(switchOff('patch_send_to'));
     // A message wakes an archived chat, which the user does on purpose, so the sender must ask first.
     const targetWasArchived = (await chatState.open(event.targetChatId))?.status === 'archived';
     if (targetWasArchived && event.confirmArchived !== true) {
@@ -173,7 +226,36 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       refuse(gone);
       return;
     }
-    if (!hostLink.isOnline(ownerId)) {
+    const restricted = permissions.isRestricted(askerOf(event, fromHostId));
+    const online = hostLink.isOnline(ownerId);
+    if (online && restricted && !restricts(ownerId)) {
+      refuse({
+        code: 'capability_unsupported',
+        message: `${registry.hostLabel(ownerId)} is too old to restrict a message from a restricted chat. Update it. Nothing was sent.`,
+      });
+      return;
+    }
+    // Asked last, so an approval is not used up by a message that could not be sent.
+    const { message, voicePrefix, goal, revealTarget } = event;
+    const chat = event.targetChatId;
+    const uses: Uses = [use('chat.send', { chat, text: `${voicePrefix ?? ''}${message}` })];
+    if (goal !== undefined) {
+      uses.push(use('chat.change', { chat, change: 'Set its goal', value: goal }));
+    }
+    if (targetWasArchived) {
+      uses.push(use('chat.change', { chat, change: 'Bring it back from the archive' }));
+    }
+    const refusal = await denied(event, fromHostId, uses, {
+      message,
+      voicePrefix,
+      goal,
+      revealTarget,
+    });
+    if (refusal) {
+      refuse(refusal);
+      return;
+    }
+    if (!online) {
       // Held on disk and delivered in order when the host returns, as a surface's message is
       // (spec/12 § Host-offline UX): a send never refuses for an absent host.
       hostLink.sendTo(ownerId, BRIDGE_SURFACE_ID, {
@@ -186,19 +268,17 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
         ...(event.revealTarget ? { reveal: true } : {}),
         ...(event.goal !== undefined ? { goal: event.goal } : {}),
-        ...(event.restricted ? { restricted: true as const } : {}),
+        ...(restricted ? { restricted: true as const } : {}),
       });
       respond({ queued: true, targetWasArchived, held: { hostName: registry.hostLabel(ownerId) } });
       return;
     }
-    if (event.restricted && !restricts(ownerId)) {
-      refuse({
-        code: 'capability_unsupported',
-        message: `${registry.hostLabel(ownerId)} is too old to restrict a message from a restricted chat. Update it. Nothing was sent.`,
-      });
-      return;
-    }
-    forward({ ...event, source }, fromHostId, ownerId, targetWasArchived);
+    forward(
+      { ...event, source, ...(restricted ? { restricted: true as const } : {}) },
+      fromHostId,
+      ownerId,
+      targetWasArchived,
+    );
   };
 
   const stop = async (event: PatchStopEvent, fromHostId: string): Promise<void> => {
@@ -208,14 +288,13 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         requestId: event.requestId,
         sourceChatId: event.sourceChatId,
         targetChatId: event.targetChatId,
-        ok: false,
-        error,
+        ...refused(error),
       });
     const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
-    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId)))
-      return deny(switchOff('patch_stop'));
-    const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
+    const refusal =
+      reach(ownerId, `the computer chat ${event.targetChatId} is on`) ??
+      (await denied(event, fromHostId, [use('chat.stop', { chat: event.targetChatId })], {}));
     if (refusal) return deny(refusal);
     forward(event, fromHostId, ownerId);
   };
@@ -227,14 +306,15 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         requestId: event.requestId,
         sourceChatId: event.sourceChatId,
         targetChatId: event.targetChatId,
-        ok: false,
-        error,
+        ...refused(error),
       });
     const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
-    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId)))
-      return deny(switchOff('patch_snooze'));
-    const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
+    const { snoozedUntil, targetChatId: chat } = event;
+    const until = snoozedUntil === null ? 'Not snoozed' : new Date(snoozedUntil).toISOString();
+    const refusal =
+      reach(ownerId, `the computer chat ${chat} is on`) ??
+      (await denied(event, fromHostId, [use('chat.snooze', { chat, until })], { snoozedUntil }));
     if (refusal) return deny(refusal);
     forward(event, fromHostId, ownerId);
   };
@@ -242,15 +322,20 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   const spawn = async (event: PatchSpawnEvent, fromHostId: string): Promise<void> => {
     // `sourceChatId` is `cli` for a spawn no chat asked for, which names no sender.
     const sender = await chatState.open(event.sourceChatId);
+    const byAgent = event.sourceChatId !== HOST_CALLER_ID;
+    const restricted = byAgent && permissions.isRestricted(askerOf(event, fromHostId));
+    // A host that can ask has: it alone knows the folder and mode a start comes to. For an older one's agent,
+    // work on another computer is all the server can tell needs asking about.
+    const asked = (hostLink.protocolOf(fromHostId) ?? 0) >= SENSITIVE_ACTIONS_PROTOCOL;
     const refusal =
-      (sender !== undefined && sender.hostId !== fromHostId
-        ? notYours(event.sourceChatId)
-        : undefined) ??
-      (event.sourceChatId !== HOST_CALLER_ID && event.hostId !== fromHostId && !gate.switchOn()
-        ? switchOff('patch_spawn on another computer')
+      (byAgent && sender?.hostId !== fromHostId
+        ? notAllowed(permissions.refusal('never_for_agents'))
         : undefined) ??
       reach(event.hostId, `computer ${event.hostId}`) ??
-      (event.restricted && !restricts(event.hostId) ? tooOld(event.hostId) : undefined);
+      (restricted && !restricts(event.hostId) ? tooOld(event.hostId) : undefined) ??
+      (asked || event.hostId === fromHostId
+        ? undefined
+        : await denied(event, fromHostId, [startElsewhere(event)], {}));
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId, code: refusal.code },
@@ -262,16 +347,19 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         sourceChatId: event.sourceChatId,
         hostId: event.hostId,
         folder: event.folder,
-        ok: false,
-        error: refusal,
+        ...refused(refusal),
       });
       return;
     }
-    const { source: _claimed, ...asked } = event;
+    const { source: _claimed, ...started } = event;
     forward(
-      sender === undefined
-        ? asked
-        : { ...asked, source: { kind: 'chat', chatId: event.sourceChatId, title: sender.name } },
+      {
+        ...started,
+        ...(restricted ? { restricted: true as const } : {}),
+        ...(sender === undefined
+          ? {}
+          : { source: { kind: 'chat' as const, chatId: event.sourceChatId, title: sender.name } }),
+      },
       fromHostId,
       event.hostId,
     );

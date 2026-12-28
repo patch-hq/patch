@@ -9,12 +9,17 @@ import { startsRestricted } from '../jobs/outside-access.js';
 export class RestrictedTurns {
   private readonly chats = new Set<string>();
 
-  /** Every message and spawn on its way to a host. */
+  /** Everything sent to a host: only what starts a turn counts. */
   delivered(event: WireEvent): void {
+    if (event.type === 'patch.send_to') return this.set(event.targetChatId, event.restricted);
     if (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') return;
     if (event.chatId === undefined) return;
-    if (startsRestricted(event)) this.chats.add(event.chatId);
-    else this.chats.delete(event.chatId);
+    this.set(event.chatId, startsRestricted(event));
+  }
+
+  private set(chatId: string, restricted: boolean | undefined): void {
+    if (restricted) this.chats.add(chatId);
+    else this.chats.delete(chatId);
   }
 
   has(chatId: string): boolean {

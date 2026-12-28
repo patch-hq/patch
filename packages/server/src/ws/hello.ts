@@ -172,6 +172,7 @@ export async function authenticate(
     accountId: account.accountId,
     surfaceId: claims.surface_id,
     surfaceKind,
+    protocol: hello.protocol,
     watchedChats: new Set(),
   };
   deps.connections.addConn(conn);

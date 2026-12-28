@@ -107,15 +107,12 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
   app.post(
     '/api/artifact-templates',
     { bodyLimit: MAX_HTML_BYTES + MAX_DATA_BYTES + 4096 },
-    called(async (req, reply, caller) => {
+    called(async (req, reply) => {
       const parsed = SaveBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const b = parsed.data;
-      if (caller.kind === 'agent' && caller.chatId !== b.chatId) {
-        return reply.code(403).send({ error: 'forbidden' });
-      }
       const chat = await deps.roster.get(b.chatId);
       if (!chat || !inFolder(b.chatId)) return reply.code(404).send({ error: 'chat_not_found' });
       const from = { chatId: chat.chatId, hostId: chat.hostId, folder: chat.folder };

@@ -70,7 +70,9 @@ export interface HostCaller extends Known {
 export interface AgentCaller extends Known, Asker {
   kind: 'agent';
 }
-export type Caller = PublicCaller | SurfaceCaller | DeviceCaller | HostCaller | AgentCaller;
+/** Whoever showed a credential. */
+export type KnownCaller = SurfaceCaller | DeviceCaller | HostCaller | AgentCaller;
+export type Caller = PublicCaller | KnownCaller;
 /** A person's app or a piece of hardware: the callers that hold a surface credential. */
 export type AuthedCaller = SurfaceCaller | DeviceCaller;
 
@@ -119,8 +121,8 @@ export const isPersonsApp = (s: { surfaceKind: string; surfaceId: string }): boo
 export const hasPersonsWord = (caller: AuthedCaller): boolean =>
   isPersonsApp(caller) || onBehalfOf(caller) !== undefined;
 
-/** Whether an existing secret may be in the answer: never when the answer goes to an agent. */
-export const seesSecrets = (caller: AuthedCaller): boolean =>
+/** Whether a person asked for this themselves, rather than allowing an agent to. */
+export const isPerson = (caller: AuthedCaller): boolean =>
   isPersonsApp(caller) && onBehalfOf(caller) === undefined;
 
 const onBehalfOf = (caller: AuthedCaller): string | undefined =>
@@ -178,7 +180,7 @@ export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
 }
 
 /** Who a frame sent to a host on this caller's behalf is from: the surface, or the asking host. */
-export function senderOf(caller: Exclude<Caller, PublicCaller>): string {
+export function senderOf(caller: KnownCaller): string {
   return isHostSide(caller) ? caller.hostId : caller.surfaceId;
 }
 

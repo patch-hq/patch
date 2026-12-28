@@ -24,6 +24,7 @@ import type { DevicesArea } from './devices.js';
 import type { DownloadsArea } from './downloads.js';
 import type { DraftsArea } from './drafts.js';
 import type { NotificationsArea } from './notifications.js';
+import type { PermissionsArea } from './permissions.js';
 import type { WebArea } from './web.js';
 
 export interface HubArea {
@@ -51,9 +52,20 @@ export function buildHubArea(
     downloads: DownloadsArea;
     web: WebArea;
     artifacts: ArtifactsArea;
+    permissions: PermissionsArea;
   },
 ): HubArea {
-  const { settings, drafts, devices, activity, notifications, downloads, web, artifacts } = deps;
+  const {
+    settings,
+    drafts,
+    devices,
+    activity,
+    notifications,
+    downloads,
+    web,
+    artifacts,
+    permissions,
+  } = deps;
   // spec/09 § `patch_call`: a ring that ended stops ringing on phones that rang from a push.
   const ringEnded = ringEndedPush({
     phones: () => {
@@ -220,7 +232,7 @@ export function buildHubArea(
         : {}),
       ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
       ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
-      agentsControlChats: () => settings.current().agentsControlChats,
+      permissions,
       onCallMissed: (record) => void notifications.callOrchestrator.missed(record),
       onCallRingEnded: (record) => void ringEnded(record),
     },
@@ -296,7 +308,7 @@ export function buildHubArea(
     screens: devices.screens,
     tv: devices.tv,
     experimentalScreens: () => settings.current().experimentalScreens,
-    agentsControlChats: () => settings.current().agentsControlChats,
+    permissions: permissions.permissions,
     refuseAway: core.refuseAway,
     hostLink,
     chatState,

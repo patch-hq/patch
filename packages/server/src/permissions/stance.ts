@@ -35,7 +35,6 @@ export interface Lookups {
   draft(id: string): { hostId?: string; folder?: string; text: string } | undefined;
   /** The chats a bulk action would act on now. */
   bulkTargets(body: unknown): Promise<string[] | undefined>;
-  isComputer(hostId: string): boolean;
 }
 
 export type Need = Pick<Request, 'uses' | 'lineage'> & {

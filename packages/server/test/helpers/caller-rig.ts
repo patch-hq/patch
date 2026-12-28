@@ -75,6 +75,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
     path: string,
     body?: unknown,
     chatId?: string,
+    asking: { approvalId?: string; restricted?: true } = {},
   ): Promise<ApiResponse> => {
     const requestId = `r${++n}`;
     await hostLink.emit(
@@ -85,6 +86,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
         path,
         body,
         ...(chatId === undefined ? {} : { chatId }),
+        ...asking,
       } as WireEvent,
       hostId,
     );

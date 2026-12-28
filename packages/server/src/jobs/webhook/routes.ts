@@ -4,12 +4,7 @@
 // surfaces call these; a chat's tools reach the same service through the host.
 
 import { needsPerson } from '@patch/wire';
-import {
-  hasPersonsWord,
-  isPersonsApp,
-  seesSecrets,
-  type AuthedCaller,
-} from '../../caller/caller.js';
+import { hasPersonsWord, isPersonsApp, isPerson, type AuthedCaller } from '../../caller/caller.js';
 import { shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
@@ -75,7 +70,7 @@ const by = (auth: AuthedCaller): { person: boolean } => ({
 });
 
 /** Who reads the log: a person sees the secrets in it, whoever the answer is really for. */
-const readBy = (auth: AuthedCaller): { person: boolean } => ({ person: seesSecrets(auth) });
+const readBy = (auth: AuthedCaller): { person: boolean } => ({ person: isPerson(auth) });
 
 export function registerWebhookManagementRoutes(
   app: FastifyInstance,

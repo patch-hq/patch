@@ -15,7 +15,7 @@ import {
 import type { ChatSummary } from '@patch/wire';
 import { senderOf } from '../caller/caller.js';
 import { called } from '../http/authed.js';
-import { chatToChange } from './shared.js';
+import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 /** How long a host is given to say what came of a change. */
@@ -50,7 +50,7 @@ function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: 
         }
         body = parsed.data;
       }
-      const row = await chatToChange(deps, req, reply, caller, req.params.id);
+      const row = await knownChat(deps, reply, req.params.id);
       if (!row) return reply;
       const refusal = spec.refuse?.(row, body);
       if (refusal) return reply.code(refusal.status).send(refusal.body);
@@ -156,7 +156,7 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     '/api/chats/:id/resume-now',
     called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const chatId = req.params.id;
-      const row = await chatToChange(deps, req, reply, caller, chatId);
+      const row = await knownChat(deps, reply, chatId);
       if (!row) return reply;
       const status = row.chatStatus;
       const resumed = status?.state === 'paused' || status?.limit !== undefined;
@@ -175,7 +175,7 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         return reply.code(400).send({ error: 'invalid body', issues: body.error.issues });
       }
       const chatId = req.params.id;
-      const row = await chatToChange(deps, req, reply, caller, chatId);
+      const row = await knownChat(deps, reply, chatId);
       if (!row) return reply;
       const { model } = body.data;
       const change = (): void => {

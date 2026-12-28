@@ -3,23 +3,26 @@
 // the server knows which hosts are involved. The target host takes the call first, and only then is
 // the old host told to let go, so a refusal at any point leaves the call where it was.
 //
-// What a host asks is held to the same reach as `patch_send_to` (`reach-gate.ts`). A spoken request
+// What a host asks for an agent is asked of `permissions/`, as `patch_send_to` is. A spoken request
 // (`spoken`, set only by a host's voice session, never by its tool routes) is the user choosing a chat
-// by voice, so it may move a call that host runs to any chat; its note goes only where the call's own
-// chat reaches. A restricted chat's voice is driven by what the chat read, so it gets no such pass.
+// by voice, so it may move a call that host runs to any chat; its note is the agent's, and is asked about. A restricted chat's voice is driven by what the chat read, so it gets no such pass.
 
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   folderName,
+  type ApprovalRequired,
   type CallRecord,
   type CallTakeResponseEvent,
   type PatchCallActionEvent,
   type PatchCallActionResponseEvent,
   type PatchCallSwitchEvent,
+  type SensitiveRefusal,
   type WireEvent,
 } from '@patch/wire';
-import { switchOff, type ReachGate } from '../reach-gate.js';
+import { wordsFor } from '../permissions/answer.js';
+import type { Permissions } from '../permissions/permit.js';
+import { use } from '../permissions/stance.js';
 import type { RefuseAway } from '../host-away-refusal.js';
 import type { CallRelay } from './call-relay.js';
 
@@ -50,7 +53,7 @@ export interface CallSwitcherDeps {
   callMoves(hostId: string): boolean;
   /** Whether the host is recent enough to restrict a note it is handed. */
   restricts(hostId: string): boolean;
-  gate: Pick<ReachGate, 'mayReach'>;
+  permissions: Pick<Permissions, 'permit' | 'isItself' | 'isRestricted' | 'refusal'>;
   /** Whether the host has said what it can do since this server started. */
   hostDescribed(hostId: string): boolean;
   hostLabel(hostId: string): string;
@@ -60,13 +63,20 @@ export interface CallSwitcherDeps {
   takeTimeoutMs?: number;
 }
 
+type Sensitive = ApprovalRequired | SensitiveRefusal;
+
 export type SwitchResult =
   | { moved: true; callId: string }
-  | { moved: false; code: string; message: string }
+  | { moved: false; code: string; message: string; sensitive?: Sensitive }
   /** No call is open on the chat. */
   | { moved: false; none: true };
 
 const refused = (code: string, message: string): SwitchResult => ({ moved: false, code, message });
+const notAllowed = (sensitive: Sensitive) => ({
+  code: 'forbidden',
+  message: wordsFor(sensitive),
+  sensitive,
+});
 
 export class CallSwitcher {
   private readonly takes = new Map<string, (r: CallTakeResponseEvent) => void>();
@@ -106,39 +116,50 @@ export class CallSwitcher {
         ? { ok: true, callId: result.callId }
         : 'none' in result
           ? { ok: true }
-          : { ok: false, error: { code: result.code, message: result.message } }),
+          : {
+              ok: false,
+              error: { code: result.code, message: result.message },
+              ...(result.sensitive ? { sensitive: result.sensitive } : {}),
+            }),
     });
   }
 
   private async switchAsked(event: PatchCallSwitchEvent, hostId: string): Promise<SwitchResult> {
     const { d } = this;
     const { sourceChatId, fromChatId, targetChatId, message } = event;
-    const off = switchOff('patch_switch_call');
-    const forbidden = refused(off.code, off.message);
-    const spoken = event.spoken === true && event.restricted !== true;
-    if (!(await this.holds(hostId, sourceChatId))) return forbidden;
-    // A spoken request is the call's own: the chat it moves is the one asking.
-    if (spoken && sourceChatId !== fromChatId) return forbidden;
-    if (!(await d.gate.mayReach(sourceChatId, hostId, fromChatId))) return forbidden;
-    if (
-      (!spoken || message !== undefined) &&
-      !(await d.gate.mayReach(sourceChatId, hostId, targetChatId))
-    ) {
-      return forbidden;
+    const asker = {
+      hostId,
+      chatId: sourceChatId,
+      approvalId: event.approvalId,
+      restricted: event.restricted,
+    };
+    const spoken = event.spoken === true && !d.permissions.isRestricted(asker);
+    const never = {
+      moved: false as const,
+      ...notAllowed(d.permissions.refusal('never_for_agents')),
+    };
+    if (spoken) {
+      // The person asked for it aloud, so it is the call's own to move, and only the host running the call says so.
+      const running = d.calls.find({ chatId: fromChatId });
+      const own = sourceChatId === fromChatId && (running === null || running.hostId === hostId);
+      if (!own || !(await d.permissions.isItself(asker))) return never;
+    }
+    // A note is the agent's own words to the other chat, whoever asked for the move.
+    if (!spoken || message !== undefined) {
+      const permission = await d.permissions.permit({
+        asker,
+        uses: [use('chat.call', { fromChat: fromChatId, toChat: targetChatId, text: message })],
+        runs: { op: event.type },
+        lineage: 'unless-restricted',
+      });
+      if (!permission.ok) return { moved: false, ...notAllowed(permission.refusal) };
     }
     const found = d.calls.find({ chatId: fromChatId });
     if (found === null || found.record.state === 'ringing') return { moved: false, none: true };
-    // Only the host running a call speaks for the user on it.
-    if (spoken && found.hostId !== hostId) return forbidden;
     return await this.switchCall(found.record.callId, targetChatId, {
       ...(message !== undefined ? { message } : {}),
       ...(event.restricted === true ? { restricted: true } : {}),
     });
-  }
-
-  /** A host asks only as a chat it holds, whatever the account's switch says. */
-  private async holds(hostId: string, chatId: string): Promise<boolean> {
-    return (await this.d.chat(chatId))?.hostId === hostId;
   }
 
   /** A surface asked for the call to go to a chat, taking the call itself if another surface holds it. */
@@ -333,15 +354,19 @@ export class CallSwitcher {
         ok: true,
         ...outcome,
       });
-    // The chat named, which for a line to say need not be the one on the call.
-    if (
-      !(await this.holds(fromHostId, event.sourceChatId)) ||
-      !(await d.gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId))
-    ) {
-      const tool = { end: 'patch_end_call', play: 'patch_play_audio', say: 'patch_call' };
-      return answer({ ok: false, error: switchOff(tool[event.action.kind]) });
+    const { approvalId, ...asked } = event;
+    const { action, sourceChatId } = event;
+    const permission = await d.permissions.permit({
+      asker: { hostId: fromHostId, chatId: sourceChatId, approvalId, restricted: event.restricted },
+      // The chat named, which for a line to say need not be the one on the call.
+      uses: [use('chat.voice', { chat: event.targetChatId, what: doing(action) })],
+      runs: { action },
+    });
+    if (!permission.ok) {
+      const { sensitive, ...error } = notAllowed(permission.refusal);
+      return answer({ ok: false, error, sensitive });
     }
-    const chatId = event.action.kind === 'say' ? this.liveVoiceChat() : event.targetChatId;
+    const chatId = action.kind === 'say' ? this.liveVoiceChat() : event.targetChatId;
     const on = chatId === null ? null : d.calls.find({ chatId });
     if (on === null || on.record.state === 'ringing') return answer({ outcome: 'no_call' });
     if (!d.isOnline(on.hostId)) {
@@ -358,7 +383,7 @@ export class CallSwitcher {
       const message = `Patch on ${d.hostLabel(on.hostId)} needs updating first.`;
       return answer({ ok: false, error: { code: 'host_too_old', message } });
     }
-    if (!d.sendToHost(on.hostId, { ...event, targetChatId: on.record.chatId })) {
+    if (!d.sendToHost(on.hostId, { ...asked, targetChatId: on.record.chatId })) {
       const message = `${d.hostLabel(on.hostId)} cannot be reached.`;
       return answer({ ok: false, error: { code: 'host_offline', message } });
     }
@@ -387,6 +412,20 @@ export class CallSwitcher {
     clearTimeout(route.timer);
     this.actions.delete(key);
     this.d.sendToHost(route.asker, event);
+  }
+}
+
+/** What an agent would do in a call, as the person is told it. */
+function doing(action: PatchCallActionEvent['action']): string {
+  switch (action.kind) {
+    case 'end':
+      return action.goodbye === undefined
+        ? 'Ends the call'
+        : `Says "${action.goodbye}" and ends it`;
+    case 'play':
+      return 'Plays a sound into it';
+    case 'say':
+      return `Says "${action.text}"`;
   }
 }
 

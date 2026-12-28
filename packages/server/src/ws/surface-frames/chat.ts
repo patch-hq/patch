@@ -11,9 +11,10 @@ import type { HostLink } from '../../host-link.js';
 import type { PresenceTracker } from '../../presence.js';
 import type { ServerQueue } from '../../server-queue.js';
 import type { TaskStore } from '../../tasks.js';
+import type { SensitiveAnswers } from '../../permissions/answers.js';
 import type { HostPresence } from '../host-presence.js';
 import { applyTaskOp } from './stores.js';
-import { rows, type FrameTable, type Verdict } from './table.js';
+import { rows, sendControlError, type FrameTable, type Verdict } from './table.js';
 
 /** Requests about a live turn: sent now or not at all, and the sender is told which. */
 const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
@@ -41,6 +42,8 @@ export interface ChatFrameDeps {
   idGenerator: () => string;
   /** The shared voice devices and screens the owner has said trust everyone. */
   voiceTrustedDevices: () => readonly string[];
+  /** Records the answer to a sensitive card before the host hears it (`permissions/answers.ts`). */
+  sensitiveAnswers: SensitiveAnswers;
   tasks?: Pick<TaskStore, 'apply'>;
 }
 
@@ -284,8 +287,16 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         ? undefined
         : 'later';
     }),
-    'chat.permission_response': (event, conn, log) =>
-      relayToHost(conn, event, log) ? undefined : 'later',
+    'chat.permission_response': (event, conn, log) => {
+      const answered = deps.sensitiveAnswers(event, conn);
+      if (answered !== 'pass') {
+        if (event.chatId !== undefined) {
+          sendControlError(conn, 'forbidden', answered.refused, event.chatId);
+        }
+        return 'stale';
+      }
+      return relayToHost(conn, event, log) ? undefined : 'later';
+    },
     'chat.continue_request': async ({ turnId, ...event }, conn) => {
       const status = (await deps.chatState.open(event.chatId))?.chatStatus;
       // The failure the person saw is no longer the latest: there is nothing left to continue.

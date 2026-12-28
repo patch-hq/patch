@@ -2,7 +2,7 @@
 
 import type { WireEvent } from '@patch/wire';
 import type { WebhookAddressView, WebhookLast } from '@patch/wire/jobs';
-import { seesSecrets, type AuthedCaller } from '../caller/caller.js';
+import { isPerson, type AuthedCaller } from '../caller/caller.js';
 import { withoutSecrets } from './webhook/redact.js';
 
 /** The first protocol on which a host restricts a run. An older one would run it unrestricted. */
@@ -39,7 +39,7 @@ export const startsRestricted = (event: WireEvent): boolean =>
 
 /** A webhook as this caller may see it: its existing secrets are a person's only, since holding one sends as the sender. */
 export function shownTo(address: WebhookAddressView, auth: AuthedCaller): WebhookAddressView {
-  if (seesSecrets(auth)) return address;
+  if (isPerson(auth)) return address;
   const { secret: _secret, previousSecret: _previous, ...rest } = address;
   return rest;
 }
@@ -50,7 +50,7 @@ export function lastShownTo(
   address: WebhookAddressView | null,
   auth: AuthedCaller,
 ): WebhookLast {
-  if (seesSecrets(auth)) return last;
+  if (isPerson(auth)) return last;
   return {
     ...(last.received ? { received: withoutSecrets(last.received, address) } : {}),
     ...(last.rejected ? { rejected: withoutSecrets(last.rejected, address) } : {}),

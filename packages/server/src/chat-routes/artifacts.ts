@@ -9,7 +9,7 @@ import { MAX_DATA_BYTES } from '../artifact-live.js';
 import { artifactPublished, readArtifactStorage } from '../artifacts.js';
 import { authed, called } from '../http/authed.js';
 import type { RecordStore } from '../record-store.js';
-import { chatToChange, knownChat } from './shared.js';
+import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const PAGE = 200;
@@ -76,10 +76,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
     called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
       async (req, reply, caller) => {
         const withState = req.query.saved === 'true';
-        // What the user put on a page is for whoever may change the chat.
-        const row = withState
-          ? await chatToChange(deps, req, reply, caller, req.params.id)
-          : await knownChat(deps, reply, req.params.id);
+        const row = await knownChat(deps, reply, req.params.id);
         if (!row) return reply;
         const wantArchived = req.query.archived === 'true';
         const archivedState = readArchived(deps.artifactsDir, req.params.id);
@@ -117,7 +114,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      if (!(await chatToChange(deps, req, reply, caller, id))) return reply;
+      if (!(await knownChat(deps, reply, id))) return reply;
       if (
         !/^[0-9a-f]{2,64}$/.test(artifactId) ||
         !artifactPublished(deps.artifactsDir, id, artifactId)
@@ -140,7 +137,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const known = await latestArtifacts(deps.records, req.params.id);
       const unknown = parsed.data.artifactIds.filter((id) => !known.has(id));
       if (unknown.length > 0) {

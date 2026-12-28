@@ -40,7 +40,7 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import { isHostSide, isVoiceOnly } from './caller/caller.js';
+import { isHostSide, isPerson, isVoiceOnly, type KnownCaller } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
@@ -158,7 +158,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   /** Auth, parse, run, answer with the committed state — or the refusal. */
   const handle = <B>(
     schema: z.ZodType<B> | undefined,
-    run: (req: FastifyRequest, body: B) => Promise<void> | void,
+    run: (req: FastifyRequest, body: B, caller: KnownCaller) => Promise<void> | void,
   ) =>
     called(async (req: FastifyRequest, reply: FastifyReply, caller) => {
       let body = undefined as B;
@@ -170,7 +170,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         body = parsed.data;
       }
       try {
-        await run(req, body);
+        await run(req, body, caller);
       } catch (e) {
         if (e instanceof SettingsError) {
           return reply.code(e.status).send({ error: e.code, message: e.message });
@@ -209,8 +209,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
 
   app.patch(
     '/api/settings/shared',
-    handle(SharedSettingsPatch, async (_req, body) => {
-      await shared.update(body);
+    handle(SharedSettingsPatch, async (_req, body, caller) => {
+      await shared.update(body, { person: !isHostSide(caller) && isPerson(caller) });
     }),
   );
 
