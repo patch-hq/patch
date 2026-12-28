@@ -167,13 +167,16 @@ export function Transcript({
         // windowSize covers a handful of screens either side of view; the default (21) pre-mounts the rest of a
         // long chat in the background and visibly slows Android.
         windowSize={5}
+        // The list turns this slot upright through the `style` it gives the slot's own element, so that is a View.
         ListEmptyComponent={
           working ? undefined : (
-            <EmptyTranscript
-              view={history.view}
-              error={history.error}
-              onRetry={() => getWs().requestHistory(chatId, { force: true })}
-            />
+            <View>
+              <EmptyTranscript
+                view={history.view}
+                error={history.error}
+                onRetry={() => getWs().requestHistory(chatId, { force: true })}
+              />
+            </View>
           )
         }
         // On an inverted list the header slot is the bottom of the screen: the typing indicator follows the NEWEST message.

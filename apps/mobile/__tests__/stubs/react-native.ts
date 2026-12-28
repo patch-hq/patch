@@ -540,6 +540,15 @@ function FlatListInner<T>(
     const Comp = n as React.ComponentType;
     return React.createElement(Comp, { key });
   };
+  // Real RN wraps the header, footer and rows of an inverted list in its own upright View, but hands the empty
+  // slot its un-flip as a `style` prop on the caller's element. Android's flip is on both axes.
+  const renderEmpty = (n: FlatListProps<T>['ListEmptyComponent'], flipped: boolean) => {
+    const node = renderNode(n, '__empty');
+    if (!flipped || !React.isValidElement<{ style?: unknown }>(node)) return node;
+    return React.cloneElement(node, {
+      style: [{ transform: [{ scale: -1 }] }, node.props.style],
+    });
+  };
   // A real footer sits after the last DATA item; inverted flips which visual
   // end that is, so the stub renders Footer first / Header last when inverted
   // to keep the tree in the same top-to-bottom order a person would see.
@@ -549,7 +558,7 @@ function FlatListInner<T>(
     'FlatList',
     { ...rest, onScroll },
     items.length === 0
-      ? renderNode(ListEmptyComponent, '__empty')
+      ? renderEmpty(ListEmptyComponent, inverted === true)
       : [
           renderNode(leadingNode, '__leading'),
           ...displayItems.map((item, displayIndex) => {
