@@ -3,7 +3,7 @@
 // timer, no sweep). A refusal is a plain sentence kept with Retry and Discard, and the recording stays. Neither holds
 // up another recording: each read is its own entry, and screens only draw the entries.
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { TryLater } from '@patch/outbox';
 import { useChatStore } from '../chat/store.js';
 import { asOutboxFailure } from '../delivery/outbox.js';
@@ -34,7 +34,7 @@ export function readFailure(e: unknown): UnreadState {
 export const hostOfChat = (chatId: string): string | null =>
   useChatStore.getState().chats[chatId]?.hostId ?? null;
 
-export const useUnreadReads = create<{ reads: Record<string, UnreadRead> }>(() => ({ reads: {} }));
+export const useUnreadReads = createAccountStore<{ reads: Record<string, UnreadRead> }>(() => ({ reads: {} }));
 
 /** Keep a recording that could not be read, for the screens to draw. */
 export function keepUnread(read: UnreadRead): void {
