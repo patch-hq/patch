@@ -283,7 +283,11 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       const thumb = parseThumbWidth(req.query.w);
       if (!thumb.ok) return reply.code(400).send({ error: 'bad_width', message: thumb.message });
       if (thumb.width !== undefined && isResizable(meta.contentType)) {
-        const resized = await resizeImage(readFileSync(binFile), meta.contentType, thumb.width);
+        const resized = await resizeImage(
+          () => readFileSync(binFile),
+          meta.contentType,
+          thumb.width,
+        );
         return raw(resized);
       }
       // Stream from disk: a video can be 50 MB and a <video> issues many Range

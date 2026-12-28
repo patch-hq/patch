@@ -8,11 +8,23 @@
 // is — that is the type's behaviour, not an error path. A corrupt image makes
 // sharp throw, and the route answers 500 rather than quietly sending the
 // original.
+//
+// A few megabytes of file can decode to gigabytes of pixels, so an image over
+// MAX_IMAGE_PIXELS is refused from its header, before any pixel is decoded, and
+// only MAX_CONCURRENT_RESIZES are decoded at once; the rest wait their turn.
 
 import sharp from 'sharp';
 
 export const MIN_THUMB_WIDTH = 16;
 export const MAX_THUMB_WIDTH = 2048;
+/** 8192 x 6144: room for the 50-megapixel photos phones take (8160 x 6144). */
+export const MAX_IMAGE_PIXELS = 8192 * 6144;
+export const MAX_CONCURRENT_RESIZES = 2;
+
+/** Answered as a 413 by the server's error handler. */
+export class ImageTooLargeError extends Error {
+  override readonly name = 'ImageTooLargeError';
+}
 
 const RESIZABLE: Record<string, 'jpeg' | 'png' | 'webp'> = {
   'image/jpeg': 'jpeg',
@@ -39,13 +51,46 @@ export function isResizable(mime: string): boolean {
   return mime.split(';')[0]!.trim().toLowerCase() in RESIZABLE;
 }
 
-/** The image scaled down to `width` px wide, same format; never enlarged. */
-export async function resizeImage(bytes: Buffer, mime: string, width: number): Promise<Buffer> {
+let resizing = 0;
+const waiting: Array<() => void> = [];
+
+async function withResizeSlot<T>(work: () => Promise<T>): Promise<T> {
+  if (resizing < MAX_CONCURRENT_RESIZES) resizing += 1;
+  // Whoever finishes hands its slot straight over, so the count stays as it is.
+  else await new Promise<void>((resolve) => waiting.push(resolve));
+  try {
+    return await work();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else resizing -= 1;
+  }
+}
+
+/**
+ * The image scaled down to `width` px wide, same format; never enlarged. The
+ * bytes are asked for only once it is this image's turn, so waiting holds none.
+ */
+export async function resizeImage(
+  readBytes: () => Buffer,
+  mime: string,
+  width: number,
+): Promise<Buffer> {
   const format = RESIZABLE[mime.split(';')[0]!.trim().toLowerCase()];
   if (!format) throw new Error(`not a resizable image type: ${mime}`);
-  return sharp(bytes)
-    .rotate()
-    .resize({ width, withoutEnlargement: true })
-    .toFormat(format)
-    .toBuffer();
+  return withResizeSlot(async () => {
+    const bytes = readBytes();
+    // Reads the header only, so the limit is off here to learn the real size.
+    const size = await sharp(bytes, { limitInputPixels: false }).metadata();
+    if (size.width * size.height > MAX_IMAGE_PIXELS) {
+      throw new ImageTooLargeError(
+        `a ${size.width}x${size.height} image is too large to resize (limit ${MAX_IMAGE_PIXELS} pixels)`,
+      );
+    }
+    return sharp(bytes, { limitInputPixels: MAX_IMAGE_PIXELS })
+      .rotate()
+      .resize({ width, withoutEnlargement: true })
+      .toFormat(format)
+      .toBuffer();
+  });
 }
