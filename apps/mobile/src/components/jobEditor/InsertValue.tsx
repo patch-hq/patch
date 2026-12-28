@@ -2,10 +2,11 @@
 // last request or the last test of the check. It opens as a sheet.
 
 import React from 'react';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Braces } from 'lucide-react-native';
 import { insertValue, insertValues, type TextEdit, type ValueItem } from '@patch/client';
 import { radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { ToggleSwitch } from '../settings/ui';
 import { Sheet } from '../ui/Sheet';
 import { SmallButton } from './fields';
 import { useForm } from './formContext';
@@ -83,7 +84,12 @@ export function InsertValueSheet({
           paddingTop: space.md,
         }}
       >
-        <Switch value={skip} onValueChange={setSkip} testID="insert-value-skip" />
+        <ToggleSwitch
+          label="Skip the line if it is empty"
+          value={skip}
+          onChange={setSkip}
+          testID="insert-value-skip"
+        />
         <Text style={{ ...typography.secondary, color: colors.ink2 }}>
           Skip the line if it is empty
         </Text>

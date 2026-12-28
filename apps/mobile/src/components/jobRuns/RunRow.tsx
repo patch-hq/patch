@@ -50,8 +50,11 @@ export function RunRow({
   const words = runWords(run);
   const tone = toneOf(run.status);
   const chatId = run.action?.chatId;
+  // Some reasons already say how it exited.
   const exit =
-    run.status === 'gate-error' && typeof run.action?.exitCode === 'number'
+    run.status === 'gate-error' &&
+    typeof run.action?.exitCode === 'number' &&
+    !/\bexit(ed)?\b/i.test(words.reason ?? '')
       ? `exit ${run.action.exitCode}`
       : null;
   // A skip's line already carries its reason; a fault shows its reason beneath its label.

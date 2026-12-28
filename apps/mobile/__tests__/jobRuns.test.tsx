@@ -92,10 +92,12 @@ describe('Job runs', () => {
     expect(text).toContain('New photos');
     expect(text).toContain('Skipped: Nothing new');
     expect(text).toContain('Check broke');
-    // The full reason, and the exit code beside it.
+    // The full reason, and the exit code beside one that does not say it.
     expect(text).toContain('Exited 1 without printing why. Print a reason to skip the run.');
     expect(text).toContain('nosuchcommand: command not found');
     expect(text).toContain('exit 127');
+    // A reason that says how it exited is not repeated.
+    expect(text).not.toMatch(/exit 1(?!\d)/);
     expect(text).toContain('Folder');
     expect(text).toContain('photos');
   });

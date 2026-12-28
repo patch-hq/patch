@@ -434,7 +434,7 @@ A bottom tab of its own (§ Navigation shell), not a page section — full parit
 
 ### Job editor
 
-A row on the Jobs tab opens the job's own page (`/settings/job-runs`): its name and On switch, Run now and Edit, the schedule, next run and folder, and the job's runs (`packages/client` `runWords`: "Skipped: <reason>", "Check broke" with its full reason in red and the exit code, a run that made a chat opens it, "Hide N skipped" narrows the list). Run now starts a run and reads the runs again; it never opens the editor, and a refusal is shown in the server's own words. The Jobs list asks the server again every 15 seconds while it is in front and when the app returns, since nothing tells the phone of a job added from another device.
+A row on the Jobs tab opens the job's own page (`/settings/job-runs`): its name and On switch, Run now and Edit, the schedule, next run and folder, and the job's runs (`packages/client` `runWords`: "Skipped: <reason>", "Check broke" with its full reason in red and the exit code when the reason does not say it, a run that made a chat opens it, "Hide N skipped" narrows the list). Run now starts a run and reads the runs again; it never opens the editor, and a refusal is shown in the server's own words. The Jobs list asks the server again every 15 seconds while it is in front and when the app returns, since nothing tells the phone of a job added from another device.
 
 Edit (and New) opens the editor (`/settings/job-editor`), the same form as web (`14-design-web.md` § Jobs view) in phone controls, over the shared model in `packages/client/src/jobs` (the list of what it offers is the comment at the top of `form.ts`). Top to bottom:
 

@@ -2,9 +2,10 @@
 // message that sits under a field that has a problem.
 
 import React from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import type { FieldKey } from '@patch/client';
 import { fieldHeight, fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { ToggleSwitch } from '../settings/ui';
 import { useForm } from './formContext';
 
 /** The page's section headings: When, What, Instructions. */
@@ -163,7 +164,7 @@ export function SwitchRow({
         {label}
       </Text>
       <View style={{ flexDirection: 'row' }}>
-        <Switch value={value} onValueChange={onChange} testID={testID} />
+        <ToggleSwitch label={label} value={value} onChange={onChange} testID={testID} />
       </View>
     </View>
   );

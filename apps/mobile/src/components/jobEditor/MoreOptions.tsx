@@ -121,12 +121,6 @@ function Organise(): React.ReactElement {
           />
         ) : null}
       </Field>
-      <SwitchRow
-        label="Enabled"
-        value={draft.enabled}
-        onChange={(v) => set({ enabled: v })}
-        testID="job-enabled"
-      />
     </>
   );
 }

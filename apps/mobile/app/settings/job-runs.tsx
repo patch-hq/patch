@@ -2,7 +2,7 @@
 // every run with what it said. A skipped run gives its reason, a broken check its full reason.
 
 import React from 'react';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import {
@@ -27,6 +27,7 @@ import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 import { useJobs } from '../../src/lib/useJobs';
 import { useRosterRows } from '../../src/stores/rosterIndex';
 import { radii, space, typography, useTheme } from '../../src/lib/theme';
+import { ToggleSwitch } from '../../src/components/settings/ui';
 
 const RUNS_SHOWN = 100;
 
@@ -167,10 +168,11 @@ export default function JobRuns(): React.ReactElement {
         </Text>
         {found ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-            <Switch
+            <ToggleSwitch
+              label="Enabled"
               testID="job-runs-enabled"
               value={found.enabled}
-              onValueChange={(on) => void submitChange('job.patch', { id, body: { enabled: on } })}
+              onChange={(on) => void submitChange('job.patch', { id, body: { enabled: on } })}
             />
             <Text style={{ ...typography.meta, color: colors.ink2 }}>
               {found.enabled ? 'On' : 'Off'}

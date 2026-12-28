@@ -2,7 +2,7 @@
 // every run into the same chat, with the limits that start the chat afresh.
 
 import React from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import {
   appendSettings,
   queueSettings,
@@ -18,6 +18,7 @@ import {
   type RunningMode,
 } from '@patch/client';
 import { space, typography, useTheme } from '../../lib/theme';
+import { ToggleSwitch } from '../settings/ui';
 import { Seg } from '../webhooks/Seg';
 import { Field, Group, Input, NumberInput } from './fields';
 import { useForm } from './formContext';
@@ -121,10 +122,11 @@ function SameChat(): React.ReactElement | null {
         />
       </Inline>
       <Inline after="its work is finished">
-        <Switch
+        <ToggleSwitch
+          label="its work is finished"
           value={s.whenFinished}
           testID="job-when-finished"
-          onValueChange={(v) => update((d) => setWhenFinished(d, v))}
+          onChange={(v) => update((d) => setWhenFinished(d, v))}
         />
       </Inline>
     </View>
