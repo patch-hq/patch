@@ -99,7 +99,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
         ...(cursor !== undefined ? { cursor } : {}),
       });
       if ('error' in page) return reply.code(400).send({ error: page.error });
-      // An agent is shown the chats it may reach, so a page of its answer may be short.
+      // An agent on a host too old to ask is shown the chats it reaches unasked, so its page may be short.
       const sees = caller.kind === 'agent' ? await deps.permissions.sees(caller) : () => true;
       const chats = page.chats.filter(sees);
       const { nextCursor } = page;

@@ -40,12 +40,12 @@ export const chatsOf = (use: SensitiveUse): string[] =>
 /**
  * The one card for a request, which may need several actions at once: the first gives the title and the rest
  * are named under it. Across areas there is no "Always allow", since its label names only one. `askedBy`
- * is the subagent that asked, if one did.
+ * is the subagent that asked, if one did. `everyTime`: the turn asks whatever is always allowed.
  */
 export function cardOf(
   uses: readonly [SensitiveUse, ...SensitiveUse[]],
   names: Names,
-  askedBy?: string,
+  { askedBy, everyTime = false }: { askedBy?: string | undefined; everyTime?: boolean } = {},
 ): SensitiveCard {
   const [first, ...rest] = uses;
   const area = areaOf(first.action);
@@ -65,7 +65,7 @@ export function cardOf(
     area,
     title,
     details: [...once.values()],
-    canAlways: !lastsOf(uses) && uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
+    canAlways: !everyTime && uses.every((u) => areaOf(u.action) === area && !mintsOf(u.action)),
     ...(askedBy !== undefined
       ? { askedBy: cleanValue({ label: 'Asked by', value: askedBy, kind: 'text' }).slice(0, 200) }
       : {}),

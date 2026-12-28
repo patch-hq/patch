@@ -91,6 +91,13 @@ describe('Always allowed (phone)', () => {
     expect(hasText(await open(), 'Always allowed')).toBe(false);
   });
 
+  it('names a chat with no name as the chat list does', async () => {
+    vi.mocked(api.permissionAllowances).mockResolvedValue({
+      allowances: [{ chatId: 'c1', areas: ['jobs'] }],
+    });
+    expect(hasText(await open(), 'New chat')).toBe(true);
+  });
+
   it('removes an area from a chat, and goes with the last one', async () => {
     vi.mocked(api.permissionAllowances).mockResolvedValue({
       allowances: [{ chatId: 'c1', name: 'Nightly PR sweep', areas: ['other-chats'] }],

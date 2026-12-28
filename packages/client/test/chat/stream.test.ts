@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addStep,
   CHAT_WINDOW,
   CHAT_WINDOW_SLACK,
   followChats,
@@ -155,6 +156,38 @@ describe('the chat stream', () => {
     expect(surface.answered.mock.calls[1]![1]).toBe('approve');
     expect(store().chats['c1']!.pendingPermissions).toEqual([]);
   });
+
+  it.each([
+    ['expired', { by: 'expiry' }],
+    ['withdrawn', { withdrawn: true }],
+    [undefined, {}],
+  ] as const)(
+    'keeps that a request nobody answered was %s, on the card and on the device',
+    async (ended, how) => {
+      const socket = h.greeted();
+      await openChat(h.conn, 'c1');
+      socket.receive({
+        type: 'chat.permission_request',
+        chatId: 'c1',
+        seq: 3,
+        requestId: 'gone',
+        request: { tool: 'Bash', args: {} },
+      });
+      socket.receive({
+        type: 'chat.permission_response',
+        chatId: 'c1',
+        requestId: 'gone',
+        approve: false,
+        ...how,
+      });
+      const card = () => store().timelines['c1']?.find((e) => e.requestId === 'gone');
+      expect(card()).toMatchObject({ permissionResolved: 'deny' });
+      expect(card()?.permissionEnded).toBe(ended);
+      expect(addStep([{ decision: 'deny' }], { decision: 'deny', ended })).toEqual(
+        ended === undefined ? null : [{ decision: 'deny' }, { decision: 'deny', ended }],
+      );
+    },
+  );
 
   it('moves a question to the deadline the host reset', () => {
     const socket = h.greeted();

@@ -6,7 +6,8 @@ import type { MemoryStore } from '../memories.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
 import { agentJudge } from '../permissions/agent-requests.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
-import { BulkRequest } from '@patch/wire';
+import { DEFAULT_SETTINGS } from '../settings.js';
+import { BulkRequest, newChatMode } from '@patch/wire';
 import { resolveTarget } from '../chat-bulk.js';
 import type { CoreArea } from './core.js';
 import type { PermissionsArea } from './permissions.js';
@@ -42,6 +43,13 @@ export function openToAgents(
     signIn: signInLabel,
     account: settings.accountName,
     draft: (id) => newChatDrafts.list().find((d) => d.id === id),
+    newChatMode: (model) => {
+      const { permissionModeDefault, defaultModel } = settings.current();
+      return newChatMode(
+        permissionModeDefault,
+        model ?? defaultModel ?? DEFAULT_SETTINGS.defaultModel,
+      );
+    },
     bulkTargets: async (body) => {
       const parsed = BulkRequest.safeParse(body);
       if (!parsed.success) return undefined;

@@ -1,6 +1,43 @@
 import type { Span, WireEvent } from '@patch/wire';
+import { permissionEndOf, type PermissionEnd } from '@patch/wire/rows';
 import { platform } from '../platform.js';
 import type { ChatRow } from './row.js';
+
+/** One thing that settled a request, in the order they came. */
+export interface PermissionStep {
+  decision: 'approve' | 'deny';
+  answers?: Record<string, string>;
+  ended?: PermissionEnd;
+}
+
+/** The steps with this one added, or null when the last already says it. */
+export function addStep(
+  steps: readonly PermissionStep[],
+  {
+    decision,
+    answers,
+    ended,
+  }: { [K in keyof PermissionStep]: PermissionStep[K] | undefined } & {
+    decision: PermissionStep['decision'];
+  },
+): PermissionStep[] | null {
+  const last = steps[steps.length - 1];
+  if (
+    last?.decision === decision &&
+    last.ended === ended &&
+    JSON.stringify(last.answers) === JSON.stringify(answers)
+  ) {
+    return null;
+  }
+  return [
+    ...steps,
+    {
+      decision,
+      ...(answers !== undefined ? { answers } : {}),
+      ...(ended !== undefined ? { ended } : {}),
+    },
+  ];
+}
 
 /** What a surface kept of one chat: its durable events, the span they cover, the answers given to cached questions, and the track they belong to. */
 export interface PersistedTranscript {
@@ -9,7 +46,7 @@ export interface PersistedTranscript {
   branchId: string | null;
   resolutions: {
     requestId: string;
-    steps: { decision: 'approve' | 'deny'; answers?: Record<string, string> }[];
+    steps: PermissionStep[];
   }[];
 }
 
@@ -25,6 +62,7 @@ export interface ChatPersistence {
     requestId: string,
     decision: 'approve' | 'deny',
     answers?: Record<string, string>,
+    ended?: PermissionEnd,
   ): void;
   setBranch(chatId: string, branchId: string): void;
   dropTranscript(chatId: string): void;
@@ -79,6 +117,12 @@ export function keepTranscripts(
   }
   for (const event of events) {
     if (event.type !== 'chat.permission_response' || event.chatId === undefined) continue;
-    persistence.saveResolution(event.chatId, event.requestId, decisionOf(event), event.answers);
+    persistence.saveResolution(
+      event.chatId,
+      event.requestId,
+      decisionOf(event),
+      event.answers,
+      permissionEndOf(event),
+    );
   }
 }

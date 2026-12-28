@@ -35,7 +35,11 @@ export function permissionsRig(
   const dir = mkdtempSync(join(tmpdir(), 'patch-permissions-'));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const errors: unknown[] = [];
-  const logger = { error: (...a: unknown[]) => void errors.push(a) } as never;
+  const infos: unknown[] = [];
+  const logger = {
+    error: (...a: unknown[]) => void errors.push(a),
+    info: (fields: unknown) => void infos.push(fields),
+  } as never;
   const state = { mode, protocol: SENSITIVE_ACTIONS_PROTOCOL, now: 1_000_000 };
   /** The apps signed in now, by surface id. */
   const apps = new Map<string, SurfaceCaller>([['phone', surfaceCaller()]]);
@@ -55,10 +59,11 @@ export function permissionsRig(
     restrictedTurns,
     promptText: defaultPromptText,
   });
-  const answers = sensitiveAnswers({ approvals, allowances, personsApp });
+  const answers = sensitiveAnswers({ approvals, allowances, personsApp, log: logger });
   return {
     dir,
     errors,
+    infos,
     state,
     apps,
     permissions,

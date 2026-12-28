@@ -53,6 +53,8 @@ const HistoryQuery = z.object({ limit: z.union([z.string(), z.number()]).optiona
 export const jobsList = route({
   method: 'GET',
   path: '/internal/jobs',
+  /** `unasked`: only the caller's own, for looking one job up without a person being asked. */
+  query: z.object({ unasked: z.literal('true').optional() }),
   result: z.object({ jobs: z.array(Job) }),
 });
 

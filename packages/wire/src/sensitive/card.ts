@@ -54,11 +54,9 @@ export class SensitiveTooLong extends Error {
 
 /** The whole value, with every hidden character made visible. */
 export function cleanValue({ label, value, kind }: Detail): string {
-  const lines =
-    kind === 'quote'
-      ? value.split(/\r?\n/).map((l) => l.replace(/\t/g, ' '))
-      : [kind === 'text' ? value.replace(/\s+/g, ' ') : value];
-  const shown = lines.map((l) => l.replace(HIDDEN, mark)).join('\n');
+  const lines = kind === 'quote' ? value.split(/\r?\n/).map((l) => l.replace(/\t/g, ' ')) : [value];
+  const marked = lines.map((l) => l.replace(HIDDEN, mark)).join('\n');
+  const shown = kind === 'text' ? marked.replace(/\s+/g, ' ') : marked;
   const limit = kind === 'quote' ? MAX_QUOTE_CHARS : MAX_VALUE_CHARS;
   if (shown.length <= limit) return shown;
   throw new SensitiveTooLong(`"${label}" is ${shown.length} characters`, limit);
@@ -70,7 +68,7 @@ export const SensitiveCard = z
     area: Area,
     title: z.string().min(1).max(120),
     details: z.array(Detail).max(MAX_DETAILS),
-    /** Whether the person may answer "Always allow <area> in this chat". False for minting a credential. */
+    /** Whether the person may answer "Always allow <area> in this chat". False for minting a credential and for a turn outside content started. */
     canAlways: z.boolean(),
     /** The subagent that asked, when the card is shown on its parent's chat. */
     askedBy: z.string().max(200).optional(),

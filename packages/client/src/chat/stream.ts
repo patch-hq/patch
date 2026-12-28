@@ -1,4 +1,5 @@
 import { errorCopy, type ChatHistoryEvent, type WireEvent } from '@patch/wire';
+import { permissionEndOf } from '@patch/wire/rows';
 import type { Connection } from '../connection/connection.js';
 import { createSignal } from '../connection/signal.js';
 import { connectionPlatform } from '../platform.js';
@@ -77,7 +78,9 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface 
     const decision = event.decision === 'deny' || event.approve === false ? 'deny' : 'approve';
     conn.flush();
     surface.answered?.(event, decision);
-    chats().resolvePermission(event.chatId, event.requestId, decision, event.answers);
+    chats().resolvePermission(event.chatId, event.requestId, decision, event.answers, {
+      ended: permissionEndOf(event),
+    });
   });
 
   // The host reset a still-outstanding question's deadline because a focus change named, or stopped naming, its chat.
@@ -162,6 +165,7 @@ export async function openChat(conn: Connection, chatId: string): Promise<string
     for (const { requestId, steps } of held.resolutions)
       for (const step of steps)
         chats().resolvePermission(chatId, requestId, step.decision, step.answers, {
+          ended: step.ended,
           fromCache: true,
         });
     conn.history.restore(chatId, held.span);

@@ -20,6 +20,8 @@ export interface TurnAttempt {
   failure?: TurnFailure;
 }
 
+export type PermissionEnd = 'expired' | 'withdrawn';
+
 /**
  * One thing the chat's log says happened, as every surface draws it. Holds only
  * facts the server also knows: anything a surface knows alone (a send still
@@ -62,6 +64,8 @@ export interface Entry {
   permissionResolved?: 'approve' | 'deny';
   /** Approved by the user, then resolved as a deny by an interrupt before it landed. */
   permissionCancelled?: boolean;
+  /** Nobody answered: its time ran out, or it went away with what asked. Absent from a record too old to say. */
+  permissionEnded?: PermissionEnd;
   permissionAnswers?: Record<string, string>;
   /** When the host resolves the request itself, and the window it was given. */
   permissionExpiry?: { at: number; windowMs: number; paused?: boolean };

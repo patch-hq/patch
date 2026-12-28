@@ -7,7 +7,8 @@ import { useServerLacks } from './serverLacks.js';
 export interface AllowanceRow {
   chatId: string;
   area: Area;
-  chat: string;
+  /** The chat's name; null while it has none. */
+  chat: string | null;
   label: string;
 }
 
@@ -32,7 +33,7 @@ export function useAllowances(): {
             areas.map((area) => ({
               chatId,
               area,
-              chat: name || chatId,
+              chat: name ?? null,
               label: AREA_LABELS[area],
             })),
           ),

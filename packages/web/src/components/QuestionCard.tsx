@@ -179,7 +179,11 @@ export function QuestionCard({
     // approve/deny — that is how an unanswered question reaches the agent as
     // an answer. Say so, and leave Cancel as the only honest way out.
     return (
-      <div className="permission question-card question-card-broken" data-testid="question-card">
+      <div
+        className="permission question-card question-card-broken"
+        data-testid="question-card"
+        data-seq={entry.seq}
+      >
         {/* Unreadable, but still on the daemon's clock — the one thing this
             card CAN honestly say about a question it cannot render is how long
             is left to cancel it. */}
@@ -418,6 +422,7 @@ function QuestionForm({
       ref={cardRef}
       className={`permission question-card${resolved ? ` resolved resolved-${resolved}` : ''}`}
       data-testid="question-card"
+      data-seq={entry.seq}
       data-resolved={resolved ?? undefined}
       tabIndex={-1}
       role="group"

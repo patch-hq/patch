@@ -24,7 +24,6 @@ export const serverApiRelay = route({
 export const serverEventsRelay = route({ method: 'GET', path: '/server-events', result: anything });
 
 export const chatGet = route({ method: 'GET', path: '/chats/:id', params: id, result: anything });
-export const chatsHere = route({ method: 'GET', path: '/list', result: anything });
 export const chatStopHere = route({
   method: 'POST',
   path: '/stop-chat',

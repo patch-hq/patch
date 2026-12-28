@@ -9,7 +9,22 @@ const READS = {
   diagnostics: 'Its diagnostics',
 } as const;
 
+const LISTS = {
+  chats: "Every chat's name, folder, status and latest line",
+  search: 'Every message in every chat, for any words',
+  activity: 'What you wrote in every chat, and when you had each open',
+  folders: 'The folders of every chat on this computer',
+} as const;
+
 export const CHAT_ACTIONS = {
+  'chat.list': action({
+    area: 'other-chats',
+    lasts: true,
+    title: 'See all your chats',
+    /** Neither the page nor the words searched for: an approval is for all of them. */
+    subject: strict({ what: z.enum(['chats', 'search', 'activity', 'folders']) }),
+    details: (s) => text('Reads', LISTS[s.what]),
+  }),
   'chat.send': action({
     area: 'other-chats',
     title: 'Send a message to another chat',

@@ -46,10 +46,10 @@ export const chats: ChatPlatform = {
         resolutions: held?.resolutions ?? [],
       });
     },
-    saveResolution(chatId, requestId, decision, answers) {
+    saveResolution(chatId, requestId, decision, answers, ended) {
       const held = device.transcripts.get(chatId);
       if (!held) return;
-      const step = { decision, ...(answers ? { answers } : {}) };
+      const step = { decision, ...(answers ? { answers } : {}), ...(ended ? { ended } : {}) };
       const hit = held.resolutions.find((r) => r.requestId === requestId);
       if (hit) hit.steps.push(step);
       else held.resolutions.push({ requestId, steps: [step] });

@@ -2,7 +2,7 @@
 // a subject builds from the real request.
 
 import type { FastifyRequest } from 'fastify';
-import type { ActionId, ChatSummary, SensitiveUse } from '@patch/wire';
+import type { ActionId, ChatSummary, PermissionMode, SensitiveUse } from '@patch/wire';
 import type { Asker, Request } from './permit.js';
 
 /** The parts of a request a subject reads: the same parsed values its handler is given. */
@@ -32,11 +32,15 @@ export interface Lookups {
   signIn(id: string): string | undefined;
   account(id: string): string | undefined;
   draft(id: string): { hostId?: string; folder?: string; text: string; model?: string } | undefined;
+  /** The mode a chat starts in when the request names none; no `model` is the account's default. */
+  newChatMode(model: string | undefined): PermissionMode;
   /** The chats a bulk action would act on now. */
   bulkTargets(body: unknown): Promise<string[] | undefined>;
 }
 
-export type Need = Pick<Request, 'uses' | 'lineage'> & {
+export type Need = Pick<Request, 'lineage'> & {
+  /** What a person is asked about. Empty: nothing, unless the body holds something `shows` does not account for. */
+  uses: readonly SensitiveUse[];
   /**
    * It says something a chat will read. A turn outside content started may not: its host's own tools mark
    * what they send, start and write as that content's, and this way would lose the mark.
@@ -44,6 +48,8 @@ export type Need = Pick<Request, 'uses' | 'lineage'> & {
   tells?: true;
   /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
   shows?: readonly string[] | 'all';
+  /** The handler shows an agent only what it is shown unasked, which is what one on a host too old to ask gets. */
+  narrows?: true;
   /** What the handler is given instead, when the request names what it acts on indirectly. */
   body?: unknown;
 };
@@ -79,7 +85,7 @@ export const parentsOnly =
 export const need = (
   action: ActionId,
   subject: unknown,
-  how: Pick<Need, 'shows' | 'lineage' | 'tells'> = {},
+  how: Pick<Need, 'shows' | 'lineage' | 'tells' | 'narrows'> = {},
 ): Need => ({ uses: [use(action, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */

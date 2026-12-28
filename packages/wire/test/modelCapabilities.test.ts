@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   modelSupportsAutoMode,
+  newChatMode,
   permissionModesFor,
   HARNESS_PERMISSION_MODES,
   resolvePermissionModeForModel,
@@ -46,6 +47,15 @@ describe('modelSupportsAutoMode', () => {
     // The whole point of the denylist shape: no edit needed per release.
     expect(modelSupportsAutoMode('claude-opus-7')).toBe(true);
     expect(modelSupportsAutoMode('claude-something-nobody-shipped-yet')).toBe(true);
+  });
+});
+
+describe('newChatMode', () => {
+  it('is the account’s choice, or Ask first where the provider cannot run that', () => {
+    expect(newChatMode('auto', 'claude-opus-5')).toBe('auto');
+    expect(newChatMode('auto', undefined)).toBe('auto');
+    expect(newChatMode('auto', 'openai/gpt-5')).toBe('default');
+    expect(newChatMode('plan', 'openai/gpt-5')).toBe('plan');
   });
 });
 

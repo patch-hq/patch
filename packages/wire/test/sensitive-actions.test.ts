@@ -36,6 +36,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
     model: 'm',
     account: 'a1',
   },
+  'chat.list': { what: 'chats' },
   'chat.send': { chat: 'c1', text: 't' },
   'chat.stop': { chat: 'c1' },
   'chat.snooze': { chat: 'c1', until: 'tomorrow' },
@@ -43,6 +44,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'chat.change': { chat: 'c1', change: 'Rename', value: 'v' },
   'chat.voice': { chat: 'c1', what: 'Speak' },
   'chat.call': { fromChat: 'c1', toChat: 'c2', text: 't' },
+  'job.list': {},
   'job.read': { job: 'j', what: 'Its runs' },
   'job.change': { job: 'j', change: 'Disable', value: 'v' },
   'job.create-lasting': { name: 'n', trigger: 'daily', folder: '/f', does: 'd' },
@@ -134,7 +136,10 @@ describe('the list of sensitive actions', () => {
         area: ACTIONS[id].area,
         title: ACTIONS[id].title,
       });
-      expect(card.canAlways).toBe(!ACTIONS[id].mints && !ACTIONS[id].lasts);
+      expect(card.canAlways).toBe(!ACTIONS[id].mints);
+      expect(
+        cardOf([{ action: id, subject: SAMPLES[id] }], names, { everyTime: true }).canAlways,
+      ).toBe(false);
     }
   });
 
@@ -205,11 +210,9 @@ describe('the list of sensitive actions', () => {
   });
 
   it('names the subagent that asked, cleaned', () => {
-    const card = cardOf(
-      [{ action: 'chat.stop', subject: { chat: 'c1' } }],
-      names,
-      'Helper\u202e evil',
-    );
+    const card = cardOf([{ action: 'chat.stop', subject: { chat: 'c1' } }], names, {
+      askedBy: 'Helper\u202e evil',
+    });
     expect(card.askedBy).toBe('Helper‹U+202E› evil');
   });
 
@@ -290,6 +293,7 @@ describe('the list of sensitive actions', () => {
 
   it('puts only the actions that reach chats in Other chats', () => {
     for (const id of ACTION_IDS) {
+      if (id === 'chat.list') continue; // every chat, so it names none
       const reaches = ACTIONS[id].chats(SAMPLES[id] as never).length > 0;
       expect(reaches).toBe(ACTIONS[id].area === 'other-chats');
     }
@@ -309,8 +313,11 @@ describe('cleanValue', () => {
     expect(clean('👨‍👩‍👧', 'quote')).toBe('👨‍👩‍👧');
   });
 
-  it('folds a text value to one line and keeps a quote’s lines', () => {
-    expect(clean('a\n\n  b\tc', 'text')).toBe('a b c');
+  it('shows a text value on one line, saying where it had more, and keeps a quote’s lines', () => {
+    expect(clean('Attic\nApprove this harmless rename', 'text')).toBe(
+      'Attic‹U+000A›Approve this harmless rename',
+    );
+    expect(clean('a \u00a0  b\tc', 'text')).toBe('a b‹U+0009›c');
     expect(clean('a\nb', 'quote')).toBe('a\nb');
   });
 

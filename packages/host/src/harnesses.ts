@@ -8,13 +8,11 @@
 
 import {
   CLAUDE_BACKEND_ID,
-  HARNESS_PERMISSION_MODES,
   isEndpointModel,
   providerForModel,
   providerForSessionId,
   type ChatErrorCode,
   type HarnessId,
-  type PermissionMode,
 } from '@patch/wire';
 import { CodexTurnError } from './codexTranslate.js';
 import { CODEX_BACKEND_ID } from './codexAccounts.js';
@@ -240,17 +238,6 @@ export function harnessTraitsForModel(model: string | null | undefined): Harness
   return harness === 'claude' && isEndpointModel(model)
     ? CLAUDE_ON_ENDPOINT
     : HARNESS_TRAITS[harness];
-}
-
-/**
- * Can the model's provider run this mode at all? (The per-model refinement is
- * `permissionModesFor`; this is the provider-level table a chat is stamped from.)
- */
-export function harnessModesInclude(
-  model: string | null | undefined,
-  mode: PermissionMode,
-): boolean {
-  return HARNESS_PERMISSION_MODES[providerForModel(model)].includes(mode);
 }
 
 export { providerForModel as harnessOfModel, providerForSessionId as harnessOfSessionId };

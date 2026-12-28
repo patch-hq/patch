@@ -133,7 +133,7 @@ export function buildActivityArea(
         return await reader.query({
           since,
           until,
-          // An agent is shown what was said in the chats it may read.
+          // An agent on a host too old to ask is shown what was said in the chats it reaches unasked.
           sees: caller.kind === 'agent' ? await permissions.sees(caller) : () => true,
           ...(messagesCursor !== undefined ? { messagesCursor } : {}),
           ...(includeSessions ? { includeSessions } : {}),

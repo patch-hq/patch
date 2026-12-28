@@ -57,7 +57,7 @@ import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { PermissionMode } from './permission-mode.js';
 import { SensitiveCard } from './sensitive/card.js';
-import { askingFields, sensitiveAnswerField } from './sensitive/check.js';
+import { askingFields, listAskingFields, sensitiveAnswerField } from './sensitive/check.js';
 import { SensitiveActionsMode } from './sensitive/setting.js';
 import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
@@ -5306,6 +5306,11 @@ export const ChatPermissionResponseEvent = z
      * user from one they steered, so it does not ring "finished" for it.
      */
     by: z.literal('expiry').optional(),
+    /**
+     * Host→surface echo ONLY: the request went away unanswered, with the turn or the process that asked.
+     * Beside `by` and not a value of it, which an older reader would refuse the whole frame over.
+     */
+    withdrawn: z.literal(true).optional(),
   })
   .strict();
 export type ChatPermissionResponseEvent = z.infer<typeof ChatPermissionResponseEvent>;
@@ -7922,6 +7927,7 @@ export const PatchListChatsRequestEvent = z
   .object({
     type: z.literal('patch.list_chats.request'),
     sourceChatId: z.string().min(1),
+    ...listAskingFields,
     /**
      * Which chats to list. Omitted: current chats (not archived, hidden or
      * snoozed). `archived`: only archived ones. `all`: every chat that is not
@@ -7942,6 +7948,9 @@ export const PatchListChatsResponseEvent = z
   .object({
     type: z.literal('patch.list_chats.response'),
     sourceChatId: z.string().min(1),
+    requestId: z.string().min(1).optional(),
+    /** Present, the list was not looked up and what follows is empty. */
+    ...sensitiveAnswerField,
     chatCount: z.number().int().nonnegative(),
     /** Pass as `cursor` for the page after this one. Only sent to a request that gave `limit`; absent on the last page. */
     next: z.string().min(1).optional(),
@@ -7992,6 +8001,7 @@ export const PatchSearchChatsRequestEvent = z
   .object({
     type: z.literal('patch.search_chats.request'),
     sourceChatId: z.string().min(1),
+    ...listAskingFields,
     query: z.string().min(1),
     limit: z.number().int().positive().max(100).optional(),
   })
@@ -8014,6 +8024,9 @@ export const PatchSearchChatsResponseEvent = z
   .object({
     type: z.literal('patch.search_chats.response'),
     sourceChatId: z.string().min(1),
+    requestId: z.string().min(1).optional(),
+    /** Present, the list was not looked up and what follows is empty. */
+    ...sensitiveAnswerField,
     query: z.string(),
     /** Chats whose name/folder/summary or whose held messages matched, best first. */
     results: z.array(
@@ -8049,6 +8062,7 @@ export const PatchActivityRequestEvent = z
   .object({
     type: z.literal('patch.activity.request'),
     sourceChatId: z.string().min(1),
+    ...listAskingFields,
     since: z.number().int().nonnegative(),
     until: z.number().int().nonnegative(),
     /** Resume cursor from a prior truncated response (spec/06). */
@@ -8121,6 +8135,9 @@ export const PatchActivityResponseEvent = z
   .object({
     type: z.literal('patch.activity.response'),
     sourceChatId: z.string().min(1),
+    requestId: z.string().min(1).optional(),
+    /** Present, the list was not looked up and what follows is empty. */
+    ...sensitiveAnswerField,
     messages: z.array(ActivityMessage),
     messagesTruncated: z.boolean(),
     nextMessagesCursor: z.number().int().nonnegative().optional(),

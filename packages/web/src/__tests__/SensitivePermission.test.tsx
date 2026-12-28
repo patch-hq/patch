@@ -61,6 +61,19 @@ describe('a sensitive action’s card', () => {
     expect(decisionOf(id)).toBe(decision);
   });
 
+  it.each([
+    ['Denied', { permissionResolved: 'deny' }],
+    ['Expired', { permissionResolved: 'deny', permissionEnded: 'expired' }],
+    ['Withdrawn', { permissionResolved: 'deny', permissionEnded: 'withdrawn' }],
+    [
+      'Not run: it expired before your approval arrived',
+      { permissionResolved: 'approve', permissionCancelled: true, permissionEnded: 'expired' },
+    ],
+  ] as const)('says %s of one that ended so', (words, ended) => {
+    show(CARD, ended);
+    expect(screen.getByTestId('permission-outcome').textContent).toBe(words);
+  });
+
   it('has no Always button for a mint, and 2 is then Deny', () => {
     const id = show({ ...CARD, canAlways: false });
     expect(screen.queryByTestId('sensitive-approve_with_session_allow')).toBeNull();

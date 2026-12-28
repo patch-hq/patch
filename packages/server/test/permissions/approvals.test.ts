@@ -142,11 +142,16 @@ describe('one that lasts', () => {
     const other = opened(l, { ...lasting, cardChatId: 'c2', chatId: 'c2' });
     const once = opened(l, { digest: 'd2' });
     for (const { id } of [a, other, once]) l.answer(id, yes);
-    l.endLasting('c1');
+    const open = opened(l, { ...lasting, digest: 'd3' });
+    l.endLasting('c1', { keepOpen: true });
     const after = load();
     expect(after.useGiven(a)).toBeUndefined();
     expect(after.useGiven(other)?.id).toBe(other.id);
     expect(after.useGiven(once)?.id).toBe(once.id);
+    // One answered after the turn that asked is for the turn the answer starts.
+    expect(opened(after, { ...lasting, digest: 'd3' }).id).toBe(open.id);
+    after.endLasting('c1', { keepOpen: false });
+    expect(opened(after, { ...lasting, digest: 'd3' }).id).not.toBe(open.id);
   });
 });
 

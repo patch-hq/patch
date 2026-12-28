@@ -176,22 +176,39 @@ export function requireCallerChat(cmd: string): void {
  * Chat status): over the host socket the host asks the server, nothing is
  * answered from the host's own view; over REST it is the server's own list.
  * `archived` is `'only'` or `'include'`; any other value is rejected here, not
- * passed on to a 400 that names neither.
+ * passed on to a 400 that names neither. `unasked`: only what the calling chat is
+ * shown without the person being asked, over the host socket.
  */
 export async function listAccountChats(
   t: Transport,
   archived?: string,
+  { unasked = false }: { unasked?: boolean } = {},
 ): Promise<{ chats: ChatSummary[] }> {
   if (archived !== undefined && archived !== 'only' && archived !== 'include') {
     throw new Error(`--archived must be 'only' or 'include' (got ${JSON.stringify(archived)})`);
   }
   if (t.kind === 'uds') {
     const scope = archived === undefined ? undefined : archived === 'only' ? 'archived' : 'all';
-    return (await t.call(listChats, { query: scope ? { scope } : {} })) as {
-      chats: ChatSummary[];
-    };
+    return (await t.call(listChats, {
+      query: { ...(scope ? { scope } : {}), ...(unasked ? { unasked: 'true' } : {}) },
+    })) as { chats: ChatSummary[] };
   }
   return t.get<{ chats: ChatSummary[] }>(
     archived === undefined ? '/api/chats' : `/api/chats?archived=${archived}`,
   );
+}
+
+/**
+ * What `find` picks from the account's chats. Inside a chat, the chats it is shown without asking are looked in
+ * first, so the person is asked to show every chat only when those do not hold the answer.
+ */
+export async function findInChats<T>(
+  t: Transport,
+  find: (chats: ChatSummary[]) => T | undefined,
+): Promise<T | undefined> {
+  if (t.kind === 'uds') {
+    const found = find((await listAccountChats(t, 'include', { unasked: true })).chats);
+    if (found !== undefined) return found;
+  }
+  return find((await listAccountChats(t, 'include')).chats);
 }

@@ -27,7 +27,6 @@ import { ContextMenu, useContextMenu } from './ContextMenu.js';
 import { ReachSwitch } from './ReachSwitch.js';
 import { ChatChips } from './chips/ChatChips.js';
 import { FolderTrustChip } from './chips/FolderTrustChip.js';
-import { Tag } from './Tag.js';
 
 const ICON = 18;
 
@@ -62,10 +61,13 @@ export function ChatBar({
   row,
   status,
   onArchiveItem,
+  onReview,
 }: {
   row: ChatRow;
   status: ChatStatusView;
   onArchiveItem: (artifactId: string) => void;
+  /** Go to what the chat waits on. */
+  onReview: () => void;
 }): JSX.Element {
   const { chatId } = row;
   const special = isSpecialThread(chatId);
@@ -90,15 +92,15 @@ export function ChatBar({
       <FolderTrustChip row={row} />
       <ChatChips row={row} status={status} onArchiveItem={onArchiveItem} onEditGoal={editGoal} />
       {pill ? (
-        <Tag
-          tone="permission"
-          className="waiting-pill"
+        <button
+          type="button"
+          className="tag tag-permission waiting-pill"
           data-testid="waiting-on-you"
-          aria-label={pill.text}
+          onClick={onReview}
         >
           <CircleAlert size={14} aria-hidden />
           {pill.text}
-        </Tag>
+        </button>
       ) : null}
       {chatId === SPECIAL_THREAD_IDS.manager ? (
         <>

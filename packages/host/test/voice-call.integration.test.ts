@@ -132,7 +132,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
     sessionById: (sessionId) => server?.sessionById(sessionId),
     lookup: createChatLookup({
       listChats: async () => [],
-      listOpenChats: async () => [],
+      chatsUnasked: async () => [],
       peekChat: async () => ({}),
     }),
     endCall: (sessionId) => server!.endSession(sessionId),

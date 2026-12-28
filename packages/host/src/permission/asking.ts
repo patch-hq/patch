@@ -23,6 +23,13 @@ export class SensitiveRefused extends Refusal {
   }
 }
 
+export const serverTooOld = (): Refusal =>
+  new Refusal(409, {
+    error: 'server_too_old',
+    message:
+      'The Patch server is too old to be asked whether this is allowed. It needs updating. Nothing ran.',
+  });
+
 /** What a REST answer says about a sensitive action, if it is about one. */
 export function sensitiveIn({
   status,

@@ -141,6 +141,14 @@ describe('the Always allowed list', () => {
     expect(held.rows.map((r) => r.label)).toEqual(['Webhooks']);
   });
 
+  it('says a chat has no name rather than showing its id', async () => {
+    vi.spyOn(api, 'permissionAllowances').mockResolvedValue({
+      allowances: [{ chatId: 'c1', areas: ['jobs'] }],
+    });
+    await mount();
+    expect(held.rows[0]).toMatchObject({ chatId: 'c1', chat: null });
+  });
+
   it('keeps the row when the server refuses', async () => {
     list();
     vi.spyOn(api, 'removePermissionAllowance').mockRejectedValue(new Error('no'));

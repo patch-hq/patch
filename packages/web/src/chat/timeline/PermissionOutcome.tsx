@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import type { ChatEventEntry } from '@patch/client';
+import { approvedTooLate, notApprovedWord, type ChatEventEntry } from '@patch/client';
 
 /** How an answered approval ended. */
 export function PermissionOutcome({
@@ -18,9 +18,9 @@ export function PermissionOutcome({
       data-state={approved && !entry.permissionCancelled ? 'ok' : undefined}
     >
       {!approved
-        ? 'Denied'
+        ? notApprovedWord(entry)
         : entry.permissionCancelled
-          ? 'Not run: the turn was stopped before your approval arrived'
+          ? approvedTooLate(entry)
           : run === null
             ? 'Approved'
             : `Approved · ${run}`}

@@ -291,19 +291,17 @@ describe('a route that names a chat', () => {
   });
 });
 
-describe('a listing this host serves itself', () => {
-  const listed = async (t: Awaited<ReturnType<typeof setup>>, headers: Record<string, string>) =>
-    ((await t.call(headers, 'GET', '/list')).json().chats as { chatId: string }[])
-      .map((c) => c.chatId)
-      .sort();
-
-  it('shows a chat itself and its lineage, and a person every chat', async () => {
-    const t = await setup();
-    expect(await listed(t, chatAuth(t.me))).toEqual([t.parent, t.me, t.child].sort());
-    expect(await listed(t, chatAuth(t.stranger))).toEqual([t.stranger]);
-    expect(await listed(t, HOST)).toHaveLength(4);
-    const folders = await t.call(chatAuth(t.me), 'GET', '/chats/folders');
-    expect(folders.json().recents).toEqual([t.folder]);
+describe('the folders chats used lately', () => {
+  it('are every chat’s once a person allows it, and refused otherwise', async () => {
+    const no = await setup();
+    const refused = await no.call(chatAuth(no.me), 'GET', '/chats/folders');
+    expect(refused.statusCode).toBe(403);
+    expect(no.asked()).toEqual([['chat.list']]);
+    const own = await no.call(HOST, 'GET', '/chats/folders');
+    expect(own.json().recents.sort()).toEqual([no.folder, no.outside].sort());
+    const yes = await setup('approve');
+    const all = await yes.call(chatAuth(yes.me), 'GET', '/chats/folders');
+    expect(all.json().recents.sort()).toEqual([yes.folder, yes.outside].sort());
   });
 });
 

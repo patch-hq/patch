@@ -150,7 +150,7 @@ describe('every route, asked for by an agent', () => {
     }
   });
 
-  it('lists only the chats of its own lineage, with no card', async () => {
+  it('lists every chat to the host itself, and asks for an agent', async () => {
     await rig.hostLink.emit(
       {
         type: 'chat.spawned',
@@ -161,12 +161,13 @@ describe('every route, asked for by an agent', () => {
       } as WireEvent,
       'host-a',
     );
-    const ids = async (chatId?: string) => {
-      const res = await rig.bridge('host-a', 'GET', '/api/chats', undefined, chatId);
+    const ids = async () => {
+      const res = await rig.bridge('host-a', 'GET', '/api/chats');
       expect(res.status).toBe(200);
       return (res.body as { chats: { chatId: string }[] }).chats.map((c) => c.chatId).sort();
     };
-    expect(await ids(AGENT)).toEqual([AGENT, 'chat-child']);
+    const asked = await rig.bridge('host-a', 'GET', '/api/chats', undefined, AGENT);
+    expect(asked.body).toMatchObject({ error: 'approval_required' });
     expect(await ids()).toEqual([AGENT, OTHER, 'chat-child']);
   });
 

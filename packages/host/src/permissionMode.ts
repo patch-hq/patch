@@ -4,11 +4,11 @@
 
 import {
   isAnthropicApiKey,
+  newChatMode,
   resolvePermissionModeForModel,
   type ChatMessageEvent,
   type PermissionMode,
 } from '@patch/wire';
-import { harnessModesInclude } from './harnesses.js';
 import type { ChatPart } from './chat/context.js';
 import { setLiveRunPermissionMode } from './providers/claude/permissions.js';
 import type { SdkPermissionMode } from './chatState.js';
@@ -99,13 +99,9 @@ export class ChatPermissionMode {
     this.hostDefault = mode;
   }
 
-  /**
-   * The mode a new chat on `model` is stamped with: the host default, or Ask first where the model's
-   * provider cannot run it at all. A mode only some of that provider's models run stays as chosen and
-   * is degraded, out loud, when a turn runs (`forTurn`).
-   */
+  /** The mode a new chat on `model` is stamped with. */
   defaultFor(model: string | null | undefined): SdkPermissionMode {
-    return harnessModesInclude(model, this.hostDefault) ? this.hostDefault : 'default';
+    return newChatMode(this.hostDefault, model);
   }
 
   /** A person's choice. Re-picking the current mode changes nothing and marks nothing. */

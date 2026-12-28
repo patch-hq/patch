@@ -1819,7 +1819,6 @@ Editing. The user can change or remove one of these servers. `host.claude_mcp_sa
 
 | Endpoint                         | Verb | Purpose                                                                        |
 | -------------------------------- | ---- | ------------------------------------------------------------------------------ |
-| `/list`                          | GET  | Active chats                                                                   |
 | `/stop-chat`                     | POST | SIGTERM a tracked chat                                                         |
 | `/stop`                          | POST | Shut the host down                                                             |
 | `/host`                          | GET  | This host's self-description — the same content as its `host.host` report      |

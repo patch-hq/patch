@@ -93,8 +93,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
   const accountChatEntries = async (
     callerChatId: string,
     scope: 'all' | 'open',
+    asking?: Asking,
   ): Promise<ChatEntry[]> => {
-    const account = await serverAsk.accountChats(callerChatId, scope);
+    const account = await serverAsk.accountChats(callerChatId, scope, asking);
     return account.map((e) => {
       const chatStatus = e['chatStatus'];
       const state =
@@ -117,8 +118,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
   };
 
   const lookup = createChatLookup({
-    listChats: (callerChatId) => accountChatEntries(callerChatId, 'all'),
-    listOpenChats: (callerChatId) => accountChatEntries(callerChatId, 'open'),
+    listChats: (callerChatId, scope) =>
+      gate.withApproval(callerChatId, (asking) => accountChatEntries(callerChatId, scope, asking)),
+    chatsUnasked: accountChatEntries,
     peekChat: async (chatId, callerChatId) =>
       (
         await gate.withApproval(callerChatId, (asking) =>

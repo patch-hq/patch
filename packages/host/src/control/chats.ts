@@ -8,12 +8,11 @@ import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
 import { sensitiveIn, throwIfSensitive } from '../permission/asking.js';
-import { shownChats } from '../permission/reach.js';
 import { chatChange, chatRead, diagnostics, onChat, startsTurnIn } from '../permission/uses.js';
 import { freely, type Work } from '../permission/work.js';
-import { askingChat, callerId, callerOf } from './caller.js';
+import { askingChat, callerId } from './caller.js';
 import { askServer, linkFailure, refuse, relayFailure } from './errors.js';
-import { chatFiles, chatGet, chatStopHere, chatsHere } from './hostRoutes.js';
+import { chatFiles, chatGet, chatStopHere } from './hostRoutes.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
   chatArchive,
@@ -27,7 +26,7 @@ import {
   chatsUnreadable,
   hostClean,
 } from '@patch/wire/control';
-import { asks, open, serverDecides, type Attempt, type RouteKit } from './kit.js';
+import { asks, serverDecides, type Attempt, type RouteKit } from './kit.js';
 
 export interface ChatsDeps extends Pick<
   CrossChatDeps,
@@ -99,30 +98,29 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     })),
   );
 
-  // Host-mediated folder discovery for the CLI's picker and `--folder` completion, from this
-  // host's filesystem wherever the CLI runs.
+  // Host-mediated folder discovery, from this host wherever the CLI runs: with no path the recent
+  // folders, for the CLI's picker; with one, what completes it, for `--folder`.
   kit.cliRoute(
     app,
     chatsFolders,
-    asks(({ query, req }) => {
-      const at = query.path && resolve(expandHome(query.path));
-      return {
-        uses:
-          at && callerOf(req).kind === 'chat'
-            ? [
-                {
-                  action: 'computer.files',
-                  subject: { computer: daemon.hostId, op: 'read', path: at },
-                },
-              ]
-            : [],
-        value: { folders: query.path },
-        run: () => ({
-          recents: recentFolders(shownChats(req, daemon)),
-          completions: query.path ? folderCompletions(query.path) : [],
-        }),
-      };
-    }),
+    asks(({ query: { path } }) =>
+      path
+        ? {
+            uses: [
+              {
+                action: 'computer.files',
+                subject: { computer: daemon.hostId, op: 'read', path: resolve(expandHome(path)) },
+              },
+            ],
+            value: { folders: path },
+            run: () => ({ recents: [], completions: folderCompletions(path) }),
+          }
+        : {
+            uses: [{ action: 'chat.list', subject: { what: 'folders' } }],
+            value: null,
+            run: () => ({ recents: recentFolders(daemon.listAll()), completions: [] }),
+          },
+    ),
   );
 
   // `patch chats get`: the chat's entry and status as the server holds them, for a chat on any
@@ -332,12 +330,6 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
       }
       return { ok: true };
     }),
-  );
-
-  kit.route(
-    app,
-    chatsHere,
-    open(({ req }) => ({ chats: shownChats(req, daemon).filter((c) => !c.subagent) })),
   );
 
   kit.cliRoute(

@@ -72,6 +72,17 @@ export const HARNESS_PERMISSION_MODES = Object.fromEntries(
 ) as unknown as Record<HarnessId, readonly PermissionMode[]>;
 
 /**
+ * The mode a new chat on `model` starts in when nobody names one: the account's choice, or Ask first where
+ * the model's provider cannot run that at all. A mode only some of the provider's models run stays as chosen
+ * and is degraded, out loud, when a turn runs.
+ */
+export const newChatMode = (
+  chosen: PermissionMode,
+  model: string | null | undefined,
+): PermissionMode =>
+  HARNESS_PERMISSION_MODES[harnessForModel(model)].includes(chosen) ? chosen : 'default';
+
+/**
  * Per-provider refinement by model id, for modes only some of its models run.
  * A provider with no entry runs every mode it declares on every model.
  */

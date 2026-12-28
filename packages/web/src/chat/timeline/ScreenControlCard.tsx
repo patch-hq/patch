@@ -12,6 +12,7 @@ import {
   sendScreenDrive,
   useChatStore,
   useScreenSession,
+  notApprovedWord,
 } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { sendBrowser } from '../../lib/browserView.js';
@@ -93,7 +94,7 @@ export function ScreenControlCardBody({
   } else if (resolved) {
     tag = (
       <Tag tone="waiting" data-testid="screen-control-tag">
-        Denied
+        {notApprovedWord(entry)}
       </Tag>
     );
   }

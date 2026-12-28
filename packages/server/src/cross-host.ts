@@ -23,6 +23,7 @@ import {
   HOST_CALLER_ID,
   type ApprovalRequired,
   type ChatErrorCode,
+  type ChatSummary,
   type SensitiveRefusal,
   type WireEvent,
 } from '@patch/wire';
@@ -31,19 +32,24 @@ import type { Registry } from './registry.js';
 import type { ActivityReader } from './activity.js';
 import type { ChatState } from './chat-state.js';
 import type { RecordStore } from './record-store.js';
-import { answerListChats } from './chat-list.js';
+import { listChatsPage } from './chat-list.js';
 import { searchChats } from './chat-search.js';
 import type { Store } from './store.js';
 import { chatHistory, peekChat } from './agent-reads.js';
 import { registerChatActionRelay, BRIDGE_SURFACE_ID } from './chat-actions-relay.js';
 import { wordsFor } from './permissions/answer.js';
-import type { Asker, Permissions } from './permissions/permit.js';
+import type { Asker, Permissions, Uses } from './permissions/permit.js';
 import { use } from './permissions/stance.js';
 import { askedAt, replyAfter } from './reply-from-record.js';
 import { SentMessages } from './sent-messages.js';
 import type { TimerService } from './timers.js';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
+
+type ListRequest = Extract<
+  WireEvent,
+  { type: 'patch.list_chats.request' | 'patch.search_chats.request' | 'patch.activity.request' }
+>;
 
 export interface CrossHostBridgeDeps {
   logger: Logger;
@@ -118,8 +124,26 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     return { ok: false as const, error: { code, message: wordsFor(sensitive) }, sensitive };
   };
 
-  const sees = (chatId: string, hostId: string) =>
-    permissions.sees({ hostId, chatId } satisfies Asker);
+  /** Which chats a list shows its asker, or why it is given none. Only a host that says it can wait is asked about. */
+  const listing = async (
+    event: ListRequest,
+    hostId: string,
+    what: 'chats' | 'search' | 'activity',
+  ): Promise<
+    | { shown: (row: ChatSummary) => boolean; sensitive?: undefined }
+    | { sensitive: ApprovalRequired | SensitiveRefusal }
+  > => {
+    const { sourceChatId: chatId, approvalId, restricted } = event;
+    const asker: Asker = { hostId, chatId, approvalId, restricted };
+    if (!event.mayAsk || chatId === HOST_CALLER_ID) return { shown: await permissions.sees(asker) };
+    const uses: Uses = [use('chat.list', { what })];
+    const permission = await permissions.permit({ asker, uses, runs: null });
+    return permission.ok ? { shown: () => true } : { sensitive: permission.refusal };
+  };
+  const echoed = ({ sourceChatId, requestId }: ListRequest) => ({
+    sourceChatId,
+    ...(requestId === undefined ? {} : { requestId }),
+  });
 
   /**
    * requestId → a `patch.reply.request` whose turn has not ended yet. Checked
@@ -253,7 +277,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       answerOrLog(
         event.type,
         caller,
-        sees(event.sourceChatId, caller).then((shown) => answerListChats(deps, event, shown)),
+        listing(event, caller, 'chats').then(async (list) => ({
+          type: 'patch.list_chats.response',
+          ...echoed(event),
+          ...(list.sensitive
+            ? { sensitive: list.sensitive, chatCount: 0, chats: [] }
+            : await listChatsPage(deps, event, list.shown)),
+        })),
       );
       return;
     }
@@ -315,47 +345,44 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (event.type === 'patch.search_chats.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      const answer = sees(event.sourceChatId, caller)
-        .then((shown) => searchChats(deps, event.query, event.limit, shown))
-        .then((found) => ({
-          type: 'patch.search_chats.response' as const,
-          sourceChatId: event.sourceChatId,
+      answerOrLog(
+        event.type,
+        caller,
+        listing(event, caller, 'search').then(async (list) => ({
+          type: 'patch.search_chats.response',
+          ...echoed(event),
           query: event.query,
-          ...found,
-        }));
-      answerOrLog(event.type, caller, answer);
+          ...(list.sensitive
+            ? { sensitive: list.sensitive, results: [], truncated: false, chatsWithoutLog: 0 }
+            : await searchChats(deps, event.query, event.limit, list.shown)),
+        })),
+      );
       return;
     }
 
     if (event.type === 'patch.activity.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      void sees(event.sourceChatId, caller)
-        .then((shown) =>
-          activity.query({
-            since: event.since,
-            until: event.until,
-            sees: shown,
-            ...(event.messagesCursor !== undefined ? { messagesCursor: event.messagesCursor } : {}),
-            ...(event.includeSessions !== undefined
-              ? { includeSessions: event.includeSessions }
-              : {}),
-            ...(event.sessionsCursor !== undefined ? { sessionsCursor: event.sessionsCursor } : {}),
-            ...(event.limit !== undefined ? { limit: event.limit } : {}),
-          }),
-        )
-        .then((result) => {
-          hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
-            type: 'patch.activity.response',
-            sourceChatId: event.sourceChatId,
-            ...result,
-          });
-        })
-        .catch((err: unknown) => {
-          // The caller is blocked on this frame; it times out on its own, but the
-          // reason has to be somewhere findable.
-          logger.error({ err, from: caller }, 'patch.activity.request could not be answered');
-        });
+      const { since, until, messagesCursor, includeSessions, sessionsCursor, limit } = event;
+      answerOrLog(
+        event.type,
+        caller,
+        listing(event, caller, 'activity').then(async (list) => ({
+          type: 'patch.activity.response',
+          ...echoed(event),
+          ...(list.sensitive
+            ? { sensitive: list.sensitive, messages: [], messagesTruncated: false }
+            : await activity.query({
+                since,
+                until,
+                sees: list.shown,
+                ...(messagesCursor !== undefined ? { messagesCursor } : {}),
+                ...(includeSessions !== undefined ? { includeSessions } : {}),
+                ...(sessionsCursor !== undefined ? { sessionsCursor } : {}),
+                ...(limit !== undefined ? { limit } : {}),
+              })),
+        })),
+      );
       return;
     }
 

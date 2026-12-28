@@ -70,13 +70,17 @@ describe('a chat token’s life', () => {
         chatToken: testChatToken,
       });
       const app = await buildControl(
-        testControlDeps({ daemon, chatTokenFor: (id) => daemon.chatTokenFor(id) }),
+        testControlDeps({
+          daemon,
+          jobs: new MemoryJobsStore(),
+          chatTokenFor: (id) => daemon.chatTokenFor(id),
+        }),
       );
       const status = async (token: string) =>
         (
           await app.inject({
             method: 'GET',
-            url: '/list',
+            url: '/internal/jobs',
             headers: { authorization: `Bearer ${token}` },
           })
         ).statusCode;
@@ -266,9 +270,9 @@ describe('the control socket', () => {
 
   it('takes local.key as the host: its own routes answer, and a route that acts on the calling chat refuses it', async () => {
     const t = await setup();
-    expect((await t.app.inject({ method: 'GET', url: '/list', headers: HOST })).statusCode).toBe(
-      200,
-    );
+    expect(
+      (await t.app.inject({ method: 'GET', url: '/internal/jobs', headers: HOST })).statusCode,
+    ).toBe(200);
     const spawned = await t.app.inject({
       method: 'POST',
       url: '/internal/spawn',

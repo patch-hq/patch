@@ -925,11 +925,11 @@ describe('src/index.ts main() — full host boot', () => {
         (e) => e.type === 'chat.state' && e.chatId === preExistingChatId,
       );
 
-      // GET /list over the control UDS app.inject (exercises buildControl
+      // GET /folders over the control UDS app.inject (exercises buildControl
       // wiring main() passed in, not just the raw TCP listener below).
       const listRes = await boot.ready.app.inject({
         method: 'GET',
-        url: '/list',
+        url: '/folders',
         headers: { authorization: `Bearer ${boot.localKey}` },
       });
       expect(listRes.statusCode).toBe(200);

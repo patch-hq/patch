@@ -200,7 +200,9 @@ list, with the server's status for each chat (`12-error-and-offline.md` §
 Chat status). The status is printed in the words the web and phone use (`Mac is offline`,
 `Waiting`, `Not sent`; `05-surfaces.md` § Chat status), never as the raw state. Over the local socket the host fetches it from the server
 (`/internal/chats`) and answers nothing from its own view; with no server
-link the command fails rather than showing this host's chats alone. A command
+link the command fails rather than showing this host's chats alone. Run by an
+agent, a list asks the person (`10-auth.md` § Callers); an id or name is looked
+for among the chat's own first. A command
 run inside a chat names that chat; one run in a terminal needs none. The
 socket's `/chats/unreadable` lists only the chats this host could not load,
 for `patch doctor`.

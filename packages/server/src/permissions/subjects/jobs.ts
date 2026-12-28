@@ -59,6 +59,8 @@ export const createJob: Subject = async (req, look) => {
   };
 };
 
+export const listJobs: Subject = () => need('job.list', {});
+
 export const readJob =
   (what: string): Subject =>
   (req, look) =>
