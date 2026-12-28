@@ -1,7 +1,7 @@
 // REST for what sits around webhooks (spec/08 § Addresses … § Chat access):
-// creating and deleting addresses, rotating a secret, groups, the request log,
-// the chat access list and a chat's pending subscription. The user's own
-// surfaces call these; a chat's tools reach the same service through the host.
+// creating and deleting addresses, rotating a secret, groups, the request log and
+// subscriptions. The user's own surfaces call these; a chat's tools reach the same
+// service through the host.
 
 import { needsPerson } from '@patch/wire';
 import { hasPersonsWord, isPersonsApp, isPerson, type AuthedCaller } from '../../caller/caller.js';
@@ -9,7 +9,6 @@ import { shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
-  WebhookAccess,
   WebhookAddressCreate,
   WebhookGroupCreate,
   WebhookGroupMembers,

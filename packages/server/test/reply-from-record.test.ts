@@ -123,7 +123,7 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
   async function world() {
     const { store: records } = await openStore();
     // The chat lives on host-b; the Manager asking is on host-a.
-    const chat = { chatId: 'c-laptop', hostId: 'host-b', folder: '/work/build' };
+    const chat = { chatId: 'c-laptop', hostId: 'host-b', folder: '/work/build' } as ChatSummary;
     const chatState = { open: async (id: string) => (id === 'c-laptop' ? chat : undefined) };
     const sent: { hostId: string; event: WireEvent }[] = [];
     let onEvent: ((e: WireEvent, from: string | null) => void) | undefined;

@@ -56,7 +56,7 @@ export const writeFile: Subject = ({ params, body }) =>
     computer: params['hostId'],
     op: 'write',
     path: textField(body, 'path'),
-    content: textField(body, 'content') ?? textField(body, 'dataBase64'),
+    content: textField(body, 'content'),
   });
 
 export const deleteFile: Subject = ({ params, body }) =>

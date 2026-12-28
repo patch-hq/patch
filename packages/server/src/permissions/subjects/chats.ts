@@ -44,12 +44,12 @@ const message = ({ body }: AgentRequest): string =>
 export const sendToChat: Subject = (req) =>
   need('chat.send', { chat: chatOf(req), text: message(req) }, 'unless-restricted');
 
-export const sendToThread: Subject = (req) =>
-  need(
-    'chat.send',
-    { chat: `thread_${req.params['thread']}`, text: message(req) },
-    'unless-restricted',
-  );
+/** The thread starts by being written to, so one the server has no row for yet is still something to reach. */
+export const sendToThread: Subject = async (req, look) => {
+  const chat = `thread_${req.params['thread']}`;
+  const lineage = (await look.chat(chat)) ? 'unless-restricted' : 'not-enough';
+  return need('chat.send', { chat, text: message(req) }, lineage);
+};
 
 const DELEGATE_CHANGES: Record<string, string> = {
   pause: 'Pause a subagent',

@@ -1,6 +1,5 @@
 // May this chat's agent do this? Every way an agent reaches the server asks here (spec/10 § Callers).
 
-import { ZodError } from 'zod';
 import {
   ACTIONS,
   APPROVAL_REQUIRED,

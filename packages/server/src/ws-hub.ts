@@ -12,6 +12,7 @@ import type { SurfaceKind } from '@patch/auth';
 import { lineUp, type ServerMoveRecord } from '@patch/wire';
 import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import type { SurfaceConnections } from './areas/connections.js';
+import type { PermissionsArea } from './areas/permissions.js';
 import type { ActivityLog } from './activity-log.js';
 import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';

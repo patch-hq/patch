@@ -6,6 +6,7 @@ import {
   textField,
   wordsOf,
   type AgentRequest,
+  type Lookups,
   type Subject,
 } from '../stance.js';
 
@@ -33,7 +34,6 @@ const SHOWN = new Set([
   'auto',
   'strategy',
   'accountId',
-  'accountIds',
   'workspaceId',
   'bedrock',
   'hostId',
@@ -42,12 +42,14 @@ const SHOWN = new Set([
   'regionPrefix',
   'monthlyCapUsd',
 ]);
-function openly(body: unknown): string | undefined {
+function openly(body: unknown, look: Lookups): string | undefined {
   if (body === null || typeof body !== 'object') return undefined;
   const parts = Object.entries(body).map(([key, value]) =>
-    SHOWN.has(key)
-      ? `${key} ${typeof value === 'string' ? value : JSON.stringify(value)}`
-      : `a new ${key}`,
+    key === 'accountIds' && Array.isArray(value)
+      ? value.map((id) => named(look.account(String(id)), String(id))).join(', ')
+      : SHOWN.has(key)
+        ? `${key} ${typeof value === 'string' ? value : JSON.stringify(value)}`
+        : `a new ${key}`,
   );
   return parts.length === 0 ? undefined : parts.join(', ');
 }
@@ -58,7 +60,9 @@ export const changeAccounts =
     const id = params['accountId'];
     return need('account.accounts', {
       backend: backend ?? params['backendId'] ?? params['agentId'],
-      change: [change, id && named(look.account(id), id), openly(body)].filter(Boolean).join(': '),
+      change: [change, id && named(look.account(id), id), openly(body, look)]
+        .filter(Boolean)
+        .join(': '),
     });
   };
 

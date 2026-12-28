@@ -16,7 +16,7 @@ import {
 import type { HostLink } from './host-link.js';
 import { wordsFor } from './permissions/answer.js';
 import type { Permissions } from './permissions/permit.js';
-import { use } from './permissions/stance.js';
+import { named, use } from './permissions/stance.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
 
 const BRIDGE_SURFACE_ID = 'accounts-rpc-bridge';
@@ -38,8 +38,10 @@ function changeOf(
   const { op, backendId, accountIds, strategy } = req;
   if (backendId === undefined) return undefined;
   if (op === 'order' && accountIds !== undefined) {
+    const { claude, codex } = shared.changedEvent().secrets;
+    const label = (id: string) => [...claude, ...codex].find((a) => a.id === id)?.label;
     return {
-      says: `Reorder the accounts: ${accountIds.join(', ')}`,
+      says: `Reorder the accounts: ${accountIds.map((id) => named(label(id), id)).join(', ')}`,
       run: () => shared.order(backendId, accountIds),
     };
   }

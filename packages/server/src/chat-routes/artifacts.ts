@@ -74,7 +74,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   app.get(
     '/api/chats/:id/artifacts',
     called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
-      async (req, reply, caller) => {
+      async (req, reply) => {
         const withState = req.query.saved === 'true';
         const row = await knownChat(deps, reply, req.params.id);
         if (!row) return reply;
@@ -108,7 +108,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   app.put(
     '/api/chats/:id/artifacts/:artifactId/data',
     { bodyLimit: MAX_DATA_BYTES + 1024 },
-    called<{ Params: { id: string; artifactId: string } }>(async (req, reply, caller) => {
+    called<{ Params: { id: string; artifactId: string } }>(async (req, reply) => {
       const { id, artifactId } = req.params;
       const parsed = DataBody.safeParse(req.body);
       if (!parsed.success) {
@@ -132,7 +132,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   // Hides artifacts from the Artifacts list, or brings them back with `archived: false`; republishing restores one.
   app.post(
     '/api/chats/:id/artifacts/archive',
-    called<{ Params: { id: string } }>(async (req, reply, caller) => {
+    called<{ Params: { id: string } }>(async (req, reply) => {
       const parsed = ArchiveBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });

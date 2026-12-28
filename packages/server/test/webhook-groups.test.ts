@@ -129,7 +129,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
   }
 
   it('ends a subscription that passes the fire budget, and tells its chat once', async () => {
-    const { built, link, api, send, makeAddress, bearer } = await setup({ mode: 'always' });
+    const { built, link, send, makeAddress, bearer } = await setup({ mode: 'always' });
     try {
       const { address, secret } = await makeAddress('Flood');
       const sub = built.jobs.subscribe(
@@ -382,7 +382,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
     });
 
     it('a subscription on one address is told the sender, and its delivery says who sent it', async () => {
-      const { built, link, api, send, makeAddress, bearer } = await setup({ allowed: ['c1'] });
+      const { built, link, send, makeAddress, bearer } = await setup({ allowed: ['c1'] });
       try {
         const a = await makeAddress('Phone');
         const sub = built.jobs.subscribe(
@@ -791,7 +791,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
     });
 
     it('create, update, rotate, groups and requests work for an allowed chat, naming things by name', async () => {
-      const { built, api, rpc, send, bearer } = await setup({ mode: 'always' });
+      const { built, rpc, send, bearer } = await setup({ mode: 'always' });
       try {
         const made = await rpc('c1', 'create', { name: 'Phone', sender: 'bearer' });
         expect(made.ok).toBe(true);
@@ -891,7 +891,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
     const TOKEN = { type: 'token', from: { in: 'header', name: 'x-key' } } as const;
 
     it('other needs a check, and a check or handshake needs other; none has no secret', async () => {
-      const { built, api, rpc } = await setup({ mode: 'always' });
+      const { built, rpc } = await setup({ mode: 'always' });
       try {
         const bare = await rpc('c1', 'create', { name: 'A', sender: 'other' });
         expect(bare.error?.code).toBe('invalid_input');

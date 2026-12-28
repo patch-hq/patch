@@ -4,60 +4,58 @@ import { z } from 'zod';
 import { Area } from '@patch/wire';
 import { writeAtomic } from '../shared-settings/store.js';
 
-const Stored = z.record(z.array(Area).nonempty());
+const Areas = z.array(Area).nonempty();
+type Areas = z.infer<typeof Areas>;
+const Stored = z.record(Areas);
 
 /** The areas a person always allowed, chat by chat. A file that cannot be read allows nothing. */
 export class Allowances {
-  private readonly byChat: Map<string, ReadonlySet<Area>>;
+  private byChat: ReadonlyMap<string, Areas> = new Map();
 
   constructor(
     private readonly path: string,
     logger: Pick<Logger, 'error'>,
   ) {
-    this.byChat = new Map();
     if (!existsSync(path)) return;
     try {
-      const stored = Stored.parse(JSON.parse(readFileSync(path, 'utf8')));
-      for (const [chatId, areas] of Object.entries(stored)) this.byChat.set(chatId, new Set(areas));
+      this.byChat = new Map(Object.entries(Stored.parse(JSON.parse(readFileSync(path, 'utf8')))));
     } catch (err) {
       logger.error({ err, path }, 'the always-allowed chats could not be read: none is allowed');
     }
   }
 
   allows(chatId: string, area: Area): boolean {
-    return this.byChat.get(chatId)?.has(area) ?? false;
+    return this.byChat.get(chatId)?.includes(area) ?? false;
   }
 
   allow(chatId: string, area: Area): void {
-    this.set(chatId, new Set([...(this.byChat.get(chatId) ?? []), area]));
+    if (!this.allows(chatId, area)) this.set(chatId, [...(this.byChat.get(chatId) ?? []), area]);
   }
 
   /** False when the chat was not allowed it. */
   remove(chatId: string, area: Area): boolean {
     if (!this.allows(chatId, area)) return false;
-    this.set(chatId, new Set([...this.byChat.get(chatId)!].filter((a) => a !== area)));
+    this.set(
+      chatId,
+      this.byChat.get(chatId)!.filter((a) => a !== area),
+    );
     return true;
   }
 
   forget(chatId: string): void {
-    if (this.byChat.has(chatId)) this.set(chatId, new Set());
+    if (this.byChat.has(chatId)) this.set(chatId, []);
   }
 
-  list(): { chatId: string; areas: Area[] }[] {
-    return [...this.byChat].map(([chatId, areas]) => ({ chatId, areas: [...areas] }));
+  list(): { chatId: string; areas: Areas }[] {
+    return [...this.byChat].map(([chatId, areas]) => ({ chatId, areas }));
   }
 
   /** On disk before it is true here, so an allowance taken away cannot come back with a restart. */
-  private set(chatId: string, areas: ReadonlySet<Area>): void {
+  private set(chatId: string, [first, ...rest]: readonly Area[]): void {
     const next = new Map(this.byChat);
-    if (areas.size === 0) next.delete(chatId);
-    else next.set(chatId, areas);
-    writeAtomic(
-      this.path,
-      JSON.stringify(Object.fromEntries([...next].map(([id, a]) => [id, [...a]]))),
-      0o600,
-    );
-    if (areas.size === 0) this.byChat.delete(chatId);
-    else this.byChat.set(chatId, areas);
+    if (first === undefined) next.delete(chatId);
+    else next.set(chatId, [first, ...rest]);
+    writeAtomic(this.path, JSON.stringify(Object.fromEntries(next)), 0o600);
+    this.byChat = next;
   }
 }

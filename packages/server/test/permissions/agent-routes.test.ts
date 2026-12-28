@@ -80,6 +80,18 @@ describe('every route, asked for by an agent', () => {
     }
   }, 120_000);
 
+  it('asks before writing to the Manager, though it has no row until it is written to', async () => {
+    await setMode('off');
+    const res = await rig.bridge(
+      'host-a',
+      'POST',
+      '/api/threads/manager/send-to',
+      { message: 'hello' },
+      AGENT,
+    );
+    expect(res.body).toMatchObject({ error: 'sensitive_off' });
+  });
+
   it('never: what decides who is allowed, and answering for a person', async () => {
     await setMode('ask');
     for (const [method, path, body] of [
