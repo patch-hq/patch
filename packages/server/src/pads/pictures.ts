@@ -34,10 +34,13 @@ export interface Picture {
   problem?: string;
 }
 
-/** playwright is heavy and only Send and thumbnails need it: load it on demand. */
+/**
+ * playwright is heavy and only Send and thumbnails need it: load it on demand.
+ * It turns Chromium's own sandbox off unless asked for it.
+ */
 async function launch(): Promise<Browser> {
   const { chromium } = await import('playwright');
-  return chromium.launch();
+  return chromium.launch({ chromiumSandbox: true });
 }
 
 /** A browser context that can reach `filesUrl` (one Pad's files, ending in `/`) and nothing else. */

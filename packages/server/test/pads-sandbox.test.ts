@@ -9,7 +9,7 @@
 declare const window: any, document: any, parent: any;
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -381,11 +381,13 @@ Promise.all([
         res.end(req.url === '/pad/f/index.html' ? design : 'h1 { color: teal }');
       });
       const out = join(dir, 'fenced.png');
+      const launch = vi.spyOn((await import('playwright')).chromium, 'launch');
       await renderThumbnails({
         device: 'desktop',
         filesUrl: `http://127.0.0.1:${await listen(pad)}/pad/f/`,
         items: [{ path: 'index.html', out }],
       });
+      expect(launch).toHaveBeenCalledWith(expect.objectContaining({ chromiumSandbox: true }));
       expect(existsSync(out) && statSync(out).size).toBeGreaterThan(1000);
       expect(seen).toContain('pad /pad/f/index.html');
       expect(seen).toContain('pad /pad/f/look.css');
