@@ -186,12 +186,26 @@ describe('the runs card', () => {
     ];
     renderTab();
     const toggle = await screen.findByTestId('runs-held-toggle');
-    expect(toggle).toHaveTextContent('Show 2 held');
+    expect(toggle).toHaveTextContent('Show 2 skipped');
     expect(document.querySelectorAll('.runs-card li')).toHaveLength(2);
     expect(screen.getByText('host offline')).toBeInTheDocument();
     fireEvent.click(toggle);
-    expect(toggle).toHaveTextContent('Hide held');
+    expect(toggle).toHaveTextContent('Hide skipped');
     expect(document.querySelectorAll('.runs-card li')).toHaveLength(4);
+  });
+
+  it('words a check that turned a fire away as Skipped, with the reason it gave', async () => {
+    const reason =
+      'Nothing new in the photos folder since the last run, so there is nothing to name. '
+        .repeat(3)
+        .trim();
+    world.runs = [
+      { ts: 5, status: 'gate-held', action: { type: 'script', output: reason, exitCode: 1 } },
+    ];
+    renderTab();
+    fireEvent.click(await screen.findByTestId('runs-held-toggle'));
+    const line = await screen.findByText(`Skipped: ${reason}`);
+    expect(line).toHaveClass('run-wrap');
   });
 
   it('says "rejected" when the fires were turned away by a filter', async () => {
@@ -221,7 +235,7 @@ describe('the runs card', () => {
     world.runs = [okRun(0), { ts: 5, status: 'gate-held' }];
     renderTab('5');
     await waitFor(() => expect(document.querySelector('[data-marked="true"]')).not.toBeNull());
-    expect(screen.getByTestId('runs-held-toggle')).toHaveTextContent('Hide held');
+    expect(screen.getByTestId('runs-held-toggle')).toHaveTextContent('Hide skipped');
   });
 
   it('names a run by its chat, and says nothing extra when the chat is unknown', async () => {
@@ -244,10 +258,10 @@ describe('the runs card', () => {
     const titles = Array.from(document.querySelectorAll('.runs-card .dot')).map((d) =>
       d.getAttribute('title'),
     );
-    expect(titles).toEqual(['Succeeded', 'Check command error', 'Held by its check command']);
+    expect(titles).toEqual(['Succeeded', 'Check broke', 'Skipped']);
   });
 
-  it('shows a gate fault as its verdict with the reason beneath', async () => {
+  it('says a check broke, with its whole reason beneath and the exit code beside', async () => {
     world.runs = [
       {
         ts: 9,
@@ -257,8 +271,10 @@ describe('the runs card', () => {
       },
     ];
     renderTab();
-    expect(await screen.findByTestId('run-verdict')).toHaveTextContent('Failed to connect');
+    expect(await screen.findByText('Check broke')).toBeInTheDocument();
     expect(document.querySelector('.run-error')).toHaveTextContent('gate exited 1 with no reason');
+    expect(screen.getByTestId('run-exit')).toHaveTextContent('exit 1');
+    expect(screen.queryByTestId('run-verdict')).toBeNull();
   });
 
   it('says so when a job has never run', async () => {
