@@ -54,7 +54,8 @@ export interface PublicCaller extends Held {
 }
 export interface SurfaceCaller extends Signed {
   kind: 'surface';
-  surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind>;
+  /** A screen calls as the device it is, but an agent's request it approved runs as this. */
+  surfaceKind: Exclude<SurfaceKind, DeviceSurfaceKind> | 'screen';
   /** The chat whose agent this one request is really from, once it has been allowed (`permissions/`). */
   onBehalfOf?: string;
 }
