@@ -528,7 +528,7 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it('refuses a session whose host has gone offline since the token was minted (host_unreachable)', async () => {
-    const { sessionId, dial } = await mintToken();
+    const { dial } = await mintToken();
     hostLink.forget(HOST_ID);
     const client = dial();
     const clientLog = new MessageLog(client);
