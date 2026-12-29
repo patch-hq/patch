@@ -3,10 +3,12 @@
 // and the record of the last request.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHmac } from 'node:crypto';
+import { ulid } from 'ulid';
 import {
   HANDSHAKE_WINDOW_MS,
   WEBHOOK_PRESETS,
@@ -620,6 +622,92 @@ describe('webhook ingress', () => {
       expect(kept.join('')).not.toContain(valid);
     } finally {
       await built.app.close();
+    }
+  });
+
+  /** Every file under the data folder but the ones that are the address's own. */
+  const records = () =>
+    ['webhooks', 'webhook-requests']
+      .flatMap((d) => readdirSync(join(dir, d), { recursive: true, withFileTypes: true }))
+      .filter((f) => f.isFile())
+      .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))
+      .join('');
+
+  it('keeps a secret sent in the body or a second header from the job, the log and the last request', async () => {
+    const { built, hook, spawns, post, addr } = await setup();
+    try {
+      const secret = 'pä/ss "w" 1';
+      const j = hook(
+        { check: { type: 'token', from: { in: 'body', name: 'auth.token' } }, secret },
+        {
+          action: { ...ACTION, prompt: '{{payload.auth.token}} {{headers.x-copy}} {{payload.n}}' },
+        },
+      );
+      const ascii = JSON.stringify(secret).replace('ä', '\\u00e4').replace('/', '\\/');
+      const res = await post(`/api/webhooks/${addr(j)}`, `{"auth":{"token":${ascii}},"n":7}`, {
+        'content-type': 'application/json',
+        'x-copy': `k=${encodeURIComponent(secret)}`,
+      });
+      expect(res.json().status).toBe('sent');
+      const given = JSON.stringify(spawns()[0]!.event);
+      expect(given).toContain('••••');
+      expect(given).toContain('7');
+      expect(records()).toContain('••••');
+      for (const text of [given, records()])
+        for (const part of ['ss \\"w', 'ss \\\\\\"w', '%22w%22']) expect(text).not.toContain(part);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('keeps no secret a handshake handed over', async () => {
+    const { built, hook, post, addr } = await setup();
+    try {
+      const { check, handshake } = webhookPreset('notion')!;
+      const j = hook({ check, handshake });
+      await post(`/api/webhooks/${addr(j)}`, '{"verification_token":"tok-1"}');
+      expect(records()).toContain('••••');
+      expect(records()).not.toContain('tok-1');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('takes secrets and valid signatures out of what an older server kept, once', async () => {
+    const first = await setup();
+    const j = first.hook({ check: webhookPreset('github')!.check, secret: 'topsecret' });
+    const id = first.addr(j);
+    const at = Date.now();
+    await first.built.app.close();
+    const old = {
+      at,
+      rejected: { code: 'mismatch' },
+      method: 'POST',
+      headers: { 'x-copy': 'topsecret' },
+      body: 'topsecret',
+      signature: { received: '00', expected: 'valid-one', signedText: 'theirs' },
+    };
+    const day = new Date(at).toISOString().slice(0, 10);
+    const line = {
+      ...old,
+      id: `r_${ulid(at)}`,
+      addressId: id,
+      outcome: 'rejected',
+      bodyBytes: 9,
+      reached: [],
+    };
+    mkdirSync(join(dir, 'webhook-requests', id), { recursive: true });
+    writeFileSync(join(dir, 'webhook-requests', id, `${day}.jsonl`), `${JSON.stringify(line)}\n`);
+    writeFileSync(join(dir, 'webhooks', `${id}.rejected.json`), JSON.stringify(old));
+    rmSync(join(dir, 'webhook-records-masked'));
+    const again = await setup();
+    try {
+      expect(records()).not.toMatch(/topsecret|valid-one/);
+      expect((await again.requests(id))[0]).toMatchObject({ id: line.id, body: '••••' });
+      expect(again.last(id).rejected?.signature).toEqual({ received: '00', signedText: 'theirs' });
+      expect((again.built.jobs as JobStore).getAddress(id)?.secret).toBe('topsecret');
+    } finally {
+      await again.built.app.close();
     }
   });
 
