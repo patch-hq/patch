@@ -37,7 +37,7 @@ export interface PairAdminResult {
   createdAccount: boolean;
 }
 
-/** How much recovery put off the account. */
+/** How many devices and computers recovery took off the account. */
 interface Recovered {
   signedOut: number;
   hostsRemoved: number;
