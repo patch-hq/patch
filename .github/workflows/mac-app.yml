@@ -15,7 +15,7 @@
 #   verify    a stranger's first run of the result, with no secret
 #   released  beside `verify`, waits for the commit's own release to be published. That
 #             happens only once its tests passed, so an app whose tests failed goes no
-#             further. Then gives way to a release about to publish
+#             further. Once `verify` is done, gives way to a release about to publish
 #   publish   puts the app into a copy of the newest release, signs that copy's manifest
 #             and publishes it whole, onto the tag dev-<the app's version>-mac. Holds the
 #             release key and a write token, and installs nothing
@@ -459,9 +459,9 @@ jobs:
             fi
             sleep 15
           done
-      # Publishing the app takes about a minute and holds the lock a release publishes
-      # under. A release wants that about ten minutes after it starts. So the app goes as one
-      # starts or once it has published, and waits out the time between.
+      # Publishing the app takes over two minutes and holds the lock a release publishes under,
+      # which a release wants from about ten minutes after it starts. So once the app is checked it
+      # goes at once if there is time, and otherwise when that release has had its turn.
       - name: Give way to a release about to publish
         if: steps.release.outputs.published == 'true'
         env:
@@ -470,12 +470,17 @@ jobs:
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY/actions"
           while :; do
-            run=$(bash scripts/gh-retry.sh api "$api/workflows/release.yml/runs?branch=main&event=push&status=in_progress" --jq '.workflow_runs[0].id // empty')
-            [ -n "$run" ] || break
-            # Its `sign` job is listed once everything it waits for is done.
-            wait=$(bash scripts/gh-retry.sh api "$api/runs/$run/jobs?per_page=100" --jq '.jobs | all(.name != "sign") and any(now - (.created_at | fromdate) > 120)')
-            [ "$wait" = true ] || break
-            echo "release run $run is under way"
+            checked=$(bash scripts/gh-retry.sh api "$api/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs | any(.name == "verify" and .status == "completed")')
+            if [ "$checked" = true ]; then
+              # One under way reads as queued while any of its jobs waits for a machine. The next
+              # one, which waits for it to finish, reads as pending.
+              run=$(bash scripts/gh-retry.sh api "$api/workflows/release.yml/runs?branch=main&event=push&per_page=20" --jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued")] | last.id // empty')
+              [ -n "$run" ] || break
+              # Its `sign` job is listed once everything it waits for is done.
+              wait=$(bash scripts/gh-retry.sh api "$api/runs/$run/jobs?per_page=100" --jq '.jobs | all(.name != "sign") and any(now - (.created_at | fromdate) > 420)')
+              [ "$wait" = true ] || break
+              echo "release run $run is about to publish"
+            fi
             sleep 15
           done
 

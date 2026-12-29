@@ -327,38 +327,60 @@ test('the Mac app does not take the lock while a release is on its way to publis
     name,
     created_at: `${new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19)}Z`,
   });
-  /** How often it waited, when each look at the release finds the next of `looks`. */
+  const CHECKING = 'the app is still being checked';
+  /**
+   * How often it waited, when each look finds the next of `looks`: CHECKING, or a release's jobs
+   * and the state GitHub gives its run (null: no release under way).
+   */
   const waits = (...looks) => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-give-way-'));
     mkdirSync(join(dir, 'scripts'));
-    looks.forEach((found, i) => {
-      const runs = { workflow_runs: found ? [{ id: 7 }] : [] };
-      writeFileSync(join(dir, `runs-${i}`), JSON.stringify(runs));
-      writeFileSync(join(dir, `jobs-${i}`), JSON.stringify({ jobs: found ?? [] }));
+    looks.forEach((look, i) => {
+      const checking = look === CHECKING;
+      const { jobs: found = [], status } = checking ? {} : (look ?? {});
+      const runs = [
+        { id: 8, status: 'pending' },
+        ...(status ? [{ id: 7, status }] : []),
+        { id: 6, status: 'completed' },
+      ];
+      const own = [{ name: 'verify', status: checking ? 'in_progress' : 'completed' }];
+      writeFileSync(join(dir, `runs-${i}`), JSON.stringify({ workflow_runs: runs }));
+      writeFileSync(join(dir, `jobs-${i}`), JSON.stringify({ jobs: found }));
+      writeFileSync(join(dir, `own-${i}`), JSON.stringify({ jobs: own }));
     });
     writeFileSync(join(dir, 'waited'), '');
     writeFileSync(
       join(dir, 'scripts/gh-retry.sh'),
-      'n=$(($(wc -l < waited)))\ncase "$2" in */jobs*) f=jobs ;; *) f=runs ;; esac\njq -r "$4" "$f-$n"\n',
+      'n=$(($(wc -l < waited)))\ncase "$2" in */9/jobs*) f=own ;; */7/jobs*) f=jobs ;; */jobs*) exit 1 ;; *) f=runs ;; esac\njq -r "$4" "$f-$n"\n',
     );
     writeFileSync(join(dir, 'sleep'), '#!/bin/sh\necho >> waited\n');
     chmodSync(join(dir, 'sleep'), 0o755);
     const { status, stderr } = spawnSync('bash', ['-c', script], {
       cwd: dir,
       encoding: 'utf8',
-      env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: 'o/r' },
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'o/r',
+        GITHUB_RUN_ID: '9',
+      },
     });
     assert.equal(status, 0, stderr);
     const waited = readFileSync(join(dir, 'waited'), 'utf8').length;
     rmSync(dir, { recursive: true });
     return waited;
   };
+  const release = (status, ...list) => ({ status, jobs: list });
   assert.equal(waits(null), 0);
-  assert.equal(waits([job('mac', 1)]), 0);
-  assert.equal(waits([job('mac', 9), job('sign', 0)]), 0);
-  const underWay = [job('mac', 6), job('tests / checks', 1)];
+  assert.equal(waits(release('in_progress', job('mac', 5))), 0);
+  assert.equal(waits(release('in_progress', job('mac', 9), job('sign', 0))), 0);
+  const soon = [job('mac', 9), job('tests / checks', 1)];
+  const underWay = release('in_progress', ...soon);
   assert.equal(waits(underWay, underWay, null), 2);
-  assert.equal(waits(underWay, [...underWay, job('sign', 0)]), 1);
+  assert.equal(waits(underWay, release('in_progress', ...soon, job('sign', 0))), 1);
+  // While one of its jobs waits for a machine, GitHub gives the whole run as queued.
+  assert.equal(waits(release('queued', ...soon), null), 1);
+  // An answer from before the app is checked would be out of date by the time it is.
+  assert.equal(waits(CHECKING, underWay, null), 2);
 });
 
 test('one Mac app is built at a time, and the next does not wait for the last to be published', () => {
