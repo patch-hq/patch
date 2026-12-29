@@ -74,7 +74,7 @@ describe('a webhook fire on the host', () => {
   it('gives the agent the marked text and what the mark means; the record, its line and the preview have neither', async () => {
     const { daemon, folder, metaStore, prompts, userMessages } = setup();
     const chatId = await daemon.spawner.spawn({ folder, prompt: said, source: job });
-    await tick(80);
+    await until(() => prompts.length > 0);
 
     expect(prompts[0]).toBe(
       `An automatic message (Orders):\n\n${webhookMarkNote(MARK)}\n\n${said}` +

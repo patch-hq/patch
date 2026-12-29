@@ -88,6 +88,9 @@ function withoutRetired(job: Job): Job {
   return kept;
 }
 
+/** The watches and subscriptions a chat may hold when it opens another public address for itself. */
+const CHAT_WATCHES_MAX = 20;
+
 export class JobStore implements JobsInterface {
   private readonly jobsDir: string;
   private readonly logger: Logger;
@@ -712,6 +715,13 @@ export class JobStore implements JobsInterface {
     const target = plan.trigger.type === 'webhook' ? webhookTarget(plan.trigger) : null;
     if (target === null)
       throw new JobValidationError('a subscription listens on a webhook or a group', 'trigger');
+    const opensAddress = target.kind === 'address' && !this.addresses.get(target.id);
+    if (opensAddress && this.subscriptions.ofChat(chatId).length >= CHAT_WATCHES_MAX) {
+      throw new JobValidationError(
+        `This chat already has ${CHAT_WATCHES_MAX} webhook watches and subscriptions. End one with patch_watch_webhook_cancel or patch_unsubscribe before watching a new webhook.`,
+        'trigger',
+      );
+    }
     plan.apply();
     const sub: Subscription = {
       id,

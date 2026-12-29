@@ -350,14 +350,14 @@ describe('chat voice glue', () => {
     expect(glue.link.waitingApprovals(chatId)).toEqual([
       {
         requestId: first,
-        request: 'use Bash: run a command',
+        request: 'use Bash. run a command',
         question: expect.any(String),
         whole: true,
         agentToldAll: true,
       },
       {
         requestId: second,
-        request: 'use Edit: change a file',
+        request: 'use Edit. change a file',
         question: expect.any(String),
         whole: true,
         agentToldAll: true,

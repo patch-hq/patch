@@ -120,7 +120,7 @@ export class WebhookService {
     if (named.length > 1) {
       throw new WebhookServiceError(
         'invalid_input',
-        `${named.length} webhooks are named "${ref}" (${named.map((a) => a.id).join(', ')}): use the id`,
+        `${named.length} webhooks are named "${ref}": use the id`,
       );
     }
     throw new WebhookServiceError('not_found', `no webhook "${ref}"`);

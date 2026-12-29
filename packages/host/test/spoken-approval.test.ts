@@ -12,6 +12,7 @@ import {
   parseSpokenAnswer,
   SpokenApproval,
   type WaitingApproval,
+  waitingQuestion,
 } from '../src/audio/spokenApproval.js';
 import { VoiceCall, type CallDeps } from '../src/audio/voiceCall.js';
 import { emptyToolbox, fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.js';
@@ -87,11 +88,31 @@ describe('approvalInWords', () => {
     const args = { command: 'rm -rf build', description: 'Tidy up' };
     expect(approvalInWords(ev(args, 'Tidy up'))).toEqual({
       requestId: 'r1',
-      request: 'use Bash: rm -rf build: Tidy up',
+      request: 'use Bash. rm -rf build. Agent says: Tidy up',
       question: 'Your agent wants to use Bash. rm -rf build. Agent says: Tidy up',
       whole: true,
       agentToldAll: true,
     });
+  });
+
+  test('says whose words the description is, and nothing when it is the app’s own', () => {
+    const asks = (tool: string, description: string, args: object = {}) => {
+      const request = ev(args, description);
+      request.request.tool = tool;
+      return approvalInWords(request).request;
+    };
+    expect(asks('mcp__notes__add', 'Adds a note')).toBe(
+      'use mcp__notes__add. Tool says: Adds a note',
+    );
+    expect(asks('Edit', 'change a file')).toBe('use Edit. change a file');
+  });
+
+  test('a call that starts while a request waits is told all of it, in its card’s words', () => {
+    const args = { command: 'rm -rf build', description: 'Tidy up' };
+    expect(waitingQuestion(ev(args, 'Tidy up').request)).toBe(
+      'May it run Bash? Command: rm -rf build. Agent says: Tidy up',
+    );
+    expect(waitingQuestion(ev(undefined).request)).toBe('May it run Bash?');
   });
 
   test('a question names every argument, says a character is hidden, and says when there is more', () => {

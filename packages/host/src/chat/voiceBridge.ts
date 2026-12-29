@@ -1,5 +1,6 @@
 import { callNoteLine } from '@patch/wire';
 import type { ChatPermissionRequestEvent, ChatVoiceHandoffEvent, WireEvent } from '@patch/wire';
+import { waitingQuestion } from '../audio/spokenApproval.js';
 import type { StartFacts, StartMessage } from '../audio/voiceAgent.js';
 import { noteFor } from '../notes.js';
 import { readTrack } from '../readTrack.js';
@@ -21,8 +22,7 @@ function askedBy(ev: ChatPermissionRequestEvent): string[] {
     typeof q.question === 'string' && q.question !== '' ? [q.question] : [],
   );
   if (asked.length > 0) return asked;
-  const why = ev.request.description ? `: ${ev.request.description}` : '';
-  return [`May it run ${ev.request.tool}${why}?`];
+  return [waitingQuestion(ev.request)];
 }
 
 type Role = 'user' | 'assistant';

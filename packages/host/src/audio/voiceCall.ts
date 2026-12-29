@@ -10,7 +10,7 @@
 import type { AudioSessionMode, AudioVideoFrameEvent, VoiceHandoff } from '@patch/wire/audio';
 import { ChatLookupError } from './chatLookup.js';
 import { CallFailure } from './callFailure.js';
-import { mayUseTool, SpeakerGate, TOO_SHORT_TO_TELL } from './deviceVoice.js';
+import { mayUseTool, NOBODY_ASKED, SpeakerGate } from './deviceVoice.js';
 import { Keepalive } from './keepalive.js';
 import {
   LIST_CARDS_TOOL_NAME,
@@ -418,7 +418,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     // A provider takes what an agent wrote as if the person had said it: only their own words set anything going.
     if (!READING_TOOLS.has(name) && !(typeof spoken === 'boolean' ? spoken : await spoken)) {
       this.log('tool refused: nobody on the call asked for it', { tool: name, args }, 'warn');
-      return { result: TOO_SHORT_TO_TELL, isError: true };
+      return { result: NOBODY_ASKED, isError: true };
     }
     if (name === PASS_TO_AGENT_TOOL_NAME || name === SEND_TO_CHAT_TOOL_NAME) {
       // The provider hears the user itself, and may act on a yes before its words are in.

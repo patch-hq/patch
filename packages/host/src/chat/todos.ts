@@ -25,7 +25,7 @@ export class ChatTodos {
   set(chatId: string, todos: TodoItem[], byPerson?: boolean): void {
     const state = this.host.chatState.require(chatId);
     if (!byPerson) this.markRestricted(chatId, state);
-    state.todosEditedBySurface = true;
+    state.todosEditedBy = byPerson ? 'person' : 'agent';
     // The user's list supersedes whatever was last fired, even when the head item's text matches it.
     state.lastFiredTodo = null;
     this.commit(chatId, state, todos);

@@ -1107,7 +1107,7 @@ describe('OpenAIRealtimeSession — only the person sets anything going', () => 
       ws.serverSend({ type: 'response.created' });
       handOff(ws, 'c2');
       await vi.waitFor(() => expect(results(ws)).toHaveLength(2));
-      expect(results(ws).every((r) => r.includes('Refused'))).toBe(true);
+      expect(results(ws).every((r) => r.includes('nobody on the call asked'))).toBe(true);
       expect(passed).toEqual([]);
       done(ws);
       ws.serverSend({ type: 'response.created' });

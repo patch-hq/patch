@@ -26,10 +26,8 @@ export const ACCOUNT_ACTIONS = {
   }),
   'account.hooks': action({
     area: 'account',
-    everyTime: (s) => s.runs,
     title: 'Change hooks that run commands',
-    /** `runs`: it leaves a hook running that did not run before, or not like that. */
-    subject: strict({ hook: optStr, change: str, command: optStr, runs: z.boolean() }),
+    subject: strict({ hook: optStr, change: str, command: optStr }),
     details: (s) => [
       ...text('Hook', s.hook),
       ...text('Change', s.change),
@@ -38,7 +36,8 @@ export const ACCOUNT_ACTIONS = {
   }),
   'account.commands': action({
     area: 'account',
-    everyTime: () => true,
+    /** Its hooks follow the setting, as `account.hooks` does. */
+    everyTime: (s) => s.runs.some((key) => key !== 'hooks' && key !== 'disableAllHooks'),
     title: 'Change what every computer runs with Claude Code',
     subject: strict({ runs: z.array(str).min(1) }),
     details: (s) => text('Runs', s.runs.join(', ')),

@@ -8,7 +8,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
   "patch": [
     {
       "name": "link_file",
-      "description": "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it, without uploading or reading it. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
+      "description": "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it. For a text file or a Word document it also publishes a preview of the contents to the Patch server; any other file or folder is only linked. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
       "blurb": "Points at a file or folder anywhere on this computer, with buttons to open it or reveal it in the file manager.",
       "signature": "file_path: string",
       "params": []
@@ -1093,14 +1093,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_template_save",
-      "description": "Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace a template this chat saved; without it a new one is made. Save one when the user asks for it.",
+      "description": "Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace a template; the user is asked first if another chat or the user saved it. Without it a new one is made. Save one when the user asks for it.",
       "blurb": "Keeps a page as a template any chat can use.",
       "signature": "path: string, name: string, data?: string, templateId?: string",
       "params": []
     },
     {
       "name": "patch_template_use",
-      "description": "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it: with the same templateId if this chat saved the template, otherwise as a new one.",
+      "description": "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it: with the same templateId to replace it (the user is asked first if this chat did not save it), or without one to make a new template.",
       "blurb": "Copies a template's page and example data into the chat's folder.",
       "signature": "templateId: string, path: string",
       "params": []

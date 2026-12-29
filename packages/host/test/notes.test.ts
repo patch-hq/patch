@@ -55,7 +55,7 @@ describe('noteBlock / splitLeadingNotes', () => {
 
 describe('every note Patch sends the model is plain visible text, not a <system-reminder>', () => {
   const sent: [string, string, string][] = [
-    ['Todo list updated', 'edit', buildTodoEditNote([{ text: 'a', status: 'pending' }])],
+    ['Todo list updated', 'edit', buildTodoEditNote([{ text: 'a', status: 'pending' }], 'person')],
     ['Todo item fired', 'fire', buildTodoFireNote('a')],
     ['Goal set', 'goal', buildGoalNote('ship it')],
     ['Goal cleared', 'goal cleared', buildGoalNote(null)],

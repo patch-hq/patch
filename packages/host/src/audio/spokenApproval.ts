@@ -9,7 +9,14 @@
 // may follow them. A no needs none of that: refusing runs nothing.
 
 import { DEFAULT_ADDRESS_WORD } from '@patch/wire/audio';
-import { markCode, requestView, type ChatPermissionRequestEvent } from '@patch/wire';
+import {
+  AGENT_SAYS,
+  labelText,
+  markCode,
+  requestView,
+  TOOL_SAYS,
+  type ChatPermissionRequestEvent,
+} from '@patch/wire';
 import type { SpeakerGate } from './deviceVoice.js';
 
 /** An approval the chat is waiting on, as the call says it. */
@@ -111,6 +118,24 @@ function readable(text: string): string {
     : `${line.slice(0, MAX_DETAIL_CHARS)}, and more that is on the chat's card`;
 }
 
+/** Whose words a request's description is, as its card labels them. */
+function saidBy(request: ChatPermissionRequestEvent['request']): string {
+  const words = requestView(request).details.find(
+    (d) => !d.given && (d.label === AGENT_SAYS || d.label === TOOL_SAYS),
+  );
+  return words === undefined ? '' : `${words.label}: `;
+}
+
+/** A waiting request as a voice agent is told of it when a call starts, in its card's words. */
+export function waitingQuestion(request: ChatPermissionRequestEvent['request']): string {
+  const { tool, about, details } = requestView(request);
+  const says = [
+    ...(about === undefined ? [] : [readable(about)]),
+    ...details.filter((d) => d.kind !== 'diff').map((d) => `${labelText(d)}: ${readable(d.value)}`),
+  ];
+  return [`May it run ${tool}?`, says.join('. ')].filter((part) => part !== '').join(' ');
+}
+
 const isNumber = (v: unknown): boolean => typeof v === 'number';
 
 /**
@@ -153,7 +178,11 @@ export function approvalInWords(ev: ChatPermissionRequestEvent, folder?: string)
   );
   return {
     requestId: ev.requestId,
-    request: [`use ${tool}`, ...parts.map(readable)].join(': '),
+    request: [
+      `use ${tool}`,
+      ...(target === undefined ? [] : [readable(target)]),
+      ...(description ? [`${saidBy(ev.request)}${readable(description)}`] : []),
+    ].join('. '),
     ...spokenQuestion(ev.request),
     agentToldAll:
       needTelling.length === 0 &&

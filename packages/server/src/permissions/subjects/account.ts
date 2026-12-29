@@ -162,13 +162,8 @@ export const changeSettings: Subject = ({ body }, look) => {
   };
 };
 
-/** Only turning a hook off, whichever way it is written. */
-const turnsOff = (body: unknown): boolean =>
-  isRecord(body) && Object.keys(body).join() === 'enabled' && body['enabled'] === false;
-
-/** `runs`: it may leave a hook running that did not run before, or not like that. */
 export const changeHook =
-  (change: string, { runs }: { runs: boolean }): Subject =>
+  (change: string): Subject =>
   ({ params, body }, look) => {
     const id = params['id'];
     return need(
@@ -177,7 +172,6 @@ export const changeHook =
         hook: id === undefined ? textField(body, 'name') : named(look.hook(id), id),
         change,
         command: wordsOf(body),
-        runs: runs && !turnsOff(body),
       },
       { shows: 'all' },
     );

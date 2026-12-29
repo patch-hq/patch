@@ -17,21 +17,31 @@ const note = (
   ...e,
 });
 
+const TODO_EDITOR_SLOT = {
+  name: 'who',
+  meaning: '"The user" or "Another agent"',
+  required: false,
+};
+
 export const NOTE_ENTRIES: readonly PromptEntry[] = [
   note({
     id: 'note.todo-list-updated',
-    title: 'Note: the user edited the task list',
+    title: 'Note: the task list was edited',
     noteLabel: { text: 'Todo list updated' },
-    default: `The user edited this chat's task list. It is now, in order:
+    default: `{who} edited this chat's task list. It is now, in order:
 {items}
 This replaces your own list. Call TodoWrite with exactly these items and statuses before continuing, then work the list as usual.`,
-    slots: [{ name: 'items', meaning: 'the numbered items with their status', required: true }],
+    slots: [
+      TODO_EDITOR_SLOT,
+      { name: 'items', meaning: 'the numbered items with their status', required: true },
+    ],
   }),
   note({
     id: 'note.todo-list-emptied',
-    title: 'Note: the user emptied the task list',
+    title: 'Note: the task list was emptied',
     noteLabel: { text: 'Todo list updated' },
-    default: `The user emptied this chat's task list. Call TodoWrite with an empty list to match, then continue.`,
+    default: `{who} emptied this chat's task list. Call TodoWrite with an empty list to match, then continue.`,
+    slots: [TODO_EDITOR_SLOT],
   }),
   note({
     id: 'note.todo-fired',
