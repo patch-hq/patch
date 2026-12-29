@@ -401,4 +401,20 @@ describe('answering', () => {
     update(r, <Dock />);
     expect(has(r, 'decision-card') || has(r, 'decision-fold-line')).toBe(true);
   });
+
+  it('a server too old to take an answer leaves the words and the card where they are', async () => {
+    seed([card({ id: 'a' })]);
+    usePresenceStore.setState({ serverProtocol: 28 });
+    const r = renderRN(<Dock />);
+    open(r);
+    typeInto(r, 'carefully');
+    press(r, 'decision-yes');
+    await flushMicrotasks();
+    usePresenceStore.setState({ serverProtocol: null });
+    update(r, <Dock />);
+    expect(sent).toEqual([]);
+    expect(findHost(r.root, byType('TextInput')).props.value).toBe('carefully');
+    expect(has(r, 'decision-card')).toBe(true);
+    expect(useUiStore.getState().errors).toHaveLength(1);
+  });
 });

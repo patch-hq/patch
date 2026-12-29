@@ -145,6 +145,21 @@ describe('sending an answer', () => {
     });
   });
 
+  it('takes the place of an answer to the same card that did not go, and goes itself', async () => {
+    seed(...cards('a', 'b'));
+    usePresenceStore.setState({ connection: 'disconnected' });
+    const red = (await sendDecisionAnswer('c1', card('a'), { text: '', picks: ['A'] }))!;
+    const other = (await sendDecisionAnswer('c1', card('b'), { text: '', picks: ['A'] }))!;
+    outbox.refuse('c1', red, 'x');
+    expect(ids(shownCards('c1'))).toEqual(['a']);
+    const blue = (await sendDecisionAnswer('c1', card('a'), { text: '', picks: ['B'] }))!;
+    expect(outbox.get('c1', red)).toBeUndefined();
+    expect(outbox.turns().map((e) => e.localId)).toEqual(expect.arrayContaining([other, blue]));
+    const shown = useChatStore.getState().timelines['c1']!.map((e) => e.localId);
+    expect(shown).toEqual([other, blue]);
+    expect(outbox.ahead('c1', blue).map((e) => e.localId)).toEqual([other]);
+  });
+
   it('refuses to send what the rules do not allow, rather than send it', async () => {
     seed(...cards('a'));
     await expect(sendDecisionAnswer('c1', card('a'), { text: '' })).rejects.toThrow();
