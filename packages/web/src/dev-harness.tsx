@@ -468,6 +468,46 @@ useChatStore.getState().hydrate([
       },
     ],
   },
+  // A form card (spec/14 § Decision cards → Form): one of each question kind, for the form e2e.
+  {
+    chatId: 'chat_form',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'GP appointment',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 6,
+    lastActivityAt: 6,
+    decisions: [
+      {
+        id: 'd-form',
+        kind: 'form' as const,
+        title: 'A few questions for the GP form',
+        context: 'The surgery asks these before it will book a call.',
+        questions: [
+          { kind: 'yesno' as const, question: 'Is this a new problem?' },
+          {
+            kind: 'choice' as const,
+            question: 'How long have you had it?',
+            options: ['Less than a week', '1 to 4 weeks', 'Longer'],
+          },
+          {
+            kind: 'choice' as const,
+            question: 'Which symptoms do you have?',
+            options: ['Itchy eyes', 'Sneezing', 'Runny nose', 'Rash'],
+            multi: true,
+          },
+          { kind: 'number' as const, question: 'How bad is it, from 0 to 10?' },
+          { kind: 'text' as const, question: 'Anything else?', optional: true },
+        ],
+        createdAt: 1,
+      },
+    ],
+  },
   {
     chatId: 'chat_todo',
     hostId: 'd1',

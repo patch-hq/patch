@@ -15,13 +15,21 @@ export interface Deck {
   picks: Record<string, string[]>;
   /** A draft as the user has edited it, by card. */
   drafts: Record<string, string>;
+  /** A form card's answers so far, one per question, by card. */
+  forms: Record<string, string[][]>;
 }
 
 /** The deck of a chat that has none: shared and never changed, so a change that leaves a chat as it is makes no deck for it. */
-const NONE: Deck = { open: false, currentId: null, order: [], picks: {}, drafts: {} };
+const NONE: Deck = { open: false, currentId: null, order: [], picks: {}, drafts: {}, forms: {} };
 
 const only = <T>(by: Record<string, T>, ids: readonly string[]): Record<string, T> =>
   Object.fromEntries(ids.flatMap((id) => (id in by ? [[id, by[id]!]] : [])));
+
+/** A form card's answers as they stand, one per question, blank where none is given yet; undefined for any other card. */
+export function formOf(deck: Deck | undefined, card: DecisionView): string[][] | undefined {
+  const given = deck?.forms[card.id];
+  return card.kind === 'form' ? (card.questions ?? []).map((_, i) => given?.[i] ?? []) : undefined;
+}
 
 /** Whether the card up was named by a link and has never been among the cards shown: one already settled. */
 const neverShown = (deck: Deck): boolean =>
@@ -48,6 +56,7 @@ function moved(deck: Deck, shown: readonly DecisionView[], staysOpen: boolean): 
     order: ids,
     picks: only(deck.picks, ids),
     drafts: only(deck.drafts, ids),
+    forms: only(deck.forms, ids),
   };
   if (deck.currentId !== null && ids.includes(deck.currentId)) return base;
   const stood = deck.currentId === null ? 0 : Math.max(0, deck.order.indexOf(deck.currentId));
@@ -64,6 +73,8 @@ interface DeckStore {
   step(chatId: string, shown: readonly DecisionView[], by: -1 | 1): void;
   setPicks(chatId: string, cardId: string, picks: string[]): void;
   setDraft(chatId: string, cardId: string, text: string): void;
+  /** Question `index` of form card `cardId` now has `answer`. */
+  setFormAnswer(chatId: string, cardId: string, index: number, answer: string[]): void;
   /** A `chat.state` arrived and the shown cards are now `shown`. */
   received(chatId: string, shown: readonly DecisionView[], composerHasWords: boolean): void;
   /** An answer was just sent: on to the next shown card. */
@@ -91,6 +102,14 @@ export const useDeckStore = createAccountStore<DeckStore>((set, get) => {
       edit(chatId, (d) => ({ ...d, picks: { ...d.picks, [cardId]: picks } })),
     setDraft: (chatId, cardId, text) =>
       edit(chatId, (d) => ({ ...d, drafts: { ...d.drafts, [cardId]: text } })),
+    setFormAnswer: (chatId, cardId, index, answer) =>
+      edit(chatId, (d) => {
+        const was = d.forms[cardId] ?? [];
+        const form = Array.from({ length: Math.max(was.length, index + 1) }, (_, i) =>
+          i === index ? answer : (was[i] ?? []),
+        );
+        return { ...d, forms: { ...d.forms, [cardId]: form } };
+      }),
     // Words typed for one card must never answer another, so with words in the composer the dock folds as its card goes.
     received: (chatId, shown, composerHasWords) =>
       edit(chatId, (d) => moved(d, shown, !composerHasWords && !neverShown(d))),

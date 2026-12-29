@@ -6,6 +6,7 @@ import { decisionAnswer, type DecisionAnswerResult, type DecisionView } from '@p
 import {
   currentCard,
   deckOpen,
+  formOf,
   shownCards,
   useDeckStore,
   useComposerDraftStore,
@@ -22,6 +23,8 @@ export interface Answering {
   picks: readonly string[];
   /** The draft as the user edited it; undefined while it is as the agent wrote it. */
   draft: string | undefined;
+  /** A form card's answers by question; undefined on any other card. */
+  form: string[][] | undefined;
 }
 
 export const DRAFT_EMPTY = 'The draft is empty.';
@@ -35,6 +38,7 @@ export function answeringFor(deck: Deck | undefined, card: DecisionView): Answer
     card,
     picks: deck?.picks[card.id] ?? NO_PICKS,
     draft: edited !== undefined && edited !== card.draft?.text ? edited : undefined,
+    form: formOf(deck, card),
   };
 }
 
@@ -74,5 +78,6 @@ export function answerFor(a: Answering, text: string, attached: boolean): Decisi
     picks: a.picks,
     attached,
     ...(a.draft !== undefined ? { draft: a.draft } : {}),
+    ...(a.form !== undefined ? { form: a.form } : {}),
   });
 }

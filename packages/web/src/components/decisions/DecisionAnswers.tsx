@@ -2,10 +2,11 @@
 
 import type { JSX, MouseEvent } from 'react';
 import { Check, X } from 'lucide-react';
-import { useDeckStore } from '@patch/client';
+import { formOf, useDeckStore } from '@patch/client';
 import {
   DECISION_NOTHING_TO_ADD,
   decisionLabels,
+  formLeft,
   type DecisionAction,
   type DecisionView,
 } from '@patch/wire';
@@ -17,7 +18,7 @@ export interface AnswerActions {
   settle(action: DecisionAction): void;
 }
 
-const KNOWN = ['yesno', 'choice', 'text', 'answer', 'todo'];
+const KNOWN = ['yesno', 'choice', 'text', 'answer', 'todo', 'form'];
 const NO_PICKS: readonly string[] = [];
 
 /** A repeat of a click (a double click) is not a second answer: the card it landed on may be the next one. */
@@ -48,7 +49,8 @@ export function DecisionAnswers({
   blocked: string | null;
   actions: AnswerActions;
 }): JSX.Element | null {
-  const picks = useDeckStore((s) => s.decks[chatId]?.picks[card.id]) ?? NO_PICKS;
+  const deck = useDeckStore((s) => s.decks[chatId]);
+  const picks = deck?.picks[card.id] ?? NO_PICKS;
   if (card.kind === 'todo') return null;
   const multi = card.kind === 'choice' && card.multi === true;
   const off = blocked !== null;
@@ -127,6 +129,17 @@ export function DecisionAnswers({
             </button>
           ) : null}
         </>
+      ) : card.kind === 'form' ? (
+        <button
+          type="button"
+          data-answer
+          className="dc-send"
+          data-testid="decision-send"
+          disabled={off || formLeft(card.questions ?? [], formOf(deck, card)) > 0}
+          onClick={once(() => actions.answer())}
+        >
+          Send answers
+        </button>
       ) : card.kind === 'text' ? (
         <button
           type="button"

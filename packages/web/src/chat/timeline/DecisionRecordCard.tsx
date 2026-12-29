@@ -1,7 +1,7 @@
 // An answer to a decision card, drawn as its record in the transcript (spec/14 § Decision cards):
 // the short answer, then exactly what the agent received, folded like the other system lines.
 import type { JSX } from 'react';
-import type { DecisionRecord } from '@patch/wire';
+import { QUESTION_SKIPPED, type DecisionRecord } from '@patch/wire';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { SystemContextText } from './messageParts.js';
 
@@ -30,7 +30,7 @@ export function DecisionRecordCard({
         data-queued={queued ? 'true' : undefined}
       >
         <div className="r-head">
-          <span className="r-kind">{KIND_LABEL[record.kind]}</span>
+          <span className="r-kind">{record.form ? 'Answers' : KIND_LABEL[record.kind]}</span>
           <span className="r-title">{record.title}</span>
           {queued ? (
             <span className="r-queued" data-testid="decision-record-queued">
@@ -39,6 +39,16 @@ export function DecisionRecordCard({
           ) : null}
         </div>
         {record.answer !== null ? <div className="r-answer">{record.answer}</div> : null}
+        {record.form ? (
+          <dl className="r-form" data-testid="decision-record-form">
+            {record.form.map(({ question, answer }, i) => (
+              <div key={i} className="r-form-row">
+                <dt>{question}</dt>
+                <dd className={answer === QUESTION_SKIPPED ? 'skipped' : undefined}>{answer}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         {record.draft !== null ? (
           <div className="r-note" data-testid="decision-record-draft">
             {record.draft}

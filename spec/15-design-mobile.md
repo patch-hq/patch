@@ -250,6 +250,7 @@ The chat's open decision cards are web's dock (`14-design-web.md` § Decision ca
 - An open card may take all the room between the top bar and the composer, measured from what is left when the keyboard is up; half of it while a request in the transcript waits too, so that can still be read and answered. Title, context and answers scroll together. The composer is never pushed off the screen or under the keyboard.
 - A ref opens an http(s) URL in the browser, a Pad on the Pad screen, and a `.md` or `.docx` path in the document editor; any other ref is shown as its label only.
 - The hardware back folds an open card before it leaves the chat.
+- A form's single choice opens a sheet of its options, the picked one ticked; tapping it again clears it. Yes/No and a multi choice are pills, as on web.
 
 The same line of changes not sent (what, why, Send again, Discard) sits above the composer for a Stop, a removal, a model or another change the server refused or did not confirm within the hour, as on web (`14-design-web.md`); the chat's row in the list says so too.
 
