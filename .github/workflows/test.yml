@@ -84,6 +84,7 @@ jobs:
         continue-on-error: true
         with: &plan-code
           fetch-depth: 0
+          filter: blob:none
       - uses: actions/checkout@v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
@@ -92,7 +93,8 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: corepack enable
-      - run: pnpm install --frozen-lockfile
+      # Nothing here builds the phone app.
+      - run: pnpm install --frozen-lockfile --filter='!@patch/mobile'
       # Only builds are in this cache, never a test's result, and it lives as long
       # as the run: nothing carries over from another commit.
       - name: Build the workspace for every slice
