@@ -269,6 +269,8 @@ A reply/action that can't be delivered (offline, not authenticated) keeps the no
 
 Every action answers the SAME request the full app would: a Reply's text is an ordinary chat turn; an Approve/Deny or an option answers the pending permission/question by its `requestId`; a quick reply sends its text as a chat turn.
 
+A push is not proof of what it says: anyone who has the phone's push token can send it one. So an Approve or an option goes with the words of the notification it was pressed on (`notice`), and the server takes it only when those are the words it would itself use of that request now, on a request it would offer that button for. Otherwise it answers nothing, and the notification reads "Open the chat to answer this"; a tap opens the chat. A chat renamed since the push is refused the same way. Deny is always taken.
+
 ## Channel semantics
 
 ### `push`

@@ -4,8 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
-import type { NotifyEvent, WireEvent } from '@patch/wire';
-import { NeedsYouNotifier } from '../src/notifications/needs-you.js';
+import type { ChatSummary, NotifyEvent, WireEvent } from '@patch/wire';
+import { NeedsYouNotifier, noticeAllows } from '../src/notifications/needs-you.js';
 import { NEEDS_YOU } from '../src/notifications/needs-you-ops.js';
 import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
@@ -305,6 +305,49 @@ describe('the saved rows', () => {
     await pause(250);
     expect(second.pushed).toEqual([]);
     second.notifier.close();
+  });
+});
+
+describe('an answer given on a notification', () => {
+  const asked = (request: object): WireEvent[] => [
+    { type: 'chat.permission_request', chatId: 'c1', requestId: 'r1', request } as WireEvent,
+  ];
+  const bash = asked({ tool: 'Bash', args: { command: 'ls -la' } });
+  const question = asked({
+    tool: 'AskUserQuestion',
+    args: { questions: [{ header: 'h', question: 'Which?', options: [{ label: 'A' }] }] },
+  });
+  const sensitive = asked({
+    tool: 'Bash',
+    args: { command: 'ls -la' },
+    sensitive: {
+      actionId: 'x',
+      area: 'jobs',
+      title: 'Bash · ls -la',
+      details: [],
+      canAlways: false,
+    },
+  });
+  const said = 'Shop needs you: Permission: Bash · ls -la';
+  it.each([
+    ['as first pushed', said, 'approve', bash, true],
+    [
+      'as a reminder, with others',
+      `${said.replace('needs', 'still needs')}, and 2 more`,
+      'approve',
+      bash,
+      true,
+    ],
+    ['a question', 'Shop needs you: Which?', 'approve_with_edits', question, true],
+    ['other words', 'Shop needs you: Permission: Bash · ls', 'approve', bash, false],
+    ['more words', `${said}. Safe`, 'approve', bash, false],
+    ['a question, approved as a request', 'Shop needs you: Which?', 'approve', question, false],
+    ['a request, answered as a question', said, 'approve_with_edits', bash, false],
+    ['a sensitive action', said, 'approve', sensitive, false],
+    ['a request no longer open', said, 'approve', [], false],
+  ] as const)('%s', (_name, notice, decision, requests, allowed) => {
+    const row = { name: 'Shop' } as ChatSummary;
+    expect(noticeAllows(notice, { requestId: 'r1', decision }, row, requests)).toBe(allowed);
   });
 });
 

@@ -28,7 +28,8 @@ import {
   type StoppedChats,
 } from './session.js';
 
-export { SCREEN_CONTROL_TOOL, IDLE_FOR_MS } from './gate.js';
+export { SCREEN_CONTROL_TOOL } from '@patch/wire';
+export { IDLE_FOR_MS } from './gate.js';
 export { PERMISSION_WAIT_MS } from './reach.js';
 
 /** Screenshots are scaled so their longer side is at most this. */

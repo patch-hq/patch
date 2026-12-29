@@ -297,12 +297,23 @@ export class AcpSession implements ProviderSession {
 
   /**
    * Put the session in the agent's own mode for the chat's permission mode, if it has one. Under
-   * accept edits it keeps asking, so that Patch sees an edit outside the chat's folder.
+   * accept edits it keeps asking, so that Patch sees an edit outside the chat's folder. A session that
+   * may be in the mode that asks nothing, as a reopened one is in its last, must be put in the one that asks.
    */
   private async chooseMode(): Promise<void> {
-    const wanted = this.ctx.agent.modes?.[this.mode === 'acceptEdits' ? 'default' : this.mode];
-    const available = this.record.session.modes?.availableModes;
-    if (wanted && available?.some((m) => m.id === wanted))
+    const { agent, priorSessionId } = this.ctx;
+    const { default: asking, bypassPermissions: unasking } = agent.modes ?? {};
+    const bypass = this.mode === 'bypassPermissions';
+    const wanted = bypass ? unasking : asking;
+    const offered = this.record.session.modes?.availableModes.map((m) => m.id);
+    const mayNotAsk =
+      !bypass && !!unasking && (offered?.includes(unasking) ?? priorSessionId !== undefined);
+    if (mayNotAsk && !wanted)
+      throw new TurnFailedError(
+        `Patch is told of no ${agent.label} mode that asks first, so it runs only with bypass permissions.`,
+        undefined,
+      );
+    if (wanted && (mayNotAsk || offered?.includes(wanted)))
       await this.conn.request('session/set_mode', { sessionId: this.nativeId, modeId: wanted });
   }
 

@@ -327,7 +327,29 @@ export const View = React.forwardRef<unknown, Record<string, unknown>>((props, r
 View.displayName = 'View';
 export const Text = passthrough('Text');
 export const Image = passthrough('Image');
-export const ScrollView = passthrough('ScrollView');
+// As the real one gives an app.
+globalThis.requestAnimationFrame ??= (run) => setTimeout(() => run(0), 0) as unknown as number;
+globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
+
+let _scrollContent = 100;
+/** How tall what a ScrollView holds is when it is mounted; it shows 100 of it. */
+export function __setScrollContent(height: number): void {
+  _scrollContent = height;
+}
+/** Measured once it is mounted, as a real one is; a test may measure it again. */
+export const ScrollView = React.forwardRef<unknown, Record<string, unknown>>((props, ref) => {
+  const { onLayout, onContentSizeChange, children } = props as {
+    onLayout?: (e: unknown) => void;
+    onContentSizeChange?: (w: number, h: number) => void;
+    children?: React.ReactNode;
+  };
+  React.useEffect(() => {
+    onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: 100, height: 100 } } });
+    onContentSizeChange?.(100, _scrollContent);
+  }, []);
+  return React.createElement('ScrollView', { ...props, ref }, children);
+});
+ScrollView.displayName = 'ScrollView';
 export const ActivityIndicator = passthrough('ActivityIndicator');
 export const KeyboardAvoidingView = passthrough('KeyboardAvoidingView');
 

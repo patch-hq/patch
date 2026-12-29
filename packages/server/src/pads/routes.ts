@@ -52,10 +52,16 @@ import {
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { createLinks, LINK_REFUSAL_TEXT, type LinkRefusal, type LinkScope } from '../links.js';
+import {
+  createLinks,
+  LINK_REFUSAL_TEXT,
+  withoutLinks,
+  type LinkRefusal,
+  type LinkScope,
+} from '../links.js';
 import { wantsHtml } from '../signin-page.js';
 import { batchMessage, type PicturePlan } from './format.js';
-import { renderChangePictures, renderThumbnails } from './pictures.js';
+import { DrawingQueue, renderChangePictures, renderThumbnails } from './pictures.js';
 import { ScreensError, screensFor, type Screen } from './screens.js';
 import {
   PadError,
@@ -364,14 +370,21 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
   /**
    * Draw the card thumbnails in the background. Not awaited — a create must not
    * wait on a browser — but never silent: a failure is logged and recorded on
-   * the Pad, where the Pads page shows it.
+   * the Pad, where the Pads page shows it. However often a Pad waiting its turn
+   * changes, it is drawn once, as it then is.
    */
+  const thumbs = new DrawingQueue();
+  const awaitingThumbs = new Set<string>();
   function refreshThumbs(id: string): void {
-    void (async () => {
+    if (awaitingThumbs.has(id)) return;
+    awaitingThumbs.add(id);
+    void thumbs.add(async (open) => {
+      awaitingThumbs.delete(id);
       try {
         const pad = store.mustGet(id);
         const screens = screensOf(id).slice(0, MAX_THUMBS);
         await renderThumbnails({
+          open,
           device: pad.device,
           filesUrl: filesUrl(id),
           items: screens.map((s) => ({
@@ -394,7 +407,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
           /* pad deleted meanwhile */
         }
       }
-    })();
+    });
   }
 
   /** Write captured single-file screens, listing them in pad.json after what is there. */
@@ -428,7 +441,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
       const used = new Set(entries.map((e) => e.id ?? slugify(e.name)));
       let sid = slugify(s.name);
       for (let i = 2; used.has(sid); i++) sid = `${slugify(s.name)}-${i}`;
-      writeFileSync(join(root, file), s.html);
+      writeFileSync(join(root, file), withoutLinks(s.html));
       entries.push({
         id: sid,
         name: s.name.trim(),

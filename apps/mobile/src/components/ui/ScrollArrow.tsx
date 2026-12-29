@@ -14,22 +14,25 @@ interface Area {
   content: number;
   height: number;
   top: number;
+  /** The furthest down that has been on screen, with everything drawn. */
+  seen: number;
 }
 const below = ({ content, height, top }: Area): boolean => height > 0 && content - height - top > 1;
 
 /**
- * Follows the ScrollView given `props`: what part of it shows, whether it scrolls, and whether there is more below.
- * `atEnd` is called whenever it is found at its end.
+ * Follows the ScrollView given `props`: what part of it shows, whether it scrolls, whether there is more below, and
+ * whether all that it holds now has been on screen since it was `drawn` in full.
  */
-export function useScrollArea(atEnd: () => void) {
+export function useScrollArea(drawn: boolean) {
   const view = React.useRef<ScrollViewInstance>(null);
-  const at = React.useRef<Area>({ content: 0, height: 0, top: 0 });
+  const at = React.useRef<Area>({ content: 0, height: 0, top: 0, seen: 0 });
   const [area, setArea] = React.useState(at.current);
-  const { content, height, top } = area;
+  const { content, height, top, seen } = area;
   const moved = (change: Partial<Area>): void => {
-    at.current = { ...at.current, ...change };
-    setArea(at.current);
-    if (at.current.content > 0 && at.current.height > 0 && !below(at.current)) atEnd();
+    const next = { ...at.current, ...change };
+    if (drawn && next.height > 0) next.seen = Math.max(next.seen, next.top + next.height);
+    at.current = next;
+    setArea(next);
   };
   const to = (y: number): void => view.current?.scrollTo({ y, animated: true });
   return {
@@ -37,6 +40,7 @@ export function useScrollArea(atEnd: () => void) {
     height,
     scrolls: height > 0 && content - height > 1,
     more: below(area),
+    read: content > 0 && height > 0 && content - seen <= 1,
     to,
     down: () => to(top + height * 0.8),
     props: {

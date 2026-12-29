@@ -5,7 +5,7 @@
 // into the owning chat as a `chat.input` → the agent's reply closes it.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -298,10 +298,14 @@ describe('pads', () => {
             name: 'Source',
             app: 'Patch',
             chatId: 'c1',
-            screens: [{ name: 'Chat', html: PAGE }],
+            screens: [
+              { name: 'Chat', html: `${PAGE}<a href="/pads/p/w.abc.1.${'x'.repeat(43)}/">x</a>` },
+            ],
           },
         })
       ).json();
+      const kept = readFileSync(join(dir, 'pads', src.id, 'files', 'cap-chat.html'), 'utf8');
+      expect(kept).toBe(`${PAGE}<a href="/pads/p//">x</a>`);
       const from = await built.app.inject({
         method: 'POST',
         url: '/api/pads',

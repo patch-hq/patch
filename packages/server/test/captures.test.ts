@@ -3,10 +3,11 @@
 // not stop every later capture and read.
 
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CaptureStore } from '../src/captures.js';
+import { createLinks } from '../src/links.js';
 
 const body = {
   surface: 'web' as const,
@@ -23,6 +24,21 @@ describe('CaptureStore', () => {
     writeFileSync(join(dir, '.DS_Store'), 'x');
     const added = store.add(body, 2000);
     expect(store.list()[0]!.id).toBe(added.id);
+  });
+
+  it('gives the agent the page with none of the links the person’s app holds', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-captures-'));
+    const token = createLinks(Buffer.alloc(32, 7)).mint({
+      resource: 'pad|p1',
+      scope: 'write',
+      rev: 1,
+      expiresAt: Date.now() + 60_000,
+    });
+    const src = `/pads/p1/${token}/index.html`;
+    const { id } = new CaptureStore(dir).add({ ...body, html: `<iframe src="${src}">Hi</iframe>` });
+    expect(readFileSync(join(dir, id, 'page.html'), 'utf8')).toBe(
+      '<iframe src="/pads/p1//index.html">Hi</iframe>',
+    );
   });
 
   it('a capture is in place whole or not at all', () => {

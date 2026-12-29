@@ -77,17 +77,26 @@ wanted() {
   done) | LC_ALL=C sort > "$work/wanted"
 }
 differs() { LC_ALL=C comm "$1" "$work/wanted" <(cut -d' ' -f1-3 "$work/held" | LC_ALL=C sort) | cut -d' ' -f1; }
-# All of a release uploads in under a minute, but now and then GitHub leaves one file hanging for
-# five. Each upload that runs out of time gives the next one twice as long, in case GitHub is slow.
-limit=120
-upload() {
-  local status=0
-  timeout "$limit" gh release upload "$tag" "$@" --repo "$GITHUB_REPOSITORY" --clobber || status=$?
-  [ "$status" -ne 124 ] || {
-    echo "the upload was not done in $limit seconds" >&2
-    limit=$((limit * 2))
-  }
+# The largest file takes some twenty seconds, but often GitHub leaves one hanging for minutes. So
+# each has a limit of its own, and the others go on meanwhile. After one runs out of time the next
+# attempt has twice as long, in case GitHub is slow.
+limit=60
+upload_one() {
+  local file=$1 limit=$2 to=$3 name status=0
+  name=$(basename "$file")
+  timeout "$limit" gh api -X POST "$to?name=$(jq -rn --arg name "$name" '$name | @uri')" \
+    -H 'Content-Type: application/octet-stream' --input "$file" --silent || status=$?
+  [ "$status" -ne 124 ] || echo "$name was not uploaded in $limit seconds" >&2
   return "$status"
+}
+export -f upload_one
+upload() {
+  # shellcheck disable=SC2016 # for the shell xargs starts
+  printf '%s\0' "$@" | xargs -0 -n 1 -P 5 bash -c 'upload_one "$3" "$1" "$2"' _ \
+    "$limit" "https://uploads.github.com/$api/$id/assets" || {
+    ! grep -q "not uploaded in $limit seconds" "$work/error" || limit=$((limit * 2))
+    return 1
+  }
 }
 # Picks up wherever an attempt before it stopped.
 fill() {

@@ -134,7 +134,7 @@ export class AddressStore {
     assertValidAddressId(input.id);
     if (this.cache.has(input.id)) throw new Error(`address exists: ${input.id}`);
     const arms = armsHandshake({ handshake: input.handshake, secret: input.secret });
-    if (arms && by.unasked) throw new NeedsPersonError();
+    if (arms && !by.person && !by.asked) throw new NeedsPersonError();
     const now = this.nowMs();
     const address: WebhookAddress = {
       id: input.id,

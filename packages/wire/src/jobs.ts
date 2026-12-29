@@ -1265,8 +1265,8 @@ export type JobPatchBody = z.infer<typeof JobPatchBody>;
 /** Who is changing what reaches a job: anyone but a person drops its full access (spec/08 § Outside content). */
 export interface ChangedBy {
   person: boolean;
-  /** Neither a person nor an agent a person was asked about: a terminal's or a local sign-in, which is a file. */
-  unasked?: boolean;
+  /** An agent's call that was judged, and asked about where it had to be. A sign-in kept in a file is not one. */
+  asked?: boolean;
 }
 
 /**

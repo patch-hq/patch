@@ -10,15 +10,7 @@
 // showing a blank frame.
 
 import React from 'react';
-import {
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { randomUUID } from 'expo-crypto';
@@ -43,7 +35,8 @@ import { heldTo } from '../../src/lib/heldWebView';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
-import { padBadge, padLinkTarget } from '../../src/lib/pads';
+import { openUntappedLink } from '../../src/lib/openLink';
+import { padBadge } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { errorCopy } from '@patch/wire';
 import { confirmDestructive } from '../../src/lib/dialogs';
@@ -291,15 +284,7 @@ export default function PadScreen(): React.ReactElement {
           javaScriptEnabled
           domStorageEnabled
           // A link in a screen asks for a new window; it opens in the browser, not in here.
-          onOpenWindow={(e) => {
-            try {
-              void Linking.openURL(padLinkTarget(e.nativeEvent.targetUrl)).catch((err: Error) =>
-                useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err }),
-              );
-            } catch (err) {
-              useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err as Error });
-            }
-          }}
+          onOpenWindow={(e) => openUntappedLink(e.nativeEvent.targetUrl)}
           onLoad={() => markPadOpened(padId)}
           onError={(e) => setFrameError(e.nativeEvent.description)}
           onHttpError={(e) =>
