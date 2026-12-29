@@ -4,8 +4,7 @@ set -euo pipefail
 
 # Kept by a run on main (action.yml): these and Playwright's own, all of them, so no mirror is needed.
 if [ "${KEPT_DEBS:-}" = true ]; then
-  sudo DEBIAN_FRONTEND=noninteractive dpkg -i /opt/ci-debs/*.deb
-  exit
+  exec bash "$(dirname "$0")/kept-debs.sh" install /opt/ci-debs
 fi
 
 # Runners have been failing to resolve every *.ubuntu.com name (azure.archive,
