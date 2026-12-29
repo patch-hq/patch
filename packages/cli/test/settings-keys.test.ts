@@ -11,6 +11,7 @@ import { settingPatch } from '../src/commands/settings.js';
 const top = (path: string): string => path.split('.')[0] ?? path;
 
 const RETIRED = new Set<string>([
+  'cleanupPeriodDays',
   'sweepMessagesPerChat',
   'sweepPrompt',
   'sweepModel',

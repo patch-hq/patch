@@ -114,7 +114,7 @@ describe('archived-session-history-days', () => {
       entriesOf('chats', 'web', base)
         .find((sec) => sec.title === 'Cleanup')
         ?.entries.map((e) => e.id),
-    ).toEqual(['cleanup-period-days', 'archived-session-history-days', 'session-history']);
+    ).toEqual(['archived-session-history-days', 'session-history']);
   });
 
   it('is part of the shared settings, off by default, and bounded', () => {
@@ -135,7 +135,7 @@ describe('archived-session-history-days', () => {
 describe('validateNumber', () => {
   const seconds = SETTINGS['question-expiry-seconds'] as NumberEntry;
   const threshold = SETTINGS['direct-vad-threshold'] as NumberEntry;
-  const cleanup = SETTINGS['cleanup-period-days'] as NumberEntry;
+  const cleanup = SETTINGS['archived-session-history-days'] as NumberEntry;
   const logprob = SETTINGS['stt-logprob'] as NumberEntry;
   const window = SETTINGS['manager-context-window'] as NumberEntry;
 
@@ -222,9 +222,6 @@ describe('describeValue', () => {
     expect(
       describeValue(SETTINGS['question-expiry-seconds'], with_({ questionExpirySeconds: 60 })),
     ).toBe('60 seconds');
-    expect(describeValue(SETTINGS['cleanup-period-days'], with_({ cleanupPeriodDays: 0 }))).toBe(
-      'Never',
-    );
     expect(describeValue(SETTINGS['manager-wake-mode'], with_({ managerWake: 'each' }))).toBe(
       'Each one',
     );

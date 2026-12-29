@@ -2167,32 +2167,8 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
-  it('applies the settings after the startup cleanup step when the first snapshot turns cleanup off', async () => {
-    const boot = await bootMain();
-    try {
-      await boot.fakeServer.waitForAuthed();
-      boot.fakeServer.send({
-        type: 'settings.snapshot',
-        hostId: 'd1',
-        version: 45,
-        settings: {
-          ...DEFAULT_SHARED_SETTINGS,
-          cleanupPeriodDays: 0,
-          smallJobModels: ['m3'],
-        },
-        secrets: { claude: [], codex: [], providerKeys: {} },
-      } as WireEvent);
-      const hostJson = (): Record<string, unknown> =>
-        JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
-      await waitFor(() => hostJson()['smallJobModels'] !== undefined);
-      expect(hostJson()['smallJobModels']).toEqual(['m3']);
-    } finally {
-      await boot.cleanup();
-    }
-  }, 30_000);
-
-  // spec/02 § Session history: the same startup step as the old-chat cleanup clears the provider data of chats
-  // archived for `archivedSessionHistoryDays`, whether or not the chat cleanup itself is on.
+  // spec/02 § Session history: the startup cleanup clears the provider data of chats archived for
+  // `archivedSessionHistoryDays`.
   describe('startup clear of archived chats’ session history', () => {
     const DAY_MS = 24 * 3_600_000;
     async function withArchivedChat(archivedDaysAgo: number, archivedSessionHistoryDays: number) {
@@ -2217,7 +2193,6 @@ describe('src/index.ts main() — full host boot', () => {
           version: 46,
           settings: {
             ...DEFAULT_SHARED_SETTINGS,
-            cleanupPeriodDays: 0,
             archivedSessionHistoryDays,
           },
           secrets: { claude: [], codex: [], providerKeys: {} },

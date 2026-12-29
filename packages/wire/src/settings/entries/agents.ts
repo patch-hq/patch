@@ -11,7 +11,6 @@ import { AUTO_JOB_LABEL } from '../../autoJobs.js';
 import { HANDS_FREE_FOLLOW_UP_CHOICES } from '../../audio.js';
 import {
   CONTEXT_NOTES_LABELS,
-  DEFAULT_CLEANUP_PERIOD_DAYS,
   MANAGER_WAKE_INTERVAL_CHOICES,
   NEEDS_YOU_REMINDER_CHOICES,
 } from '../../events.js';
@@ -87,14 +86,6 @@ export const AGENT_ENTRIES = {
   }),
   'background-account-select': custom({ label: 'Account' }),
   'small-job-models-input': custom({ label: 'Models' }),
-  'cleanup-period-days': number({
-    path: 'cleanupPeriodDays',
-    label: 'Delete old chats and worktrees after',
-    unit: 'days',
-    min: 1,
-    default: DEFAULT_CLEANUP_PERIOD_DAYS,
-    off: { value: 0, label: 'Never' },
-  }),
   'archived-session-history-days': number({
     path: 'archivedSessionHistoryDays',
     label: 'Keep session history for archived chats',

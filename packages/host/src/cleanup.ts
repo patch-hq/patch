@@ -1,6 +1,5 @@
-// Startup cleanup (`cleanupPeriodDays`, shared setting). Mirrors Claude Code's
-// own `cleanupPeriodDays`, but covers only the git worktrees Patch's chats leave
-// behind, wherever they live (.claude/worktrees, /tmp, ~/wt ...): 1-12 GB each.
+// Startup cleanup of the git worktrees Patch's chats leave behind, wherever
+// they live (.claude/worktrees, /tmp, ~/wt ...): 1-12 GB each.
 // Chats themselves are kept forever (spec/04).
 //
 // NO FALLBACK: a worktree is removed only when every check positively says it
