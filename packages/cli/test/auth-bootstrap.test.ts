@@ -33,7 +33,7 @@ test('bootstrap presents the server’s local secret, and stops without one', ()
   assert.match(SRC, /if \(!localSecret\) \{\s+throw new Error/);
   assert.match(
     SRC,
-    /if \(!\['127\.0\.0\.1', 'localhost', '\[::1\]'\]\.includes\(hostname\)\) \{\s+throw new Error/,
+    /if \(!isThisMachine\(serverUrl\)\) \{\s+throw new Error/,
     'the secret is sent to this machine only',
   );
 });

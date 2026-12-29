@@ -23,7 +23,7 @@
         tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Cleartext is allowed for a server on the home network; SetupActivity warns of
-         such an address when it asks on the TV. -->
+         such an address when it asks on the TV, and refuses one on the internet. -->
     <application
         android:allowBackup="false"
         android:banner="@drawable/banner"

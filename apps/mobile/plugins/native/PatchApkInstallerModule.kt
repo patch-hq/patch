@@ -19,7 +19,7 @@ import java.io.File
 import java.security.MessageDigest
 import kotlin.concurrent.thread
 
-/** Installs a new build of this app over itself (spec/11 § Mobile updates, src/lib/apkInstall.ts). */
+/** Installs a new build of this app, or Patch Voice beside it (spec/11 § Mobile updates, src/lib/apkInstall.ts). */
 class PatchApkInstallerModule(private val ctx: ReactApplicationContext) :
   ReactContextBaseJavaModule(ctx) {
 
@@ -33,14 +33,14 @@ class PatchApkInstallerModule(private val ctx: ReactApplicationContext) :
     promise.resolve(digest.digest().joinToString("") { "%02x".format(it) })
   }
 
-  /** Resolves if the user declines; a finished install replaces this process. */
+  /** Resolves if the user declines; a finished install of this app replaces this process. */
   @ReactMethod
-  fun install(uri: String, promise: Promise) = inBackground(promise) {
+  fun install(uri: String, packageName: String, promise: Promise) = inBackground(promise) {
     val activity = checkNotNull(ctx.currentActivity) { "Patch is not on screen to ask for the install" }
     val installer = ctx.packageManager.packageInstaller
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-    // Whatever the file is, it can only ever replace this app.
-    params.setAppPackageName(ctx.packageName)
+    // Whatever the file is, Android installs it only as this package.
+    params.setAppPackageName(packageName)
     installer.openSession(installer.createSession(params)).use { session ->
       val apk = fileOf(uri)
       session.openWrite("update.apk", 0, apk.length()).use { out ->

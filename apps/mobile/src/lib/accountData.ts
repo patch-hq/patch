@@ -1,6 +1,7 @@
 // Whose data is on this phone (spec/12 § Whose data it is): the shared rule in `@patch/client`, with what is the
 // phone's own to drop besides stored keys: transcripts waiting to be written, and the files the account left in the cache.
 
+import * as ed from '@noble/ed25519';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   isOtherAccount,
@@ -10,6 +11,7 @@ import {
   signOutWarning,
 } from '@patch/client';
 import { DEVICE_KEYS, claimsOf, loadCredential, saveCredential } from './credential';
+import { base64UrlToBytes } from './deviceKey';
 import { discardPendingTranscripts } from './transcriptCache';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
@@ -48,9 +50,27 @@ export async function signOutQuestion(message: string): Promise<string> {
   }
 }
 
-/** Pair with `jwt`. Unless it is the account whose data is here, that account is left first. */
-export async function pairCredential(jwt: string): Promise<void> {
+/** The account `jwt` names, once its signature is that account's own: the id is its public key. */
+function accountThatSigned(jwt: string): string {
+  const [header, payload, signature = ''] = jwt.split('.');
   const account = claimsOf(jwt)?.accountId;
+  try {
+    const body = new TextEncoder().encode(`${header}.${payload}`);
+    if (account && ed.verify(base64UrlToBytes(signature), body, base64UrlToBytes(account))) {
+      return account;
+    }
+  } catch {
+    // Not a key or a signature at all.
+  }
+  throw new Error('This server’s credential is not signed by the account it names');
+}
+
+/**
+ * Pair with `jwt`. Unless it is the account whose data is here, that account is left first: any
+ * server can write that account's name, so the signature is what says it is.
+ */
+export async function pairCredential(jwt: string): Promise<void> {
+  const account = accountThatSigned(jwt);
   if (isOtherAccount(account)) await leaveAccount();
   setOwner(account);
   saveCredential(jwt);

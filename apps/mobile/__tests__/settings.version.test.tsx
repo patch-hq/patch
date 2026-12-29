@@ -30,6 +30,7 @@ import { api } from '../src/api/rest';
 import { __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { getLastCheckedAt, runUpdateCheck } from '../src/lib/updateCheck';
+import { thisApp } from '../src/lib/appVariant';
 import type { PublishedApk } from '../src/lib/updateCheck';
 import { refreshPublishedApk, usePublishedApkStore } from '../src/lib/publishedApk';
 import { installApk, useApkInstallStore } from '../src/lib/apkInstall';
@@ -101,6 +102,7 @@ const REPORT: VersionReport = {
 
 /** A published build on another native runtime: only installing reaches it. */
 const NEEDS_INSTALL: PublishedApk = {
+  app: thisApp(),
   version: '0.1.1',
   file: 'patch-0.1.1.apk',
   url: 'https://example.test/patch.apk',

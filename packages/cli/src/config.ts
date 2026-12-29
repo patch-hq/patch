@@ -52,6 +52,16 @@ export function credentialFilePath(): string {
   return join(configHomeDir(), 'credential.jwt');
 }
 
+/** The origin of the server that issued the credential. */
+export function credentialServerPath(): string {
+  return join(configHomeDir(), 'credential.server');
+}
+
+/** Whether `url` is an address on this machine, so nothing sent to it crosses a network. */
+export function isThisMachine(url: string): boolean {
+  return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname);
+}
+
 /**
  * Mirrors the host's `defaultSocketPath`: `<home>/host.sock` on Unix, a named
  * pipe keyed by the home on Windows. The two must agree, so the host test and

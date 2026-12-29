@@ -25,9 +25,38 @@ export function isVoiceApp(): boolean {
   return Application.applicationId === VOICE_APP_ID;
 }
 
+/** One of the two apps, as a release publishes it (`11-deployment.md` § Mobile updates). */
+export interface PublishedApp {
+  /** Its application id, the only package its APK may install as. */
+  id: string;
+  name: string;
+  /** The file describing its latest APK. */
+  sidecar: string;
+  /** The stem of the APK's file name: `<stem>-<version>.apk`. */
+  stem: string;
+}
+
+const PATCH: PublishedApp = {
+  id: 'dev.patchhq.app',
+  name: 'Patch',
+  sidecar: 'android-latest.json',
+  stem: 'patch',
+};
+export const PATCH_VOICE: PublishedApp = {
+  id: VOICE_APP_ID,
+  name: 'Patch Voice',
+  sidecar: 'android-voice-latest.json',
+  stem: 'patch-voice',
+};
+
+/** The app this bundle is running in. */
+export function thisApp(): PublishedApp {
+  return isVoiceApp() ? PATCH_VOICE : PATCH;
+}
+
 /** What the app is called to the person using it. */
 export function appName(): string {
-  return isVoiceApp() ? 'Patch Voice' : 'Patch';
+  return thisApp().name;
 }
 
 /** The `clientType` this app declares at pairing and in its hello. */
@@ -48,22 +77,6 @@ export function homeRoute(): '/voice' | '/(tabs)/chats' {
 /** Where the app goes when it is not paired, or is signed out. */
 export function unpairedRoute(): '/voice/first-run' | '/pair' {
   return isVoiceApp() ? '/voice/first-run' : '/pair';
-}
-
-/**
- * The published-build sidecar this app reads for a new APK
- * (`11-deployment.md` § Mobile updates), and the name the install row and
- * notification use for it.
- */
-export function apkSidecar(): { sidecar: string; alias: string } {
-  return isVoiceApp()
-    ? { sidecar: 'android-voice-latest.json', alias: 'patch-voice.apk' }
-    : { sidecar: 'android-latest.json', alias: 'patch.apk' };
-}
-
-/** The stem of the APK's file name: `patch-<version>.apk`, `patch-voice-<version>.apk`. */
-export function apkStem(): string {
-  return isVoiceApp() ? 'patch-voice' : 'patch';
 }
 
 /** Where a call's chat is shown: its chat screen, or in Patch Voice the call screen. */
