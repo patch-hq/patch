@@ -101,11 +101,33 @@ test('package.json and data files run the package and all that depend on it', ()
   assert.equal(run('packages/host/test/fixture.json')['@patch/host'], 'all');
 });
 
+test("a package's test data runs that package, and the tests elsewhere that read it", () => {
+  const files = new Map(Object.entries(REPO));
+  files.set('packages/wire/test/golden/index.ts', 'readFileSync(join(DIR, `${key}.txt`));\n');
+  files.set('packages/wire/src/c.ts', '// kept in compat/contract.json\nexport const c = 1;\n');
+  files.set('packages/host/test/c.test.ts', "import '../../wire/src/c.js';\n");
+  files.set('packages/host/test/gold.test.ts', "import '../../wire/test/golden/index.js';\n");
+  files.set('packages/server/test/named.test.ts', "read('contract.json');\n");
+  const got = (...changed) => affectedTests(buildGraph(files), changed);
+  assert.deepEqual(got('packages/wire/test/golden/prompts/a.txt'), {
+    ...DISK,
+    '@patch/host': ['test/disk.test.ts', 'test/gold.test.ts'],
+  });
+  // A comment that names it reads nothing.
+  assert.deepEqual(got('packages/wire/compat/contract.json'), {
+    ...DISK,
+    '@patch/server': ['test/named.test.ts'],
+  });
+});
+
 test('css, the native app and the release scripts run only the tests that lead to them', () => {
   assert.deepEqual(run('packages/web/src/app.css')['@patch/web'], ['src/App.test.tsx']);
   assert.deepEqual(run('apps/mobile/android/app/build.gradle'), DISK);
   assert.deepEqual(run('scripts/tool.mjs'), DISK);
   assert.deepEqual(run('site/index.html'), DISK);
+  assert.deepEqual(run('release/a.pub'), DISK);
+  assert.deepEqual(run('testing/cycle/run.sh'), DISK);
+  assert.deepEqual(run('scripts/lib/browser-share.mjs'), DISK);
 });
 
 test("a small package's own test runs no other package's; what its tests share still does", () => {
