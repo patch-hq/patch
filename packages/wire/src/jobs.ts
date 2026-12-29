@@ -800,7 +800,7 @@ export function inRunWindow(window: RunWindow, nowMs: number): boolean {
 /** A concurrency limit is a count of simultaneous fires — at least one. */
 export const Concurrency = z.number().int().min(1);
 
-/** How long a fire's chat may hold its concurrency slot — whole minutes, at least one. */
+/** Retired: how long a fire's chat could hold its slot. Older apps still send it; it is accepted and ignored. */
 export const TimeoutMinutes = z.number().int().min(1);
 
 /** Fires every job may start in a rolling hour unless it sets its own `fireBudget` (spec/08 § Fire budget). */
@@ -898,7 +898,7 @@ export const Job = z
     concurrency: Concurrency.optional(),
     /** Hours fires may start in; outside them a fire is held (`RunWindow`). */
     window: RunWindow.optional(),
-    /** Minutes a fire's chat may hold its slot before it is stopped (default 240). */
+    /** Retired: accepted from older builds, never acted on, and dropped when the job is saved. */
     timeoutMinutes: TimeoutMinutes.optional(),
     /** Parallel / queue / append (`Queueing`). Not combinable with `concurrency`. */
     queueing: Queueing.optional(),
@@ -1103,6 +1103,7 @@ export const JobCreateBody = z
     gate: JobGate.nullable().optional(),
     action: JobAction,
     concurrency: Concurrency.optional(),
+    /** Retired: accepted from older builds and ignored. */
     timeoutMinutes: TimeoutMinutes.optional(),
     /** `null` is accepted so the editor's one body shape serves create and patch. */
     window: RunWindow.nullable().optional(),
@@ -1148,7 +1149,7 @@ export const JobPatchBody = z
     action: JobAction.optional(),
     /** `null` removes the limit; omitted leaves it as it is. */
     concurrency: Concurrency.nullable().optional(),
-    /** `null` goes back to the default; omitted leaves it. */
+    /** Retired: accepted from older builds, `null` included, and ignored. */
     timeoutMinutes: TimeoutMinutes.nullable().optional(),
     /** `null` removes the run window; omitted leaves it as it is. */
     window: RunWindow.nullable().optional(),

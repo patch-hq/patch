@@ -312,22 +312,6 @@ export class Outcomes {
     });
   }
 
-  slotTimedOut(f: LiveFire, boundMs: number, stopWaits: boolean): void {
-    const chatId = chatKey(f);
-    this.o.logs.appendRun({
-      ts: this.o.nowMs(),
-      jobId: f.jobId,
-      status: 'slot-timeout',
-      trigger: f.trigger,
-      error: `chat ${chatId} held a concurrency slot for ${boundMs}ms without finishing — ${stopWaits ? 'the chat will be stopped when its host is back, and ' : 'the chat was stopped and '}the slot released so the job's queue could move`,
-      action: { type: actionTypeOf(f), chatId, ...where(f.delivery.hostId, f.delivery.folder) },
-    });
-    this.o.logger.error(
-      { jobId: f.jobId, chatId, slotTimeoutMs: boundMs },
-      'jobs: concurrency slot held past the bound by a chat that never finished, released',
-    );
-  }
-
   /**
    * A chat a job spawned errored after its fire was recorded `ok`. Chats nobody's
    * job owns are ignored: the dispatcher only speaks for its own fires.

@@ -437,7 +437,6 @@ describe('More options', () => {
     serve([
       makeJob({
         id: 'j4',
-        timeoutMinutes: 30,
         oneOff: true,
         action: {
           type: 'spawn',
@@ -488,7 +487,7 @@ describe('More options', () => {
     });
   });
 
-  it('keeps what the form no longer draws: goals, loop, longest run, the check’s time limit and a zone of its own', async () => {
+  it('keeps what the form no longer draws: goals, loop, the check’s time limit and a zone of its own, and sends nothing for a retired time limit', async () => {
     const odd = makeJob({
       id: 'j7',
       name: 'Odd',

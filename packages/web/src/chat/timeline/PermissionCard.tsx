@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import { isLogged, loggedOf } from '@patch/wire/rows';
 import {
@@ -99,7 +99,6 @@ export function PermissionCard({
     onPermission(requestId, true);
     changeNow('chat.settings', { chatId, permissionMode: 'bypassPermissions' });
   }
-  // The number keys fire only while the card is focused.
   const resolved = entry.permissionResolved;
   // After approval the card is the only thing on screen for this command until it finishes, so it follows the matching tool call.
   const runState = useChatStore((s) =>
@@ -108,16 +107,10 @@ export function PermissionCard({
       : null,
   );
   const pendingApprovalCount = useContext(PendingApprovalCountContext);
-  const cardRef = useRef<HTMLDivElement>(null);
-  // Auto-focus the card the moment a permission is shown so the number chords fire immediately.
-  useEffect(() => {
-    if (!resolved && entry.requestId) {
-      cardRef.current?.focus();
-    }
-  }, [resolved, entry.requestId]);
   const [denying, setDenying] = useState(false);
   const [denyReason, setDenyReason] = useState('');
   const offerAll = pendingApprovalCount > 1;
+  // The card never takes focus itself, so its number keys fire only once the person has selected it.
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void {
     if (!entry.requestId || resolved) return;
     // Typing a reason must not fire the number shortcuts.
@@ -138,7 +131,6 @@ export function PermissionCard({
   }
   return (
     <div
-      ref={cardRef}
       className={`permission${resolved ? ` resolved resolved-${resolved}` : ''}`}
       data-testid="permission"
       data-seq={entry.seq}

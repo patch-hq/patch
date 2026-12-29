@@ -78,7 +78,7 @@ export interface RunLogEntry {
    * successes - which is exactly how nine app-update fires were lost to a
    * usage limit on 2026-08-26 without anything noticing for two days.
    *
-   * `queued` / `slot-timeout` belong to the concurrency gate (spec/08 §
+   * `queued` belongs to the concurrency gate (spec/08 §
    * Concurrency). A fire held behind the limit is recorded twice — `queued`
    * when it queues and its real outcome when it finally dispatches — so a
    * job's history shows the wait rather than an unexplained gap. The

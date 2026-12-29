@@ -152,7 +152,6 @@ export function planFire(
     delivery,
     ...(scope !== undefined ? { scope } : {}),
     ...(limit !== undefined ? { limit } : {}),
-    ...(job.timeoutMinutes !== undefined ? { timeoutMs: job.timeoutMinutes * 60_000 } : {}),
     // One fire is one row, so the gate's reason rides along to the row the action writes.
     ...(gated !== undefined && gated.gateOutput.length > 0 ? { gateOutput: gated.gateOutput } : {}),
   };

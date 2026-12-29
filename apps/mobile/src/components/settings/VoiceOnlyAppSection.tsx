@@ -1,8 +1,8 @@
 // Settings → Voice calls → Voice-only app (spec/07 § Voice-only app → Setting it up;
 // design/voice-only-app/main-settings.html): the address Patch Voice reaches this
 // server at, each paired Patch Voice with Revoke, and Set up on this phone, which
-// opens a pairing window and hands its code to Patch Voice through the
-// `patch-voice://pair` link. When Patch Voice is not installed, it says so and
+// opens a pairing window and hands its code to Patch Voice
+// (src/lib/voiceHandover.ts). When Patch Voice is not installed, it says so and
 // offers the APK from the server's latest release.
 
 import { usePreferencesStore } from '@patch/client';
@@ -12,7 +12,7 @@ import { Linking } from 'react-native';
 import { encodePairingUri } from '@patch/wire';
 import { api } from '../../api/rest';
 import { apiUrl, getRoute } from '../../config';
-import { buildVoicePairLink } from '../../lib/voiceLink';
+import { handToVoiceApp, voiceAppMissing } from '../../lib/voiceHandover';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
 import { agoLabel } from './hostSend';
@@ -29,23 +29,13 @@ export const VOICE_APK_PATH = '/api/download/patch-voice.apk';
  * device should reach it (`10-auth.md` § Surface linking) — unless the account has
  * given Patch Voice an address of its own, which is the one it must use.
  */
-function voiceAppPairingCode(issued: { nonce: string; uri?: string }, address: string): string {
-  return address.trim() === ''
-    ? buildPairingPayload(issued)
-    : encodePairingUri({ nonce: issued.nonce, server: address.trim() });
-}
-
-/** The Voice-only app link for `issued`, as Set up on this phone opens it. */
-export function voiceAppSetupLink(
+export function voiceAppPairingCode(
   issued: { nonce: string; uri?: string },
   address: string,
 ): string {
-  return buildVoicePairLink(voiceAppPairingCode(issued, address));
-}
-
-/** Whether an `openURL` failure means no app answers the link (Android: "Unable to open URL"). */
-function notInstalled(e: unknown): boolean {
-  return /unable to open url|no activity found|not installed/i.test((e as Error).message ?? '');
+  return address.trim() === ''
+    ? buildPairingPayload(issued)
+    : encodePairingUri({ nonce: issued.nonce, server: address.trim() });
 }
 
 /** When it was last used: today with the time, else the day. */
@@ -83,18 +73,18 @@ function AddressField({ address }: { address: string }): React.ReactElement {
 function SetUp({ address }: { address: string }): React.ReactElement {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [missing, setMissing] = React.useState(false);
+  const [missing, setMissing] = React.useState<string | null>(null);
 
   const setUp = (): void => {
     setBusy(true);
     setError(null);
-    setMissing(false);
+    setMissing(null);
     api
       .voiceAppPairStart()
-      .then((issued) => Linking.openURL(voiceAppSetupLink(issued, address)))
+      .then((issued) => handToVoiceApp(voiceAppPairingCode(issued, address)))
       .catch((e: unknown) => {
-        if (notInstalled(e)) setMissing(true);
-        else setError((e as Error).message);
+        const say = voiceAppMissing(e) ? setMissing : setError;
+        say((e as Error).message);
       })
       .finally(() => setBusy(false));
   };
@@ -103,7 +93,7 @@ function SetUp({ address }: { address: string }): React.ReactElement {
     <>
       {missing ? (
         <Row
-          title="Patch Voice is not installed"
+          title={missing}
           testID="voice-app-missing"
           right={
             <SettingsButton

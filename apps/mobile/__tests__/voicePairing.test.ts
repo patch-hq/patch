@@ -12,7 +12,6 @@ vi.mock('../src/lib/deviceKey', () => ({ getOrCreateDeviceKeypair: () => ({ publ
 vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
 
 import { pairWithCode } from '../src/lib/pairing';
-import { buildVoicePairLink, parseVoicePairLink } from '../src/lib/voiceLink';
 import { helloFrame } from '../src/lib/hello';
 import { loadCredential } from '../src/lib/credential';
 import { useUiStore } from '../src/stores/uiStore';
@@ -65,14 +64,5 @@ describe('pairing', () => {
   it('refuses what is not a pairing code', async () => {
     await expect(pairWithCode('nope')).rejects.toThrow();
     expect(pairComplete).not.toHaveBeenCalled();
-  });
-
-  it('round-trips the patch-voice link', () => {
-    const link = buildVoicePairLink(code);
-    expect(link.startsWith('patch-voice://pair?code=')).toBe(true);
-    expect(parseVoicePairLink(link)).toBe(code);
-    expect(parseVoicePairLink('patch://pair?code=x')).toBeNull();
-    expect(parseVoicePairLink('patch-voice://pair?x=1')).toBeNull();
-    expect(() => buildVoicePairLink('junk')).toThrow();
   });
 });

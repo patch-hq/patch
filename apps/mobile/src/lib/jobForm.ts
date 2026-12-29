@@ -48,7 +48,6 @@ export const FIELD_ORDER: readonly FieldKey[] = [
   'concurrency',
   'queueKey',
   'group',
-  'timeout',
   'loop',
   'goals',
   'form',

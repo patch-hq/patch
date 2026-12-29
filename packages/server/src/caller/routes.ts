@@ -18,7 +18,7 @@
 // what the person is asked. A route that admits a host must say.
 
 import type { Scope } from './caller.js';
-import { asItself, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
+import { asItself, field, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -99,6 +99,9 @@ const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   scopes,
   agent: stance,
 });
+
+/** Tells a chat what the person marked or pressed Send on, which only the app they did it in can say. */
+const saidByThePerson = agent(['account'], 'never');
 
 export const ROUTES = {
   // Signing in, pairing and credentials
@@ -233,10 +236,7 @@ export const ROUTES = {
     ['account'],
     changeChat('Open an artifact'),
   ),
-  'POST /api/chats/:chatId/artifact/:artifactId/action': agent(
-    ['account'],
-    tells(changeChat('Send what was done on an artifact')),
-  ),
+  'POST /api/chats/:chatId/artifact/:artifactId/action': saidByThePerson,
   'GET /api/chats/:chatId/artifact/:artifactId/share': agent(['account'], readChat('files')),
   'PUT /api/chats/:chatId/artifact/:artifactId/share': agent(
     ['account'],
@@ -254,7 +254,7 @@ export const ROUTES = {
   'GET /api/pads/library': ['account'],
   'POST /api/pads': ['account'],
   'POST /api/pads/:id/screens': ['account'],
-  'POST /api/pads/:id/send': ['account'],
+  'POST /api/pads/:id/send': saidByThePerson,
   'POST /api/media/links': ['account'],
   'GET /api/pads/:id': ['account'],
   'PATCH /api/pads/:id': ['account'],
@@ -282,14 +282,20 @@ export const ROUTES = {
   'POST /api/padx/:id/:link/api/screens': 'public',
   'GET /api/views': ['account'],
   'GET /api/views/:id': ['account'],
-  'POST /api/views/:id/marks': ['account'],
-  'POST /api/views/:id/send': ['account'],
+  'POST /api/views/:id/marks': saidByThePerson,
+  'POST /api/views/:id/send': saidByThePerson,
   'DELETE /api/views/:id': ['account'],
   'POST /api/views/agent': agent(['account', 'host'], asItself),
   'GET /api/artifacts': ['account'],
   'GET /api/artifact-templates': agent(['account', 'host'], 'open'),
   'GET /api/artifact-templates/:id': agent(['account', 'host'], 'open'),
-  'POST /api/artifact-templates': agent(['account', 'host'], asItself),
+  // Every chat may make a page from it, so saving one tells them something.
+  'POST /api/artifact-templates': agent(
+    ['account', 'host'],
+    tells(({ body, chatId }) =>
+      field(body, 'chatId') === chatId ? { uses: [], shows: 'all' } : 'never',
+    ),
+  ),
   'POST /api/artifact-templates/:id/used': agent(['host'], asItself),
   'DELETE /api/artifact-templates/:id': ['account'],
   'GET /api/chats/:chatId/artifact/:artifactId/thumb': 'public',

@@ -39,8 +39,8 @@ import { withSessions } from './support/sessions.js';
  */
 function fakeHost(overrides: Record<string, unknown>): Daemon {
   return {
-    // The callers are ordinary chats, not subagents.
-    delegates: { isDelegate: () => false },
+    // The callers have every tool on.
+    disabledTools: () => undefined,
     chatState: new ChatStateMap(),
     // Every provider these fakes stand in for declares every capability.
     refuseUnlessCapable: () => false,

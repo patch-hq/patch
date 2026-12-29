@@ -1,4 +1,4 @@
-// A first pairing through the Patch Voice link lands on Chats with the chats listed.
+// A first pairing of Patch Voice lands on Chats with the chats listed.
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

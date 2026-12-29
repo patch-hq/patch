@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { RunningItem } from '@patch/wire';
 import { PROMPT_CATALOGUE, formatAgentReturn, patchToolId, spokenTime } from '@patch/wire';
-import * as routes from '@patch/wire/control';
 import { prompts } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
@@ -38,44 +37,37 @@ export interface DelegateSummary {
 /**
  * Tools a `patch_agent` subagent never gets, on top of whatever the user has
  * switched off for the chat (spec/02 § Background work: talking to the user is
- * the parent's job), each with the control route behind it, which the socket refuses a subagent.
+ * the parent's job).
  */
-const PARENTS_ONLY = {
-  patch_notify: routes.notify,
-  patch_report: routes.report,
-  patch_call: routes.placeCall,
-  patch_end_call: routes.endCall,
-  patch_switch_call: routes.switchCall,
-  patch_play_audio: routes.playCallAudio,
-  patch_speak: routes.notify,
-  patch_ask_human: routes.decide,
-  patch_decide: routes.decide,
-  patch_offer_feature: routes.offerFeature,
-  patch_decisions: routes.decisions,
-  patch_artifact: routes.artifact,
-  patch_pad_create: routes.pad,
-  patch_pad_update: routes.pad,
-  patch_pad_reply: routes.pad,
-  patch_pad_list: routes.pad,
-  patch_pad_collect: routes.pad,
-  patch_view_set: routes.view,
-  patch_view_patch: routes.view,
-  patch_view_read: routes.view,
-  patch_experimental_list: routes.experimentalList,
+export const DISALLOWED_PATCH_TOOLS = [
+  'patch_notify',
+  'patch_report',
+  'patch_call',
+  'patch_end_call',
+  'patch_switch_call',
+  'patch_play_audio',
+  'patch_speak',
+  'patch_ask_human',
+  'patch_decide',
+  'patch_offer_feature',
+  'patch_decisions',
+  'patch_artifact',
+  'patch_pad_create',
+  'patch_pad_update',
+  'patch_pad_reply',
+  'patch_pad_list',
+  'patch_pad_collect',
+  'patch_view_set',
+  'patch_view_patch',
+  'patch_view_read',
+  'patch_experimental_list',
   // A subagent's final reply IS its report: the host hands it to the parent.
   // Offering a way to "send it to the parent" (refused: there is no side
   // branch, and the parent is not addressable) let the child swap the report
   // for a note about the failure.
-  patch_send_back: routes.sendBack,
-  patch_send_to: routes.sendTo,
-};
-export const DISALLOWED_PATCH_TOOLS = Object.keys(PARENTS_ONLY).map(patchToolId);
-const PARENTS_ONLY_ROUTES = new Set(
-  Object.values(PARENTS_ONLY).map((r) => `${r.method} ${r.path}`),
-);
-
-export const isParentsOnly = (method: string, path: string | undefined): boolean =>
-  PARENTS_ONLY_ROUTES.has(`${method} ${path}`);
+  'patch_send_back',
+  'patch_send_to',
+].map(patchToolId);
 
 /** Appended to a `patch_agent` child's system prompt: its final reply already reaches the parent. */
 export const SUBAGENT_REPLY_INSTRUCTION = PROMPT_CATALOGUE.get('agent.subagent-reply').default;
