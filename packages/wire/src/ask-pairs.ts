@@ -26,6 +26,7 @@ export const ANSWER_TO = {
   'patch.folders.browse.request': 'patch.folders.browse.response',
   'patch.host_files.request': 'patch.host_files.response',
   'patch.mcp_app.request': 'patch.mcp_app.response',
+  'patch.session_history.request': 'patch.session_history.response',
   'patch.tts.request': 'patch.tts.response',
   'patch.voiceprint.request': 'patch.voiceprint.response',
   'patch.recurrence.translate.request': 'patch.recurrence.translate.response',
