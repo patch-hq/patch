@@ -2370,7 +2370,7 @@ function yieldToInstaller(): boolean {
     waitSeconds: HANDOVER_WAIT_SECONDS,
     appPid: 0,
     expectedVersion: '',
-    message: 'Patch is finishing an update… it will open by itself in a moment.',
+    state: 'finishing',
   });
   return true;
 }
@@ -2385,7 +2385,7 @@ function showUpdatingWindow(version: string): () => void {
     waitSeconds: HANDOVER_WAIT_SECONDS,
     appPid: process.pid,
     expectedVersion: version,
-    message: 'Updating Patch… it will reopen in a few seconds.',
+    state: 'updating',
   });
   return () => cancelUpdateWindow(pid);
 }

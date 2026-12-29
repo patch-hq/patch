@@ -5,7 +5,7 @@
 // screen) does the chord fall back to a voice note. Each such
 // composer registers its mic here so AppShell can reach it.
 
-import { stopForeignDictation } from '../stores/dictationSessionStore.js';
+import { stopForeignDictation, useDictationSessionStore } from '../stores/dictationSessionStore.js';
 
 /**
  * `at` is the gesture's event `timeStamp` (keyboard or pointer). A hold is
@@ -18,9 +18,17 @@ export interface ComposerMic {
 
 const mics = new Map<string, ComposerMic>();
 
+// A tap on a tab's mic whose composer is not mounted yet (the tab was in the
+// background): the composer takes it the moment it registers.
+let pendingTap: string | null = null;
+
 /** Register a composer's mic for `chatId`; returns the unregister. */
 export function registerComposerMic(chatId: string, mic: ComposerMic): () => void {
   mics.set(chatId, mic);
+  if (pendingTap === chatId) {
+    pendingTap = null;
+    tap(mic, performance.now());
+  }
   return () => {
     if (mics.get(chatId) === mic) mics.delete(chatId);
   };
@@ -28,6 +36,32 @@ export function registerComposerMic(chatId: string, mic: ComposerMic): () => voi
 
 export function composerMicFor(chatId: string): ComposerMic | undefined {
   return mics.get(chatId);
+}
+
+const tap = (mic: ComposerMic, at: number): void => {
+  mic.down(at);
+  mic.up(at);
+};
+
+/**
+ * The mic on `chatId`'s tab, clicked: starts dictating into that chat's
+ * composer, or ends the dictation already running into it. The caller brings
+ * the chat's tab to the front; a composer that is not mounted yet is started
+ * as it mounts.
+ */
+export function toggleChatDictation(chatId: string, at: number): void {
+  const session = useDictationSessionStore.getState().session;
+  if (
+    session?.target.kind === 'composer' &&
+    session.target.id === chatId &&
+    (session.phase === 'starting' || session.phase === 'listening')
+  ) {
+    session.controls.stop();
+    return;
+  }
+  const mic = mics.get(chatId);
+  if (mic) tap(mic, at);
+  else pendingTap = chatId;
 }
 
 // The composer a chord press went to, so its release goes to the same one.

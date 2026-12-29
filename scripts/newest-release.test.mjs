@@ -47,3 +47,8 @@ test('drafts and stable releases are not it', () => {
   const stable = ['v1.1.12', 'Patch 1.1.12', '2026-12-03T00:00:00Z'];
   assert.equal(newest(draft, stable, ten), 'dev-1.1.10 1.1.10');
 });
+
+test('a release that is not a build is not it, however new', () => {
+  const installer = ['install-1', 'Server installer', '2026-12-04T00:00:00Z'];
+  assert.equal(newest(installer, ten, nine), 'dev-1.1.10 1.1.10');
+});
