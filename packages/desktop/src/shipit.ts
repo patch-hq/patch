@@ -67,7 +67,7 @@ export function bundleIdOf(bundlePath: string): string {
 //
 // The window is update-window/window.js run by osascript, showing update-window.html.
 // The installer replaces the bundle they ship in, so they run from a copy the script
-// deletes when it ends.
+// deletes when it ends. What goes wrong in the window is in ~/Library/Logs/<label>.log.
 const WINDOW_FILES = ['window.js', 'update-window.html', 'fraunces.woff2', 'figtree.woff2'];
 
 // Waits while the old app is still quitting ($5, 0 for none) or ShipIt holds its PID,
@@ -86,7 +86,7 @@ if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then exit 0; fi
 echo $$ > "$lock"
 win=
 hide() { if [ -n "$win" ]; then kill "$win" 2>/dev/null; wait "$win" 2>/dev/null; fi; win=; }
-show() { hide; osascript -l JavaScript "$files/window.js" "$files" "$1" >"$files/answer" 2>/dev/null & win=$!; }
+show() { hide; osascript -l JavaScript "$files/window.js" "$files" "$1" >"$files/answer" 2>>"$HOME/Library/Logs/$label.log" & win=$!; }
 trap 'hide; rm -rf "$files" "$lock"' EXIT
 busy() { { [ "$oldpid" -gt 0 ] && kill -0 "$oldpid" 2>/dev/null; } || launchctl list "$label" 2>/dev/null | grep -q '"PID"'; }
 show "$state"

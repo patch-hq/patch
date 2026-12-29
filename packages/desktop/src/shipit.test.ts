@@ -112,7 +112,8 @@ function runHelper(o: { busy: boolean; answer?: string; expected: string; instal
   const home = mkdtempSync(join(tmpdir(), 'update-helper-'));
   try {
     const at = (name: string): string => join(home, name);
-    for (const dir of ['bin', 'files', 'Library/Caches']) mkdirSync(at(dir), { recursive: true });
+    for (const dir of ['bin', 'files', 'Library/Caches', 'Library/Logs'])
+      mkdirSync(at(dir), { recursive: true });
     for (const [name, body] of Object.entries(FAKES)) {
       writeFileSync(at(`bin/${name}`), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
     }
