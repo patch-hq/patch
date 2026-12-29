@@ -41,7 +41,7 @@ import { ProviderKeys } from './ProviderKeys';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { ReportProblem } from './ReportProblemSection';
 import { ScreensSection } from './devices/Screens';
-import { ServerInfoRows } from './ServerSection';
+import { ServerInfoRows, ServerMoveRow } from './ServerSection';
 import { TvSection } from './devices/Tv';
 import { TtsElevenLabsModel, TtsVoice } from './SpokenSpeech';
 import {
@@ -69,6 +69,7 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'model-endpoints': ModelEndpoints,
   'acp-agents': AcpAccounts,
   'server-info': ServerInfoRows,
+  'server-move': ServerMoveRow,
   'hosts-list': HostsList,
   'host-add': HostAdd,
   'devices-list': DevicesList,
