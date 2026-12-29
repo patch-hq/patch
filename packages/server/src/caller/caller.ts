@@ -128,10 +128,6 @@ const scopesOf = (s: { surfaceKind: SurfaceKind; surfaceId: string }): readonly 
 export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
   scopesOf(s).includes('person');
 
-/** Whether this surface is an app someone signed in to, Patch Voice and a screen included: no terminal, file or other hardware. */
-export const isApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
-  isPersonsApp(s) || s.surfaceKind === 'voice-app' || s.surfaceKind === 'screen';
-
 /** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */
 export const hasPersonsWord = (caller: AuthedCaller): boolean =>
   isPersonsApp(caller) || onBehalfOf(caller) !== undefined;
