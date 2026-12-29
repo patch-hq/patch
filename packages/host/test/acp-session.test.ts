@@ -116,6 +116,10 @@ async function ended(events: SessionEvent[]) {
   for (let i = 0; i < 200 && !events.some((e) => e.type === 'exited'); i++) await sleep(25);
 }
 
+/** An agent that did not open is still on its way out: its folder cannot be removed until it has gone. */
+const cleared = (t: ReturnType<typeof setup>) =>
+  vi.waitUntil(() => !existsSync(join(t.config.turnsDir, 'c1')), 5000);
+
 const said = (envs: SdkEnvelope[]) =>
   envs.filter((e) => e.type === 'assistant').map((e) => e.content);
 
@@ -260,8 +264,7 @@ describe('an ACP session', () => {
 
     t.registry.setConfigured([fakeAgent({ modes: { bypassPermissions: 'yolo' } })]);
     await expect(open(t)).rejects.toThrow(/runs only with bypass permissions/);
-    const left = () => existsSync(join(t.config.turnsDir, 'c1'));
-    await vi.waitUntil(() => !left(), 5000);
+    await cleared(t);
   }, 30_000);
 
   it('cannot continue a session on an agent that cannot reopen one, and says so', async () => {
@@ -274,6 +277,7 @@ describe('an ACP session', () => {
     await expect(open(t, { resumeSessionId: sessionId })).rejects.toThrow(
       /cannot reopen a saved session/,
     );
+    await cleared(t);
   }, 30_000);
 
   it('reports a quota refusal as a limit that is safe to run again, and a missing key as signed out', async () => {
