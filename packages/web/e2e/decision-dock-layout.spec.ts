@@ -289,6 +289,40 @@ test.describe('the dock covers the foot of the stream', () => {
   });
 });
 
+test('the scroll button keeps what is waiting on one line, however long', async ({ page }) => {
+  await seedChats(page, [{ id: CHAT, cards: [SHORT] }]);
+  await page.evaluate((chatId) => {
+    const w = window as unknown as {
+      __store: {
+        getState(): { hydrate(rows: unknown[]): void; chats: Record<string, object> };
+      };
+    };
+    const row = w.__store.getState().chats[chatId]!;
+    w.__store.getState().hydrate([
+      {
+        ...row,
+        decisions: [],
+        chatStatus: {
+          state: 'waiting_for_user',
+          since: 0,
+          waitingOn: 'handoff',
+          message:
+            'Plug the drive into the Mac under the desk, then unlock it with the key in the drawer',
+        },
+      },
+    ]);
+  }, CHAT);
+  await stream(page).evaluate((n) => (n.scrollTop = 0));
+  const button = page.getByTestId('scroll-to-bottom');
+  const words = page.getByTestId('scroll-down-request');
+  await expect(words).toContainText('Needs you');
+  const b = (await button.boundingBox())!;
+  const t = (await words.boundingBox())!;
+  expect(t.y).toBeGreaterThanOrEqual(b.y);
+  expect(t.y + t.height).toBeLessThanOrEqual(b.y + b.height);
+  expect(t.x + t.width).toBeLessThanOrEqual(b.x + b.width);
+});
+
 test.describe('two panes', () => {
   test.use({ viewport: { width: 1600, height: 800 } });
 
