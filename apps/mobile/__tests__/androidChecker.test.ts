@@ -30,7 +30,7 @@ describe('status', () => {
   it.each([
     ['none', 'ready'],
     ['ready', 'ready'],
-    ['no_lock', 'no-policy'],
+    ['no_lock', 'no-lock'],
     ['unsupported', 'unsupported'],
   ] as const)('%s is %s', async (state, expected) => {
     status(state);

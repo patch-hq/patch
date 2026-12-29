@@ -1,4 +1,4 @@
-import type { CheckKind } from '@patch/wire';
+import type { CheckKind, CheckState } from '@patch/wire';
 
 /** Why a check did not let something through. */
 export type CheckStop =
@@ -60,3 +60,24 @@ const ROUTE_WHAT: readonly [RegExp, string][] = [
 export const JOIN_WHAT = 'Ask to approve on this device';
 export const routeWhat = (path: string): string =>
   ROUTE_WHAT.find(([re]) => re.test(path.split('?')[0]!))?.[1] ?? 'Approve this change';
+
+/** The devices that are signed in but that nobody answers a card on. */
+const NEVER_APPROVES = new Set(['screen', 'voice-device', 'tv', 'terminal']);
+
+/** How a linked device approves. Null while no check is asked for, before the first is set up, and for a device nobody approves on. */
+export function approvesWith(
+  d: { surfaceId: string; surfaceKind: string },
+  check: CheckState | null,
+): string | null {
+  if (!check?.required || !check.setUp || NEVER_APPROVES.has(d.surfaceKind)) return null;
+  switch (check.devices.find((x) => x.surfaceId === d.surfaceId)?.kind) {
+    case 'p256':
+      return `Approves with ${d.surfaceKind === 'desktop' ? 'Touch ID' : 'fingerprint'}`;
+    case 'ed25519':
+      return 'Approves with password';
+    case 'webauthn':
+      return 'Approves with passkey';
+    case undefined:
+      return "Can't approve";
+  }
+}

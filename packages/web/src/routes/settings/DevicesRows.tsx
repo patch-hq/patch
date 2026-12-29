@@ -1,8 +1,14 @@
 // Settings → Devices: the surfaces linked to this account, and linking another.
 
-import { relativeTime, useCheckStore, usePreferencesStore } from '@patch/client';
+import {
+  approvesWith,
+  loadCheckState,
+  relativeTime,
+  useCheckStore,
+  usePreferencesStore,
+} from '@patch/client';
 import type { JSX } from 'react';
-import { useState, Fragment } from 'react';
+import { useEffect, useState, Fragment } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 
@@ -60,20 +66,6 @@ const KIND_LABEL: Record<string, string> = {
   tv: 'TV',
 };
 
-/** How a device approves, from the device check's list: its own words for the key it keeps. */
-function approves(d: LinkedDevice, kind: string | undefined): string {
-  if (kind === undefined) return "Can't approve";
-  const how =
-    kind === 'webauthn'
-      ? 'passkey'
-      : kind === 'ed25519'
-        ? 'password'
-        : d.surfaceKind === 'mobile'
-          ? 'fingerprint'
-          : 'Touch ID';
-  return `Approves with ${how}`;
-}
-
 export function DeviceRow({
   device: d,
   onRevoke,
@@ -86,12 +78,7 @@ export function DeviceRow({
   const check = useCheckStore((s) => s.server);
   const sub = [
     d.isCurrent ? 'This device' : (KIND_LABEL[d.surfaceKind] ?? d.surfaceKind),
-    check?.setUp &&
-    d.surfaceKind !== 'screen' &&
-    d.surfaceKind !== 'voice-device' &&
-    d.surfaceKind !== 'tv'
-      ? approves(d, check.devices.find((c) => c.surfaceId === d.surfaceId)?.kind)
-      : null,
+    approvesWith(d, check),
     extra ?? null,
     d.pushDead ? 'Notifications off' : null,
     d.presence ? presenceLine(d.presence) : null,
@@ -123,6 +110,11 @@ export function DeviceRow({
 /** The signed-in phones, browsers and desktops, with the way to link another (spec/10 § Surface linking). */
 export function DevicesListRows(): JSX.Element {
   const { devices, pushCount, revoke } = useDevices();
+  useEffect(() => {
+    loadCheckState().catch((e: Error) =>
+      useUiStore.getState().pushError(errorCopy.failed('permission'), { detail: e }),
+    );
+  }, []);
   const [linking, setLinking] = useState(false);
   const linked =
     devices?.filter(

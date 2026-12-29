@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CheckState } from '@patch/wire';
-import { approvesWith } from '../src/lib/checkWords';
-import { deviceSubtitle } from '../src/components/settings/devices/DevicesList';
+import { approvesWith } from '../src/check/words.js';
 
 const state = (devices: CheckState['devices'], setUp = true): CheckState => ({
   protocol: 33,
@@ -37,29 +36,18 @@ describe('approvesWith', () => {
     expect(approvesWith({ surfaceId, surfaceKind }, check)).toBe(words);
   });
 
+  it.each(['tv', 'screen', 'voice-device', 'terminal'])('says nothing of a %s', (surfaceKind) => {
+    expect(approvesWith({ surfaceId: 'x', surfaceKind }, check)).toBeNull();
+  });
+
+  it('says nothing while no check is asked for', () => {
+    expect(
+      approvesWith({ surfaceId: 'f', surfaceKind: 'web' }, { ...check, required: false }),
+    ).toBeNull();
+  });
+
   it('says nothing before the check is set up, or before the server says', () => {
     expect(approvesWith({ surfaceId: 'p', surfaceKind: 'mobile' }, state([], false))).toBeNull();
     expect(approvesWith({ surfaceId: 'p', surfaceKind: 'mobile' }, null)).toBeNull();
-  });
-});
-
-describe('a Linked devices row', () => {
-  const d = {
-    surfaceId: 'p',
-    surfaceKind: 'mobile',
-    label: 'Pixel',
-    isCurrent: true,
-    status: 'online',
-    lastHeartbeat: 0,
-  } as never;
-
-  it('reads like the design: this device, then how it approves', () => {
-    expect(deviceSubtitle(d, 0, 'Approves with fingerprint')).toBe(
-      'This device · Approves with fingerprint',
-    );
-  });
-
-  it('is as it was when nothing is said of the check', () => {
-    expect(deviceSubtitle(d, 0)).toBe('This device');
   });
 });

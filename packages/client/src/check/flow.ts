@@ -48,6 +48,11 @@ export async function refreshCheckState(): Promise<CheckState> {
   return server;
 }
 
+/** For a screen that lists who approves: nothing tells a device that another has set itself up. */
+export async function loadCheckState(): Promise<void> {
+  if ((await protocolKnown()) >= CHECK_PROTOCOL) await refreshCheckState();
+}
+
 /** The platform's checker if it can check now, else why not. */
 async function ready(state: CheckState): Promise<DeviceChecker | CheckStop> {
   const checker = deviceChecker();

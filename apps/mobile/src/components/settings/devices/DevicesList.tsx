@@ -2,8 +2,8 @@
 // device, which mints a pairing QR another phone scans (`POST /api/auth/pair/start`).
 
 import {
-  refreshCheckState,
-  serverChecks,
+  approvesWith,
+  loadCheckState,
   useCheckStore,
   usePreferencesStore,
   useScreenLoad,
@@ -17,7 +17,6 @@ import { api } from '../../../api/rest';
 import { getRoute } from '../../../config';
 import { encodePairingUri } from '@patch/wire';
 import { splitByUse } from '@patch/wire/audio';
-import { approvesWith } from '../../../lib/checkWords';
 import { LINKED_DEVICES_TITLE, friendlyDeviceName } from '../../../lib/labels';
 import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
 import { agoLabel } from '../hostSend';
@@ -58,9 +57,8 @@ function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
 
 /** Whether chats may read the app version installed on each device (`patch surfaces list`). */
 export function DevicesList(): React.ReactElement {
-  // The list names who approves; another device being allowed does not reach this one on its own.
   React.useEffect(() => {
-    if (serverChecks()) refreshCheckState().catch((e: Error) => reportFailure('permission', e));
+    loadCheckState().catch((e: Error) => reportFailure('permission', e));
   }, []);
   return (
     <>
