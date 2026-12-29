@@ -182,7 +182,8 @@ export class Intake {
     const built = this.sessionMessage(req);
     await this.host.sessionTurns.send(req, built instanceof Promise ? await built : built);
     // What the turn was parked on is answered by this message: it runs at once, not after the agent's reply to the refusal.
-    if (released !== undefined && released > 0) await this.host.stopChat(req.chatId, 'message');
+    if (released !== undefined && released > 0)
+      await this.host.stopChat(req.chatId, 'message', req.localId);
   }
 
   /** Send input to one branch: its session takes it, now or behind what the agent is doing. */

@@ -113,6 +113,7 @@ function harness(
   over: {
     expiresAt?: number;
     idleCloseMs?: number;
+    stopGraceMs?: number;
     keepWarm?: boolean;
     ledgerPath?: string;
     live?: () => LiveSettings;
@@ -139,7 +140,7 @@ function harness(
   };
   let deaths = 0;
   const observer: SessionObserver = {
-    started: (e) => calls.started.push(e.localId),
+    started: (e) => void calls.started.push(e.localId),
     output: () => undefined,
     settle: () => {
       deaths = 0;
@@ -194,6 +195,7 @@ function harness(
     now: () => now,
     keepWarm: () => over.keepWarm ?? true,
     ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
+    ...(over.stopGraceMs !== undefined ? { stopGraceMs: over.stopGraceMs } : {}),
   });
   return {
     ledger,
@@ -443,6 +445,18 @@ describe('ChatSession', () => {
     expect(h.procs[0]!.stopped).toBe(true);
     expect(h.ledger.in('cancelled').map((e) => e.localId)).toEqual(['b']);
     expect(h.ledger.in('started').map((e) => e.localId)).toEqual(['a']);
+  });
+
+  it('stop withdraws a message the agent would not give back once its process is ended', async () => {
+    const h = harness({ stopGraceMs: 5 });
+    await h.session.send({ localId: 'a', content: '1' });
+    const p = h.procs[0]!;
+    p.cancellable = false;
+    p.stop = () => new Promise<void>(() => undefined);
+    const withdrawn = await h.session.stop();
+    expect(p.closed).toBe(true);
+    expect(withdrawn.map((e) => e.localId)).toEqual(['a']);
+    expect(h.session.owes()).toBe(false);
   });
 
   it('cancel refuses a message the agent already started', async () => {

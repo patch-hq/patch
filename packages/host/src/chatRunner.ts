@@ -774,9 +774,9 @@ export class Daemon implements ChatContext {
    * doing" control, and a message stalled behind a tool call that never returns).
    * The queue keeps its order; this only ends the turn in the way.
    */
-  async promoteInput(chatId: string): Promise<void> {
+  async promoteInput(chatId: string, localId: string): Promise<void> {
     if (this.refuseUnlessCapable(chatId, 'interrupt')) return;
-    await this.stopChat(chatId, 'message');
+    await this.stopChat(chatId, 'message', localId);
   }
 
   /** True when the chat's provider lacks `capability`: the refusal has been said to every surface. */
@@ -789,14 +789,15 @@ export class Daemon implements ChatContext {
    * surface's Stop button) and `other` (a manager, agent, CLI, loop-guard stop or
    * an archive) end it `stopped`, with `stoppedBy` saying which; only the user's
    * holds the goal. `message` (a newer message cutting it off) ends it
-   * `interrupted`. The turn control releases whatever the turn was parked on and
+   * `interrupted`, and names it when it is known: that message is never what is cut
+   * off. The turn control releases whatever the turn was parked on and
    * aborts it (spec/04 § Stopping).
    */
-  async stopChat(chatId: string, by: StopActor): Promise<void> {
+  async stopChat(chatId: string, by: StopActor, message?: string): Promise<void> {
     const sessionStopped =
       by === 'message'
-        ? this.sessionTurns.interrupt(chatId).then(() => 0)
-        : this.sessionTurns.stop(chatId);
+        ? this.sessionTurns.interrupt(chatId, message).then(() => false)
+        : this.sessionTurns.stop(chatId, by);
     // Stated BEFORE the abort it makes, so whichever settling frame the aborted
     // run produces already carries it (spec/09 § A turn the user stopped).
     const ended = this.turnControl.end(chatId, statedEndOf(by));
@@ -804,9 +805,12 @@ export class Daemon implements ChatContext {
       // Idle already. Say so again: the server may still believe this chat is
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
-      // Messages withdrawn before the agent began them are what this stop ended.
-      if ((await sessionStopped) > 0)
-        this.intake.announceStopped(chatId, { turnId: undefined, ...statedEndOf(by) });
+      // Messages withdrawn before the agent began them are what this stop ended, unless it ended a turn heard since.
+      const onlyWithdrew = await sessionStopped;
+      this.intake.announceStopped(
+        chatId,
+        onlyWithdrew ? { turnId: undefined, ...statedEndOf(by) } : undefined,
+      );
       if (!this.intake.pumping.has(chatId)) {
         this.emitState(chatId);
       }

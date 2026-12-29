@@ -124,7 +124,7 @@ export interface ChatContext {
   listAll(): ChatState[];
   peekChat(chatId: string): ChatState | undefined;
   allChatIds(): string[];
-  stopChat(chatId: string, by: StopActor): Promise<void>;
+  stopChat(chatId: string, by: StopActor, message?: string): Promise<void>;
   harnessConfig: NonNullable<HostOptions['harnessConfig']>;
   mcpServerFor(
     chatId: string,
