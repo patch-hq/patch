@@ -7,13 +7,18 @@ export const PLAIN_PAGE_CSP =
 /**
  * Every HTML page this server answers with is on the app's origin, where script could read the app's
  * credential. One that needs more than words states its own policy; any other gets this.
+ *
+ * Not `async`: Fastify would then send after the handler is done, and a payload it refuses would
+ * leave the request unanswered instead of answering 500.
  */
 export function registerPagePolicy(app: FastifyInstance): void {
-  app.addHook('onSend', async (_req, reply) => {
-    if (!/^text\/html\b/i.test(String(reply.getHeader('content-type')))) return;
+  app.addHook('onSend', (_req, reply, _payload, done) => {
+    const isPage = /^text\/html\b/i.test(String(reply.getHeader('content-type')));
     // Helmet, which gives the app its policy, writes to the raw response.
-    if (reply.hasHeader('content-security-policy')) return;
-    if (reply.raw.hasHeader('content-security-policy')) return;
-    reply.header('content-security-policy', PLAIN_PAGE_CSP);
+    const has = (name: string): boolean => reply.hasHeader(name) || reply.raw.hasHeader(name);
+    if (isPage && !has('content-security-policy')) {
+      reply.header('content-security-policy', PLAIN_PAGE_CSP);
+    }
+    done();
   });
 }
