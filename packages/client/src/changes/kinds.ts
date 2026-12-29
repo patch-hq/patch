@@ -25,10 +25,23 @@ import { TryLater } from '@patch/outbox';
 import { createSignal } from '../connection/signal.js';
 import { platform } from '../platform.js';
 import { ApiError } from '../rest/request.js';
+import { TRY_LATER_CODES } from '../delivery/tryLater.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
 import { changeFrames, HostBack } from './frames.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
+
+/** What a device says of a direct call it has ended (`POST /api/voice/direct/end`). */
+export interface DirectCallEnded {
+  chatId: string;
+  callId: string;
+  startedAt: number;
+  endedAt: number;
+  usage: unknown;
+}
+
+/** A report this late says when the call ended; a prompt one lets the server's clock say it, which every server takes. */
+const ENDED_LATE_MS = 60_000;
 
 interface Kind<B> {
   lane(body: B): string;
@@ -164,6 +177,21 @@ export const changeKinds = {
         // A call cannot wait for the host, so it is not kept to send again: the person is told now.
         platform().toast.error(errorCopy.failed('send'), { detail: e as Error });
         if (b.op === 'start' || b.op === 'accept') callStartRefused.emit();
+      }
+    },
+  }),
+  /** A call that ended on this device, with what it used, for its cost and its line in the chat. Kept until the server has it: a call often ends because the link did. */
+  'call.ended': kind<DirectCallEnded>({
+    lane: (b) => `call/${b.callId}/ended/${b.startedAt}`,
+    background: true,
+    send: async ({ endedAt, ...b }, signal) => {
+      const late = Date.now() - endedAt > ENDED_LATE_MS;
+      try {
+        await api.directCallEnded({ ...b, ...(late ? { endedAt } : {}) }, signal);
+      } catch (e) {
+        if (!(e instanceof ApiError) || TRY_LATER_CODES.includes(e.code)) throw e;
+        // Refused (its chat is gone): there is nothing to send again and nothing for the person to do.
+        console.error('call record:', e.message);
       }
     },
   }),

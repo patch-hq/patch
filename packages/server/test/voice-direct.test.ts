@@ -493,6 +493,40 @@ describe('direct call routes', () => {
     }
   });
 
+  it('end and turn say no host took them, and a late end keeps the time the call ended', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    const usage = {
+      stt: { engine: 'groq', model: 'whisper-large-v3-turbo', utteranceSeconds: [3] },
+      tts: { engine: 'android', model: 'android-tts', requests: 0, characters: 0 },
+    };
+    const post = (route: string, payload: object) =>
+      built.app.inject({
+        method: 'POST',
+        url: `/api/voice/direct/${route}`,
+        headers: auth,
+        payload,
+      });
+    const end = { chatId: 'c1', callId: 'call-7', startedAt: 1, endedAt: 60_001, usage };
+    try {
+      const send = vi.spyOn(hostLink, 'send').mockReturnValue(false);
+      for (const res of [
+        await post('end', end),
+        await post('turn', { chatId: 'c1', text: 'hi' }),
+      ]) {
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error).toBe('host_offline');
+      }
+      send.mockRestore();
+      expect((await post('end', end)).statusCode).toBe(200);
+      expect(hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_end')).toMatchObject({
+        callId: 'call-7',
+        endedAt: 60_001,
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('reading passes where the device would carry on reading to the call’s host, stamped with who said it', async () => {
     const { built, hostLink, auth } = await makeApp();
     try {

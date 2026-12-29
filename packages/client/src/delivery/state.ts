@@ -75,7 +75,8 @@ function holdLine(status: StatusLine | null, hostName: string | null): string | 
 /**
  * The state of the message `entry` stands for, or of a message the outbox has handed over: `queued` is the
  * server holding it behind a running turn or an away host; `blocked` is an earlier entry of its lane showing a line
- * of its own, which the entry waits for when nothing else explains it; `inFlight` is the sum of the fractions of its files
+ * of its own, which the entry waits for when nothing else explains it (`change` when that is a change that was not
+ * sent, which no bubble shows: Retry sends it again too); `inFlight` is the sum of the fractions of its files
  * on their way. Pure; the hook feeds it.
  */
 export function deliveryStateOf(
@@ -84,7 +85,7 @@ export function deliveryStateOf(
   status: StatusLine | null,
   hostName: string | null,
   now: number,
-  blocked = false,
+  blocked: boolean | 'change' = false,
   inFlight = 0,
 ): DeliveryState {
   const line = holdLine(status, hostName);
@@ -124,7 +125,9 @@ export function deliveryStateOf(
   if (line !== null) return { phase: 'waiting', ...NONE, line, retryable: true };
   if (!entry) return { phase: 'delivered', ...NONE };
   if (blocked && (entry.kind === 'change' || entry.handedAt === undefined)) {
-    return { phase: 'waiting', ...NONE, line: DELIVERY_WORDS.behind };
+    return blocked === 'change'
+      ? { phase: 'waiting', ...NONE, line: DELIVERY_WORDS.behindChange, retryable: true }
+      : { phase: 'waiting', ...NONE, line: DELIVERY_WORDS.behind };
   }
   return {
     phase: 'sending',
@@ -192,11 +195,15 @@ export function useDeliveryState(
   const above = useMemo(() => outbox.ahead(lane, localId), [lane, localId, v]);
   const [, tick] = useState(0);
   const now = Date.now();
-  const blocked = above.some(
-    (e) =>
-      phaseOf(e, now) === 'notSent' ||
-      deliveryStateOf(e, false, status, hostName, now).line !== null,
-  );
+  const first = above[0];
+  const blocked =
+    first?.kind === 'change' && phaseOf(first, now) === 'notSent'
+      ? 'change'
+      : above.some(
+          (e) =>
+            phaseOf(e, now) === 'notSent' ||
+            deliveryStateOf(e, false, status, hostName, now).line !== null,
+        );
   const due = [entry, ...above].reduce<number | null>((soonest, e) => {
     const at = e ? nextChangeAt(e, now) : null;
     return at !== null && (soonest === null || at < soonest) ? at : soonest;

@@ -60,7 +60,13 @@ interface Queued {
   /** When the user sent it again: the hour counts from here instead of from `at`. */
   sentAgainAt?: number;
   /** Terminal until the user sends it again or discards it; `message` is what to show. */
-  failure?: { stage: 'upload' | 'send' | 'blocked'; message: string; detail?: string };
+  failure?: {
+    stage: 'upload' | 'send' | 'blocked';
+    message: string;
+    detail?: string;
+    /** The chat refused this turn: a restart does not send it again. */
+    refused?: true;
+  };
 }
 
 /** A chat turn, sent over the socket and removed when the host acknowledges it. */

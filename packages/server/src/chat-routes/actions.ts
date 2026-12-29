@@ -29,6 +29,9 @@ const SendToBody = z
   })
   .strict();
 
+/** No host could be named for the message, so nobody holds it. */
+const NOT_TAKEN = { error: 'host_offline', message: 'No host took the message' };
+
 /** The answer to a lifecycle action on one chat: 200, or why it was refused. */
 function sendRefusal(reply: FastifyReply, chatId: string, refusal: Refusal | null): FastifyReply {
   if (refusal === null) return reply.code(200).send({ ok: true });
@@ -65,7 +68,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
       const frame = await inputFrame(req.params.id, parsed.data, auth);
-      deps.hostLink.send(senderOf(auth), frame);
+      if (!deps.hostLink.send(senderOf(auth), frame)) return reply.code(503).send(NOT_TAKEN);
       return reply.code(200).send({ ok: true, queued: true, localId: frame.localId });
     }),
   );
@@ -84,7 +87,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       }
       const chatId = `thread_${req.params.thread}`;
       const frame = await inputFrame(chatId, parsed.data, auth);
-      deps.hostLink.send(senderOf(auth), frame);
+      if (!deps.hostLink.send(senderOf(auth), frame)) return reply.code(503).send(NOT_TAKEN);
       return reply.code(200).send({ ok: true, queued: true, chatId, localId: frame.localId });
     }),
   );

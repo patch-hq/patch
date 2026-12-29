@@ -35,6 +35,7 @@ const args: Record<string, unknown[]> = {
   voiceTranscribe: [AUDIO],
   voiceTurnCheck: [AUDIO],
   voiceDirect: ['/api/voice/direct/x', {}],
+  directCallEnded: [{}],
   webhookRequests: [{ address: 'a' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],

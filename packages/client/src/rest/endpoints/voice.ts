@@ -82,6 +82,14 @@ export const voiceApi = {
       throw (e instanceof ApiError && engineErrorOf(e.body)) || e;
     }
   },
+  /** A direct call has ended, with what its engines were sent. The host counts one report once, so it may be sent again. */
+  directCallEnded: (body: object, signal?: AbortSignal) =>
+    request<{ ok: true }>('/api/voice/direct/end', {
+      method: 'POST',
+      repeatable: true,
+      body,
+      ...(signal ? { signal } : {}),
+    }),
   /** The reply's audio as newline-delimited JSON lines, as they arrive. `signal` hangs up. */
   voiceDirectStream: async function* (
     path: string,
