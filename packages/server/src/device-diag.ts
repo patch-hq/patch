@@ -1,12 +1,12 @@
 // Diagnostics on a voice device (spec/16 § Diagnostics). The account owner
 // sends one console command over the device's control socket; the device runs
 // it and answers with `diag_result`, a capture arriving as further chunks of
-// the same answer. This keeps the waiting requests and puts the chunks back
-// together. NO FALLBACKS: an offline device, a silent one or an answer the
+// the same answer. The waiting is the device asks' (`peer-asks.ts`); this puts
+// the chunks back together. NO FALLBACKS: an offline device, a silent one or an answer the
 // device marks as failed is reported as exactly that.
 
-import { randomBytes } from 'node:crypto';
-import type { DeviceDiagFrame, DeviceDiagResultFrame } from '@patch/wire/device-control';
+import type { DeviceDiagFrame } from '@patch/wire/device-control';
+import type { DeviceAsks } from './device-control.js';
 
 /** Longest a device may take to answer, beyond the time the command itself asks for. */
 export const DIAG_ANSWER_MS = 20_000;
@@ -39,17 +39,6 @@ export class DiagError extends Error {
   }
 }
 
-interface Waiting {
-  deviceId: string;
-  ok: boolean;
-  output: string;
-  audio: Buffer[];
-  chars: number;
-  resolve: (a: DiagAnswer) => void;
-  fail: (code: DiagError['code'], message: string) => void;
-  timer: NodeJS.Timeout;
-}
-
 /**
  * How long to wait for `command`: the measurement it asks for (its first
  * number, in ms, for `miclevel`, `capture` and the like) plus the answer time.
@@ -60,74 +49,91 @@ export function diagTimeoutMs(command: string, clipBytes = 0): number {
   return asked + Math.ceil(clipBytes / 32) + DIAG_ANSWER_MS;
 }
 
-export class DeviceDiag {
-  private readonly waiting = new Map<string, Waiting>();
+const NOT_CONNECTED = 'the device is not connected';
 
+export class DeviceDiag {
   constructor(
     private readonly deps: {
-      /** Send a frame to a connected device; false when it is not connected. */
+      asks: DeviceAsks['asks'];
+      /** Whether `deviceId` is a connected voice device. */
+      connected: (deviceId: string) => boolean;
+      /** Send a frame to a connected voice device; false when it is not connected. */
       send: (deviceId: string, frame: DeviceDiagFrame) => boolean;
       timeoutMs?: (command: string, clipBytes: number) => number;
     },
   ) {}
 
   /** Run `command`, with `clip` (PCM16 16 kHz mono) sent ahead of it when given. */
-  run(deviceId: string, command: string, clip?: Buffer): Promise<DiagAnswer> {
-    const requestId = randomBytes(8).toString('hex');
+  async run(deviceId: string, command: string, clip?: Buffer): Promise<DiagAnswer> {
+    if (!this.deps.connected(deviceId)) throw new DiagError('device_offline', NOT_CONNECTED);
     const timeoutMs = (this.deps.timeoutMs ?? diagTimeoutMs)(command, clip?.length ?? 0);
-    return new Promise<DiagAnswer>((resolve, reject) => {
-      const fail: Waiting['fail'] = (code, message) => {
-        clearTimeout(timer);
-        this.waiting.delete(requestId);
-        reject(new DiagError(code, message));
-      };
+    const stop = new AbortController();
+    const got = { ok: true, output: '', audio: [] as Buffer[], chars: 0 };
+    let rest: DeviceDiagFrame[] = [];
+    // The ask carries the first frame; the rest of a clip follows once it is waiting.
+    const pending = this.deps.asks.ask({
+      peerId: deviceId,
+      surfaceId: deviceId,
+      timeoutMs,
+      signal: stop.signal,
+      frame: (requestId) => {
+        const [first, ...others] = diagFrames(requestId, command, clip);
+        rest = others;
+        return first!;
+      },
+      stream: {
+        types: ['diag_result'],
+        onFrame: (f) => {
+          got.chars += JSON.stringify(f).length;
+          if (got.chars > DIAG_ANSWER_MAX_CHARS) {
+            stop.abort(
+              new DiagError(
+                'device_answer_too_large',
+                'the device sent more than an answer may hold',
+              ),
+            );
+            return;
+          }
+          got.ok &&= f.ok;
+          got.output += f.output;
+          if (f.audio) got.audio.push(Buffer.from(f.audio, 'base64'));
+          return !f.more;
+        },
+      },
+    });
+    for (const f of rest) {
+      if (!this.deps.send(deviceId, f)) {
+        stop.abort(new DiagError('device_offline', NOT_CONNECTED));
+        break;
+      }
+    }
+    const r = await pending;
+    if (r.kind === 'offline') throw new DiagError('device_offline', NOT_CONNECTED);
+    if (r.kind === 'timeout') {
       const late = `the device did not answer within ${Math.round(timeoutMs / 1000)} seconds`;
-      const timer = setTimeout(() => fail('device_timeout', late), timeoutMs);
-      timer.unref();
-      const empty = { ok: true, output: '', audio: [], chars: 0 };
-      this.waiting.set(requestId, { deviceId, ...empty, resolve, fail, timer });
-      if (!this.sendAll(deviceId, requestId, command, clip))
-        fail('device_offline', 'the device is not connected');
+      throw new DiagError('device_timeout', late);
+    }
+    return {
+      ok: got.ok,
+      output: got.output,
+      ...(got.audio.length > 0 ? { audio: Buffer.concat(got.audio) } : {}),
+    };
+  }
+}
+
+/** The frames that carry `command`: one, or one per chunk of `clip`, the last saying so. */
+function diagFrames(requestId: string, command: string, clip?: Buffer): DeviceDiagFrame[] {
+  if (!clip || clip.length === 0) return [{ type: 'diag', requestId, command }];
+  const frames: DeviceDiagFrame[] = [];
+  for (let off = 0; off < clip.length; off += DIAG_CLIP_CHUNK_BYTES) {
+    const end = Math.min(off + DIAG_CLIP_CHUNK_BYTES, clip.length);
+    frames.push({
+      type: 'diag',
+      requestId,
+      command,
+      audio: clip.subarray(off, end).toString('base64'),
+      more: end < clip.length,
     });
   }
-
-  private sendAll(deviceId: string, requestId: string, command: string, clip?: Buffer): boolean {
-    if (!clip || clip.length === 0)
-      return this.deps.send(deviceId, { type: 'diag', requestId, command });
-    for (let off = 0; off < clip.length; off += DIAG_CLIP_CHUNK_BYTES) {
-      const end = Math.min(off + DIAG_CLIP_CHUNK_BYTES, clip.length);
-      const frame: DeviceDiagFrame = {
-        type: 'diag',
-        requestId,
-        command,
-        audio: clip.subarray(off, end).toString('base64'),
-        more: end < clip.length,
-      };
-      if (!this.deps.send(deviceId, frame)) return false;
-    }
-    return true;
-  }
-
-  /** A device's answer, or a chunk of it. False when no request of that device's is waiting. */
-  result(deviceId: string, frame: DeviceDiagResultFrame): boolean {
-    const w = this.waiting.get(frame.requestId);
-    if (!w || w.deviceId !== deviceId) return false;
-    w.chars += JSON.stringify(frame).length;
-    if (w.chars > DIAG_ANSWER_MAX_CHARS) {
-      w.fail('device_answer_too_large', 'the device sent more than an answer may hold');
-      return true;
-    }
-    w.ok = w.ok && frame.ok;
-    w.output += frame.output;
-    if (frame.audio) w.audio.push(Buffer.from(frame.audio, 'base64'));
-    if (frame.more) return true;
-    clearTimeout(w.timer);
-    this.waiting.delete(frame.requestId);
-    w.resolve({
-      ok: w.ok,
-      output: w.output,
-      ...(w.audio.length > 0 ? { audio: Buffer.concat(w.audio) } : {}),
-    });
-    return true;
-  }
+  return frames;
 }

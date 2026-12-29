@@ -1,57 +1,47 @@
-// The sort sheet (spec/15 ## Lifecycle screens): the keys the view offers, and a
-// direction for the one in force. Relevance is not a choice: a search is ranked
-// unless a key is picked.
+// The sort sheet: the keys on offer, and a direction for the one in force. A
+// lifecycle screen and the chat search each say which keys (spec/15 ## Lifecycle
+// screens, ## Chats tab § Search).
 import React from 'react';
 import { View } from 'react-native';
-import {
-  SECTION_VIEWS,
-  SORT_FIELDS,
-  sortOfView,
-  type ChatQuery,
-  type ChatSortKey,
-  type ViewKind,
-} from '@patch/wire';
+import { SORT_FIELDS, type ChatSortKey, type SortOrder } from '@patch/wire';
 import { space } from '../../lib/theme';
 import { Sheet } from '../ui/Sheet';
 import { Chip, PickRow, SheetTitle } from './SheetParts';
 
 export function SortSheet({
-  kind,
-  query,
+  sorts,
+  sort,
   onChange,
   onClose,
 }: {
-  kind: ViewKind;
-  query: ChatQuery;
-  onChange: (q: ChatQuery) => void;
+  sorts: readonly ChatSortKey[];
+  sort: SortOrder;
+  onChange: (sort: SortOrder) => void;
   onClose: () => void;
 }): React.ReactElement {
-  const current = sortOfView(kind, query);
-  const choose = (by: Exclude<ChatSortKey, 'relevance'>, dir: 'asc' | 'desc'): void =>
-    onChange({ ...query, sort: { by, dir } });
   return (
     <Sheet testID="sort-sheet" onClose={onClose}>
       <SheetTitle title="Sort by" onDone={onClose} />
-      {SECTION_VIEWS[kind].sorts.map((by) => {
-        const field = SORT_FIELDS[by];
-        const on = current.by === by;
+      {sorts.map((by) => {
+        const { label, firstDir, dirLabels } = SORT_FIELDS[by];
+        const on = sort.by === by;
         return (
           <View key={by}>
             <PickRow
               testID={`sort-${by}`}
-              label={field.label}
+              label={label}
               checked={on}
-              onPress={() => choose(by, field.firstDir)}
+              onPress={() => onChange({ by, dir: firstDir })}
             />
-            {on ? (
+            {on && dirLabels !== null ? (
               <View style={{ flexDirection: 'row', gap: space.sm, paddingBottom: space.sm }}>
-                {[field.firstDir, field.firstDir === 'asc' ? 'desc' : 'asc'].map((dir) => (
+                {([firstDir, firstDir === 'asc' ? 'desc' : 'asc'] as const).map((dir) => (
                   <Chip
                     key={dir}
                     testID={`sort-dir-${dir}`}
-                    label={field.dirLabels[dir as 'asc' | 'desc']}
-                    active={current.dir === dir}
-                    onPress={() => choose(by, dir as 'asc' | 'desc')}
+                    label={dirLabels[dir]}
+                    active={sort.dir === dir}
+                    onPress={() => onChange({ by, dir })}
                   />
                 ))}
               </View>

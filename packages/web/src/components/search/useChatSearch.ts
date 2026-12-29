@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ChatSearchFilter, ChatSearchResponse } from '@patch/wire';
+import type { ChatSearchFilter, ChatSearchResponse, SortOrder } from '@patch/wire';
 import { searchFailedText } from '@patch/client';
 import { api } from '../../api/rest.js';
 
@@ -20,17 +20,20 @@ export interface ChatSearchState {
 interface Answer {
   query: string;
   exclude: readonly ChatSearchFilter[];
+  sort: SortOrder;
   error: string | null;
 }
 
 /**
- * Search every chat for `query` with the `exclude`d groups left out. Each
- * change aborts the request before it, so only the newest request can answer.
- * `exclude` must keep its identity until it changes (the store's array does).
+ * Search every chat for `query` with the `exclude`d groups left out,
+ * in `sort` order. Each change aborts the request before it, so only the newest
+ * request can answer. `exclude` and `sort` must keep their identity until they
+ * change (the store's do).
  */
 export function useChatSearch(
   query: string,
   exclude: readonly ChatSearchFilter[],
+  sort: SortOrder,
 ): ChatSearchState {
   const [response, setResponse] = useState<ChatSearchResponse | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -39,15 +42,15 @@ export function useChatSearch(
   useEffect(() => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
-      api.searchChats(query, { exclude, signal: ctrl.signal }).then(
+      api.searchChats(query, { exclude, sort, signal: ctrl.signal }).then(
         (r) => {
           if (ctrl.signal.aborted) return;
           setResponse(r);
-          setAnswer({ query, exclude, error: null });
+          setAnswer({ query, exclude, sort, error: null });
         },
         () => {
           if (ctrl.signal.aborted) return;
-          setAnswer({ query, exclude, error: searchFailedText() });
+          setAnswer({ query, exclude, sort, error: searchFailedText() });
         },
       );
     }, SEARCH_DEBOUNCE_MS);
@@ -55,9 +58,10 @@ export function useChatSearch(
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, exclude, attempt]);
+  }, [query, exclude, sort, attempt]);
 
-  const current = answer?.query === query && answer.exclude === exclude ? answer : null;
+  const current =
+    answer?.query === query && answer.exclude === exclude && answer.sort === sort ? answer : null;
   const retry = useCallback(() => {
     setAnswer(null);
     setAttempt((n) => n + 1);

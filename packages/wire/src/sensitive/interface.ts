@@ -158,6 +158,8 @@ export const SERVER_ROUTE_WORDS: Readonly<Record<string, string>> = {
   'GET /api/hosts/:hostId/files/head': "Read a file's last committed version",
   'GET /api/hosts/:hostId/files/status': 'See which files have changed on a computer',
   'GET /api/hosts/:hostId/files/raw': 'Fetch an image or PDF from a computer',
+  'GET /api/hosts/:hostId/session-history': 'See how much chat memory a computer holds',
+  'POST /api/hosts/:hostId/session-history/clear': "Clear chats' memory on a computer",
   'GET /api/hosts/:hostId/files/places': "See a computer's usual places",
   'GET /api/hosts/:hostId/files/recent': 'See recent file changes on a computer',
   'POST /api/hosts/:hostId/files/create': 'Create a file on a computer',

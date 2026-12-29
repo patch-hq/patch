@@ -88,7 +88,7 @@ import {
 import type { Registry } from './registry.js';
 import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
-import type { RefuseAway } from './host-away-refusal.js';
+import type { HostAsks } from './host-asks.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { authed } from './http/authed.js';
 import { senderOf } from './caller/caller.js';
@@ -179,9 +179,7 @@ export interface AttachmentRoutesDeps {
   registry: Registry;
   roster: Roster;
   hostLink: HostLink;
-  /** The host is known to be gone, as opposed to restarting or between two sockets. */
-  isHostOffline: (hostId: string) => boolean;
-  refuseAway: RefuseAway;
+  hostAsks: HostAsks;
   idGenerator: () => string;
   /** Root the server writes its serving-copies under: `<dir>/<chatId>/<id>`. */
   attachmentsDir: string;
@@ -199,24 +197,7 @@ export interface AttachmentRoutesDeps {
 }
 
 export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentRoutesDeps): void {
-  // Correlate `patch.attachment.store_response` frames back to the awaiting HTTP
-  // call (same pattern as voice-note / secrets / skills RPCs).
-  const pendingStore = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.attachment.store_response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
   deps.hostLink.onEvent((event: WireEvent) => {
-    if (event.type === 'patch.attachment.store_response') {
-      const w = pendingStore.get(event.requestId);
-      if (!w) return;
-      pendingStore.delete(event.requestId);
-      clearTimeout(w.timeout);
-      w.resolve(event);
-      return;
-    }
     // `delete_response` is fire-and-forget from the caller's point of view
     // (see `requestHostDelete` below) — nothing to correlate back to, just
     // log a failure so a systematic leak is visible.
@@ -228,19 +209,24 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     }
   });
 
-  function awaitHostStore(
+  /** The host keeps its own copy of an attachment, so Claude can read it by path. */
+  async function storeOnHost(
     surfaceId: string,
-    build: (requestId: string) => WireEvent,
-  ): Promise<Extract<WireEvent, { type: 'patch.attachment.store_response' }> | 'timeout'> {
-    const requestId = deps.idGenerator();
-    return new Promise((resolveP) => {
-      const timeout = setTimeout(() => {
-        pendingStore.delete(requestId);
-        resolveP('timeout');
-      }, STORE_REQUEST_TIMEOUT_MS);
-      pendingStore.set(requestId, { resolve: resolveP, timeout });
-      deps.hostLink.send(surfaceId, build(requestId));
-    });
+    hostId: string,
+    file: Omit<
+      Extract<WireEvent, { type: 'patch.attachment.store_request' }>,
+      'type' | 'requestId'
+    >,
+  ) {
+    return deps.hostAsks.unwrap(
+      await deps.hostAsks.ask({
+        peerId: hostId,
+        surfaceId,
+        timeoutMs: STORE_REQUEST_TIMEOUT_MS,
+        frame: (requestId) => ({ type: 'patch.attachment.store_request', requestId, ...file }),
+      }),
+      { what: 'attachment store failed', statuses: { chat_not_found: 404 } },
+    );
   }
 
   /**
@@ -376,9 +362,6 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       // chatId must be rejected, not stored-then-orphaned.
       const chat = await deps.roster.get(chatId);
       if (!chat) return reply.code(404).send({ error: `chat not found: ${chatId}` });
-      if (deps.isHostOffline(chat.hostId)) {
-        return reply.code(503).send(deps.refuseAway(chat.hostId));
-      }
 
       const id = idFor(chatId, key);
       const kind = kindForMime(mimeType);
@@ -404,29 +387,18 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       // to the agent otherwise.
       const dataBase64 = (modelBytes ?? bytes).toString('base64');
       deps.logger.info({ chatId, id }, 'attachment: sent to host');
-      const result = await awaitHostStore(senderOf(auth), (requestId) => ({
-        type: 'patch.attachment.store_request',
-        requestId,
+      const stored = await storeOnHost(senderOf(auth), chat.hostId, {
         chatId,
         id,
         name: filename,
         mimeType,
         kind,
         dataBase64,
-      }));
-
-      if (result === 'timeout') {
-        deps.logger.warn({ chatId, id }, 'attachment: host store timed out');
+      });
+      if (!('answer' in stored)) {
+        deps.logger.warn({ chatId, id, status: stored.status }, 'attachment: host store refused');
         deleteStoredFile(join(deps.attachmentsDir, chatId), id);
-        return reply.code(504).send({ error: 'daemon_timeout' });
-      }
-      if (!result.ok) {
-        const code = result.error?.code ?? 'internal';
-        const status = code === 'chat_not_found' ? 404 : 502;
-        deleteStoredFile(join(deps.attachmentsDir, chatId), id);
-        return reply
-          .code(status)
-          .send({ error: code, message: result.error?.message ?? 'attachment store failed' });
+        return reply.code(stored.status).send(stored.refusal);
       }
 
       deps.logger.info(
@@ -638,9 +610,6 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         }
         const chat = await deps.roster.get(chatId);
         if (!chat) return reply.code(404).send({ error: `chat not found: ${chatId}` });
-        if (deps.isHostOffline(chat.hostId)) {
-          return reply.code(503).send(deps.refuseAway(chat.hostId));
-        }
         const attachments = deps.newChatAttachments.get(draftId);
         const srcDir = join(deps.newChatDraftAttachmentsDir, draftId);
         const destDir = join(deps.attachmentsDir, chatId);
@@ -681,26 +650,20 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
             return reply.code(500).send({ error: 'internal' });
           }
           const dataBase64 = (modelBytes ?? bytes).toString('base64');
-          const result = await awaitHostStore(senderOf(auth), (requestId) => ({
-            type: 'patch.attachment.store_request',
-            requestId,
+          const stored = await storeOnHost(senderOf(auth), chat.hostId, {
             chatId,
             id: a.id,
             name: sidecar.name,
             mimeType: sidecar.mimeType,
             kind: sidecar.kind,
             dataBase64,
-          }));
-          if (result === 'timeout') {
-            deps.logger.warn({ chatId, id: a.id }, 'promote: host store timed out');
-            return reply.code(504).send({ error: 'daemon_timeout' });
-          }
-          if (!result.ok) {
-            const code = result.error?.code ?? 'internal';
-            const status = code === 'chat_not_found' ? 404 : 502;
-            return reply
-              .code(status)
-              .send({ error: code, message: result.error?.message ?? 'attachment store failed' });
+          });
+          if (!('answer' in stored)) {
+            deps.logger.warn(
+              { chatId, id: a.id, status: stored.status },
+              'promote: host store refused',
+            );
+            return reply.code(stored.status).send(stored.refusal);
           }
           refs.push({
             id: a.id,

@@ -234,8 +234,7 @@ export function buildJobsArea(
       return [null, null];
     },
     dispatcher: jobDispatcher,
-    hostLink,
-    idGenerator,
+    hostAsks: core.hostAsks,
     ...(opts.recurrenceTranslateTimeoutMs !== undefined
       ? { recurrenceTranslateTimeoutMs: opts.recurrenceTranslateTimeoutMs }
       : {}),
@@ -312,9 +311,9 @@ export function buildJobsArea(
   const hookRunner = new HookRunner({
     hooks,
     hostLink,
+    hostAsks: core.hostAsks,
     refuseAway: core.refuseAway,
     logger: log.child({ component: 'hook-runner' }),
-    idGenerator,
   });
   registerHookRoutes(app, {
     logger: log.child({ component: 'hooks-routes' }),

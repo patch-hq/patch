@@ -45,15 +45,25 @@ export const FILTER_OPTIONS: Partial<
 /** How a sort key's values are bucketed under group headings. */
 export type GroupRule = 'month' | 'letter' | 'project' | 'wake' | 'none';
 
+export type SortDir = 'asc' | 'desc';
+
+/** A sort in force: the key and which way it runs. */
+export interface SortOrder {
+  by: ChatSortKey;
+  dir: SortDir;
+}
+
 export const SORT_FIELDS: Record<
-  Exclude<ChatSortKey, 'relevance'>,
+  ChatSortKey,
   {
     label: string;
     group: GroupRule;
-    firstDir: 'asc' | 'desc';
-    dirLabels: { desc: string; asc: string };
+    firstDir: SortDir;
+    /** Null when the key runs one way only. */
+    dirLabels: Record<SortDir, string> | null;
   }
 > = {
+  relevance: { label: 'Relevance', group: 'none', firstDir: 'desc', dirLabels: null },
   archivedAt: {
     label: 'Archived',
     group: 'month',
@@ -145,7 +155,7 @@ export interface SectionView {
   title: string;
   section: ChatSection;
   /** The order a view opens in, and what the sort menu's first entry is. */
-  defaultSort: { by: ChatSortKey; dir: 'asc' | 'desc' };
+  defaultSort: SortOrder;
   /** What the bulk bar offers; none means rows cannot be selected. */
   bulk: readonly BulkAction[];
   filters: readonly FilterKey[];
@@ -199,6 +209,10 @@ export const SECTION_VIEWS: Record<ViewKind, SectionView> = {
   },
 };
 
+/** What the chat search across every section can be ordered by, its opening order first. */
+export const SEARCH_SORTS: readonly ChatSortKey[] = ['relevance', ...COMMON_SORTS];
+export const SEARCH_DEFAULT_SORT: SortOrder = { by: 'relevance', dir: 'desc' };
+
 /** The kinds in the order the sidebar draws their icons. */
 export const VIEW_KINDS: readonly ViewKind[] = ['hidden', 'archived', 'snoozed', 'deleted'];
 
@@ -210,17 +224,15 @@ export function isViewKind(v: string | undefined): v is ViewKind {
  * The order a view's query is in: its own sort, else relevance when there is
  * text to rank by, else the view's default.
  */
-export function sortOfView(kind: ViewKind, q: ChatQuery): { by: ChatSortKey; dir: 'asc' | 'desc' } {
+export function sortOfView(kind: ViewKind, q: ChatQuery): SortOrder {
   if (q.sort !== undefined) return { by: q.sort.by, dir: q.sort.dir ?? 'desc' };
   return q.text !== undefined ? { by: 'relevance', dir: 'desc' } : SECTION_VIEWS[kind].defaultSort;
 }
 
 /** The sort in force as one phrase: "Archived, newest". */
-export function sortLabel(kind: ViewKind, q: ChatQuery): string {
-  const sort = sortOfView(kind, q);
-  if (sort.by === 'relevance') return 'Relevance';
-  const f = SORT_FIELDS[sort.by];
-  return `${f.label}, ${f.dirLabels[sort.dir].toLowerCase()}`;
+export function sortLabel({ by, dir }: SortOrder): string {
+  const { label, dirLabels } = SORT_FIELDS[by];
+  return dirLabels === null ? label : `${label}, ${dirLabels[dir].toLowerCase()}`;
 }
 
 /** `q` as the server is asked it: the view's default order written out when the user has not chosen one. */
@@ -359,7 +371,7 @@ export function groupKey(
   by: ChatSortKey,
   now: number = Date.now(),
 ): string | null {
-  const rule = by === 'relevance' ? 'none' : SORT_FIELDS[by].group;
+  const rule = SORT_FIELDS[by].group;
   switch (rule) {
     case 'none':
       return '';
@@ -400,8 +412,9 @@ const NULL_GROUP_LABEL: Record<GroupRule, string> = {
 
 /** The heading for a group key; the current year is left off a month. */
 export function groupLabel(key: string | null, by: ChatSortKey, now: number): string {
-  if (key === null) return NULL_GROUP_LABEL[by === 'relevance' ? 'none' : SORT_FIELDS[by].group];
-  if (by !== 'relevance' && SORT_FIELDS[by].group === 'project') {
+  const rule = SORT_FIELDS[by].group;
+  if (key === null) return NULL_GROUP_LABEL[rule];
+  if (rule === 'project') {
     return key.split('/').filter(Boolean).pop() ?? key;
   }
   if (!/^\d{4}-\d{2}$/.test(key)) return key;

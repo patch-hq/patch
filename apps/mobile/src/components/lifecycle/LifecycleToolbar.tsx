@@ -8,6 +8,7 @@ import {
   SECTION_VIEWS,
   activeFilters,
   sortLabel,
+  sortOfView,
   withoutFilter,
   type ChatQuery,
   type ViewKind,
@@ -107,7 +108,7 @@ export function LifecycleToolbar({
           {total === null
             ? ''
             : `${total.toLocaleString('en-GB')} ${total === 1 ? 'chat' : 'chats'} · `}
-          {sortLabel(kind, query)} ▾
+          {sortLabel(sortOfView(kind, query))} ▾
         </Text>
       </Pressable>
     </View>

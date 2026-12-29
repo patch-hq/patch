@@ -191,3 +191,11 @@ export const readDeviceLog: Subject = ({ body }) => {
     { shows: ['device', 'sinceMs'] },
   );
 };
+
+/** Clearing the provider's stored session data for the chats a scope names, on one computer. */
+export const clearSessionHistory: Subject = ({ params, body }) =>
+  need(
+    'computer.session-history',
+    { computer: params['hostId'], scope: textField(body, 'scope') },
+    { shows: ['scope'] },
+  );

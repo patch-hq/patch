@@ -13,6 +13,7 @@ describe('answerPadEditor', () => {
     expect(await answerPadEditor('care', { type: 'pad:state', id: 'care' }, send)).toEqual({
       type: 'pad:host',
       send: true,
+      message: true,
     });
     expect(send).not.toHaveBeenCalled();
   });
@@ -24,7 +25,13 @@ describe('answerPadEditor', () => {
       batch: 'abcdef012345',
       ok: true,
     });
-    expect(send.mock.calls).toEqual([['care', 'abcdef012345']]);
+    expect(send.mock.calls).toEqual([['care', 'abcdef012345', undefined]]);
+  });
+
+  it('passes on what was typed with the batch', async () => {
+    const send = vi.fn().mockResolvedValue({});
+    await answerPadEditor('care', { ...ask, message: 'Bigger, please' }, send);
+    expect(send.mock.calls).toEqual([['care', 'abcdef012345', 'Bigger, please']]);
   });
 
   it('passes on the status of a send the server refused', async () => {
@@ -54,6 +61,7 @@ describe('answerPadEditor', () => {
       { ...ask, id: 'other' },
       { type: 'pad:send', id: 'care' },
       { type: 'pad:send', id: 'care', batch: 7 },
+      { ...ask, message: 7 },
       { type: 'pad:dictate', action: 'start' },
       'pad:send',
       null,

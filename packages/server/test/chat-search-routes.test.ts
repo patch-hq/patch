@@ -177,6 +177,30 @@ describe('chat search route', () => {
     }
   });
 
+  it('orders the hits by the key asked for, either way, and pages in that order', async () => {
+    const { built, body, get, chat } = await boot();
+    try {
+      await chat('b', 'd1', { name: 'boiler b', lastUpdated: 300 });
+      await chat('a', 'd1', { name: 'boiler a', lastUpdated: 100 });
+      await chat('said', 'd1', {
+        name: 'zed',
+        lastUpdated: 200,
+        messages: [{ role: 'user', content: 'boiler' }],
+      });
+      const ids = async (qs: string) => (await body(`q=boiler&${qs}`)).hits.map((h) => h.chatId);
+      expect(await ids('sort=name&dir=asc')).toEqual(['a', 'b', 'said']);
+      expect(await ids('sort=name&dir=desc')).toEqual(['said', 'b', 'a']);
+      expect(await ids('sort=updated')).toEqual(['b', 'said', 'a']);
+      expect(await ids('sort=relevance&dir=desc')).toEqual(await ids(''));
+      expect(await ids('sort=name&dir=asc&limit=2')).toEqual(['a', 'b']);
+      expect(await ids('sort=name&dir=asc&limit=2&offset=2')).toEqual(['said']);
+      for (const bad of ['sort=nonsense', 'sort=name&dir=up', 'dir=asc'])
+        expect((await get(`q=boiler&${bad}`)).statusCode, bad).toBe(400);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('searches every group, counts each before exclude, and leaves excluded ones out', async () => {
     const { built, body, chat } = await boot();
     try {

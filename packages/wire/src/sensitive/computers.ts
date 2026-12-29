@@ -147,6 +147,22 @@ export const COMPUTER_ACTIONS = {
       ...path('File', s.file),
     ],
   }),
+  'computer.session-history': action({
+    area: 'computers',
+    title: "Clear a computer's stored session history",
+    subject: strict({ ...on, scope: z.enum(['archived', 'archived-and-errored', 'all-idle']) }),
+    details: (s, n) => [
+      ...onComputer(s, n),
+      ...text(
+        'Clears',
+        {
+          archived: "Archived chats' session history",
+          'archived-and-errored': "Archived and errored chats' session history",
+          'all-idle': "Session history of every chat that isn't running",
+        }[s.scope],
+      ),
+    ],
+  }),
   'computer.diagnostics': action({
     area: 'computers',
     title: 'Run diagnostics on a computer',

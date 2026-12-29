@@ -22,6 +22,7 @@ import {
   type ScreensRequestEvent,
 } from '@patch/wire';
 import type { DeviceTvCommandFrame, DeviceTvConfigFrame } from '@patch/wire/device-control';
+import type { DeviceAsks } from './device-control.js';
 import type { ScreenInfo, ScreenOutcome, ScreenService } from './screens.js';
 
 const PIN_ITERATIONS = 100_000;
@@ -51,7 +52,7 @@ export interface TvDeps {
   /** The account's time zone; throws while none is set. */
   timeZone: () => string;
   tvs: () => ScreenInfo[];
-  isOnline: (tvId: string) => boolean;
+  asks: DeviceAsks['asks'];
   /** Send a frame to a TV that is connected; false when it is not. */
   send: (tvId: string, frame: DeviceTvCommandFrame | DeviceTvConfigFrame) => boolean;
   screens: ScreenService;
@@ -70,7 +71,6 @@ export class TvService {
     pin: null,
     unlockedNight: null,
   };
-  private readonly waiting = new Map<string, (r: { ok: boolean; message: string }) => void>();
   private readonly now: () => number;
 
   constructor(private readonly deps: TvDeps) {
@@ -150,16 +150,6 @@ export class TvService {
     this.store = { ...this.store, unlockedNight: night };
     this.save();
     this.syncConfig();
-  }
-
-  /** A TV's answer to a command. */
-  result(requestId: string, r: { ok: boolean; message: string }): boolean {
-    const w = this.waiting.get(requestId);
-    if (!w) return false;
-    this.waiting.delete(requestId);
-    // Only the answer: the frame's own `type` must not reach the reply to the host.
-    w({ ok: r.ok, message: r.message });
-    return true;
   }
 
   /** The reason Patch will not act on the TV now, or null when it may. */
@@ -279,34 +269,25 @@ export class TvService {
     });
   }
 
-  private ask(
+  private async ask(
     tv: ScreenInfo,
     body: Omit<DeviceTvCommandFrame, 'type' | 'requestId'>,
   ): Promise<ScreenOutcome> {
-    if (!this.deps.isOnline(tv.id)) {
-      return Promise.resolve(
-        refuse(`${tv.label} is offline (off the network, or the Patch TV app is not running).`),
+    const r = await this.deps.asks.ask({
+      peerId: tv.id,
+      surfaceId: tv.id,
+      timeoutMs: TV_COMMAND_TIMEOUT_MS,
+      frame: (requestId) => ({ type: 'tv_command', requestId, ...body }),
+    });
+    if (r.kind === 'offline') {
+      return refuse(
+        `${tv.label} is offline (off the network, or the Patch TV app is not running).`,
       );
     }
-    const requestId = randomBytes(6).toString('hex');
-    return new Promise<ScreenOutcome>((resolve) => {
-      const timer = setTimeout(() => {
-        this.waiting.delete(requestId);
-        resolve(
-          refuse(`${tv.label} did not answer within ${TV_COMMAND_TIMEOUT_MS / 1000} seconds.`),
-        );
-      }, TV_COMMAND_TIMEOUT_MS);
-      timer.unref();
-      this.waiting.set(requestId, (r) => {
-        clearTimeout(timer);
-        resolve(r);
-      });
-      if (!this.deps.send(tv.id, { type: 'tv_command', requestId, ...body })) {
-        this.waiting.delete(requestId);
-        clearTimeout(timer);
-        resolve(refuse(`${tv.label} is offline.`));
-      }
-    });
+    if (r.kind === 'timeout') {
+      return refuse(`${tv.label} did not answer within ${TV_COMMAND_TIMEOUT_MS / 1000} seconds.`);
+    }
+    return { ok: r.answer.ok, message: r.answer.message };
   }
 
   private save(): void {

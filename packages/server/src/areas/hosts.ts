@@ -7,6 +7,7 @@ import { senderOf } from '../caller/caller.js';
 import { hostRowSentTo } from '../caller/sent.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
+import { registerSessionHistoryRoutes } from '../session-history-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
 import { registerHostFilesRoutes } from '../host-files-routes.js';
 import { removalRefusal } from '../host-addressing.js';
@@ -40,7 +41,7 @@ export function buildHostsArea(
   core: CoreArea,
   deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string; permissions: Permissions },
 ): HostsArea {
-  const { log, registry, idGenerator, connections, hostLink, refuseAway } = core;
+  const { log, registry, connections, hostLink, refuseAway } = core;
   const { hub, serverQueue, downloadsDir } = deps;
 
   // A host whose record was made but which never reported in is not a host.
@@ -246,8 +247,13 @@ export function buildHostsArea(
   const folderRegistry = new FolderRegistry();
   hostLink.onEvent((event) => folderRegistry.observe(event));
   const hostFiles = registerHostFilesRoutes(app, {
-    refuseAway,
     logger: log.child({ component: 'host-files-routes' }),
+    registry,
+    hostAsks: core.hostAsks,
+  });
+  registerSessionHistoryRoutes(app, {
+    refuseAway,
+    logger: log.child({ component: 'session-history-routes' }),
     registry,
     hostLink,
     idGenerator,
@@ -256,13 +262,11 @@ export function buildHostsArea(
     logger: log.child({ component: 'folder-routes' }),
     registry,
     folderRegistry,
-    hostLink,
     hostFiles,
-    idGenerator,
+    hostAsks: core.hostAsks,
   });
   // An agent reads a host's log, or the log of the host a chat is on, through the same reader as the CLI.
   const detachHostLog = attachHostLogRelay({
-    refuseAway,
     logger: log.child({ component: 'host-log' }),
     registry,
     hostLink,
@@ -271,13 +275,7 @@ export function buildHostsArea(
     permissions: deps.permissions,
   });
   app.addHook('onClose', async () => detachHostLog());
-  registerMcpAppRoutes(app, {
-    refuseAway,
-    logger: log.child({ component: 'mcp-app-routes' }),
-    registry,
-    hostLink,
-    idGenerator,
-  });
+  registerMcpAppRoutes(app, { registry, hostAsks: core.hostAsks });
 
   return { folderRegistry, hostFiles, removeHost };
 }

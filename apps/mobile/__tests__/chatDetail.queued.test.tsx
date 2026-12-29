@@ -85,17 +85,17 @@ beforeEach(async () => {
   useActiveChatStore.getState().setActiveChat('c1');
 });
 
-const QUEUED_HINT = '. Long-press to send now, edit or remove';
+const QUEUED_HINT = /\. Long-press to (send now, )?edit or remove$/;
 const queuedBodies = (r: ReturnType<typeof renderRN>) =>
   findAllHost(
     r.root,
     (i) =>
       i.props.testID === 'message-body-user' &&
       typeof i.props.accessibilityHint === 'string' &&
-      i.props.accessibilityHint.endsWith(QUEUED_HINT),
+      QUEUED_HINT.test(i.props.accessibilityHint),
   );
 const queuedLabels = (r: ReturnType<typeof renderRN>): string[] =>
-  queuedBodies(r).map((b) => (b.props.accessibilityHint as string).slice(0, -QUEUED_HINT.length));
+  queuedBodies(r).map((b) => (b.props.accessibilityHint as string).replace(QUEUED_HINT, ''));
 /** Long-press the nth queued message and return the labels its sheet leads with. */
 const longPressQueued = (r: ReturnType<typeof renderRN>, n: number): void =>
   actSync(() => queuedBodies(r)[n]!.props.onLongPress());
@@ -170,6 +170,15 @@ describe('queued messages on the chat screen', () => {
     expect(queuedLabels(r)).toEqual(['Queued']);
   });
 
+  it.each(['host_away', 'memory'])('offers no Send now while held for %s', (reason) => {
+    queue('A', 'first queued', { when: 'held', reason, since: 1 });
+    const r = renderRN(<ChatDetailScreen />);
+    longPressQueued(r, 0);
+    expect(sheetItem(r, 'promote')).toBeNull();
+    expect(sheetItem(r, 'queued-edit')).not.toBeNull();
+    expect(sheetItem(r, 'remove')).not.toBeNull();
+  });
+
   it('reads "Paused · out of credit" on the chip only when the server says the account is out', () => {
     apply({
       type: 'chat.state',
@@ -236,7 +245,7 @@ describe('queued messages on the chat screen', () => {
       (i) =>
         i.props['accessibilityLabel'] === 'Claude is working' ||
         (i.props.testID === 'message-body-user' &&
-          String(i.props.accessibilityHint).endsWith(QUEUED_HINT)),
+          QUEUED_HINT.test(String(i.props.accessibilityHint))),
     ).map((n) => n.props.accessibilityLabel ?? 'queued');
     expect(order).toEqual(['Claude is working', 'queued']);
   });

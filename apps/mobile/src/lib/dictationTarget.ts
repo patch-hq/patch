@@ -8,13 +8,14 @@ import { revealComposer } from './dictationWords';
 
 /** The screen holding the input a dictation started in. */
 export function dictationTargetRoute(target: DictationTarget): string {
+  if (target.padId !== undefined) return `/pads/${encodeURIComponent(target.padId)}`;
   return target.draft
     ? draftsPlatform().newChatRoute(target.key)
     : `/chats/${encodeURIComponent(target.key)}`;
 }
 
 /**
- * Open the chat or new-chat draft a dictation started in. An input that is on
+ * Open the chat, new-chat draft or Pad a dictation started in. An input that is on
  * the showing screen but scrolled out of view is focused in place; one on a
  * screen the user has left (or that is covered) is navigated back to.
  */

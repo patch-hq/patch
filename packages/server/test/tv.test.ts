@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ScreensRequestEvent } from '@patch/wire';
 import type { DeviceTvCommandFrame, DeviceTvConfigFrame } from '@patch/wire/device-control';
+import { createDeviceAsks } from '../src/device-control.js';
 import { ScreenService } from '../src/screens.js';
 import { hashPin, TvService } from '../src/tv.js';
 
@@ -20,21 +21,25 @@ describe('TvService', () => {
   let sent: Array<DeviceTvCommandFrame | DeviceTvConfigFrame>;
   let tvs: Array<{ id: string; label: string }>;
   let screens: ScreenService;
+  let link: ReturnType<typeof createDeviceAsks>;
 
-  const make = (): TvService =>
-    new TvService({
+  const make = (): TvService => {
+    const send = (_id: string, frame: unknown): boolean => {
+      sent.push(frame as DeviceTvCommandFrame | DeviceTvConfigFrame);
+      return online;
+    };
+    link = createDeviceAsks({ send, idGenerator: () => `q${sent.length}`, logger });
+    return new TvService({
       logger,
       file,
       timeZone: () => 'Europe/London',
       tvs: () => tvs,
-      isOnline: () => online,
-      send: (_id, frame) => {
-        sent.push(frame);
-        return online;
-      },
+      asks: link.asks,
+      send,
       screens,
       now: () => clock,
     });
+  };
 
   const ask = (
     svc: TvService,
@@ -47,7 +52,9 @@ describe('TvService', () => {
     sent.push = (f) => {
       const n = orig(f);
       if (f.type === 'tv_command')
-        queueMicrotask(() => svc.result(f.requestId, { ok: true, message }));
+        queueMicrotask(() =>
+          link.frame({ type: 'tv_result', requestId: f.requestId, ok: true, message }, tvs[0]!.id),
+        );
       return n;
     };
   };
@@ -193,6 +200,15 @@ describe('TvService', () => {
   it('says the TV is offline rather than waiting', async () => {
     online = false;
     const out = await ask(make(), { action: 'tv_status' });
+    expect(out.ok).toBe(false);
+    expect(out.message).toMatch(/offline/);
+  });
+
+  it('says the TV is offline when it leaves while a command waits', async () => {
+    const svc = make();
+    const pending = ask(svc, { action: 'tv_status' });
+    link.gone('tv1');
+    const out = await pending;
     expect(out.ok).toBe(false);
     expect(out.message).toMatch(/offline/);
   });

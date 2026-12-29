@@ -69,6 +69,7 @@ import {
   slugify,
   SHARE_TTL_MS,
   deviceId,
+  typedMessage,
   validId,
   type Batch,
   type Device,
@@ -149,6 +150,8 @@ const EDITOR_ASSETS = [
   'editor.css',
   'marks.css',
   'queue.js',
+  'dictation.js',
+  'message-bar.js',
   'pad-view.js',
   'frame-link.js',
   'icon.svg',
@@ -532,14 +535,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
     id: string,
     origin: string,
     by: 'user' | 'agent',
-    batchId?: string,
+    { batchId, message }: { batchId?: string; message?: string } = {},
   ): Promise<Batch> {
     const already = batchId && store.mustGet(id).batches.find((b) => b.id === batchId);
     if (already) return already;
     if (sending.has(id)) throw new PadError(409, 'a send for this pad is already in progress');
     sending.add(id);
     try {
-      const { pad, batch, pending } = store.openBatch(id, batchId);
+      const { pad, batch, pending } = store.openBatch(id, { batchId, message });
       // Screen by screen, in the pad's own order: the numbering the chat reads,
       // the pictures' numbers and the batch all use this one order.
       const screens = screensOf(id);
@@ -574,7 +577,10 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
             }
           : { n: p.n, problem: p.problem ?? 'none was drawn' },
       );
-      await deliver(pad, batchMessage({ pad, by, changes: ordered, screens, pictures: plan }));
+      await deliver(
+        pad,
+        batchMessage({ pad, by, message, changes: ordered, screens, pictures: plan }),
+      );
       return store.commitBatch(id, batch);
     } finally {
       sending.delete(id);
@@ -766,11 +772,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
   // surface's credential: the editor asks the surface that frames it.
   app.post(
     '/api/pads/:id/send',
-    authed<{ Params: { id: string }; Body?: { id?: unknown } }>(
+    authed<{ Params: { id: string }; Body?: { id?: unknown; message?: unknown } }>(
       deps.registry,
       async (req, reply) => {
         try {
-          return await sendBatch(req.params.id, originOf(req), 'user', deviceId(req.body?.id));
+          return await sendBatch(req.params.id, originOf(req), 'user', {
+            batchId: deviceId(req.body?.id),
+            message: typedMessage(req.body?.message),
+          });
         } catch (err) {
           return fail(reply, err);
         }
@@ -869,6 +878,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
     'editor.css',
     'marks.css',
     'queue.js',
+    'dictation.js',
+    'message-bar.js',
     'pad-view.js',
     'frame-link.js',
     'shared.js',

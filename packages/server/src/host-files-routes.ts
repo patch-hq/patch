@@ -18,12 +18,11 @@
 // and every host refusal keeps its own status — a save can never read as
 // having landed when it did not.
 
-import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
-import type { HostLink } from './host-link.js';
+import type { HostAsks } from './host-asks.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { isAgents, senderOf, type KnownCaller, type Refused } from './caller/caller.js';
 import { called } from './http/authed.js';
@@ -31,11 +30,9 @@ import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
 export interface HostFilesRoutesDeps {
-  refuseAway: RefuseAway;
   logger: Logger;
   registry: Registry;
-  hostLink: HostLink;
-  idGenerator: () => string;
+  hostAsks: HostAsks;
 }
 
 /** Long enough for a megabyte each way over a slow link; still bounded. */
@@ -79,15 +76,8 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   internal: 502,
 };
 
-/** One host files round trip, for server code that needs a host's answer itself. */
+/** One host files round trip, for server code that needs a host's answer itself: the answer, or the refusal a route sends. */
 export interface HostFilesClient {
-  request(
-    hostId: string,
-    surfaceId: string,
-    body: RequestBody,
-    timeoutMs?: number,
-  ): Promise<Response | 'timeout'>;
-  /** The same, with everything short of an answer as the refusal a route sends. */
   ask(
     hostId: string,
     surfaceId: string,
@@ -100,64 +90,27 @@ export function registerHostFilesRoutes(
   app: FastifyInstance,
   deps: HostFilesRoutesDeps,
 ): HostFilesClient {
-  const pending = new Map<
-    string,
-    { resolve: (ev: Response) => void; timeout: NodeJS.Timeout; hostId: string }
-  >();
-  deps.hostLink.onEvent((event: WireEvent, from) => {
-    if (event.type !== 'patch.host_files.response') return;
-    const w = pending.get(event.requestId);
-    if (!w) return;
-    // Only the host that was asked may answer — a reply naming another host
-    // is a routing bug, not an answer.
-    if (event.hostId !== w.hostId || (from !== null && from !== w.hostId)) {
-      deps.logger.warn(
-        { requestId: event.requestId, asked: w.hostId, answered: event.hostId, from },
-        'host files: response from a host that was not asked; ignoring',
-      );
-      return;
-    }
-    pending.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
-
-  function request(
-    hostId: string,
-    surfaceId: string,
-    body: RequestBody,
+  const ask: HostFilesClient['ask'] = async (
+    hostId,
+    surfaceId,
+    body,
     timeoutMs = HOST_FILES_TIMEOUT_MS,
-  ): Promise<Response | 'timeout'> {
-    const requestId = deps.idGenerator();
-    return new Promise<Response | 'timeout'>((resolve) => {
-      const timeout = setTimeout(() => {
-        pending.delete(requestId);
-        resolve('timeout');
-      }, timeoutMs);
-      pending.set(requestId, { resolve, timeout, hostId });
-      deps.hostLink.sendTo(hostId, surfaceId, {
-        type: 'patch.host_files.request',
-        requestId,
-        hostId,
-        ...body,
-      });
-    });
-  }
-
-  const ask: HostFilesClient['ask'] = async (hostId, surfaceId, body, timeoutMs) => {
+  ) => {
     const unknownHost = checkRegisteredHost(deps.registry, hostId);
     if (unknownHost) {
       deps.logger.warn({ hostId }, 'host files rejected: unregistered hostId');
       return { status: UNKNOWN_HOST_STATUS, refusal: unknownHost };
     }
-    if (!deps.hostLink.isOnline(hostId)) {
-      return { status: 503, refusal: deps.refuseAway(hostId) };
-    }
-    const result = await request(hostId, surfaceId, body, timeoutMs);
-    if (result === 'timeout') return { status: 504, refusal: { error: 'daemon_timeout' } };
-    if (result.ok) return result;
-    const { code, message } = result.error ?? { code: 'internal', message: 'host files error' };
-    return { status: STATUS_BY_CODE[code], refusal: { error: code, message } };
+    const out = deps.hostAsks.unwrap(
+      await deps.hostAsks.ask({
+        peerId: hostId,
+        surfaceId,
+        timeoutMs,
+        frame: (requestId) => ({ type: 'patch.host_files.request', requestId, hostId, ...body }),
+      }),
+      { what: 'host files error', statuses: STATUS_BY_CODE },
+    );
+    return 'answer' in out ? out.answer : out;
   };
 
   /**
@@ -288,12 +241,7 @@ export function registerHostFilesRoutes(
             .send({ error: 'invalid_input', message: 'lines must be a positive integer' });
         }
         const out = await readHostLog(
-          {
-            registry: deps.registry,
-            hostLink: deps.hostLink,
-            hostFiles: { request },
-            refuseAway: deps.refuseAway,
-          },
+          { registry: deps.registry, hostFiles: { ask } },
           req.params.hostId,
           lines,
           senderOf(caller),
@@ -310,5 +258,5 @@ export function registerHostFilesRoutes(
     ),
   );
 
-  return { request, ask };
+  return { ask };
 }

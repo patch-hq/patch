@@ -243,7 +243,7 @@ describe('refuseAway', () => {
   it('keeps the host_offline code and names the host by its label', () => {
     expect(refuse('host-1')).toEqual({
       error: 'host_offline',
-      message: 'Studio Mac is restarting',
+      message: 'Studio Mac updating…',
       hostId: 'host-1',
     });
   });

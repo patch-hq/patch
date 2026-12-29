@@ -26,7 +26,7 @@ import {
   type PromptEntry,
   type WireEvent,
 } from '@patch/wire';
-import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
+import { DEFAULT_MANAGER_PROMPT, SESSION_HISTORY_PROTOCOL } from '@patch/wire';
 import {
   SettingsError,
   SharedSettingsService,
@@ -37,6 +37,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { HOST_REQUIRED } from './helpers/host-required.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const promptEntry = (id: string, over: Partial<PromptEntry> = {}): PromptEntry => ({
   id,
@@ -105,6 +106,7 @@ describe('SharedSettingsService', () => {
       broadcast: (e) => broadcasts.push(e),
       hostName: (id) => ({ d1: 'hetzner', d2: 'mac' })[id] ?? id,
       hostGone: (id) => `${{ d1: 'hetzner', d2: 'mac' }[id] ?? id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       validateClaude,
       validateOpenAIKey: async (k) =>
         k.startsWith('sk-')
@@ -659,6 +661,7 @@ describe('SharedSettingsService', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (hostId, event) => {
@@ -674,12 +677,38 @@ describe('SharedSettingsService', () => {
     expect(svc.current().agentsControlChats).toBe(true);
   });
 
+  it('a host below the session-history protocol is sent no archivedSessionHistoryDays, which it would refuse', () => {
+    const told: Record<string, boolean> = {};
+    const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
+      dataDir: dir,
+      keyStore: memoryKeyStore(dir),
+      sendToHost: (hostId, event) => {
+        if (event.type === 'settings.snapshot') {
+          told[hostId] = 'archivedSessionHistoryDays' in event.settings;
+        }
+      },
+      hostProtocol: (id) => Number(id),
+      onlineHostIds: () => [String(SESSION_HISTORY_PROTOCOL - 1), String(SESSION_HISTORY_PROTOCOL)],
+      broadcast: () => undefined,
+      keyCheckFetch: providerAnswers(200),
+    });
+    svc.update({ archivedSessionHistoryDays: 30 }, { person: true });
+    expect(told).toEqual({
+      [SESSION_HISTORY_PROTOCOL - 1]: false,
+      [SESSION_HISTORY_PROTOCOL]: true,
+    });
+    expect(svc.current().archivedSessionHistoryDays).toBe(30);
+  });
+
   it('a connecting host is sent the snapshot and asked for nothing: it holds no provider key', () => {
     online = [];
     const sent: string[] = [];
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => void sent.push(event.type),
@@ -699,6 +728,7 @@ describe('SharedSettingsService', () => {
     const first: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => undefined,
@@ -717,6 +747,7 @@ describe('SharedSettingsService', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => {
@@ -1160,6 +1191,7 @@ describe('provider key rechecks', () => {
       const svc = new SharedSettingsService({
         hostName: (id) => id,
         hostGone: (id) => `${id} is offline`,
+        hostAsks: hostAsksWithNoHost(),
         dataDir: dir,
         keyStore: memoryKeyStore(dir),
         sendToHost: () => undefined,

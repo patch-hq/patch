@@ -40,7 +40,6 @@ import {
   VOICE_APP_FORBIDDEN,
   type AskRequest,
   type VoiceAppSurfaceKind,
-  type WireEvent,
 } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
@@ -426,47 +425,6 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       message: `the chat's host did not answer the ${what} — it may be offline or need updating`,
     },
   });
-  type DirectResponse = Extract<
-    WireEvent,
-    { type: 'patch.voice.direct_transcribe_response' | 'patch.voice.direct_speak_response' }
-  >;
-  /** Streamed speaks waiting on their host: its audio chunks and then its answer. */
-  const pendingStream = new Map<
-    string,
-    {
-      chunk: (ev: Extract<WireEvent, { type: 'patch.voice.direct_speak_chunk' }>) => void;
-      final: (ev: DirectResponse) => void;
-    }
-  >();
-  /** Deepgram Flux streams open for a device, by session id (spec/07 § Direct calls). */
-  const fluxStreams = new Map<
-    string,
-    {
-      event: (e: Extract<WireEvent, { type: 'patch.voice.direct_flux_event' }>['event']) => void;
-      closed: (e: Extract<WireEvent, { type: 'patch.voice.direct_flux_closed' }>) => void;
-    }
-  >();
-  deps.hostLink.onEvent((event: WireEvent) => {
-    if (event.type === 'patch.voice.direct_flux_event') {
-      fluxStreams.get(event.requestId)?.event(event.event);
-      return;
-    }
-    if (event.type === 'patch.voice.direct_flux_closed') {
-      fluxStreams.get(event.requestId)?.closed(event);
-      return;
-    }
-    if (event.type === 'patch.voice.direct_speak_chunk') {
-      pendingStream.get(event.requestId)?.chunk(event);
-      return;
-    }
-    if (
-      event.type !== 'patch.voice.direct_transcribe_response' &&
-      event.type !== 'patch.voice.direct_speak_response'
-    ) {
-      return;
-    }
-    pendingStream.get(event.requestId)?.final(event);
-  });
   const TranscribeBody = z
     .object({
       chatId: z.string().min(1),
@@ -545,66 +503,29 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       const body = FluxOpenBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const { chatId, ...params } = body.data;
-      if (!(await deps.roster.get(chatId))) {
+      const chat = await deps.roster.get(chatId);
+      if (!chat) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
       if (!inOwnCall(reply, 'flux', auth.surfaceId, chatId)) return reply;
-      const requestId = deps.idGenerator();
       const out = new PassThrough();
+      const hangUp = new AbortController();
+      let requestId = '';
       let finished = false;
-      let timer: NodeJS.Timeout | undefined;
       const line = (o: object): void => void out.write(`${JSON.stringify(o)}\n`);
       const end = (): void => {
         if (finished) return;
         finished = true;
-        clearTimeout(timer);
-        fluxStreams.delete(requestId);
         fluxOwners.delete(requestId);
         out.end();
       };
-      const arm = (): void => {
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          deps.hostLink.send(auth.surfaceId, {
-            type: 'patch.voice.direct_flux_close',
-            requestId,
-            chatId,
-          });
-          line({
-            error: {
-              message: "the chat's host stopped answering — it may be offline or need updating",
-              retryable: true,
-            },
-          });
-          end();
-        }, FLUX_HOST_SILENCE_MS);
+      const closeOnHost = (): void => {
+        deps.hostLink.send(auth.surfaceId, {
+          type: 'patch.voice.direct_flux_close',
+          requestId,
+          chatId,
+        });
       };
-      fluxStreams.set(requestId, {
-        event: (e) => {
-          if (finished) return;
-          arm();
-          if (e.kind !== 'ping') line({ event: e });
-        },
-        closed: (e) => {
-          if (finished) return;
-          if (!e.ok) {
-            deps.logger.warn(`voice: direct call flux failed — ${e.error?.message ?? 'unknown'}`);
-            line({
-              error: {
-                message: e.error?.message ?? 'the stream failed',
-                retryable: e.retryable ?? false,
-                ...(e.error?.retryAfterMs !== undefined
-                  ? { retryAfterMs: e.error.retryAfterMs }
-                  : {}),
-              },
-            });
-          } else {
-            line({ done: true, audioSeconds: e.audioSeconds ?? null, costUsd: e.costUsd ?? null });
-          }
-          end();
-        },
-      });
-      fluxOwners.set(requestId, { surfaceId: auth.surfaceId, chatId });
       reply
         .code(200)
         .header('content-type', 'application/x-ndjson')
@@ -614,25 +535,73 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       // The device hung up, muted or paused: the host closes the stream.
       reply.raw.once('close', () => {
         if (finished) return;
-        deps.hostLink.send(auth.surfaceId, {
-          type: 'patch.voice.direct_flux_close',
-          requestId,
-          chatId,
-        });
+        closeOnHost();
         finished = true;
-        clearTimeout(timer);
-        fluxStreams.delete(requestId);
         fluxOwners.delete(requestId);
+        hangUp.abort();
         out.destroy();
       });
-      line({ sessionId: requestId });
-      arm();
-      deps.hostLink.send(auth.surfaceId, {
-        type: 'patch.voice.direct_flux_open',
-        requestId,
-        chatId,
-        ...params,
+      const asked = deps.hostAsks.ask({
+        peerId: chat.hostId,
+        surfaceId: auth.surfaceId,
+        timeoutMs: FLUX_HOST_SILENCE_MS,
+        signal: hangUp.signal,
+        stream: {
+          types: ['patch.voice.direct_flux_event'],
+          onFrame: ({ event }) => {
+            if (event.kind !== 'ping') line({ event });
+          },
+        },
+        frame: (id) => {
+          requestId = id;
+          fluxOwners.set(id, { surfaceId: auth.surfaceId, chatId });
+          line({ sessionId: id });
+          return { type: 'patch.voice.direct_flux_open', requestId: id, chatId, ...params };
+        },
       });
+      asked.then(
+        (result) => {
+          if (finished) return;
+          if (result.kind === 'answer') {
+            const e = result.answer;
+            if (!e.ok) {
+              deps.logger.warn(`voice: direct call flux failed — ${e.error?.message ?? 'unknown'}`);
+              line({
+                error: {
+                  message: e.error?.message ?? 'the stream failed',
+                  retryable: e.retryable ?? false,
+                  ...(e.error?.retryAfterMs !== undefined
+                    ? { retryAfterMs: e.error.retryAfterMs }
+                    : {}),
+                },
+              });
+            } else {
+              line({
+                done: true,
+                audioSeconds: e.audioSeconds ?? null,
+                costUsd: e.costUsd ?? null,
+              });
+            }
+          } else {
+            if (result.kind === 'timeout') closeOnHost();
+            line({
+              error: {
+                message:
+                  result.kind === 'timeout'
+                    ? "the chat's host stopped answering — it may be offline or need updating"
+                    : NO_HOST.message,
+                retryable: true,
+              },
+            });
+          }
+          end();
+        },
+        (err: unknown) => {
+          if (hangUp.signal.aborted) return;
+          line({ error: { message: (err as Error).message, retryable: false } });
+          end();
+        },
+      );
       return reply;
     }),
   );
@@ -692,16 +661,16 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   function streamSpeak(
     surfaceId: string,
     reply: FastifyReply,
+    chat: { hostId: string },
     data: z.infer<typeof SpeakBody>,
   ): Promise<FastifyReply> {
-    const requestId = deps.idGenerator();
-    const timeoutMs = deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS;
     const out = new PassThrough();
+    const stop = new AbortController();
     return new Promise((resolve) => {
+      let requestId = '';
       let started = false;
       let finished = false;
       let nextSeq = 0;
-      let timer: NodeJS.Timeout | undefined;
       const line = (o: object): void => void out.write(`${JSON.stringify(o)}\n`);
       const begin = (): void => {
         if (started) return;
@@ -714,22 +683,14 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         void reply.send(out);
         resolve(reply);
       };
-      const end = (): void => {
-        finished = true;
-        clearTimeout(timer);
-        pendingStream.delete(requestId);
-        out.end();
-      };
       const fail = (code: string, message: string): void => {
         if (finished) return;
+        finished = true;
         if (started) {
           line({ error: { code, message } });
-          end();
+          out.end();
           return;
         }
-        finished = true;
-        clearTimeout(timer);
-        pendingStream.delete(requestId);
         out.destroy();
         deps.logger.warn(`voice: direct call speech failed — ${message}`);
         resolve(
@@ -738,75 +699,70 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
             .send({ error: code, message }),
         );
       };
-      const failFrom = (ev: DirectResponse): void =>
-        fail(ev.error?.code ?? 'internal', ev.error?.message ?? 'speech failed');
-      const arm = (): void => {
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          cancelHost();
-          fail(
-            'daemon_timeout',
-            "the chat's host did not answer the speech — it may be offline or need updating",
-          );
-        }, timeoutMs);
-      };
       const cancelHost = (): void => {
         deps.hostLink.send(surfaceId, {
           type: 'patch.voice.direct_speak_cancel',
           requestId,
           chatId: data.chatId,
         });
+        stop.abort();
       };
-      const chunk = (pcmBase64: string): void => {
-        begin();
-        line({ pcmBase64, sampleRate: 24000 });
-      };
-      pendingStream.set(requestId, {
-        chunk: (ev) => {
-          if (finished) return;
-          if (ev.seq !== nextSeq) {
-            cancelHost();
-            fail(
-              'internal',
-              `the host's audio arrived out of order (${ev.seq}, wanted ${nextSeq})`,
-            );
-            return;
-          }
-          nextSeq++;
-          arm();
-          chunk(ev.pcmBase64);
-        },
-        final: (ev) => {
-          if (finished) return;
-          if (!ev.ok) {
-            failFrom(ev);
-            return;
-          }
-          if (!started) {
-            fail('engine_failed', 'it returned no audio');
-            return;
-          }
-          line({ done: true, costUsd: ev.costUsd ?? null });
-          end();
-        },
-      });
       // The device hung up before the reply ended: the host stops the engine.
       reply.raw.once('close', () => {
         if (finished) return;
         cancelHost();
         finished = true;
-        clearTimeout(timer);
-        pendingStream.delete(requestId);
         out.destroy();
         resolve(reply);
       });
-      arm();
-      const sent = deps.hostLink.send(surfaceId, {
-        type: 'patch.voice.direct_speak_request',
-        requestId,
-        ...data,
-      });
-      if (!sent) fail(NO_HOST.error, NO_HOST.message);
+      deps.hostAsks
+        .ask({
+          peerId: chat.hostId,
+          surfaceId,
+          timeoutMs: deps.directSpeechTimeoutMs ?? DIRECT_SPEECH_TIMEOUT_MS,
+          signal: stop.signal,
+          stream: {
+            types: ['patch.voice.direct_speak_chunk'],
+            onFrame: (ev) => {
+              if (finished) return;
+              if (ev.seq !== nextSeq) {
+                cancelHost();
+                fail(
+                  'internal',
+                  `the host's audio arrived out of order (${ev.seq}, wanted ${nextSeq})`,
+                );
+                return;
+              }
+              nextSeq++;
+              begin();
+              line({ pcmBase64: ev.pcmBase64, sampleRate: 24000 });
+            },
+          },
+          frame: (id) => {
+            requestId = id;
+            return { type: 'patch.voice.direct_speak_request', requestId: id, ...data };
+          },
+        })
+        .then(
+          (result) => {
+            if (finished) return;
+            if (result.kind === 'timeout') cancelHost();
+            const done = deps.hostAsks.unwrap(result, directWords('speech'));
+            if (!('answer' in done)) {
+              const { error, message } = done.refusal as { error: string; message: string };
+              fail(error, message);
+            } else if (!started) {
+              fail('engine_failed', 'it returned no audio');
+            } else {
+              finished = true;
+              line({ done: true, costUsd: done.answer.costUsd ?? null });
+              out.end();
+            }
+          },
+          (err: unknown) => {
+            if (!stop.signal.aborted) fail('internal', (err as Error).message);
+          },
+        );
     });
   }
 
@@ -820,7 +776,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'speak', auth.surfaceId, body.data.chatId)) return reply;
-      if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, body.data);
+      if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, chat, body.data);
       const out = deps.hostAsks.unwrap(
         await deps.hostAsks.ask({
           peerId: chat.hostId,

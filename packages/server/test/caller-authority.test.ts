@@ -593,16 +593,24 @@ describe('a host through its link', () => {
   });
 
   it("admits a host to another host's log and browser, as to its own", async () => {
-    for (const hostId of ['host-a', 'host-b']) {
-      for (const [method, path] of [
-        ['GET', `/api/hosts/${hostId}/log`],
-        ['POST', `/api/browser-use/${hostId}/stop`],
-      ] as const) {
-        // Admitted, and the answer is the host's (neither is connected here).
-        const res = await rig.bridge('host-a', method, path);
-        expect(res.status, path).not.toBe(403);
-        expect(res.status, path).not.toBe(401);
+    // Neither host is connected: only the answer to the asking host's own request goes out.
+    const sendTo = rig.hostLink.sendTo.bind(rig.hostLink);
+    rig.hostLink.sendTo = (hostId, surfaceId, event) =>
+      event.type === 'patch.api.response' && sendTo(hostId, surfaceId, event);
+    try {
+      for (const hostId of ['host-a', 'host-b']) {
+        for (const [method, path] of [
+          ['GET', `/api/hosts/${hostId}/log`],
+          ['POST', `/api/browser-use/${hostId}/stop`],
+        ] as const) {
+          // Admitted, and the answer is the host's (neither is connected here).
+          const res = await rig.bridge('host-a', method, path);
+          expect(res.status, path).not.toBe(403);
+          expect(res.status, path).not.toBe(401);
+        }
       }
+    } finally {
+      rig.hostLink.sendTo = sendTo;
     }
   });
 

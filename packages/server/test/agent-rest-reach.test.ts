@@ -36,6 +36,7 @@ const ACROSS_ACCOUNT: Array<[method: string, path: string, body?: object]> = [
       ['GET', `/api/folders/browse?hostId=${h}`],
       ['POST', `/api/folders/create?hostId=${h}&dir=/tmp/new`],
       ['POST', `/api/browser-use/${h}/stop`],
+      ['POST', `/api/hosts/${h}/session-history/clear`, { scope: 'archived' }],
     ];
   }),
   ['GET', '/api/browser-use'],

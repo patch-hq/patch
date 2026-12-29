@@ -13,6 +13,7 @@ import {
   type ReminderEvery,
   type TodoItem,
   type ChatSummaryRow,
+  type SortOrder,
 } from '@patch/wire';
 import { request } from '../request.js';
 
@@ -65,9 +66,17 @@ export const chatsApi = {
     request<{ chats: ChatSummaryRow[] }>(`/api/chats${opts.snoozed ? '?snoozed=include' : ''}`),
   // Global chat search (spec/03 § Chat search): names and full transcript text
   // across every chat. The caller trims and enforces CHAT_SEARCH_MIN_QUERY first —
-  // the server answers a shorter query with 400. One page of ranked hits; no paging.
-  searchChats: (q: string, opts: { exclude: readonly ChatSearchFilter[]; signal: AbortSignal }) => {
-    const params = new URLSearchParams({ q, limit: String(CHAT_SEARCH_MAX_LIMIT) });
+  // the server answers a shorter query with 400. One page of hits in the order asked for; no paging.
+  searchChats: (
+    q: string,
+    opts: { exclude: readonly ChatSearchFilter[]; sort: SortOrder; signal: AbortSignal },
+  ) => {
+    const params = new URLSearchParams({
+      q,
+      limit: String(CHAT_SEARCH_MAX_LIMIT),
+      sort: opts.sort.by,
+      dir: opts.sort.dir,
+    });
     if (opts.exclude.length > 0) params.set('exclude', opts.exclude.join(','));
     return request<ChatSearchResponse>(`/api/chats/search?${params.toString()}`, {
       signal: opts.signal,

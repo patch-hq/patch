@@ -12,16 +12,14 @@
 // bare address still opens). The chatId has to name a chat this account has, and
 // only the host that owns that chat is asked.
 //
-// NO FALLBACK (mirrors host-files-routes.ts): an offline host is refused up
-// front with a 503 rather than left to time out, a timeout is a 504, and
+// NO FALLBACK (mirrors host-files-routes.ts): an offline host is a 503, a
+// timeout a 504, and
 // every host refusal keeps its own status. A missing blob is a 404 and can
 // never read as an empty tool result.
 
-import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
-import type { Logger } from 'pino';
-import type { WireEvent } from '@patch/wire';
-import type { HostLink } from './host-link.js';
+import type { Refused } from './caller/caller.js';
+import type { HostAsks } from './host-asks.js';
 import { serveContent } from './http/content.js';
 import { AUTH_CLOSE_REASONS } from '@patch/wire';
 import type { MediaLinks } from './media-links.js';
@@ -29,13 +27,10 @@ import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';
 
 export interface BlobRoutesDeps {
-  refuseAway: RefuseAway;
-  logger: Logger;
   roster: Pick<Roster, 'get'>;
-  hostLink: HostLink;
+  hostAsks: HostAsks;
   /** The server's own log: a big result it stored is served from here, with no host involved. */
   records: Pick<RecordStore, 'readBlob'>;
-  idGenerator: () => string;
 }
 
 export type BlobServeDeps = BlobRoutesDeps & { media: Pick<MediaLinks, 'mayRead'> };
@@ -51,82 +46,39 @@ const SHA_RE = /^[0-9a-f]{64}$/;
  * surface that has fetched one never asks again, across reopens and restarts. */
 const IMMUTABLE = 'private, max-age=31536000, immutable';
 
-type Response = Extract<WireEvent, { type: 'patch.blob.response' }>;
-type ErrorCode = NonNullable<Response['error']>['code'];
-
-const STATUS_BY_CODE: Record<ErrorCode, number> = {
-  not_found: 404,
-  too_large: 413,
-  internal: 502,
-};
-
-/** Asks the host that owns a chat for one blob, and waits for its answer. */
-export interface HostBlobRelay {
-  request(ask: {
-    hostId: string;
-    chatId: string;
-    sha: string;
-    kind?: 'context';
-  }): Promise<Response | 'timeout'>;
-}
-
 /**
- * The request/response pairing for `patch.blob.request`. One per server: each makes its own
- * listener, so the routes that need a host's blob share this one.
+ * One blob (or, with `kind: 'context'`, one captured text) from the host that owns a chat: its bytes and
+ * type, or the refusal to send. An answer that says ok with no data is a refusal, never an empty body.
  */
-export function createHostBlobRelay(
-  deps: Pick<BlobRoutesDeps, 'hostLink' | 'logger' | 'idGenerator'>,
-): HostBlobRelay {
-  const pending = new Map<
-    string,
-    { resolve: (ev: Response) => void; timeout: NodeJS.Timeout; hostId: string }
-  >();
-
-  deps.hostLink.onEvent((event: WireEvent, from) => {
-    if (event.type !== 'patch.blob.response') return;
-    const w = pending.get(event.requestId);
-    if (!w) return;
-    // Only the host that was asked may answer — a reply naming another
-    // host is a routing bug, not an answer.
-    if (event.hostId !== w.hostId || (from !== null && from !== w.hostId)) {
-      deps.logger.warn(
-        { requestId: event.requestId, asked: w.hostId, answered: event.hostId, from },
-        'blob: response from a host that was not asked; ignoring',
-      );
-      return;
-    }
-    pending.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
-
-  return {
-    request: ({ hostId, chatId, sha, kind }) => {
-      const requestId = deps.idGenerator();
-      return new Promise<Response | 'timeout'>((resolve) => {
-        const timeout = setTimeout(() => {
-          pending.delete(requestId);
-          resolve('timeout');
-        }, BLOB_TIMEOUT_MS);
-        pending.set(requestId, { resolve, timeout, hostId });
-        deps.hostLink.sendTo(hostId, BRIDGE_SURFACE_ID, {
-          type: 'patch.blob.request',
-          requestId,
-          hostId,
-          chatId,
-          sha,
-          ...(kind !== undefined ? { kind } : {}),
-        });
-      });
-    },
-  };
+export async function askBlob(
+  hostAsks: HostAsks,
+  a: { hostId: string; chatId: string; sha: string; kind?: 'context' },
+  what: string,
+): Promise<{ data: Buffer; mime: string | undefined } | Refused> {
+  const { hostId, chatId, sha, kind } = a;
+  const out = hostAsks.unwrap(
+    await hostAsks.ask({
+      peerId: hostId,
+      surfaceId: BRIDGE_SURFACE_ID,
+      timeoutMs: BLOB_TIMEOUT_MS,
+      frame: (requestId) => ({
+        type: 'patch.blob.request',
+        requestId,
+        hostId,
+        chatId,
+        sha,
+        ...(kind !== undefined ? { kind } : {}),
+      }),
+    }),
+    { what, statuses: { not_found: 404, too_large: 413 } },
+  );
+  if (!('answer' in out)) return out;
+  const { data, mime } = out.answer;
+  if (data === undefined) return { status: 502, refusal: { error: 'internal', message: what } };
+  return { data: Buffer.from(data, 'base64'), mime };
 }
 
-export function registerBlobRoutes(
-  app: FastifyInstance,
-  deps: BlobServeDeps,
-  relay: HostBlobRelay = createHostBlobRelay(deps),
-): void {
+export function registerBlobRoutes(app: FastifyInstance, deps: BlobServeDeps): void {
   app.get<{ Params: { chatId: string; sha: string }; Querystring: { w?: string } }>(
     '/api/chats/:chatId/blob/:sha',
     async (req, reply) => {
@@ -154,30 +106,15 @@ export function registerBlobRoutes(
           cacheControl: IMMUTABLE,
         });
       }
-      const hostId = chat.hostId;
-      if (!deps.hostLink.isOnline(hostId)) {
-        return reply.code(503).send(deps.refuseAway(hostId));
-      }
-
-      const result = await relay.request({ hostId, chatId, sha });
-
-      if (result === 'timeout') {
-        deps.logger.warn({ chatId, sha, hostId }, 'blob: host did not answer in time');
-        return reply
-          .code(504)
-          .send({ error: 'host_timeout', message: `${hostId} did not answer in time` });
-      }
-      if (!result.ok || result.data === undefined) {
-        const code = result.error?.code ?? 'internal';
-        return reply
-          .code(STATUS_BY_CODE[code])
-          .send({ error: code, message: result.error?.message ?? 'blob fetch failed' });
-      }
-
-      const mime = result.mime ?? 'application/octet-stream';
+      const blob = await askBlob(
+        deps.hostAsks,
+        { hostId: chat.hostId, chatId, sha },
+        'blob fetch failed',
+      );
+      if ('refusal' in blob) return reply.code(blob.status).send(blob.refusal);
       return serveContent(reply, {
-        body: Buffer.from(result.data, 'base64'),
-        type: mime,
+        body: blob.data,
+        type: blob.mime ?? 'application/octet-stream',
         cacheControl: IMMUTABLE,
         width: req.query.w,
       });

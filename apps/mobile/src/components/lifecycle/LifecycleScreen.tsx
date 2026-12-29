@@ -75,7 +75,7 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
     { hasValue: total !== null, pending: loading, error },
     ask,
   );
-  const by = sortOfView(kind, query).by;
+  const sort = sortOfView(kind, query);
   const selectable = view.bulk.length > 0;
   const count = selectedCount(selection);
   const selecting = selectable && count > 0;
@@ -95,7 +95,7 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
     return () => sub.remove();
   }, [selecting]);
 
-  const items = React.useMemo(() => withHeadings(rows, by, Date.now()), [rows, by]);
+  const items = React.useMemo(() => withHeadings(rows, sort.by, Date.now()), [rows, sort.by]);
 
   const act = async (action: BulkAction): Promise<void> => {
     setBusy(true);
@@ -186,7 +186,12 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
         <FilterSheet kind={kind} query={query} onChange={change} onClose={() => setSheet(null)} />
       ) : null}
       {sheet === 'sort' ? (
-        <SortSheet kind={kind} query={query} onChange={change} onClose={() => setSheet(null)} />
+        <SortSheet
+          sorts={view.sorts}
+          sort={sort}
+          onChange={(next) => change({ ...query, sort: next })}
+          onClose={() => setSheet(null)}
+        />
       ) : null}
     </View>
   );

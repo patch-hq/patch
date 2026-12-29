@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CredentialRequestEvent, WireEvent } from '@patch/wire';
 import { SharedSettingsService } from '../src/shared-settings/service.js';
 import { memoryKeyStore } from './helpers/key-store.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const CLAUDE = 'sk-ant-oat01-fake-claude-token-for-tests';
 const GROQ = 'gsk_fake_groq_key_for_tests_1234';
@@ -22,6 +23,7 @@ const make = () =>
   new SharedSettingsService({
     hostName: (id) => id,
     hostGone: (id) => `${id} is offline`,
+    hostAsks: hostAsksWithNoHost(),
     dataDir: dir,
     keyStore: memoryKeyStore(dir),
     sendToHost: (hostId, event) => void sent.push({ hostId, event }),

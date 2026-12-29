@@ -42,7 +42,7 @@ export class ChatCleanup {
    * live list's full scan asks (`Startup.owesWork`): normally it has none, but one that owes work and is missing from
    * the list must not be removed. Neither opens the chat, which a walk over every chat could not afford.
    */
-  private inUse(chatId: string): boolean {
+  inUse(chatId: string): boolean {
     const { pending, chatState, startup, metaStore } = this.host;
     if (chatState.loaded(chatId))
       return !pending.atRest(chatId) || pending.hasScheduledWork(chatId);

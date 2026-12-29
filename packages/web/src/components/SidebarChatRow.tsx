@@ -49,6 +49,7 @@ import {
 } from '@patch/wire';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
+import { PendingLine } from './PendingLine.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useListViewStore } from '@patch/client';
@@ -505,6 +506,7 @@ export const ChatRowView = memo(function ChatRowView({
             {back.line.text}
           </span>
         ) : null}
+        {archived || deleted ? null : <PendingLine row={row} />}
         {hostLabel ? (
           <span className="preview" data-testid={`row-host-${row.chatId}`}>
             {hostLabel}

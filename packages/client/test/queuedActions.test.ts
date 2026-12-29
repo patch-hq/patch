@@ -2,13 +2,14 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
+  canSendNow,
   editQueuedMessage,
   promoteMessage,
   takeSentEdit,
   unqueueMessage,
 } from '../src/lib/queuedActions.js';
 import type { ChatEventEntry } from '../src/chat/types.js';
-import { outbox, usePresenceStore } from '../src/index.js';
+import { deliveryStateOf, outbox, usePresenceStore } from '../src/index.js';
 import { wire, toasts } from './memory.js';
 
 const queued = (extra: Record<string, unknown> = {}): ChatEventEntry =>
@@ -82,6 +83,28 @@ describe('unqueueMessage and promoteMessage', () => {
       { type: 'chat.unqueue_request', chatId: 'c1', localId: 'L1' },
       { type: 'chat.promote_request', chatId: 'c1', localId: 'L2' },
     ]);
+  });
+});
+
+describe('canSendNow', () => {
+  const up = deliveryStateOf(undefined, true, null, null, 0);
+  const linkDown = deliveryStateOf(undefined, true, { kind: 'updating', text: 'x' }, null, 0);
+  const heldFor = (reason: string) => queued({ delivery: { when: 'held', reason, since: 0 } });
+
+  it.each(['tool', 'turn', 'stuck'])('offers it for a message that is going in (%s)', (when) => {
+    expect(canSendNow(queued({ delivery: { when, since: 0 } }), up)).toBe(true);
+  });
+
+  it('offers it behind an approval, whose turn it interrupts', () => {
+    expect(canSendNow(heldFor('approval'), up)).toBe(true);
+  });
+
+  it.each(['host_away', 'memory'])('not while the server holds the message for %s', (reason) => {
+    expect(canSendNow(heldFor(reason), up)).toBe(false);
+  });
+
+  it('not while the link is down, whatever the server last said', () => {
+    expect(canSendNow(queued({ delivery: { when: 'tool', since: 0 } }), linkDown)).toBe(false);
   });
 });
 

@@ -95,6 +95,16 @@ export const AGENT_ENTRIES = {
     default: DEFAULT_CLEANUP_PERIOD_DAYS,
     off: { value: 0, label: 'Never' },
   }),
+  'archived-session-history-days': number({
+    path: 'archivedSessionHistoryDays',
+    label: 'Keep session history for archived chats',
+    hint: "After a chat has been archived this long, the provider's memory of it is cleared. Patch's own record of the chat is always kept. A cleared chat can still be read, but can't be continued with the provider's full memory.",
+    unit: 'days',
+    min: 1,
+    default: 0,
+    off: { value: 0, label: 'Forever' },
+  }),
+  'session-history': custom({ label: 'Session history stored' }),
   'group-sort-select': local({ label: 'Order projects by', platforms: webAndDesktop }),
   'snooze-morning-hour': choice({
     path: 'snoozeMorningHour',

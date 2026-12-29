@@ -17,16 +17,15 @@ import { NOT_FOUND_CODE, needsPerson } from '@patch/wire';
 import rrulePkg from 'rrule';
 import { describeRecurrence } from '@patch/wire';
 import { JOB_ID_REGEX, jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
-import type { WireEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import type { HostLink } from '../host-link.js';
+import type { HostAsks } from '../host-asks.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
 import { JobGateTestBody, WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
-import { isPerson } from '../caller/caller.js';
+import { isPerson, senderOf } from '../caller/caller.js';
 import { changedBy, lastShownTo, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
 import { JOB_LOG_MAX_LIMIT } from './logs.js';
@@ -84,12 +83,8 @@ export interface JobRoutesDeps {
    * job editor's natural-language schedule input): round-trips a
    * `patch.recurrence.translate.request` to the named host, the same way
    * `GET /api/models` round-trips `patch.models.request` (chat-routes.ts).
-   * Absent in test wiring that has no host-link — the route then reports
-   * 503 rather than hanging.
    */
-  hostLink?: HostLink;
-  /** Generates the request id for the translate round-trip. */
-  idGenerator?: () => string;
+  hostAsks: HostAsks;
   /** Override for tests — production default is 25s (the one-shot allows up to 20s). */
   recurrenceTranslateTimeoutMs?: number;
 }
@@ -578,29 +573,12 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   // `patch.models.request` (chat-routes.ts) — pending-map + timeout, no
   // second implementation of that pattern.
   const RECURRENCE_TRANSLATE_TIMEOUT_MS = deps.recurrenceTranslateTimeoutMs ?? 25_000;
-  const recurrenceTranslatePending = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.recurrence.translate.response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
-  if (deps.hostLink) {
-    deps.hostLink.onEvent((event: WireEvent) => {
-      if (event.type !== 'patch.recurrence.translate.response') return;
-      const waiter = recurrenceTranslatePending.get(event.requestId);
-      if (!waiter) return;
-      recurrenceTranslatePending.delete(event.requestId);
-      clearTimeout(waiter.timeout);
-      waiter.resolve(event);
-    });
-  }
   const RecurrenceTranslateBody = z
     .object({ hostId: z.string().min(1), phrase: z.string().min(1) })
     .strict();
   app.post(
     '/api/jobs/recurrence/translate',
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, auth) => {
       const parsed = RecurrenceTranslateBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -610,30 +588,21 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (unknownHost) {
         return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       }
-      const hostLink = deps.hostLink;
-      const idGenerator = deps.idGenerator;
-      if (!hostLink || !idGenerator) {
-        return reply.code(503).send({ error: 'host-link not configured' });
-      }
-      const requestId = idGenerator();
-      const result = await new Promise<
-        Extract<WireEvent, { type: 'patch.recurrence.translate.response' }> | 'timeout'
-      >((resolveP) => {
-        const timeout = setTimeout(() => {
-          recurrenceTranslatePending.delete(requestId);
-          resolveP('timeout');
-        }, RECURRENCE_TRANSLATE_TIMEOUT_MS);
-        recurrenceTranslatePending.set(requestId, { resolve: resolveP, timeout });
-        hostLink.send(hostId, {
-          type: 'patch.recurrence.translate.request',
-          requestId,
-          hostId,
-          phrase,
-        });
-      });
-      if (result === 'timeout') {
-        return reply.code(504).send({ error: 'daemon_timeout' });
-      }
+      const out = deps.hostAsks.unwrap(
+        await deps.hostAsks.ask({
+          peerId: hostId,
+          surfaceId: senderOf(auth),
+          timeoutMs: RECURRENCE_TRANSLATE_TIMEOUT_MS,
+          frame: (requestId) => ({
+            type: 'patch.recurrence.translate.request',
+            requestId,
+            hostId,
+            phrase,
+          }),
+        }),
+      );
+      if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+      const result = out.answer;
       if (!result.ok) {
         return reply.code(422).send({
           error: 'translation_failed',

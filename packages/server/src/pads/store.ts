@@ -59,6 +59,13 @@ export function deviceId(input: unknown): string | undefined {
   return input;
 }
 
+/** What the user typed to go with a Send; undefined when there is nothing in it. */
+export function typedMessage(input: unknown): string | undefined {
+  if (input === undefined) return undefined;
+  if (typeof input !== 'string') throw new PadError(400, 'message must be a string');
+  return input.trim() || undefined;
+}
+
 /** A change by its own id, or by the id of one that was folded into it. */
 function findChange(pad: PadRecord, id: string): Change | undefined {
   return pad.changes.find(
@@ -99,6 +106,8 @@ export interface Change {
 export interface Batch {
   id: string;
   sentAt: number;
+  /** What the user typed to go with the changes, or on its own. */
+  message?: string;
   changeIds: string[];
   status: 'sending' | 'sent' | 'done';
   pictures?: { name: string; numbers: number[] }[];
@@ -359,14 +368,18 @@ export class PadStore {
     this.journal(id, 'remove', target);
   }
 
-  /** Start a batch of every pending change. Nothing is marked sent until `commitBatch`. */
-  openBatch(id: string, batchId = newHex()): { pad: PadRecord; batch: Batch; pending: Change[] } {
+  /** Start a batch of every pending change and the message. Nothing is marked sent until `commitBatch`. */
+  openBatch(
+    id: string,
+    { batchId = newHex(), message }: { batchId?: string; message?: string } = {},
+  ): { pad: PadRecord; batch: Batch; pending: Change[] } {
     const pad = this.mustGet(id);
     const pending = pad.changes.filter((c) => c.status === 'pending');
-    if (pending.length === 0) throw new PadError(400, 'nothing to send');
+    if (pending.length === 0 && !message) throw new PadError(400, 'nothing to send');
     const batch: Batch = {
       id: batchId,
       sentAt: Date.now(),
+      ...(message && { message }),
       changeIds: pending.map((c) => c.id),
       status: 'sending',
     };

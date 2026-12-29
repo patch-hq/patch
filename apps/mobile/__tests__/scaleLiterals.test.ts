@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
 
-const BASELINE = { fontSize: 121, borderRadius: 58 };
+const BASELINE = { fontSize: 120, borderRadius: 58 };
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {

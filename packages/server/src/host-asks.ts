@@ -24,7 +24,10 @@ export function hostPeers(link: Link): AskPeers<Frame> {
         : link.sendTo(hostId, surfaceId, frame)
           ? hostId
           : null,
-    onFrame: (handler) => void link.onEvent((frame, from) => handler(frame, from)),
+    onFrame: (handler) =>
+      void link.onEvent((frame, from) => {
+        handler(frame, from);
+      }),
     onGone: (handler) => {
       link.onHostStatus((hostId, status) => status === 'offline' && handler(hostId));
       link.onHostForgotten(handler);
@@ -32,12 +35,14 @@ export function hostPeers(link: Link): AskPeers<Frame> {
   };
 }
 
+type Asks = ReturnType<typeof createAsks<Frame & { requestId?: string }, typeof ANSWER_TO>>;
+
 export function createHostAsks(deps: {
   hostLink: Link;
   idGenerator: () => string;
   logger: Pick<Logger, 'warn'>;
   refuseAway: RefuseAway;
-}) {
+}): Asks {
   return createAsks<Frame & { requestId?: string }, typeof ANSWER_TO>(
     hostPeers(deps.hostLink),
     ANSWER_TO,
@@ -51,4 +56,4 @@ export function createHostAsks(deps: {
   );
 }
 
-export type HostAsks = ReturnType<typeof createHostAsks>;
+export type HostAsks = Asks;

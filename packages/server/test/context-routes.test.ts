@@ -21,7 +21,7 @@ class FakeContextHost extends InProcessHostLink {
   readonly asked: Req[] = [];
   override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
     const sent = super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.blob.request') return sent;
+    if (event.type !== 'patch.blob.request' || !sent) return sent;
     this.asked.push(event);
     this.emit(
       {
@@ -184,6 +184,7 @@ describe('context routes', () => {
     const { built, link, capture, auth } = await boot();
     await capture(3, manifest(100, SHA));
     link.setStatus('offline');
+    link.reachable = false;
     const res = await built.app.inject({
       method: 'GET',
       url: `/api/chats/c1/context/blob/${SHA}`,

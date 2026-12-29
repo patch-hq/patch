@@ -397,6 +397,26 @@
   color: var(--danger);
 }
 
+/* What the chat is still waiting for: wake, watches, sub-agents, goal. */
+.pending-line {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.pending-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.pending-part.is-goal {
+  color: var(--accent-strong);
+  white-space: normal;
+}
+
 /* Manual sort: the row a dragged chat will land above. */
 a.drop-target,
 .folder-head.drop-target {

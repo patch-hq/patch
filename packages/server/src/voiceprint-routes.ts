@@ -9,21 +9,15 @@
 // itself is written by Settings through the shared settings like any other.
 // NO FALLBACK: no home host, or an offline one, is a 503 saying so.
 
-import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
-import type { Logger } from 'pino';
-import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
-import type { HostLink } from './host-link.js';
+import type { HostAsks } from './host-asks.js';
 import { senderOf } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
 
 export interface VoiceprintRoutesDeps {
-  refuseAway: RefuseAway;
-  logger: Logger;
   registry: Registry;
-  hostLink: HostLink;
-  idGenerator: () => string;
+  hostAsks: HostAsks;
   /** The Manager's home host, if one is set. */
   homeHostId: () => Promise<string | null>;
 }
@@ -34,35 +28,7 @@ export const VOICEPRINT_TIMEOUT_MS = 20_000;
 /** Up to 30 s of 16 kHz PCM16, base64. */
 export const VOICEPRINT_BODY_LIMIT = 2 * 1024 * 1024;
 
-type Response = Extract<WireEvent, { type: 'patch.voiceprint.response' }>;
-type ErrorCode = NonNullable<Response['error']>['code'];
-const STATUS_BY_CODE: Record<ErrorCode, number> = {
-  too_short: 400,
-  voice_component_missing: 503,
-  internal: 502,
-};
-
 export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintRoutesDeps): void {
-  const pending = new Map<
-    string,
-    { resolve: (ev: Response) => void; timeout: NodeJS.Timeout; hostId: string }
-  >();
-  deps.hostLink.onEvent((event: WireEvent, from) => {
-    if (event.type !== 'patch.voiceprint.response') return;
-    const w = pending.get(event.requestId);
-    if (!w) return;
-    if (event.hostId !== w.hostId || (from !== null && from !== w.hostId)) {
-      deps.logger.warn(
-        { requestId: event.requestId, asked: w.hostId, answered: event.hostId, from },
-        'voiceprint: response from a host that was not asked; ignoring',
-      );
-      return;
-    }
-    pending.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
-
   async function roundTrip(
     surfaceId: string,
     body: { op: 'embed'; pcm: string } | { op: 'recent' },
@@ -77,40 +43,26 @@ export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintR
         },
       };
     }
-    if (!deps.hostLink.isOnline(hostId)) {
-      return {
-        status: 503,
-        payload: deps.refuseAway(hostId),
-      };
-    }
-    const requestId = deps.idGenerator();
-    const result = await new Promise<Response | 'timeout'>((resolve) => {
-      const timeout = setTimeout(() => {
-        pending.delete(requestId);
-        resolve('timeout');
-      }, VOICEPRINT_TIMEOUT_MS);
-      pending.set(requestId, { resolve, timeout, hostId });
-      deps.hostLink.sendTo(hostId, surfaceId, {
-        type: 'patch.voiceprint.request',
-        requestId,
-        hostId,
-        ...body,
-      });
-    });
-    if (result === 'timeout') return { status: 504, payload: { error: 'daemon_timeout' } };
-    if (!result.ok) {
-      const code = result.error?.code ?? 'internal';
-      return {
-        status: STATUS_BY_CODE[code],
-        payload: { error: code, message: result.error?.message ?? 'voiceprint failed' },
-      };
-    }
+    const out = deps.hostAsks.unwrap(
+      await deps.hostAsks.ask({
+        peerId: hostId,
+        surfaceId,
+        timeoutMs: VOICEPRINT_TIMEOUT_MS,
+        frame: (requestId) => ({ type: 'patch.voiceprint.request', requestId, hostId, ...body }),
+      }),
+      {
+        what: 'voiceprint failed',
+        statuses: { too_short: 400, voice_component_missing: 503 },
+      },
+    );
+    if (!('answer' in out)) return { status: out.status, payload: out.refusal };
+    const { answer } = out;
     return {
       status: 200,
       payload:
         body.op === 'embed'
-          ? { voiceprint: result.voiceprint, seconds: result.seconds }
-          : { recent: result.recent ?? [] },
+          ? { voiceprint: answer.voiceprint, seconds: answer.seconds }
+          : { recent: answer.recent ?? [] },
     };
   }
 

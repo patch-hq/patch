@@ -83,26 +83,41 @@
       <div class="stage" id="stage">
         <div class="sizer" id="sizer">
           <div class="wrap" id="wrap">
-            <iframe
-              id="frame"
-              title="Design"
-              sandbox="allow-scripts"
-            ></iframe>
+            <iframe id="frame" title="Design" sandbox="allow-scripts"></iframe>
             <div class="layer" id="layer"></div>
             <div class="dead" id="dead" hidden></div>
           </div>
         </div>
       </div>
       <aside class="panel" id="panel">
-        <div class="panel-head">
-          <h2>Changes</h2>
-          <button class="close" id="panelClose" aria-label="Close">✕</button>
+        <div class="changes">
+          <div class="panel-head">
+            <h2>Changes</h2>
+            <button class="close" id="panelClose" aria-label="Close">✕</button>
+          </div>
+          <div class="list">
+            <ol class="pending held" id="held"></ol>
+            <ol class="pending" id="pending"></ol>
+            <h3 class="hist-title" id="histTitle" hidden>Sent</h3>
+            <ol class="history" id="history"></ol>
+          </div>
         </div>
-        <ol class="pending held" id="held"></ol>
-        <ol class="pending" id="pending"></ol>
-        <button class="send" id="send" disabled>Send</button>
-        <h3 class="hist-title" id="histTitle" hidden>Sent</h3>
-        <ol class="history" id="history"></ol>
+        <div class="compose">
+          <div class="field" id="messageField">
+            <textarea id="message" rows="1" placeholder="Message" aria-label="Message"></textarea>
+            <button class="cancel" id="messageCancel" aria-label="Cancel dictation">
+              <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
+          </div>
+          <button class="send" id="send" aria-label="Send" title="Send" disabled>
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"
+              />
+              <path d="m21.854 2.147-10.94 10.939" />
+            </svg>
+          </button>
+        </div>
       </aside>
     </main>
     <div class="help" id="help" hidden role="dialog" aria-label="Shortcuts">
@@ -142,6 +157,8 @@
     </div>
     <div class="toast" id="toast"></div>
     <script src="queue.js"></script>
+    <script src="dictation.js"></script>
+    <script src="message-bar.js"></script>
     <script src="pad-view.js"></script>
     <script src="frame-link.js"></script>
     <script src="editor.js"></script>

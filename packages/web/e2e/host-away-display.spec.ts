@@ -62,9 +62,9 @@ test('host_offline: the one status line names the host and when it was last seen
   await expect(page.getByTestId('row-status-thread_manager')).toHaveCount(0); // special row keeps its look
 });
 
-test('host_restarting: the line says Updating and names no host', async ({ page }) => {
+test('host_restarting: the line names the host that is updating', async ({ page }) => {
   await setStatus(page, 'host_restarting');
-  await expect(page.getByTestId('offline-line')).toHaveText('Updating');
+  await expect(page.getByTestId('offline-line')).toHaveText('Mac updating…');
   await expect(page.getByTestId('host-banner')).toHaveCount(0);
 });
 

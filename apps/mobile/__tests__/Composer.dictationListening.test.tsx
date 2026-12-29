@@ -459,7 +459,7 @@ describe('Composer — caret after dictation', () => {
   it('follows words delivered through the word sink', async () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(() => {
-      landDictatedWords('c1', false, 'from the pill');
+      landDictatedWords({ key: 'c1', draft: false }, 'from the pill');
     });
     expect(input(r).props['value']).toBe('from the pill');
     expect(input(r).props['selection']).toEqual({ start: 13, end: 13 });
