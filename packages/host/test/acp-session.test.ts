@@ -213,7 +213,8 @@ describe('an ACP session', () => {
     expect(said(await say(first.session, first.events, 'hello')).at(-1)).toMatch(/^done:yes:/);
     first.session.markSettled();
     resetDurableTurnsForTest();
-    const durableTurn = { config: t.config, chatId: 'c1', localId: 'L1', log, attach: true };
+    const attach = { consumed: null };
+    const durableTurn = { config: t.config, chatId: 'c1', localId: 'L1', log, attach };
     const second = await open(t, { onPermissionRequest, durableTurn });
     const again = await say(second.session, second.events, 'hello', 'again');
     expect(said(again).at(-1)).toMatch(/^done:yes:/);
