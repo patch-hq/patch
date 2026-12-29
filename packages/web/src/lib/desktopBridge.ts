@@ -161,6 +161,8 @@ export interface PatchDesktopBridge {
    * can. No-op in the browser.
    */
   requestRaise?(): void;
+  /** The credential this launch of the shell brings the page, answered once; null after that. */
+  takeCredential?(): Promise<string | null>;
   /** The page holds a new credential: the shell remembers it for the next launch. */
   syncCredential?(credential: string): void;
   /**

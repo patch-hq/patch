@@ -7,9 +7,8 @@
 import { hostInstallFailure, noInstallCodeFailure } from './failure.js';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './connection.js';
+import { readSaved, writeSaved, type SavedConnection } from './connection.js';
 
-export { welcomeUrl };
 /** The build calls this to prove the pairing-code WebAssembly loads from the finished bundle. */
 export { loadTypedCode } from '@patch/auth/typed-code';
 export { machineName } from '@patch/wire/machine-name';

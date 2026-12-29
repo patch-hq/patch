@@ -396,8 +396,6 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
 
     const welcome = await windowAt(app, /\/app\/welcome\?machine=joined/);
     await expect(welcome.getByTestId('welcome-providers')).toBeVisible();
-    // The credential was taken from the address, never left in it.
-    expect(welcome.url()).not.toContain('credential=');
     await shot(welcome, 'providers');
     await skipAi(welcome);
     await permissions(welcome);
