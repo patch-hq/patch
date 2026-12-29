@@ -5,6 +5,7 @@ import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import {
   type HostInfoEvent,
   type SandboxState,
+  type ScreenMode,
   TTS_VOICE_SETTING,
   TtsBackendId,
 } from '@patch/wire';
@@ -52,6 +53,7 @@ export interface HostDescriptionParts {
   voiceLedger: Pick<ReturnType<typeof createVoiceLedger>, 'totals'>;
   elevenLabsPlan: () => PlanCredits | undefined;
   providerLimits: Pick<ProviderLimits, 'list'>;
+  screenMode: () => ScreenMode;
 }
 
 export function createHostDescription(settings: HostSettings, parts: () => HostDescriptionParts) {
@@ -134,6 +136,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       harnessMemoryEnabled: settings.harnessMemoryEnabled,
       claudeMcp: p.harness.claudeMcp.entries(),
       keepAwakeOnAc: settings.keepAwakeOnAc,
+      screenMode: p.screenMode(),
       mcpTools: p.harness.mcpTools(),
     });
   };

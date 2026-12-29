@@ -342,6 +342,7 @@ async function startHost(
     voiceLedger,
     elevenLabsPlan: voice.plan,
     providerLimits,
+    screenMode: () => hostStateStore.get().screenControl ?? 'ask',
   }));
 
   /** Take the account default the server just sent, and tell the surfaces. */
@@ -566,6 +567,7 @@ async function startHost(
     settings,
     harness,
     hostState: hostStateStore,
+    screenModeChanged: () => publishHost(),
     metaStore,
     folderTrust,
     accountService,
