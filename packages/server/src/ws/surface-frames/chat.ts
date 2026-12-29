@@ -328,7 +328,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         if (event.chatId !== undefined) {
           sendControlError(conn, 'forbidden', answered.refused, event.chatId);
         }
-        return 'stale';
+        return { refused: answered.refused };
       }
       return relayToHost(conn, event, log) ? undefined : 'later';
     },

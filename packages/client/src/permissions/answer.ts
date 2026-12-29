@@ -48,7 +48,7 @@ function sendChecked(request: AnsweredRequest, answer: PermissionAnswer, check: 
   const stop = outbox.subscribe((change) => {
     if (change.type === 'failed' && change.entry.localId === request.requestId) {
       stop();
-      setAnswering(request.requestId, 'failed');
+      setAnswering(request.requestId, { refused: change.entry.failure?.message ?? '' });
     } else if (
       change.type === 'remove' &&
       change.localId === request.requestId &&

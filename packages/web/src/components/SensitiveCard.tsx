@@ -40,7 +40,14 @@ export function SensitiveCard({
       ? null
       : answering);
   const notice = useCheckStore((s) => s.notice);
-  const note = stopped ? wordsFor(stopped) : busy ? null : notice;
+  const note =
+    typeof stopped === 'object' && stopped !== null
+      ? stopped.refused
+      : stopped
+        ? wordsFor(stopped)
+        : busy
+          ? null
+          : notice;
   const offered = cannot ? answers.filter((a) => a.answer === 'deny') : answers;
   return (
     <div className="sensitive-card" data-testid="sensitive-card">
