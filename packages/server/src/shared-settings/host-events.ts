@@ -62,14 +62,6 @@ export class HostEvents {
         } else this.store.speechModelReads.delete(event.hostId);
         return;
       }
-      case 'patch.aws_profile_check.response': {
-        const p = this.bedrock.profileChecks.get(event.requestId);
-        if (!p || p.hostId !== event.hostId) return;
-        clearTimeout(p.timer);
-        this.bedrock.profileChecks.delete(event.requestId);
-        p.resolve(event);
-        return;
-      }
       case 'host.account_spend':
         this.bedrock.addBedrockSpend(event);
         return;

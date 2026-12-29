@@ -1,11 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
-import { SharedSettingsService } from '../shared-settings/index.js';
+import { SETTINGS_SURFACE, SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
-
-/** The surface id settings frames to hosts are sent under. */
-export const SETTINGS_SURFACE = 'shared-settings';
 
 /**
  * The account's settings, shared by every host and surface: where they live,
@@ -21,6 +18,7 @@ export function buildSettingsArea(
     dataDir: accountDir,
     keyStore: platformKeyStore({ accountDir, dataDir: core.serverDir, keysDir: defaultKeysDir() }),
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
+    hostAsks: core.hostAsks,
     onlineHostIds: () => hostLink.onlineHostIds(),
     hostProtocol: (hostId) => hostLink.protocolOf(hostId),
     chatHost: (chatId) => chatState.held(chatId)?.hostId,
@@ -41,7 +39,6 @@ export function buildSettingsArea(
   hostLink.onEvent((event, fromHostId) => settings.handleHostEvent(event, fromHostId));
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') settings.hostOnline(hostId);
-    else settings.hostOffline(hostId);
   });
   // A host attached before this subscription (an in-process link in tests) is greeted too.
   for (const hostId of hostLink.onlineHostIds()) settings.hostOnline(hostId);
