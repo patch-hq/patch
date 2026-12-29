@@ -10,13 +10,13 @@
 // window, and a missed push would otherwise go unnoticed until the next restart.
 
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareVersions, type HostInfoEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from '../hostLifecycle.js';
+import { AskedUpdate } from './asked.js';
 import { personsEnv } from '../launchEnv.js';
-import { chatTokenSecretPath } from '../localKey.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild } from './fetch.js';
@@ -29,7 +29,6 @@ import {
   askedWaits,
   nextWakeAt,
   retryDue,
-  withoutAskers,
   withWanted,
 } from './policy.js';
 import { projectStatus, updateFlags, type CheckRefusal } from './project.js';
@@ -89,6 +88,7 @@ export class UpdateService {
   private flight: Promise<ApplyResult> | null = null;
   private staging: Promise<void> | null = null;
   private readonly now: () => number;
+  private readonly asked: AskedUpdate;
   /** Requests still open for a chat: each is its chat's answer, so nothing is told meanwhile. */
   private answering = 0;
   /** Who asked for the update a call is holding; a person's request outlasts the schedule's. */
@@ -98,6 +98,7 @@ export class UpdateService {
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.now = deps.now ?? Date.now;
+    this.asked = new AskedUpdate(deps.patchHome, deps.logger);
     deps.lifecycle.own('update timer', 'work', () => clearTimeout(this.timer));
   }
 
@@ -152,7 +153,7 @@ export class UpdateService {
     const { patchHome, version, logger } = this.deps;
     await this.change((r) => afterSuccess(r, version, this.now()));
     this.isReady = true;
-    await this.tellAskers();
+    this.tellAskers();
     pruneVersions(patchHome, (m) => logger.error(m));
   }
 
@@ -174,20 +175,9 @@ export class UpdateService {
     }
   }
 
-  /**
-   * The record is a plain file others can write, so a request on it counts only while this file holds
-   * its proof. It is named as a copy of a key file, which a chat's agent is kept out of (keyGuard.ts).
-   */
-  private get approval(): string {
-    return `${chatTokenSecretPath(this.deps.patchHome)}.update`;
-  }
-
+  /** A person allowed an update that has not begun. */
   private allowed(): boolean {
-    return (
-      askedWaits(this.rec) &&
-      existsSync(this.approval) &&
-      readFileSync(this.approval, 'utf8') === this.rec.asked!.proof
-    );
+    return askedWaits(this.rec, this.asked.get());
   }
 
   /** Update now, whatever the schedule says. Safe to call from any caller. */
@@ -197,42 +187,35 @@ export class UpdateService {
 
   /** The update `chatId` was allowed has not been answered for yet: asking again is the same request. */
   owes(chatId: string): boolean {
-    return this.rec.asked?.chatIds.includes(chatId) ?? false;
+    return this.asked.get()?.chatIds.includes(chatId) ?? false;
   }
 
   /**
-   * The update a chat was allowed. On the record before anything runs: the restart it brings ends the
+   * The update a chat was allowed. Written down before anything runs: the restart it brings ends the
    * request, and a hold can outlast it.
    */
   async updateFor(chatId: string): Promise<ApplyResult> {
     const result = await this.answer(chatId);
     // Another chat may have been waiting on the same update.
-    await this.tellAskers(result);
+    this.tellAskers(result);
     return result;
   }
 
   private async answer(chatId: string): Promise<ApplyResult> {
     this.answering++;
     try {
-      const ended = this.owes(chatId) ? askedOutcome(this.rec) : undefined;
+      const ended = this.owes(chatId) ? askedOutcome(this.rec, this.asked.get()) : undefined;
       if (ended) {
-        await this.change((r) => withoutAskers(r, [chatId]));
+        this.asked.answered([chatId]);
         return { applied: ended.result === 'succeeded', message: ended.message };
       }
-      await this.change((r) => {
-        const proof = randomUUID();
-        writeFileSync(this.approval, proof, { mode: 0o600 });
-        const chatIds = [...new Set([...(r.asked?.chatIds ?? []), chatId])];
-        return { ...r, asked: { chatIds, at: r.asked?.at ?? this.now(), proof } };
-      });
+      this.asked.add(chatId, this.now());
       // One already under way is this one, unless it was only the schedule's and chose not to install.
       const underWay = this.flight && (await this.flight);
       const result =
         underWay && (underWay.applied || underWay.deferred) ? underWay : await this.run('manual');
       // Nothing more will happen, and this is the chat's answer. An installed one is told by the new host.
-      if (!result.applied && !result.deferred) {
-        await this.change((r) => withoutAskers(r, [chatId]));
-      }
+      if (!result.applied && !result.deferred) this.asked.answered([chatId]);
       return result;
     } finally {
       this.answering--;
@@ -240,13 +223,13 @@ export class UpdateService {
   }
 
   /** Tells the chats that asked how the update went, once it has ended. */
-  private async tellAskers(result?: ApplyResult): Promise<void> {
-    const { asked } = this.rec;
+  private tellAskers(result?: ApplyResult): void {
+    const asked = this.asked.get();
     if (!asked || !this.isReady || this.answering > 0) return;
-    const ended = askedOutcome(this.rec);
+    const ended = askedOutcome(this.rec, asked);
     // Between the request and this check the build may have been put here some other way, or withdrawn.
     const nothing =
-      askedWaits(this.rec) && result !== undefined && !result.unchecked && !result.deferred;
+      askedWaits(this.rec, asked) && result !== undefined && !result.unchecked && !result.deferred;
     if (!ended && !nothing) return;
     const said = !ended
       ? `had nothing to install: ${result!.message}`
@@ -256,7 +239,7 @@ export class UpdateService {
     for (const chatId of asked.chatIds) {
       this.deps.tell(chatId, `[patch] The update of Patch you asked for ${said}`);
     }
-    await this.change((r) => withoutAskers(r, asked.chatIds));
+    this.asked.answered(asked.chatIds);
   }
 
   /**
@@ -292,8 +275,8 @@ export class UpdateService {
 
   private async change(change: (r: UpdateRecord) => UpdateRecord): Promise<void> {
     this.rec = await updateRecord(this.deps.patchHome, (m) => this.deps.logger.error(m), change);
-    // An approval is for one update: once that has begun or ended, a copy of the request is worth nothing.
-    if (!askedWaits(this.rec)) rmSync(this.approval, { force: true });
+    // An approval is for one update, whatever the record says afterwards.
+    if (!askedWaits(this.rec, this.asked.get())) this.asked.begin();
     this.deps.announce();
   }
 

@@ -56,26 +56,24 @@ export class ChatWatches {
     if (cwd !== within && escapesFolder(relative(pinFolder(folder).path, cwd))) {
       throw new WatchRefusedError(`${within} now leads to ${cwd}, outside the chat's folder.`);
     }
+    const harness = host.chatState.harnessOf(chatId);
+    const configDir = HARNESS_TRAITS[harness].configDir(chatDirOf(host.metaStore, chatId));
     const guard = {
       patchHome: patchHomeOf(host.metaStore),
       cwd,
       only: restrictedPatchHome(host, chatId, restricted),
+      own: configDir,
     };
     if (reachesHostKeys('patch_watch', { command }, guard)) {
       throw new WatchRefusedError(prompts.text('denial.host-keys'));
     }
-    const harness = host.chatState.harnessOf(chatId);
     const own = host.permissionMode.of(chatId);
     return watchLaunch(
       {
         sandbox: HARNESS_TRAITS[harness].watchSandbox,
         mode: approvedMode ?? (restricted ? restriction(own).permissionMode : own),
         folder,
-        claudeSettings: () =>
-          claudeSettingsFiles(
-            folder,
-            HARNESS_TRAITS[harness].configDir(chatDirOf(host.metaStore, chatId)),
-          ),
+        claudeSettings: () => claudeSettingsFiles(folder, configDir),
         codex: () => {
           const patchHome = patchHomeOf(host.metaStore);
           const runtime = new CodexRuntime(join(patchHome, 'backends/codex'));

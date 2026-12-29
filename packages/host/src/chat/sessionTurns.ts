@@ -26,7 +26,7 @@ import { isRestrictedEntry, Ledger, ledgerPath, type LedgerEntry } from '../sess
 import { SessionRegistry } from '../session/registry.js';
 import { recordedUserContent } from '../history.js';
 import { inspectTurn, retireTurn, turnDirFor } from '../durableTurn.js';
-import { RUNNER_PROTOCOL } from '../turnRunner.js';
+import { SESSION_RUNNER_PROTOCOL } from '../turnDir.js';
 import { abandonPendingDecisions } from '../pendingDecisions.js';
 import { chatDirOf } from '../meta.js';
 import { extractNotes } from '../notes.js';
@@ -495,7 +495,7 @@ export class SessionTurns {
     const [carried] = session.startedEntries();
     // A runner that serves one turn, left by a host from before sessions, is no process a session can carry on: it
     // is ended, and what it had begun is continued on a new one, from the ledger the older host's record became.
-    if (onDisk !== undefined && onDisk.protocol < RUNNER_PROTOCOL) {
+    if (onDisk !== undefined && onDisk.protocol < SESSION_RUNNER_PROTOCOL) {
       retireTurn(onDisk.dir);
     } else if (onDisk !== undefined && onDisk.state !== 'lost' && onDisk.localId !== undefined) {
       return this.takeOver(

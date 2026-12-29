@@ -155,15 +155,25 @@ export const SERVER_MOVE_LARGE_COPY_BYTES = 2 * 1024 ** 3;
 /** One file of the frozen data folder as the manifest lists it. */
 export const ServerMoveManifestEntry = z
   .object({
-    path: z.string().min(1),
+    /** Names under the folder, which the target joins to its own. */
+    path: z
+      .string()
+      .refine((p) => p.split(/[\\/]/).every((name) => !['', '.', '..'].includes(name)), {
+        message: 'not a path inside the data folder',
+      }),
     size: z.number().int().nonnegative(),
     sha256: z.string().length(64),
-    mode: z.number().int().nonnegative(),
+    mode: z.number().int().min(0).max(0o777),
     /** An empty folder, carried so the target has it; it has no content. */
     dir: z.literal(true).optional(),
   })
   .strict();
 export type ServerMoveManifestEntry = z.infer<typeof ServerMoveManifestEntry>;
+
+/** One page of `GET /api/server-move/manifest`. */
+export const ServerMoveManifestPage = z
+  .object({ entries: z.array(ServerMoveManifestEntry), next: z.number().int().nullable() })
+  .strict();
 
 /** What a freeze returns: the numbers the copy is checked against. */
 export const ServerMoveFrozen = z
@@ -172,8 +182,8 @@ export const ServerMoveFrozen = z
     rootHash: z.string().length(64),
     files: z.number().int().nonnegative(),
     bytes: z.number().int().nonnegative(),
-    /** The settings the server runs with that live outside its data folder. */
-    config: z.record(z.string()),
+    /** The settings the server runs with that live outside its data folder: lines of the new one's `server.env`. */
+    config: z.object({ PATCH_RELAY_URL: z.string().url().regex(/^\S+$/).optional() }).strict(),
     /** Hosts connected when the server stopped; the reconnect step counts them back. */
     hosts: z.array(z.string()),
   })

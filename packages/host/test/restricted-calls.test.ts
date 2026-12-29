@@ -630,8 +630,9 @@ describe('what a restricted turn left running, once the chat is no longer restri
     const free = await turn(t, false);
     const held = await turn(t, true);
     const patchHome = dirname(dirname(dirname(free.configDir!)));
-    const guard = { patchHome, cwd: held.cwd, only: held.patchHomeOnly };
-    const refused = (path: string): boolean => reachesHostKeys('Write', { file_path: path }, guard);
+    const guard = { patchHome, cwd: held.cwd, only: held.patchHomeOnly, own: held.configDir };
+    const refused = (path: string, tool = 'Write'): boolean =>
+      reachesHostKeys(tool, { file_path: path }, guard);
     const shellRefused = (command: string): boolean => reachesHostKeys('Bash', { command }, guard);
     expect(free.patchHomeOnly).toBeUndefined();
     for (const name of ['.config.json', 'rules/r.md', 'memory/another-branch/m.md']) {
@@ -650,7 +651,7 @@ describe('what a restricted turn left running, once the chat is no longer restri
       expect(shellRefused(`sed -i s/a/b/ ${join(dir, 'projects')}/*/*.jsonl`)).toBe(true);
       expect(shellRefused(`cd ${saved} && tee ../../s.jsonl`)).toBe(true);
       expect(refused(join(saved, '..', '..', 's.jsonl'))).toBe(true);
-      expect(refused(join(saved, 'toolu_1.txt'))).toBe(false);
+      expect(refused(join(saved, 'toolu_1.txt'), 'Read')).toBe(false);
       expect(shellRefused(`grep -rn found ${saved}`)).toBe(false);
       expect(shellRefused(`cat ${saved}/*.txt`)).toBe(false);
     }

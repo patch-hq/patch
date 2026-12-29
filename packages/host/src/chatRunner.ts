@@ -430,12 +430,27 @@ export class Daemon implements ChatContext {
     return off.size > 0 ? [...off] : undefined;
   }
 
+  private mcpServersOf(folder: string, from?: { repo: boolean }): McpServerConfig[] {
+    return [
+      ...this.opts.discoverMcpServers(folder, from),
+      ...(this.harnessConfig.mcpServers ?? []),
+    ];
+  }
+
+  /** The servers chats are given have changed: a running one's way into a server that is gone ends too. */
+  mcpServersChanged(): void {
+    const given = new Map<string, Set<string>>();
+    const namesIn = (folder: string): Set<string> => {
+      const names = given.get(folder) ?? new Set(this.mcpServersOf(folder).map((s) => s.name));
+      given.set(folder, names);
+      return names;
+    };
+    void this.opts.sharedMcp?.withdraw((name, folder) => namesIn(folder ?? '').has(name));
+  }
+
   /** What the next turn starts with besides the chat's own settings: the host's extra MCP servers, shared or remote. */
   extraMcpServers(folder: string, from = { repo: true }): Promise<ExtraMcpServer[]> {
-    return this.shareMcp(
-      [...this.opts.discoverMcpServers(folder, from), ...(this.harnessConfig.mcpServers ?? [])],
-      folder,
-    );
+    return this.shareMcp(this.mcpServersOf(folder, from), folder);
   }
 
   /** Whether the chat runs without its folder's own settings, hooks, skills and instructions. */
@@ -469,6 +484,7 @@ export class Daemon implements ChatContext {
   /** Update the per-host harness config — applies to the next turn. */
   setHarnessConfig(config: NonNullable<HostOptions['harnessConfig']>): void {
     this.harnessConfig = config;
+    this.mcpServersChanged();
   }
 
   /** Set once the host starts going down; see `beginShutdown`. */
@@ -903,11 +919,12 @@ export class Daemon implements ChatContext {
       patchHome: patchHomeOf(this.metaStore),
       cwd: folder,
       only: restrictedPatchHome(this, chatId),
+      own: configDir,
     };
     return {
       folder,
       extraRoots: configDir ? [configDir] : [],
-      barred: (path) => reachesHostKeys('file', { path }, guard),
+      barred: (path, op) => reachesHostKeys(op, { path }, guard),
     };
   }
 

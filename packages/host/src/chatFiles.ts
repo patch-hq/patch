@@ -1,10 +1,19 @@
 // Which files belong to a chat, and reading one: the only place that decides either. A path is judged by where
 // it really leads, and what is read is the file that was judged, whatever its name points at by then.
 
-import { closeSync, fstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs';
+import {
+  closeSync,
+  fstatSync,
+  ftruncateSync,
+  openSync,
+  readSync,
+  realpathSync,
+  writeSync,
+  type Stats,
+} from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { refuse } from './control/refusal.js';
-import { isOpenAt, metLink, OPEN_NO_LINKS } from './openedFile.js';
+import { isOpenAt, metLink, OPEN_NO_LINKS, WRITE_NO_LINKS } from './openedFile.js';
 import { escapesFolder } from './pathEscape.js';
 import { prompts } from './promptStore.js';
 
@@ -19,8 +28,8 @@ export class ArtifactNotFoundError extends Error {
 export interface ChatFileRoots {
   folder: string;
   extraRoots: readonly string[];
-  /** Whether the file at a real path is one no chat may read, whoever allows it. */
-  barred: (realPath: string) => boolean;
+  /** Whether the file at a real path is one no chat may read, or write, whoever allows it. */
+  barred: (realPath: string, op: 'read' | 'write') => boolean;
 }
 
 /** A file as it was when it was judged. */
@@ -118,18 +127,23 @@ const outside = ({ folder, extraRoots }: ChatFileRoots, path: string): ArtifactI
   return new ArtifactInputError(`path must resolve inside ${roots.join(' or ')} (got ${path})`);
 };
 
-const unlessBarred = (roots: ChatFileRoots, realPath: string): void => {
-  if (roots.barred(realPath)) throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
+const unlessBarred = (
+  roots: ChatFileRoots,
+  realPath: string,
+  op: 'read' | 'write' = 'read',
+): void => {
+  if (roots.barred(realPath, op)) throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
 };
 
 /** Where `path` really is and whether that is the chat's own, whether or not anything is there. */
 export function placeOf(
   roots: ChatFileRoots,
   path: string,
+  op: 'read' | 'write' = 'read',
 ): Pick<PinnedFile, 'absPath' | 'relPath' | 'realPath' | 'own'> {
   const name = named(roots.folder, path);
   const realPath = realPlaceOf(name.absPath);
-  unlessBarred(roots, realPath);
+  unlessBarred(roots, realPath, op);
   return { ...name, realPath, own: isOwn(roots, realPath) };
 }
 
@@ -161,6 +175,23 @@ export function pinFile(
 export function ownFile<F extends PinnedFile>(roots: ChatFileRoots, file: F): F {
   if (!file.own) throw outside(roots, file.absPath);
   return file;
+}
+
+/** Writes `text` at a real path `placeOf` has judged, or refuses when a link has been put on the way there since. */
+export function writePlaced(realPath: string, text: string): void {
+  let fd: number;
+  try {
+    fd = openSync(realPath, WRITE_NO_LINKS, 0o600);
+  } catch (err) {
+    throw metLink(err) ? changed(realPath) : err;
+  }
+  try {
+    if (!isOpenAt(fd, realPath)) throw changed(realPath);
+    ftruncateSync(fd);
+    writeSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** The first `max` bytes of a pinned file, or a refusal when another file has taken its place. */

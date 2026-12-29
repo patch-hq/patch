@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -15,6 +16,7 @@ import { dirname, join } from 'node:path';
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { codexUntrustedConfig } from '../src/codexBackend.js';
+import { agentHooks, reloadPlugins } from '../src/providers/claude/options.js';
 import { FolderTrust, withFolderTrust } from '../src/folderTrust.js';
 import type { SessionEvent } from '../src/providers/session.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
@@ -110,6 +112,16 @@ describe('FolderTrust', () => {
     const file = join(home, 'trusted-folders.json');
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ folders: [later] });
     expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it('trusts nothing, and says so, when the list it once wrote is gone', () => {
+    const app = dir('app');
+    new FolderTrust(home, silent, () => [app]);
+    rmSync(join(home, 'trusted-folders.json'));
+    const logger = pino({ level: 'silent' });
+    const error = vi.spyOn(logger, 'error');
+    expect(new FolderTrust(home, logger, () => [app]).isTrusted(app)).toBe(false);
+    expect(error).toHaveBeenCalledOnce();
   });
 
   it('calls a missing folder neither trusted nor untrusted, and reports changes', () => {
@@ -210,7 +222,40 @@ describe('what an untrusted folder changes', () => {
     expect(openChatSession).toHaveBeenLastCalledWith({ cwd: app, settingSources: ['user'] });
     trust.trust(app);
     backend.run(opts);
-    expect(run).toHaveBeenLastCalledWith(opts);
+    expect(run).toHaveBeenLastCalledWith({ cwd: app, folderHeld: expect.any(Function) });
+  });
+
+  it('has a running Claude process take in nothing more: no changed settings, no reload', async () => {
+    let held = false;
+    const folderHeld = () => held;
+    const { hooks } = agentHooks(
+      async () => {},
+      undefined,
+      () => 'default',
+      () => [],
+      { folderHeld },
+    );
+    const change = () =>
+      hooks.ConfigChange[0]!.hooks[0]!({} as never, undefined, {
+        signal: new AbortController().signal,
+      });
+    const query = { reloadPlugins: vi.fn(async () => {}) };
+    expect(await change()).toEqual({});
+    held = true;
+    expect(await change()).toEqual({ decision: 'block' });
+    await reloadPlugins({ folderHeld }, query);
+    expect(query.reloadPlugins).not.toHaveBeenCalled();
+  });
+
+  it('is told to a process already running, by whether its folder is trusted now', () => {
+    const app = dir('app');
+    const run = vi.fn<(opts: SdkRunOptions) => never>();
+    const trust = new FolderTrust(home, silent, () => [app]);
+    withFolderTrust({ run } as unknown as SdkBackend, trust).run({ cwd: app } as SdkRunOptions);
+    const { folderHeld } = run.mock.lastCall![0];
+    expect(folderHeld!()).toBe(false);
+    trust.untrust(app);
+    expect(folderHeld!()).toBe(true);
   });
 
   it('marks every folder up to the root untrusted to Codex, and drops its docs and skill list', () => {

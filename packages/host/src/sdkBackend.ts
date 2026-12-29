@@ -34,6 +34,7 @@ import {
   claudeQueryOptions,
   forgetClaudeExecutable,
   oneShotPrompt,
+  reloadPlugins,
   PROFILE_MODE,
   skillsMissingFromInit,
 } from './providers/claude/options.js';
@@ -289,6 +290,11 @@ export interface SdkRunOptions {
    */
   settingSources?: SettingSource[] | undefined;
   /**
+   * Whether the folder this process loaded settings from is no longer one to load from (`withFolderTrust`).
+   * A process that reads its files again while it runs must not then.
+   */
+  folderHeld?: (() => boolean) | undefined;
+  /**
    * Set on a chat outside content created: the folder's settings are not loaded, and this plugin
    * (`writeRepoPlugin`) carries its skills.
    */
@@ -492,7 +498,8 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const { mcpServers } = built;
   // Before anything starts: a settings file that would override the account refuses the run.
   const settings = sdkFlagSettings(opts);
-  const sup = mcpServers === undefined ? undefined : new McpSupervisor({});
+  const sup =
+    mcpServers === undefined ? undefined : new McpSupervisor({ folderHeld: opts.folderHeld });
   let claudeExit: ProcessExit | undefined;
   // The chat's mode can change while this process is running (the composer's
   // mode control, or "Approve & resume bypass" on a plan-mode card). `live`
@@ -507,7 +514,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const startedMode = live.mode;
   // A skill added or edited mid-turn reaches this process at the next tool
   // boundary (a new process on the next turn reads them anyway).
-  const reloadSkills = skillsReloader(projectFolder(opts), () => q.reloadPlugins());
+  const reloadSkills = skillsReloader(projectFolder(opts), () => reloadPlugins(opts, q));
   const q: Query = query({
     prompt: oneShotPrompt(opts),
     options: await claudeQueryOptions(opts, {
@@ -544,7 +551,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       if (cost !== undefined) opts.onResultCost?.(cost);
       // A process that listed its skills before one was added would answer
       // "unknown command" for it; reload now, before the prompt is handled.
-      if (skillsMissingFromInit(msg, projectFolder(opts)).length > 0) await q.reloadPlugins();
+      if (skillsMissingFromInit(msg, projectFolder(opts)).length > 0) await reloadPlugins(opts, q);
       const mismatch = permissionModeMismatch(msg, startedMode);
       limitEvents.assertNotAnError(msg);
       if (mismatch !== undefined) yield permissionModeMismatchEnvelope(startedMode, mismatch);

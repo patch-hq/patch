@@ -305,6 +305,7 @@ async function startHost(
   });
   const hostEnv = new HostEnv({
     patchHome: config.patchHome,
+    secret: chatTokenSecret,
     env: process.env,
     announce: () => emit(describeHost()),
     logger,
@@ -384,6 +385,7 @@ async function startHost(
   let folderRegistry: FolderRegistry;
   const sessions = createSessions({
     patchHome: config.patchHome,
+    chatTokenSecret,
     logger,
     lifecycle,
     folderRegistry: () => folderRegistry,

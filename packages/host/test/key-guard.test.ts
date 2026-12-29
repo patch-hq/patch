@@ -163,6 +163,39 @@ describe('a person’s CLI sign-in', () => {
   });
 });
 
+describe('what else the host acts on', () => {
+  const own = join(home, 'chats', 'c1', 'claude');
+
+  it.each<[string, Record<string, unknown>]>([
+    ['Write', { file_path: join(home, 'update.json'), content: '{}' }],
+    ['Edit', { file_path: join(work, 'link', 'host.json') }],
+    ['mcp__files__write_file', { path: join(home, 'chats', 'c2', 'events.jsonl') }],
+    ['apply_patch', { command: '*** Begin Patch\n*** Delete File: ../.patch/host.json\n' }],
+    ['Bash', { command: `rm -f ${home}/trusted-folders.json` }],
+    ['Bash', { command: `echo '{}' > ${home}/cache/user-env.json` }],
+    ['Bash', { command: `cd ${home} && sed -i '' s/a/b/ host.json` }],
+    ['Bash', { command: `ln -sfn ${work} ${home}/current` }],
+    ['Bash', { command: `cp evil.js ${home}/versions/1.0.0/` }],
+    ['Bash', { command: `mv ${home}/versions old` }],
+    ['Bash', { command: `rm -rf ${home}/*` }],
+    ['Bash', { command: `dd if=x of=${home}/turns/t1/out.jsonl` }],
+  ])('is not changed by %s %j', (tool, input) => {
+    expect(reachesHostKeys(tool, input, at({ own }))).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['Read', { file_path: join(home, 'host.json') }],
+    ['Bash', { command: `cat ${home}/host.json > copy.json 2>/dev/null` }],
+    ['Bash', { command: `cp ${home}/logs/daemon.log .` }],
+    ['Bash', { command: `echo done > ${home}/threads/t/notes.md` }],
+    ['Write', { file_path: join(home, 'attachments', 'a', 'f.md'), content: 'x' }],
+    ['Write', { file_path: join(own, 'skills', 's', 'SKILL.md'), content: 'x' }],
+    ['Bash', { command: 'rm -rf dist && mkdir dist && echo x > dist/a' }],
+  ])('is read, and the chat’s own and shared folders are changed, by %s %j', (tool, input) => {
+    expect(reachesHostKeys(tool, input, at({ own }))).toBe(false);
+  });
+});
+
 describe('a restricted run', () => {
   const only = [join(home, 'attachments'), join(home, 'chats', 'c1', 'claude'), work];
 
@@ -243,7 +276,7 @@ describe('a restricted run', () => {
 
   it('is held to them by the hook, and an ordinary run is not', async () => {
     const denied = async (reach?: string[]): Promise<boolean> => {
-      const [matcher] = hostKeyHooks(reach, home);
+      const [matcher] = hostKeyHooks({ patchHomeOnly: reach }, home);
       const input = { tool_name: 'Read', tool_input: { file_path: join(home, 'host.json') } };
       const out = await matcher!.hooks[0]!({ ...input, cwd: work } as never, undefined, {
         signal: new AbortController().signal,

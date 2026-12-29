@@ -46,6 +46,7 @@ beforeEach(() => {
   mkdirSync(cwd);
   config = {
     turnsDir: join(root, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: {
       command: process.execPath,
       args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],

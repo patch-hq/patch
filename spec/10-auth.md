@@ -482,6 +482,16 @@ good as one it read. A path is followed through `~`, `$HOME`, `$PATCH_HOME`,
 symlinks, `..`, wildcards and an earlier `cd`. A command that names the Patch
 home and one of these files is refused even when it only mentions them.
 
+**What the host acts on is not changed by a chat.** Read, the rest of the Patch home
+is open to an ordinary chat; written, moved or removed it is not, by the same check:
+the host's settings, the list of trusted folders, the update record, what is kept for
+other chats and turns, the installed versions. What a chat may change there is
+`attachments`, `threads`, `logs`, `meetings`, `tmp`, `browser/downloads` and its own
+agent's config dir. A command is held to the files it redirects to and those it gives
+to the usual programs (`rm`, `mv`, `cp`, `tee`, `sed -i` and the like); a tool, to every path it is given when its
+name says it writes. The limits below are this check's too, so what the host must be sure of it does not take
+from such a file: it is marked, or kept beside the keys.
+
 A restricted run (`08-triggers-and-jobs.md` § Outside content) may name nothing
 in the Patch home but its attachments, the config dir restricted processes have
 to themselves, the tool results Claude Code saves beside the chat's transcripts,
@@ -509,7 +519,7 @@ Where it is asked:
   asking is not seen.
 - `patch_watch`, and the command of a job or gate a chat writes: by the host, as
   it is started or saved, whichever agent asks.
-- A file a chat shows or publishes: by the host, of the real path, as it opens it.
+- A file a chat shows or publishes, or saves its browser's state to: by the host, of the real path, as it opens it.
 
 **What this does not stop.** It reads the call, not what the call does. A shell
 that sets out to reach a key, or a restricted one a transcript or the user's Claude

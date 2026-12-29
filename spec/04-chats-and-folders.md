@@ -686,14 +686,14 @@ Trusted folders are:
   `.git` file is never taken as proof;
 - Patch's own scratch folders for chats (`<patchHome>/threads`).
 
-A host with no list writes one from the folders it already uses: those of its
-chats and of its folder registry. The host reads the file when it starts. A
+A host that has never had a list writes one from the folders it already uses: those
+of its chats and of its folder registry. That it has is kept in a file agents are kept
+out of, so once a list has gone nothing is trusted, and an error says so. The host reads the file when it starts. A
 file it cannot read or parse does not stop it: nothing on it is trusted, an
 error naming the file is logged, and the file is left alone; if a person then
 trusts a folder, a copy is first kept as `trusted-folders.json.unreadable-<ms>`
 (for a link to nothing, a link to the same place) and the new list replaces the
-original. The original is never moved away first: with no file there, the next
-start would trust every folder in use.
+original.
 A change applies from a chat's next message.
 
 A folder whose own config changed while outside content was at work on the host
@@ -715,8 +715,17 @@ it does not matter how they were written. It does not cover:
   listed one);
 - skills, commands, agents and `CLAUDE.md`, which act only once an agent or a
   person takes them up, as the rest of the folder's files do;
-- a process already running in the folder, which may read its settings again;
+- a hook's script, for a process that had already loaded that hook: it runs the
+  script as it is now;
 - a process a restricted run left behind outside its process group.
+
+A process already running in the folder loads nothing more from it once the folder is
+no longer trusted, held or untrusted by a person. Claude Code reads its settings again
+whenever one of its files changes, so while that lasts the host refuses it every such
+change, the user's own settings included (it reads all of them on any), and has it
+neither reload its plugins nor reconnect a server of the folder's. Codex reads the
+folder's config only as a session starts. An ACP agent has one session per process; whether
+one reads its settings during it has not been tested.
 
 Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
 a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):

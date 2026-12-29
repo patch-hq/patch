@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { expandHome } from './expandHome.js';
 import { FolderConfigHolds } from './folderConfig.js';
+import { chatTokenSecretPath } from './localKey.js';
 import type { SdkBackend, SdkRunOptions } from './sdkBackend.js';
 import { worktreeListSync } from './safeGit.js';
 
@@ -36,7 +37,11 @@ export class FolderTrust {
   /** The list on disk could not be read; it is set aside before anything is written over it. */
   private damaged = false;
 
-  /** `inUse` seeds the list the first time: what this host was already working in stays trusted. */
+  /**
+   * `inUse` seeds the list the first time: what this host was already working in stays trusted. That it has been
+   * is kept in a file named as a copy of a key, which a chat's agent is kept out of (keyGuard.ts), or removing
+   * the list would have every folder in use trusted at the next start.
+   */
   constructor(
     patchHome: string,
     private readonly logger: Logger,
@@ -49,8 +54,12 @@ export class FolderTrust {
       this.changed(),
     );
     // lstat, so a link to nothing is a list that cannot be read rather than no list.
+    const seeded = `${chatTokenSecretPath(patchHome)}.folders-seeded`;
+    const isFirst = !existsSync(seeded);
+    if (isFirst) writeFileAtomicSync(seeded, '');
     if (lstatSync(this.path, { throwIfNoEntry: false }) === undefined) {
-      this.listed = new Set(inUse().map(realOrResolved));
+      if (isFirst) this.listed = new Set(inUse().map(realOrResolved));
+      else logger.error({ path: this.path }, `${this.path} is gone: no folder is trusted.`);
       this.save();
       return;
     }
@@ -151,8 +160,7 @@ export class FolderTrust {
 
   /**
    * Keeps a list that could not be read, under another name, for the person to recover. The original
-   * stays until the write replaces it: with no file there, the next start would seed one from
-   * every folder in use.
+   * stays until the write replaces it.
    */
   private keepCopy(): void {
     const kept = `${this.path}.unreadable-${Date.now()}`;
@@ -188,13 +196,14 @@ export class FolderTrust {
 }
 
 /**
- * Every run and process, chat or one-off, is told what its folder lets it load, and a restricted process is
- * watched for what it leaves in the folders others load from.
+ * Every run and process, chat or one-off, is told what its folder lets it load, at its start and while it
+ * runs, and a restricted process is watched for what it leaves in the folders others load from.
  */
 export function withFolderTrust(backend: SdkBackend, trust: FolderTrust): SdkBackend {
   const told = (opts: SdkRunOptions): SdkRunOptions => {
     const settingSources = opts.settingSources ?? trust.settingSources(opts.cwd);
-    return settingSources === undefined ? opts : { ...opts, settingSources };
+    if (!loadsProject(settingSources)) return { ...opts, settingSources };
+    return { ...opts, folderHeld: () => !trust.isTrusted(opts.cwd) };
   };
   return {
     run: (opts) => backend.run(told(opts)),

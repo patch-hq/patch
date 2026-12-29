@@ -2,13 +2,15 @@
 // (spec/02 § State): it may change its own open sites freely; taking a sign-in out, or any other site, needs
 // a person's yes. The browser is a fake; the real one is in browser-agent.test.ts.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -224,6 +226,37 @@ describe("a chat's own open sites", () => {
     );
     expect(names(t.profile)).toEqual(['sibling', 'bank', 'lookalike']);
     expect(t.asked()).toEqual([]);
+  });
+});
+
+describe('saving to a file', () => {
+  const save = (path: string) => ({ action: 'save', path });
+
+  it('takes a relative path from the chat’s folder, and lets its owner alone read it', async () => {
+    const t = await setup({ answer: 'approve' });
+    expect((await t.state(save('kept.json'))).status).toBe(200);
+    expect(statSync(join(root!, 'kept.json')).mode & 0o777).toBe(0o600);
+    expect(t.asked().map(({ action }) => action)).toEqual(['computer.browser']);
+  });
+
+  it('outside the chat’s own files asks to write there, by where a link leads', async () => {
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'patch-elsewhere-')));
+    const file = join(outside, 'state.json');
+    const t = await setup({ answer: 'approve' });
+    symlinkSync(outside, join(root!, 'link'));
+    expect((await t.state(save('link/state.json'))).status).toBe(200);
+    expect(t.asked()).toContainEqual({ action: 'computer.files', op: 'write', path: file });
+    expect(names(JSON.parse(readFileSync(file, 'utf8')))).toEqual(['own', 'shared']);
+    rmSync(outside, { recursive: true });
+  });
+
+  it('over what the host acts on is refused, whoever allows it', async () => {
+    const t = await setup({ answer: 'approve' });
+    vi.stubEnv('PATCH_HOME', join(root!, 'home'));
+    const res = await t.state(save('home/host.json'));
+    vi.unstubAllEnvs();
+    expect(res.status).toBe(403);
+    expect(existsSync(join(root!, 'home', 'host.json'))).toBe(false);
   });
 });
 

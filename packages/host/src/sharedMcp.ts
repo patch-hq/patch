@@ -38,7 +38,6 @@
 // see the same browser. That is the cost of sharing, and the reason a server
 // with different env or cwd is a separate instance.
 
-import { createHmac } from 'node:crypto';
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
 import { resolveMcpSpec } from './mcpClient.js';
@@ -56,6 +55,7 @@ import {
   ReadResourceRequestSchema,
   type ServerCapabilities,
 } from '@modelcontextprotocol/sdk/types.js';
+import { hostMark } from './localKey.js';
 import { listenOnSocket } from './localSocket.js';
 import { POOL_ID_ENV } from './mcpPoolProxy.js';
 
@@ -115,7 +115,7 @@ interface Failure {
 
 /** What survives a restart: enough to answer a chat started earlier. */
 interface PersistedState {
-  /** An account's server is written as its stand-in. Entries from before 2 held its environment and are dropped. */
+  /** An account's server is written as its stand-in. What an earlier version wrote is dropped: a chat has its servers again with its next process. */
   v: 3;
   servers: StoredServer[];
 }
@@ -131,6 +131,8 @@ const commandKey = (spec: SharedMcpSpec): string =>
 class Shared {
   upstream: Promise<Upstream> | undefined;
   lastUsed = Date.now();
+  /** No chat of its folder is given it any more, so nothing is served under its id. */
+  withdrawn = false;
   /** POST requests being served: an upstream is never stopped under one. */
   inflight = 0;
   constructor(
@@ -186,7 +188,9 @@ export class SharedMcpPool {
   entryFor(spec: SharedMcpSpec, cwd?: string): SharedMcpEntry {
     if (!this.ready) throw new Error('shared MCP pool is not listening: call listen() first');
     const id = this.idOf(spec, cwd);
-    if (!this.shared.has(id)) {
+    const known = this.shared.get(id);
+    if (known) known.withdrawn = false;
+    else {
       this.shared.set(id, new Shared(spec, cwd));
       this.persist();
     }
@@ -198,10 +202,16 @@ export class SharedMcpPool {
     };
   }
 
+  /** The servers chats are given have changed: one `isGiven` no longer names is stopped and answers nobody. */
+  async withdraw(isGiven: (name: string, cwd: string | undefined) => boolean): Promise<void> {
+    for (const sh of this.shared.values()) {
+      sh.withdrawn = !isGiven(sh.spec.name, sh.cwd);
+      if (sh.withdrawn) await this.stopUpstream(sh);
+    }
+  }
+
   private idOf(spec: SharedMcpSpec, cwd: string | undefined): string {
-    return createHmac('sha256', this.secret)
-      .update(JSON.stringify(['mcp', spec.command, spec.args, spec.env, cwd ?? null]))
-      .digest('hex');
+    return hostMark(this.secret, 'mcp', spec.command, spec.args, spec.env, cwd ?? null);
   }
 
   /** Start the HTTP endpoint on the socket (idempotent). */
@@ -255,15 +265,10 @@ export class SharedMcpPool {
       throw err;
     }
     try {
-      const state = JSON.parse(raw) as
-        | PersistedState
-        | { v: 2; servers: Record<string, StoredServer> };
-      if (state.v !== 2 && state.v !== 3) return;
-      for (const [key, e] of Object.entries(state.servers)) {
-        const sh = new Shared(e.spec, e.cwd ?? undefined);
-        this.shared.set(this.idOf(sh.spec, sh.cwd), sh);
-        // Forwarders already running hold the id 2 gave them. It is not written again, so it ends with this host.
-        if (state.v === 2) this.shared.set(key, sh);
+      const state = JSON.parse(raw) as PersistedState;
+      if (state.v !== 3) return;
+      for (const { spec, cwd } of state.servers) {
+        this.shared.set(this.idOf(spec, cwd ?? undefined), new Shared(spec, cwd ?? undefined));
       }
     } catch (err) {
       this.shared.clear();
@@ -277,7 +282,7 @@ export class SharedMcpPool {
     if (!this.stateFile) return;
     const state: PersistedState = {
       v: 3,
-      servers: [...new Set(this.shared.values())].map(({ spec, cwd }) => ({
+      servers: [...this.shared.values()].map(({ spec, cwd }) => ({
         spec,
         cwd: cwd ?? null,
       })),
@@ -299,7 +304,7 @@ export class SharedMcpPool {
   ): Promise<void> {
     const m = /^\/mcp\/([0-9a-f]+)$/.exec(req.url ?? '');
     const sh = m ? this.shared.get(m[1]!) : undefined;
-    if (!sh) {
+    if (!sh || sh.withdrawn) {
       res.writeHead(404).end();
       return;
     }

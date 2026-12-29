@@ -90,6 +90,7 @@ describe('a host restart is a blip', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -215,6 +216,7 @@ describe('other ways a host goes away', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -354,6 +356,7 @@ describe('a process a previous build started', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -425,6 +428,7 @@ describe('a restricted process and an ordinary one, taken over', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: {
         command: process.execPath,
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
@@ -558,6 +562,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
     const cfg: DurableTurnConfig = {
       turnsDir: join(home, 'turns'),
+      secret: Buffer.from('a test secret'),
       runner: { command: 'unused', args: [] },
     };
     const first = host(withSessions({ async *run() {} }), cfg);
