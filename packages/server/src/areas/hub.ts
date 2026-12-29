@@ -88,6 +88,8 @@ export function buildHubArea(
   const hostHealth = new HostHealthTracker({
     now,
     onCriticalChange: (hostId) => serverQueue.hostHealthChanged(hostId),
+    // `hub` is built below; a change only arrives once hosts report, long after.
+    onStrainChange: (hostId) => hub.republishHost(hostId),
   });
   hostLink.onEvent((event) => hostHealth.observe(event));
   hostLink.onHostStatus((hostId, status) => {
@@ -174,6 +176,7 @@ export function buildHubArea(
   const hub = createWsHub(
     {
       hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
+      hostStrain: (hostId) => hostHealth.strain(hostId),
       onHostSleep: (hostId, asleep) => hostHealth.noteAsleep(hostId, asleep),
       logger: log.child({ component: 'ws-hub' }),
       callsPath: join(accountDir, 'calls.json'),

@@ -4,6 +4,7 @@ import {
   FoldersListEvent,
   HostAccountEvent,
   HostInfoEvent,
+  type HostStrainItem,
   type WireEvent,
 } from '@patch/wire';
 import type { SurfaceConnections } from '../areas/connections.js';
@@ -16,6 +17,8 @@ export interface HostReportsDeps {
   connections: Pick<SurfaceConnections, 'sendToAll'>;
   /** Absent: reports carry no verdict. */
   serverVersion?: string;
+  /** What a host is short of right now, from its health reports. */
+  strain?: (hostId: string) => HostStrainItem[];
 }
 
 /**
@@ -44,8 +47,10 @@ export class HostReports {
   /** The name and the version verdict belong to the server, not to what the host reports. */
   private withServerOwnedFields(event: HostInfoEvent): HostInfoEvent {
     const name = this.deps.registry.hostName(event.hostId);
+    const strain = this.deps.strain?.(event.hostId) ?? [];
     return {
       ...event,
+      ...(strain.length > 0 ? { strain } : { strain: undefined }),
       ...(name !== undefined ? { hostName: name } : {}),
       compat: this.deps.serverVersion
         ? hostCompat(event.hostVersion, this.deps.serverVersion)
