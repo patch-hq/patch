@@ -14,7 +14,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { appBrowserLink, PATCH_APP_ID } from '../src/appBrowser.js';
+import { PATCH_APP_ID } from '@patch/wire';
+import { appBrowserLink } from '../src/appBrowser.js';
 import { BrowserNotInstalledError } from '../src/browser.js';
 
 const silent = pino({ level: 'silent' });

@@ -81,6 +81,12 @@ func personLastSeen(person: Double?, system: Double, ownPostFinished: Double?, s
     }
 }
 
+/// Whether a bundle id is one of `apps`, or a helper of one (`<id>.helper`).
+func isApp(_ bundleId: String?, among apps: [String]) -> Bool {
+    guard let bundleId else { return false }
+    return apps.contains { bundleId == $0 || bundleId.hasPrefix($0 + ".") }
+}
+
 enum Edge { case top, bottom }
 
 /// Where the banner sits on the main display. Coordinates have a top-left origin.

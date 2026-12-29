@@ -58,8 +58,10 @@ export interface CallKind {
   label: string;
   /** It only reads: it may go first after a person hands back. */
   reads: boolean;
-  /** A person allowed this one call and no other, for a restricted turn (spec/08 § Outside content). */
+  /** A person allowed this one call and no other: a restricted turn's, or one on the Patch app. */
   once: boolean;
+  /** What the person allowed is on the Patch app. */
+  patch: boolean;
 }
 
 /** Chats a person stopped: their calls fail until a person next writes to them. Outlives a host restart. */
@@ -191,6 +193,15 @@ export class ScreenSession {
     if (this.current?.chatId === chatId) this.end(this.current);
   }
 
+  /** Ends the chat's session if it is only idle, so what a person does next here is no take over. */
+  rest(chatId: string): void {
+    const h = this.current;
+    if (h?.chatId !== chatId || h.calls > 0 || h.driver !== 'agent') return;
+    // It still has a take over to tell the agent of.
+    if (h.toTell || h.stale) return;
+    this.end(h);
+  }
+
   /** A person sent this chat a message: the only thing that lifts a Stop. */
   personMessaged(chatId: string): void {
     if (this.deps.stopped.has(chatId)) this.deps.stopped.delete(chatId);
@@ -233,6 +244,7 @@ export class ScreenSession {
         this.deps.mayInput(kind);
       };
       const guard: InputGuard = {
+        patch: kind.patch,
         step: async () => mayInput(),
         input: async (post) => {
           mayInput();

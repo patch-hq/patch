@@ -396,6 +396,7 @@ Some things still ask under Always allow and in a chat always allowed the area. 
 - Opening a webhook to whoever posts first, who sets its secret (`08-triggers-and-jobs.md` § Handshake window): arming it, or making one that way, on its own or in a job's body.
 - Making every computer run a command: creating, editing or turning on a message hook, or a settings write that adds one to the Claude Code settings text. That is a hook there, hooks turned back on, a plugin or where plugins come from, or a key that holds a command. The text is compared as parsed, piece by piece, so a write that only takes one away, or changes something else, is an ordinary settings change. `env` in that text is not counted.
 - What a person does in their app that others act on: seeing or turning away a device that waits to sign in, reporting a bug, and switching automatic bug reports on or off. The card shows the whole report, or the device. A report an agent files says on GitHub that an agent wrote it.
+- Input to the Patch app on a host's screen, and opening or acting in the account's own Patch in the agent browser (`02-host.md` § Screen control — The Patch app).
 
 Taking other access away, and turning off or deleting a hook, follow the setting as any other action does.
 
@@ -430,7 +431,11 @@ Approvals hold an agent that works through Patch. They are not a wall between an
 - Detached processes. The command line refuses the local key and the CLI's sign-in when it can see that a chat's process started it. A process that has detached from its chat, or been handed to another parent, is not recognised.
 - Windows. The command line cannot trace which process started it, so that check does not apply. The other checks do.
 - Opening a site. A chat that opens a tab on a site in the signed-in browser has that site's sign-in from then on, so naming other sites on a card limits what a call takes in passing, not what a chat may visit.
-- The screen. A person allows a restricted turn one call as it is written, and a click is only a place in the last picture: what is there can have changed. The host holds back any turn's input while a card it raised waits (`02-host.md` § Screen control); it does not know of a card another host raised, so one shown in an app on this screen could be pressed.
+- The screen. A person allows a restricted turn one call as it is written, and a click is only a place in the last picture: what is there can have changed. The host holds back any turn's input while a card it raised waits (`02-host.md` § Screen control); it does not know of a card another host raised. Input to the Patch app always asks, which leaves these ways to it:
+  - The agent's own shell. A command it runs may send input or script the app by itself: on a Mac it can have the host's own Accessibility permission, and on X11 any program can.
+  - Patch in an ordinary browser, which on the screen is that browser and no other app. In the agent browser, an address of the server other than the one this host has, a page that moves to Patch while a call runs, and Patch inside another page's frame.
+  - Wayland, where only a control's process is known.
+  - What the system draws for the app: its notifications, its Dock and menu bar icons, and its global shortcuts, which a key sent to another app can set off.
 - Folder swap. A folder is fixed to the real directory when the person is asked and checked again just before the work starts. A directory swapped between that last check and the start is not caught.
 
 Closing the first three needs agents to run as a separate user or in a sandbox.

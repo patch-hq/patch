@@ -72,6 +72,7 @@ function harness(opts: { probe?: () => ScreenProbe } = {}) {
     open: async () => void calls.push('open'),
     look: async () => ({ app: 'Finder', elements: [], truncated: false }),
     act: async (ref) => ({ ref, role: 'AXButton', depth: 0 }),
+    reachesPatch: async () => false,
     screenshot: async () => ({
       png: Buffer.from('png'),
       width: 800,
@@ -198,6 +199,36 @@ describe('the session begins and ends', () => {
     h.svc.session.chatRested('c1');
     expect(h.view()).toBeUndefined();
     expect(h.shows.at(-1)).toBeNull();
+  });
+
+  it('ends before a person is asked about the Patch app, so that answering here is no take over', async () => {
+    const h = harness();
+    await h.svc.screenshot('c1');
+    const click = { action: 'click', x: 1, y: 1 } as const;
+    expect(await h.svc.reachesPatch('c1', { pointer: click })).toBe(false);
+    expect(h.view()).toBeDefined();
+    h.driver.reachesPatch = async () => true;
+    expect(await h.svc.reachesPatch('c1', { pointer: click })).toBe(true);
+    expect(h.view()).toBeUndefined();
+    h.person('input');
+    // Its picture still says where the click goes.
+    await h.svc.mouse('c1', click, 'patch');
+    expect(h.calls).toEqual(['pointer click']);
+    expect(h.view()).toBeUndefined();
+  });
+
+  it('is kept while it has a take over to tell of, whatever is asked meanwhile', async () => {
+    const h = harness();
+    h.driver.reachesPatch = async () => true;
+    await h.svc.look('c1', {});
+    h.person('input');
+    await h.svc.reachesPatch('c1', 'keyboard');
+    expect(h.view()).toMatchObject({ driver: 'user' });
+    (await handBack(h))();
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ driver: 'agent' }));
+    await h.svc.reachesPatch('c1', 'keyboard');
+    await expect(h.svc.keys('c1', ['a'], 'patch')).rejects.toBeInstanceOf(ScreenUserDrivingError);
+    expect(h.calls).toEqual([]);
   });
 
   it('a banner that cannot be drawn fails the call rather than acting unseen', async () => {

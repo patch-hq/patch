@@ -12,11 +12,9 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { PATCH_APP_ID } from '@patch/wire';
 import type { Logger } from 'pino';
 import { BrowserNotInstalledError, type AppBrowserLink } from './browser.js';
-
-/** The Patch app's bundle id, as packages/desktop/electron-builder.yml has it. */
-export const PATCH_APP_ID = 'dev.patchhq.app';
 
 /** How long the app has to start and open its browser. */
 const START_WAIT_MS = 30_000;

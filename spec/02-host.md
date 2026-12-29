@@ -1043,6 +1043,11 @@ looks each name up, refuses a private, loopback or link-local address, and conne
 the address it checked. A throwaway tab opened without that limit is the user's place like
 a signed-in one, and asks. `patch_browser_state` asks apart, once a call.
 
+The account's own Patch. Any turn asks a person about each call that opens the address
+this host has for its server, or that acts in a tab already there, exactly as input to
+the Patch app does (§ Screen control — The Patch app). Looking there (a read, a
+screenshot, the console) asks nothing more, and neither does handing the tab to the person.
+
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.
 Each tab keeps its last 500 console messages and page errors and its last 500
 network requests, readable through `_console` and `_network`; a response body is
@@ -1346,6 +1351,29 @@ and a restricted turn sends none while any card or question does. An ordinary tu
 not held by a tool approval or a question, or one left overnight would stop all screen
 work. It is checked before every key, click and `patch_screen_open`, and the call fails
 with `approval_not_given`; reading and screenshots go on.
+
+The Patch app. Its own window is where a person answers cards and changes what agents may
+do, so input to it is a sensitive action every time (`computer.screen` with `patch`,
+`10-auth.md` § Sensitive actions): one card a call, in any turn, whatever the mode, under
+Always allow, and in a chat always allowed the area; Off refuses it. The card says `In the
+Patch app:` and what the call does. As for a restricted turn, the chat has the screen for
+that call only, and nothing is sent while any card or question waits. A session the chat has
+open but idle ends before the person is asked, so answering at this computer is no take over.
+
+- What counts is whose the target is, never its title: the process of a control, the window
+  under each press, scroll and end of a drag, and the app in front for a key or a character.
+  On a Mac the process is known by bundle id, on Linux by its program. Every build of the
+  app is named in one place, `packages/wire/src/desktop-app.ts`. A development build runs
+  in a plain Electron, so another plain Electron counts too.
+- It is judged before anyone is asked, and again in the step that sends each press, key or
+  character. Input nobody allowed there is not sent: the call fails `approval_not_given`,
+  and a drag is dropped back where it began.
+- X11 cannot say what is at a point until the pointer is there. The first such click is
+  refused, and the same click asked for again raises the card. A window that does not say
+  which process it belongs to is not taken for Patch.
+- Wayland tells no program what is under the pointer or has the keyboard. There only a
+  control's process is judged, and a click, key or character is not.
+- Moving the mouse without pressing, looking, screenshots and `patch_screen_open` are not input.
 
 First use (design/screen-first-use). The card is one line, `Screen control on
 <host>`, with a tag naming a permission the system still needs (`Needs

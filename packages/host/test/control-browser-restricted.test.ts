@@ -21,6 +21,8 @@ import { withSessions } from './support/sessions.js';
 
 const A = 'https://a.example';
 const BANK = 'https://bank.example';
+/** Where the test host has the account's server. */
+const PATCH = 'https://patch.test';
 const LOCAL_KEY = 'local-secret';
 
 let app: FastifyInstance | undefined;
@@ -175,6 +177,33 @@ it('asks another for another turn, and one of its own for each call with no turn
   await t.call('read', { tabId: 't' });
   await t.call('read', { tabId: 't' });
   expect(new Set(t.digests).size).toBe(4);
+});
+
+it('asks any run about each call that opens the account’s own Patch or acts in it, and to look at nothing', async () => {
+  const t = await setup({ restricted: false });
+  await t.call('open', { url: `${PATCH}/settings` });
+  await t.call('navigate', { tabId: 't', action: 'goto', url: PATCH });
+  for (let i = 0; i < 2; i++) await t.call('click', { tabId: 't', ref: 'approve' });
+  await t.call('read', { tabId: 't' });
+  await t.call('open', { url: `${PATCH}.example/` });
+  await t.call('close', { tabId: 't' });
+  const said = t.asked().map((s) => s as unknown as { change: string; patch: true });
+  expect(said.map((s) => s.change)).toEqual([
+    `Open "${PATCH}/settings" in the agent browser`,
+    `Open "${PATCH}" in the agent browser`,
+    ...Array(2).fill(expect.stringMatching(/^Use the agent browser: click .*"approve"/s)),
+  ]);
+  expect(said.every((s) => s.patch)).toBe(true);
+  expect(t.ran).toHaveLength(7);
+});
+
+it('does nothing in the account’s own Patch when the person says no', async () => {
+  const t = await setup({ restricted: false, answer: 'deny' });
+  t.leads[`${A}/`] = PATCH;
+  await t.call('navigate', { tabId: 't', action: 'goto', url: `${A}/` });
+  expect((await t.call('click', { tabId: 't', ref: 'approve' })).status).toBe(403);
+  expect((await t.call('open', { url: PATCH })).status).toBe(403);
+  expect(t.ran).toEqual([`goto ${A}/`]);
 });
 
 it('runs nothing that was not approved', async () => {

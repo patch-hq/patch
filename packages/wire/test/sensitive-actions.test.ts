@@ -191,7 +191,7 @@ describe('the list of sensitive actions', () => {
     ]);
   });
 
-  it('asks every time for a credential, for what is left running or open, and for what a person does in their app', () => {
+  it('asks every time for a credential, what is left running or open, what a person does in their app, and input to it', () => {
     const asks = (action: ActionId, over: object = {}) =>
       everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
     expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
@@ -210,6 +210,7 @@ describe('the list of sensitive actions', () => {
     // Taking either away leaves nothing new running.
     expect(asks('account.hooks', { runs: false })).toBe(false);
     expect(asks('job.outside-access', { full: false })).toBe(false);
+    expect(asks('computer.screen', { patch: true })).toBe(true);
   });
 
   it('offers no always for a request with any part that asks every time', () => {
@@ -217,6 +218,13 @@ describe('the list of sensitive actions', () => {
     const arm = { action: 'webhook.handshake', subject: { webhook: 'w' } } as const;
     expect(cardOf([change], names).canAlways).toBe(true);
     expect(cardOf([change, arm], names).canAlways).toBe(false);
+  });
+
+  it('names the Patch app as what a call would operate', () => {
+    const subject = { computer: 'h1', change: 'Type "a"', patch: true as const };
+    const card = cardOf([{ action: 'computer.screen', subject }], names);
+    expect(card.details.at(-1)?.value).toBe('In the Patch app: Type "a"');
+    expect(card.canAlways).toBe(false);
   });
 
   it('says a chat by its title and a computer by its name, and falls back to the id', () => {
