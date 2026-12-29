@@ -8,6 +8,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MoreHorizontal, X } 
 import { decisionAnswer, type DecisionAction, type DecisionView } from '@patch/wire';
 import { useComposerDraftStore, useDeckStore } from '@patch/client';
 import { ContextMenu, useContextMenu } from '../ContextMenu.js';
+import { MenuButton } from '../MenuButton.js';
 import { DecisionAnswers, type AnswerActions } from './DecisionAnswers.js';
 import { DecisionBody, useDraftText } from './DecisionBody.js';
 import { acceptingOffer, settleCard } from './decisionActions.js';
@@ -42,6 +43,60 @@ function FoldedLine({
       {count > 1 ? <span className="dc-pos">{count}</span> : null}
       <ChevronUp size={16} aria-hidden />
     </button>
+  );
+}
+
+/** `2 of 5`, opening a list of every card so any one is a pick away. */
+function DeckPosition({
+  chatId,
+  shown,
+  at,
+}: {
+  chatId: string;
+  shown: readonly DecisionView[];
+  at: number;
+}): JSX.Element {
+  const position = `${at + 1} of ${shown.length}`;
+  return (
+    <MenuButton
+      className="dc-pos"
+      triggerProps={{
+        className: 'dc-pos-trigger',
+        'data-testid': 'decision-position',
+        'aria-label': `Decision ${position}, go to another`,
+      }}
+      popup="listbox"
+      popupClassName="dc-jump"
+      popupTestId="decision-jump"
+      popupLabel="Go to decision"
+      maxHeight={360}
+      trigger={
+        <>
+          {position}
+          <ChevronDown size={14} aria-hidden />
+        </>
+      }
+    >
+      {(close) =>
+        shown.map((c, i) => (
+          <button
+            key={c.id}
+            type="button"
+            role="option"
+            aria-selected={i === at}
+            className={`menu-item dc-jump-option${i === at ? ' selected' : ''}`}
+            data-testid="decision-jump-option"
+            onClick={() => {
+              close();
+              deck().openCard(chatId, c.id);
+            }}
+          >
+            <span className="dc-jump-num">{i + 1}</span>
+            <span className="dc-jump-title">{c.title}</span>
+          </button>
+        ))
+      }
+    </MenuButton>
   );
 }
 
@@ -114,9 +169,7 @@ function OpenCard({
             >
               <ChevronLeft size={16} aria-hidden />
             </button>
-            <span className="dc-pos" data-testid="decision-position">
-              {at + 1} of {shown.length}
-            </span>
+            <DeckPosition chatId={chatId} shown={shown} at={at} />
             <button
               type="button"
               className="icon-btn dc-icon"

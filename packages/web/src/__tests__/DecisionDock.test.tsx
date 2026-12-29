@@ -174,6 +174,17 @@ describe('stepping', () => {
     expect(screen.getByTestId('decision-next')).toBeDisabled();
   });
 
+  it('the position lists every card and jumps to the one picked', () => {
+    show([yesno, choice]);
+    fireEvent.click(screen.getByTestId('decision-position'));
+    const options = screen.getAllByTestId('decision-jump-option');
+    expect(options.map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+    fireEvent.click(options[1]!);
+    expect(screen.queryByTestId('decision-jump')).toBeNull();
+    expect(screen.getByTestId('decision-title')).toHaveTextContent('Colour?');
+    expect(screen.getByTestId('decision-position')).toHaveTextContent('2 of 2');
+  });
+
   it('shows no position for a single card', () => {
     show([yesno]);
     expect(screen.queryByTestId('decision-position')).toBeNull();
