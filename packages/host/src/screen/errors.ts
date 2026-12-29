@@ -36,7 +36,7 @@ export class ScreenUserDrivingError extends Error {
   readonly code = 'user_was_driving' as const;
   constructor() {
     super(
-      "A person used this computer's mouse or keyboard, or took over from you, so this call did not go ahead. They have control now and your next patch_screen_* calls wait until they hand back. When they do, call patch_screen_look or patch_screen_screenshot first: what is on screen may have changed, so refs and coordinates from before are out of date.",
+      'A person pressed Take over, so this call did not go ahead. They have control now and your next patch_screen_* calls wait until they hand back. When they do, call patch_screen_look or patch_screen_screenshot first: what is on screen may have changed, so refs and coordinates from before are out of date.',
     );
     this.name = 'ScreenUserDrivingError';
   }
@@ -46,7 +46,7 @@ export class ScreenStillDrivingError extends Error {
   readonly code = 'user_driving' as const;
   constructor() {
     super(
-      'A person has had control of this computer for 10 minutes and has not handed back. Tell the user you are waiting for them to hand back, and end your turn; do not keep calling patch_screen_*.',
+      'A person pressed Take over and has not handed back in the 4 minutes this call waited. Tell the user you are waiting for them to hand back, and end your turn; do not keep calling patch_screen_*.',
     );
     this.name = 'ScreenStillDrivingError';
   }

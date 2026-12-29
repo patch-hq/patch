@@ -1416,9 +1416,11 @@ none works it out for itself.
 - While a call waits on a system permission the session carries it as
   `waitingFor`.
 
-The person comes first. Any input from this computer's own mouse or keyboard
-during a session, between actions included, takes control (`driver: 'user'`), as
-does Take over in the chat or on the phone.
+The person comes first. Take over, on the computer's banner, in the chat or on
+the phone, gives a person control (`driver: 'user'`). It is always that explicit
+press: using the computer's own mouse or keyboard during a session never takes
+control, because a nudge, a password typed for the agent or another program's
+input looks the same, and would leave the agent locked out by nobody.
 
 - An action in progress stops at once, releasing any button or key it holds,
   and fails `user_was_driving`. With none in progress, the chat's next call
@@ -1426,17 +1428,16 @@ does Take over in the chat or on the phone.
 - Every later call waits until the person hands back. The first one after that
   goes ahead if it only reads (`_look`, `_screenshot`); one that acts fails
   `user_was_driving`, because the refs and coordinates it was chosen from may be
-  out of date. A call that waits 10 minutes fails `user_driving`, telling the
-  agent to say it is waiting and end its turn.
+  out of date. A call that waits 4 minutes fails `user_driving`, telling the
+  agent to say it is waiting and end its turn; an agent can drop a tool call at 5.
 - Hand back is always the person's own choice, from the banner, the chat or the
   phone; nothing hands back on a timer.
-- The agent gets control only once the mouse and keyboard have been still for 1
-  second: at the start of a session, after a permission wait and after Hand
-  back. So the click that approved the card, allowed the permission or pressed
-  Hand back is not taken for a take over. If they are still in use 5 seconds
-  later, the person has control.
-- While the session waits on a system permission the banner is down and input is
-  not a take over: giving the permission takes the mouse.
+- The agent waits for the mouse and keyboard to be still for 1 second before it
+  has control: at the start of a session, after a permission wait and after Hand
+  back. So it does not act under the hand that approved the card, allowed the
+  permission or pressed Hand back. If they are still in use 5 seconds later it
+  goes ahead.
+- While the session waits on a system permission the banner is down.
 - Taking over spends the chat's approval, so under Ask when in use and Always
   ask the next call asks again after the hand back.
 
@@ -1453,8 +1454,7 @@ display, and whether or not the Patch app is open:
 
 - The agent has control: a border in the accent colour round each display, and
   at the top of the main one a banner, `Patch is using this Mac`, the chat's
-  name, `Move the mouse to take over` and Stop. There is no Take over button
-  here: reaching for it already takes over.
+  name, Take over and Stop.
 - The person has control: a thin neutral border, and `You have control`, `Hand
 back` and Stop, with Stop in the place it had.
 
@@ -1464,14 +1464,14 @@ appears in the agent's screenshots, and the agent's own synthetic events cannot
 press the buttons. The banner is drawn by the process that posts the input, so
 one cannot run without the other; if it cannot be drawn, the action fails rather
 than going ahead unseen. With no display attached there is nothing to draw on: the session
-goes ahead, and the banner appears if a display does. Linux has no banner: the chat, the phone and input at
-the computer work the same there.
+goes ahead, and the banner appears if a display does. Linux has no banner: Take over is in the chat and on
+the phone.
 
-Telling a person from the agent. On macOS the helper listens to the input stream
+Telling a person from the agent. Ask when in use and the wait for stillness need
+to know when a person last used the computer. On macOS the helper listens to the input stream
 and reads which process each event came from: any event it did not post itself
 is a person's. Linux reports only when input last happened, so its driver
-compares that with its own last event before each post and at the start of each
-call.
+compares that with its own last event before each post.
 
 Watching. `chat.state` carries the session of the chat that has it (`screen`,
 `03-wire-protocol.md`), so a surface that joins late shows it without asking.

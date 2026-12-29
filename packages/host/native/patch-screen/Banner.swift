@@ -108,13 +108,12 @@ private final class PillView: NSView {
     private let icon = NSImageView(image: NSImage(systemSymbolName: "display", accessibilityDescription: nil) ?? NSImage())
     private let headline = PillView.text(bold: true)
     private let detail = PillView.text(bold: false)
-    private let hint = PillView.text(bold: false)
     private var chips: [Chip] = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         detail.lineBreakMode = .byTruncatingTail
-        for v in [icon, headline, detail, hint] as [NSView] { addSubview(v) }
+        for v in [icon, headline, detail] as [NSView] { addSubview(v) }
         icon.contentTintColor = Palette.muted
         setAccessibilityRole(.group)
         setAccessibilityLabel("Patch screen control")
@@ -131,11 +130,12 @@ private final class PillView: NSView {
     func set(driver: Driver, title: String) {
         chips.forEach { $0.removeFromSuperview() }
         let stop = Chip(title: "Stop", filled: false) { emit("stop") }
-        chips = driver == .agent ? [stop] : [Chip(title: "Hand back", filled: true) { emit("hand-back") }, stop]
+        chips = driver == .agent
+            ? [Chip(title: "Take over", filled: false) { Session.shared.takeOver() }, stop]
+            : [Chip(title: "Hand back", filled: true) { emit("hand-back") }, stop]
         chips.forEach(addSubview)
         headline.stringValue = driver == .agent ? "Patch is using this Mac" : "You have control"
         detail.stringValue = driver == .agent ? title : "Agent paused"
-        hint.stringValue = driver == .agent ? "· Move the mouse to take over" : ""
         needsLayout = true
     }
 
@@ -151,10 +151,7 @@ private final class PillView: NSView {
         let left: CGFloat = 42
         let row = headline.intrinsicContentSize.height
         headline.frame = NSRect(x: left, y: bounds.height / 2, width: right - left, height: row)
-        let hintWidth = hint.stringValue.isEmpty ? 0 : ceil(hint.intrinsicContentSize.width) + 6
-        detail.frame = NSRect(x: left, y: bounds.height / 2 - row, width: max(0, right - left - hintWidth), height: row)
-        let used = min(detail.intrinsicContentSize.width, detail.frame.width)
-        hint.frame = NSRect(x: left + used + 6, y: detail.frame.minY, width: hintWidth, height: row)
+        detail.frame = NSRect(x: left, y: bounds.height / 2 - row, width: max(0, right - left), height: row)
     }
 
     override func draw(_ dirty: NSRect) {

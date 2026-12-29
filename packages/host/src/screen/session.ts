@@ -20,8 +20,11 @@ import {
 export const SESSION_IDLE_MS = 2 * 60_000;
 /** Another chat's call waits this long for the session to end before failing `screen_busy`. */
 export const QUEUE_WAIT_MS = 10 * 60_000;
-/** A call waits this long for a person to hand back before failing `user_driving`. */
-export const USER_DRIVING_WAIT_MS = 10 * 60_000;
+/**
+ * A call waits this long for a person to hand back before failing `user_driving`. Under the 5 minutes
+ * at which an agent can give up on a tool call, so it hears why instead of a bare timeout.
+ */
+export const USER_DRIVING_WAIT_MS = 4 * 60_000;
 
 export interface Clock {
   now(): number;
@@ -80,9 +83,8 @@ export interface ScreenCall {
  */
 export type Admit = (waiting: (blocked: ScreenBlocked | undefined) => void) => Promise<void>;
 
-/** A person's input is told apart from the agent's by the driver; the session only acts on what it reports. */
 interface Arming {
-  /** A person used the computer, or took over, before the driver was satisfied they were still. */
+  /** A person took over before the agent's banner was up. */
   interrupted: boolean;
   done: Promise<void>;
 }
@@ -95,7 +97,7 @@ interface Holder {
   waitingFor?: ScreenBlocked;
   /** The banner is up on the computer. */
   shown: boolean;
-  /** `showSession` for the agent is pending: it resolves once the person is still. */
+  /** `showSession` for the agent is pending: it waits briefly for the person to be still. */
   arming?: Arming;
   /** Calls inside the session, waiting or acting. */
   calls: number;
@@ -193,7 +195,7 @@ export class ScreenSession {
     if (this.current?.chatId === chatId) this.end(this.current);
   }
 
-  /** Ends the chat's session if it is only idle, so what a person does next here is no take over. */
+  /** Ends the chat's session if it is only idle, so the computer is not shown as in use while a person is asked something. */
   rest(chatId: string): void {
     const h = this.current;
     if (h?.chatId !== chatId || h.calls > 0 || h.driver !== 'agent') return;
@@ -366,8 +368,8 @@ export class ScreenSession {
   // ---- The banner and who is driving --------------------------------------------------------
 
   /**
-   * Show the agent's banner. The driver resolves it once the person has been still for a second,
-   * or reports their input first: only then does the agent have control.
+   * Show the agent's banner. The driver waits briefly for the person to be still before it
+   * resolves: only then does the agent have control.
    */
   private arm(h: Holder, handBack: boolean): Promise<void> {
     const arming: Arming = { interrupted: false, done: Promise.resolve() };
@@ -423,14 +425,9 @@ export class ScreenSession {
     this.notify();
   }
 
-  /** Something a person did at the computer, reported by the driver. */
+  /** A person pressed a button on the computer's own banner. */
   private person(action: PersonAction): void {
-    const h = this.current;
-    if (!h) return;
-    if (action === 'stop') this.stop(h.chatId);
-    else if (action === 'hand-back') this.handBack(h);
-    // While a call waits on a system permission, giving it takes the mouse: not a take over.
-    else if (!h.waitingFor) this.takeOver(h);
+    if (this.current) this.drive(this.current.chatId, action);
   }
 
   /** What a call is waiting for the person at the computer to allow; the banner is down meanwhile. */

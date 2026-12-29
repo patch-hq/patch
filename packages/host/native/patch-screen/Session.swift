@@ -25,7 +25,7 @@ final class Session {
     private static func now() -> Double { ProcessInfo.processInfo.systemUptime }
 
     /// Show, update or (banner nil) clear the session. Returns false when the answer comes later,
-    /// once the person has let go of the mouse.
+    /// once the person has let go of the mouse or the wait for that is over.
     func show(id: Any, banner: [String: Any]?) throws -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -101,7 +101,7 @@ final class Session {
         defer { lock.unlock() }
         guard control != nil else { return }
         personAt = epoch
-        if control!.personInput(at: Session.now()) { emit("input") }
+        control!.personInput(at: Session.now())
         changed()
     }
 
@@ -109,8 +109,19 @@ final class Session {
         lock.lock()
         defer { lock.unlock() }
         guard control != nil else { return }
-        if control!.elapse(now: Session.now()) { emit("input") }
+        control!.elapse(now: Session.now())
         changed()
+    }
+
+    /// Take over on the banner. Off the main thread, which never takes the lock.
+    func takeOver() {
+        timerQueue.async { [self] in
+            lock.lock()
+            defer { lock.unlock() }
+            guard control?.takeOver() == true else { return }
+            emit("take-over")
+            changed()
+        }
     }
 
     // MARK: Under the lock

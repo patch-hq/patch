@@ -173,19 +173,16 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
 
     async open(target): Promise<void> {
       requireSession();
-      await watch.check();
       await openTarget(deps.run, env, target);
     },
 
     async look(o: { app?: string; maxChars: number }): Promise<ScreenLook> {
       requireSession();
-      await watch.check();
       return atspi.look(o);
     },
 
     async act(ref, action, value, guard): Promise<ScreenElement> {
       requireSession();
-      await watch.check();
       if (!guard.patch && isPatch(await atspi.processOf(ref))) throw new ScreenPatchError();
       return atspi.act(ref, action, value);
     },
@@ -199,7 +196,6 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
 
     async screenshot(maxSide: number): Promise<ScreenShot> {
       const backend = input();
-      await watch.check();
       return backend.screenshot(maxSide);
     },
 
@@ -217,7 +213,8 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
 
     personLastSeenAt: () => watch.personLastSeenAt(),
     showSession: (banner) => watch.show(banner),
-    onPerson: (listener) => watch.onPerson(listener),
+    // No banner here, so no buttons to report.
+    onPerson: () => undefined,
 
     async openPermissionSettings(): Promise<void> {
       throw new Error(

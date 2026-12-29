@@ -252,7 +252,7 @@ export class ScreenService {
         : aim,
     );
     if (!reaches) return false;
-    // The person may answer at this computer, which would take an open session over.
+    // They may take a while to answer: the picture the call was aimed at outlives the session meanwhile.
     const shot = this.lastShot.get(chatId);
     this.session.rest(chatId);
     if (shot) this.lastShot.set(chatId, shot);
