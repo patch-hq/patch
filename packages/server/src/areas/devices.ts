@@ -1,10 +1,16 @@
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Timer } from '@patch/wire';
+import type { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { BuildOptions } from '../app.js';
 import { AudioSessionRouter } from '../audio-relay.js';
 import { registerCardRoutes } from '../card-routes.js';
-import { type DeviceControlHandle, registerDeviceControlRoute } from '../device-control.js';
+import {
+  createDeviceAsks,
+  type DeviceControlHandle,
+  registerDeviceControlRoute,
+} from '../device-control.js';
 import { ScreenService } from '../screens.js';
 import { accountZone } from '../settings.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
@@ -162,12 +168,17 @@ export function buildDevicesArea(
   });
   registerCardRoutes(app, { registry, screens });
 
+  const deviceAsks = createDeviceAsks({
+    send: (id, frame) => control.sendTo(id, frame as DeviceControlOutbound),
+    idGenerator: () => randomBytes(6).toString('hex'),
+    logger: log.child({ component: 'device-asks' }),
+  });
   const tv = new TvService({
     logger: log.child({ component: 'tv' }),
+    asks: deviceAsks.asks,
     timeZone,
     file: join(accountDir, 'tv.json'),
     tvs,
-    isOnline,
     send: (id, frame) => control.sendTo(id, frame),
     screens,
     now,
@@ -180,6 +191,7 @@ export function buildDevicesArea(
 
   const control: DeviceControlHandle = registerDeviceControlRoute(app, {
     logger: log.child({ component: 'device-control' }),
+    asks: deviceAsks,
     timers,
     screens,
     tv,

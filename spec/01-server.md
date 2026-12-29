@@ -59,6 +59,8 @@ Anything else sent to a host — a stop, a queue operation, an RPC — is live: 
 
 When the server needs a host's answer (skills, models, a file, a transcript), it asks through `HostAsks` (`packages/server/src/host-asks.ts`) and nowhere else: a route keeps no pending map, timer or listener of its own. The request/answer pair is in `@patch/wire` (`ANSWER_TO`). An ask settles once: with the answer, which only the host that was asked may give (an unaddressed ask is bound to the host the link sent it to); as `offline` the moment the frame does not go or that host's link drops or is forgotten (a host that re-attaches is announced offline first); or as `timeout`, the last resort. A late or repeated answer is ignored. `unwrap` turns the result into the refusal a route sends: 503 in the host-away wording, 504 `daemon_timeout`, or the status the route gives the host's refusal code. `node scripts/host-asks-check.mjs` lists the routes still waiting by hand.
 
+A device on the control socket is asked the same way (`createDeviceAsks` in `device-control.ts`, pairs in `DEVICE_ANSWER_TO`): only the asked device may answer, and a device whose socket closes or is replaced settles its asks as offline at once. The TV's commands use it; diagnostics and the developer-log pull still wait by hand.
+
 Edits and side threads carry `forkPoint {throughNativeId, fromSessionId?}`, found by the server from its own record of the chat (`forkPointIndex` over the track's entries and their `nativeRef`); the host refuses a fork that arrives without one and never reads its own log to find it.
 
 ## Record import

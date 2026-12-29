@@ -12,8 +12,8 @@ import type { Refused } from './caller/caller.js';
 export interface AskPeers<F extends { type: string }> {
   /** Sends `frame` to `peerId`, or to the peer the link picks when none is named. Says where it went, or null. */
   route(surfaceId: string, frame: F, peerId?: string): string | null;
-  /** Every frame a peer sends, with who sent it. */
-  onFrame(handler: (frame: F, from: string | null) => void): void;
+  /** Every frame a peer sends, with who sent it. The handler says whether the frame answered an ask. */
+  onFrame(handler: (frame: F, from: string | null) => boolean): void;
   /** A peer's link dropped, or the peer was forgotten: nothing it was asked will be answered. */
   onGone(handler: (peerId: string) => void): void;
 }
@@ -77,18 +77,19 @@ export function createAsks<
 
   peers.onFrame((frame, from) => {
     const { requestId } = frame;
-    if (requestId === undefined) return;
+    if (requestId === undefined) return false;
     const w = waiting.get(requestId);
-    if (!w || frame.type !== w.expects) return;
+    if (!w || frame.type !== w.expects) return false;
     if (from === null || from !== w.peerId) {
       deps.logger.warn(
         { requestId, asked: w.peerId, from },
         'ask: answer from a peer that was not asked; ignoring',
       );
-      return;
+      return false;
     }
     drop(requestId);
     w.settle({ kind: 'answer', answer: frame, peerId: from });
+    return true;
   });
 
   peers.onGone((peerId) => {
