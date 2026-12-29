@@ -21,9 +21,10 @@ export const RELEASE_PUBLIC_KEY =
 
 /**
  * The key a stable release is signed with as well, held only where stable releases are made
- * (release/patch-stable.pub, deploy.md § The stable key); null until the project has one.
+ * (release/patch-stable.pub, deploy.md § The stable key).
  */
-export const STABLE_PUBLIC_KEY: string | null = null;
+export const STABLE_PUBLIC_KEY =
+  'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII3xSawXZnYniQ4gZ4tvbN3zo/pLh8aWtVK2EGuU0Sg9';
 
 export const RELEASE_MANIFEST = 'release.json';
 export const RELEASE_SIGNATURE = 'release.json.sig';
@@ -156,19 +157,16 @@ export function verifyRelease(
 }
 
 /**
- * Whether a verified release is a stable one: its manifest says so, and once the project has a
- * stable key, that key signed it too. The release key alone signs every development build.
+ * Whether a verified release is a stable one: its manifest says so, and the stable key signed
+ * it too. The release key alone signs every development build.
  */
 export function isStableRelease(
   release: ReleaseManifest,
   manifest: Uint8Array,
   signature: string,
-  stableKey: string | null = STABLE_PUBLIC_KEY,
+  stableKey: string = STABLE_PUBLIC_KEY,
 ): boolean {
-  return (
-    release.channel === 'stable' &&
-    (stableKey === null || sshSignatureVerifies(manifest, signature, stableKey))
-  );
+  return release.channel === 'stable' && sshSignatureVerifies(manifest, signature, stableKey);
 }
 
 /** The one comparison of a download's digest with the digest this project signed for it. */
