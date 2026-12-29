@@ -90,6 +90,7 @@ resolve_domain() {
     *[!0-9.]*|"") die "'${IP}' is not an IPv4 address — pass --domain" ;;
   esac
   DOMAIN="$(printf '%s' "${IP}" | tr . -).sslip.io"
+  echo "The server's name will be ${DOMAIN}. It depends on sslip.io, a service Patch does not run: whoever runs it decides which computer that name leads to. For a name of your own, use --domain." >&2
 }
 
 caddyfile() {

@@ -285,7 +285,7 @@ jobs:
         timeout-minutes: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22'
+          node-version-file: .nvmrc
       - run: sudo env "PATH=$PATH" PATCH_ROOT_INSTALL_TEST=1 node --import ./scripts/test-isolation/register.mjs --test scripts/install-system.test.mjs
 
   # The Patch TV app's own unit tests (apps/tv): bedtime, PIN and update logic.

@@ -104,7 +104,7 @@ Caddyfile                  Reverse proxy config for the TEST STACK ONLY. Prod
 
 ## Prerequisites
 
-- Node ≥ 22.14 (pinned in `.nvmrc` to 22).
+- Node ≥ 22.14 (pinned in `.nvmrc`).
 - pnpm 10.29.3 (auto-managed by Corepack via `packageManager` in
   `package.json`).
 - Docker + buildx for the compose stacks and image builds.

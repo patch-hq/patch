@@ -89,6 +89,7 @@ jobs:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
       tarball_sha256: ${{ steps.tarball.outputs.sha256 }}
@@ -124,6 +125,7 @@ jobs:
       - name: Publish the host bootstrap beside the server installer
         run: cp packages/host/installer/curl-install.sh dist/server/install-host.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: server
           if-no-files-found: error
@@ -154,6 +156,9 @@ jobs:
       fail-fast: false
       matrix:
         target: [linux-x64, linux-arm64]
+    outputs:
+      linux-x64: ${{ steps.artifact.outputs.linux-x64 }}
+      linux-arm64: ${{ steps.artifact.outputs.linux-arm64 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -195,17 +200,22 @@ jobs:
             node scripts/host-smoke.mjs --artifact "$ART" --scan-only
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: upload
         with:
           name: host-${{ matrix.target }}
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/out/*.tar.gz
             ${{ runner.temp }}/out/host-latest-*.json
+      # Both targets run this job, so each names its own output.
+      - id: artifact
+        run: echo "${{ matrix.target }}=${{ steps.upload.outputs.artifact-id }}" >> "$GITHUB_OUTPUT"
 
   android:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       apk: ${{ steps.build.outputs.apk }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -369,6 +379,7 @@ jobs:
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
           ccache --show-stats
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: android
           if-no-files-found: error
@@ -383,6 +394,8 @@ jobs:
   tv:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -458,6 +471,7 @@ jobs:
           fi
           rm -rf "$HOME/.patch-mobile-credentials"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: tv
           if-no-files-found: error
@@ -479,6 +493,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       build: ${{ steps.scope.outputs.build }}
     # Normally ~10 minutes. Without a limit a hung step held the release queue
     # (one run at a time) for GitHub's default six hours, and every newer
@@ -542,6 +557,7 @@ jobs:
           cp dist/host/*.tar.gz "$RUNNER_TEMP/unsigned/"
           cp dist/host/host-latest.json "$RUNNER_TEMP/unsigned/host-latest-darwin-arm64.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mac-unsigned
           if-no-files-found: error
@@ -565,6 +581,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -585,7 +603,6 @@ jobs:
             /packages/desktop/build/entitlements.node.plist
             /packages/desktop/scripts/notarize.cjs
             /release/
-            /.nvmrc
             /scripts/mac-keychain.sh
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
@@ -593,7 +610,8 @@ jobs:
         with: *mac-sign-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: mac-unsigned
+          artifact-ids: ${{ needs.mac.outputs.artifact }}
+          merge-multiple: true
           path: ${{ runner.temp }}/unsigned
       - name: Signing keychain
         env:
@@ -603,6 +621,7 @@ jobs:
       - name: Sign
         run: node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --out="$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mac-host
           if-no-files-found: error
@@ -665,6 +684,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       build: ${{ steps.scope.outputs.build }}
     timeout-minutes: 45
     steps:
@@ -729,6 +749,7 @@ jobs:
           grep -q "$IMAGE" "$RUNNER_TEMP/out/latest-linux.yml"
           printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$IMAGE" > "$RUNNER_TEMP/out/desktop-linux-latest.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         if: steps.scope.outputs.build == 'true'
         with:
           name: linux-desktop
@@ -744,6 +765,8 @@ jobs:
   mobile-update:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -770,6 +793,7 @@ jobs:
           node scripts/build-mobile-update.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" \
             --repo "$GITHUB_REPOSITORY" --tag "dev-$VERSION" --out "$RUNNER_TEMP/mobile-update"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: mobile-update
           if-no-files-found: error
@@ -791,6 +815,7 @@ jobs:
       contents: read
     timeout-minutes: 20
     outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
       deploy: ${{ steps.changed.outputs.deploy }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -848,6 +873,7 @@ jobs:
         run: pnpm --filter @patch/relay-worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/relay"
       - if: steps.changed.outputs.deploy == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
           name: relay
           if-no-files-found: error
@@ -885,7 +911,8 @@ jobs:
         with: *relay-deploy-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: relay
+          artifact-ids: ${{ needs.relay-build.outputs.artifact }}
+          merge-multiple: true
           path: bundle
       - name: Deploy the relay
         env:
@@ -1053,25 +1080,36 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      # Each artifact into its own folder, then only the ones named here into
-      # assets/. The run also holds artifacts kept for reading a failed run
-      # (screenshots, the unsigned Mac build, the tests' own), never release files.
+      # By the id each job was given: the build jobs run dependency code, and one could upload
+      # another artifact under a second one's name. Each lands in a folder of its own.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          artifact-ids: >-
+            ${{ needs.server.outputs.artifact }},
+            ${{ needs.host.outputs.linux-x64 }},
+            ${{ needs.host.outputs.linux-arm64 }},
+            ${{ needs.android.outputs.artifact }},
+            ${{ needs.tv.outputs.artifact }},
+            ${{ needs.mobile-update.outputs.artifact }},
+            ${{ needs.linux-desktop.outputs.artifact }},
+            ${{ needs.mac-sign.outputs.artifact }}
           path: artifacts
       - name: Gather the release files
         env:
           PROVED: ${{ needs.proof.outputs.tarball_sha256 }}
+          LINUX_BUILT: ${{ needs.linux-desktop.outputs.build }}
         run: |
           set -euo pipefail
-          mkdir -p assets
-          for dir in artifacts/*/; do
-            name=$(basename "$dir")
-            case "$name" in
-              server | host-linux-x64 | host-linux-arm64 | android | tv | mobile-update | \
-                linux-desktop | mac-host) cp -a "$dir". assets/ ;;
-              *) echo "not published: $name" ;;
-            esac
+          names=(server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host)
+          [ "$LINUX_BUILT" != true ] || names+=(linux-desktop)
+          mkdir assets
+          # The download only warns of an id it did not find; a folder missing here fails.
+          for name in "${names[@]}"; do
+            for file in "artifacts/$name"/*; do
+              to="assets/$(basename "$file")"
+              [ ! -e "$to" ] || { echo "more than one job made $(basename "$file")" >&2; exit 1; }
+              cp -a "$file" "$to"
+            done
           done
           # The server files published are the bytes the update proof ran.
           for f in assets/patch-server-[0-9]*.tar.gz assets/patch-server.tar.gz; do

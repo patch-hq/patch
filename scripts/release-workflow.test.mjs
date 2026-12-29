@@ -8,6 +8,7 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -626,6 +627,76 @@ test('files go up before the tests pass only to a draft, by a job with no key th
     assert.equal(/publish-release\.sh publish/.test(text), name === 'sign', name);
 });
 
+test('a job of the release that holds a key takes each artifact by the id its own job was given', () => {
+  // Another job can replace an artifact's name, never its id.
+  const taken = {};
+  for (const [name, text] of Object.entries(jobs)) {
+    if (!/\$\{\{ secrets\./.test(text)) continue;
+    taken[name] = [];
+    for (const [step] of text.matchAll(
+      /uses: actions\/download-artifact@[\s\S]*?(?=\n      - )/g,
+    )) {
+      const ids = /\n          artifact-ids: (>-\n(?: {12}.*\n)+|.*)/.exec(step);
+      assert.ok(ids, `${name}: ${step}`);
+      for (const [, job, output] of ids[1].matchAll(/needs\.([\w-]+)\.outputs\.([\w-]+)/g)) {
+        assert.match(
+          jobs[job],
+          new RegExp(
+            `\\n      ${output}: \\$\\{\\{ steps\\.artifact\\.outputs\\.(artifact-id|${output}) \\}\\}\\n`,
+          ),
+        );
+        taken[name].push(output === 'artifact' ? job : `${job} ${output}`);
+      }
+    }
+  }
+  assert.deepEqual(taken, {
+    'mac-sign': ['mac'],
+    relay: ['relay-build'],
+    sign: [
+      'server',
+      'host linux-x64',
+      'host linux-arm64',
+      'android',
+      'tv',
+      'mobile-update',
+      'linux-desktop',
+      'mac-sign',
+    ],
+  });
+});
+
+test('the release files are every artifact expected, and none brings a file another made', () => {
+  const script =
+    /name: Gather the release files\n[\s\S]*?\n        run: \|\n([\s\S]*?)\n          # The server/.exec(
+      jobs.sign,
+    )[1];
+  const all =
+    'server host-linux-x64 host-linux-arm64 android tv mobile-update mac-host linux-desktop';
+  const gather = ({ without, extra = [], built = 'true' } = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-gather-'));
+    for (const name of all.split(' ').filter((n) => n !== without)) {
+      mkdirSync(join(dir, 'artifacts', name), { recursive: true });
+      for (const file of [`${name}.bin`, ...(name === 'android' ? extra : [])])
+        writeFileSync(join(dir, 'artifacts', name, file), name);
+    }
+    const { status, stderr } = spawnSync('bash', ['-c', script], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, LINUX_BUILT: built },
+    });
+    const files = status === 0 ? readdirSync(join(dir, 'assets')).length : undefined;
+    rmSync(dir, { recursive: true });
+    return { status, stderr, files };
+  };
+  assert.equal(gather().files, 8);
+  assert.equal(gather({ without: 'linux-desktop', built: 'false' }).files, 7);
+  for (const without of ['linux-desktop', 'host-linux-arm64'])
+    assert.notEqual(gather({ without }).status, 0, without);
+  const replaced = gather({ extra: ['mac-host.bin'] });
+  assert.notEqual(replaced.status, 0);
+  assert.match(replaced.stderr, /more than one job made mac-host\.bin/);
+});
+
 test('the update proof gates signing, and what is signed is what it ran', () => {
   assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
   assert.doesNotMatch(jobs.proof, /secrets/);
@@ -666,6 +737,21 @@ const loadAddons = (addons) => {
   rmSync(dir, { recursive: true });
   return run;
 };
+
+test('the Mac signing script loads with only the files its jobs check out', () => {
+  for (const job of [jobs['mac-sign'], macJobs.sign]) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'patch-mac-sign-')));
+    for (const [, path] of /sparse-checkout: \|\n((?: {12}.*\n)+)/
+      .exec(job)[1]
+      .matchAll(/ \/(.*)/g))
+      cpSync(new URL(`../${path}`, import.meta.url), join(dir, path), { recursive: true });
+    const { stderr } = spawnSync(process.execPath, [join(dir, 'scripts/mac-sign.mjs')], {
+      encoding: 'utf8',
+    });
+    rmSync(dir, { recursive: true });
+    assert.match(stderr, /--in= and --out= are required/);
+  }
+});
 
 test('the Mac job loads the Mac addons and leaves other platforms alone', () => {
   const mac = 'Mach-O 64-bit bundle arm64';
