@@ -356,12 +356,23 @@ jobs:
           key: gradle-build-
       # With the lint a release build would run itself, had the APK's build not left it to this
       # job. It reads code, not the JavaScript bundle.
+      # The cache holds what an APK needs, not the test libraries, and Maven Central turns
+      # away busy addresses (429). Only a refused download is tried again, never a failed test.
       - name: Unit tests and lint
         working-directory: apps/mobile/android
-        run: >-
-          ./gradlew --no-daemon --build-cache :app:testPatchDebugUnitTest
-          :app:lintVitalPatchRelease :app:lintVitalVoiceRelease
-          --init-script "$GITHUB_WORKSPACE/scripts/apk-lint-only.gradle"
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --build-cache :app:testPatchDebugUnitTest \
+              :app:lintVitalPatchRelease :app:lintVitalVoiceRelease \
+              --init-script "$GITHUB_WORKSPACE/scripts/apk-lint-only.gradle" 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+              exit 0
+            fi
+            grep -qE "Could not (GET|HEAD) 'https" "$RUNNER_TEMP/gradle.log" || exit 1
+            echo "a library could not be downloaded (attempt $attempt)" >&2
+            sleep 20
+          done
+          exit 1
 
   # The one check branch protection looks at: green only when the plan and every
   # slice are. Reports on forks too, where the plan is skipped, so it is failed
