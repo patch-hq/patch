@@ -1,7 +1,7 @@
 // Which tool calls reach the files that hold this host's keys (spec/10 § The authority of a turn). Every
 // provider's hook asks here. It reads a call as it is written: a shell can still build a path this cannot see.
 
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,11 +57,24 @@ export interface KeyGuard {
   cwdUnsure?: boolean;
 }
 
-/** `path` through every symlink, as far as it exists; case is the disk's own. */
-function real(path: string): string {
+/** The most links in a row an operating system follows. */
+const MAX_LINKS = 40;
+
+function linkAt(path: string): string | undefined {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return undefined; // Not a link.
+  }
+}
+
+/** `path` through every symlink, as far as it exists, one to a file not made yet included; case is the disk's own. */
+export function real(path: string, links = MAX_LINKS): string {
   if (existsSync(path)) return realpathSync.native(path);
-  const parent = dirname(path);
-  return parent === path ? path : join(real(parent), basename(path));
+  if (dirname(path) === path) return path;
+  const parent = real(dirname(path), links);
+  const link = links > 0 ? linkAt(path) : undefined;
+  return link === undefined ? join(parent, basename(path)) : real(resolve(parent, link), links - 1);
 }
 
 /** Where `path` is under `folder`, with `/` between names; undefined when it is outside. '' is the folder. */

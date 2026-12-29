@@ -875,10 +875,15 @@ bin and one button, Open in chat, which starts a chat in the folder the template
 from with the template passed in, whose agent asks what to do with it. Nothing about a
 template is edited by hand. Deleting one asks first and leaves the artifacts made from
 it. The agent has `patch_template_list`, `patch_template_use` (copies the page and data
-into the chat's folder, refusing to overwrite) and `patch_template_save`. Only the chat
-whose agent saved a template, or an app a person drives, can replace it. No chat can replace
-one a person saved, or one saved before the server recorded who did: an agent keeps its
-change as a new template. A turn outside content started saves none. The server
+into the chat's folder, refusing to overwrite) and `patch_template_save`. The chat
+whose agent saved a template replaces it unasked, and so does an app a person drives. Any
+other chat, one in its lineage included, asks (`10-auth.md` § Sensitive actions), and so
+does every chat for one a person saved, or one saved before the server recorded who did.
+The card names the template, the chat that saved it and when, and shows the whole new page
+and data. The approval is for that version of the template: it is no good once the template
+has been saved again or deleted. A template another chat changed stays with the chat that
+saved it. An agent deleting one always asks. A turn outside content started asks to replace
+any, its own chat's included, and saves no new one. A terminal replaces none. The server
 keeps a template as an artifact of no chat, under `_templates` in the artifacts folder,
 and draws each picture the first time it is asked for, again after a change, and at
 most every five minutes.

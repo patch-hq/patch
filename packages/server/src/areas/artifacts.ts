@@ -16,6 +16,7 @@ import type { CoreArea } from './core.js';
 export interface ArtifactsArea {
   /** Where published pages live. */
   artifactsDir: string;
+  library: ArtifactLibrary;
   /** The data of open pages, and what is done on them. */
   live: ArtifactLive;
 }
@@ -95,5 +96,5 @@ export function buildArtifactsArea(
     viewsDir: process.env['PATCH_VIEWS_DIR'] ?? join(accountDir, 'views'),
     enabled: () => settings.current().experimentalViews,
   });
-  return { artifactsDir, live };
+  return { artifactsDir, library, live };
 }

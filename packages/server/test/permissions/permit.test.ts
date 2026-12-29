@@ -135,6 +135,8 @@ describe('who may ask, and what is asked about', () => {
       until: 'x',
       fromChat: 'me',
       toChat: 'me',
+      template: 'x',
+      saved: 'x',
     };
     for (const mode of ['ask', 'always'] as const) {
       for (const chat of ['me', 'child', 'helper']) {

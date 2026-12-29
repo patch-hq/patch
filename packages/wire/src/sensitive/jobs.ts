@@ -64,6 +64,7 @@ export const JOB_ACTIONS = {
   }),
   'job.outside-access': action({
     area: 'jobs',
+    everyTime: (s) => s.full,
     title: 'Change what outside content may do in a job',
     subject: strict({ job: str, full: z.boolean() }),
     details: (s) => [

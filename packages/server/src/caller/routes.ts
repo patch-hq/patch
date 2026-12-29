@@ -20,7 +20,7 @@
 // what the person is asked. A route that admits a host must say.
 
 import type { Scope } from './caller.js';
-import { asItself, field, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
+import { asItself, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -39,8 +39,10 @@ import {
   changeChat,
   changeChats,
   changeDelegate,
+  deleteTemplate,
   listChats,
   readChat,
+  saveTemplate,
   sendToChat,
   sendToThread,
   snoozeChat,
@@ -81,6 +83,7 @@ import {
   runJob,
 } from '../permissions/subjects/jobs.js';
 import {
+  armWebhook,
   changeWebhook,
   createGroup,
   createWebhook,
@@ -293,15 +296,9 @@ export const ROUTES = {
   'GET /api/artifacts': ['account'],
   'GET /api/artifact-templates': agent(['account', 'host'], 'open'),
   'GET /api/artifact-templates/:id': agent(['account', 'host'], 'open'),
-  // Every chat may make a page from it, so saving one tells them something.
-  'POST /api/artifact-templates': agent(
-    ['account', 'host'],
-    tells(({ body, chatId }) =>
-      field(body, 'chatId') === chatId ? { uses: [], shows: 'all' } : 'never',
-    ),
-  ),
+  'POST /api/artifact-templates': agent(['account', 'host'], saveTemplate),
   'POST /api/artifact-templates/:id/used': agent(['host'], asItself),
-  'DELETE /api/artifact-templates/:id': ['account'],
+  'DELETE /api/artifact-templates/:id': agent(['account'], deleteTemplate),
   'GET /api/chats/:chatId/artifact/:artifactId/thumb': 'public',
   'GET /api/chats/:id/artifacts': agent(['account', 'host'], readChat('files')),
   'GET /api/chats/:id/artifacts/:artifactId': agent(['account'], readChat('files')),
@@ -526,10 +523,7 @@ export const ROUTES = {
   'POST /api/addresses': agent(['account'], createWebhook),
   'DELETE /api/addresses/:id': agent(['account'], changeWebhook('Delete it')),
   'POST /api/addresses/:id/rotate-secret': agent(['account'], changeWebhook('Make a new secret')),
-  'POST /api/addresses/:id/arm-handshake': agent(
-    ['person'],
-    changeWebhook('Accept its next handshake'),
-  ),
+  'POST /api/addresses/:id/arm-handshake': agent(['person'], armWebhook),
   'POST /api/addresses/:id/end-previous-secret': agent(
     ['account'],
     changeWebhook('Stop accepting its previous secret'),
@@ -560,12 +554,15 @@ export const ROUTES = {
   'DELETE /api/permissions/allowances/:chatId/:area': agent(['account'], 'never'),
   'GET /api/hooks': agent(['account', 'host'], askInterface),
   'GET /api/hooks/:id': agent(['account', 'host'], askInterface),
-  'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook'))),
-  'PATCH /api/hooks/:id': agent(['person'], tells(changeHook('Change it'))),
-  'DELETE /api/hooks/:id': agent(['person'], changeHook('Delete it')),
-  'POST /api/hooks/:id/enable': agent(['person'], changeHook('Turn it on')),
-  'POST /api/hooks/:id/disable': agent(['person'], changeHook('Turn it off')),
-  'POST /api/hooks/check': agent(['account'], changeHook('Try hooks on a message')),
+  'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook', { runs: true }))),
+  'PATCH /api/hooks/:id': agent(['person'], tells(changeHook('Change it', { runs: true }))),
+  'DELETE /api/hooks/:id': agent(['person'], changeHook('Delete it', { runs: false })),
+  'POST /api/hooks/:id/enable': agent(['person'], changeHook('Turn it on', { runs: true })),
+  'POST /api/hooks/:id/disable': agent(['person'], changeHook('Turn it off', { runs: false })),
+  'POST /api/hooks/check': agent(
+    ['account'],
+    changeHook('Try hooks on a message', { runs: false }),
+  ),
   'GET /api/webhooks/:addressId': 'public',
   'POST /api/webhooks/:addressId': 'public',
 
