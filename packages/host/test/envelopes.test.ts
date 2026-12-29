@@ -17,6 +17,7 @@ function setup() {
     harnessOf: () => 'claude',
     stopRepeatingChat: vi.fn(),
     contextCapture: { noteMessage: vi.fn() },
+    panels: { toolCalled: vi.fn() },
   } as unknown as EnvelopeHost;
   const run = {
     chatId: 'c1',
