@@ -14,29 +14,24 @@
 // NO FALLBACK: a chat with no capture is `context: null`, never an empty manifest; a refused or
 // slow host keeps its own status.
 
-import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { ChatContextEvent } from '@patch/wire';
 import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';
-import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
 import { serveContent } from './http/content.js';
-import type { HostBlobRelay } from './blob-routes.js';
+import { askBlob } from './blob-routes.js';
+import type { HostAsks } from './host-asks.js';
 
 export interface ContextRoutesDeps {
-  refuseAway: RefuseAway;
   registry: Registry;
   roster: Pick<Roster, 'get'>;
   records: Pick<RecordStore, 'latest'>;
-  hostLink: Pick<HostLink, 'isOnline'>;
-  relay: HostBlobRelay;
+  hostAsks: HostAsks;
 }
 
 const SHA_RE = /^[0-9a-f]{64}$/;
-
-const STATUS_BY_CODE = { not_found: 404, too_large: 413, internal: 502 } as const;
 
 /** The captures and rulings a surface is offered: the newest, so a chat of any age answers in one read. */
 const LISTED = 200;
@@ -110,25 +105,15 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
           .code(404)
           .send({ error: 'not_in_context', message: 'no capture of this chat names that text' });
       }
-      const hostId = chat.hostId;
-      if (!deps.hostLink.isOnline(hostId)) {
-        return reply.code(503).send(deps.refuseAway(hostId));
-      }
-      const result = await deps.relay.request({ hostId, chatId, sha, kind: 'context' });
-      if (result === 'timeout') {
-        return reply
-          .code(504)
-          .send({ error: 'host_timeout', message: `${hostId} did not answer in time` });
-      }
-      if (!result.ok || result.data === undefined) {
-        const code = result.error?.code ?? 'internal';
-        return reply
-          .code(STATUS_BY_CODE[code])
-          .send({ error: code, message: result.error?.message ?? 'context fetch failed' });
-      }
+      const blob = await askBlob(
+        deps.hostAsks,
+        { hostId: chat.hostId, chatId, sha, kind: 'context' },
+        'context fetch failed',
+      );
+      if ('refusal' in blob) return reply.code(blob.status).send(blob.refusal);
       return serveContent(reply, {
-        body: Buffer.from(result.data, 'base64'),
-        type: result.mime ?? 'text/plain; charset=utf-8',
+        body: blob.data,
+        type: blob.mime ?? 'text/plain; charset=utf-8',
         // The hash is the content, so it never goes stale, but it is the user's own file.
         cacheControl: 'private, max-age=31536000, immutable',
       });

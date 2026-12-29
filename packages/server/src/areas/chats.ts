@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
-import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
+import { registerBlobRoutes } from '../blob-routes.js';
 import { createMediaLinks } from '../media-links.js';
 import { HeldSpawnStore } from '../held-spawns.js';
 import { loadLinkSecret } from '../artifact-links.js';
@@ -115,25 +115,19 @@ export function buildChatsArea(
   app.addHook('onClose', async () => stopReadMarkPush());
   registerChatSearchRoutes(app, { registry, store: core.store });
   // Where a tool-output body comes from once a reader opens that row of a replay.
-  const blobDeps = {
-    refuseAway: core.refuseAway,
-    logger: log.child({ component: 'blob-routes' }),
-    roster: core.store.roster,
-    hostLink,
-    records: core.store.records,
-    idGenerator,
-  };
-  const hostBlobs = createHostBlobRelay(blobDeps);
   const media = createMediaLinks(loadLinkSecret(core.secrets));
-  registerBlobRoutes(app, { ...blobDeps, media }, hostBlobs);
+  registerBlobRoutes(app, {
+    roster: core.store.roster,
+    hostAsks: core.hostAsks,
+    records: core.store.records,
+    media,
+  });
   // What a chat's agent was handed, and the text of the files in it, relayed from the host.
   registerContextRoutes(app, {
-    refuseAway: core.refuseAway,
     registry,
     roster: core.store.roster,
     records: core.store.records,
-    hostLink,
-    relay: hostBlobs,
+    hostAsks: core.hostAsks,
   });
   // Provider switch, move, and a session that is gone.
   registerChatContinueRoutes(app, {
