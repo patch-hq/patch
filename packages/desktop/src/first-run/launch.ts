@@ -43,8 +43,8 @@ export interface SetupUi {
 export interface Launch {
   /** Where the window reaches the server. */
   origin: string;
-  /** The app's credential on that server. */
-  credential: string;
+  /** The app's credential on that server; null once signed out of it. */
+  credential: string | null;
   /** Where Patch runs: this computer, or a server of the user's own. */
   mode: 'local' | 'remote' | 'relay';
   /** This launch answered the first-run question; the welcome steps follow. */

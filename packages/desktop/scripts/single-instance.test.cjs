@@ -42,7 +42,8 @@ test(
         localStorage.setItem('patch.credential.v1', 'test-profile-sentinel'),
       );
       await first.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
-      second = spawn(executablePath, args, { env, stdio: 'ignore' });
+      // Playwright gives the first the inspector; without it the packaged copy is the shipped app.
+      second = spawn(executablePath, ['--inspect=0', ...args], { env, stdio: 'ignore' });
       const exit = await new Promise((resolve) => {
         const timer = setTimeout(() => resolve('still-running'), 5000);
         second.once('exit', (code) => {

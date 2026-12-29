@@ -109,7 +109,7 @@ export async function devicePublicKey(): Promise<string> {
 }
 
 /** `message` signed with this device's key, base64url. */
-export async function signWithDeviceKey(message: string): Promise<string> {
+export async function signWithDeviceKey(message: string): Promise<string | null> {
   const shell = getDesktopBridge()?.signIn;
   if (shell) return shell.sign(message);
   const key = await deviceKey();

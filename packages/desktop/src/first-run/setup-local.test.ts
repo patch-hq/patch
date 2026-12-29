@@ -152,6 +152,14 @@ test('choosing "on this Mac" again after a switch picks the account up instead o
   assert.ok(!calls.includes('/api/auth/account'));
 });
 
+test('a computer signed out of its own server still opens it, to sign in there', async () => {
+  const { d, calls } = deps();
+  const existing = { connection: { mode: 'local', port: 40123 }, credential: null } as const;
+  const up = await bringUpLocal(existing, d);
+  assert.deepEqual(up.saved, existing);
+  assert.ok(!calls.some((c) => c.startsWith('/api/') || c.startsWith('install:')));
+});
+
 test("the account's device is named with the name the person chose, not the app/host label", async () => {
   const labels: unknown[] = [];
   const { d } = deps({

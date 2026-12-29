@@ -17,6 +17,7 @@ export { machineName } from '@patch/wire/machine-name';
 export { keyBridgeRequests } from './bridge-key-requests.js';
 export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
 export { PINS, downloadPinned } from '@patch/auth';
+export { isProofForNow } from '@patch/wire';
 import { DEVICE_PROOF_HEADER, requestProofMessage } from '@patch/wire';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
@@ -58,12 +59,14 @@ export interface FirstRunEnv {
 
 /** The Node the app carries to run this computer's server (electron-builder.yml extraResources). */
 const nodeIn = (env: FirstRunEnv): string => join(env.resources, 'node', 'bin', 'node');
+/** The first launch that seals anything makes the device key, and it stays. */
+const neverSealed = (userData: string): boolean => !existsSync(deviceKeyFile(userData));
 const connectionFile = (userData: string, keyStore: KeyStore): SavedFile =>
-  savedFile(join(userData, 'connection.json'), keyStore);
+  savedFile(join(userData, 'connection.json'), keyStore, neverSealed(userData));
 const localHome = (userData: string): string => join(userData, 'server');
 /** The sign-in to this computer's own server, kept through a Switch Server so it can be picked up again. */
 const localCredentialFile = (userData: string, keyStore: KeyStore): SavedFile =>
-  savedFile(join(localHome(userData), 'desktop.credential'), keyStore);
+  savedFile(join(localHome(userData), 'desktop.credential'), keyStore, neverSealed(userData));
 
 /** What signs a call in as this app, with its device key's proof once it has a key (spec/10 § Proof of the device key). */
 export function signedInHeaders(
@@ -208,10 +211,14 @@ export function forgetConnection(userData: string, keyStore: KeyStore): void {
 
 /**
  * The page holds a new credential for this server (a renewal, or a sign-in on this
- * device after the old one was revoked). Remember it, or every launch hands the page
- * the old one again and sends the person back to sign in.
+ * device after the old one was revoked), or null once signed out. Remember it, or every
+ * launch hands the page the old one again.
  */
-export function updateCredential(userData: string, keyStore: KeyStore, credential: string): void {
+export function updateCredential(
+  userData: string,
+  keyStore: KeyStore,
+  credential: string | null,
+): void {
   const file = connectionFile(userData, keyStore);
   const saved = file.read();
   if (saved === null) return;
@@ -223,7 +230,7 @@ export function updateCredential(userData: string, keyStore: KeyStore, credentia
 
 /** What is remembered, for the shell to know which feed and which services apply. */
 export function remembered(userData: string, keyStore: KeyStore): SavedConnection | null {
-  // Reading seals a file from before credentials were sealed; the one kept for later is read for that.
+  // Reading seals a file from before its whole record was; the one kept for later is read for that.
   localCredentialFile(userData, keyStore).read();
   return connectionFile(userData, keyStore).read();
 }

@@ -193,6 +193,23 @@ export function connectionProofMessage(credential: string, challenge: string): s
 export function requestProofMessage(credential: string, at: number): string {
   return `patch-request\n${credential}\n${at}`;
 }
+
+/** How far from now the time in a proof may be for an app to sign it, in seconds. */
+const PROOF_FOR_NOW_SECONDS = 60;
+
+/**
+ * Whether `message` is one of the four proofs above and vouches only for now: it names a time
+ * within a minute of `now`, or answers a challenge, which the server uses once.
+ */
+export function isProofForNow(
+  message: string,
+  now: number = Math.floor(Date.now() / 1000),
+): boolean {
+  if (/^patch-connection\n[\w.-]+\n[\w-]+$/.test(message)) return true;
+  const timed =
+    /^(?:patch-(?:renew|request)\n[\w.-]+|patch-device-key\n[\w.-]+\n[\w-]+)\n(\d+)$/.exec(message);
+  return timed !== null && Math.abs(now - Number(timed[1])) <= PROOF_FOR_NOW_SECONDS;
+}
 export const DEVICE_PROOF_HEADER = 'x-patch-device-proof';
 /** The 403 of a call that needs a person's app, from a sign-in that proves its key, with no good proof on it. */
 export const NEEDS_PROOF_ERROR = 'needs_device_proof';

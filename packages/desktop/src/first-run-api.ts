@@ -59,7 +59,7 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
     hostInstalled(origin: string, credential: string): Promise<boolean>;
   }): Promise<{
     origin: string;
-    credential: string;
+    credential: string | null;
     mode: 'local' | 'remote' | 'relay';
     firstRun: boolean;
     installedHost?: true;
@@ -72,8 +72,10 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   /** Adds those headers to every request the session makes. */
   keyBridgeRequests(session: Session, patchHome: string): void;
   forgetConnection(userData: string, keyStore: KeyStore): void;
-  /** Remember the credential the page now holds, so a relaunch hands over that one. */
-  updateCredential(userData: string, keyStore: KeyStore, credential: string): void;
+  /** Remember the credential the page now holds, null once signed out, so a relaunch hands over that. */
+  updateCredential(userData: string, keyStore: KeyStore, credential: string | null): void;
+  /** Whether `message` is one of the proofs an app signs with its device key, made for now. */
+  isProofForNow(message: string): boolean;
   /** Calls `handler` once when this Mac's server hands over to another machine; returns a stop function. */
   onHandover(userData: string, handler: () => void): () => void;
   remembered(

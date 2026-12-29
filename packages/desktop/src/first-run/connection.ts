@@ -20,8 +20,8 @@ export type Connection =
 
 export interface SavedConnection {
   connection: Connection;
-  /** The desktop surface's credential on that server. */
-  credential: string;
+  /** The desktop surface's credential on that server; null once signed out of it. */
+  credential: string | null;
 }
 
 const validPort = (p: unknown): p is number =>
@@ -48,36 +48,53 @@ function valid(c: unknown): c is Connection {
   return false;
 }
 
-/** One remembered connection on disk: where the server is, in the clear, and the credential, sealed. */
+/** Three parts joined by dots. Nothing else this app seals has that shape. */
+const isCredential = (s: unknown): s is string =>
+  typeof s === 'string' && /^[\w-]+(\.[\w-]+){2}$/.test(s);
+
+/**
+ * One remembered connection on disk, sealed whole: a program that writes the file cannot
+ * say which server the credential goes to (spec/10 § On the desktop).
+ */
 export interface SavedFile {
   read(): SavedConnection | null;
   write(saved: SavedConnection): void;
   forget(): void;
 }
 
-export function savedFile(file: string, keyStore: KeyStore): SavedFile {
-  const write = ({ connection, credential }: SavedConnection): void =>
-    writeWhole(file, JSON.stringify({ connection, sealed: keyStore.seal(credential) }, null, 2));
+/** `neverSealed`: this app has sealed nothing yet, so a file in the clear is one it wrote before it did. */
+export function savedFile(file: string, keyStore: KeyStore, neverSealed = false): SavedFile {
+  const write = (saved: SavedConnection): void =>
+    writeWhole(file, JSON.stringify({ sealed: keyStore.seal(JSON.stringify(saved)) }));
+  const parse = (
+    text: string,
+  ): Partial<Record<'connection' | 'credential' | 'sealed', unknown>> => {
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw new Error(
+        `${file} is not readable (${(e as Error).message}). Delete it to set Patch up again.`,
+      );
+    }
+  };
   return {
     write,
     forget: () => rmSync(file, { force: true }),
     read() {
       if (!existsSync(file)) return null;
-      let parsed: { connection?: unknown; sealed?: unknown; credential?: unknown };
-      try {
-        parsed = JSON.parse(readFileSync(file, 'utf8')) as typeof parsed;
-      } catch (e) {
-        throw new Error(
-          `${file} is not readable (${(e as Error).message}). Delete it to set Patch up again.`,
-        );
-      }
-      const { connection, sealed, credential } = parsed;
-      if (valid(connection)) {
-        if (nonEmpty(sealed)) return { connection, credential: keyStore.open(sealed, file) };
-        if (nonEmpty(credential)) {
-          // Written before credentials were sealed: the sealed file takes its place.
-          write({ connection, credential });
+      const kept = parse(readFileSync(file, 'utf8'));
+      const opened = nonEmpty(kept.sealed) ? keyStore.open(kept.sealed, file) : null;
+      if (opened !== null && kept.connection === undefined) {
+        const { connection, credential } = parse(opened);
+        if (valid(connection) && (credential === null || nonEmpty(credential)))
           return { connection, credential };
+      } else {
+        // Written before the connection was sealed too: the sealed file takes its place.
+        const credential = opened ?? (neverSealed ? kept.credential : undefined);
+        if (valid(kept.connection) && isCredential(credential)) {
+          const saved = { connection: kept.connection, credential };
+          write(saved);
+          return saved;
         }
       }
       throw new Error(`${file} does not describe a connection. Delete it to set Patch up again.`);
