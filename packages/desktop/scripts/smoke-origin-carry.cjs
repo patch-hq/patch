@@ -29,7 +29,7 @@ const { app, BrowserWindow, safeStorage, session } = require('electron');
 const dist = join(__dirname, '..', 'dist');
 const { registerAppScheme, serveApp } = require(join(dist, 'web-bundle', 'app-protocol.js'));
 const { APP_ORIGIN } = require(join(dist, 'web-bundle', 'app-scheme.js'));
-const { BundleStore } = require(join(dist, 'web-bundle', 'store.js'));
+const { carriedScreens } = require('./carried-screens.cjs');
 const { settleSignIn } = require(join(dist, 'web-bundle', 'origin-carry-electron.js'));
 const { osKeyStore } = require(join(dist, 'key-store.js'));
 const { isSeed } = require(join(dist, 'device-key.js'));
@@ -78,10 +78,7 @@ app.whenReady().then(async () => {
     const shipped = mkdtempSync(join(tmpdir(), 'patch-carry-web-'));
     writeFileSync(join(shipped, 'index.html'), '<!doctype html><title>app</title>');
     writeFileSync(join(shipped, 'version.json'), '{"version":"1.1.1"}');
-    serveApp(
-      new BundleStore(mkdtempSync(join(tmpdir(), 'patch-carry-store-')), shipped),
-      "default-src 'self'",
-    );
+    serveApp(carriedScreens(shipped), "default-src 'self'");
 
     const signedIn = `localStorage.setItem('patch.credential.v1', ${JSON.stringify(jwt)});
       localStorage.setItem('patch.devicePrivateKey.v1', ${JSON.stringify(seed)});

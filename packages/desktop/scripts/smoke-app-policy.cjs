@@ -20,7 +20,7 @@ const { WebSocketServer } = require('ws');
 const dist = join(__dirname, '..', 'dist');
 const { registerAppScheme, serveApp } = require(join(dist, 'web-bundle', 'app-protocol.js'));
 const { APP_URL } = require(join(dist, 'web-bundle', 'app-scheme.js'));
-const { BundleStore } = require(join(dist, 'web-bundle', 'store.js'));
+const { carriedScreens } = require('./carried-screens.cjs');
 const { appPolicy } = require(join(dist, 'first-run.cjs'));
 
 registerAppScheme();
@@ -149,10 +149,7 @@ async function probes() {
     writeFileSync(join(shipped, 'version.json'), '{"version":"1.1.1"}');
     writeFileSync(join(shipped, 'assets', 'main.js'), page(server, elsewhere));
     writeFileSync(join(shipped, 'assets', 'worker.js'), 'postMessage("up")');
-    serveApp(
-      new BundleStore(mkdtempSync(join(tmpdir(), 'patch-policy-store-')), shipped),
-      appPolicy(server),
-    );
+    serveApp(carriedScreens(shipped), appPolicy(server));
 
     const win = new BrowserWindow({
       show: false,
@@ -189,13 +186,7 @@ async function realScreens() {
   {
     const asked = [];
     const stub = await site(asked);
-    serveApp(
-      new BundleStore(
-        mkdtempSync(join(tmpdir(), 'patch-policy-store-')),
-        join(__dirname, '..', '..', 'web', 'dist'),
-      ),
-      appPolicy(stub),
-    );
+    serveApp(carriedScreens(join(__dirname, '..', '..', 'web', 'dist')), appPolicy(stub));
     const violations = [];
     ipcMain.on('smoke:violation', (_e, violation) => violations.push(violation));
     const real = new BrowserWindow({

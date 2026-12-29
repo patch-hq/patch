@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Run a packaged Patch app — the Linux AppImage, or Patch.app/Contents/MacOS/Patch —
 // and check what a new user sees, over the Chrome DevTools protocol
-// (Playwright's connectOverCDP: the packaged binary itself, not an Electron
-// Playwright launches).
+// (Playwright's connectOverCDP). The app as shipped refuses that, so <app binary>
+// is a copy that allows it (scripts/inspectable-copy.cjs).
 //
 //   node scripts/smoke-first-run.mjs <app binary> [electron args…]
 //       the first-run window opens and offers "Set up Patch" and "Add to my Patch"
@@ -51,7 +51,7 @@ const port = await freePort();
 const env = { ...process.env };
 if (process.env.PATCH_SMOKE_HOME) env.XDG_CONFIG_HOME = process.env.PATCH_SMOKE_HOME;
 let output = '';
-const app = spawn(image, [`--remote-debugging-port=${port}`, ...appArgs], {
+const app = spawn(image, ['--inspect=0', `--remote-debugging-port=${port}`, ...appArgs], {
   env,
   stdio: ['ignore', 'pipe', 'pipe'],
 });
