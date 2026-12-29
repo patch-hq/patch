@@ -1,7 +1,7 @@
 // A host's daemon log, read through the server (spec/03 § Host files): the one
 // reader behind `patch logs --host` and the `patch_host_log` agent tool.
 
-import type { RefuseAway } from './host-away-refusal.js';
+import type { Refused } from './caller/caller.js';
 import type { Logger } from 'pino';
 import {
   HOST_CALLER_ID,
@@ -27,9 +27,7 @@ const SURFACE_ID = 'host-log';
 
 export interface HostLogDeps {
   registry: Registry;
-  hostLink: Pick<HostLink, 'isOnline'>;
-  hostFiles: Pick<HostFilesClient, 'request'>;
-  refuseAway: RefuseAway;
+  hostFiles: Pick<HostFilesClient, 'ask'>;
 }
 
 export type HostLogOutcome =
@@ -44,6 +42,14 @@ const fail = (code: ChatErrorCode, message: string): HostLogOutcome & { ok: fals
   ok: false,
   error: { code, message },
 });
+
+/** A host that is away or silent is unavailable; any other refusal is the host's own. */
+function refusedAs(label: string, { status, refusal }: Refused): HostLogOutcome & { ok: false } {
+  const { message } = refusal as { message?: string };
+  return status === 503 || status === 504
+    ? fail('daemon_unavailable', message ?? `${label} did not answer in time`)
+    : fail('sdk_error', message ?? `${label} could not read its log`);
+}
 
 /** The last `lines` lines of a registered host's daemon log; an offline host is refused, never guessed at. */
 export async function readHostLog(
@@ -67,19 +73,13 @@ export async function readHostLogTail(
   if (!deps.registry.isRegisteredHost(hostId)) {
     return fail('host_not_registered', `no host registered with hostId: ${hostId}`);
   }
-  if (!deps.hostLink.isOnline(hostId)) {
-    return fail('daemon_unavailable', deps.refuseAway(hostId).message);
-  }
   const label = deps.registry.hostLabel(hostId);
-  const home = await deps.hostFiles.request(hostId, surfaceId, { op: 'list' });
-  if (home === 'timeout') return fail('daemon_unavailable', `${label} did not answer in time`);
-  if (!home.ok || home.path === undefined) {
-    return fail('sdk_error', home.error?.message ?? `${label} did not say where its home is`);
-  }
+  const home = await deps.hostFiles.ask(hostId, surfaceId, { op: 'list' });
+  if ('refusal' in home) return refusedAs(label, home);
+  if (home.path === undefined) return fail('sdk_error', `${label} did not say where its home is`);
   const path = `${home.path.replace(/\/$/, '')}/${DAEMON_LOG}`;
-  const read = await deps.hostFiles.request(hostId, surfaceId, { op: 'tail', path, tailBytes });
-  if (read === 'timeout') return fail('daemon_unavailable', `${label} did not answer in time`);
-  if (!read.ok) return fail('sdk_error', read.error?.message ?? `${label} could not read its log`);
+  const read = await deps.hostFiles.ask(hostId, surfaceId, { op: 'tail', path, tailBytes });
+  if ('refusal' in read) return refusedAs(label, read);
   const all = (read.content ?? '').split('\n');
   if (all[all.length - 1] === '') all.pop();
   return { ok: true, result: { hostId, path, lines: all } };
@@ -87,7 +87,7 @@ export async function readHostLogTail(
 
 export interface HostLogRelayDeps extends HostLogDeps {
   logger: Logger;
-  hostLink: Pick<HostLink, 'isOnline' | 'onEvent' | 'sendTo'>;
+  hostLink: Pick<HostLink, 'onEvent' | 'sendTo'>;
   roster: Pick<Roster, 'get'>;
   permissions: Pick<Permissions, 'permit'>;
 }

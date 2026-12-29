@@ -247,11 +247,9 @@ export function buildHostsArea(
   const folderRegistry = new FolderRegistry();
   hostLink.onEvent((event) => folderRegistry.observe(event));
   const hostFiles = registerHostFilesRoutes(app, {
-    refuseAway,
     logger: log.child({ component: 'host-files-routes' }),
     registry,
-    hostLink,
-    idGenerator,
+    hostAsks: core.hostAsks,
   });
   registerSessionHistoryRoutes(app, {
     refuseAway,
@@ -264,13 +262,11 @@ export function buildHostsArea(
     logger: log.child({ component: 'folder-routes' }),
     registry,
     folderRegistry,
-    hostLink,
     hostFiles,
-    idGenerator,
+    hostAsks: core.hostAsks,
   });
   // An agent reads a host's log, or the log of the host a chat is on, through the same reader as the CLI.
   const detachHostLog = attachHostLogRelay({
-    refuseAway,
     logger: log.child({ component: 'host-log' }),
     registry,
     hostLink,

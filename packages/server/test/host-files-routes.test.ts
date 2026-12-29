@@ -31,7 +31,7 @@ class FakeHostHost extends InProcessHostLink {
   }
   override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
     const sent = super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.host_files.request') return sent;
+    if (event.type !== 'patch.host_files.request' || !sent) return sent;
     this.asked.push({ hostId, event });
     const r = this.respond(event);
     if (r === null) return sent; // never answers
@@ -391,6 +391,7 @@ describe('host files routes', () => {
   it('refuses an offline host up front rather than waiting out a timeout', async () => {
     const link = new FakeHostHost(() => ({ ok: true, entries: [] }));
     link.setStatus('offline');
+    link.reachable = false;
     const { built, auth } = await boot(link);
     try {
       const res = await built.app.inject({

@@ -12,10 +12,9 @@
 import { posix } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { FolderRegistry } from './folder-registry.js';
-import type { HostLink } from './host-link.js';
+import type { HostAsks } from './host-asks.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { called } from './http/authed.js';
 import { isAgents, senderOf, type KnownCaller } from './caller/caller.js';
@@ -25,9 +24,8 @@ export interface FolderRoutesDeps {
   logger: Logger;
   registry: Registry;
   folderRegistry: FolderRegistry;
-  hostLink: HostLink;
+  hostAsks: HostAsks;
   hostFiles: Pick<HostFilesClient, 'ask'>;
-  idGenerator: () => string;
 }
 
 /** How long GET /api/folders/browse blocks waiting for the host RPC. */
@@ -52,21 +50,6 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
   // project filesystem) and returns its child-directory listing. With no `dir`
   // the host returns its browsable roots. NO FALLBACK: a dir escaping the
   // project roots → 404 folder_not_found; timeout → 504.
-  const browsePending = new Map<
-    string,
-    {
-      resolve: (ev: Extract<WireEvent, { type: 'patch.folders.browse.response' }>) => void;
-      timeout: NodeJS.Timeout;
-    }
-  >();
-  deps.hostLink.onEvent((event: WireEvent) => {
-    if (event.type !== 'patch.folders.browse.response') return;
-    const w = browsePending.get(event.requestId);
-    if (!w) return;
-    browsePending.delete(event.requestId);
-    clearTimeout(w.timeout);
-    w.resolve(event);
-  });
   /**
    * The same for an agent, through the file service, which reaches only the folder the request was judged by
    * (spec/02 § Files), whatever its name leads to by now.
@@ -124,41 +107,27 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
             ? reply.code(answer.status).send(answer.refusal)
             : reply.code(200).send(answer);
         }
-        const requestId = deps.idGenerator();
-        const result = await new Promise<
-          Extract<WireEvent, { type: 'patch.folders.browse.response' }> | 'timeout'
-        >((resolveP) => {
-          const timeout = setTimeout(() => {
-            browsePending.delete(requestId);
-            resolveP('timeout');
-          }, BROWSE_REQUEST_TIMEOUT_MS);
-          browsePending.set(requestId, { resolve: resolveP, timeout });
-          deps.hostLink.send(senderOf(caller), {
-            type: 'patch.folders.browse.request',
-            requestId,
-            hostId,
-            // Empty dir → omit so the host returns its browsable roots.
-            ...(dir ? { dir } : {}),
-            ...(create ? { create: true } : {}),
-          });
-        });
-        if (result === 'timeout') {
-          return reply.code(504).send({ error: 'daemon_timeout' });
-        }
-        if (!result.ok) {
-          const code = result.error?.code ?? 'internal';
-          const status =
-            code === 'folder_not_found'
-              ? 404
-              : code === 'still_opening'
-                ? 409
-                : code === 'permission_denied'
-                  ? 403
-                  : 502;
-          return reply
-            .code(status)
-            .send({ error: code, message: result.error?.message ?? 'browse error' });
-        }
+        const out = deps.hostAsks.unwrap(
+          await deps.hostAsks.ask({
+            peerId: hostId,
+            surfaceId: senderOf(caller),
+            timeoutMs: BROWSE_REQUEST_TIMEOUT_MS,
+            frame: (requestId) => ({
+              type: 'patch.folders.browse.request',
+              requestId,
+              hostId,
+              // Empty dir → omit so the host returns its browsable roots.
+              ...(dir ? { dir } : {}),
+              ...(create ? { create: true } : {}),
+            }),
+          }),
+          {
+            what: 'browse error',
+            statuses: { folder_not_found: 404, still_opening: 409, permission_denied: 403 },
+          },
+        );
+        if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+        const result = out.answer;
         return reply.code(200).send({
           hostId: result.hostId,
           dir: result.dir ?? null,
