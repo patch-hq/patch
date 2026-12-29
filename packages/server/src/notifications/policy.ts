@@ -76,21 +76,17 @@ function categoryIdForActions(actions: NotifyActions): string {
  */
 /**
  * The ring for a phone that rings an agent's call natively: data only, so its
- * push receiver rings with the app closed, carrying the title and reason the
- * visible push would have shown.
+ * push receiver runs with the app closed, carrying the title and reason the
+ * visible push would have shown. `autoAnswer` stays out: the phone reads it from
+ * the host's record, and app 0.3.34 is not woken by a push that carries it.
  */
 export function nativeRingPayload(event: NotifyEvent): PushPayload {
-  const shown = pushPayload(event);
+  const shown = pushPayload({ ...event, autoAnswer: undefined });
   return {
     ...shown,
     data: { ...shown.data, title: shown.title, reason: shown.body },
     dataOnly: true,
   };
-}
-
-/** Whether a push rings natively on a phone that can: an agent's call it is not answering on its own. */
-export function ringsNatively(event: NotifyEvent): boolean {
-  return event.kind === 'call' && event.autoAnswer !== true;
 }
 
 export function pushPayload(event: NotifyEvent): PushPayload {

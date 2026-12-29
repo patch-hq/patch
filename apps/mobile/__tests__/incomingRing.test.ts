@@ -121,6 +121,18 @@ describe('startIncomingRing', () => {
     expect(mod.endRing).not.toHaveBeenCalled();
   });
 
+  it('a call to be answered on its own rings while Patch is not on screen', async () => {
+    const { useVoiceStore } = await start();
+    const { usePreferencesStore } = await import('@patch/client');
+    usePreferencesStore.setState({
+      preferences: { agentCallAutoAnswer: true } as AccountPreferences,
+    });
+    (rn.AppState as { currentState: string }).currentState = 'background';
+    useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true });
+    expect(startVoiceCall).not.toHaveBeenCalled();
+    expect(mod.ring).toHaveBeenCalledTimes(1);
+  });
+
   it('Answer on the native ring starts the call on its chat, answering it', async () => {
     await start();
     emit({ action: 'answer', callId: 'c1', chatId: 'chat1', title: 'Deploy', reason: 'why' });
