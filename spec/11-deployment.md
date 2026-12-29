@@ -237,7 +237,7 @@ The project's hosted relay is `wss://relay.patchhq.dev`: the same protocol as a
 Cloudflare Worker with one Durable Object per channel.
 Its sockets hibernate, so a connected but quiet channel costs nothing, and it
 runs on Cloudflare's free plan. The release workflow deploys it from `main` when
-the relay's code changes. One set of behaviour tests
+the relay's code changes: one job builds it, and the job holding the Cloudflare token uploads that build and installs nothing. One set of behaviour tests
 runs against the Node relay, against the Worker under `wrangler dev`, and against
 the live address.
 

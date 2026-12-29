@@ -346,6 +346,26 @@ describe('a device that has not signed in', () => {
     signed.close();
   });
 
+  it('may leave less waiting than it may once signed in', async () => {
+    await startHost({ deviceHeader: DEVICE, limits: { preSignInBufferedBytes: 100_000 } });
+    const device = await connect();
+    const id = await deviceId(device);
+    const send = async (): Promise<string> => {
+      const socket = device.openSocket('/ws');
+      const answer = new Promise<string>((done) => {
+        socket.onmessage = (ev) => done(String(ev.data));
+        socket.onerror = (ev) => done(ev.message);
+      });
+      await until(() => socket.readyState === 1);
+      socket.send(new Uint8Array(300_000));
+      return answer;
+    };
+    expect(await send()).toMatch(/more than 100000 bytes are waiting/);
+    host.signedIn(id);
+    expect(await send()).toBe('300000');
+    device.close();
+  });
+
   it('cannot name itself as another device', async () => {
     await startHost({ deviceHeader: DEVICE });
     const client = await connect();

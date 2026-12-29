@@ -779,24 +779,19 @@ jobs:
   # not a release asset — every version of every client reaches the same one. It
   # is deployed from main once the commit's tests pass, and only when its code
   # changed, because a deploy restarts every channel and drops each relayed
-  # connection once (both ends redial). Then /healthz has to answer every time,
-  # not once, and the relay's behaviour tests run against the live address. Only
-  # main deploys: a run dispatched on another branch must not put that branch live.
-  # It waits for the update proof, so a release the
-  # proof stops deploys nothing; the change rides on the next release, which compares
-  # with the last one published.
-  #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
-  relay:
+  # connection once (both ends redial). Only main deploys: a run dispatched on
+  # another branch must not put that branch live.
+  # This job says whether it changed and bundles it; `relay` deploys the bundle and
+  # `relay-check` tries the live address.
+  relay-build:
     if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
-    needs: [tests, proof]
-    environment:
-      name: relay
-      deployment: false
     runs-on: ubuntu-latest
     # Reads the releases, to find the commit the relay was last deployed from.
     permissions:
       contents: read
     timeout-minutes: 20
+    outputs:
+      deploy: ${{ steps.changed.outputs.deploy }}
     steps:
       - uses: actions/checkout@v4
         id: code
@@ -845,15 +840,80 @@ jobs:
         run: corepack enable && pnpm install --frozen-lockfile
       - if: steps.changed.outputs.deploy == 'true'
         run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
+      - if: steps.changed.outputs.deploy == 'true'
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm --filter @patch/relay-worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/relay"
+      - if: steps.changed.outputs.deploy == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: relay
+          if-no-files-found: error
+          path: ${{ runner.temp }}/relay/index.js
+
+  # Installs nothing, so no dependency runs beside the Cloudflare token.
+  # It waits for the update proof, so a release the
+  # proof stops deploys nothing; the change rides on the next release, which compares
+  # with the last one published.
+  #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
+  relay:
+    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main' && needs.relay-build.outputs.deploy == 'true'
+    needs: [tests, proof, relay-build]
+    environment:
+      name: relay
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-deploy-code
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/deploy-relay.mjs
+            /scripts/lib/is-main.mjs
+            /packages/relay-worker/wrangler.json
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-deploy-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: relay
+          path: bundle
       - name: Deploy the relay
-        if: steps.changed.outputs.deploy == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
-        run: pnpm --filter @patch/relay-worker run deploy
+        run: node scripts/deploy-relay.mjs bundle/index.js
+
+  # /healthz has to answer every time, not once, and the relay's behaviour tests
+  # run against the live address.
+  relay-check:
+    needs: [relay]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-check-code
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-check-code
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
       - name: Check the live relay
-        if: steps.changed.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           for i in $(seq 1 20); do
