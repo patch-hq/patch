@@ -60,7 +60,14 @@ function entry(questions: unknown[], resolved?: 'approve' | 'deny'): ChatEventEn
 }
 
 function renderCard(questions: unknown[], resolved?: 'approve' | 'deny') {
-  render(<QuestionCard entry={entry(questions, resolved)} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+  render(
+    <QuestionCard
+      chatId="c1"
+      entry={entry(questions, resolved)}
+      onAnswer={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
   // Where Tab lands: a waiting card's first option.
   document.querySelector<HTMLElement>('.question-option[tabindex="0"]')?.focus();
 }
@@ -270,13 +277,16 @@ describe('question card outcome', () => {
   afterEach(() => cleanup());
 
   it('says Answered when the host accepted the answer', () => {
-    render(<QuestionCard entry={lostAnswerEntry()} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+    render(
+      <QuestionCard chatId="c1" entry={lostAnswerEntry()} onAnswer={vi.fn()} onCancel={vi.fn()} />,
+    );
     expect(screen.getByTestId('permission-outcome').textContent).toBe('Answered');
   });
 
   it('says the answer was not received when the host denied it after the optimistic resolve', () => {
     render(
       <QuestionCard
+        chatId="c1"
         entry={lostAnswerEntry({ permissionCancelled: true })}
         onAnswer={vi.fn()}
         onCancel={vi.fn()}
@@ -296,7 +306,7 @@ function renderChordCard() {
     requestId: 'req-chord',
     toolArgs: { questions: [libraryQuestion] },
   };
-  return render(<QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+  return render(<QuestionCard chatId="c1" entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
 }
 
 describe('QuestionCard — the Send answer button names its chord', () => {

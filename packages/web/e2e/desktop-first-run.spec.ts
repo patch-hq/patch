@@ -130,7 +130,7 @@ test.describe('first run', () => {
     await expect(page.getByTestId('join-form')).toContainText('Paste the code it prints');
     await expect(page.getByText('Linked devices')).toBeHidden();
     const command = (await page.getByTestId('install-command').textContent())!;
-    expect(command).toMatch(/^curl -fsSL https:\/\/\S+\/install\.sh \| sh$/);
+    expect(command).toMatch(/^curl -fsSL https:\/\/\S+\/get-server\.sh \| sh$/);
     await page.getByTestId('copy-command').click();
     await expect(page.getByTestId('copy-command')).toHaveText('Copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);

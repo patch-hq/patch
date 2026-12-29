@@ -20,13 +20,14 @@ import { OtherAnswerField } from '../src/components/question/OtherAnswerField';
 import { wordSinkFor } from '../src/lib/dictationWords';
 
 const KEY = 'question:req-1:Which one?';
-const field = (value: string, onChangeText = vi.fn()) => (
+const field = (value: string, onChangeText = vi.fn(), onSubmit = vi.fn()) => (
   <OtherAnswerField
     dictationKey={KEY}
     chatId="c1"
     question="Which one?"
     value={value}
     onChangeText={onChangeText}
+    onSubmit={onSubmit}
   />
 );
 
@@ -50,6 +51,28 @@ describe('OtherAnswerField dictation', () => {
     renderRN(field('first part', onChangeText));
     wordSinkFor(KEY)!.take('and the rest', 'caret');
     expect(onChangeText).toHaveBeenCalledWith('first part and the rest');
+  });
+
+  it('words land at the caret', () => {
+    const onChangeText = vi.fn();
+    const r = renderRN(field('use please', onChangeText));
+    actSync(() =>
+      findHost(r.root, byTestId('question-other-input')).props.onSelectionChange({
+        nativeEvent: { selection: { start: 3, end: 3 } },
+      }),
+    );
+    wordSinkFor(KEY)!.take('a beta channel', 'caret');
+    expect(onChangeText).toHaveBeenCalledWith('use a beta channel please');
+  });
+
+  it('a Send pressed mid-dictation sends the landed words, and nothing when none were heard', () => {
+    const onSubmit = vi.fn();
+    renderRN(field('', vi.fn(), onSubmit));
+    wordSinkFor(KEY)!.submit!();
+    expect(onSubmit).not.toHaveBeenCalled();
+    wordSinkFor(KEY)!.take('a beta channel', 'caret');
+    wordSinkFor(KEY)!.submit!();
+    expect(onSubmit).toHaveBeenCalledWith('a beta channel');
   });
 
   it('leaving the box takes its sink away and releases the microphone', () => {
