@@ -1,14 +1,14 @@
 import {
   encode,
   isHostAddressedSurfaceEvent,
-  sentBy,
   CLOSE_MALFORMED_FRAME,
   VOICE_APP_FORBIDDEN,
-  voiceAppMaySend,
   WireEvent,
 } from '@patch/wire';
 import type { Logger } from 'pino';
 import { serverClose, type ConnectedSurface } from '../../areas/connections.js';
+import { mayPut } from '../../caller/caller.js';
+import { isSurfaceFrame } from '../../caller/frames.js';
 import type { Registry } from '../../registry.js';
 import { callFrames, type CallFrameDeps } from './calls.js';
 import { chatFrames, type ChatFrameDeps } from './chat.js';
@@ -104,7 +104,7 @@ export class SurfaceFrames {
     log: Logger,
   ): Promise<Answer> {
     const inner = WireEvent.safeParse(event.event);
-    if (!inner.success || inner.data.type === 'change' || !sentBy('surface', inner.data.type)) {
+    if (!inner.success || inner.data.type === 'change' || !isSurfaceFrame(inner.data.type)) {
       return { refused: `not a frame this server takes: ${event.event.type}` };
     }
     const key = `${conn.accountId}\0${event.id}`;
@@ -130,24 +130,30 @@ export class SurfaceFrames {
       ...('chatId' in event && typeof event.chatId === 'string' ? { chatId: event.chatId } : {}),
     });
 
-    // Patch Voice sends calls and presence only (spec/07 § Voice-only app). Anything else
-    // is dropped with a named error; the socket stays open so the call goes on.
-    if (conn.surfaceKind === 'voice-app' && !voiceAppMaySend(event.type)) {
-      slog.warn({ type: event.type }, 'voice-only app refused: frame not allowed');
+    if (!isSurfaceFrame(event.type)) {
+      slog.warn({ type: event.type }, 'rejecting surface→server frame of disallowed type');
+      serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'frame type not valid surface→server');
+      return { refused: 'frame type not valid surface→server' };
+    }
+    // Dropped with a named error; the socket stays open, so a call on it goes on.
+    if (!mayPut(conn, event.type)) {
+      const message =
+        conn.surfaceKind === 'voice-app'
+          ? VOICE_APP_FORBIDDEN.message
+          : `${event.type} needs a person in the Patch app`;
+      slog.warn({ type: event.type, surfaceKind: conn.surfaceKind }, 'frame refused: not allowed');
       sendControlError(
         conn,
         VOICE_APP_FORBIDDEN.error,
-        VOICE_APP_FORBIDDEN.message,
-        'chatId' in event && typeof event.chatId === 'string' ? event.chatId : 'pending-spawn',
+        message,
+        'chatId' in event && typeof event.chatId === 'string' ? event.chatId : undefined,
       );
-      return { refused: VOICE_APP_FORBIDDEN.message };
+      return { refused: message };
     }
 
     // A frame that names a host this account has not registered is refused before
     // anything is allocated or relayed: relaying it would hand the work to whichever
     // host is attached, which is the wrong filesystem the moment there are two.
-    // Gated by type, so a type that is not valid surface→server at all is still
-    // closed as a bad frame rather than answered with a host error.
     const addressed = isHostAddressedSurfaceEvent(event.type)
       ? (event as { hostId?: unknown }).hostId
       : undefined;
@@ -171,11 +177,6 @@ export class SurfaceFrames {
       return { refused: `no host registered with hostId: ${addressed}` };
     }
 
-    if (!sentBy('surface', event.type)) {
-      slog.warn({ type: event.type }, 'rejecting surface→server frame of disallowed type');
-      serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'frame type not valid surface→server');
-      return { refused: 'frame type not valid surface→server' };
-    }
     const handler = this.handlers.get(event.type);
     if (!handler) throw new Error(`no handler for surface frame type ${event.type}`);
     const run = async (): Promise<Verdict | void> => handler(event as never, conn, slog);

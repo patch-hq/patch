@@ -16,7 +16,7 @@ import {
   type ConnectedSurface,
   type SurfaceConnections,
 } from '../areas/connections.js';
-import { SURFACE_SCOPES } from '../caller/caller.js';
+import { mayPut } from '../caller/caller.js';
 import type { PresenceTracker } from '../presence.js';
 import type { Registry } from '../registry.js';
 import { sendGreeting, type GreetingDeps } from './greeting.js';
@@ -112,7 +112,7 @@ export async function authenticate(
   }
 
   // Hardware with endpoints of its own (`/device/control`) has no account socket.
-  if (SURFACE_SCOPES[claims.surface_kind].includes('device')) {
+  if (!mayPut({ surfaceKind: claims.surface_kind, surfaceId: claims.surface_id }, 'hello')) {
     log.warn(
       { surfaceId: claims.surface_id, surfaceKind: claims.surface_kind },
       'hello rejected: hardware credential',

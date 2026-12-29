@@ -522,8 +522,8 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host inbox — the server could not write a message to its disk, so
   // it did not accept it. Nothing was sent; the sender may try again.
   'input_not_saved',
-  // spec/16 § Who is speaking — words heard by a screen that does not trust everyone, sent with
-  // no press. It cannot tell who spoke, so nothing was sent.
+  // spec/16 § Who is speaking — a message from a screen that does not trust everyone. It
+  // cannot tell who is using it, so nothing was sent.
   'speaker_not_trusted',
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.

@@ -1327,6 +1327,46 @@ describe('artifacts', () => {
       },
     );
 
+    it('Send on a screen reaches the agent only where the owner trusts everyone at it', async () => {
+      const { built, registry, user, told } = await setUp();
+      registry.upsertSurface({
+        surfaceId: 'scr-1',
+        surfaceKind: 'screen',
+        label: 'Kitchen',
+        issuedAt: 1,
+      });
+      const screen = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'scr-1',
+        surfaceKind: 'screen',
+        label: 'Kitchen',
+      });
+      const press = (id: string) =>
+        built.app.inject({
+          method: 'POST',
+          url: `${base}/action`,
+          headers: { authorization: `Bearer ${screen}` },
+          payload: { id, text: 'Step done' },
+        });
+      try {
+        const refused = await press('x1');
+        expect(refused.statusCode).toBe(403);
+        expect(refused.json()).toMatchObject({ error: 'speaker_not_trusted' });
+        expect(told()).toEqual([]);
+        const trusted = await built.app.inject({
+          method: 'PATCH',
+          url: '/api/settings/shared',
+          headers: { authorization: `Bearer ${await bearerFor(user)}` },
+          payload: { voiceTrustedDevices: ['scr-1'] },
+        });
+        expect(trusted.statusCode).toBe(200);
+        expect((await press('x2')).statusCode).toBe(204);
+        expect(told()).toHaveLength(1);
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('the link a page can read lasts a day, and an open page asks its surface for the next', async () => {
       const { built, query } = await setUp();
       try {
