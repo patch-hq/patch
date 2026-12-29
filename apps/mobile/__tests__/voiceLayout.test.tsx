@@ -1,11 +1,10 @@
-// Patch Voice's root layout, Settings and pairing-link hook (spec/07 § Voice-only app).
+// Patch Voice's root layout, Settings and pairing handover (spec/07 § Voice-only app).
 
 import { lastFailure } from './helpers/errorTitle';
 import React from 'react';
-import { Alert } from 'react-native';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Alert, NativeModules, Platform } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Application from 'expo-application';
-import { encodePairingUri } from '@patch/wire';
 import {
   renderRN,
   queryHost,
@@ -56,7 +55,6 @@ vi.mock('../src/components/settings/VersionSection', () => ({ UpdatesStatus: () 
 
 import { VoiceRootLayout } from '../src/voice/VoiceRootLayout';
 import { VoiceSettings } from '../src/voice/VoiceSettings';
-import { onVoicePaired, takeVoicePairLink } from '../src/voice/pairLink';
 import VoiceChatsRoute from '../app/voice/index';
 import VoiceCallRoute from '../app/voice/call';
 import VoiceSettingsRoute from '../app/voice/settings';
@@ -65,18 +63,14 @@ import { callWords } from '../src/voice/callWords';
 import { voiceChatList } from '../src/voice/chatList';
 import { callChatHref } from '../src/lib/appVariant';
 
-const voiceLink = (code: string): string => 'patch-voice://pair?code=' + encodeURIComponent(code);
-const directLink = voiceLink(encodePairingUri({ nonce: 'n', server: 'https://s.example' }));
-
-/** The buttons and message of the question a pairing link raised. */
-function asked(alert: { mock: { calls: unknown[][] } }) {
-  const [title, message, buttons] = alert.mock.calls.at(-1) as [
-    string,
-    string,
-    { text: string; onPress?: () => void }[],
-  ];
-  return { title, message, buttons };
-}
+const CODE = 'patch-pair://s.example?nonce=n';
+/** The native half: the code waiting to be taken, once. */
+let handed: string | null = null;
+const take = vi.fn(async () => {
+  const code = handed;
+  handed = null;
+  return code;
+});
 
 const setId = (id: string): void =>
   (Application as unknown as { __setApplicationId(id: string): void }).__setApplicationId(id);
@@ -91,6 +85,15 @@ beforeEach(() => {
   setId('dev.patchhq.voice');
   __setLastNotificationResponse(null);
   useVoiceStore.setState({ activeSession: null });
+  clearCredential();
+  handed = null;
+  Platform.OS = 'android';
+  (NativeModules as Record<string, unknown>)['PatchVoiceHandover'] = { take };
+});
+
+afterEach(() => {
+  Platform.OS = 'test' as never;
+  delete (NativeModules as Record<string, unknown>)['PatchVoiceHandover'];
 });
 
 describe('VoiceRootLayout', () => {
@@ -131,15 +134,36 @@ describe('VoiceRootLayout', () => {
     expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
   });
 
-  it('lands on Chats once a pairing link has paired it', async () => {
-    renderRN(<VoiceRootLayout />);
+  it('pairs with a code the phone app hands it, and lands on Chats', async () => {
     spies.pairWithCode.mockResolvedValue(undefined);
-    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    expect(takeVoicePairLink(directLink)).toBe(true);
-    await actAsync(async () => asked(alert).buttons[1]!.onPress!());
+    handed = CODE;
+    renderRN(<VoiceRootLayout />);
     await actAsync(flush);
-    alert.mockRestore();
+    expect(spies.pairWithCode).toHaveBeenCalledExactlyOnceWith(CODE);
     expect(routerMock.replace).toHaveBeenCalledWith('/voice');
+  });
+
+  it('says why a handed code did not pair', async () => {
+    spies.pairWithCode.mockRejectedValue(new Error('expired'));
+    handed = CODE;
+    renderRN(<VoiceRootLayout />);
+    await actAsync(flush);
+    expect(lastFailure()).toEqual({ title: 'Pairing failed', message: 'expired' });
+  });
+
+  it('asks before a code can replace the account on this phone', async () => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    saveCredential('jwt');
+    handed = CODE;
+    renderRN(<VoiceRootLayout />);
+    await actAsync(flush);
+    expect(spies.pairWithCode).not.toHaveBeenCalled();
+    const [title, , buttons] = alert.mock.calls.at(-1)!;
+    expect(title).toBe('Pair again?');
+    spies.pairWithCode.mockResolvedValue(undefined);
+    await actAsync(async () => buttons![1]!.onPress!());
+    expect(spies.pairWithCode).toHaveBeenCalledWith(CODE);
+    alert.mockRestore();
   });
 
   it('sends a screen that is not Patch Voice’s home, and leaves its own alone', async () => {
@@ -195,61 +219,6 @@ describe('VoiceRootLayout', () => {
     tap('n2', undefined);
     await actAsync(async () => r.update(<VoiceRootLayout />));
     expect(routerMock.navigate).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('pairing links', () => {
-  it('ignores a url that is not a Patch Voice link', () => {
-    expect(takeVoicePairLink('patch://pair?code=x')).toBe(false);
-  });
-  it('asks first, naming the server, and Cancel pairs nothing', () => {
-    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    takeVoicePairLink(directLink);
-    const { title, message, buttons } = asked(alert);
-    expect(title).toBe('Use this pairing link?');
-    expect(message).toBe('A link wants to pair this phone with https://s.example.');
-    expect(buttons.map((b) => b.text)).toEqual(['Cancel', 'Pair']);
-    buttons[0]!.onPress?.();
-    expect(spies.pairWithCode).not.toHaveBeenCalled();
-    alert.mockRestore();
-  });
-  it('names a relay and its key fingerprint', () => {
-    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    takeVoicePairLink(
-      voiceLink(
-        encodePairingUri({
-          nonce: 'n',
-          relay: { url: 'wss://relay.example', channel: 'c', serverKey: 'k' },
-        }),
-      ),
-    );
-    expect(asked(alert).message).toMatch(
-      /through wss:\/\/relay\.example \(key fingerprint [0-9a-f]{4}( [0-9a-f]{4}){3}\)\.$/,
-    );
-    alert.mockRestore();
-  });
-  it('refuses a bad code without asking', () => {
-    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    useUiStore.setState({ errors: [] });
-    expect(takeVoicePairLink(voiceLink('x'))).toBe(true);
-    expect(alert).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors).toHaveLength(1);
-    alert.mockRestore();
-  });
-  it('says why a link did not pair, and stops telling a listener that left', async () => {
-    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    const seen = vi.fn();
-    const off = onVoicePaired(seen);
-    off();
-    spies.pairWithCode.mockRejectedValue(new Error('expired'));
-    takeVoicePairLink(directLink);
-    asked(alert).buttons[1]!.onPress!();
-    await actAsync(flush);
-    expect(seen).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.some((t) => JSON.stringify(t).includes('expired'))).toBe(
-      true,
-    );
-    alert.mockRestore();
   });
 });
 

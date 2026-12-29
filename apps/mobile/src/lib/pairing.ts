@@ -1,6 +1,6 @@
 // Pairing this phone with the server a pairing code names (spec/10 § Surface
 // linking). The one path every way in takes — the scanner, a pasted code, and
-// Patch Voice's `patch-voice://pair` link (src/lib/voiceLink.ts).
+// the code the phone app hands to Patch Voice (src/lib/voiceHandover.ts).
 //
 // We generate this device's Ed25519 keypair locally and POST the nonce and the
 // public key to /api/auth/pair/complete; the server returns the credential we
