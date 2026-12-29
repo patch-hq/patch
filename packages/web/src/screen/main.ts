@@ -95,7 +95,7 @@ import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { titleFor } from '../lib/featureSetup.js';
 import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
 import { tvBridge } from './tvBridge.js';
-import { type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
+import { DEVICE_PROOF_HEADER, type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
 const SUBPROTOCOL = 'patch.device';
@@ -118,7 +118,6 @@ declare global {
   }
 }
 const native = tvBridge();
-const tvToken = native?.token();
 const interactive = native === undefined;
 
 // --- the token -----------------------------------------------------------
@@ -250,9 +249,14 @@ async function timersApi(body: TimerRequest): Promise<void> {
     await api.timerAction(body);
     return;
   }
+  const { token, proof } = await native.credential();
   const res = await fetch('/api/timers', {
     method: 'POST',
-    headers: { authorization: `Bearer ${await tvToken}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      ...(proof === undefined ? {} : { [DEVICE_PROOF_HEADER]: proof }),
+    },
     body: JSON.stringify(body),
   });
   if (!res.ok) {

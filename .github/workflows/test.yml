@@ -318,7 +318,7 @@ jobs:
           node-version-file: .nvmrc
       - run: sudo env "PATH=$PATH" PATCH_ROOT_INSTALL_TEST=1 node --import ./scripts/test-isolation/register.mjs --test scripts/install-system.test.mjs
 
-  # The Patch TV app's own unit tests (apps/tv): bedtime, PIN and update logic.
+  # The Patch TV app (apps/tv) is packaged, and its own unit tests pass: bedtime, PIN, key and update logic.
   tv:
     if: github.repository == 'patch-hq/patch' && inputs.scope != 'browser'
     runs-on: ubuntu-latest
@@ -349,9 +349,9 @@ jobs:
           restore-keys: |
             tests-gradle-tv-${{ runner.os }}-
             gradle-tv-${{ runner.os }}-
-      - name: Unit tests
+      - name: Build and unit tests
         working-directory: apps/tv
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
 
   # The phone app's Kotlin (apps/mobile/android) compiles, and its JVM tests pass.
   phone:

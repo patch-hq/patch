@@ -2,8 +2,10 @@ package dev.patchhq.tv
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Base64
+import android.util.Log
 import org.json.JSONObject
+import java.security.GeneralSecurityException
+import java.security.SecureRandom
 
 /** The bedtime the server last told this TV, kept so the lock holds with no network. */
 data class TvConfig(
@@ -69,14 +71,30 @@ class Prefs(context: Context) {
         get() = p.getString("updateStatus", "No update check yet") ?: ""
         set(v) = p.edit().putString("updateStatus", v).apply()
 
-    /** The surface id inside the device token: this TV's fixed identity (spec/10). */
     fun deviceId(): String? = token?.let { deviceIdOf(it) }
 
-    companion object {
-        fun deviceIdOf(token: String): String {
-            val payload = token.split('.').getOrNull(1) ?: error("The token is not a device token.")
-            val json = String(Base64.decode(payload, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
-            return JSONObject(json).getString("surface_id")
+    /**
+     * This TV's device key, made on first use and kept sealed. One whose seal no
+     * longer opens is gone: a new one is made, and the server says to add the TV again.
+     */
+    fun deviceKey(): DeviceKey = synchronized(keyLock) {
+        val held = p.getString("deviceKey", null)?.let {
+            try {
+                KeySeal.open(it)
+            } catch (e: GeneralSecurityException) {
+                Log.e("PatchTvPrefs", "this TV's device key cannot be opened: making a new one", e)
+                null
+            }
         }
+        DeviceKey(held ?: ByteArray(32).also(SecureRandom()::nextBytes).also(::keepKey))
+    }
+
+    /** Kept before it is used: a key the server knows and this TV has lost would shut it out. */
+    private fun keepKey(seed: ByteArray) {
+        check(p.edit().putString("deviceKey", KeySeal.seal(seed)).commit()) { "The device key was not saved." }
+    }
+
+    private companion object {
+        val keyLock = Any()
     }
 }
