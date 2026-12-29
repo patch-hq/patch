@@ -29,19 +29,37 @@ function auth() {
 }
 
 /**
+ * Runs `attempt` until it does not throw, waiting a little longer each time. A call to Apple
+ * drops now and then; after `tries` of them, fail loudly.
+ */
+function retrying(what, tries, attempt) {
+  for (let n = 1; ; n += 1) {
+    try {
+      return attempt();
+    } catch (err) {
+      if (n === tries) throw err;
+      console.warn(`[notarize] ${what} failed (try ${n} of ${tries}); trying again in ${n * 10}s`);
+      execFileSync('sleep', [String(n * 10)]);
+    }
+  }
+}
+
+/**
  * Notarise a zip or disk image and wait for Apple's answer. Apple notarises
- * every signed item inside it, so each can be stapled afterwards.
+ * every signed item inside it, so each can be stapled afterwards. Only a call that
+ * got no answer is made again: a refusal is one, and stands.
  */
 function submit(file) {
   const credentials = auth();
   console.log(`[notarize] submitting ${file}`);
-  const result = JSON.parse(
+  const answer = retrying('submitting', 3, () =>
     execFileSync(
       'xcrun',
       ['notarytool', 'submit', file, ...credentials, '--wait', '--output-format', 'json'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
     ),
   );
+  const result = JSON.parse(answer);
   if (result.status !== 'Accepted') {
     // Apple's log says which file it refused and why.
     execFileSync('xcrun', ['notarytool', 'log', result.id, ...credentials], { stdio: 'inherit' });
@@ -53,21 +71,11 @@ function submit(file) {
   execFileSync('xcrun', ['notarytool', 'log', result.id, ...credentials], { stdio: 'inherit' });
 }
 
-/**
- * Staple the ticket so Gatekeeper accepts it offline. Fetching the ticket is a
- * network call that drops now and then; a few tries, then fail loudly.
- */
+/** Staple the ticket so Gatekeeper accepts it offline. */
 function staple(target) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      execFileSync('xcrun', ['stapler', 'staple', target], { stdio: 'inherit' });
-      return;
-    } catch (err) {
-      if (attempt === 5) throw err;
-      console.warn(`[notarize] stapling failed (try ${attempt} of 5); trying again in ${attempt * 10}s`);
-      execFileSync('sleep', [String(attempt * 10)]);
-    }
-  }
+  retrying('stapling', 5, () =>
+    execFileSync('xcrun', ['stapler', 'staple', target], { stdio: 'inherit' }),
+  );
 }
 
 async function afterSign(context) {
