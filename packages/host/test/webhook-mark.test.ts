@@ -31,6 +31,12 @@ const job: JobSource = { kind: 'job', jobId: 'job-1', name: 'Orders', event, mar
 
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** Waits for a thing to be true, so a slow machine is waited for rather than raced. */
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !done(); i++) await tick(10);
+  if (!done()) throw new Error('never became true');
+}
+
 function setup(gates?: Array<() => void>) {
   const prompts: string[] = [];
   const backend = {
@@ -87,7 +93,7 @@ describe('a webhook fire on the host', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     const first = daemon.intake.sendInput({ chatId, message: 'from a person', localId: 'u1' });
-    await tick();
+    await until(() => gates.length === 1);
     const second = daemon.intake.sendInput({
       chatId,
       message: said,
@@ -97,7 +103,7 @@ describe('a webhook fire on the host', () => {
     });
     await tick();
     gates.shift()?.();
-    await tick(60);
+    await until(() => gates.length === 1);
     gates.shift()?.();
     await Promise.all([first, second]);
     await tick(60);
