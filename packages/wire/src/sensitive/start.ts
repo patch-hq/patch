@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { compactModelLabel } from '../modelLabel.js';
+import type { PermissionMode } from '../permission-mode.js';
+import { PERMISSION_MODE_COPY } from '../permissionModeCopy.js';
+import { providerForModel, providerLabelForModel } from '../providers.js';
 import {
   accountName,
   action,
@@ -32,8 +35,9 @@ const start = {
   goal: optStr,
   /** The rest of a job that starts it: when, and what else its chats are told. */
   job: optStr,
-  /** The model and the signed-in account asked for by id; absent when the request leaves them to the computer. */
+  /** What a chat runs on; a command has none. */
   model: optStr,
+  /** The signed-in account asked for by id; absent when the request leaves it to the computer. */
   account: optStr,
   /** A background command's own terms. */
   timeoutSec: z.number().int().positive().optional(),
@@ -111,7 +115,15 @@ export const START_ACTIONS = {
     area: 'starting-work',
     title: 'Start work with more freedom than this chat has',
     subject: strict({ ...start, ownMode: str, mode: str }),
-    details: (s, n) => [...text('This chat', s.ownMode), ...startDetails(s, n)],
+    details: (s, n) => [
+      ...text('This chat', s.ownMode),
+      ...startDetails(s, n),
+      // A mode of the same name can allow more on another provider.
+      ...text(
+        `On ${providerLabelForModel(s.model)}`,
+        PERMISSION_MODE_COPY[s.mode as PermissionMode]?.notes[providerForModel(s.model)],
+      ),
+    ],
   }),
   'start.hidden': action({
     area: 'starting-work',

@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PERMISSION_MODES_BY_CONFINEMENT, PermissionMode } from '@patch/wire';
 import { startUnder, type Start, type StartingChat } from '../src/chat/confinement.js';
 import { FolderNotFoundError } from '../src/chat/errors.js';
 import type { SdkPermissionMode } from '../src/chatState.js';
@@ -27,17 +26,6 @@ const chat = (over: Partial<StartingChat> = {}): StartingChat => ({
 const actions = ({ needs }: Start): string[] => needs.map((n) => n.action);
 
 describe('startUnder: permission mode', () => {
-  it('orders every mode Patch offers, most confined first', () => {
-    expect(PERMISSION_MODES_BY_CONFINEMENT).toEqual([
-      'plan',
-      'default',
-      'acceptEdits',
-      'auto',
-      'bypassPermissions',
-    ]);
-    expect([...PERMISSION_MODES_BY_CONFINEMENT].sort()).toEqual([...PermissionMode.options].sort());
-  });
-
   it("takes the starting chat's mode when the request names none", () => {
     expect(startUnder(chat(), { kind: 'chat' })).toMatchObject({
       permissionMode: 'acceptEdits',
@@ -68,6 +56,29 @@ describe('startUnder: permission mode', () => {
       ]);
     },
   );
+
+  const CLAUDE = 'claude-opus-5-5';
+  const CODEX = 'openai/gpt-5.5';
+  const GEMINI = 'acp/gemini/default';
+  it.each([
+    // Codex runs commands and edits in the folder unasked in its asking modes; an ACP agent picks what it asks.
+    [CLAUDE, 'default', CODEX, true],
+    [CLAUDE, 'acceptEdits', CODEX, true],
+    [CLAUDE, 'acceptEdits', GEMINI, true],
+    [CODEX, 'default', GEMINI, true],
+    [CLAUDE, 'plan', CODEX, false],
+    [CLAUDE, 'auto', CODEX, false],
+    [CLAUDE, 'bypassPermissions', CODEX, false],
+    [CODEX, 'acceptEdits', CODEX, false],
+    [CODEX, 'acceptEdits', CLAUDE, false],
+  ] as const)('%s in %s starts %s in the same mode; needs leave: %s', (from, mode, to, asks) => {
+    const start = startUnder(chat({ model: from, permissionMode: mode }), {
+      kind: 'subagent',
+      model: to,
+    });
+    expect(start.permissionMode).toBe(mode);
+    expect(actions(start)).toEqual(asks ? ['start.wider-mode'] : []);
+  });
 
   it('fails on a starting chat that carries no mode', () => {
     expect(() => startUnder(chat({ permissionMode: undefined }), { kind: 'subagent' })).toThrow(

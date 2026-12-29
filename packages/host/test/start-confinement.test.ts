@@ -12,7 +12,10 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
-async function setup(permissionMode: SdkPermissionMode = 'plan') {
+async function setup(
+  permissionMode: SdkPermissionMode = 'plan',
+  options: Partial<ConstructorParameters<typeof Daemon>[0]> = {},
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-start-')));
   const folder = join(root, 'own');
   const beneath = join(folder, 'pkg');
@@ -30,6 +33,7 @@ async function setup(permissionMode: SdkPermissionMode = 'plan') {
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
     discoverMcpServers: () => [],
+    ...options,
   });
   const parentChatId = await daemon.spawner.spawn({ folder, permissionMode });
   return { daemon, metaStore, parentChatId, folder, beneath, outside };
@@ -68,6 +72,15 @@ describe('a sub-agent starts under its parent', () => {
     const wider = inFolder(outside);
     expect(uses(wider)).toEqual(['start.outside-folder']);
     expect(metaStore.read((await wider.run()).id)?.folder).toBe(outside);
+  });
+
+  it('is judged by the model it gets when the request names none', async () => {
+    const agentDefaultModel = () => 'openai/gpt-5.5';
+    const { daemon, parentChatId } = await setup('default', { agentDefaultModel });
+    const { uses: needs } = daemon.delegates.prepare({ parentChatId, prompt: 'task' });
+    expect(needs).toMatchObject([
+      { action: 'start.wider-mode', subject: { model: 'openai/gpt-5.5', mode: 'default' } },
+    ]);
   });
 
   it('says the model and account it was asked to run on', async () => {

@@ -117,10 +117,10 @@ export const useCall: Subject = (req, look) => {
  * or a stricter one. A folder beneath its own may be a link out of it, which only that computer can tell.
  */
 export const startChat: Subject = async ({ body, chatId, hostId }, look) => {
-  const model = textField(body, 'model');
+  const { model, usualMode } = look.newChat(textField(body, 'model'));
   const named = field(body, 'permissionMode');
   // A mode the route does not take starts nothing.
-  const mode = named === undefined ? look.newChatMode(model) : PermissionMode.safeParse(named).data;
+  const mode = named === undefined ? usualMode : PermissionMode.safeParse(named).data;
   const start = {
     kind: 'chat',
     name: textField(body, 'name'),
@@ -145,7 +145,10 @@ export const startChat: Subject = async ({ body, chatId, hostId }, look) => {
   ) {
     uses.push(use('start.chat', start));
   }
-  if (mode !== undefined && (ownMode === undefined || isWiderMode(mode, ownMode))) {
+  if (
+    mode !== undefined &&
+    (ownMode === undefined || isWiderMode({ mode, model }, { mode: ownMode, model: own?.model }))
+  ) {
     uses.push(use('start.wider-mode', { ...start, ownMode: ownMode ?? 'Not known' }));
   }
   const hidden = field(body, 'hidden') === true;

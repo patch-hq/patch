@@ -34,6 +34,7 @@ import {
   claudeQueryOptions,
   forgetClaudeExecutable,
   oneShotPrompt,
+  PROFILE_MODE,
   skillsMissingFromInit,
 } from './providers/claude/options.js';
 import {
@@ -163,13 +164,10 @@ export interface SdkRunOptions {
   /** One-shot path only: the JSON Schema the answer must fit, enforced by the provider and returned as `structured`. */
   answerSchema?: Record<string, unknown> | undefined;
   /**
-   * A tool-less, stateless inference rather than a coding-agent turn. This is
-   * for titles, labels and small structured classifications: the real backend
-   * strips Claude Code's tool catalogue, project/settings context, default
-   * agent prompt, adaptive thinking, streaming and transcript persistence.
-   *
-   * Keeping this as one profile prevents every cosmetic caller from having to
-   * remember the same cost-sensitive set of SDK options.
+   * A small job (spec/02 § Small jobs): text in, text out, not an agent's turn. Its prompt may hold
+   * anyone's words, so every adapter runs it without the folder's settings and with no tool beyond the
+   * profile's own (`research` searches the web, `investigator` reads the folder), or refuses it. It
+   * names no `permissionMode`: there is nothing to allow and nobody to ask.
    */
   inferenceProfile?: 'classifier' | 'research' | 'investigator' | undefined;
   /** Images sent alongside `prompt` as content blocks. One-shot path only. */
@@ -500,7 +498,9 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   // mode control, or "Approve & resume bypass" on a plan-mode card). `live`
   // is what every later decision in this turn reads, and `setLiveRunPermissionMode`
   // is how a change reaches the process itself.
-  const live: LiveRun = { mode: opts.permissionMode ?? 'auto' };
+  const live: LiveRun = {
+    mode: opts.inferenceProfile !== undefined ? PROFILE_MODE : (opts.permissionMode ?? 'auto'),
+  };
   // The mode this turn was ASKED to start in. Claude Code's `init` reports the
   // mode it started in, so that is what it is checked against — never `live.mode`,
   // which a mid-turn switch may already have moved.

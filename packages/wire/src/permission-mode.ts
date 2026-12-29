@@ -16,19 +16,3 @@ export const PermissionMode = z.enum([
   'plan',
 ]);
 export type PermissionMode = z.infer<typeof PermissionMode>;
-
-/**
- * Most confined first. `auto` runs edits and commands unasked unless one looks risky, so it sits
- * above `acceptEdits`, which still asks before every command.
- */
-export const PERMISSION_MODES_BY_CONFINEMENT: readonly PermissionMode[] = [
-  'plan',
-  'default',
-  'acceptEdits',
-  'auto',
-  'bypassPermissions',
-];
-
-/** Whether `mode` leaves an agent more freedom than `than` does. */
-export const isWiderMode = (mode: PermissionMode, than: PermissionMode): boolean =>
-  PERMISSION_MODES_BY_CONFINEMENT.indexOf(mode) > PERMISSION_MODES_BY_CONFINEMENT.indexOf(than);

@@ -57,52 +57,47 @@ export const INVESTIGATOR_SYSTEM_PROMPT = PROMPT_CATALOGUE.get(
   'oneshot.system.investigator',
 ).default;
 
+/** A profile's few tools are the whole of what it may do, so none of them asks. */
+export const PROFILE_MODE = 'bypassPermissions';
+
+const BARE_RUN = {
+  skills: [],
+  settingSources: [],
+  thinking: { type: 'disabled' },
+  effort: 'low',
+  persistSession: false,
+  includePartialMessages: false,
+  mcpServers: {},
+} satisfies Partial<Options>;
+
 export function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
+  if (opts.inferenceProfile === undefined) return {};
   // A classifier that may look at the working folder: read-only tools, bounded steps.
   if (opts.inferenceProfile === 'investigator') {
     return {
+      ...BARE_RUN,
       tools: ['Read', 'Grep', 'Glob'],
-      skills: [],
-      settingSources: [],
       systemPrompt: prompts.text('oneshot.system.investigator'),
-      thinking: { type: 'disabled' },
-      effort: 'low',
       maxTurns: 30,
-      persistSession: false,
-      includePartialMessages: false,
-      mcpServers: {},
     };
   }
   // Same bare run as a classifier, plus web search and a few turns to use it.
   if (opts.inferenceProfile === 'research') {
     return {
+      ...BARE_RUN,
       tools: ['WebSearch', 'WebFetch'],
-      skills: [],
-      settingSources: [],
       systemPrompt: prompts.text('oneshot.system.research'),
-      thinking: { type: 'disabled' },
-      effort: 'low',
       maxTurns: 8,
-      persistSession: false,
-      includePartialMessages: false,
-      mcpServers: {},
     };
   }
-  if (opts.inferenceProfile !== 'classifier') return {};
   const schema = opts.answerSchema;
   return {
+    ...BARE_RUN,
     tools: [],
-    skills: [],
-    settingSources: [],
     systemPrompt: prompts.text(schema ? 'oneshot.system.answer' : 'oneshot.system.classifier'),
-    thinking: { type: 'disabled' },
-    effort: 'low',
     // Claude Code asks once more for the field when the first reply left it out.
     maxTurns: schema ? 2 : 1,
     ...(schema ? { outputFormat: { type: 'json_schema', schema } } : {}),
-    persistSession: false,
-    includePartialMessages: false,
-    mcpServers: {},
   };
 }
 
