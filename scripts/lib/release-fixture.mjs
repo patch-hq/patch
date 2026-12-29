@@ -18,7 +18,7 @@ export function embeddedKey(script) {
   return found[1];
 }
 
-/** The stable key an install script carries: empty when it has none yet. */
+/** The stable key an install script carries. */
 export const embeddedStableKey = (script) =>
   STABLE_KEY_LITERAL.exec(readFileSync(script, 'utf8'))?.[1];
 

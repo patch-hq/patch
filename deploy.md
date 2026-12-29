@@ -146,7 +146,13 @@ A release is stable because its signed manifest says so. The release key signs e
 build of `main`, so on its own it does not say that anyone chose this one. A second key
 does: `promote.yml` alone reads it, from the `stable` environment, and a promoted
 release carries both signatures. A server on the stable channel and the server's
-install script then refuse a release that lacks the second. To start using one:
+install script refuse a release that lacks the second. The first release signed with both
+is 1.1.4816, and servers pin the key from the first stable release after it.
+
+Do not lose the private half or change the key alone: a server that pins it refuses every
+stable release signed with another, and has to be updated by hand with a new install
+script. The key was put in use in this order, so that nothing asked for a signature before
+releases carried it:
 
 1. Make it, and keep the private half in the password manager:
 
@@ -159,9 +165,8 @@ install script then refuse a release that lacks the second. To start using one:
    keys from then on, and fail without the secret. Promote a build.
 3. Merge a PR that sets the same public key as `STABLE_PUBLIC_KEY` in
    `packages/auth/src/release.ts` and `STABLE_KEY` in
-   `packages/server/release/install-server.sh`. Servers ask for it from the first
-   release that contains this. Installed servers from before it read the first signature
-   and still update.
+   `packages/server/release/install-server.sh`. Installed servers from before this read
+   the first signature and still update.
 
 Never store it as a repository secret: any branch's workflow could read it.
 
