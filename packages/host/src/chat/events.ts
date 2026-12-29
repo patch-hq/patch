@@ -38,7 +38,7 @@ export type ChatEventsHost = Pick<
   | 'permissions'
   | 'toolRuns'
   | 'agentHooks'
-> & { readonly opts: Pick<ChatOpts, 'emit'> };
+> & { readonly opts: Pick<ChatOpts, 'emit' | 'recordOnly'> };
 
 function isLoggedEvent(ev: WireEvent): ev is LoggedEvent {
   return LOGGED_EVENT_TYPES.has(ev.type as LoggedEvent['type']);
@@ -289,7 +289,10 @@ export class ChatEvents {
       return {};
     }
     this.record(chatId, { k: 'seq.reserve' }, { seq, ...where }, ctx?.track);
-    return {};
+    // Not in the host's log, but an entry of the server's record like the rest: it says its branch too.
+    return event.type === 'chat.error'
+      ? { branchId: ctx?.branchId ?? this.branchIdFor(chatId) }
+      : {};
   }
 
   /**
@@ -344,13 +347,17 @@ export class ChatEvents {
       nativeRef = logged.nativeRef;
       branchId = logged.branchId;
     }
-    if (o.ctx?.quiet) return;
     const stamped = (e: WireEvent): WireEvent =>
       ({
         ...e,
         ...(nativeRef !== undefined ? { nativeRef } : {}),
         ...(branchId !== undefined ? { branchId } : {}),
       }) as WireEvent;
+    if (o.ctx?.quiet) {
+      // The rest reach the server's record from the log, which does not hold an error.
+      if (event.type === 'chat.error') this.host.opts.recordOnly?.(stamped(event));
+      return;
+    }
     const subagent =
       typeof chatId === 'string' && this.host.chatState.get(chatId)?.subagent !== undefined;
     if (subagent) this.host.delegates.noteActivity(chatId as string);
