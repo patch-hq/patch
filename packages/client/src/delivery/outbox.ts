@@ -12,15 +12,23 @@ import {
   type OutboxChange,
   type OutboxEntry,
   type OutboxTurn,
+  phaseOf,
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
-import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
+import {
+  DECISION_ANSWERS_PROTOCOL,
+  errorCopy,
+  isTransientChatError,
+  type AttachmentRef,
+  type WireEvent,
+} from '@patch/wire';
 import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { useChatStore } from '../chat/store.js';
 import { answerWords } from '../decisions/answerWords.js';
 import { deliveryPlatform, platform } from '../platform.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 
 /** Codes the server uses for "not now": the host or link is away or restarting, so the change is held, not refused. */
@@ -205,11 +213,32 @@ export function observeDelivery(event: WireEvent): void | false {
   return refused && event.seq === undefined ? false : undefined;
 }
 
-/** Store `turn` in the outbox, under `localId` when it is a retry still pending, which is sent again under its own id. Resolves with its localId, or null after saying why it could not be stored. */
+/** This chat's answers to a card that did not go. A new answer to it takes their place: it would wait behind them for ever. */
+const notSentAnswers = (chatId: string, decisionId: string | undefined): OutboxEntry[] =>
+  decisionId === undefined
+    ? []
+    : outbox
+        .turns()
+        .filter(
+          (e) =>
+            e.chatId === chatId && e.answers?.decisionId === decisionId && phaseOf(e) === 'notSent',
+        );
+
+/**
+ * Store `turn` in the outbox, under `localId` when it is a retry still pending, which is sent again under its own id.
+ * Resolves with its localId, or null after saying why it could not be stored, or that the server is too old for an
+ * answer: it would pass the words on as a plain message and leave the card open.
+ */
 export async function sendTurn(
   turn: Omit<OutboxTurn, 'disabledTools'> & Partial<Pick<OutboxTurn, 'disabledTools'>>,
   localId?: string,
 ): Promise<string | null> {
+  const server = usePresenceStore.getState().serverProtocol;
+  if (turn.answers && server !== null && server < DECISION_ANSWERS_PROTOCOL) {
+    sendRefused(new Error('Your Patch server is too old to take this answer. Update the server.'));
+    return null;
+  }
+  const replaced = notSentAnswers(turn.chatId, turn.answers?.decisionId);
   try {
     const edit = useToolsStore.getState().takeEdit(turn.chatId);
     const id = await outbox.enqueue(
@@ -217,6 +246,7 @@ export async function sendTurn(
       localId,
     );
     storageWorked();
+    for (const old of replaced) outbox.discard(old.chatId, old.localId);
     return id;
   } catch (err) {
     sendRefused(err);
