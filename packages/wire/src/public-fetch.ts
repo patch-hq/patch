@@ -5,7 +5,8 @@
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 
-const NOT_PUBLIC = new BlockList();
+// Two lists: one list would check an IPv4 address against the IPv6 ranges too, as the mapped address it has there.
+const NOT_PUBLIC = { ipv4: new BlockList(), ipv6: new BlockList() };
 for (const [net, prefix] of [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
@@ -18,7 +19,7 @@ for (const [net, prefix] of [
   ['198.18.0.0', 15],
   ['224.0.0.0', 3],
 ] as const)
-  NOT_PUBLIC.addSubnet(net, prefix, 'ipv4');
+  NOT_PUBLIC.ipv4.addSubnet(net, prefix, 'ipv4');
 // The public IPv6 internet is 2000::/3; the last two carry an IPv4 address of anyone's choosing (Teredo, 6to4).
 for (const [net, prefix] of [
   ['::', 3],
@@ -27,11 +28,12 @@ for (const [net, prefix] of [
   ['2001::', 32],
   ['2002::', 16],
 ] as const)
-  NOT_PUBLIC.addSubnet(net, prefix, 'ipv6');
+  NOT_PUBLIC.ipv6.addSubnet(net, prefix, 'ipv6');
 
 /** Loopback, private, link-local, shared (CGNAT / tailnet) and the other ranges that are not the public internet. */
 export function isPrivateAddress(ip: string): boolean {
-  return NOT_PUBLIC.check(ip, isIP(ip) === 4 ? 'ipv4' : 'ipv6');
+  const family = isIP(ip) === 4 ? 'ipv4' : 'ipv6';
+  return NOT_PUBLIC[family].check(ip, family);
 }
 
 const MAX_REDIRECTS = 5;
