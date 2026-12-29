@@ -75,6 +75,7 @@ const FS_CODES: Record<string, [HostFileErrorCode, string]> = {
 
 /** Map a node:fs failure onto the response's typed codes. */
 export function fsError(err: unknown, path: string): HostFileError {
+  if (err instanceof HostFileError) return err;
   const mapped = FS_CODES[(err as NodeJS.ErrnoException).code ?? ''];
   if (mapped) return new HostFileError(mapped[0], `${mapped[1]} ${path}`);
   return new HostFileError('internal', `${path}: ${(err as Error).message}`);

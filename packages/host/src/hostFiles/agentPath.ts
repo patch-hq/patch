@@ -1,6 +1,7 @@
 // The file an agent's request really reaches (spec/02 § Files): what a person is shown, and all the request may touch.
 
-import { realpath } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { type FileHandle, open, readlink, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { HostFileOp, PatchHostFilesRequestEvent } from '@patch/wire';
@@ -8,6 +9,7 @@ import { expandHome } from '../expandHome.js';
 import { reachesHostKeys } from '../keyGuard.js';
 import { prompts } from '../promptStore.js';
 import { fsError, HostFileError, requireCanonical } from './errors.js';
+import type { Reach } from './ops.js';
 
 interface Deps {
   home?: string;
@@ -71,3 +73,39 @@ export async function atRealPath(asked: Asked, deps: Deps): Promise<void> {
   if (now.path !== asked.path) throw moved(asked.path ?? now.path);
   if (now.to !== asked.to) throw moved(asked.to ?? now.to!);
 }
+
+/** macOS fails an open with any link on the way. Linux says afterwards where the open file is. */
+const NO_LINKS = process.platform === 'darwin' ? 0x20000000 : constants.O_NOFOLLOW;
+const openAs = (fd: number): string => `/proc/${process.pid}/fd/${fd}`;
+
+/** Opens `at`, which `atRealPath` has judged, or refuses when a link has been put on the way there since. */
+async function openHeld(at: string, path: string): Promise<FileHandle> {
+  let file: FileHandle;
+  try {
+    // Not blocking: a pipe put there would hold the request until something wrote to it.
+    file = await open(at, constants.O_RDONLY | constants.O_NONBLOCK | NO_LINKS);
+  } catch (err) {
+    throw (err as NodeJS.ErrnoException).code === 'ELOOP' ? moved(path) : fsError(err, path);
+  }
+  if (process.platform === 'darwin' || (await readlink(openAs(file.fd))) === at) return file;
+  await file.close();
+  throw moved(path);
+}
+
+/** Only what `atRealPath` judged, whatever its name leads to by then: the file or folder is opened, and used as opened. */
+export const asJudged: Reach = {
+  real: async (path) => path,
+  open: (path) => openHeld(path, path),
+  async within(folder, path, use) {
+    const held = await openHeld(folder, path);
+    try {
+      if (process.platform !== 'darwin') return await use(openAs(held.fd));
+      const { dev, ino } = await held.stat({ bigint: true });
+      const byId = `/.vol/${dev}/${ino}`;
+      // A disk that is not Apple's own format has no names of this kind (spec/02 § Files says what that leaves).
+      return await use(existsSync(byId) ? byId : folder);
+    } finally {
+      await held.close();
+    }
+  },
+};
