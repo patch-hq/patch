@@ -28,6 +28,8 @@ import { errorCopy, modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import {
   answerPermission,
+  CardTexts,
+  useAllShown,
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
@@ -96,6 +98,47 @@ function tabStatus(branch: ChatBranch, needsYou: boolean): 'running' | 'needs-yo
   if (needsYou) return 'needs-you';
   if (branch.running) return 'running';
   return 'idle';
+}
+
+function ThreadPermission({
+  permission,
+  onAnswer,
+}: {
+  permission: PendingPermission;
+  onAnswer: (answer: PermissionAnswer) => void;
+}): JSX.Element {
+  const { allShown, onText } = useAllShown();
+  return (
+    <div className="stp-permission" data-testid="stp-permission-card">
+      {permission.sensitive ? (
+        <SensitiveCard card={permission.sensitive} onAnswer={onAnswer} />
+      ) : (
+        <>
+          <CardTexts value={onText}>
+            <RequestBody request={permission} />
+          </CardTexts>
+          <div className="stp-permission-actions">
+            <button
+              type="button"
+              data-testid="stp-permission-deny"
+              onClick={() => onAnswer('deny')}
+            >
+              Deny
+            </button>
+            <button
+              type="button"
+              className="stp-approve"
+              data-testid="stp-permission-approve"
+              disabled={!allShown}
+              onClick={() => onAnswer('approve')}
+            >
+              Approve
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function StatusDot({ status }: { status: 'running' | 'needs-you' | 'idle' }): JSX.Element {
@@ -510,38 +553,15 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
         {unsent.map((s) => (
           <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
-        {permissions.map((p) => {
-          const onAnswer = (answer: PermissionAnswer): void =>
-            answerPermission({ chatId, branchId, requestId: p.requestId }, answer);
-          return (
-            <div className="stp-permission" key={p.requestId} data-testid="stp-permission-card">
-              {p.sensitive ? (
-                <SensitiveCard card={p.sensitive} onAnswer={onAnswer} />
-              ) : (
-                <>
-                  <RequestBody request={p} />
-                  <div className="stp-permission-actions">
-                    <button
-                      type="button"
-                      data-testid="stp-permission-deny"
-                      onClick={() => onAnswer('deny')}
-                    >
-                      Deny
-                    </button>
-                    <button
-                      type="button"
-                      className="stp-approve"
-                      data-testid="stp-permission-approve"
-                      onClick={() => onAnswer('approve')}
-                    >
-                      Approve
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          );
-        })}
+        {permissions.map((p) => (
+          <ThreadPermission
+            key={p.requestId}
+            permission={p}
+            onAnswer={(answer) =>
+              answerPermission({ chatId, branchId, requestId: p.requestId }, answer)
+            }
+          />
+        ))}
       </div>
       <div className="stp-tfoot">
         {branch.running && canInterrupt ? (

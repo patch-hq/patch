@@ -1,6 +1,7 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { liveShim } from '../../server/src/http/content-shim.js';
 import { DEFAULT_SHARED_SETTINGS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import { APP_CSP, cspHeader, PAGE_FRAME_CSP } from '@patch/wire/app-csp';
 
 // spec/16 § Screens — Patch's display page, in a real browser. The control
 // socket is played by the test (the real server is covered by the server's own
@@ -16,6 +17,19 @@ test.use({
 });
 
 const PAGE = '/app/screen.html';
+
+// The harness's server sends no policy; a real one serves the display and its page frame under these.
+test.beforeEach(async ({ context, request }) => {
+  for (const [file, policy] of [
+    ['screen.html', cspHeader(APP_CSP)],
+    ['page-frame.html', PAGE_FRAME_CSP],
+  ] as const) {
+    const body = await (await request.get(`/app/${file}`)).body();
+    const headers = { 'content-type': 'text/html', 'content-security-policy': policy };
+    await context.route(`**/app/${file}`, (route) => route.fulfill({ headers, body }));
+  }
+});
+
 const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
 const TOKEN = `h.${b64({ surface_id: 'scr1', surface_kind: 'screen' })}.s`;
 

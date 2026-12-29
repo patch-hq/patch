@@ -12,10 +12,13 @@ const HOST_STORED_TOOLS = new Set(['Computer use', 'Screen control']);
 export function PermissionOptions({
   chatId,
   entry,
+  allShown = true,
   onApprove,
 }: {
   chatId: string;
   entry: ChatEventEntry;
+  /** Until then the request can only be denied. */
+  allShown?: boolean;
   /** Runs alongside an approval (Screen control turns Computer use on). */
   onApprove?: () => void;
 }): React.JSX.Element {
@@ -79,22 +82,31 @@ export function PermissionOptions({
     <>
       {options
         .filter((opt) => opt.key !== 'approve_session' || !bypass || storedForHost)
-        .map((opt, i) => (
-          <Row
-            key={opt.key}
-            testID={`permission-option-${opt.key}`}
-            title={`${i + 1}. ${opt.label}`}
-            titleColor={opt.decision === 'approve' ? colors.leafSoft : colors.ink}
-            onPress={() => {
-              if (!requestId) return;
-              if (opt.key === 'deny') setDenying(true);
-              else {
-                answerPermission({ chatId, requestId }, opt.decision);
-                onApprove?.();
+        .map((opt, i) => {
+          const held = !allShown && opt.key !== 'deny';
+          return (
+            <Row
+              key={opt.key}
+              testID={`permission-option-${opt.key}`}
+              title={`${i + 1}. ${opt.label}`}
+              titleColor={
+                held ? colors.ink3 : opt.decision === 'approve' ? colors.leafSoft : colors.ink
               }
-            }}
-          />
-        ))}
+              onPress={
+                held
+                  ? undefined
+                  : () => {
+                      if (!requestId) return;
+                      if (opt.key === 'deny') setDenying(true);
+                      else {
+                        answerPermission({ chatId, requestId }, opt.decision);
+                        onApprove?.();
+                      }
+                    }
+              }
+            />
+          );
+        })}
     </>
   );
 }

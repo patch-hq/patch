@@ -9,6 +9,8 @@ import { SCREEN_STATE_MAX_CHARS } from '@patch/wire/device-control';
 import { PAGE_COLOR } from '@patch/wire/screen-call';
 
 const MESSAGE = 'patch.screen.save';
+/** public/page-frame.html says it is ready for a page. */
+const READY = 'patch.screen.frame-ready';
 
 type Answers = Record<string, boolean | string>;
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -120,6 +122,9 @@ export function keepAnswers(answers: Answers, post: (answers: Answers) => void):
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 }
+
+export const isFrameReady = (data: unknown): boolean =>
+  (data as { type?: unknown } | null)?.type === READY;
 
 /** The page with the script that keeps its answers ahead of its own, but after its doctype. */
 export function pageDocument(html: string, state: string | null): string {

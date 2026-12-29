@@ -79,8 +79,14 @@ describe('an ordinary approval’s card (phone)', () => {
     const root = show({ tool: 'mcp__x__y', toolArgs: { text: `${'x'.repeat(25_000)}END` } });
     const quote = () => findHost(root, byTestId('card-quote'));
     expect(textOf(quote())).toMatch(/^x{20000}Show more \(5,003 characters left\)$/);
+    const press = (option: string) =>
+      findHost(root, byTestId(`permission-option-${option}`)).props['onPress'];
+    // Until then it can only be denied.
+    expect([press('approve'), press('approve_session')]).toEqual([undefined, undefined]);
+    expect(press('deny')).toBeDefined();
     actSync(() => findHost(root, byTestId('card-quote-show-more')).props['onPress']());
     expect(textOf(quote())).toMatch(/^x{25000}END$/);
+    expect(press('approve')).toBeDefined();
   });
 
   it.each([

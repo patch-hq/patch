@@ -28,6 +28,8 @@ import {
   type PendingPermission,
   type PermissionAnswer,
   answerPermission,
+  CardTexts,
+  useAllShown,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
@@ -60,6 +62,72 @@ interface BranchHistoryEvent {
   role: 'user' | 'assistant' | 'system';
   content: string;
   localId?: string;
+}
+
+function ThreadPermission({
+  permission,
+  onAnswer,
+}: {
+  permission: PendingPermission;
+  onAnswer: (answer: PermissionAnswer) => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  const { allShown, onText } = useAllShown();
+  if (permission.sensitive)
+    return <SensitiveCard card={permission.sensitive} onAnswer={onAnswer} />;
+  const { tool, about, details } = requestView(permission);
+  return (
+    <View
+      testID="side-threads-permission-card"
+      style={{
+        backgroundColor: colors.waitingTint,
+        borderRadius: radii.radius,
+        padding: space.md,
+        marginBottom: space.sm,
+      }}
+    >
+      <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{tool}</Text>
+      {about === undefined ? null : (
+        <Text style={{ color: colors.ink2, marginTop: 2 }}>{about}</Text>
+      )}
+      {details.length > 0 ? (
+        <View style={{ marginTop: space.sm, marginHorizontal: -space.md }}>
+          <CardTexts value={onText}>
+            <CardDetails details={details} />
+          </CardTexts>
+        </View>
+      ) : null}
+      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
+        <Pressable
+          testID="side-threads-permission-deny"
+          onPress={() => onAnswer('deny')}
+          style={{
+            borderWidth: 1,
+            borderColor: colors.divider,
+            borderRadius: radii.sm,
+            paddingHorizontal: space.md,
+            paddingVertical: space.xs,
+          }}
+        >
+          <Text style={{ color: colors.ink }}>Deny</Text>
+        </Pressable>
+        <Pressable
+          testID="side-threads-permission-approve"
+          disabled={!allShown}
+          onPress={() => onAnswer('approve')}
+          style={{
+            backgroundColor: colors.leaf,
+            opacity: allShown ? 1 : 0.5,
+            borderRadius: radii.sm,
+            paddingHorizontal: space.md,
+            paddingVertical: space.xs,
+          }}
+        >
+          <Text style={{ color: colors.onAccent }}>Approve</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 }
 
 function useBranchHistory(
@@ -461,63 +529,15 @@ function ThreadPane({
         {unsent.map((s) => (
           <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
-        {permissions.map((p) => {
-          const onAnswer = (answer: PermissionAnswer): void =>
-            answerPermission({ chatId, branchId, requestId: p.requestId }, answer);
-          if (p.sensitive) {
-            return <SensitiveCard key={p.requestId} card={p.sensitive} onAnswer={onAnswer} />;
-          }
-          const { tool, about, details } = requestView(p);
-          return (
-            <View
-              key={p.requestId}
-              testID="side-threads-permission-card"
-              style={{
-                backgroundColor: colors.waitingTint,
-                borderRadius: radii.radius,
-                padding: space.md,
-                marginBottom: space.sm,
-              }}
-            >
-              <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{tool}</Text>
-              {about === undefined ? null : (
-                <Text style={{ color: colors.ink2, marginTop: 2 }}>{about}</Text>
-              )}
-              {details.length > 0 ? (
-                <View style={{ marginTop: space.sm, marginHorizontal: -space.md }}>
-                  <CardDetails details={details} />
-                </View>
-              ) : null}
-              <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
-                <Pressable
-                  testID="side-threads-permission-deny"
-                  onPress={() => onAnswer('deny')}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: colors.divider,
-                    borderRadius: radii.sm,
-                    paddingHorizontal: space.md,
-                    paddingVertical: space.xs,
-                  }}
-                >
-                  <Text style={{ color: colors.ink }}>Deny</Text>
-                </Pressable>
-                <Pressable
-                  testID="side-threads-permission-approve"
-                  onPress={() => onAnswer('approve')}
-                  style={{
-                    backgroundColor: colors.leaf,
-                    borderRadius: radii.sm,
-                    paddingHorizontal: space.md,
-                    paddingVertical: space.xs,
-                  }}
-                >
-                  <Text style={{ color: colors.onAccent }}>Approve</Text>
-                </Pressable>
-              </View>
-            </View>
-          );
-        })}
+        {permissions.map((p) => (
+          <ThreadPermission
+            key={p.requestId}
+            permission={p}
+            onAnswer={(answer) =>
+              answerPermission({ chatId, branchId, requestId: p.requestId }, answer)
+            }
+          />
+        ))}
       </ScrollView>
       <View
         testID={`side-threads-footer-${branchId}`}

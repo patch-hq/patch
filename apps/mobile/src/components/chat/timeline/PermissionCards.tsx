@@ -1,7 +1,13 @@
 import React from 'react';
 import { View } from 'react-native';
 import { ASK_USER_QUESTION, requestView } from '@patch/wire';
-import { answerPermission, askedOf, type ChatEventEntry } from '@patch/client';
+import {
+  answerPermission,
+  askedOf,
+  CardTexts,
+  useAllShown,
+  type ChatEventEntry,
+} from '@patch/client';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -20,6 +26,7 @@ export function PermissionItem({
   chatId: string;
   entry: ChatEventEntry;
 }): React.ReactElement {
+  const { allShown, onText } = useAllShown();
   if (entry.tool === ASK_USER_QUESTION) return <QuestionPermission chatId={chatId} entry={entry} />;
   if (entry.tool === 'Screen control') {
     return <ScreenControlPermission chatId={chatId} entry={entry} />;
@@ -61,11 +68,13 @@ export function PermissionItem({
         />
         {details.length > 0 ? (
           <View style={{ paddingBottom: space.md }}>
-            <CardDetails details={details} />
+            <CardTexts value={onText}>
+              <CardDetails details={details} />
+            </CardTexts>
           </View>
         ) : null}
       </View>
-      {resolved ? null : <PermissionOptions chatId={chatId} entry={entry} />}
+      {resolved ? null : <PermissionOptions chatId={chatId} entry={entry} allShown={allShown} />}
     </Group>
   );
 }

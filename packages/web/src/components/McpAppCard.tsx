@@ -253,6 +253,8 @@ function McpAppFrame({
         data-testid="mcp-app-frame"
         label={`${server} · ${tool}`}
         srcDoc={srcDoc}
+        // It opens a page only by asking (`ui/open-link`), never by itself.
+        popups={false}
         style={{ height }}
       />
       {callError ? (

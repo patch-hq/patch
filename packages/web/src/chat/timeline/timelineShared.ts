@@ -1,6 +1,6 @@
 import { createContext } from 'react';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
-import { ASK_USER_QUESTION, toolLabel } from '@patch/wire';
+import { askedOf, type ChatEventEntry, shownAtOnce, useChatStore } from '@patch/client';
+import { ASK_USER_QUESTION, requestView, toolLabel } from '@patch/wire';
 
 // How many unresolved, sweepable permission requests this chat has right now.
 export const PendingApprovalCountContext = createContext(0);
@@ -10,12 +10,14 @@ export function chatNameOf(chatId: string): string | undefined {
   return useChatStore.getState().chats[chatId]?.name || undefined;
 }
 
+/** One that Approve all may answer: ordinary, and with nothing on its card left to draw. */
 export function isSweepablePermission(e: ChatEventEntry): boolean {
   return (
     Boolean(e.requestId) &&
     !e.permissionResolved &&
     e.tool !== ASK_USER_QUESTION &&
-    e.permissionSensitive === undefined
+    e.permissionSensitive === undefined &&
+    shownAtOnce(requestView(askedOf(e)).details)
   );
 }
 

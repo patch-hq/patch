@@ -4,11 +4,16 @@
 
 import { CONTENT_SANDBOX } from '@patch/wire';
 
-/** The frame's `sandbox` value. A document that needs no script of its own runs none. */
-export function contentSandbox(scripts: boolean): string {
-  if (scripts) return CONTENT_SANDBOX;
+/** What a frame's content does without: a script of its own, or links that open a page. */
+export interface Narrowed {
+  scripts?: boolean | undefined;
+  popups?: boolean | undefined;
+}
+
+/** The frame's `sandbox` value. */
+export function contentSandbox({ scripts = true, popups = true }: Narrowed): string {
   return CONTENT_SANDBOX.split(' ')
-    .filter((token) => token !== 'allow-scripts')
+    .filter((token) => (token === 'allow-scripts' ? scripts : popups))
     .join(' ');
 }
 

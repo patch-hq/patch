@@ -10,6 +10,8 @@ import {
   usePreference,
   changeNow,
   askedOf,
+  CardTexts,
+  useAllShown,
 } from '@patch/client';
 import { RequestBody } from '../../components/RequestBody.js';
 import { PermissionDiff, useProposal } from '../../files/PermissionDiff.js';
@@ -103,6 +105,7 @@ export function PermissionCard({
   );
   const proposal = useProposal(chatId, resolved ? undefined : entry.tool, entry.toolArgs);
   const pendingApprovalCount = useContext(PendingApprovalCountContext);
+  const { allShown, onText } = useAllShown();
   const [denying, setDenying] = useState(false);
   const [denyReason, setDenyReason] = useState('');
   const offerAll = pendingApprovalCount > 1;
@@ -113,13 +116,13 @@ export function PermissionCard({
     if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
     const id = entry.requestId;
     const action: (() => void) | undefined = {
-      [PERMISSION_KEYS.approve]: () => onPermission(id, true),
-      [PERMISSION_KEYS.session]: offerSessionAllow
-        ? () => onPermission(id, true, undefined, true)
-        : undefined,
+      [PERMISSION_KEYS.approve]: allShown ? () => onPermission(id, true) : undefined,
+      [PERMISSION_KEYS.session]:
+        allShown && offerSessionAllow ? () => onPermission(id, true, undefined, true) : undefined,
       [PERMISSION_KEYS.deny]: () => setDenying(true),
       [PERMISSION_KEYS.all]: offerAll ? onApproveAll : undefined,
-      [PERMISSION_KEYS.bypass]: showBypassEscape ? () => approveAndResumeBypass(id) : undefined,
+      [PERMISSION_KEYS.bypass]:
+        allShown && showBypassEscape ? () => approveAndResumeBypass(id) : undefined,
     }[e.key];
     if (!action) return;
     e.preventDefault();
@@ -139,11 +142,13 @@ export function PermissionCard({
       {isScreen ? (
         <ScreenControlCardBody entry={entry} chatId={chatId} hostId={hostId} hostName={hostName} />
       ) : (
-        <RequestBody
-          request={askedOf(entry)}
-          diffDrawn={typeof proposal?.proposed === 'string'}
-          answered={resolved !== undefined}
-        />
+        <CardTexts value={onText}>
+          <RequestBody
+            request={askedOf(entry)}
+            diffDrawn={typeof proposal?.proposed === 'string'}
+            answered={resolved !== undefined}
+          />
+        </CardTexts>
       )}
       {proposal ? <PermissionDiff chatId={chatId} proposal={proposal} /> : null}
       {entry.requestId && !resolved && denying ? (
@@ -182,6 +187,7 @@ export function PermissionCard({
         <div className="permission-buttons">
           <button
             type="button"
+            disabled={!allShown}
             onClick={() => entry.requestId && onPermission(entry.requestId, true)}
           >
             Approve <KeyChip k={PERMISSION_KEYS.approve} />
@@ -199,6 +205,7 @@ export function PermissionCard({
             <button
               type="button"
               data-testid="permission-approve-session"
+              disabled={!allShown}
               onClick={() =>
                 entry.requestId && onPermission(entry.requestId, true, undefined, true)
               }
@@ -220,6 +227,7 @@ export function PermissionCard({
               type="button"
               className="permission-bypass-escape"
               data-testid="permission-approve-resume-bypass"
+              disabled={!allShown}
               onClick={() => entry.requestId && approveAndResumeBypass(entry.requestId)}
             >
               Approve &amp; resume bypass <KeyChip k={PERMISSION_KEYS.bypass} />
