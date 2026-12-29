@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { GoalPhase, GoalSetView } from '@patch/wire';
-import { archiveCancelled, pendingWork } from '../src/pending-work.js';
+import { archiveCancelled } from '../src/pending-work.js';
 
 const idle = {
   pendingWake: null,
@@ -10,44 +9,7 @@ const idle = {
   chatStatus: undefined,
 };
 
-const goalSetWith = (phase: GoalPhase): GoalSetView => ({
-  goals: [
-    { id: 'g1', title: 'ship it', instructions: '', items: [], judgeChatId: null, complete: false },
-  ],
-  current: 0,
-  phase,
-  lastCheck: null,
-  startedAt: 1,
-});
-
-describe('pendingWork', () => {
-  it('reports nothing for a chat with nothing in flight', () => {
-    const p = pendingWork(idle);
-    expect(p).toEqual({ wake: null, goal: null, watches: 0, agents: 0 });
-  });
-
-  it('separates watches from sub-agents', () => {
-    const p = pendingWork({ ...idle, backgroundTasks: 3, runningAgents: 1 });
-    expect(p.watches).toBe(2);
-    expect(p.agents).toBe(1);
-  });
-
-  it('keeps unreported background counts unknown rather than zero', () => {
-    const p = pendingWork({ ...idle, backgroundTasks: null, runningAgents: null });
-    expect(p.watches).toBeNull();
-    expect(p.agents).toBeNull();
-  });
-
-  it('names the open goal and its phase', () => {
-    const goalSet = goalSetWith('waiting');
-    const p = pendingWork({ ...idle, goalSet });
-    expect(p.goal).toEqual({ title: 'ship it', phase: 'waiting' });
-  });
-
-  it('ignores a finished goal set', () => {
-    expect(pendingWork({ ...idle, goalSet: goalSetWith('complete') }).goal).toBeNull();
-  });
-
+describe('archiveCancelled', () => {
   it('reports a wake, a loop and a running turn as cancelled by archive', () => {
     const once = archiveCancelled({ ...idle, pendingWake: { message: 'm', fireAt: 5 } });
     expect(once).toMatchObject({ turn: false, wake: { fireAt: 5 } });

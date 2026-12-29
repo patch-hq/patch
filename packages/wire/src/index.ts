@@ -9,6 +9,7 @@ export type { LoopLagSummary } from './loop-lag.js';
 export { formatBytes } from './format-bytes.js';
 export { oneLine, stripMarkdown } from './strip-markdown.js';
 export * from './archive-cancelled.js';
+export * from './chat-in-flight.js';
 export { pickHost, type NamedHost } from './pick-host.js';
 
 /**

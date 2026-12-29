@@ -4,11 +4,9 @@
 // (`chat-status.ts`), never a host, so a chat whose host is offline reads the
 // same as any other.
 
-import type { ChatErrorCode, WireEvent } from '@patch/wire';
+import { pendingWork, type ChatErrorCode, type ChatSummary, type WireEvent } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
-import type { ChatSummary } from '@patch/wire';
 import { pendingRequests } from './pending-requests.js';
-import { pendingWork } from './pending-work.js';
 import type { RecordStore, TrackAsk } from './record-store.js';
 
 export const PEEK_DEFAULT_LIMIT = 50;
