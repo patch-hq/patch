@@ -51,7 +51,11 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
 
   // 60 calls per minute per caller, applied to the mutating cross-chat tools.
   const limiter = deps.rateLimiter ?? new RateLimiter({ windowMs: 60_000, max: 60 });
-  const kit = createRouteKit({ limiter, gate: deps.gate });
+  const kit = createRouteKit({
+    limiter,
+    gate: deps.gate,
+    restriction: () => deps.daemon.permissionMode,
+  });
 
   kit.route(
     app,

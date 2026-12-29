@@ -52,9 +52,9 @@ function makeDeps(overrides: Partial<Parameters<typeof mkScheduler>[0]> = {}) {
       mkdirSync(dir, { recursive: true });
       return dir;
     },
-    chatEnv: (chatId: string) => ({
+    chatEnv: (chatId: string, restricted: boolean) => ({
       PATCH_CHAT_ID: chatId,
-      PATCH_CHAT_BEARER: `chat.${chatId}.mac`,
+      PATCH_CHAT_BEARER: `chat.${chatId}.${restricted ? 'restricted' : 'mac'}`,
     }),
     allChatIds: () => [...seenChatIds],
     confine: plainLaunch,
@@ -886,34 +886,46 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
     }
   });
 
-  it("gives the command its chat's id and token, at the start and again at a re-run after a reboot", async () => {
-    const depsA = makeDeps();
-    const schedulerA = mkScheduler(depsA);
-    const rec = schedulerA.start({
-      chatId: 'c-env',
-      command: 'echo "$PATCH_CHAT_ID $PATCH_CHAT_BEARER"; sleep 30',
-      description: 'calls patch',
-      timeoutSec: 600,
-      cwd: depsA.home,
-    });
-    schedulerA.dispose();
-    await flushUntil(() => readProgress(rec.outputFile).lastLine === 'c-env chat.c-env.mac');
-    process.kill(-rec.pid, 'SIGKILL');
-    const depsB = makeDeps({
-      home: depsA.home,
-      dirForChat: depsA.dirForChat,
-      chatEnv: (chatId: string) => ({ PATCH_CHAT_ID: chatId, PATCH_CHAT_BEARER: 'after-reboot' }),
-      allChatIds: () => ['c-env'],
-      bootTime: () => Date.now() + 1000,
-    });
-    const schedulerB = mkScheduler(depsB);
-    try {
-      await flushUntil(() => readProgress(rec.outputFile).lastLine === 'c-env after-reboot');
-      schedulerB.stop('c-env', rec.taskId);
-    } finally {
-      schedulerB.dispose();
-    }
-  });
+  it.each([
+    ['its chat’s', false, 'mac'],
+    ['a restricted turn’s', true, 'restricted'],
+  ])(
+    "gives the command its chat's id and %s token, at the start and again at a re-run after a reboot",
+    async (_whose, restricted, mac) => {
+      const depsA = makeDeps();
+      const schedulerA = mkScheduler(depsA);
+      const rec = schedulerA.start({
+        chatId: 'c-env',
+        command: 'echo "$PATCH_CHAT_ID $PATCH_CHAT_BEARER"; sleep 30',
+        description: 'calls patch',
+        timeoutSec: 600,
+        restricted,
+        cwd: depsA.home,
+      });
+      schedulerA.dispose();
+      await flushUntil(() => readProgress(rec.outputFile).lastLine === `c-env chat.c-env.${mac}`);
+      process.kill(-rec.pid, 'SIGKILL');
+      const depsB = makeDeps({
+        home: depsA.home,
+        dirForChat: depsA.dirForChat,
+        chatEnv: (chatId: string, again: boolean) => ({
+          PATCH_CHAT_ID: chatId,
+          PATCH_CHAT_BEARER: `after-reboot-${again ? 'restricted' : 'mac'}`,
+        }),
+        allChatIds: () => ['c-env'],
+        bootTime: () => Date.now() + 1000,
+      });
+      const schedulerB = mkScheduler(depsB);
+      try {
+        await flushUntil(
+          () => readProgress(rec.outputFile).lastLine === `c-env after-reboot-${mac}`,
+        );
+        schedulerB.stop('c-env', rec.taskId);
+      } finally {
+        schedulerB.dispose();
+      }
+    },
+  );
 
   it('a watch re-run after a reboot that later dies on a plain restart is not taken for another reboot', async () => {
     // `startedAt` stays put across a re-run, so the boot before the re-run

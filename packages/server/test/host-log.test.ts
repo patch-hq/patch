@@ -25,7 +25,7 @@ function world(opts: { online?: boolean; log?: string; allowed?: boolean } = {})
   ];
   const online = new Set(opts.online === false ? [] : ['host-a', 'host-b']);
   const asked: { hostId: string; body: Request }[] = [];
-  const hostFiles: HostFilesClient = {
+  const hostFiles: Pick<HostFilesClient, 'request'> = {
     request: async (hostId, _surface, body) => {
       asked.push({ hostId, body });
       return (

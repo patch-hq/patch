@@ -131,6 +131,16 @@ export class ChatPermissions {
   }
 
   /**
+   * Whether a card waits, in any chat, that input to this computer's screen could answer in the person's
+   * place: a sensitive action's, or any at all when outside content is behind the input.
+   */
+  heldFromScreen(restricted: boolean): boolean {
+    return [...this.requests.values()].some(
+      ({ ev }) => restricted || ev.request.sensitive !== undefined,
+    );
+  }
+
+  /**
    * The approvals outstanding on `chatId` that a spoken yes or no may answer, oldest first: not a question,
    * which neither answers, nor a sensitive action, which only the person in an app does.
    */

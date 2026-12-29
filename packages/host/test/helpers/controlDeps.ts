@@ -20,8 +20,8 @@ const obj = <T>(name: string): T =>
 const CHAT_TOKEN_SECRET = Buffer.alloc(32, 7);
 
 /** The token the test host gives `chatId`: what its tools server and its in-chat CLI present. */
-export const testChatToken = (chatId: string, epoch = 0): string =>
-  chatToken(CHAT_TOKEN_SECRET, chatId, epoch);
+export const testChatToken = (chatId: string, epoch = 0, restricted = false): string =>
+  chatToken(CHAT_TOKEN_SECRET, chatId, epoch, restricted);
 
 /** The headers of a control call made as `chatId`. */
 export const chatAuth = (chatId: string) => ({
@@ -30,7 +30,7 @@ export const chatAuth = (chatId: string) => ({
 
 const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   localKey: 'test-local-key',
-  chatTokenFor: (chatId) => testChatToken(chatId),
+  chatTokenFor: (chatId, restricted) => testChatToken(chatId, 0, restricted),
   daemon: obj('daemon'),
   gate: testGate(),
   // Sinks and settings whose neutral value is what a test always meant by leaving them out.

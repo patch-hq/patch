@@ -112,10 +112,11 @@ export interface WatchSchedulerDeps {
   dirForChat(chatId: string): string;
   /**
    * What the chat's command is given on top of the host's environment: the chat's id and its
-   * control-socket token, so `patch` run inside a watch calls as that chat. Read at every
-   * spawn, a re-run after a reboot included; nothing of it is kept in the record.
+   * control-socket token, so `patch` run inside a watch calls as that chat, and as restricted for
+   * as long as a restricted watch runs. Read at every spawn, a re-run after a reboot included;
+   * nothing of it is kept in the record.
    */
-  chatEnv(chatId: string): Record<string, string>;
+  chatEnv(chatId: string, restricted: boolean): Record<string, string>;
   /** Every chatId known on disk — scanned each poll tick. */
   allChatIds(): string[];
   /** A watch record was written for this chat: it now has work the host must find at start. */
@@ -127,6 +128,7 @@ export interface WatchSchedulerDeps {
     chatId: string,
     command: string,
     within: string,
+    restricted: boolean,
     approvedMode?: PermissionMode,
   ): WatchLaunch;
   now(): number;
@@ -485,7 +487,8 @@ export class WatchScheduler {
         );
       }
     }
-    const run = this.deps.confine(opts.chatId, opts.command, opts.cwd, opts.approvedMode);
+    const { chatId, command, cwd, restricted = false, approvedMode } = opts;
+    const run = this.deps.confine(chatId, command, cwd, restricted, approvedMode);
     const taskId = this.generateTaskId();
     const dir = this.dirFor(opts.chatId);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -493,7 +496,7 @@ export class WatchScheduler {
     const exitFile = join(dir, `${taskId}.exit`);
     let child: ChildProcess;
     try {
-      child = this.spawnProcess(opts.chatId, taskId, run, outputFile, exitFile);
+      child = this.spawnProcess(chatId, taskId, run, outputFile, exitFile, restricted);
     } catch (err) {
       rmSync(outputFile, { force: true });
       throw err;
@@ -529,6 +532,7 @@ export class WatchScheduler {
     run: WatchLaunch,
     outputFile: string,
     exitFile: string,
+    restricted: boolean,
   ): ChildProcess {
     rmSync(exitFile, { force: true });
     const fd = openSync(outputFile, 'a');
@@ -538,7 +542,7 @@ export class WatchScheduler {
         argv: run.argv,
         exitFile,
         cwd: run.cwd,
-        env: { ...process.env, ...this.deps.chatEnv(chatId) },
+        env: { ...process.env, ...this.deps.chatEnv(chatId, restricted) },
         stdio: ['ignore', fd, fd],
       });
     } finally {
@@ -779,14 +783,16 @@ export class WatchScheduler {
    * `rerunOnReboot: false`. A failed respawn is reported, never swallowed.
    */
   private async rerunAfterReboot(rec: WatchRecord): Promise<void> {
+    const { restricted = false } = rec;
     let child: ChildProcess;
     try {
       child = this.spawnProcess(
         rec.chatId,
         rec.taskId,
-        this.deps.confine(rec.chatId, rec.command, rec.cwd, rec.approvedMode),
+        this.deps.confine(rec.chatId, rec.command, rec.cwd, restricted, rec.approvedMode),
         rec.outputFile,
         rec.exitFile!,
+        restricted,
       );
     } catch (err) {
       this.deps.logger.error(

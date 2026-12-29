@@ -49,10 +49,11 @@ export interface Request {
   /** Everything that decides what runs: hashed, so an approval cannot be spent on anything else. One that lasts is for its subject alone. */
   runs: unknown;
   /**
-   * Whether reaching a chat in the asker's lineage is reason enough. Not for what starts a turn there that
-   * would not know outside content was behind it, nor for what gives the chat more than it has.
+   * Reaching a chat in the asker's lineage is reason enough, or for a turn outside content started only what
+   * `whileRestricted` lists. `marked`: a message goes with the mark of who is behind it, so such a turn may
+   * send one there too. `not-enough`: it gives the chat more than it has.
    */
-  lineage?: 'enough' | 'unless-restricted' | 'not-enough';
+  lineage?: 'marked' | 'not-enough';
   /** The scopes the thing itself needs, any one of them: whoever approves must be able to do it. */
   scopes?: readonly Scope[];
 }
@@ -72,7 +73,7 @@ export interface PermissionDeps {
   personsApp: (surfaceId: string) => SurfaceCaller | undefined;
   allowances: Allowances;
   approvals: Approvals;
-  restrictedTurns: Pick<RestrictedTurns, 'has'>;
+  restrictedTurns: Pick<RestrictedTurns, 'has' | 'started' | 'onlyOutside'>;
   promptText: PromptText;
 }
 
@@ -100,6 +101,21 @@ export class Permissions {
     return restricted === true || this.deps.restrictedTurns.has(chatId);
   }
 
+  /** What a turn outside content started still does in its lineage unasked. Anything not named here asks. */
+  private whileRestricted(u: SensitiveUse, { lineage }: Request): boolean {
+    if (u.action === 'chat.read') return true;
+    if (u.action === 'chat.send') return lineage === 'marked';
+    return (
+      u.action === 'chat.stop' &&
+      chatsOf(u).every((id) => this.deps.restrictedTurns.onlyOutside(id))
+    );
+  }
+
+  /** A turn outside content started has started this chat. */
+  startedRestricted(chatId: string): void {
+    this.deps.restrictedTurns.started(chatId);
+  }
+
   async permit(request: Request): Promise<Permission> {
     const { asker, uses } = request;
     const { approvals, chats } = this.deps;
@@ -113,8 +129,6 @@ export class Permissions {
     const digest = digestOf({ uses, restricted, ...(lastsOf(uses) ? {} : { runs: request.runs }) });
     const use = { hostId: asker.hostId, chatId: asker.chatId, cardChatId, digest };
 
-    const lineageCounts =
-      request.lineage !== 'not-enough' && !(restricted && request.lineage === 'unless-restricted');
     const mode = this.deps.mode();
     const verdict = decideAll(
       uses.map((u): Facts => {
@@ -126,7 +140,8 @@ export class Permissions {
           allowed: this.deps.allowances.allows(cardChatId, areaOf(u.action)),
           // A chat the server has no row for is nothing to reach: the request itself reports it missing.
           inLineage:
-            lineageCounts &&
+            request.lineage !== 'not-enough' &&
+            (!restricted || this.whileRestricted(u, request)) &&
             chatsOf(u).length > 0 &&
             targets.every((row) => inLineage(lineageOf(source), lineageOf(row))),
         };
@@ -186,6 +201,20 @@ export class Permissions {
     ]);
     if (everyChat === 'allow') return () => true;
     return (row) => inLineage(lineageOf(source), lineageOf(row));
+  }
+
+  /** Whether nothing sensitive runs, so that no work is done towards asking. */
+  isOff(): boolean {
+    return this.deps.mode() === 'off';
+  }
+
+  /**
+   * A file request to a computer too old to say which file it reaches. It answers a REST request alone, whose
+   * reader passes on a code it does not know; `SENSITIVE_REFUSALS` is a closed list to the hosts out there.
+   */
+  fileHostTooOld(): { error: 'file_host_too_old'; message: string } {
+    const message = this.deps.promptText('denial.sensitive-file-host-too-old', {});
+    return { error: 'file_host_too_old', message };
   }
 
   /** Whether the host that speaks for the chat is from before cards. */

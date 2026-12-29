@@ -24,7 +24,10 @@ const HOST = { authorization: `Bearer ${LOCAL_KEY}` };
 
 describe('callerFromBearer', () => {
   const secret = Buffer.alloc(32, 3);
-  const keys = { localKey: LOCAL_KEY, chatTokenFor: (id: string) => chatToken(secret, id) };
+  const keys = {
+    localKey: LOCAL_KEY,
+    chatTokenFor: (id: string, restricted: boolean) => chatToken(secret, id, 0, restricted),
+  };
 
   it('reads the local key as the host and a chat token as its chat', () => {
     expect(callerFromBearer(LOCAL_KEY, keys)).toEqual({ kind: 'host' });
@@ -36,6 +39,16 @@ describe('callerFromBearer', () => {
     for (const id of ['thread_manager', 'jobchat-j_1-a.b']) {
       expect(callerFromBearer(chatToken(secret, id), keys)).toEqual({ kind: 'chat', chatId: id });
     }
+  });
+
+  it('proves that a restricted turn started it, with a token of its own', () => {
+    const restricted = chatToken(secret, 'chat-1', 0, true);
+    expect(restricted).not.toBe(chatToken(secret, 'chat-1'));
+    expect(callerFromBearer(restricted, keys)).toEqual({
+      kind: 'chat',
+      chatId: 'chat-1',
+      restricted: true,
+    });
   });
 
   it('proves nothing with a wrong key, another secret, or a token moved to another chat', () => {
@@ -73,7 +86,7 @@ describe('a chat token’s life', () => {
         testControlDeps({
           daemon,
           jobs: new MemoryJobsStore(),
-          chatTokenFor: (id) => daemon.chatTokenFor(id),
+          chatTokenFor: (id, restricted) => daemon.chatTokenFor(id, restricted),
         }),
       );
       const status = async (token: string) =>
@@ -92,13 +105,13 @@ describe('a chat token’s life', () => {
         folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-token-folder-'))),
       });
       try {
-        const leaked = daemon.chatTokenFor(chatId)!;
+        const leaked = daemon.chatTokenFor(chatId, false)!;
         expect(await status(leaked)).toBe(200);
         await move(true);
         expect(await status(leaked)).toBe(401);
         await move(false);
         expect(await status(leaked)).toBe(401);
-        expect(await status(daemon.chatTokenFor(chatId)!)).toBe(200);
+        expect(await status(daemon.chatTokenFor(chatId, false)!)).toBe(200);
         expect(await status(testChatToken('gone'))).toBe(401);
       } finally {
         await app.close();

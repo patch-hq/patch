@@ -1,13 +1,15 @@
 import type { AddressBook } from '../jobs/webhook/addresses.js';
+import type { HostFilesClient } from '../host-files-routes.js';
 import type { HooksInterface } from '../hooks/types.js';
 import type { JobsInterface } from '../jobs/types.js';
 import type { RequestLog } from '../jobs/webhook/requests.js';
 import type { MemoryStore } from '../memories.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
 import { agentJudge } from '../permissions/agent-requests.js';
+import { use } from '../permissions/stance.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
-import { BulkRequest, newChatMode } from '@patch/wire';
+import { AGENT_FILES_PROTOCOL, BulkRequest, newChatMode } from '@patch/wire';
 import { resolveTarget } from '../chat-bulk.js';
 import type { CoreArea } from './core.js';
 import type { PermissionsArea } from './permissions.js';
@@ -23,10 +25,12 @@ export function openToAgents(
     memories: MemoryStore;
     requestLog: RequestLog;
     newChatDrafts: NewChatDraftStore;
+    hostFiles: HostFilesClient;
     signInLabel: (id: string) => string | undefined;
   },
 ): void {
-  const { settings, jobs, hooks, memories, requestLog, newChatDrafts, signInLabel } = kept;
+  const { settings, jobs, hooks, memories, requestLog, newChatDrafts, hostFiles, signInLabel } =
+    kept;
   const webhook = (id: string): string | undefined => jobs.getAddress(id)?.name;
   core.internalCallers.judge = agentJudge(permissions, {
     chat: (id) => core.chatState.open(id),
@@ -49,6 +53,25 @@ export function openToAgents(
         permissionModeDefault,
         model ?? defaultModel ?? DEFAULT_SETTINGS.defaultModel,
       );
+    },
+    file: async ({ from, hostId, op, path, to }) => {
+      const { hostLink } = core;
+      if (permissions.isOff()) {
+        const off = permissions.refusal('sensitive_off', [use('computer.files', undefined)]);
+        return { status: 403, refusal: off };
+      }
+      const tooOld = (hostLink.protocolOf(hostId) ?? 0) < AGENT_FILES_PROTOCOL;
+      if (hostLink.isOnline(hostId) && tooOld)
+        return { status: 403, refusal: permissions.fileHostTooOld() };
+      const named = {
+        ...(path === undefined ? {} : { path }),
+        ...(to === undefined ? {} : { to }),
+      };
+      const at = await hostFiles.ask(hostId, from, { op, forAgent: 'resolve', ...named });
+      if ('refusal' in at) return at;
+      if (at.path === undefined || (op === 'rename' && at.to === undefined))
+        throw new Error(`${hostId} resolved ${op} to no path`);
+      return { path: at.path, ...(at.to === undefined ? {} : { to: at.to }) };
     },
     bulkTargets: async (body) => {
       const parsed = BulkRequest.safeParse(body);

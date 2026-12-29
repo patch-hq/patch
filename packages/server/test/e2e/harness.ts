@@ -33,6 +33,7 @@ import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patc
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent, ChatErrorCode, ChatMessageEvent, ChatErrorEvent } from '@patch/wire';
 import { Daemon } from '../../../host/src/chatRunner.js';
+import { patchHomeOf } from '../../../host/src/meta.js';
 import { CallRegistry } from '../../../host/src/calls/callRegistry.js';
 import { CallStore } from '../../../host/src/calls/callStore.js';
 import { ChatNotFoundError, FolderNotFoundError } from '../../../host/src/chat/errors.js';
@@ -607,6 +608,7 @@ function routeInboundFrame(
       return;
     case 'patch.host_files.request':
       void handleHostFilesRequest(event, send, silent, event.hostId, {
+        patchHome: patchHomeOf(daemon.metaStore),
         projects: () => [],
         recentChanges: () => daemon.agentChanges.list(),
         changed: () => {},

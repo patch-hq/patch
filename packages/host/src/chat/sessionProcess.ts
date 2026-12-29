@@ -42,6 +42,7 @@ export function wantedSpec(
   track: string | undefined,
   fork: LedgerEntry['turn']['fork'],
   liveSessionId: string | undefined,
+  restricted: boolean,
 ): SessionSpec {
   const state = host.chatState.require(chatId);
   return {
@@ -60,6 +61,7 @@ export function wantedSpec(
     settingSources: host.folderTrust.settingSources(state.folder),
     effort: state.effort,
     agent: parseAcpModel(state.model)?.agentId,
+    restricted: restricted || state.restricted === true,
     controlContract: CONTROL_CONTRACT,
   };
 }
@@ -130,6 +132,7 @@ export async function startProcess(
     resumeId,
     turnIds: newSessionId !== undefined ? { promptId: first.uuid, newSessionId } : undefined,
     permissionMode,
+    restricted: first.restricted || state.restricted === true,
     harness,
   });
   host.opts.logger.info(
@@ -145,7 +148,7 @@ export async function startProcess(
     provider,
     // A process continues the session it started or minted, so a message that follows it needs no new one.
     spec: {
-      ...wantedSpec(host, chatId, branch.track, undefined, undefined),
+      ...wantedSpec(host, chatId, branch.track, undefined, undefined, first.restricted),
       resumeSessionId: minted ?? resumeId,
       controlContract: survivor?.controlContract ?? CONTROL_CONTRACT,
     },

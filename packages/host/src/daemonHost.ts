@@ -134,7 +134,8 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       args: mcpBin.args,
       env: { PATCH_HOST_SOCKET: config.socketPath },
     },
-    chatToken: (chatId, epoch) => chatToken(d.chatTokenSecret, chatId, epoch),
+    chatToken: (chatId, epoch, restricted) =>
+      chatToken(d.chatTokenSecret, chatId, epoch, restricted),
     preprocessInput: (req) => {
       const meetingBlock = d.meetings()?.contextFor(req.chatId);
       if (meetingBlock !== undefined) {

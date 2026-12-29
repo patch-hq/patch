@@ -266,13 +266,14 @@ describe('a host restart while the agent is idle', () => {
     await until(() => r.daemon.chatState.get(chatId)?.activity === 'idle', 'the chat to settle');
     await sleep(300);
     expect(r.daemon.sessionTurns.isOpen(chatId)).toBe(true);
+    const before = r.attached.length;
     detachDurableTurns();
     resetDurableTurnsForTest();
     const next = startHost(r);
     r.daemon = next;
     next.startup.hydrate();
-    await until(() => r.attached.length === 2, 'the agent process to be taken over');
-    expect(r.attached[1]).toBe(true);
+    await until(() => r.attached.length > before, 'the agent process to be taken over');
+    expect(r.attached.slice(before)).toEqual([true]);
     await sleep(300);
     return { chatId, next };
   }
@@ -297,7 +298,8 @@ describe('a host restart while the agent is idle', () => {
     await until(() => endedTurns(r) === 3, 'the turn after the restart to end');
     expect(next.permissionMode.restrictedNow(chatId)).toBe(false);
     expect(r.events.filter((e) => e.type === 'chat.error')).toEqual([]);
-    expect(processesStarted(r)).toBe(1);
+    // One for each change between ordinary and restricted, and none for the restart.
+    expect(processesStarted(r)).toBe(3);
   }, 60_000);
 
   it("closes a machine chat's process once it is taken over", async () => {

@@ -6,6 +6,7 @@ import { refuse, viaChat } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { asks, open, type RouteKit } from './kit.js';
 import { spawnAccount } from './spawn.js';
+import { onChat } from '../permission/uses.js';
 
 export interface DelegatesDeps extends Pick<CrossChatDeps, 'heldAccounts'> {
   daemon: Daemon;
@@ -95,9 +96,14 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
   kit.route(
     app,
     delegateStop,
-    open(async ({ body: input, req }) => {
-      const stopped = await daemon.delegates.stop(callerChat(req), input.id);
-      return { ok: true, stopped };
+    asks(({ body: { id }, req }) => {
+      const chatId = callerChat(req);
+      const isOwn = daemon.delegates.parentOf(id) === chatId;
+      return {
+        uses: isOwn ? onChat(req, id, daemon, { action: 'chat.stop', subject: { chat: id } }) : [],
+        value: { id },
+        run: async () => ({ ok: true, stopped: await daemon.delegates.stop(chatId, id) }),
+      };
     }),
   );
 }

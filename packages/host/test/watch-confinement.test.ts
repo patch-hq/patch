@@ -120,14 +120,24 @@ describe('a watch and the host’s keys', () => {
       generateChatId: () => 'chat-1',
     });
     await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
-    const confine = (command: string) => () => daemon.watches.confine('chat-1', command, folder);
+    let restricted = false;
+    const launch = (command: string) =>
+      daemon.watches.confine('chat-1', command, folder, restricted);
+    const confine = (command: string) => () => launch(command);
     expect(confine(`cat ${home}/local.key`)).toThrow(WatchRefusedError);
     expect(confine(`cat ${home}/host.json`)).not.toThrow();
 
-    daemon.chatState.require('chat-1').restricted = true;
+    // As a watch a restricted turn started, run again long after it.
+    restricted = true;
     expect(confine(`cat ${home}/host.json`)).toThrow(WatchRefusedError);
     expect(confine(`cat ${home}/chats/chat-1/claude/out.txt`)).not.toThrow();
     expect(confine(`cat ${home}/chats/chat-1/meta.json`)).toThrow(WatchRefusedError);
+    expect(confine('ls')).not.toThrow();
+
+    // Nor does it have the bypass that lets a Codex chat's run outside its sandbox.
+    daemon.chatState.require('chat-1').model = 'openai/gpt-5';
+    expect(confine('ls')).toThrow('needs bypass permissions');
+    restricted = false;
     expect(confine('ls')).not.toThrow();
   });
 });

@@ -112,6 +112,7 @@ function harness(opts: { probe?: () => ScreenProbe } = {}) {
     chatName: (id) => `Chat ${id}`,
     sessionChanged: (id) => void changed.push(id),
     stopped: new Set(),
+    mayInput: () => undefined,
     permissionPollMs: 5,
   });
   return {
@@ -336,6 +337,7 @@ describe('a person takes over', () => {
       chatName: () => 'Chat',
       sessionChanged: () => undefined,
       stopped: new Set(),
+      mayInput: () => undefined,
     });
     await svc.look('c1', {});
     await svc.look('c1', {});
@@ -624,6 +626,7 @@ describe('two chats', () => {
       chatName: () => 'Chat',
       sessionChanged: () => undefined,
       stopped: new Set(),
+      mayInput: () => undefined,
     });
     const looking = svc.look('c1', {});
     await vi.waitFor(() => expect(answer).toBeDefined());

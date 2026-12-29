@@ -195,9 +195,13 @@ export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
   return caller.kind === 'host' || caller.kind === 'agent';
 }
 
+/** Whether a chat's agent asked for this, one a person allowed included. */
+export const isAgents = (caller: KnownCaller): boolean =>
+  caller.kind === 'agent' || (caller.kind === 'surface' && caller.onBehalfOf !== undefined);
+
 /** Whether the answer goes to a host or an agent, one a person allowed included: it is never handed a stored secret. */
 export const readsForAgent = (caller: KnownCaller): boolean =>
-  isHostSide(caller) || onBehalfOf(caller) !== undefined;
+  caller.kind === 'host' || isAgents(caller);
 
 /** Who a frame sent to a host on this caller's behalf is from: the surface, or the asking host. */
 export function senderOf(caller: KnownCaller): string {
@@ -232,12 +236,18 @@ export class InternalCallers {
   }
 }
 
-/** Lets an agent's request on, as the caller it runs as and with the body it runs on, or says why not. */
+/** Why a request goes no further, as its answer. */
+export interface Refused {
+  status: number;
+  refusal: object;
+}
+
+/** Lets an agent's request on, as the caller it runs as and with the query and body it runs on, or says why not. */
 export type AgentJudge = (
   req: FastifyRequest,
   agent: AgentCaller,
   route: AgentRoute,
-) => Promise<{ caller: Caller; body?: unknown } | { status: number; refusal: object }>;
+) => Promise<{ caller: Caller; query?: unknown; body?: unknown } | Refused>;
 
 /** The caller behind an Authorization header: the one place a credential is verified for HTTP. */
 export async function deriveCaller(

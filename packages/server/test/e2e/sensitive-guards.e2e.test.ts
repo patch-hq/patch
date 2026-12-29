@@ -89,6 +89,36 @@ describe('an agent', () => {
   const expectNever = async (asked: { answer: Promise<Answer> }) =>
     expect(await asked.answer).toMatchObject({ status: 403, body: { error: 'never_for_agents' } });
 
+  it('takes a job’s full access with every change to its webhook, though a person allowed the change', async () => {
+    const make = async (path: string, body: object, name?: string) => {
+      const made = await w.app.rest('POST', path, body);
+      expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+      return ((name ? made.body[name] : made.body) as { id: string }).id;
+    };
+    const [webhook, group] = [`Hook ${agent}`, `Group ${agent}`];
+    const address = await make('/api/addresses', { name: webhook, bearer: true }, 'address');
+    const groupId = await make('/api/webhook-groups', { name: group, addresses: [] });
+    const action = { type: 'spawn', hostId: HOST, folder: w.folder, prompt: 'go' };
+    const job = (name: string, on: object) =>
+      make('/api/jobs', { name, trigger: { type: 'webhook', ...on }, action });
+    const onAddress = await job('One', { address });
+    const onGroup = await job('Many', { group: groupId });
+    const access = async (id: string) =>
+      (await w.app.rest('GET', `/api/jobs/${id}`)).body['outsideAccess'];
+    for (const [id, op, body] of [
+      [onAddress, 'rotate', { webhook }],
+      [onAddress, 'update', { webhook, secret: 'chosen by the agent' }],
+      [onGroup, 'group_add', { group, webhooks: [webhook] }],
+    ] as const) {
+      await w.app.rest('PUT', `/api/jobs/${id}/outside-access`, { full: true });
+      expect(await access(id), op).toBe('granted');
+      const asked = w.call(agent, `/internal/webhooks/${op}`, body).answer;
+      await w.app.answers('approve');
+      expect((await asked).status, op).toBe(200);
+      expect(await access(id), op).toBeUndefined();
+    }
+  });
+
   it('never changes the setting, alone or inside a larger change', async () => {
     const shown = w.app.cards().length;
     for (const changes of [

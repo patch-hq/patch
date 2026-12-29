@@ -23,8 +23,9 @@ export function restriction(mode: SdkPermissionMode): {
 export function restrictedPatchHome(
   host: ChatPart<'permissionMode'>,
   chatId: string,
+  restricted = host.permissionMode.restrictedNow(chatId),
 ): string[] | undefined {
-  if (!host.permissionMode.restrictedNow(chatId)) return undefined;
+  if (!restricted) return undefined;
   const chatDir = chatDirOf(host.metaStore, chatId);
   const configDir = HARNESS_TRAITS[host.chatState.harnessOf(chatId)].configDir(chatDir);
   return [

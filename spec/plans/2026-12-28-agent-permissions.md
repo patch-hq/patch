@@ -1,6 +1,6 @@
 # Agent permissions: one system
 
-Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_only`, `agentsControlChats` (server `reach-gate.ts`, host `control/caller.ts`, `chat/confinement.ts`), `start_exceeds_parent`, the webhook access list, the subagent and restricted-chat job refusals.
+Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_only`, `agentsControlChats` (server `reach-gate.ts`, host `control/caller.ts`), the webhook access list, the subagent and restricted-chat job refusals.
 
 ## Agreed behaviour
 
@@ -39,7 +39,7 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 - An answer counts only from an app a person drives (web, desktop, phone; not a screen, which anyone in the house may touch), the rule `PUT /api/jobs/:id/outside-access` already has. A terminal's does not: its credential is a file an agent on that computer may read. A mint also needs the answering app to hold `mint`.
 - An older app's "allow for this session" on a sensitive card counts as Approve, once: its card never named an area.
 - Webhook access `list` becomes Webhooks allowances for those chats. `any` becomes nothing: an allowance per existing chat does not scale and was never chosen chat by chat. Existing subscriptions keep running; a pending one is removed and its chat told to ask again.
-- MCP headers and environment variables show their names only, and secrets in addresses and commands are hidden where they can be told. A value that is hidden is still part of what was approved.
+- A card for an MCP server shows its whole command and every environment variable with its value. A value is left out only when its variable is named as a secret, it looks like one (a long run of letters and digits, or a JWT), and the command does not name the variable; anything else is shown. The same holds for the query of a server's address. A command in a job is always shown whole. A value that is hidden is still part of what was approved.
 - The reply to a message a chat sent comes with the sending, unasked.
 - A call with a message is one request and one card, asked by the server alone. A request about a chat unrelated to the caller, or another device's log, goes to the server alone too.
 - Listings stay limited to a chat's lineage unless the setting is Always allow or the chat is always allowed Other chats. They never raise a card.
@@ -60,7 +60,7 @@ Replaces the separate checks that refuse a chat's agent: `needs_person`, `host_o
 ## Cutover
 
 - `spec/10-auth.md` § Callers describes the system and what it does not protect against. Every other spec points to it.
-- `needs_person` is left for what a host's own command line, or a credential in a file, may not do. `host_only`, `start_exceeds_parent` and the words of the old switch are gone.
+- `needs_person` is left for what a host's own command line, or a credential in a file, may not do. `host_only` and the words of the old switch are gone. `start_exceeds_parent` is left for one refusal, a command started from a chat whose shell tool is off; `chat/confinement.ts` makes it, and works out what else a start needs asking about.
 - A chat has the browser sign-ins of the sites its own tabs are on. Any other site, or the whole profile, is a Computers action whose card names the sites and what is done, never a value. A restricted run asks for its own sites too, and asks once a site and turn to use the signed-in browser there: the one action whose approval lasts, stated on it in the list as `lasts`.
 - `agentsControlChats` stays on the wire, worked out from the setting, until the minimum protocols reach 27.
 - End-to-end tests run a real server and a real host with a connected app (`packages/server/test/e2e/`).

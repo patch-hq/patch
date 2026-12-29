@@ -1,8 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { SensitiveUse } from '@patch/wire';
 import type { RouteDef, RouteParts, RouteResult } from '@patch/wire/control';
 import type { Asking } from '../permission/asking.js';
 import { spentFailure, type ApprovalGate } from '../permission/gate.js';
-import type { Work } from '../permission/work.js';
+import { freely, type Work } from '../permission/work.js';
+import { saidWords } from '../permission/words.js';
+import type { ChatPermissionMode } from '../permissionMode.js';
 import type { RateLimiter } from '../rate-limit.js';
 import { callerOf } from './caller.js';
 import { Refusal, parse, parseCli } from './errors.js';
@@ -10,6 +13,7 @@ import { Refusal, parse, parseCli } from './errors.js';
 export interface RouteKitDeps {
   limiter: RateLimiter;
   gate: Pick<ApprovalGate, 'withApproval' | 'run'>;
+  restriction: () => Pick<ChatPermissionMode, 'restrictedNow' | 'forRestrictedCaller'>;
 }
 
 type Ctx<D extends RouteDef> = RouteParts<D> & { req: FastifyRequest; reply: FastifyReply };
@@ -23,16 +27,24 @@ type Prepare<D extends RouteDef> = (
   ctx: AskingCtx<D>,
 ) => Work<RouteResult<D>> | Promise<Work<RouteResult<D>>>;
 
+interface ToolCall<D extends RouteDef> {
+  /** What a restricted turn asks about. Absent, the call as it was sent. */
+  use?: SensitiveUse;
+  run: () => Answer<D>;
+}
+type PrepareTool<D extends RouteDef> = (ctx: Ctx<D>, restricted: boolean) => ToolCall<D>;
+
 const STANCE = Symbol('stance');
 
 /**
- * What a route lets an agent do, stated by every route: `open`, `serverDecides` or `asks`. A person's own
- * terminal is held to none of them.
+ * What a route lets an agent do, stated by every route: `open`, `serverDecides`, `asks` or `switchedOn`. A
+ * person's own terminal is held to none of them.
  */
 export type Stance<D extends RouteDef> = { readonly [STANCE]: true } & (
   | { kind: 'open'; handle: (ctx: Ctx<D>) => Answer<D> }
   | { kind: 'server'; handle: (ctx: AskingCtx<D>) => Answer<D> }
   | { kind: 'asks'; prepare: Prepare<D> }
+  | { kind: 'switched-on'; prepare: PrepareTool<D> }
 );
 
 /** The route reads, or acts on the calling chat alone: nothing in it needs a person's leave. */
@@ -58,6 +70,17 @@ export const asks = <D extends RouteDef>(prepare: Prepare<D>): Stance<D> => ({
   prepare,
 });
 
+/**
+ * A tool a person switched on that reaches what is around them: a screen, a timer, this computer. A turn of
+ * theirs is held to that switch alone; a restricted turn asks the person about every call. `prepare` refuses
+ * what cannot run before anyone is asked.
+ */
+export const switchedOn = <D extends RouteDef>(prepare: PrepareTool<D>): Stance<D> => ({
+  [STANCE]: true,
+  kind: 'switched-on',
+  prepare,
+});
+
 /** Aborted when the connection goes before it was answered. */
 export function goneSignal(reply: FastifyReply): AbortSignal {
   const gone = new AbortController();
@@ -70,7 +93,24 @@ export function goneSignal(reply: FastifyReply): AbortSignal {
 export type RouteKit = ReturnType<typeof createRouteKit>;
 
 /** What every control route shares: its stance, rate limiting and registration from the contract. */
-export function createRouteKit({ limiter, gate }: RouteKitDeps) {
+export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
+  const toolWork = <D extends RouteDef>(
+    prepare: PrepareTool<D>,
+    ctx: Ctx<D>,
+  ): Work<RouteResult<D>> => {
+    const caller = callerOf(ctx.req);
+    const restricted = caller.kind === 'chat' && restriction().restrictedNow(caller.chatId);
+    const { use, run } = prepare(ctx, restricted);
+    if (!restricted) return freely(run);
+    const { method, url: path } = ctx.req;
+    const asSent = { method, path, body: saidWords(ctx.body) };
+    return {
+      uses: [use ?? { action: 'account.interface', subject: asSent }],
+      value: { method, path, body: ctx.body },
+      run,
+    };
+  };
+
   const answer = async <D extends RouteDef>(
     stance: Stance<D>,
     ctx: Ctx<D>,
@@ -85,7 +125,10 @@ export function createRouteKit({ limiter, gate }: RouteKitDeps) {
         : gate.withApproval(caller.chatId, send, { left, onApproved: () => (approved = true) });
     try {
       if (stance.kind === 'server') return await stance.handle({ ...ctx, attempt });
-      const work = await stance.prepare({ ...ctx, attempt });
+      const work =
+        stance.kind === 'asks'
+          ? await stance.prepare({ ...ctx, attempt })
+          : toolWork(stance.prepare, ctx);
       return await (caller.kind === 'host' ? work.run() : gate.run(caller.chatId, work, { left }));
     } catch (err) {
       // Offline, the request never left and the approval still stands for the repeat.
@@ -104,14 +147,19 @@ export function createRouteKit({ limiter, gate }: RouteKitDeps) {
       method: entry.method,
       url: entry.path,
       config: { stance: stance.kind },
-      handler: async (req, reply) =>
-        answer(stance, {
+      handler: async (req, reply) => {
+        const ctx = {
           params: entry.params ? parseBody(entry.params, req.params) : req.params,
           query: req.query,
           body: entry.body ? parseBody(entry.body, req.body) : undefined,
           req,
           reply,
-        } as Ctx<D>),
+        } as Ctx<D>;
+        const caller = req.controlCaller;
+        return caller?.kind === 'chat' && caller.restricted
+          ? restriction().forRestrictedCaller(caller.chatId, () => answer(stance, ctx))
+          : answer(stance, ctx);
+      },
     });
   };
 

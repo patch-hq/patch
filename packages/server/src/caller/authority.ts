@@ -179,6 +179,7 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
     const verdict = await internal.judge(req, caller, withStance(access));
     if ('refusal' in verdict) return reply.code(verdict.status).send(verdict.refusal);
     req.caller = verdict.caller;
+    if (verdict.query !== undefined) req.query = verdict.query;
     if (verdict.body !== undefined) req.body = verdict.body;
   });
   return internal;

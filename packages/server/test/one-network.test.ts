@@ -4,7 +4,7 @@
 // thing on another, and the two answers must match.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
+import { AGENT_FILES_PROTOCOL, HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import { callerRig } from './helpers/caller-rig.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
@@ -155,6 +155,7 @@ function answerAsHosts(rig: Rig): void {
           hostId,
           ok: true,
           path: `/home/${hostId}`,
+          to: `/home/${hostId}/to`,
           content: 'a line\n',
         } as WireEvent,
         hostId,
@@ -183,6 +184,7 @@ describe('one network: the same answer for a thing on the asking host and on ano
   let person: { authorization: string };
   beforeAll(async () => {
     rig = await callerRig({ hostAnswerWaitMs: 10 });
+    rig.hostLink.protocol = AGENT_FILES_PROTOCOL;
     for (const host of [ASKING, OTHER, 'host-c']) {
       await rig.host(host);
       rig.hostLink.addOnlineHost(host);

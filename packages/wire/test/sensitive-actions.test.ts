@@ -9,7 +9,7 @@ import {
   SensitiveTooLong,
   cardOf,
   chatsOf,
-  cleanValue,
+  cleanDetail,
   type ActionId,
   type Names,
   type SensitiveUse,
@@ -300,9 +300,9 @@ describe('the list of sensitive actions', () => {
   });
 });
 
-describe('cleanValue', () => {
+describe('cleanDetail', () => {
   const clean = (value: string, kind: 'text' | 'path' | 'quote') =>
-    cleanValue({ label: 'L', value, kind });
+    cleanDetail({ label: 'L', value, kind }).value;
 
   it('makes hidden and direction-changing characters visible', () => {
     expect(clean('a\u202eb\u200bc\u0007d', 'text')).toBe('a‹U+202E›b‹U+200B›c‹U+0007›d');
@@ -319,6 +319,19 @@ describe('cleanValue', () => {
     );
     expect(clean('a \u00a0  b\tc', 'text')).toBe('a b‹U+0009›c');
     expect(clean('a\nb', 'quote')).toBe('a\nb');
+  });
+
+  it('marks a label an agent chose as it does a value, and keeps it on one line', () => {
+    const labels = (path: string) =>
+      cardOf(
+        [{ action: 'account.settings', subject: { changes: [{ path, value: 'x' }] } }],
+        names,
+      ).details.map((d) => d.label);
+    expect(labels('theme\u202e\u200b')).toEqual(['theme‹U+202E›‹U+200B›']);
+    expect(labels('theme\nApproved')).toEqual(['theme‹U+000A›Approved']);
+    // Marking makes it longer, and one too long to show is refused as a value is.
+    expect(() => labels('\u200b'.repeat(10))).toThrow(SensitiveTooLong);
+    expect(() => labels('a'.repeat(5000))).toThrow(/^"a{40}" is 5000 characters/);
   });
 
   it('never cuts: too long is refused, naming what was', () => {

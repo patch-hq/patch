@@ -10,6 +10,7 @@ import type {
   PatchHostFilesResponseEvent,
   WireEvent,
 } from '@patch/wire';
+import { atRealPath, resolveForAgent } from './agentPath.js';
 import { HostFileError, requireCanonical } from './errors.js';
 import { head, status } from './git.js';
 import * as ops from './ops.js';
@@ -18,6 +19,8 @@ import { places } from './places.js';
 export interface HostFilesDeps {
   /** Where a path-less `list` starts. The host user's home directory. */
   home?: string;
+  /** The folder whose key files no agent reaches. */
+  patchHome: string;
   /** The host's project folders, most recently used first, offered as places. */
   projects: () => readonly string[];
   /** The agent-change list, newest first. */
@@ -37,6 +40,8 @@ async function run(event: PatchHostFilesRequestEvent, deps: HostFilesDeps): Prom
     return { home, places: await places(home, deps.projects()) };
   }
   if (op === 'recent') return { changes: [...deps.recentChanges()] };
+  if (event.forAgent === 'resolve') return await resolveForAgent(event, deps);
+  if (event.forAgent === 'run') await atRealPath(event, deps);
   if (op === 'list' && event.path === undefined) return ops.list(deps.home ?? homedir());
   const path = requireCanonical(event.path);
   switch (op) {

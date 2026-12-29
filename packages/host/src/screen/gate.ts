@@ -49,10 +49,12 @@ export class ScreenGate {
   }
 
   /** Lets the call through, or fails it; may wait on the chat's permission card. */
-  async pass(call: ScreenCall): Promise<void> {
+  async pass(call: ScreenCall, once: boolean): Promise<void> {
     const { chatId } = call;
     const mode = this.deps.mode();
     if (mode === 'disabled') throw new ScreenDisabledError();
+    // Allowing one call says nothing about the chat's next.
+    if (once) return;
     // With Computer use off for the account, nothing is allowed without asking: the card's
     // Approve is what turns it on.
     const on = this.deps.experimental();

@@ -28,10 +28,11 @@ export const DETAIL_KINDS = ['text', 'path', 'quote'] as const;
 /** A card shows all of what is approved, or there is no card: longer than this is refused. */
 export const MAX_VALUE_CHARS = 1000;
 export const MAX_QUOTE_CHARS = 20_000;
+const MAX_LABEL_CHARS = 40;
 
 export const Detail = z
   .object({
-    label: z.string().min(1).max(40),
+    label: z.string().min(1).max(MAX_LABEL_CHARS),
     value: z.string().max(MAX_QUOTE_CHARS),
     kind: z.enum(DETAIL_KINDS),
   })
@@ -59,13 +60,28 @@ export class SensitiveTooLong extends Error {
   }
 }
 
-/** The whole value, with every hidden character made visible. */
-export function cleanValue({ label, value, kind }: Detail): string {
-  const marked = kind === 'quote' ? markHidden(value) : value.replace(HIDDEN, mark);
-  const shown = kind === 'text' ? marked.replace(/\s+/g, ' ') : marked;
-  const limit = kind === 'quote' ? MAX_QUOTE_CHARS : MAX_VALUE_CHARS;
-  if (shown.length <= limit) return shown;
-  throw new SensitiveTooLong(`"${label}" is ${shown.length} characters`, limit);
+const oneLine = (text: string): string => text.replace(HIDDEN, mark).replace(/\s+/g, ' ');
+const SHOWN: Record<Detail['kind'], (value: string) => string> = {
+  text: oneLine,
+  path: (value) => value.replace(HIDDEN, mark),
+  quote: markHidden,
+};
+
+/** The whole detail, with every hidden character made visible. A label may be a name an agent chose. */
+export function cleanDetail({ label: named, value, kind }: Detail): Detail {
+  const label = oneLine(named);
+  const whole = (text: string, limit: number): string => {
+    if (text.length <= limit) return text;
+    throw new SensitiveTooLong(
+      `"${label.slice(0, MAX_LABEL_CHARS)}" is ${text.length} characters`,
+      limit,
+    );
+  };
+  return {
+    label: whole(label, MAX_LABEL_CHARS),
+    value: whole(SHOWN[kind](value), kind === 'quote' ? MAX_QUOTE_CHARS : MAX_VALUE_CHARS),
+    kind,
+  };
 }
 
 export const SensitiveCard = z

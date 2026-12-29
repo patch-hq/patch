@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { ActionId } from '@patch/wire';
+import { decode, encode, SensitiveRefusal, type ActionId } from '@patch/wire';
+import { ServerApiClient, type ServerApiRpc } from '../src/accountsClient.js';
 import { artifactTemplate } from '@patch/wire/control';
 import type { BrowserManager } from '../src/browser.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -57,6 +58,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
         url: 'u',
         state: 'done',
       })),
+    closeOwnedByChat: async () => undefined,
     dispose: async () => undefined,
   } as unknown as BrowserManager;
   let id = 0;
@@ -97,6 +99,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
   const askedAs: string[] = [];
   const moved: Array<[string, string]> = [];
   let relayRefusal: RemoteRelayError | undefined;
+  let serverAnswers: ServerApiRpc = async () => ({ status: 200, body: {} });
   const refusedOrNotWired = (): never => {
     throw relayRefusal ?? new Error('not wired');
   };
@@ -123,7 +126,7 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
       serverApi: async (call) => {
         done.push(call.path);
         askedAs.push(call.chatId ?? 'host');
-        return { status: 200, body: {} };
+        return serverAnswers(call);
       },
       accountsRpc: async (req) => void done.push(req.op),
       callChatNamed: async () => stranger,
@@ -158,8 +161,10 @@ async function setup(person: 'approve' | 'deny' = 'deny') {
     askedAs,
     moved,
     closed,
+    tabs: owners,
     call,
     serverRefuses: (err: RemoteRelayError) => void (relayRefusal = err),
+    answerWith: (rpc: ServerApiRpc) => void (serverAnswers = rpc),
   };
 }
 type World = Awaited<ReturnType<typeof setup>>;
@@ -250,23 +255,22 @@ describe('a route that changes this computer', () => {
     expect(t.asked()).toEqual([['computer.update']]);
   });
 
-  it('shows what an MCP server runs, with names in place of the values that can be secret', async () => {
+  it('shows all of what an MCP server runs, and hides only what is plainly a secret', async () => {
     const t = await setup();
     await t.call(chatAuth(t.me), 'POST', '/claude-mcp/save', {
       name: 'notes',
       origin: { file: 'claude' },
       server: {
         command: 'npx',
-        args: ['mcp-remote', 'https://x.example', '--header', 'Authorization: Bearer abc123'],
-        env: { MODE: 'full' },
+        args: ['mcp-remote', 'https://x.example', '--header', 'X-Mode: full'],
+        env: { NODE_OPTIONS: '--require /opt/a.js', API_KEY: 'abcdef0123456789' },
       },
     });
     const card = JSON.stringify(t.gate.asked[0]!.uses);
-    expect(card).toContain('mcp-remote https://x.example');
-    expect(card).toContain('Authorization (value hidden)');
-    expect(card).toContain('MODE (value hidden)');
-    expect(card).not.toContain('abc123');
-    expect(card).not.toContain('full');
+    expect(card).toContain("mcp-remote https://x.example --header 'X-Mode: full'");
+    expect(card).toContain("NODE_OPTIONS='--require /opt/a.js'");
+    expect(card).toContain('API_KEY=(value hidden)');
+    expect(card).not.toContain('abcdef0123456789');
   });
 });
 
@@ -279,6 +283,28 @@ describe('the relay of a REST call to the server', () => {
     }
     expect(t.done).toEqual(['/api/hosts', '/api/hosts']);
     expect(t.askedAs).toEqual([t.me, 'host']);
+  });
+
+  // How a host from before a refusal's code was added gives it to its agent: `file_host_too_old` is in no
+  // list of codes, and the words are what the agent goes by.
+  it('passes on a refusal whose code it does not know, words and all', async () => {
+    const t = await setup();
+    const body = { error: 'file_host_too_old', message: 'Not run: that computer is too old.' };
+    expect(SensitiveRefusal.safeParse(body).success).toBe(false);
+    const client: ServerApiClient = new ServerApiClient({
+      isLinkOnline: () => true,
+      emit: (sent) => {
+        if (sent.type !== 'patch.api.request') return;
+        const { requestId } = sent;
+        const frame = { type: 'patch.api.response', requestId, status: 403, body } as const;
+        client.handleResponse(decode(encode(frame)));
+      },
+    });
+    t.answerWith(client.request);
+    const path = '/api/hosts/other/files/content?path=/repo/notes';
+    const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'GET', path });
+    expect([res.statusCode, res.json()]).toEqual([403, body]);
+    expect(t.asked()).toEqual([]);
   });
 
   it('takes neither who asks nor an approval from the agent', async () => {
@@ -760,6 +786,98 @@ describe('browser tabs', () => {
     }
     const person = await t.call(HOST, 'POST', '/internal/browser/close', { tabId: 'tab-theirs' });
     expect(person.statusCode).toBe(200);
+  });
+});
+
+describe('a chat and those related to it', () => {
+  type Door = [method: Method, url: (id: string) => string, body?: (id: string) => object];
+  const CHANGES: Array<[name: string, needs: ActionId, ...door: Door]> = [
+    ['change model', 'chat.change', 'POST', (id) => `/chats/${id}/model`, () => ({ model: 'm' })],
+    ['turn off', 'chat.change', 'POST', (id) => `/chats/${id}/disable`, () => ({ disabled: true })],
+    ['resume now', 'chat.change', 'POST', (id) => `/chats/${id}/resume-now`],
+    ['continue', 'chat.change', 'POST', (id) => `/chats/${id}/continue-turn`],
+    ['ring', 'chat.voice', 'POST', () => '/internal/call', (chatId) => ({ chatId })],
+  ];
+  const READS: Array<[name: string, ...door: Door]> = [
+    ['files', 'GET', (id) => `/internal/files/${id}`],
+    ['diagnostics', 'GET', (id) => `/internal/diag/resume/${id}`],
+  ];
+  const at = (t: World, [method, url, body]: Door, id: string) =>
+    t.call(chatAuth(t.me), method, url(id), body?.(id));
+
+  it.each(CHANGES)('%s asks under a restricted turn, its own chat included', async (...row) => {
+    const [, needs, ...door] = row;
+    const t = await setup('deny');
+    t.daemon.chatState.require(t.me).restricted = true;
+    for (const id of [t.me, t.child, t.stranger]) {
+      expect((await at(t, door, id)).statusCode).toBe(403);
+    }
+    expect(t.asked()).toEqual([[needs], [needs], [needs]]);
+  });
+
+  it.each(CHANGES)('%s asks nobody in an ordinary turn of the chat itself', async (...row) => {
+    const [, , ...door] = row;
+    const t = await setup('deny');
+    await at(t, door, t.me);
+    expect(t.asked()).toEqual([]);
+  });
+
+  it.each(CHANGES.filter(([name]) => name !== 'continue'))(
+    '%s asks nobody in an ordinary turn, on a related chat',
+    async (...row) => {
+      const [, , ...door] = row;
+      const t = await setup('deny');
+      await at(t, door, t.child);
+      expect(t.asked()).toEqual([]);
+    },
+  );
+
+  it.each(READS)('reading its %s asks nobody, restricted or not', async (_name, ...door) => {
+    const t = await setup('deny');
+    for (const restricted of [undefined, true] as const) {
+      t.daemon.chatState.require(t.me).restricted = restricted;
+      for (const id of [t.me, t.child]) await at(t, door, id);
+    }
+    expect(t.asked()).toEqual([]);
+    expect((await at(t, door, t.stranger)).statusCode).toBe(403);
+  });
+
+  it('a restricted turn uses its own tab unasked, and a related chat’s with leave', async () => {
+    const t = await setup('deny');
+    t.tabs['tab-child'] = t.child;
+    const close = (tabId: string) =>
+      t.call(chatAuth(t.me), 'POST', '/internal/browser/close', { tabId });
+    expect((await close('tab-child')).statusCode).toBe(200);
+    t.daemon.chatState.require(t.me).restricted = true;
+    expect((await close('tab-child')).statusCode).toBe(403);
+    expect((await close('tab-mine')).statusCode).toBe(200);
+    expect(t.asked()).toEqual([['chat.change']]);
+    expect(t.closed).toEqual(['tab-child', 'tab-mine']);
+  });
+
+  it('a restricted turn stops an agent unasked only while such a turn’s is all its work', async () => {
+    const t = await setup('deny');
+    const me = t.daemon.chatState.require(t.me);
+    const post = (url: string, body: object) =>
+      t.call(chatAuth(t.me), 'POST', `/internal/delegate${url}`, body);
+    const start = async (restricted: true | undefined) => {
+      me.restricted = restricted;
+      const res = await post('', { prompt: 'go' });
+      expect(res.statusCode).toBe(200);
+      return res.json<{ id: string }>().id;
+    };
+    const ordinary = await start(undefined);
+    const followed = await start(true);
+    const outsides = await start(true);
+    // As an ordinary turn sends it: an agent's report may have made its parent's own turn restricted by now.
+    const more = { chatId: followed, message: 'and this', localId: 'more' };
+    await t.daemon.intake.sendInput({ ...more, origin: 'machine', restricted: false });
+    for (const id of [ordinary, followed]) {
+      expect((await post('/stop', { id })).statusCode).toBe(403);
+    }
+    expect(t.asked()).toEqual([['chat.stop'], ['chat.stop']]);
+    expect((await post('/stop', { id: outsides })).statusCode).toBe(200);
+    expect((await post('/stop', { id: t.stranger })).json().stopped).toBe(false);
   });
 });
 

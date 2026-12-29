@@ -9562,6 +9562,12 @@ export const PatchHostFilesRequestEvent = z
       'recent',
       'tail',
     ]),
+    /**
+     * Asked by a chat's agent (protocol 30; an older host would drop this and act, so it is sent none).
+     * `resolve` does nothing but answer with what `path` and `to` come to on this disk. `run` acts, and only
+     * where they are that already.
+     */
+    forAgent: z.enum(['resolve', 'run']).optional(),
     /** Absolute, normalised. Omitted only on `list` (= home), `places` and `recent`. */
     path: z.string().min(1).optional(),
     /** `rename` only: the absolute destination. */
@@ -9575,6 +9581,7 @@ export const PatchHostFilesRequestEvent = z
   })
   .strict();
 export type PatchHostFilesRequestEvent = z.infer<typeof PatchHostFilesRequestEvent>;
+export type HostFileOp = PatchHostFilesRequestEvent['op'];
 
 export const PatchHostFilesResponseEvent = z
   .object({
@@ -9584,6 +9591,8 @@ export const PatchHostFilesResponseEvent = z
     ok: z.boolean(),
     /** The absolute path acted on (the resolved home for a path-less `list`). */
     path: z.string().optional(),
+    /** What a `rename`'s destination comes to, when that is what was asked. */
+    to: z.string().optional(),
     /** `list`: the parent directory, `null` at `/`. */
     parent: z.string().nullable().optional(),
     /** `list`: directories first, then by name. */
@@ -9620,7 +9629,7 @@ export const PatchHostFilesResponseEvent = z
          * - `too_large` — over the size cap (→ 413).
          * - `binary` — not UTF-8 text (→ 415).
          * - `conflict` — `write` whose `baseVersion` is not what is on disk (→ 409).
-         * - `permission_denied` — the host's user cannot do it (→ 403).
+         * - `permission_denied` — the host's user cannot do it, or an agent asked for the host's key files (→ 403).
          * - `internal` — anything else (→ 502).
          */
         code: z.enum([

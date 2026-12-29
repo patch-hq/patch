@@ -28,7 +28,7 @@ const SURFACE_ID = 'host-log';
 export interface HostLogDeps {
   registry: Registry;
   hostLink: Pick<HostLink, 'isOnline'>;
-  hostFiles: HostFilesClient;
+  hostFiles: Pick<HostFilesClient, 'request'>;
   refuseAway: RefuseAway;
 }
 

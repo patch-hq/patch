@@ -15,6 +15,10 @@ let app: FastifyInstance | undefined;
 afterEach(async () => app?.close());
 
 const limiter = new RateLimiter({ windowMs: 60_000, max: 60 });
+const restriction = () => ({
+  restrictedNow: () => false,
+  forRestrictedCaller: <T>(_chatId: string, answer: () => Promise<T>) => answer(),
+});
 const health = () => ({ ok: true }) as never;
 
 describe('a route with no stance', () => {
@@ -28,7 +32,7 @@ describe('a route with no stance', () => {
 
   it('does not compile, registered through the kit', () => {
     const a = (app = Fastify());
-    const kit = createRouteKit({ limiter, gate: testGate() });
+    const kit = createRouteKit({ limiter, restriction, gate: testGate() });
     kit.route(a, hostHealthz, open(health));
     // @ts-expect-error a bare handler states nothing
     const unstated = () => kit.route(Fastify(), hostHealthz, health);
@@ -46,6 +50,7 @@ describe('a caller that hangs up', () => {
     let left: AbortSignal | undefined;
     const kit = createRouteKit({
       limiter,
+      restriction,
       gate: {
         ...testGate(),
         withApproval: (_chatId, _attempt, options) => {

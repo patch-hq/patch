@@ -4,6 +4,7 @@ import type { AccountDeps } from './account.js';
 import type { ArtifactsDeps } from './artifacts.js';
 import type { BackgroundDeps } from './background.js';
 import type { BrowserDeps } from './browser.js';
+import type { ChatTokenFor } from './caller.js';
 import type { ChatsDeps } from './chats.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { DeviceLogDeps } from './deviceLog.js';
@@ -26,7 +27,7 @@ export interface AppDeps {
    * terminal reads it.
    */
   localKey: string;
-  chatTokenFor: (chatId: string) => string | undefined;
+  chatTokenFor: ChatTokenFor;
   /** Why this host is not dialling its server, when it refuses the address it has (serverAddress.ts). */
   serverRefusal?: () => string | undefined;
   /** Asks a person before an agent does something sensitive. */

@@ -12,6 +12,7 @@ import {
   readlinkSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -53,6 +54,7 @@ afterEach(() => {
 });
 
 const noop: HostFilesDeps = {
+  patchHome: '/nowhere/.patch',
   projects: () => [],
   recentChanges: () => [],
   changed: () => {},
@@ -282,6 +284,7 @@ describe('write', () => {
     );
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('conflict');
+    expect(res.error?.message).toContain('changed on disk since it was opened');
     expect(readFileSync(file, 'utf8')).toBe('v2 from the agent');
     expect(changed).not.toHaveBeenCalled();
   });
@@ -514,5 +517,112 @@ describe('places and recent', () => {
     const change = { path: '/a', chatId: 'c1', state: 'done' as const, at: 5 };
     const res = await ask({ op: 'recent' }, { recentChanges: () => [change] });
     expect(res.changes).toEqual([change]);
+  });
+});
+
+describe('asked by an agent', () => {
+  let root: string;
+  let patchHome: string;
+  let key: string;
+  beforeEach(() => {
+    root = realpathSync(dir);
+    patchHome = join(root, 'patch-home');
+    key = join(patchHome, 'local.key');
+    mkdirSync(join(root, 'repo'));
+    mkdirSync(patchHome);
+    writeFileSync(key, 'private');
+    writeFileSync(join(root, 'secret.txt'), 'private');
+    writeFileSync(join(root, 'repo', 'plain.md'), 'plain');
+    symlinkSync(join(root, 'secret.txt'), join(root, 'repo', 'notes.md'));
+    symlinkSync(root, join(root, 'repo', 'up'));
+  });
+  const at = (...names: string[]) => join(root, ...names);
+  type Named = Parameters<typeof ask>[0];
+  const comesTo = (req: Named) => ask({ ...req, forAgent: 'resolve' }, { patchHome, home: root });
+  const run = (req: Named) => ask({ ...req, forAgent: 'run' }, { patchHome });
+  const noLongerLeads = (path: string) =>
+    `Not run: ${path} no longer leads to the file the person approved. Do not retry blind. Check where it leads now, and ask again if you still need it.`;
+  const everyOp: Named[] = (
+    ['list', 'read', 'raw', 'head', 'status', 'tail', 'write', 'create', 'mkdir', 'delete'] as const
+  ).map((op) => ({ op, tailBytes: 9, content: 'x', baseVersion: contentVersion('private') }));
+
+  it('says where a path really leads, and does nothing', async () => {
+    expect(await comesTo({ op: 'read', path: at('repo', 'notes.md') })).toMatchObject({
+      ok: true,
+      path: at('secret.txt'),
+    });
+    expect(await comesTo({ op: 'write', path: at('repo', 'up', 'new.md') })).toMatchObject({
+      path: at('new.md'),
+    });
+    // A link is itself what is deleted or moved.
+    expect(
+      await comesTo({ op: 'delete', path: at('repo', 'up', 'repo', 'notes.md') }),
+    ).toMatchObject({ path: at('repo', 'notes.md') });
+    expect(
+      await comesTo({ op: 'rename', path: at('repo', 'up', 'a'), to: at('repo', 'up', 'b') }),
+    ).toMatchObject({ path: at('a'), to: at('b') });
+    expect(await comesTo({ op: 'list' })).toMatchObject({ path: root });
+    const made = await comesTo({ op: 'create', path: at('made') });
+    expect(made).toMatchObject({ ok: true });
+    expect(made).not.toHaveProperty('content');
+    expect(existsSync(at('made'))).toBe(false);
+    expect(existsSync(at('repo', 'notes.md'))).toBe(true);
+  });
+
+  it('does nothing to a path that is not where it really leads, whichever the op', async () => {
+    // As when a link took the file's place after a person allowed it.
+    for (const asked of everyOp) {
+      const res = await run({ ...asked, path: at('repo', 'up', 'secret.txt') });
+      expect(res, asked.op).toMatchObject({
+        ok: false,
+        error: { code: 'conflict', message: noLongerLeads(at('repo', 'up', 'secret.txt')) },
+      });
+      expect(res, asked.op).not.toHaveProperty('content');
+    }
+    for (const [path, to] of [
+      [at('repo', 'up', 'secret.txt'), at('moved')],
+      [at('secret.txt'), at('repo', 'up', 'moved')],
+    ]) {
+      expect(await run({ op: 'rename', path, to })).toMatchObject({
+        error: {
+          code: 'conflict',
+          message: expect.stringContaining('no longer leads to the file'),
+        },
+      });
+    }
+    expect(readFileSync(at('secret.txt'), 'utf8')).toBe('private');
+    expect(await run({ op: 'read', path: at('secret.txt') })).toMatchObject({ content: 'private' });
+  });
+
+  it('never reaches a key file, by name, by link or by moving what holds it', async () => {
+    symlinkSync(key, at('repo', 'innocent.md'));
+    const ways = [key, at('repo', 'innocent.md'), at('repo', 'up', 'patch-home', 'local.key')];
+    for (const forAgent of [comesTo, run]) {
+      for (const asked of everyOp) {
+        for (const path of ways) {
+          // Made or moved by name, a link to a key is still refused.
+          const res = await forAgent({ ...asked, path });
+          expect(res, `${asked.op} ${path}`).toMatchObject({
+            ok: false,
+            error: { code: 'permission_denied' },
+          });
+        }
+      }
+      for (const [path, to] of [
+        [key, at('moved')],
+        [patchHome, at('moved')],
+        [at('repo', 'plain.md'), key],
+      ]) {
+        expect(await forAgent({ op: 'rename', path, to }), `${path} ${to}`).toMatchObject({
+          error: { code: 'permission_denied' },
+        });
+      }
+    }
+    expect(readFileSync(key, 'utf8')).toBe('private');
+  });
+
+  it('leaves a person’s own requests as they were', async () => {
+    const res = await ask({ op: 'read', path: at('repo', 'notes.md') }, { patchHome });
+    expect(res).toMatchObject({ ok: true, path: at('repo', 'notes.md'), content: 'private' });
   });
 });

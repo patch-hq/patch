@@ -209,9 +209,11 @@ A run started by webhook text (a webhook job, a chat watch or a subscription: a 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - On Claude Code, its tool calls may name nothing in the Patch home but its own attachments and folders (`10-auth.md` § The authority of a turn, with what that cannot see).
 - It asks a person before it uses the signed-in browser on a site, once for the turn, and `patch_browser_state` asks every time, for its own open sites too (`02-host.md` § Browser).
+- It asks a person about every use of the computer's screen, mouse and keyboard, one call at a time, whatever that computer's screen mode (`02-host.md` § Screen control).
+- A tool a person switched on that reaches what is around them (wall screens and TVs, timers, the phone) is free in an ordinary turn. A restricted turn asks about each call, reads included, as it would for the same request over REST.
 - A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded (the folder's own only where it is trusted, `04-chats-and-folders.md` § Folder trust). Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
-- A delivery into an existing chat changes only that turn's mode. It waits for the running turn instead of joining it, and the process is not restarted, so what the chat already loaded stays loaded.
-- The restriction outlasts the restricted turn: it holds on that branch until the next prompted turn that is not restricted begins. A turn the agent opens by itself (a background task of its own finished) inherits it, as does a process it left running. A message that arrives during such a turn waits for its end instead of joining it, unless it is sent now. After a host restart this is read from the branch's ledger.
+- A delivery into an existing chat changes only that turn's mode. It waits for the running turn instead of joining it, and has an agent process of its own, resumed from the same session and replaced again when the restriction lifts. A person's message sent now ends it rather than wait for it.
+- The restriction outlasts the restricted turn: it holds on that branch until the next prompted turn that is not restricted begins. A turn the agent opens by itself (a background task of its own finished) inherits it. What the turn left running, a `patch_watch` command or a process of its shell, is restricted for as long as it runs, also after the restriction lifts and after a reboot runs it again: the token it calls the host with says so (§ Control IPC in `02-host.md`), and whatever such a call sends, starts or schedules is marked. A watch never runs in the chat's bypass mode. A message that arrives during such a turn waits for its end instead of joining it, unless it is sent now. After a host restart this is read from the branch's ledger.
 - A person's new message lifts it, as does a message whose sender keeps its own mark and has none (a job, another chat, a wake, a goal). Any other message is as restricted as the chat it lands in: one from a view, pad or MCP app, how a call ended, a session rotation, the Manager's finished-chat notes, and a person's retry.
 - What a restricted run remembers never joins the account's memories, and is gone when the restriction lifts (`02-host.md` § Claude Code settings).
 - A tool call names its chat and not its branch, so what a chat sends or schedules is marked while its active branch, or any branch with a process, is restricted.
@@ -222,7 +224,7 @@ A server from before `restricted` does not load a job or subscription that says 
 
 The server states the grant on each run as it leaves (`source.access: 'full'`). A host below wire protocol 21 would ignore the restriction, so it is never handed a restricted run: the run fails with an error saying to update the host.
 
-A restricted turn asks a person for every sensitive action, whatever the setting or the chat is always allowed (`10-auth.md` § Callers).
+A restricted turn asks a person for every sensitive action, whatever the setting or the chat is always allowed, and for all but three things in its own lineage (`10-auth.md` § Sensitive actions).
 
 ### What a restricted chat sends or schedules
 
