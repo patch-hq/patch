@@ -3194,6 +3194,8 @@ export const SharedSettings = z
     jobDefaultModel: z.string().min(1),
     /** The model a `patch_agent` child runs on unless the call names one; otherwise it follows its parent. */
     agentDefaultModel: z.string().min(1),
+    /** The model a chat an agent creates with `patch_spawn` runs on unless the call names one; absent, it runs on `defaultModel`. */
+    spawnDefaultModel: z.string().min(1).optional(),
     specialThreadModel: z.string().min(1),
     rotationEnabled: z.boolean(),
     rotationTime: TimeOfDay,
@@ -3693,6 +3695,8 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   jobDefaultModel: 'claude-opus-5',
   // Research and hoovering children do not need the parent's strongest model.
   agentDefaultModel: 'claude-sonnet-5-5',
+  // A chat an agent starts is usually a watcher or a side job, not the user's own work.
+  spawnDefaultModel: 'claude-sonnet-5-5',
   specialThreadModel: 'claude-sonnet-5',
   rotationEnabled: true,
   rotationTime: '02:00',

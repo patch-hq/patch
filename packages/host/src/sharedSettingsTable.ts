@@ -90,6 +90,7 @@ function table(d: SharedSettingsDeps): Entry[] {
     { always: true, apply: (n) => d.acpRegistry.setConfigured(n.acpAgents) },
     { always: true, apply: (n) => d.setDefaultModel(n.defaultModel) },
     { take: ['agentDefaultModel'] },
+    { take: ['spawnDefaultModel'] },
     { take: ['specialThreadModel'], apply: d.applySpecialThreadModel },
     { take: ['agentsCanCall'] },
     { take: ['voiceConfig'], log: ['voice config changed', 'voiceConfig'], apply: d.logVoiceGaps },

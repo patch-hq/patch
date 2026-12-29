@@ -117,6 +117,12 @@ export interface HostOptions {
    * child on its parent's model.
    */
   agentDefaultModel?: () => string | undefined;
+  /**
+   * The account's `spawnDefaultModel`: what a chat an agent starts with
+   * `patch_spawn` runs on when the call names no model. Unset leaves such a
+   * chat on `defaultModel`, like one the user starts.
+   */
+  spawnDefaultModel?: () => string | undefined;
   /** The account the user set for `folder` that can run `model`, if any (spec/10 § Folder accounts). */
   folderAccount?: (folder: string, model: string | undefined) => string | undefined;
   /**

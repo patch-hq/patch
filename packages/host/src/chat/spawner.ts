@@ -14,7 +14,7 @@ import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
 export type ChatSpawnerHost = ChatPart<
   'chatEvents' | 'goals' | 'permissionMode' | 'intake',
-  'defaultModel' | 'generateChatId' | 'hostId' | 'folderAccount'
+  'defaultModel' | 'spawnDefaultModel' | 'generateChatId' | 'hostId' | 'folderAccount'
 >;
 
 /** The chat was made but its goal could not be set; `chatId` names the chat that exists. */
@@ -156,7 +156,9 @@ export class ChatSpawner {
     // unattended job drifted with it.
     let model = req.model;
     if (host.opts.defaultModel) {
-      model = req.model ?? host.opts.defaultModel();
+      const agentDefault =
+        req.spawnedByChatId !== undefined ? host.opts.spawnDefaultModel?.() : undefined;
+      model = req.model ?? agentDefault ?? host.opts.defaultModel();
       if (model === undefined) {
         throw new NoModelCatalogueError(host.opts.hostId);
       }

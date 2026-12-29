@@ -23,6 +23,10 @@ const webAndDesktop = ['web'] as const;
 
 export const AGENT_ENTRIES = {
   'default-model': model({ path: 'defaultModel', label: 'Model for new chats' }),
+  'spawn-default-model': model({
+    path: 'spawnDefaultModel',
+    label: 'Model for chats agents start',
+  }),
   'permission-default': choice({
     path: 'permissionModeDefault',
     label: 'Permission mode',

@@ -77,6 +77,7 @@ const keysKept = (...kinds: string[]): string[] =>
 
 type Live = Pick<SharedSettings, KeptAs<'live'>> & {
   agentDefaultModel?: string;
+  spawnDefaultModel?: string;
   specialThreadModel?: string;
   webBotAuthEnabled: boolean;
   callCostLimits: CostLimits;
