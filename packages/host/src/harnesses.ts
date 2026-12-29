@@ -24,7 +24,7 @@ import {
   prepareClaudeSession,
   soundsLikeLostSession,
 } from './claudeAdapter.js';
-import { chatClaudeDir } from './claudeSessionStore.js';
+import { chatClaudeDir, restrictedClaudeConfig } from './claudeSessionStore.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import { toolsPromptForCodex } from './toolsPrompt.js';
 
@@ -79,6 +79,8 @@ export interface HarnessTraits {
   readonly prepareSession: (ctx: SessionContext) => Promise<void>;
   /** The private config dir the provider runs under for a chat, if it keeps one. */
   readonly configDir: (chatDir: string) => string | undefined;
+  /** The one it runs a restricted process under instead, made afresh for each. */
+  readonly restrictedConfig?: typeof restrictedClaudeConfig;
   /**
    * How a host with no probe of its own (tests, mostly) tells whether a
    * session still exists, for the default provider: the host wiring passes a
@@ -131,6 +133,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     turnRetrySafe: () => true,
     prepareSession: prepareClaudeSession,
     configDir: chatClaudeDir,
+    restrictedConfig: restrictedClaudeConfig,
     defaultSessionProbe: (root) =>
       createClaudeSessionProbe(root !== undefined ? { claudeProjectsRoot: root } : {}),
     sessionLost: isClaudeSessionInvalidError,

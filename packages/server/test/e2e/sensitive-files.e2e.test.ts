@@ -2,7 +2,7 @@
 
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { HOST, startWhole, type Whole } from './whole-host.js';
 
 let w: Whole;
@@ -57,6 +57,21 @@ it('makes a folder where the path leads, and says so', async () => {
   expect(shown(await w.app.answers('approve'))).toBe(join(real, 'new'));
   expect((await asked).status).toBe(200);
   expect(existsSync(join(real, 'new'))).toBe(true);
+});
+
+it('makes the folders above it too, and lists the folders in one', async () => {
+  const dir = join(w.folder, 'a', 'b', 'c');
+  const make = w.server(agent, 'POST', `/api/folders/create?hostId=${HOST}&dir=${dir}`).answer;
+  await w.app.answers('approve');
+  expect(await make).toMatchObject({
+    status: 200,
+    body: { dir, parent: dirname(dir), entries: [] },
+  });
+  mkdirSync(join(dirname(dir), '.hidden'));
+  writeFileSync(join(dirname(dir), 'file.txt'), '');
+  const listed = w.server(agent, 'GET', `/api/folders/browse?hostId=${HOST}&dir=${dirname(dir)}`);
+  await w.app.answers('approve');
+  expect((await listed.answer).body).toMatchObject({ entries: [{ name: 'c', path: dir }] });
 });
 
 it('is refused the computer’s key files in every mode, with no card, linked or not', async () => {

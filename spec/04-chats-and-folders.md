@@ -634,7 +634,9 @@ not registered first. The roots are what the picker OFFERS at the top level —
 the shortcuts to where you work — not a boundary on where you may go. Going up
 from a registered root returns to that shortcut list; going up from anywhere
 else is simply the parent, ending at `/`. A path that does not exist or cannot
-be read is still `folder_not_found`, never a listing of something else. The
+be read is still `folder_not_found`, never a listing of something else. An
+agent that names a folder to list or make is answered by the file service
+instead, which holds it to the folder's real path (`02-host.md` § Files). The
 client renders the tree with a breadcrumb of the current path and a "use this
 folder" action at any level. This is the mechanism behind the mobile/web folder
 browser (`15-design-mobile.md` § New chat flow); the flat published

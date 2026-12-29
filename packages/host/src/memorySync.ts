@@ -5,8 +5,8 @@
 //
 // - each chat's own, which its Claude process alone is told to use. What is
 //   changed there is that chat's doing, so this is the only place memories are
-//   reported from, and never while the chat is restricted (spec/08 § Outside
-//   content): the folder is then made afresh before the next unrestricted turn.
+//   reported from. A restricted process (spec/08 § Outside content) has a folder
+//   no other process is given, made afresh for it and never reported from.
 // - `~/.claude/projects/<folder>/memory/`, for Claude Code run outside Patch.
 //   Anything on the host can write there, so nothing is ever reported from it.
 //
@@ -46,7 +46,7 @@ interface Folder {
   project: string;
   /** Each file as last synced: the memory it is and the hash of its text. */
   files: Record<string, { id: string; hash: string }>;
-  /** A restricted turn has had this chat's folder, so what it holds is never reported. */
+  /** A restricted process has had it, so what it holds is never reported. */
   restricted?: true;
 }
 
@@ -183,10 +183,10 @@ export function createMemorySync(deps: MemorySyncDeps) {
   }
 
   /** A chat's folder, with the account's memories and nothing else in it. */
-  function makeAfresh(dir: string, project: string): void {
+  function makeAfresh(dir: string, folder: Folder): void {
     discard(dir);
     mkdirSync(dir, { recursive: true });
-    placeAll(dir, (manifest.chats[dir] = { project, files: {} }));
+    placeAll(dir, (manifest.chats[dir] = folder));
     save();
   }
 
@@ -274,35 +274,18 @@ export function createMemorySync(deps: MemorySyncDeps) {
     },
 
     /** A process is about to start for a chat in `cwd`: its folder is ready first. */
-    async open(dir: string, cwd: string): Promise<void> {
+    async open(dir: string, cwd: string, restricted: boolean): Promise<void> {
       const project = await keyOfFolder(cwd);
       share(encodeFolder(cwd), project);
       const left = manifest.chats[dir];
+      if (restricted) makeAfresh(dir, { project, files: {}, restricted });
       // One left holding changes the server has not answered is carried on with.
-      if (left?.project !== project || left.restricted || !existsSync(dir)) {
-        makeAfresh(dir, project);
+      else if (left?.project !== project || left.restricted || !existsSync(dir)) {
+        makeAfresh(dir, { project, files: {} });
       }
     },
 
     collect,
-
-    /** A restricted turn is about to have the folder. */
-    restrict(dir: string): void {
-      const chat = manifest.chats[dir];
-      if (chat === undefined || chat.restricted) return;
-      try {
-        collect(dir);
-      } finally {
-        chat.restricted = true;
-        save();
-      }
-    },
-
-    /** An unrestricted turn has begun: what a restricted one left is gone. */
-    lift(dir: string): void {
-      const chat = manifest.chats[dir];
-      if (chat?.restricted) makeAfresh(dir, chat.project);
-    },
 
     /** The process has gone, and the folder with it unless it holds changes the server has not answered. */
     close(dir: string): void {
@@ -318,7 +301,7 @@ export type MemorySync = ReturnType<typeof createMemorySync>;
 /** A backend whose chats each remember in a folder of their own, kept in step with the account's memories. */
 export function withMemorySync(
   backend: SdkBackend,
-  sync: Pick<MemorySync, 'open' | 'collect' | 'restrict' | 'lift' | 'close'>,
+  sync: Pick<MemorySync, 'open' | 'collect' | 'close'>,
   logger: Pick<Logger, 'error'>,
 ): SdkBackend {
   return {
@@ -326,7 +309,7 @@ export function withMemorySync(
     async openChatSession(opts) {
       const { memory } = opts;
       if (memory === undefined) return backend.openChatSession(opts);
-      const { dir } = memory;
+      const { dir, restricted } = memory;
       const failed = (err: unknown): void =>
         logger.error({ err, dir }, 'memory sync: a chat and the account are out of step');
       const attempt = (step: (dir: string) => unknown): void => {
@@ -337,25 +320,12 @@ export function withMemorySync(
         }
       };
       // A process taken over is already working in its folder.
-      if (!opts.durableTurn?.attach) await sync.open(dir, opts.cwd).catch(failed);
+      if (!opts.durableTurn?.attach) await sync.open(dir, opts.cwd, restricted).catch(failed);
       const session = await backend.openChatSession(opts);
-      /** Whether each message not yet begun is restricted: one sent "now" begins before those sent earlier. */
-      const sent = new Map<string, boolean>();
-      const send = session.send.bind(session);
-      session.send = (message) => {
-        const restricted = memory.restricted();
-        sent.set(message.uuid, restricted);
-        // Only restricting is done ahead: the turn a person's message cuts short may still be writing.
-        if (restricted) attempt(sync.restrict);
-        send(message);
-      };
       const subscribe = session.onEvent.bind(session);
       session.onEvent = (handler) =>
         subscribe((event) => {
-          if (event.type === 'started') {
-            attempt((sent.get(event.uuid) ?? memory.restricted()) ? sync.restrict : sync.lift);
-            sent.delete(event.uuid);
-          } else if (event.type === 'idle') attempt(sync.collect);
+          if (event.type === 'idle') attempt(sync.collect);
           else if (event.type === 'exited') attempt(sync.close);
           return handler(event);
         });
