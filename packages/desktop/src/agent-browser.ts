@@ -530,7 +530,8 @@ export class AgentBrowser {
       enableLargerThanScreen: true,
       webPreferences: { backgroundThrottling: false },
     });
-    holder.setOpacity(0);
+    // Not 0: Chromium on Linux draws nothing at 0, and a screenshot waits forever.
+    holder.setOpacity(0.001);
     holder.setIgnoreMouseEvents(true);
     if (process.platform === 'darwin') holder.setVisibleOnAllWorkspaces(true);
     holder.showInactive();
