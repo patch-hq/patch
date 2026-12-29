@@ -35,7 +35,8 @@ export function registerErrorEnvelope(app: FastifyInstance): void {
       reply.code(err.statusCode).send({ error: err.message ?? 'request error' });
       return;
     }
-    req.log.error({ err: err.message, stack: err.stack }, 'unhandled-server-error');
+    // The Error itself, not its message: the issue filer takes its message and stack from an Error.
+    req.log.error({ err }, 'unhandled-server-error');
     reply.code(500).send({ error: 'internal' });
   });
   app.setNotFoundHandler((req, reply) => {
