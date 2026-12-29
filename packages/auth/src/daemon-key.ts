@@ -2,7 +2,7 @@
 // credential, but with `surface_kind: 'daemon'` (out-of-band of SurfaceKind —
 // hosts are not surfaces). Persisted by the host as HOST_KEY_FILE in its home.
 
-import { SignJWT, jwtVerify, importJWK } from 'jose';
+import { SignJWT, errors, jwtVerify, importJWK } from 'jose';
 import { loadUserIdentity, privateKeyBytes, publicKeyBytes } from './identity.js';
 import { bytesToBase64Url } from './base64url.js';
 import { CredentialVerificationError } from './errors.js';
@@ -15,6 +15,8 @@ export interface DaemonKeyClaims {
   label: string;
   kind: 'daemon';
   iat: number;
+  /** Absent on the credential a host registers with: only one the host has shown it can renew runs out. */
+  exp?: number;
 }
 
 export interface MintDaemonKeyOptions {
@@ -22,6 +24,8 @@ export interface MintDaemonKeyOptions {
   hostId: string;
   label: string;
   now?: number;
+  /** Unix seconds. */
+  expiresAt?: number;
 }
 
 export async function mintDaemonKey(opts: MintDaemonKeyOptions): Promise<string> {
@@ -38,20 +42,26 @@ export async function mintDaemonKey(opts: MintDaemonKeyOptions): Promise<string>
 
   const iat = opts.now ?? Math.floor(Date.now() / 1000);
 
-  return new SignJWT({
+  const jwt = new SignJWT({
     daemon_id: opts.hostId,
     label: opts.label,
     kind: 'daemon',
   })
     .setProtectedHeader({ alg: 'EdDSA' })
     .setSubject(publicKey)
-    .setIssuedAt(iat)
-    .sign(key);
+    .setIssuedAt(iat);
+  if (opts.expiresAt !== undefined) jwt.setExpirationTime(opts.expiresAt);
+  return jwt.sign(key);
 }
 
 export async function verifyDaemonKey(
   credential: string,
-  opts: { userPublicKey: string; now?: number },
+  opts: {
+    userPublicKey: string;
+    now?: number;
+    /** Accept one whose `exp` has passed, its signature still checked. The caller then asks for the host's proof. */
+    allowExpired?: boolean;
+  },
 ): Promise<DaemonKeyClaims> {
   const key = await importJWK(
     { kty: 'OKP', crv: 'Ed25519', x: bytesToBase64Url(publicKeyBytes(opts.userPublicKey)) },
@@ -66,7 +76,11 @@ export async function verifyDaemonKey(
     });
     payload = result.payload;
   } catch (err) {
-    throw new CredentialVerificationError((err as Error).message);
+    // jose checks the signature before the claims, so an expiry error's payload is authentic.
+    if (!(opts.allowExpired && err instanceof errors.JWTExpired)) {
+      throw new CredentialVerificationError((err as Error).message);
+    }
+    payload = err.payload;
   }
 
   if (payload.sub !== opts.userPublicKey) {
@@ -93,5 +107,6 @@ export async function verifyDaemonKey(
     label,
     kind: 'daemon',
     iat: payload.iat,
+    ...(payload.exp !== undefined ? { exp: payload.exp } : {}),
   };
 }

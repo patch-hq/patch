@@ -28,6 +28,11 @@ function withoutSpendIds({ spendIds: _forHost, ...bedrock }: ClaudeBedrock): Cla
 
 /** The first protocol on which a host asks for each credential as it uses it. */
 const HELD_PROTOCOL = 21;
+/**
+ * The first protocol on which every host names the chat an agent's request comes from. A request from an
+ * older one cannot be told from the host's own, so its agents are kept to their own chats by the switch it knows.
+ */
+const NAMES_ASKING_CHAT_PROTOCOL = 22;
 
 export class Snapshots {
   private readonly changeListeners = new Set<() => void>();
@@ -287,11 +292,15 @@ export class Snapshots {
       ),
     };
     const elsewhere = sharedSecrets.claude.filter((a) => !forHost.claude.includes(a));
+    const settings = this.store.current();
+    if ((this.store.opts.hostProtocol(hostId) ?? 0) < NAMES_ASKING_CHAT_PROTOCOL) {
+      settings.agentsControlChats = false;
+    }
     const header = {
       type: 'settings.snapshot' as const,
       hostId,
       version: this.store.version,
-      settings: this.store.current(),
+      settings,
       ...(elsewhere.length > 0
         ? { claudeHeldElsewhere: elsewhere.map((a) => ({ id: a.id, label: a.label })) }
         : {}),

@@ -7,13 +7,13 @@
 
 import * as ed from '@noble/ed25519';
 import { deviceKeyProofMessage, renewalProofMessage } from '@patch/wire';
-import { base64UrlToBytes } from './base64url.js';
+import { base64UrlToBytes, bytesToBase64Url } from './base64url.js';
 import {
   mintSurfaceCredential,
   verifySurfaceCredential,
   type SurfaceCredentialClaims,
 } from './jwt.js';
-import { publicKeyBytes } from './identity.js';
+import { privateKeyBytes, publicKeyBytes } from './identity.js';
 
 /** How far the proof's time may sit from the server's, either way. */
 export const RENEWAL_PROOF_WINDOW_SECONDS = 300;
@@ -92,6 +92,34 @@ function signedBy(publicKey: string, message: string, signature: string): boolea
   } catch {
     return false;
   }
+}
+
+/** What a host sends to show that the credential it presents is its own (`hello.hostProof`). */
+export interface HostProof {
+  /** Unix seconds the host signed. */
+  at: number;
+  /** Ed25519 signature of renewalProofMessage(credential, at), base64url. */
+  signature: string;
+}
+
+export function signHostProof(
+  credential: string,
+  privateKey: string,
+  at: number = Math.floor(Date.now() / 1000),
+): HostProof {
+  const message = new TextEncoder().encode(renewalProofMessage(credential, at));
+  return { at, signature: bytesToBase64Url(ed.sign(message, privateKeyBytes(privateKey))) };
+}
+
+/** Whether `proof` was made over `credential` just now, with the key the host registered. */
+export function hostProofHolds(
+  proof: HostProof,
+  opts: { credential: string; publicKey: string; now: number },
+): boolean {
+  return (
+    Math.abs(opts.now - proof.at) <= RENEWAL_PROOF_WINDOW_SECONDS &&
+    signedBy(opts.publicKey, renewalProofMessage(opts.credential, proof.at), proof.signature)
+  );
 }
 
 /** Why binding a device key was refused. */

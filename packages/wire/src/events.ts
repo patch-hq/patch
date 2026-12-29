@@ -11570,6 +11570,14 @@ export const HelloEvent = z
      */
     outboxEpoch: z.string().min(1).max(64).optional(),
     /**
+     * A host's proof that `auth` is its own: its signature, with the key it registered, over
+     * `renewalProofMessage(auth, at)` (spec/10 § Renewal). Only a host sends it.
+     */
+    hostProof: z
+      .object({ at: z.number().int(), signature: z.string().min(1) })
+      .strict()
+      .optional(),
+    /**
      * Who this surface is, stated on every connect (spec/10 § Surface linking):
      * the device's fixed id and its own name ("Fairphone 4", the computer's
      * name, "Chrome on Mac"). The server updates the surface's record in place
@@ -11821,6 +11829,8 @@ export const AuthOkEvent = z
     serverVersion: z.string().min(1).optional(),
     /** Sent to a host by a server that moves and acts on calls (`patch.call_switch`, `patch.call_action`). */
     callMoves: z.boolean().optional(),
+    /** A fresh credential for a host that proved the one it showed is its own; it uses this one from now on. */
+    hostCredential: z.string().min(1).optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current

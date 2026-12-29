@@ -13,7 +13,7 @@ export interface ServerMoveDeps {
   hostId: string;
   hostName: string;
   patchHome: string;
-  daemonKey: string;
+  daemonKey: () => string;
   endpoint: ServerEndpoint;
   logger: Logger;
   /** Where a server taken over is installed; `~/.patch-server` unless told otherwise. */
