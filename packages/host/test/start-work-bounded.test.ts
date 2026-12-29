@@ -110,7 +110,7 @@ describe('cleanup with many chats', () => {
     daemon.startup.hydrate();
     expect(daemon.chatState.list()).toHaveLength(0);
 
-    const blockMs = await longestBlockMs(() => daemon.cleanup.sweepWorktrees(1));
+    const blockMs = await longestBlockMs(() => daemon.cleanup.sweepWorktrees());
 
     const opened = daemon.chatState.list().length;
     console.info(
@@ -128,12 +128,12 @@ describe('cleanup with many chats', () => {
     daemon.startup.hydrate();
     let walks = 0;
     const real = daemon.cleanup.sweepWorktrees.bind(daemon.cleanup);
-    daemon.cleanup.sweepWorktrees = (days) => {
+    daemon.cleanup.sweepWorktrees = () => {
       walks += 1;
-      return real(days);
+      return real();
     };
     // The once-per-process guard lives in the snapshot host (index-main.test.ts drives it).
-    await daemon.cleanup.sweepWorktrees(1);
+    await daemon.cleanup.sweepWorktrees();
     expect(walks).toBe(1);
     daemon.shutdown();
   }, 300_000);

@@ -150,30 +150,4 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
     });
     expect(api.setPreferences).not.toHaveBeenCalled();
   });
-
-  it('cleanup: a day count writes, and switching it off writes 0 (Never)', async () => {
-    vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
-    }));
-    const r = renderRN(<SettingsPageView pageId="chats" />);
-    mounted.push(r);
-    await flush();
-    const get = (id: string) => findHost(r.root, byTestId(id));
-    expect(get('cleanup-period-days').props.value).toBe('30');
-    await actAsync(async () => {
-      get('cleanup-period-days').props.onChangeText('14');
-      await flush();
-    });
-    await actAsync(async () => {
-      get('cleanup-period-days').props.onBlur();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 14 });
-    vi.mocked(api.setPreferences).mockClear();
-    await actAsync(async () => {
-      get('cleanup-period-days-on').props.onValueChange(false);
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 0 });
-  });
 });

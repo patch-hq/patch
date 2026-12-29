@@ -135,8 +135,8 @@ describe('number rows', () => {
 
   it('turn a value with an off setting on and off with its switch', async () => {
     const r = await open('chats');
-    await actAsync(() => get(r, 'cleanup-period-days-on').props.onValueChange(false));
-    expect(saved()).toHaveBeenCalledWith({ cleanupPeriodDays: 0 });
+    await actAsync(() => get(r, 'archived-session-history-days-on').props.onValueChange(false));
+    expect(saved()).toHaveBeenCalledWith({ archivedSessionHistoryDays: 0 });
   });
 });
 

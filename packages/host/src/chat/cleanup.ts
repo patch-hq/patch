@@ -108,8 +108,8 @@ export class ChatCleanup {
    * Startup cleanup: sweep the idle, clean, pushed worktrees of any location that chats left behind. No chat is
    * removed. The folder of a chat used since the cutoff, or holding work, stays.
    */
-  async sweepWorktrees(periodDays: number): Promise<WorktreeSweepResult> {
-    const cutoff = cutoffMs(Date.now(), Math.min(periodDays, WORKTREE_IDLE_DAYS));
+  async sweepWorktrees(): Promise<WorktreeSweepResult> {
+    const cutoff = cutoffMs(Date.now(), WORKTREE_IDLE_DAYS);
     const folders = new Set<string>();
     const working = new Set<string>();
     await this.eachChat((state) => {

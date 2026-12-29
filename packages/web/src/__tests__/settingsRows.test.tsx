@@ -87,11 +87,11 @@ describe('number row', () => {
   });
 
   it('a number with an off value has its own switch: off writes that value, on writes a usable one', () => {
-    loadShared({ settings: { cleanupPeriodDays: 30 } });
+    loadShared({ settings: { archivedSessionHistoryDays: 30 } });
     const spy = spySave();
-    rows('cleanup-period-days');
-    fireEvent.click(screen.getByTestId('cleanup-period-days-on'));
-    expect(spy).toHaveBeenCalledWith({ cleanupPeriodDays: 0 });
+    rows('archived-session-history-days');
+    fireEvent.click(screen.getByTestId('archived-session-history-days-on'));
+    expect(spy).toHaveBeenCalledWith({ archivedSessionHistoryDays: 0 });
   });
 });
 

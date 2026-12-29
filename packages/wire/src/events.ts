@@ -2995,9 +2995,6 @@ export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
 export const DICTATION_PAUSE_CHOICES = ['2', '3', '5', '8', '10', '15'] as const;
 
-/** Same default as Claude Code's `cleanupPeriodDays`. */
-export const DEFAULT_CLEANUP_PERIOD_DAYS = 30;
-
 /**
  * What happens after a turn meets a TEMPORARY limit (spec/10 § When an account
  * hits a limit). The turn always pauses visibly with the reset time first; then
@@ -3390,7 +3387,7 @@ export const SharedSettings = z
      * configuration and writes nothing for a setting that is absent.
      */
     providerSettings: z.record(z.string(), z.record(z.string(), z.number())),
-    /** Days of inactivity after which a host removes clean, fully pushed agent worktrees at startup, three at most. A host from before chats were kept forever also deletes chats idle this long. 0 means never. */
+    /** Retired: a host ignores it. Still sent because a host from before chats were kept forever requires it, and deletes chats idle this many days; 0 means never. */
     cleanupPeriodDays: z.number().int().min(0).max(3650),
     /** Days an archived chat keeps the provider's own session data (its memory of the chat) before a host clears it, at startup. Patch's record of the chat is always kept. 0 means forever: nothing is cleared. */
     archivedSessionHistoryDays: z.number().int().min(0).max(3650).default(0),
@@ -3724,7 +3721,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   shareAppVersions: false,
   permissionModeDefault: 'auto',
   providerSettings: {},
-  cleanupPeriodDays: DEFAULT_CLEANUP_PERIOD_DAYS,
+  cleanupPeriodDays: 30,
   archivedSessionHistoryDays: 0,
   autoJobs: { ...DEFAULT_AUTO_JOBS },
   snoozeMorningHour: 9,

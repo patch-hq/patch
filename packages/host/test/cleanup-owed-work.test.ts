@@ -67,7 +67,7 @@ describe('clean-up leaves a chat that owes work, even when the live list misses 
     const { store, twoChatsOneOwing } = setup();
     const { daemon, quiet, owing } = await twoChatsOneOwing();
 
-    await daemon.cleanup.sweepWorktrees(1);
+    await daemon.cleanup.sweepWorktrees();
 
     for (const id of [quiet, owing]) expect(existsSync(chatDirOf(store, id))).toBe(true);
     expect(daemon.chatState.loaded(owing)).toBeUndefined();
@@ -85,7 +85,7 @@ describe('clean-up leaves a chat that owes work, even when the live list misses 
     git('worktree', 'add', '-q', tree, '--detach');
     store.update(owing, (m) => ({ ...m, folder: tree }));
 
-    const worktrees = await daemon.cleanup.sweepWorktrees(1);
+    const worktrees = await daemon.cleanup.sweepWorktrees();
 
     expect(worktrees.kept).toMatchObject([{ path: tree, reason: 'chat still active' }]);
     expect(existsSync(tree)).toBe(true);

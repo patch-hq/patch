@@ -152,32 +152,19 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     applySpeechEngine: () => voice.speech()?.stt.repick(),
     logVoiceGaps: voice.logGaps,
   });
-  // Once per host start, on the first settings snapshot (which carries the periods).
-  const runStartupCleanup = (settings: {
-    cleanupPeriodDays: number;
-    archivedSessionHistoryDays: number;
-  }): void => {
-    const { cleanupPeriodDays, archivedSessionHistoryDays } = settings;
-    const valid = (days: number): boolean => Number.isInteger(days) && days >= 1;
-    if (cleanupPeriodDays === 0) {
-      logger.info('startup cleanup off: cleanupPeriodDays is 0 (never)');
-    } else if (!valid(cleanupPeriodDays)) {
-      logger.error(
-        { period: cleanupPeriodDays },
-        'startup cleanup skipped: server sent no valid cleanupPeriodDays',
-      );
-    } else {
-      void d
-        .daemon()
-        .cleanup.sweepWorktrees(cleanupPeriodDays)
-        .then((r) =>
-          logger.info({ worktrees: r.removed.length, kept: r.kept.length }, 'startup cleanup done'),
-        )
-        .catch((err) => logger.error({ err }, 'startup cleanup failed'));
-    }
+  // Once per host start, on the first settings snapshot (which carries the period).
+  const runStartupCleanup = (settings: { archivedSessionHistoryDays: number }): void => {
+    void d
+      .daemon()
+      .cleanup.sweepWorktrees()
+      .then((r) =>
+        logger.info({ worktrees: r.removed.length, kept: r.kept.length }, 'startup cleanup done'),
+      )
+      .catch((err) => logger.error({ err }, 'startup cleanup failed'));
+    const { archivedSessionHistoryDays } = settings;
     if (archivedSessionHistoryDays === 0) {
       logger.info('startup session history clear off: archivedSessionHistoryDays is 0 (forever)');
-    } else if (!valid(archivedSessionHistoryDays)) {
+    } else if (!Number.isInteger(archivedSessionHistoryDays) || archivedSessionHistoryDays < 1) {
       logger.error(
         { period: archivedSessionHistoryDays },
         'startup session history clear skipped: server sent no valid archivedSessionHistoryDays',
