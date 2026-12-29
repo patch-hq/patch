@@ -775,12 +775,15 @@ Storage. The opaque origin makes `localStorage` throw, so the server injects a
 shim at the top of every served HTML artifact that replaces `localStorage` with
 a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
-written back (debounced, and on `pagehide`) with `PUT
+written back (debounced, and on `pagehide`) with `POST
 /api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
-was opened with. Saving needs a bearer or a link with save
+was opened with. A save holds only the keys that page changed, null for one it
+removed, and the server merges them into the state, so one device's save never
+undoes another's. `PUT` replaces the whole state; pages opened before saves were
+merged still send it. Saving needs a bearer or a link with save
 scope; a page opened by a link that only reads (a share link, or the one a
 surface shows it with) is served a shim that
-keeps its state for the visit and never calls the server, and a `PUT` with such
+keeps its state for the visit and never calls the server, and a save with such
 a link is a 403 `link_read_only`. State is per artifact (shared by every link
 to it), a JSON object of strings capped at 512 KB; a failed save is logged to
 the console and fires a `storage-error` event on `window`, never swallowed.
@@ -801,7 +804,8 @@ the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
 returns: a `?link=` (`01-server.md` § Links) with save scope that lasts a day: it reads
-the page and keeps the page's state, and cannot act for the user. The page can read its
+the page and keeps the page's state, and cannot act for the user. A screen the owner has not
+said trusts everyone is given one that only reads (`16-voice-device.md` § Screens). The page can read its
 own link, which is why it is short; a page open as it runs out asks for the next, from the
 surface that shows it (`patch:artifact-relink`) or, in a tab of its own, by loading the bare
 address again.
@@ -879,7 +883,8 @@ Templates (`/artifacts/templates`) are pages kept with example data for any chat
 make artifacts from. A template's own page shows its picture, what was made from it, a
 bin and one button, Open in chat, which starts a chat in the folder the template came
 from with the template passed in, whose agent asks what to do with it. Nothing about a
-template is edited by hand. Deleting one asks first and leaves the artifacts made from
+template is edited by hand, and what is done on its page is not kept: every link and
+credential only reads it. Deleting one asks first and leaves the artifacts made from
 it. The agent has `patch_template_list`, `patch_template_use` (copies the page and data
 into the chat's folder, refusing to overwrite) and `patch_template_save`. The chat
 whose agent saved a template replaces it unasked, and so does an app a person drives. Any
@@ -981,7 +986,7 @@ Access. The editor and the Pad's files load in a frame that cannot attach a bear
 
 Offline. The editor opens and keeps the edits it holds; a Pad's design does not render offline, deliberately, because a sandboxed frame is outside the service worker, so the stage says "Opens when you're back online" and the design loads when the connection returns.
 
-Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A share is the Pad's address with a link that may only read, lasting thirty days, shown with Copy and New link. It opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design is served as it is to its owner: sandboxed into an opaque origin, with the same frame half, which here only reports links, pinches and whether the page scrolls. Sharing again while a share is live keeps its link; once it has expired the Pad reads as not shared, and sharing makes a new one. New link and Only me move the Pad's revocation counter, shared or not, which ends every link to the Pad made before, the editor's included (the surface loads the new one). Setting it needs a surface bearer. A share that had an `/api/shared/<token>/` or `/api/shared/<id>/` address keeps it as a redirect to its link, for thirty days from the server update that gave shares an expiry.
+Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A share is the Pad's address with a link that may only read, lasting thirty days, shown with Copy and New link. It opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design is served as it is to its owner: sandboxed into an opaque origin, with the same frame half, which here only reports links, pinches and whether the page scrolls. Sharing again while a share is live keeps its link; once it has expired the Pad reads as not shared, and sharing makes a new one. New link and Only me move the Pad's revocation counter, shared or not, which ends every link to the Pad made before, the editor's included (the surface loads the new one). Setting it needs a surface bearer. A share with an `/api/shared/<token>/` address keeps it as a redirect to its link until the share expires; a Pad's id, which can be guessed, is never such an address.
 
 Screen capture. "Capture this screen" (⌘⇧K; a shake on the phone) files the screen for the chat that is open, or was last. `patch_capture_screen` gives a chat the newest one filed for it or for a chat in its lineage (`10-auth.md` § Callers), and no other. The photograph of a screen other than the one on show is taken by loading that route in an off-screen frame of the app with a throwaway layout that persists nothing and marks nothing read, which is why the app may be framed by its own origin.
 

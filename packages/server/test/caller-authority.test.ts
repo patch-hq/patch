@@ -254,6 +254,14 @@ describe('each kind of caller', () => {
       ['POST', '/api/voice/direct/turn', 'POST /api/voice/direct/turn'],
       ['PUT', '/api/issue-reporting', 'PUT /api/issue-reporting'],
       ['POST', '/api/issue-reports', 'POST /api/issue-reports'],
+      // What lets agents do more on a computer is a person's to turn on.
+      ['POST', '/api/chats/c1/trust-folder', 'POST /api/chats/:id/trust-folder'],
+      ['PUT', '/api/browser-use/host-a/screen-mode', 'PUT /api/browser-use/:hostId/screen-mode'],
+      [
+        'POST',
+        '/api/browser-use/host-a/open-permission',
+        'POST /api/browser-use/:hostId/open-permission',
+      ],
     ] as const) {
       const refused = await call(cli, method, url, {});
       expect(refused.statusCode, route).toBe(403);

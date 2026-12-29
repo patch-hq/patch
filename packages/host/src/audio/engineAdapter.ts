@@ -62,11 +62,8 @@ export interface CallDeps {
 
 /** What asked for a reply, which its tool calls are judged by. */
 export interface ReplyFor {
-  /**
-   * The person's own words. False when Patch had the voice speak: about what an agent wrote or a waiting approval,
-   * or to read a text out.
-   */
-  spoken: boolean;
+  /** Whether it is the person's (`WhoseReply`), from an engine that knows which reply it is; the call's own reading otherwise. */
+  spoken?: boolean;
   /** Who said them, from an engine that asks for its replies. */
   asked?: SpeakerStamp | undefined;
 }

@@ -190,13 +190,14 @@ describe('pad sharing', () => {
     }
   });
 
-  it('a share stored with a token or as public keeps its `/api/shared/` address for thirty days', async () => {
-    const { built, id, auth, share } = await setup();
+  it('a share keeps the `/api/shared/` address its random token gave it until it expires, and none by its id', async () => {
+    const { built, id, auth } = await setup();
     try {
       const record = join(dir, 'pads', id, 'pad.json');
       const stored = JSON.parse(readFileSync(record, 'utf8'));
       const token = 'ab'.repeat(16);
-      writeFileSync(record, JSON.stringify({ ...stored, share: { mode: 'link', token } }));
+      const exp = Date.now() + 30 * 24 * 3600 * 1000;
+      writeFileSync(record, JSON.stringify({ ...stored, share: { mode: 'link', token, exp } }));
       const moved = await built.app.inject({ method: 'GET', url: `/api/shared/${token}/` });
       expect(moved.statusCode).toBe(302);
       const to = moved.headers.location as string;
@@ -219,13 +220,14 @@ describe('pad sharing', () => {
         Date.now = realNow;
       }
 
-      writeFileSync(record, JSON.stringify({ ...stored, share: { mode: 'public' } }));
-      const byId = await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` });
-      expect(byId.statusCode).toBe(302);
-      await share({ share: 'private' });
-      expect(
-        (await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` })).statusCode,
-      ).toBe(401);
+      // Nor for a public one, whose id is its name and can be guessed; and reading a share does not renew it.
+      for (const old of [{ mode: 'public' }, { mode: 'public', exp, token: id }]) {
+        const before = JSON.stringify({ ...stored, share: old });
+        writeFileSync(record, before);
+        const byId = await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` });
+        expect(byId.statusCode).toBe(401);
+        expect(readFileSync(record, 'utf8')).toBe(before);
+      }
     } finally {
       await built.app.close();
     }

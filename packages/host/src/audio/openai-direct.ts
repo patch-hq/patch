@@ -80,11 +80,6 @@ class OpenAIDirectAdapter implements EngineAdapter {
    * the chat reads in order (what was said, then what was answered).
    */
   private readonly heldReplies = new Map<string, AudioDirectTranscriptEvent>();
-  /**
-   * A text the user did not say is with the provider: `given` to the surface, or `answered`, once a reply has begun
-   * since. The user speaking after that is what the next reply is for; before it, which is first is not known.
-   */
-  private unasked?: 'given' | 'answered' | undefined;
   /** Texts to read out, until nobody is talking. */
   private toRead: string[] = [];
 
@@ -172,6 +167,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
   }
 
   speakAbout(text: string): void {
+    this.host.whose.given();
     this.say(text, false);
   }
 
@@ -214,10 +210,9 @@ class OpenAIDirectAdapter implements EngineAdapter {
       else this.host.call.approval.drop();
     }
     this.host.noteState(next);
-    if (next === 'transcribing') {
-      this.host.userSpeaking();
-      if (this.unasked === 'answered') this.unasked = undefined;
-    } else if (next !== 'listening' && this.unasked === 'given') this.unasked = 'answered';
+    if (next === 'transcribing') this.host.userSpeaking();
+    else if (next === 'listening') this.host.whose.ended();
+    else this.host.whose.began();
     this.readOut();
     if (next !== 'connecting' && !this.host.live) this.host.attachCall();
     else this.host.call.flush();
@@ -231,9 +226,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
     } catch {
       /* the tool reports the missing arguments itself */
     }
-    const { result } = await this.host.callTool(frame.name, args, {
-      spoken: this.unasked === undefined,
-    });
+    const { result } = await this.host.callTool(frame.name, args);
     if (this.host.closed || this.host.failure.fatal) return;
     this.deps.sendAudio({
       type: 'audio.direct_tool_result',
@@ -297,12 +290,13 @@ class OpenAIDirectAdapter implements EngineAdapter {
   }
 
   private readOut(): void {
-    if (this.toRead.length > 0 && this.isIdle()) this.say(this.toRead.shift()!, true);
+    if (this.toRead.length === 0 || !this.isIdle()) return;
+    this.host.whose.given();
+    this.say(this.toRead.shift()!, true);
   }
 
-  /** Have the voice reply to a text the user did not say. The call is not quiet again until the surface says so. */
+  /** Have the voice reply to `text`. The call is not quiet again until the surface says so. */
   private say(text: string, verbatim: boolean): void {
-    this.unasked = 'given';
     this.host.noteState('thinking');
     this.deps.sendAudio({
       type: 'audio.direct_say',

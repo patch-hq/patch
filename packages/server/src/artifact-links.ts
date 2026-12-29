@@ -2,9 +2,9 @@
 //
 // A page loads in a frame or a browser tab that cannot attach a bearer, so access
 // rides in the query string:
-//   - `?link=`: a link from `links.ts`. A signed-in browser that opened the bare
-//     address is given one that may also save the page's state, but not act for
-//     the user; "anyone with the link" sharing gives one that may only read.
+//   - `?link=`: a link from `links.ts`. Whoever `maySave` allows is given one that
+//     may also save the page's state, but not act for the user; anyone else, and
+//     "anyone with the link" sharing, one that may only read.
 // The bare address carries neither, so it needs sign-in: a surface asks for a
 // link with its credential before it loads one.
 
@@ -12,6 +12,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { TEMPLATES } from './artifact-library.js';
+import type { Caller } from './caller/caller.js';
 import { createLinks, type LinkRefusal, type LinkScope } from './links.js';
 import type { SealedStore } from './sealed-store.js';
 import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
@@ -49,6 +51,12 @@ export function loadLinkSecret(secrets: SealedStore): Buffer {
   return secret;
 }
 
+export function refusalCode(
+  refused: Extract<ArtifactAccess, { refused: string }>['refused'],
+): string {
+  return refused === 'unauthenticated' ? refused : `link_${refused}`;
+}
+
 export function artifactPath(chatId: string, artifactId: string): string {
   return `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}`;
 }
@@ -62,8 +70,8 @@ export interface ArtifactLinks {
   /** The address with a read link on it, for a surface's image, video or download. */
   readUrl(chatId: string, artifactId: string, expiresAt: number): string;
   /**
-   * What the request may do: a signed-in caller may write, a link has its own scope. A credential
-   * that is presented must be good: a link does not rescue it.
+   * What the request may do: a signed-in caller may write, a link has its own scope, and a template
+   * is only ever read. A credential that is presented must be good: a link does not rescue it.
    */
   access(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
@@ -80,6 +88,7 @@ export interface ArtifactLinks {
   registerRoutes(
     app: FastifyInstance,
     exists: (chatId: string, artifactId: string) => boolean,
+    maySave: (caller: Caller) => boolean,
   ): void;
 }
 
@@ -142,7 +151,7 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
   ): ArtifactAccess {
     if (req.headers.authorization !== undefined) {
       return req.caller.scopes.includes('account')
-        ? { scope: 'write' }
+        ? { scope: chatId === TEMPLATES ? 'read' : 'write' }
         : { refused: 'unauthenticated' };
     }
     const { link } = req.query;
@@ -153,7 +162,7 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
       readShare(chatId, artifactId).rev,
       Date.now(),
     );
-    if ('scope' in verdict) return verdict;
+    if ('scope' in verdict) return chatId === TEMPLATES ? { scope: 'read' } : verdict;
     return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
   }
 
@@ -172,6 +181,7 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
   function registerRoutes(
     app: FastifyInstance,
     exists: (chatId: string, artifactId: string) => boolean,
+    maySave: (caller: Caller) => boolean,
   ): void {
     type Req = FastifyRequest<{ Params: { chatId: string; artifactId: string } }>;
     /** A real artifact, or the reply already sent. */
@@ -189,8 +199,9 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
         if (!guard(req, reply)) return reply;
         const { chatId, artifactId } = req.params;
         const { rev } = readShare(chatId, artifactId);
+        const scope = maySave(req.caller) ? 'save' : 'read';
         return reply.send({
-          url: linkUrl(chatId, artifactId, 'save', Date.now() + VIEW_TTL_MS, rev),
+          url: linkUrl(chatId, artifactId, scope, Date.now() + VIEW_TTL_MS, rev),
         });
       },
     );

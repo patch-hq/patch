@@ -5,14 +5,14 @@
 /** Where a page's `localStorage` is kept between visits. */
 export interface SavedStorage {
   state: Record<string, string>;
-  /** PUT with the whole map as JSON whenever it changes; null when the page may not save. */
+  /** POSTed the keys the page changed, null for one it removed; null when the page may not save. */
   url: string | null;
 }
 
 /**
  * A script block replacing `window.localStorage` and `window.sessionStorage`
  * with synchronous maps. With `saved`, `localStorage` starts from its state and
- * is flushed to its url, if it has one, on change; a failed flush is logged, raised as a
+ * sends its url, if it has one, the keys this page changed; a failed flush is logged, raised as a
  * `storage-error` event on `window` and tried again. The same page open on another device is
  * drawn again when what it holds has changed, unless something is being typed
  * into it or takes the change itself (`patch.on('saved')`). A value the page changes by itself, before the user has touched it (a
@@ -25,17 +25,17 @@ export function storageShim(saved: SavedStorage | null): string {
   const persist =
     saved === null || saved.url === null
       ? 'var save=function(){};'
-      : `var url=${JSON.stringify(saved.url)}+location.search;var timer=null,busy=false,known=JSON.stringify(data),own={};
-function flush(){timer=null;busy=true;var body=JSON.stringify(data);fetch(url,{method:'PUT',headers:{'content-type':'text/plain'},body:body,keepalive:true}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);known=body}).catch(function(e){console.error('artifact storage save failed',e);window.dispatchEvent(new CustomEvent('storage-error',{detail:String(e)}));if(timer===null)timer=setTimeout(flush,3000)}).then(function(){busy=false})}
-var save=function(k,had){if(had&&!(navigator.userActivation&&navigator.userActivation.hasBeenActive))own[k]=1;if(timer===null)timer=setTimeout(flush,100)};
+      : `var url=${JSON.stringify(saved.url)}+location.search;var timer=null,busy=false,changed={},own={};
+function flush(){timer=null;busy=true;var sent=changed,body={};changed={};for(var k in sent)body[k]=Object.prototype.hasOwnProperty.call(data,k)?data[k]:null;fetch(url,{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify(body),keepalive:true}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status)}).catch(function(e){for(var k in sent)changed[k]=1;console.error('artifact storage save failed',e);window.dispatchEvent(new CustomEvent('storage-error',{detail:String(e)}));if(timer===null)timer=setTimeout(flush,3000)}).then(function(){busy=false})}
+var save=function(k,had){if(had&&!(navigator.userActivation&&navigator.userActivation.hasBeenActive))own[k]=1;changed[k]=1;if(timer===null)timer=setTimeout(flush,100)};
 function typing(){var a=document.activeElement;return !!a&&(a.isContentEditable||a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|range)$/.test(a.type)))}
 var again=null;function later(){clearTimeout(again);again=setTimeout(look,1000)}
-function look(){if(document.hidden)return;if(timer!==null||busy||typing()){later();return}fetch(url).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(function(t){if(t===known)return;if(timer!==null||busy||typing()){later();return}var next=JSON.parse(t),k,redraw=false;for(k in data)if(next[k]!==data[k]&&!own[k])redraw=true;for(k in next)if(next[k]!==data[k]&&!own[k])redraw=true;if(redraw&&window.dispatchEvent(new CustomEvent('patch-redraw',{cancelable:true}))){location.reload();return}for(k in data)delete data[k];for(k in next)data[k]=next[k];known=t;if(redraw)window.dispatchEvent(new CustomEvent('patch-saved'))}).catch(function(e){console.warn('artifact storage check failed',e)})}
+function look(){if(document.hidden)return;if(timer!==null||busy||typing()){later();return}fetch(url).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(function(next){if(timer!==null||busy||typing()){later();return}var k,redraw=false;for(k in data)if(next[k]!==data[k]&&!own[k])redraw=true;for(k in next)if(next[k]!==data[k]&&!own[k])redraw=true;if(redraw&&window.dispatchEvent(new CustomEvent('patch-redraw',{cancelable:true}))){location.reload();return}for(k in data)delete data[k];for(k in next)data[k]=next[k];if(redraw)window.dispatchEvent(new CustomEvent('patch-saved'))}).catch(function(e){console.warn('artifact storage check failed',e)})}
 addEventListener('patch-look',look);
 addEventListener('pagehide',function(){if(timer!==null){clearTimeout(timer);flush()}});`;
   return `<script>(function(){
 var data=${json};${persist}
-function make(map,persist){var api={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(map,k)?map[k]:null},setItem:function(k,v){k=String(k);v=String(v);var had=Object.prototype.hasOwnProperty.call(map,k);if(had&&map[k]===v)return;map[k]=v;persist(k,had)},removeItem:function(k){delete map[String(k)];persist()},clear:function(){for(var k in map)delete map[k];persist()},key:function(i){var ks=Object.keys(map);return i<ks.length?ks[i]:null}};
+function make(map,persist){var api={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(map,k)?map[k]:null},setItem:function(k,v){k=String(k);v=String(v);var had=Object.prototype.hasOwnProperty.call(map,k);if(had&&map[k]===v)return;map[k]=v;persist(k,had)},removeItem:function(k){k=String(k);if(!Object.prototype.hasOwnProperty.call(map,k))return;delete map[k];persist(k,false)},clear:function(){for(var k in map)api.removeItem(k)},key:function(i){var ks=Object.keys(map);return i<ks.length?ks[i]:null}};
 return new Proxy(api,{get:function(t,p){if(p==='length')return Object.keys(map).length;if(p in t)return t[p];return api.getItem(p)},set:function(t,p,v){api.setItem(p,v);return true},deleteProperty:function(t,p){api.removeItem(p);return true},has:function(t,p){return p in t||Object.prototype.hasOwnProperty.call(map,p)},ownKeys:function(){return Object.keys(map)},getOwnPropertyDescriptor:function(t,p){return Object.prototype.hasOwnProperty.call(map,p)?{value:map[p],enumerable:true,configurable:true,writable:true}:undefined}})}
 Object.defineProperty(window,'localStorage',{value:make(data,save),configurable:true});
 Object.defineProperty(window,'sessionStorage',{value:make({},function(){}),configurable:true});
@@ -51,7 +51,7 @@ export interface LiveSide {
   data: unknown;
   /** The page's own address, which its `live` stream hangs off. */
   base: string;
-  /** Whether what is done here is kept and may be sent: false for whoever only holds a share link. */
+  /** Whether what is done here is kept and may be sent: false for whoever holds a link that only reads. */
   acts: boolean;
 }
 
@@ -101,7 +101,7 @@ es.addEventListener('data',function(e){var d=JSON.parse(e.data);if(d.rev===side.
 es.addEventListener('saved',function(){window.dispatchEvent(new CustomEvent('patch-look'))});
 es.onerror=function(){close();dial=setTimeout(open,3000)}}
 function close(){clearTimeout(dial);if(es)es.close();es=null}
-function renew(){if(!side.acts||document.hidden||!navigator.onLine||typing()||!(ends-Date.now()<60000))return;ends=Date.now()+90000;if(surface())surface()({type:'patch:artifact-relink'});else location.replace(side.base)}
+function renew(){if(!side.acts&&!surface()||document.hidden||!navigator.onLine||typing()||!(ends-Date.now()<60000))return;ends=Date.now()+90000;if(surface())surface()({type:'patch:artifact-relink'});else location.replace(side.base)}
 document.addEventListener('visibilitychange',function(){if(document.hidden)close();else{open();renew()}});
 setInterval(renew,30000);
 addEventListener('online',function(){close();open()});

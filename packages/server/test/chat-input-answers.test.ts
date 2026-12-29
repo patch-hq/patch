@@ -1,5 +1,5 @@
 // A message that answers a decision card (spec/09 § `patch_decide`) is a person's: the server refuses it from an
-// app's words and from a screen, before it goes anywhere, and the sender gets its words back.
+// app's words and from anything but a person's own app, before it goes anywhere, and the sender gets its words back.
 
 import { describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
@@ -39,6 +39,7 @@ describe('an answer to a card', () => {
     ['an app’s words', 'web', { fromApp: { name: 'x' } as never }],
     ['what an open microphone heard', 'web', { spoken: true as const }],
     ['a screen', 'screen', {}],
+    ['a CLI', 'terminal', {}],
   ])('is refused as %s, and the sender is told which message', (_name, kind, extra) => {
     const { sent, sendToSurface } = deliver(kind, extra);
     expect(sent).toBeUndefined();
