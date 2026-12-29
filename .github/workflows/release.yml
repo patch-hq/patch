@@ -705,37 +705,18 @@ jobs:
           DECISION=$(node scripts/desktop-scope.mjs "$BASE")
           echo "Linux app: $DECISION (previous release ${PREV:-none}, last app build ${BASE:-none})"
           echo "build=$([ "$DECISION" = build ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      # The linux-x64 host build this release publishes, laid out where
-      # the desktop build looks for it (dist/host, as `pnpm build:host` leaves it).
+      # The linux-x64 host build this release publishes.
       - uses: actions/download-artifact@v4
         if: steps.scope.outputs.build == 'true'
         with:
           name: host-linux-x64
           path: dist/host
-      - name: Build the AppImage
+      - name: Build the AppImage, start it and check its size
         if: steps.scope.outputs.build == 'true'
         run: |
           set -euo pipefail
           mv dist/host/host-latest-linux-x64.json dist/host/host-latest.json
-          # The host's own installer, which build-host.mjs puts beside its builds
-          # and the app's server hands to `curl …/api/daemon/install.sh | sh`.
-          cp packages/host/installer/curl-install.sh dist/host/install.sh
-          pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
-          pnpm --filter @patch/desktop dist
-      - name: Check the AppImage starts and offers the first run
-        if: steps.scope.outputs.build == 'true'
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y --no-install-recommends xvfb >/dev/null
-          IMAGE=$(ls packages/desktop/release/Patch-*-x86_64.AppImage)
-          chmod +x "$IMAGE"
-          # The runner has no FUSE and its kernel refuses Chromium's sandbox to
-          # unprivileged users; neither applies to what is being checked here.
-          APPIMAGE_EXTRACT_AND_RUN=1 PATCH_SMOKE_HOME="$RUNNER_TEMP/smoke-home" \
-            xvfb-run -a node packages/desktop/scripts/smoke-first-run.mjs "$IMAGE" --no-sandbox
-      - name: Size budget
-        if: steps.scope.outputs.build == 'true'
-        run: node scripts/check-app-size.mjs packages/desktop/release/linux-unpacked 680
+          bash scripts/build-linux-app.sh dist/host
       - name: Collect the Linux desktop release
         if: steps.scope.outputs.build == 'true'
         run: |

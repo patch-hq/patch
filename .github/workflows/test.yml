@@ -76,6 +76,7 @@ jobs:
     outputs:
       slices: ${{ steps.plan.outputs.slices }}
       phone: ${{ steps.plan.outputs.phone }}
+      desktop: ${{ steps.plan.outputs.desktop }}
     steps:
       - uses: actions/checkout@v4
         id: code
@@ -125,6 +126,13 @@ jobs:
           phone=true
           [ -n "$SCOPE" ] || [ -n "$(git diff --name-only "$BASE...HEAD" -- "${native[@]}")" ] || phone=false
           echo "phone=$phone" >> "$GITHUB_OUTPUT"
+          # How the desktop app is packaged. A release builds the app itself (release.yml).
+          packaging=(packages/desktop/scripts packages/desktop/electron-builder.yml packages/desktop/package.json
+            scripts/build-linux-app.sh scripts/check-app-size.mjs scripts/build-server.mjs scripts/build-host.mjs
+            scripts/fetch-vendor.mjs pnpm-lock.yaml .github/workflows/test.yml)
+          desktop=false
+          [ -n "$SCOPE" ] || [ -z "$(git diff --name-only "$BASE...HEAD" -- "${packaging[@]}")" ] || desktop=true
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
 
   verify:
     name: ${{ matrix.slice.name }}
@@ -374,12 +382,49 @@ jobs:
           done
           exit 1
 
+  # A pull request that changes how the desktop app is packaged builds the Linux one as a
+  # release does: it starts, and is within its size. Without this the release is the first to know.
+  desktop:
+    needs: [plan]
+    if: needs.plan.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &desktop-code
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *desktop-code
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: workspace-build
+          path: .turbo/cache
+      - name: Build the host the app carries
+        run: |
+          set -euo pipefail
+          pnpm turbo build --filter=@patch/host... --output-logs=errors-only
+          node scripts/fetch-vendor.mjs --out="$RUNNER_TEMP/vendor" --targets=linux-x64
+          PATCH_BUILD_VENDOR="$RUNNER_TEMP/vendor" PATCH_BUILD_TARGETS=linux-x64 \
+            PATCH_BUILD_OUT="$RUNNER_TEMP/host" node scripts/build-host.mjs
+      - name: Build the AppImage, start it and check its size
+        run: bash scripts/build-linux-app.sh "$RUNNER_TEMP/host"
+
   # The one check branch protection looks at: green only when the plan and every
   # slice are. Reports on forks too, where the plan is skipped, so it is failed
   # rather than absent there. In a release run (workflow_call) the tests job's
   # own result already fails when any job here does, so this needs no runner there.
   tests:
-    needs: [plan, verify, tv, phone, root-install]
+    needs: [plan, verify, tv, phone, desktop, root-install]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -388,4 +433,5 @@ jobs:
           test "${{ needs.verify.result }}" = success || { echo "verify: ${{ needs.verify.result }}" >&2; exit 1; }
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
           test "${{ needs.phone.result }}" = "${{ needs.plan.outputs.phone == 'true' && 'success' || 'skipped' }}" || { echo "phone: ${{ needs.phone.result }}" >&2; exit 1; }
+          test "${{ needs.desktop.result }}" = "${{ needs.plan.outputs.desktop == 'true' && 'success' || 'skipped' }}" || { echo "desktop: ${{ needs.desktop.result }}" >&2; exit 1; }
           test "${{ needs.root-install.result }}" = success || { echo "root-install: ${{ needs.root-install.result }}" >&2; exit 1; }
