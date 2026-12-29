@@ -37,7 +37,7 @@ import { useRosterRows } from '../../src/stores/rosterIndex';
 import { fonts, radii, space, typography, useTheme } from '../../src/lib/theme';
 
 /** Fields a problem on which is shown at the foot of the form, as they have no field of their own on it. */
-const LOOSE: readonly FieldKey[] = ['timeout', 'loop', 'goals', 'form'];
+const LOOSE: readonly FieldKey[] = ['loop', 'goals', 'form'];
 
 export default function JobEditor(): React.ReactElement {
   const router = useRouter();
