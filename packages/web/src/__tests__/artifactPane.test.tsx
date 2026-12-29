@@ -140,6 +140,18 @@ describe('ArtifactPane', () => {
     await waitFor(() => expect(frame.src).toContain('link=again'));
   });
 
+  it('gives the page a new link when it says its own is running out', async () => {
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    vi.mocked(mediaApi.viewArtifact).mockResolvedValue({
+      url: `/api/chats/${chatId}/artifact/abc?link=again`,
+    });
+    const data = { type: 'patch:artifact-relink' };
+    const source = frame.contentWindow;
+    act(() => void window.dispatchEvent(new MessageEvent('message', { source, data })));
+    await waitFor(() => expect(frame.src).toContain('link=again'));
+  });
+
   it('shows why the server refused a link, and frames nothing', async () => {
     vi.mocked(mediaApi.viewArtifact).mockRejectedValue(new Error('artifact not found'));
     render(pane);

@@ -28,7 +28,7 @@ import { PageAskBar } from './PageAskBar';
 import { ArtifactSharePanel } from './ArtifactSharePanel';
 import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
-import { pageAskIn, pageLink, useLoadView, usePageAsks } from '@patch/client';
+import { asksForLink, pageAskIn, pageLink, useLoadView, usePageAsks } from '@patch/client';
 import { NotLoaded } from './NotLoaded';
 import { errorCopy } from '@patch/wire';
 import { absoluteUrl, isRelayed, servedUrl, useLocalUri, usePageUri } from '../lib/servedFile';
@@ -100,6 +100,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
       webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(answer)},'*');true;`),
     );
     if (asked) ask(asked);
+    if (asksForLink(said)) useArtifactViewerStore.setState({ rev: rev + 1 });
   };
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);

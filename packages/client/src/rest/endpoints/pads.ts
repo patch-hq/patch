@@ -62,9 +62,10 @@ function newPadId(name: string): string {
 }
 
 export const padsApi = {
-  /** File the screen on show for agents to read: a screenshot (`png`, base64) or the page as one HTML file. */
+  /** File the screen on show for one chat's agent to read: a screenshot (`png`, base64) or the page as one HTML file. */
   captureScreen: (body: {
     surface: 'web' | 'phone';
+    chatId: string;
     route: string;
     viewport: { width: number; height: number };
     png?: string;
