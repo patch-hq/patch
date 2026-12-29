@@ -3,7 +3,7 @@
 import type { Daemon } from '../chatRunner.js';
 import type { RemoteHost } from '../link/remoteHost.js';
 import type { Asking } from '../permission/asking.js';
-import { isRelated } from '../permission/reach.js';
+import { mayOnRelated } from '../permission/reach.js';
 import { runCallAction, type CallAction, type CallActionDeps } from './callAction.js';
 
 export interface AskOfCallDeps extends CallActionDeps {
@@ -12,9 +12,9 @@ export interface AskOfCallDeps extends CallActionDeps {
 }
 
 /**
- * The caller's own lineage is acted on here, and by the server's finding when this host runs no such call. Any
- * other chat, and any at all from a restricted caller, goes to the server at once, which asks the person, finds
- * the call and passes it back if it is here.
+ * What the caller does unasked in its lineage is done here, and by the server's finding when this host runs no
+ * such call. Any other chat, and any at all from a restricted caller, goes to the server at once, which asks the
+ * person, finds the call and passes it back if it is here.
  */
 export function createAskOfCall(d: AskOfCallDeps) {
   return async (
@@ -24,7 +24,7 @@ export function createAskOfCall(d: AskOfCallDeps) {
     asking: Asking,
   ): Promise<string> => {
     const viaServer = { sourceChatId, targetChatId, action };
-    if (asking.restricted || !isRelated(sourceChatId, targetChatId, d.daemon)) {
+    if (asking.restricted || !mayOnRelated(sourceChatId, targetChatId, 'chat.voice', d.daemon)) {
       return await d.callActionViaServer(viaServer, asking);
     }
     const here = await runCallAction({ targetChatId, action }, d);

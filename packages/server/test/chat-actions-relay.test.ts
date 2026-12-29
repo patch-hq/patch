@@ -730,7 +730,7 @@ describe('what an agent may do to another chat', () => {
         ['me', 'parent'],
         ['me', 'child'],
         ['me', 'sub'],
-        ['sub', 'me'],
+        ['sub', 'sub'],
       ]) {
         const h = off();
         const event = frame({ sourceChatId, targetChatId });
@@ -740,6 +740,15 @@ describe('what an agent may do to another chat', () => {
       }
     },
   );
+
+  it.each(actions)('%s by a subagent on the chat it works for asks', async (_, frame) => {
+    const h = harness({ chats, mode: 'ask', protocol: SENSITIVE_ACTIONS_PROTOCOL });
+    await h.feed(frame({ sourceChatId: 'sub', targetChatId: 'me' }));
+    expect(h.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, sensitive: { error: 'approval_required' } } },
+    ]);
+    h.dispose();
+  });
 
   it.each(actions)(
     '%s reaches no further than one step: not its parent’s parent',

@@ -4,7 +4,7 @@ import type { SensitiveUse } from '@patch/wire';
 import type { FastifyRequest } from 'fastify';
 import type { Daemon } from '../chatRunner.js';
 import { callerOf } from '../control/caller.js';
-import { isRelated } from './reach.js';
+import { mayOnRelated } from './reach.js';
 
 export type ChatRead = 'recent' | 'history' | 'reply' | 'files' | 'diagnostics';
 
@@ -27,7 +27,7 @@ export const onChat = (
   const caller = callerOf(req);
   if (caller.kind === 'host') return [];
   const free =
-    isRelated(caller.chatId, chatId, daemon) &&
+    mayOnRelated(caller.chatId, chatId, use.action, daemon) &&
     (!daemon.permissionMode.restrictedNow(caller.chatId) || whileRestricted(use, chatId, daemon));
   return free ? [] : [use];
 };
