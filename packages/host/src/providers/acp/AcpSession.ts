@@ -295,9 +295,12 @@ export class AcpSession implements ProviderSession {
       );
   }
 
-  /** Put the session in the agent's own mode for the chat's permission mode, if it has one. */
+  /**
+   * Put the session in the agent's own mode for the chat's permission mode, if it has one. Under
+   * accept edits it keeps asking, so that Patch sees an edit outside the chat's folder.
+   */
   private async chooseMode(): Promise<void> {
-    const wanted = this.ctx.agent.modes?.[this.mode];
+    const wanted = this.ctx.agent.modes?.[this.mode === 'acceptEdits' ? 'default' : this.mode];
     const available = this.record.session.modes?.availableModes;
     if (wanted && available?.some((m) => m.id === wanted))
       await this.conn.request('session/set_mode', { sessionId: this.nativeId, modeId: wanted });

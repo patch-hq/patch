@@ -194,7 +194,8 @@ describe('an ACP session', () => {
       onPermissionRequest: async () => ({ approve: true }),
     });
     await session.settings({ model: 'acp/fake/fake-flash', permissionMode: 'acceptEdits' });
-    expect(said(await say(session, events, 'hello')).at(-1)).toBe('done:yes:fake-flash:autoEdit');
+    // Its own auto-edit mode would ask Patch nothing, so it stays in the one that asks.
+    expect(said(await say(session, events, 'hello')).at(-1)).toBe('done:yes:fake-flash:default');
     await expect(session.settings({ model: 'acp/other/x' })).rejects.toThrow(/cannot change to/);
     await expect(session.settings({ permissionMode: 'plan' })).rejects.toThrow(/no plan mode/);
   }, 30_000);
