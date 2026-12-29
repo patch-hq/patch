@@ -69,12 +69,18 @@ function ThreadPermission({
   onAnswer,
 }: {
   permission: PendingPermission;
-  onAnswer: (answer: PermissionAnswer) => void;
+  onAnswer: (answer: PermissionAnswer, what?: string) => void;
 }): React.ReactElement {
   const colors = useTheme();
   const { allShown, onText } = useAllShown();
   if (permission.sensitive)
-    return <SensitiveCard card={permission.sensitive} onAnswer={onAnswer} />;
+    return (
+      <SensitiveCard
+        card={permission.sensitive}
+        requestId={permission.requestId}
+        onAnswer={(answer, what) => onAnswer(answer, what)}
+      />
+    );
   const { tool, about, details } = requestView(permission);
   return (
     <View
@@ -533,8 +539,8 @@ function ThreadPane({
           <ThreadPermission
             key={p.requestId}
             permission={p}
-            onAnswer={(answer) =>
-              answerPermission({ chatId, branchId, requestId: p.requestId }, answer)
+            onAnswer={(answer, what) =>
+              void answerPermission({ chatId, branchId, requestId: p.requestId, what }, answer)
             }
           />
         ))}

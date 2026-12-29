@@ -16,6 +16,16 @@ import {
 const NO_TEXT = { title: 'Patch', body: '' };
 
 describe('resolveNotificationAction — chat routing', () => {
+  it('opens the chat of an approval whose Approve the check refused, so it can be answered there', () => {
+    const actions = JSON.stringify({ kind: 'permission', requestId: 'r1' });
+    expect(
+      resolveNotificationAction(
+        { chatId: 'chat_abc', actions },
+        { title: 'Patch', body: 'Open the chat to answer this' },
+      ),
+    ).toEqual({ action: { type: 'chat', route: '/chats/chat_abc' } });
+  });
+
   it('deep-links a message notification to its source chat', () => {
     expect(
       resolveNotificationAction(

@@ -3,7 +3,13 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { NativeModules, Platform } from 'react-native';
-import { CheckError, keyStatus, makeKey, signCheck } from '../src/lib/nativeDeviceCheck';
+import {
+  CheckError,
+  hasDeviceCheck,
+  keyStatus,
+  makeKey,
+  signCheck,
+} from '../src/lib/nativeDeviceCheck';
 
 const mod = { status: vi.fn(), makeKey: vi.fn(), sign: vi.fn() };
 
@@ -18,11 +24,12 @@ describe('without the module', () => {
     delete NativeModules['PatchDeviceCheck'];
   });
 
-  it('says the APK needs updating', async () => {
-    expect(await keyStatus('s1')).toEqual({ state: 'needs_update' });
+  it('says it is not there', () => {
+    expect(hasDeviceCheck()).toBe(false);
   });
 
-  it('refuses to make a key or sign', async () => {
+  it('refuses to read the key, make one or sign', async () => {
+    await expect(keyStatus('s1')).rejects.toMatchObject({ code: 'check_needs_update' });
     await expect(makeKey('s1')).rejects.toMatchObject({ code: 'check_needs_update' });
     await expect(signCheck('s1', 'm', 'r')).rejects.toBeInstanceOf(CheckError);
   });
@@ -30,11 +37,15 @@ describe('without the module', () => {
   it('is the same off Android', async () => {
     Platform.OS = 'test';
     NativeModules['PatchDeviceCheck'] = mod;
-    expect(await keyStatus('s1')).toEqual({ state: 'needs_update' });
+    expect(hasDeviceCheck()).toBe(false);
   });
 });
 
 describe('with the module', () => {
+  it('is there', () => {
+    expect(hasDeviceCheck()).toBe(true);
+  });
+
   it('passes the status through, detail and all', async () => {
     mod.status.mockResolvedValue({ state: 'unsupported', detail: 'Android 10' });
     expect(await keyStatus('s1')).toEqual({ state: 'unsupported', detail: 'Android 10' });

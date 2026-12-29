@@ -4,14 +4,7 @@
 
 import { NativeModules, Platform } from 'react-native';
 
-export type KeyState =
-  | 'none'
-  | 'ready'
-  | 'invalidated'
-  | 'no_lock'
-  | 'unsupported'
-  /** This APK has no PatchDeviceCheck. */
-  | 'needs_update';
+export type KeyState = 'none' | 'ready' | 'invalidated' | 'no_lock' | 'unsupported';
 
 export interface KeyStatus {
   state: KeyState;
@@ -47,6 +40,9 @@ function nativeModule(): PatchDeviceCheckModule | undefined {
   return (NativeModules as Record<string, PatchDeviceCheckModule | undefined>)['PatchDeviceCheck'];
 }
 
+/** Whether this APK has the module. One that does not is told to update. */
+export const hasDeviceCheck = (): boolean => nativeModule() !== undefined;
+
 function needsUpdate(): CheckError {
   return new CheckError('check_needs_update', 'This version of Patch cannot check yet');
 }
@@ -65,10 +61,7 @@ async function call<T>(run: (mod: PatchDeviceCheckModule) => Promise<T>): Promis
   }
 }
 
-export async function keyStatus(device: string): Promise<KeyStatus> {
-  if (!nativeModule()) return { state: 'needs_update' };
-  return call((mod) => mod.status(device));
-}
+export const keyStatus = (device: string): Promise<KeyStatus> => call((mod) => mod.status(device));
 
 /** Makes the key and returns its public half. Refused unless there is none. */
 export const makeKey = (device: string): Promise<string> => call((mod) => mod.makeKey(device));

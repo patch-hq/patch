@@ -57,7 +57,7 @@ export function PermissionOptions({
             title="Deny"
             titleColor={colors.red}
             onPress={() =>
-              requestId && answerPermission({ chatId, requestId }, 'deny', denyReason.trim())
+              requestId && void answerPermission({ chatId, requestId }, 'deny', denyReason.trim())
             }
           />
           <Row testID="permission-deny-cancel" title="Cancel" onPress={() => setDenying(false)} />
@@ -99,7 +99,7 @@ export function PermissionOptions({
                       if (!requestId) return;
                       if (opt.key === 'deny') setDenying(true);
                       else {
-                        answerPermission({ chatId, requestId }, opt.decision);
+                        void answerPermission({ chatId, requestId }, opt.decision);
                         onApprove?.();
                       }
                     }

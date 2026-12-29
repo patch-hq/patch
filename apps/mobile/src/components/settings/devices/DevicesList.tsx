@@ -1,7 +1,7 @@
 // The devices linked to this account, each other one revocable (`POST /api/auth/revoke`), and Link a
 // device, which mints a pairing QR another phone scans (`POST /api/auth/pair/start`).
 
-import { usePreferencesStore, useScreenLoad } from '@patch/client';
+import { useCheckStore, usePreferencesStore, useScreenLoad } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View, useColorScheme } from 'react-native';
@@ -11,6 +11,7 @@ import { api } from '../../../api/rest';
 import { getRoute } from '../../../config';
 import { encodePairingUri } from '@patch/wire';
 import { splitByUse } from '@patch/wire/audio';
+import { approvesWith } from '../../../lib/checkWords';
 import { LINKED_DEVICES_TITLE, friendlyDeviceName } from '../../../lib/labels';
 import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
 import { agoLabel } from '../hostSend';
@@ -23,12 +24,13 @@ import { reportFailure } from '../../../lib/dialogs';
 const OWN_SECTION_KINDS = new Set(['voice-device', 'voice-app', 'screen', 'tv']);
 
 function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
+  const check = useCheckStore((s) => s.server);
   return (
     <Row
       testID={`device-${d.surfaceId}`}
       leading={<Dot on={d.status === 'online'} />}
       title={friendlyDeviceName(d.surfaceKind, d.label)}
-      subtitle={deviceSubtitle(d)}
+      subtitle={deviceSubtitle(d, Date.now(), approvesWith(d, check))}
       right={
         d.isCurrent ? null : (
           <SettingsButton
@@ -104,11 +106,16 @@ export function DevicesList(): React.ReactElement {
   );
 }
 
-/** `This device`, or its kind and, when it is not online, when it was last seen; then whether notifications are off. */
-export function deviceSubtitle(d: LinkedDevice, now: number = Date.now()): string {
+/** `This device`, or its kind; how it approves; when it was last seen if it is not online; then whether notifications are off. */
+export function deviceSubtitle(
+  d: LinkedDevice,
+  now: number = Date.now(),
+  approves: string | null = null,
+): string {
   const kind = friendlyDeviceName(d.surfaceKind);
   const parts = [
     d.isCurrent ? 'This device' : kind,
+    approves,
     d.isCurrent || d.status === 'online' ? null : `seen ${agoLabel(d.lastHeartbeat, now)}`,
     d.pushDead ? 'Notifications off' : null,
   ];

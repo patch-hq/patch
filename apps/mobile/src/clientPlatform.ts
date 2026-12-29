@@ -1,7 +1,9 @@
-import { configureClient, type KeyValueStorage } from '@patch/client';
+import { configureClient, setDeviceChecker, type KeyValueStorage } from '@patch/client';
 import { refreshArtifactViewer } from './stores/artifactViewerStore';
 import { apiUrl } from './config';
+import { androidChecker, checkerLabel } from './lib/androidChecker';
 import { phoneChatPersistence } from './lib/chatPersistence';
+import { hasDeviceCheck } from './lib/nativeDeviceCheck';
 import { store } from './lib/credential';
 import { mobileCredentialPlatform, mobileRestPlatform } from './lib/restPlatform';
 import { useActiveChatStore } from './stores/activeChatStore';
@@ -40,3 +42,5 @@ configureClient({
     artifactRepublished: refreshArtifactViewer,
   },
 });
+
+setDeviceChecker(hasDeviceCheck() ? androidChecker : null, checkerLabel);
