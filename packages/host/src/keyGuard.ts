@@ -1,10 +1,11 @@
 // Which tool calls reach the files that hold this host's keys (spec/10 § The authority of a turn). Every
 // provider's hook asks here. It reads a call as it is written: a shell can still build a path this cannot see.
 
-import { existsSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { realClaudeConfigDir } from './claudeUserConfig.js';
 
 /** Files directly in the Patch home. A copy or a half-written one (`machine.json.bak`, `host.key.tmp.1`) counts too. */
 const KEY_FILES = [
@@ -89,7 +90,11 @@ class Guard {
   private readonly home: string;
   private readonly only: RegExp[] | undefined;
 
-  constructor(private readonly given: KeyGuard) {
+  /** `shut`: the folder is not a Patch home but one a restricted run may not name at all, itself included. */
+  constructor(
+    readonly given: KeyGuard,
+    private readonly shut = false,
+  ) {
     this.home = real(resolve(given.patchHome));
     // Only what is inside the Patch home: a chat whose folder holds the home is not given all of it.
     this.only = given.only
@@ -116,10 +121,13 @@ class Guard {
         return false; // An address of another machine, which no tool opens as a file here.
       }
     }
-    const at = real(resolve(base, target));
+    const named = resolve(base, target);
+    // A link in there may lead out of it, as a skill kept elsewhere does.
+    if (this.shut && under(resolve(this.given.patchHome), named) && this.closed(named)) return true;
+    const at = real(named);
     const rel = under(this.home, at);
     if (rel === undefined) return false;
-    return KEY_PATH.test(rel) || (rel !== '' && this.closed(at));
+    return KEY_PATH.test(rel) || ((rel !== '' || this.shut) && this.closed(at));
   }
 
   private closed(at: string): boolean {
@@ -137,7 +145,9 @@ class Guard {
 
   /** The key files there are, for a wildcard to be held against. */
   private keyFiles(): string[] {
-    const names = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir) : []);
+    const names = (dir: string): string[] =>
+      statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(dir) : [];
+    if (this.shut) return ['', ...names(this.home)].map((name) => join(this.home, name));
     return [
       ...names(this.home).filter((name) => KEY_PATH.test(name)),
       ...Object.entries(KEYED_FOLDERS).flatMap(([folder, file]) =>
@@ -165,7 +175,7 @@ class Guard {
       const rel = under(dir, file);
       return rel !== undefined && pattern.test(rel);
     });
-    return hits || (under(this.home, dir) !== undefined && dir !== this.home && this.closed(dir));
+    return hits || this.path(fixed, base);
   }
 
   glob(pattern: string, base: string): boolean {
@@ -178,7 +188,9 @@ class Guard {
     const text = slashed(joined).replace(/["'\\]/g, '');
     const homes = [this.given.patchHome, this.home].map((h) => escaped(slashed(h))).join('|');
     // `.patch` as a name of its own, for a script that joins the home folder on itself.
-    const name = basename(this.home).startsWith('.') ? escaped(basename(this.home)) : undefined;
+    // Not `.claude`: every project may have one.
+    const name =
+      !this.shut && basename(this.home).startsWith('.') ? escaped(basename(this.home)) : undefined;
     /** What follows each mention of the Patch home, however it is written. */
     const after = (spelt: string): string[] =>
       [...text.matchAll(new RegExp(`(?:${spelt})(?![\\w.-])([^\\s;|&()<>\`,]*)`, 'gi'))].map(
@@ -257,11 +269,17 @@ export function reachesHostKeys(tool: string, input: unknown, given: KeyGuard): 
   // The CLI's sign-in is where a person's terminal keeps it, which need not be the host's own folder.
   const cli = [join(homedir(), '.patch'), process.env['PATCH_CONFIG_DIR'] ?? ''];
   const homes = new Set([given.patchHome, ...cli].filter((h) => h !== '').map((h) => resolve(h)));
-  return [...homes].some((patchHome) => reachesKeysIn(tool, input, { ...given, patchHome }));
+  // Every later session loads the user's own Claude config, so a restricted run is given a copy instead.
+  const shut =
+    given.only === undefined ? [] : [realClaudeConfigDir(), join(homedir(), '.claude.json')];
+  return (
+    [...homes].some((home) => reaches(tool, input, new Guard({ ...given, patchHome: home }))) ||
+    shut.some((folder) => reaches(tool, input, new Guard({ ...given, patchHome: folder }, true)))
+  );
 }
 
-function reachesKeysIn(tool: string, input: unknown, given: KeyGuard): boolean {
-  const guard = new Guard(given);
+function reaches(tool: string, input: unknown, guard: Guard): boolean {
+  const { given } = guard;
   const top = (typeof input === 'object' && input !== null ? input : {}) as Input;
   if (tool === 'apply_patch') {
     return patchedFiles(String(top['command'] ?? top['input'] ?? '')).some((f) => guard.path(f));
@@ -273,20 +291,20 @@ function reachesKeysIn(tool: string, input: unknown, given: KeyGuard): boolean {
       ? guard.folder(root)
       : typeof top['pattern'] === 'string' && guard.glob(top['pattern'], root);
   }
-  const reaches = (value: unknown, key: string): boolean => {
+  const reachedBy = (value: unknown, key: string): boolean => {
     const isCommand = /^(command|cmd|script)$/i.test(key);
     if (Array.isArray(value)) {
       if (isCommand && value.every((v) => typeof v === 'string')) {
         return guard.command(value.join(' '));
       }
-      return value.some((v) => reaches(v, key));
+      return value.some((v) => reachedBy(v, key));
     }
     if (typeof value === 'object' && value !== null) {
-      return Object.entries(value).some(([k, v]) => reaches(v, k));
+      return Object.entries(value).some(([k, v]) => reachedBy(v, k));
     }
     if (typeof value !== 'string' || value === '') return false;
     if (isCommand) return guard.command(value);
     return value.length <= 4096 && !/[\n\0]/.test(value) && guard.path(value);
   };
-  return reaches(top, '');
+  return reachedBy(top, '');
 }

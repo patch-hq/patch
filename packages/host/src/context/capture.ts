@@ -28,7 +28,8 @@ import { DISALLOWED_NATIVE_TOOLS } from '../providers/claude/permissions.js';
 import type { SdkRunOptions } from '../sdkBackend.js';
 import { harnessTraitsForModel } from '../harnesses.js';
 import { projectFolder } from '../folderTrust.js';
-import { readUserFiles, realClaudeConfigDir } from './files.js';
+import { realClaudeConfigDir } from '../claudeUserConfig.js';
+import { readUserFiles } from './files.js';
 import {
   buildManifest,
   manifestHash,

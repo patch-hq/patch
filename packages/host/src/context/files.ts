@@ -27,10 +27,6 @@ export interface FileSources {
   home?: string;
 }
 
-/** `~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise. */
-export const realClaudeConfigDir = (): string =>
-  process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude');
-
 type Read = FileRead['result'];
 
 function readText(path: string): Read {
