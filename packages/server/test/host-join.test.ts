@@ -14,7 +14,12 @@ import { parsePairingUri } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { builtRelease, releaseSigner, type ReleaseSigner } from './helpers/signed-release.js';
+import {
+  INSTALL_SCRIPT,
+  publishHostBuild,
+  releaseSigner,
+  type ReleaseSigner,
+} from './helpers/signed-release.js';
 import type { RelayService } from '../src/relay-service.js';
 
 // A server trusts one signer, the project. Here that is the one this test signs with.
@@ -27,8 +32,6 @@ vi.mock('@patch/auth', async (importOriginal) => {
       actual.verifyRelease(manifest, signature, trusted.publicKey),
   };
 });
-
-const INSTALL_SCRIPT = '#!/bin/sh\necho "the signed script ran with $PATCH_JOIN_CODE"\n';
 
 const relay = {
   info: () => ({ url: 'wss://relay.example', channel: 'chan', serverKey: 'server-key' }),
@@ -57,13 +60,8 @@ describe('Add a computer or server', () => {
     delete process.env['PATCH_DOWNLOADS_DIR'];
   });
 
-  const publish = async (version = '1.2.3', stable?: 'stable') => {
-    const files = { ...builtRelease(version), 'install-host.sh': INSTALL_SCRIPT };
-    for (const [name, body] of Object.entries(await signer.sign(files, version, stable))) {
-      writeFileSync(join(downloads, name), body);
-    }
-    writeFileSync(join(downloads, 'host-latest.json'), JSON.stringify({ version, artifacts: [] }));
-  };
+  const publish = (version?: string, stable?: 'stable') =>
+    publishHostBuild(downloads, signer, version, stable);
 
   /** The address and the code in a relay-only command. */
   const partsOf = (command: string) => {
