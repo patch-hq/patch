@@ -6,7 +6,8 @@
 //
 //   node scripts/smoke-refuses-debugging.mjs <app binary> [electron args…]
 //
-// It runs in a blank home folder, so it meets no Patch already on this computer.
+// On Linux it runs in a blank home folder. On a Mac the shipped app takes its home from the
+// system, so there it is run on a computer without Patch, as CI's is.
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync } from 'node:fs';

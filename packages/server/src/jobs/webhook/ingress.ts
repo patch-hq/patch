@@ -325,7 +325,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           if (unreadable === undefined) {
             const wreq = requestOf(req);
             const secrets = secretsNow(address);
-            const refusal = refusedUnread(address.check, secrets, wreq);
+            const refusal = refusedUnread(address, secrets, wreq, nowMs());
             if (!refusal) return;
             const mask = masker(secrets);
             const kept = maskedRequest(withoutProof(address, wreq), mask);

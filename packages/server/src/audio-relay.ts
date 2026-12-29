@@ -87,7 +87,9 @@ export interface AudioRelayDeps {
   hostLink: Pick<HostLink, 'isOnline' | 'sendTo' | 'onEvent' | 'onHostStatus'>;
   refuseAway: RefuseAway;
   /** Reads a voice token this account signed; throws `VoiceTokenError` for any other, or one that ran out. */
-  verifyToken: (token: string) => Promise<Pick<VoiceTokenClaims, 'sessionId'>>;
+  verifyToken: (token: string) => Promise<Pick<VoiceTokenClaims, 'sessionId' | 'chatId'>>;
+  /** A surface's session on this chat opened; what it returns is called once its socket closes. */
+  opened?: (surfaceId: string, chatId: string) => () => void;
   /**
    * Text the host should speak as soon as this session starts (a device
    * announcement, device-control.ts). Taken once; sent to the host as an
@@ -336,20 +338,24 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
     return forward;
   }
 
-  /** Why this first frame does not open the session, or null when it does. */
-  async function refusal(sessionId: string, first: AudioFrame): Promise<Refusal | null> {
+  /** The chat this first frame opens the session on, or why it does not. */
+  async function startOf(
+    sessionId: string,
+    first: AudioFrame,
+  ): Promise<Refusal | Pick<VoiceTokenClaims, 'chatId'>> {
     const unbound = (message: string): Refusal => ({ code: 'auth_failed', message });
     const start = readStart(first);
     if (!start) return unbound('the first frame must be audio.session_start');
+    let claims;
     try {
-      const claims = await deps.verifyToken(start.token);
+      claims = await deps.verifyToken(start.token);
       if (claims.sessionId !== sessionId) return unbound('the token is for another session');
     } catch (err) {
       const expired = err instanceof VoiceTokenError && err.code === 'expired';
       return { code: expired ? 'token_expired' : 'auth_failed', message: (err as Error).message };
     }
     const role = deps.router.routeFor(sessionId)?.role;
-    if (role === undefined || role === start.role) return null;
+    if (role === undefined || role === start.role) return claims;
     return unbound(`the token was minted for ${role}, not ${start.role}`);
   }
 
@@ -384,9 +390,9 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
       late.unref();
 
       const admit = async (first: AudioFrame): Promise<void> => {
-        const refused = await refusal(sessionId, first);
+        const start = await startOf(sessionId, first);
         if (socket.readyState !== WebSocket.OPEN) return;
-        if (refused) return refuse(refused);
+        if ('code' in start) return refuse(start);
         // Read once the token is checked: the surface may have been removed meanwhile.
         const route = deps.router.routeFor(sessionId);
         if (!route) return refuse(unknown);
@@ -401,6 +407,8 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
         }
         signedIn(req.peer);
         open.set(socket, Date.now());
+        const closed = deps.opened?.(route.surfaceId, start.chatId);
+        if (closed) socket.on('close', closed);
         take = relayTunnelled(socket, sessionId, route);
         const text = deps.takeSpeech?.(sessionId);
         if (text !== undefined) {

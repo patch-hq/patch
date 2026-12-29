@@ -246,6 +246,17 @@ describe('letting another app in', () => {
     for (const finish of parked) expect(await finish()).toBe(401);
   });
 
+  it('adds nothing to the account that was being signed when it was recovered', async () => {
+    rig = await callerRig();
+    let recorded = false;
+    const signing = rig.registry.signFor(
+      async () => rig.registry.replaceKeys(),
+      () => (recorded = true),
+    );
+    await expect(signing).rejects.toThrow(/recovered while/);
+    expect(recorded).toBe(false);
+  });
+
   it('a sign-in is approved from an app, not from a terminal or a local credential', async () => {
     rig = await callerRig();
     const asked = await post({}, '/api/auth/signin/request', {

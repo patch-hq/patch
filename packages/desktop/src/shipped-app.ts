@@ -6,30 +6,38 @@
 import { OPENED_AT_LOGIN_ARG } from './keep-running';
 import { OPEN_WHILE_INSTALLING_ARG } from './shipit';
 
-/** What macOS gives an app it opens. PATH and SHELL are set, not taken. */
-const MAC_ENV = /^(HOME|CFFIXED_USER_HOME|USER|LOGNAME|TMPDIR|LANG|LC_\w+|TZ|__CF\w+|XPC_\w+)$/;
+/** What macOS gives an app it opens. What names a program or a folder is set below, not taken. */
+const MAC_ENV = /^(USER|LOGNAME|LANG|LC_\w+|TZ|__CF\w+|XPC_\w+)$/;
 /** On Linux the desktop, the keyring and the AppImage each pass their own, so only these are taken away. */
 const NOT_ON_LINUX = /^(PATCH_\w+|NODE_\w+|SSLKEYLOGFILE)$/;
 /** The global shortcuts, which are a person's to choose. */
 const SHORTCUTS = /^PATCH_GLOBAL_(CALL_)?HOTKEY$/;
+/** One that ordinary typing does not press. */
+const SHORTCUT =
+  /^F\d+$|\b(Command|Cmd|Control|Ctrl|CommandOrControl|CmdOrCtrl|Alt|Option|AltGr|Super|Meta)\+/i;
+
+/** Who the app runs as, and their folders, from the system. */
+export interface Person {
+  shell: string | null;
+  homedir: string;
+  tmpdir(): string;
+}
 
 /**
  * Leaves in `env` only what the shipped app reads or hands on. On a Mac a program it starts by name is always the
  * system's own, because that program acts with the microphone and Accessibility the person gave Patch.
  */
-export function settleEnv(
-  env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform,
-  loginShell: string | null,
-): void {
+export function settleEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, person: Person): void {
   const linux = platform === 'linux';
-  for (const name of Object.keys(env)) {
+  for (const [name, value = ''] of Object.entries(env)) {
     const taken = linux ? !NOT_ON_LINUX.test(name) : MAC_ENV.test(name);
-    if (!taken && !SHORTCUTS.test(name)) delete env[name];
+    if (!taken && !(SHORTCUTS.test(name) && SHORTCUT.test(value))) delete env[name];
   }
   if (linux) return;
   env['PATH'] = '/usr/bin:/bin:/usr/sbin:/sbin';
-  if (loginShell) env['SHELL'] = loginShell;
+  env['HOME'] = person.homedir;
+  env['TMPDIR'] = person.tmpdir();
+  if (person.shell) env['SHELL'] = person.shell;
 }
 
 const OWN_SWITCHES = [OPEN_WHILE_INSTALLING_ARG, OPENED_AT_LOGIN_ARG].map((s) => s.slice(2));

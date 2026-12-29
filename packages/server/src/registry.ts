@@ -354,6 +354,24 @@ export class Registry {
   }
 
   /**
+   * Signs with the account key, then records who it was for. A recovery while it was signing has replaced the
+   * key: that throws, so nothing asked for before one is added to the account after it.
+   */
+  async signFor<T>(
+    sign: (accountPrivateKey: string) => Promise<T>,
+    record: (signed: T) => void,
+  ): Promise<T> {
+    const key = this.getAccountPrivateKey();
+    if (key === null) throw new Error('there is no account key to sign with');
+    const signed = await sign(key);
+    if (this.getAccountPrivateKey() !== key) {
+      throw new Error('the account was recovered while this was being signed');
+    }
+    record(signed);
+    return signed;
+  }
+
+  /**
    * Bootstrap the singleton account. The SERVER is the credential authority:
    * it generates the account Ed25519 keypair itself; the private key goes to
    * the sealed store before the account is recorded.

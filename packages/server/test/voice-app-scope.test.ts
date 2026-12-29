@@ -336,6 +336,28 @@ describe('voice-app scope', () => {
       expect(follow).toHaveBeenLastCalledWith(conn, [{ chatId: 'called', after: -1 }]);
     });
 
+    it('stops following a chat once its call there is over', () => {
+      let held = ['called'];
+      const { deps, table } = setup([]);
+      (deps.surfaceCalls as { chatsHeldBy: () => Set<string> }).chatsHeldBy = () => new Set(held);
+      const conn = fakeConn('voice-app');
+      table['feed.follow']!(ask('called'), conn, log);
+      held = [];
+      refollowVoiceApp(deps as never, conn);
+      expect([...conn.followedChats!]).toEqual([]);
+    });
+
+    it('holds no chat for a voice token alone', async () => {
+      const held = built.connections.surfaceCalls;
+      const token = await call(voice, 'POST', '/api/voice/token', {
+        chatId: 'other',
+        role: 'voice-call',
+        surfaceKind: 'mobile',
+      });
+      expect(token.statusCode, token.body).toBe(200);
+      expect([...held.chatsHeldBy('voice-1')]).toEqual([]);
+    });
+
     it('leaves every other surface following what it asks', () => {
       const { table } = setup([]);
       const conn = fakeConn('mobile');
@@ -558,6 +580,22 @@ describe('voice-app scope', () => {
 
       const phoneList = await call(phone, 'GET', '/api/chats?snoozed=include');
       expect(JSON.stringify(phoneList.json())).toContain('secret preview');
+    });
+
+    it('lists hosts with what a call needs, and a phone gets the whole row', async () => {
+      await hostLink.emit({
+        type: 'host.host',
+        hostId: 'd1',
+        hostName: 'Mac',
+        hostVersion: '1',
+        defaultModel: 'opus',
+        updateAvailable: true,
+      } as never);
+      const hosts = async (token: string) =>
+        (await call(token, 'GET', '/api/hosts')).json().hosts[0] as object;
+      expect(await hosts(phone)).toMatchObject({ defaultModel: 'opus', updateAvailable: true });
+      expect(await hosts(voice)).toMatchObject({ hostName: 'Mac', updateAvailable: false });
+      expect(await hosts(voice)).not.toHaveProperty('defaultModel');
     });
 
     it('answers settings with the keys a call reads and no account state', async () => {

@@ -124,7 +124,7 @@ patch surfaces ping <id>                  # heartbeat probe
 patch surfaces revoke <id> [--yes]        # revoke a linked surface (confirmed)
 patch notify speak-test <text> (--surface <id> | --kind desktop|mobile) [--chat <id>]   # speak one alert aloud on exactly that surface, as Auto-notify would (09-notifications.md § Reaching the user)
 
-patch auth bootstrap                      # make the account and get this CLI's credential; run on the server's machine with PATCH_LOCAL_SECRET="$(patch-server local-secret)"
+patch auth bootstrap                      # make the account and get this CLI's credential; run on the server's machine with PATCH_LOCAL_SECRET="$(patch-server local-secret)", and PATCH_SERVER_HOME when its folder is not the usual one
 patch auth login                          # sign this terminal in: approved in a signed-in app, then the code it shows
 
 patch host start | stop | status | list | clean   # the local host service, on this host

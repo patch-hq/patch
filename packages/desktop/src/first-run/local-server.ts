@@ -1,9 +1,9 @@
 // The server this Mac runs for itself (spec/05 § Desktop first run, "On this
 // Mac"). The release the app carries is started exactly as the box's installer
 // starts one — through its own launcher, against a home of its own — with the
-// Node the app carries, listening on loopback only. The page the window loads and
-// the host on this Mac both talk to it there; a phone reaches it through the
-// relay (`PATCH_RELAY_URL`).
+// Node the app carries, listening on loopback only. The host on this Mac talks to it
+// there, the app through a door of its own (`local-door.ts`), and a phone reaches it
+// through the relay (`PATCH_RELAY_URL`).
 
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { copyFile, cp } from 'node:fs/promises';
@@ -17,10 +17,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { localServerProof } from '@patch/auth';
+import { askLocalServer } from '@patch/wire/local-server';
+import { openDoor } from './local-door.js';
 import { layOutRelease, serverPlist, type ServiceControl } from './server-service.js';
 
 export interface LocalServerOptions {
@@ -39,8 +39,11 @@ export interface LocalServerOptions {
 }
 
 export interface LocalServer {
+  /** Where the app reaches it: the app's own door. */
   origin: string;
-  /** Stops the server this call started; one that was already running is left alone. */
+  /** Its lasting address on this computer, for the host here and for anything a person copies. */
+  address: string;
+  /** Closes the door, and stops the server this call started; one that was already running is left alone. */
   stop(): Promise<void>;
 }
 
@@ -66,30 +69,24 @@ export function freePort(): Promise<number> {
 
 interface Health {
   gitSha?: string;
-  proof?: string;
-  /** What it was asked to prove itself with. */
-  challenge: string;
 }
 
-async function healthz(origin: string): Promise<Health | null> {
-  const challenge = randomBytes(32).toString('hex');
+/** What answers on the port, which can be any program: read only for the build it says it is. */
+async function healthz(address: string): Promise<Health | null> {
   try {
-    const res = await fetch(`${origin}/api/healthz?challenge=${challenge}`, {
-      signal: AbortSignal.timeout(1500),
-    });
-    return res.ok ? { ...((await res.json()) as Omit<Health, 'challenge'>), challenge } : null;
+    const res = await fetch(`${address}/api/healthz`, { signal: AbortSignal.timeout(1500) });
+    return res.ok ? ((await res.json()) as Health) : null;
   } catch {
     return null;
   }
 }
 
-/** Refuses what answered on the port when it is not the server whose home is `opts.home`, whatever build it says it is. */
-async function requireOurs(health: Health, opts: LocalServerOptions): Promise<void> {
-  if (health.proof === localServerProof(await readLocalSecret(opts), health.challenge)) return;
-  throw new Error(
-    `Something other than this computer’s Patch server is answering on port ${opts.port}. Quit it, then open Patch again.`,
+/** What the server whose home this is answers, by the socket only it can listen on; null while it is not up. */
+const ownHealth = (home: string): Promise<Health | null> =>
+  askLocalServer<Health>(join(home, 'data'), '/api/healthz').then(
+    ({ status, json }) => (status === 200 ? json : null),
+    () => null,
   );
-}
 
 const alive = (pid: number): boolean => {
   try {
@@ -108,12 +105,12 @@ function leftoverPid(pidFile: string): number | null {
 }
 
 /** Stop a server left by a previous app instance and wait for its port to go quiet. */
-async function stopLeftover(pid: number, origin: string, port: number): Promise<void> {
+async function stopLeftover(pid: number, address: string, port: number): Promise<void> {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const wait = async (ms: number): Promise<boolean> => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      if (!alive(pid) && (await healthz(origin)) === null) return true;
+      if (!alive(pid) && (await healthz(address)) === null) return true;
       await sleep(100);
     }
     return false;
@@ -195,7 +192,7 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
   const launcher = join(opts.releaseDir, 'patch-server');
   if (!existsSync(launcher))
     throw new Error(`There is no server release at ${opts.releaseDir} (no patch-server launcher).`);
-  const origin = `http://127.0.0.1:${opts.port}`;
+  const address = `http://127.0.0.1:${opts.port}`;
   const ourSha = (
     JSON.parse(readFileSync(join(opts.releaseDir, 'build-info.json'), 'utf8')) as { gitSha: string }
   ).gitSha;
@@ -204,14 +201,14 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
   if (opts.hostArtifacts) await seed(opts.hostArtifacts, join(opts.home, 'downloads'));
 
   const pidFile = join(opts.home, 'server.pid');
-  let running = await healthz(origin);
+  let running = await healthz(address);
   if (running !== null) {
     // Answering, and we recorded starting it: a previous app instance died without
     // stopping it. Replace it rather than inherit a server nobody can stop.
     const pid = leftoverPid(pidFile);
     if (pid !== null) {
-      await stopLeftover(pid, origin, opts.port);
-      running = await healthz(origin);
+      await stopLeftover(pid, address, opts.port);
+      running = await healthz(address);
     }
   }
   if (running !== null) {
@@ -220,8 +217,13 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
         `Port ${opts.port} is already answering as a different Patch server (build ${running.gitSha}, this app carries ${ourSha}). Quit that one first.`,
       );
     }
-    await requireOurs(running, opts);
-    return { origin, stop: async () => undefined };
+    if ((await ownHealth(opts.home)) === null) {
+      throw new Error(
+        `Something other than this computer’s Patch server is answering on port ${opts.port}. Quit it, then open Patch again.`,
+      );
+    }
+    const door = await openDoor(join(opts.home, 'data'));
+    return { origin: door.origin, address, stop: door.close };
   }
 
   const logFile = join(opts.home, 'logs', 'server.log');
@@ -268,21 +270,19 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
         `The server exited (${exited}) while starting. The end of ${logFile}:\n${tail(logFile)}`,
       );
     }
-    const h = await healthz(origin);
-    if (h !== null) {
-      try {
-        await requireOurs(h, opts);
-      } catch (e) {
-        await stop();
-        throw e;
-      }
-      return { origin, stop };
+    if ((await ownHealth(opts.home)) !== null) {
+      const door = await openDoor(join(opts.home, 'data'));
+      return {
+        origin: door.origin,
+        address,
+        stop: () => Promise.all([door.close(), stop()]).then(() => undefined),
+      };
     }
     await new Promise((r) => setTimeout(r, 100));
   }
   await stop();
   throw new Error(
-    `The server did not answer on ${origin} within ${(opts.startTimeoutMs ?? 30_000) / 1000}s. The end of ${logFile}:\n${tail(logFile)}`,
+    `The server did not answer on ${address} within ${(opts.startTimeoutMs ?? 30_000) / 1000}s. The end of ${logFile}:\n${tail(logFile)}`,
   );
 }
 
@@ -297,14 +297,14 @@ export interface LocalServiceOptions extends LocalServerOptions {
 /**
  * The same server as a launchd agent of its own (spec/11 § Server on a Mac). The
  * release the app carries is installed into the home, the agent registered and
- * started, and the app is left only a window onto it: `stop` does nothing, so
+ * started, and the app is left only a window onto it: `stop` closes its door, and
  * quitting the app leaves the server running.
  */
 export async function startLocalService(opts: LocalServiceOptions): Promise<LocalServer> {
   const launcher = join(opts.releaseDir, 'patch-server');
   if (!existsSync(launcher))
     throw new Error(`There is no server release at ${opts.releaseDir} (no patch-server launcher).`);
-  const origin = `http://127.0.0.1:${opts.port}`;
+  const address = `http://127.0.0.1:${opts.port}`;
   const info = JSON.parse(readFileSync(join(opts.releaseDir, 'build-info.json'), 'utf8')) as {
     gitSha: string;
     release: string;
@@ -313,7 +313,7 @@ export async function startLocalService(opts: LocalServiceOptions): Promise<Loca
   const moved = await layOutRelease(opts.home, opts.releaseDir, info.release);
   if (opts.hostArtifacts) await seed(opts.hostArtifacts, join(opts.home, 'downloads'));
 
-  const running = await healthz(origin);
+  const running = await healthz(address);
   if (running !== null && running.gitSha !== info.gitSha && !(await opts.service.loaded())) {
     throw new Error(
       `Port ${opts.port} is already answering as a Patch server that is not this Mac's (build ${running.gitSha}). Quit it first.`,
@@ -337,14 +337,13 @@ export async function startLocalService(opts: LocalServiceOptions): Promise<Loca
   const timeout = opts.startTimeoutMs ?? 30_000;
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    const h = await healthz(origin);
-    if (h !== null && h.gitSha === info.gitSha) {
-      await requireOurs(h, opts);
-      return { origin, stop: async () => undefined };
+    if ((await ownHealth(opts.home))?.gitSha === info.gitSha) {
+      const door = await openDoor(join(opts.home, 'data'));
+      return { origin: door.origin, address, stop: door.close };
     }
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(
-    `The server did not report build ${info.gitSha} on ${origin} within ${timeout / 1000}s. The end of ${logFile}:\n${tail(logFile)}`,
+    `The server did not report build ${info.gitSha} on ${address} within ${timeout / 1000}s. The end of ${logFile}:\n${tail(logFile)}`,
   );
 }

@@ -10,6 +10,7 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -72,7 +73,8 @@ test('starts the release against its own home, on loopback, and answers on its p
     relayUrl: 'wss://relay.example.com',
   });
   try {
-    assert.equal(server.origin, `http://127.0.0.1:${port}`);
+    assert.equal(server.address, `http://127.0.0.1:${port}`);
+    assert.notEqual(server.origin, server.address);
     const res = await fetch(`${server.origin}/api/healthz`);
     assert.equal(res.status, 200);
     const env = JSON.parse(readFileSync(join(root, 'server/data/env.json'), 'utf8'));
@@ -185,12 +187,13 @@ test('a relaunch replaces a server of this same release left running by a previo
   const oldPid = Number(readFileSync(join(root, 'server/server.pid'), 'utf8'));
   const second = await startLocalServer({ ...opts(root), port });
   try {
-    assert.equal(second.origin, first.origin);
+    assert.equal(second.address, first.address);
     assert.equal((await fetch(`${second.origin}/api/healthz`)).status, 200);
     const newPid = Number(readFileSync(join(root, 'server/server.pid'), 'utf8'));
     assert.notEqual(newPid, oldPid);
     assert.throws(() => process.kill(oldPid, 0), /ESRCH/);
   } finally {
+    await first.stop();
     await second.stop();
   }
   assert.equal(existsSync(join(root, 'server/server.pid')), false);
@@ -241,18 +244,47 @@ test('refuses a port held by a different build it did not start, rather than tal
   }
 });
 
-test('refuses a program on the port that says it is this build but does not hold the server’s secret', async () => {
+test('refuses a program on the port that says it is this build but is not the server of this home', async () => {
   const root = scratch();
   const port = await freePort();
-  // Another home, so another secret: the build is no secret, and anyone can answer with it.
+  // Another home: the build is no secret, and anyone can answer with it.
   const impostor = await startLocalServer({ ...opts(scratch()), port });
   try {
-    const o = opts(root);
-    mkdirSync(join(o.home, 'data'), { recursive: true });
-    writeFileSync(join(o.home, 'data', 'local-admin.token'), 'a1b2c3');
-    await assert.rejects(startLocalServer({ ...o, port }), /Something other than this computer’s/);
+    await assert.rejects(
+      startLocalServer({ ...opts(root), port }),
+      /Something other than this computer’s/,
+    );
   } finally {
     await impostor.stop();
+  }
+});
+
+test('the app reaches nobody else when the server stops and another program takes its port', async () => {
+  const root = scratch();
+  const port = await freePort();
+  const server = await startLocalServer({ ...opts(root), port });
+  let asked = 0;
+  const squatter = createHttpServer((_req, res) => {
+    asked += 1;
+    res.end('{}');
+  });
+  try {
+    process.kill(Number(readFileSync(join(root, 'server/server.pid'), 'utf8')), 'SIGKILL');
+    await assert.rejects(async () => {
+      for (let i = 0; i < 1000; i++) await fetch(`${server.address}/api/healthz`);
+    });
+    await new Promise<void>((r) => squatter.listen(port, '127.0.0.1', r));
+    await assert.rejects(
+      fetch(`${server.origin}/api/chats`, { headers: { authorization: 'Bearer mine' } }),
+    );
+    assert.equal(asked, 0);
+    // The server that comes back is reached by the same door.
+    const back = await startLocalServer({ ...opts(root), port: await freePort() });
+    assert.equal((await fetch(`${server.origin}/api/healthz`)).status, 200);
+    await back.stop();
+  } finally {
+    squatter.close();
+    await server.stop();
   }
 });
 

@@ -243,7 +243,7 @@ describe('removing a device ends its calls', () => {
       logger: pino({ level: 'silent' }),
       router,
       hostLink,
-      verifyToken: async () => ({ sessionId: 's1' }),
+      verifyToken: async () => ({ sessionId: 's1', chatId: 'c1' }),
       refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
     });
     await app.listen({ port: 0, host: '127.0.0.1' });

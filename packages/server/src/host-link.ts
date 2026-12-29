@@ -90,6 +90,13 @@ export type HostEventGate = (
 export const saysWhoAsks = (link: Pick<HostLink, 'protocolOf'>, hostId: string): boolean =>
   (link.protocolOf(hostId) ?? 0) >= SENSITIVE_ACTIONS_PROTOCOL;
 
+/**
+ * Whether this host says which chat wrote a job's command, and asks the person before a chat moves a TV's
+ * bedtime. An older one passes an agent's on as a person's.
+ */
+export const saysWhichChat = (link: Pick<HostLink, 'protocolOf'>, hostId: string): boolean =>
+  (link.protocolOf(hostId) ?? 0) >= COMMAND_CHAT_PROTOCOL;
+
 export const CANNOT_SAY_WHO_ASKS =
   'this computer runs a version of Patch that cannot say whether a person or an agent is asking. Update Patch on it, then try again';
 

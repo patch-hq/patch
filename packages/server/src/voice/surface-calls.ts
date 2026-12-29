@@ -1,5 +1,4 @@
 import type { CallRecord } from '@patch/wire';
-import { VOICE_TOKEN_TTL_MS } from '@patch/auth';
 
 /**
  * How long a direct call goes unheard-from before it is taken as abandoned. A
@@ -20,7 +19,7 @@ interface Held {
   surfaceId: string;
   chatId: string;
   callId?: string;
-  /** When it stops counting: a direct call is renewed by each request, a session mint is fixed. */
+  /** When it stops counting: each request the call makes renews it. */
   until: number;
   /** The chats a direct call has moved off, and when. */
   left?: ReadonlyMap<string, number>;
@@ -34,13 +33,14 @@ export interface SurfaceCallsDeps {
  * Which calls each surface holds right now, for the server to hold a call-only
  * credential (spec/07 § Voice-only app → What its credential can do). Three
  * things say a surface holds a call on a chat: its direct call, from `start` to
- * `end`; the audio session it minted a token for, until the host announces the
- * call; and a call record the host keeps with that surface on the line (which
+ * `end`; an audio session it has open; and a call record the host keeps with that surface on the line (which
  * also follows a direct call that moved to another chat).
  */
 export class SurfaceCalls {
   private readonly direct = new Map<string, Held>();
-  private readonly sessions: Held[] = [];
+  private readonly sessions = new Set<{ surfaceId: string; chatId: string }>();
+  /** The surfaces with a call record when they last changed: one whose record has gone is told too. */
+  private onRecord = new Set<string>();
   private readonly listeners = new Set<(surfaceId: string) => void>();
 
   private source: () => readonly CallRecord[] = () => [];
@@ -84,14 +84,14 @@ export class SurfaceCalls {
     return true;
   }
 
-  /** `POST /api/voice/token`: an audio session is about to open on `chatId`. */
-  noteSession(surfaceId: string, chatId: string): void {
-    const now = this.deps.now();
-    for (let i = this.sessions.length - 1; i >= 0; i--) {
-      if (this.sessions[i]!.until <= now) this.sessions.splice(i, 1);
-    }
-    this.sessions.push({ surfaceId, chatId, until: now + VOICE_TOKEN_TTL_MS });
+  /** An audio session opened on `chatId`; call what it returns when its socket closes. */
+  openSession(surfaceId: string, chatId: string): () => void {
+    const session = { surfaceId, chatId };
+    this.sessions.add(session);
     this.changed(surfaceId);
+    return () => {
+      if (this.sessions.delete(session)) this.changed(surfaceId);
+    };
   }
 
   /**
@@ -144,8 +144,8 @@ export class SurfaceCalls {
     for (const held of this.direct.values()) {
       if (held.surfaceId === surfaceId && held.until > now) chats.add(held.chatId);
     }
-    for (const held of this.sessions) {
-      if (held.surfaceId === surfaceId && held.until > now) chats.add(held.chatId);
+    for (const session of this.sessions) {
+      if (session.surfaceId === surfaceId) chats.add(session.chatId);
     }
     for (const r of this.source()) {
       if (r.surfaceId === surfaceId && r.state !== 'ended') chats.add(r.chatId);
@@ -153,7 +153,7 @@ export class SurfaceCalls {
     return chats;
   }
 
-  /** Told which surface's calls changed, so a follow asked for too early can be taken up. */
+  /** Told which surface's calls changed, so what it follows keeps to the chats it is calling. */
   onChange(listener: (surfaceId: string) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -162,7 +162,9 @@ export class SurfaceCalls {
   /** Call when the call records change. */
   recordsChanged(): void {
     this.followMoves();
-    for (const r of this.source()) this.changed(r.surfaceId ?? undefined);
+    const now = new Set(this.source().flatMap((r) => (r.surfaceId ? [r.surfaceId] : [])));
+    for (const surfaceId of new Set([...this.onRecord, ...now])) this.changed(surfaceId);
+    this.onRecord = now;
   }
 
   /**
@@ -185,8 +187,7 @@ export class SurfaceCalls {
     }
   }
 
-  private changed(surfaceId: string | undefined): void {
-    if (surfaceId === undefined) return;
+  private changed(surfaceId: string): void {
     for (const listener of this.listeners) listener(surfaceId);
   }
 }

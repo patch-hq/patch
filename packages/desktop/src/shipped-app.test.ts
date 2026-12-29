@@ -25,7 +25,7 @@ test('the shipped app refuses every switch it does not know, however it is writt
 });
 
 const settled = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => {
-  settleEnv(env, platform, '/bin/zsh');
+  settleEnv(env, platform, { shell: '/bin/zsh', homedir: '/Users/a', tmpdir: () => '/var/t' });
   return env;
 };
 const FROM_ITS_STARTER = {
@@ -38,18 +38,33 @@ const FROM_ITS_STARTER = {
 
 test('on a Mac it runs only the system’s own programs and keeps only what macOS sets', () => {
   const own = {
-    HOME: '/Users/a',
-    TMPDIR: '/var/t',
     LC_ALL: 'en_GB.UTF-8',
     __CF_USER_TEXT_ENCODING: '0x1F5',
     PATCH_GLOBAL_HOTKEY: 'Alt+Space',
   };
-  const planted = { PATH: '/tmp/x:/usr/bin', SHELL: '/tmp/x/sh', ANY: '1' };
+  const planted = {
+    PATH: '/tmp/x:/usr/bin',
+    SHELL: '/tmp/x/sh',
+    HOME: '/tmp/x',
+    CFFIXED_USER_HOME: '/tmp/x',
+    TMPDIR: '/tmp/x',
+    ANY: '1',
+  };
   assert.deepEqual(settled({ ...own, ...FROM_ITS_STARTER, ...planted }, 'darwin'), {
     ...own,
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     SHELL: '/bin/zsh',
+    HOME: '/Users/a',
+    TMPDIR: '/var/t',
   });
+});
+
+test('a global shortcut it is started with is one that typing does not press', () => {
+  const kept = (key: string) => settled({ PATCH_GLOBAL_CALL_HOTKEY: key }, 'linux');
+  for (const key of ['Space', 'A', 'Shift+A', '']) assert.deepEqual(kept(key), {}, key);
+  for (const key of ['Alt+N', 'Shift+CommandOrControl+X', 'F13']) {
+    assert.deepEqual(kept(key), { PATCH_GLOBAL_CALL_HOTKEY: key });
+  }
 });
 
 test('on Linux it keeps what the desktop passes and drops Patch’s own', () => {

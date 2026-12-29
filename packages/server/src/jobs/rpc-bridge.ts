@@ -23,7 +23,8 @@ import {
   JobPatchBody,
   type JobManualRun,
 } from '@patch/wire/jobs';
-import { CANNOT_SAY_WHO_ASKS, saysWhoAsks, type HostLink } from '../host-link.js';
+import { z } from 'zod';
+import { CANNOT_SAY_WHO_ASKS, saysWhichChat, saysWhoAsks, type HostLink } from '../host-link.js';
 import type { JobDispatcher } from './dispatcher.js';
 import type { JobLogs } from './logs.js';
 import { askedByHost } from './outside-access.js';
@@ -66,6 +67,12 @@ export function attachJobsRpcBridge(opts: AttachOptions): () => void {
 /** An id is a device's, to send a create again: one in use is answered with its job, which a chat may have to ask to read. */
 const HostJobCreateBody = JobCreateBody.omit({ id: true });
 
+/** A body that writes a command for a host to run: a script, or a check (`gate`), which a test of one carries too. */
+const JobCommand = z.union([
+  z.object({ action: z.object({ type: z.literal('script') }) }),
+  z.object({ gate: z.object({}) }),
+]);
+
 async function handle(
   event: Extract<WireEvent, { type: 'patch.jobs.request' | 'patch.jobs.run.request' }>,
   { jobs, logs, dispatcher, link, logger }: AttachOptions,
@@ -77,7 +84,9 @@ async function handle(
   const refuse = (code: ReplyError['code'], message: string): void =>
     send({ requestId: event.requestId, ok: false, error: { code, message } });
 
-  if (!saysWhoAsks(link, fromHostId)) return refuse('invalid_input', CANNOT_SAY_WHO_ASKS);
+  const writes = JobCommand.safeParse(event.body).success;
+  if (!(writes ? saysWhichChat : saysWhoAsks)(link, fromHostId))
+    return refuse('invalid_input', CANNOT_SAY_WHO_ASKS);
   const changeStored = async (run: (jobId: string) => unknown) => {
     if (!event.jobId) return refuse('invalid_input', 'missing jobId');
     const jobId = event.jobId;

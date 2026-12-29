@@ -252,7 +252,7 @@ test("the service starts from the home's own copy of the release and stop() leav
     assert.equal((await fetch(`${server.origin}/api/healthz`)).status, 200);
     await server.stop();
     assert.equal(
-      (await fetch(`${server.origin}/api/healthz`)).status,
+      (await fetch(`${server.address}/api/healthz`)).status,
       200,
       'quitting the app leaves it running',
     );

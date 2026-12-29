@@ -44,7 +44,12 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
     hooksWatch: false,
     webDistDir,
     internalToken: 'i'.repeat(32),
-    moves: { attach() {}, hostConnected() {}, record: () => null } as unknown as MoveService,
+    moves: {
+      attach() {},
+      hostConnected() {},
+      record: () => null,
+      endForRecovery() {},
+    } as unknown as MoveService,
     ...opts,
   });
   let n = 0;

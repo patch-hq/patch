@@ -10,7 +10,11 @@ function deps(over: Partial<LocalDeps> = {}) {
     freePort: async () => 40123,
     startServer: async ({ port }) => {
       calls.push(`start:${port}`);
-      return { origin: `http://127.0.0.1:${port}`, stop: async () => undefined };
+      return {
+        origin: 'http://127.0.0.1:50999',
+        address: `http://127.0.0.1:${port}`,
+        stop: async () => undefined,
+      };
     },
     localSecret: async () => 'local-secret-value',
     call: async (origin, path, body, auth) => {
@@ -21,7 +25,7 @@ function deps(over: Partial<LocalDeps> = {}) {
         assert.equal((body as { clientType: string }).clientType, 'surface-desktop');
         return { status: 200, json: { credential: 'cred.jwt.value' } };
       }
-      assert.equal(origin, 'http://127.0.0.1:40123');
+      assert.equal(origin, 'http://127.0.0.1:50999');
       assert.equal(bearer, 'cred.jwt.value');
       return { status: 200, json: { nonce: 'hostCode0123456789hostCode0123456789' } };
     },
@@ -133,7 +137,8 @@ test('stops the server it started if setting up fails, so the next try finds the
   let stopped = false;
   const { d } = deps({
     startServer: async ({ port }) => ({
-      origin: `http://127.0.0.1:${port}`,
+      origin: 'http://127.0.0.1:50999',
+      address: `http://127.0.0.1:${port}`,
       stop: async () => void (stopped = true),
     }),
     call: async () => ({ status: 500, json: { error: 'boom' } }),

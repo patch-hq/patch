@@ -589,6 +589,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
   }
 
   const originOf = (req: FastifyRequest): string => {
+    // The app on this machine asks by a door of its own, which closes with it (spec/10 § Local credentials).
+    if (req.peer.here && app.server.address() instanceof Object) return localOrigin(app);
     const proto =
       (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() ??
       req.protocol;

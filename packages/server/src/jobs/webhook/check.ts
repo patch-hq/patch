@@ -3,7 +3,12 @@
 // is refused with the reason; nothing is let through for want of a better rule.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { WebhookCheck, WebhookRejection, WebhookSignatureDetail } from '@patch/wire/jobs';
+import type {
+  WebhookAddress,
+  WebhookCheck,
+  WebhookRejection,
+  WebhookSignatureDetail,
+} from '@patch/wire/jobs';
 import { readSource, type WebhookRequest } from './source.js';
 
 /**
@@ -95,6 +100,22 @@ function signaturesIn(
   return candidates.length === 0 ? refuse('malformed', check.header) : candidates;
 }
 
+/** What is wrong with the time a request says it was signed at. */
+function timeRefused(
+  { timestamp, tolerance }: Extract<WebhookCheck, { type: 'signature' }>,
+  req: WebhookRequest,
+  nowMs: number,
+): Refusal | undefined {
+  if (!timestamp) return undefined;
+  const { name } = timestamp.source;
+  const text = readSource(timestamp.source, req);
+  if (text === undefined) return refuse('missing', name);
+  const at = Number(text) * (timestamp.unit === 'seconds' ? 1000 : 1);
+  if (!Number.isFinite(at)) return refuse('malformed', name);
+  const late = tolerance !== undefined && Math.abs(nowMs - at) > tolerance * 1000;
+  return late ? refuse('stale', name) : undefined;
+}
+
 function checkSignature(
   check: Extract<WebhookCheck, { type: 'signature' }>,
   secret: string,
@@ -109,15 +130,9 @@ function checkSignature(
     url: req.url,
     method: req.method,
   };
-  let timestampMs: number | undefined;
-  if (check.timestamp) {
-    const text = readSource(check.timestamp.source, req);
-    if (text === undefined) return refuse('missing', check.timestamp.source.name);
-    const n = Number(text);
-    if (!Number.isFinite(n)) return refuse('malformed', check.timestamp.source.name);
-    timestampMs = check.timestamp.unit === 'seconds' ? n * 1000 : n;
-    values['timestamp'] = text;
-  }
+  const time = timeRefused(check, req, nowMs);
+  if (time && time.rejection.code !== 'stale') return time;
+  if (check.timestamp) values['timestamp'] = readSource(check.timestamp.source, req)!;
   if (check.id) {
     const id = readSource(check.id, req);
     if (id === undefined) return refuse('missing', check.id.name);
@@ -137,14 +152,7 @@ function checkSignature(
       },
     };
   }
-  if (
-    timestampMs !== undefined &&
-    check.tolerance !== undefined &&
-    Math.abs(nowMs - timestampMs) > check.tolerance * 1000
-  ) {
-    return refuse('stale', check.timestamp?.source.name);
-  }
-  return { ok: true };
+  return time ?? { ok: true };
 }
 
 export function verifyCheck(
@@ -161,18 +169,28 @@ export function verifyCheck(
 }
 
 /**
- * Why a request is refused before its body is read: it offers no signature, or a token outside the body that
- * is none of `secrets`. Undefined when only the body can tell.
+ * Why a request is refused before its body is read: the address has no secret and takes none now, what it offers
+ * is no signature or is out of time, or its token, outside the body, is none of `secrets`. Undefined when only
+ * the body can tell.
  */
 export function refusedUnread(
-  check: WebhookCheck,
+  { check, handshake, handshakeUntil = 0 }: WebhookAddress,
   secrets: string[],
   req: WebhookRequest,
+  nowMs: number,
 ): Refusal | undefined {
-  if (check.type === 'none' || secrets.length === 0) return undefined;
+  if (check.type === 'none') return undefined;
+  if (secrets.length === 0) {
+    if (handshake?.type !== 'saveSecret') return refuse('no-secret');
+    return nowMs < handshakeUntil ? undefined : refuse('handshake-closed');
+  }
   if (check.type === 'signature') {
     const offered = signaturesIn(check, req);
-    return Array.isArray(offered) ? undefined : offered;
+    if (!Array.isArray(offered)) return offered;
+    if (check.id && check.id.in !== 'body' && readSource(check.id, req) === undefined) {
+      return refuse('missing', check.id.name);
+    }
+    return check.timestamp?.source.in === 'body' ? undefined : timeRefused(check, req, nowMs);
   }
   if (check.from.in === 'body') return undefined;
   const verdicts = secrets.map((secret) => checkToken(check, secret, req));

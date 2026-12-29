@@ -13,12 +13,16 @@ const TOKEN = `process.env.PATCH_DATA_DIR + '/local-admin.token'`;
 /** The source of a server that answers /api/healthz as the real one does, making its local secret as it starts. */
 export const fakeServer = (gitSha: string): string => `const fs = require('node:fs');
 if (!fs.existsSync(${TOKEN})) fs.writeFileSync(${TOKEN}, require('node:crypto').randomBytes(32).toString('hex'));
-require('node:http').createServer((req, res) => {
-  const challenge = new URL(req.url, 'http://x').searchParams.get('challenge');
-  const proof = require('node:crypto').createHmac('sha256', fs.readFileSync(${TOKEN}, 'utf8')).update('patch-local-server\\n' + challenge).digest('hex');
+const answer = (req, res) => {
   res.setHeader('content-type', 'application/json');
-  res.end(JSON.stringify({ ok: true, version: '0.1.1', gitSha: ${JSON.stringify(gitSha)}, proof }));
-}).listen(Number(process.env.PORT), process.env.HOST);
+  res.end(JSON.stringify({ ok: true, version: '0.1.1', gitSha: ${JSON.stringify(gitSha)} }));
+};
+const { createServer } = require('node:http');
+const sock = process.env.PATCH_DATA_DIR + '/local.sock';
+createServer(answer).listen(Number(process.env.PORT), process.env.HOST, () => {
+  fs.rmSync(sock, { force: true });
+  createServer(answer).listen(sock);
+});
 process.on('SIGTERM', () => process.exit(0));`;
 
 /** Gives a release a `local-secret` that prints the file `fakeServer` keeps, or fails saying it could not. */

@@ -44,8 +44,6 @@ export interface VoiceTokenRouteOpts {
    * (spec/07 § Voice is a per-host capability).
    */
   recordSession: RecordSession;
-  /** A session was minted for this surface on this chat, so it holds a call there until the host says so. */
-  noteSession?: (surfaceId: string, chatId: string) => void;
   /** Test hook: deterministic clock. */
   nowMs?: () => number;
   /** Test hook: deterministic sessionId factory (group 14, DX m2). */
@@ -138,7 +136,6 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
         surfaceId: identity.surfaceId,
         role: parsed.data.role,
       });
-      opts.noteSession?.(identity.surfaceId, parsed.data.chatId);
       opts.logger.info(
         {
           accountId: identity.accountId,

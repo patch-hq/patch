@@ -26,7 +26,8 @@
 //   host -> runner   H <key>        the key the runner was started with, on its
 //                                   stdin: any process of the user can open the
 //                                   socket, and one that does not say this
-//                                   first is dropped
+//                                   first is dropped, having been sent nothing
+//                                   and with the attached host left in place
 //                    A <offset>     attach: send everything from this absolute
 //                                   output offset, then stream live
 //                    I <base64>     input, written to the shell (the PTY master,
@@ -57,7 +58,7 @@
 // `<dir>/err.log` and is surfaced, never hidden.
 
 export const TERMINAL_RUNNER_SOURCE = String.raw`
-import os, sys, select, fcntl, termios, struct, signal, socket, base64, json, time, shutil
+import os, sys, select, fcntl, termios, struct, signal, socket, base64, hmac, json, time, shutil
 
 d, cols, rows, shell = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
 mode = sys.argv[5] if len(sys.argv) > 5 else 'pty'
@@ -197,8 +198,11 @@ server.bind('sock')
 server.listen(1)
 
 client = None
-known = False
 inbuf = b''
+# A connection that has not yet said the key, and what it has said. It is sent
+# nothing and takes nobody's place.
+newcomer = None
+hello = b''
 pending_in = b''
 detached_at = time.time()
 
@@ -214,16 +218,31 @@ def send(line):
         drop_client()
 
 def drop_client():
-    global client, known, inbuf, detached_at
+    global client, inbuf, detached_at
     if client is not None:
         try:
             client.close()
         except OSError:
             pass
     client = None
-    known = False
     inbuf = b''
     detached_at = time.time()
+
+def drop_newcomer():
+    global newcomer, hello
+    if newcomer is not None:
+        newcomer.close()
+    newcomer = None
+    hello = b''
+
+def recv(conn):
+    # None when there is nothing to read yet, b'' at its end.
+    try:
+        return conn.recv(65536)
+    except BlockingIOError:
+        return None
+    except OSError:
+        return b''
 
 def send_data(data):
     for i in range(0, len(data), 48 * 1024):
@@ -257,13 +276,9 @@ def flush_input():
         pending_in = pending_in[n:]
 
 def handle(line):
-    global known, pending_in
+    global pending_in
     cmd, _, arg = line.partition(b' ')
-    if not known:
-        known = cmd == b'H' and arg == KEY and KEY != b''
-        if not known:
-            drop_client()
-    elif cmd == b'A':
+    if cmd == b'A':
         attach(int(arg))
     elif cmd == b'I':
         pending_in += base64.b64decode(arg)
@@ -274,6 +289,13 @@ def handle(line):
             winsize(master, int(c), int(r))
     elif cmd == b'K':
         kill_group(signal.SIGKILL)
+
+def take(data):
+    global inbuf
+    inbuf += data
+    while b'\n' in inbuf and client is not None:
+        line, inbuf = inbuf.split(b'\n', 1)
+        handle(line)
 
 def output(fd, data):
     tag = outs[fd]
@@ -297,7 +319,7 @@ def read_out(fd):
 
 status = None
 while True:
-    watch = list(outs) + [server, wake_r] + ([client] if client is not None else [])
+    watch = list(outs) + [server, wake_r] + [c for c in (client, newcomer) if c is not None]
     ready, writable, _ = select.select(watch, [stdin_fd] if pending_in else [], [], 1)
     if client is None and time.time() - detached_at > ORPHAN_S:
         kill_group(signal.SIGHUP)
@@ -335,25 +357,27 @@ while True:
                         break
                     output(fd, data)
             break
-    if server in ready:
-        conn, _ = server.accept()
-        drop_client()
-        conn.setblocking(False)
-        client = conn
     if client is not None and client in ready:
-        try:
-            data = client.recv(65536)
-        except BlockingIOError:
-            data = None
-        except OSError:
-            data = b''
+        data = recv(client)
         if data == b'':
             drop_client()
         elif data:
-            inbuf += data
-            while b'\n' in inbuf and client is not None:
-                line, inbuf = inbuf.split(b'\n', 1)
-                handle(line)
+            take(data)
+    if newcomer is not None and newcomer in ready:
+        data = recv(newcomer)
+        hello += data or b''
+        said, ended_line, rest = hello.partition(b'\n')
+        if ended_line and KEY and hmac.compare_digest(said, b'H ' + KEY):
+            drop_client()
+            client, newcomer = newcomer, None
+            drop_newcomer()
+            take(rest)
+        elif ended_line or data == b'' or len(hello) > 4096:
+            drop_newcomer()
+    if server in ready:
+        drop_newcomer()
+        newcomer, _ = server.accept()
+        newcomer.setblocking(False)
 
 if status is None:
     _, status = os.waitpid(pid, 0)

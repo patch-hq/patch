@@ -21,7 +21,12 @@ const UNPROVED =
 
 const MoveId = z.object({ moveId: z.string().min(1) }).strict();
 const Commit = z.object({ moveId: z.string().min(1), rootHash: z.string().length(64) }).strict();
-const Abort = z.object({ moveId: z.string().min(1), reason: z.string().min(1) }).strict();
+/** Shown on the Move screen: no more of the target's own words than a person would read. */
+const Reason = z
+  .string()
+  .min(1)
+  .transform((said) => said.slice(0, 500));
+const Abort = z.object({ moveId: z.string().min(1), reason: Reason }).strict();
 const Page = z.object({
   moveId: z.string().min(1),
   after: z.coerce.number().int().min(0),

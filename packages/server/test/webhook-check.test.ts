@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WEBHOOK_PRESETS, webhookPreset, type WebhookCheck } from '@patch/wire/jobs';
-import { proofHeaders, verifyCheck } from '../src/jobs/webhook/check.js';
+import { proofHeaders, refusedUnread, verifyCheck } from '../src/jobs/webhook/check.js';
 import type { WebhookRequest } from '../src/jobs/webhook/source.js';
 
 interface Fixture {
@@ -122,6 +122,40 @@ describe('presets', () => {
     expect(verifyCheck(check, f.secret, none, f.nowMs)).toMatchObject({
       rejection: { code: 'mismatch' },
     });
+  });
+});
+
+describe('what is refused before its body is read', () => {
+  const check: WebhookCheck = {
+    type: 'signature',
+    header: 'x-sig',
+    hash: 'sha256',
+    encoding: 'hex',
+    content: '{id}.{timestamp}.{body}',
+    id: { in: 'header', name: 'x-id' },
+    timestamp: { source: { in: 'header', name: 'x-at' }, unit: 'seconds' },
+    tolerance: 300,
+  };
+  const code = (headers: Record<string, string>, over: object = {}, secrets = ['k']) => {
+    const req = requestOf({ method: 'POST', body: '', contentType: 'text/plain', headers });
+    const address = { id: 'a', name: 'a', check, ...over } as never;
+    return refusedUnread(address, secrets, req, 1_000_000_000)?.rejection.code;
+  };
+  const good = { 'x-sig': 'ab', 'x-id': '1', 'x-at': '1000000' };
+
+  it('one with no id, no time, a time that is not one, or an old one', () => {
+    expect(code(good)).toBeUndefined();
+    expect(code({ 'x-sig': 'ab', 'x-at': '1000000' })).toBe('missing');
+    expect(code({ 'x-sig': 'ab', 'x-id': '1' })).toBe('missing');
+    expect(code({ ...good, 'x-at': 'now' })).toBe('malformed');
+    expect(code({ ...good, 'x-at': '999000' })).toBe('stale');
+  });
+
+  it('one for an address with no secret, unless it is waiting to be sent it', () => {
+    expect(code(good, {}, [])).toBe('no-secret');
+    const handshake = { type: 'saveSecret' };
+    expect(code(good, { handshake, handshakeUntil: 1_000_000_001 }, [])).toBeUndefined();
+    expect(code(good, { handshake, handshakeUntil: 1_000_000_000 }, [])).toBe('handshake-closed');
   });
 });
 

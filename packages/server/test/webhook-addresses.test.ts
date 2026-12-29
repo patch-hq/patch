@@ -81,6 +81,34 @@ describe('addresses', () => {
       expect(store.getAddress(address)?.jobCount).toBe(1);
     });
 
+    it('counts what listens on its groups too, whichever way they come together', () => {
+      const store = open();
+      const none = { type: 'none' } as const;
+      const job = (name: string, trigger: object) =>
+        store.create(body(name, { type: 'webhook', ...trigger }));
+      let n = 0;
+      const makeAddress = (check: object, groups: string[] = []) => {
+        const id = `a_${++n}`;
+        return store.createStandaloneAddress({ id, name: id, check, groups } as never).id;
+      };
+      const unchecked = makeAddress(none);
+      const one = store.createGroup('one', [unchecked]).id;
+      const first = job('first', { group: one });
+      expect(() => job('second', { group: one })).toThrow(/no check/);
+      expect(() => job('direct', { address: unchecked })).toThrow(/no check/);
+      // A job already there can still be changed.
+      expect(store.patch(first.id, { name: 'renamed' } as never).name).toBe('renamed');
+
+      const checked = makeAddress(token);
+      const two = store.createGroup('two', [checked]).id;
+      job('b', { group: two });
+      job('c', { group: two });
+      expect(() => store.addToGroup(two, [makeAddress(none)])).toThrow(/no check/);
+      expect(() => store.patchAddress(checked, { check: none })).toThrow(/no check/);
+      expect(() => makeAddress(none, [two])).toThrow(/no check/);
+      expect(store.getGroup(two)?.addresses).toEqual([checked]);
+    });
+
     it('refuses to take the check off an address that several jobs use', () => {
       const store = open();
       const a = store.create(body('a', { type: 'webhook', check: token, secret: 's' }));

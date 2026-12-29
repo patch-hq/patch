@@ -585,21 +585,19 @@ export function registerDeviceControlRoute(
           message: 'label is required (1-60 characters), and kind is voice-device, screen or tv',
         });
       }
-      const key = deps.registry.getAccountPrivateKey();
-      if (!key) return reply.code(503).send({ error: 'no_account' });
+      const { kind: surfaceKind, label } = parsed.data;
       const surfaceId = ulid();
-      const token = await mintSurfaceCredential({
-        userPrivateKey: key,
-        surfaceId,
-        surfaceKind: parsed.data.kind,
-        label: parsed.data.label,
-      });
-      deps.registry.upsertSurface({
-        surfaceId,
-        surfaceKind: parsed.data.kind,
-        label: parsed.data.label,
-        issuedAt: Math.floor(now() / 1000),
-      });
+      const token = await deps.registry.signFor(
+        (userPrivateKey) =>
+          mintSurfaceCredential({ userPrivateKey, surfaceId, surfaceKind, label }),
+        () =>
+          deps.registry.upsertSurface({
+            surfaceId,
+            surfaceKind,
+            label,
+            issuedAt: Math.floor(now() / 1000),
+          }),
+      );
       deps.logger.info({ surfaceId, kind: parsed.data.kind }, 'device-control: device added');
       // Where the device reaches this server from outside, when the server is told its public address.
       const serverUrl = (process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '')

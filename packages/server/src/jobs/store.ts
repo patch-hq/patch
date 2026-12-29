@@ -17,6 +17,7 @@ import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js
 import type {
   ChangedBy,
   OutsideAccess,
+  WebhookAddress,
   WebhookAddressPatch,
   WebhookAddressView,
   WebhookGroupView,
@@ -459,8 +460,7 @@ export class JobStore implements JobsInterface {
   ): WebhookAddressView {
     const current = this.addresses.get(id);
     if (!current) throw new JobValidationError(`address not found: ${id}`, 'address');
-    const check = patch.check ?? current.check;
-    this.assertCheckedIfShared(id, check, null);
+    if (patch.check) this.assertCheckedIfShared({ ...current, check: patch.check });
     // Who may send, and the name, which labels what a group's listeners are told, outside the mark.
     const reaches = (a: typeof current): unknown => [a.name, a.check, a.secret, a.handshake];
     const before = structuredClone(reaches(current));
@@ -469,18 +469,24 @@ export class JobStore implements JobsInterface {
     return { ...next, jobCount: this.listenersOn(id) };
   }
 
-  /** An address with no check lets any request fire its jobs, so it can have only one. */
+  /** Everything an address's requests reach, by itself and through its groups. */
+  private reachedBy({ id, groups = [] }: Pick<WebhookAddress, 'id' | 'groups'>) {
+    return [
+      ...this.jobsOnAddress(id),
+      ...groups.flatMap((g) => this.jobsOnGroup(g)),
+      ...this.subscriptions.onAddress(id, groups),
+    ];
+  }
+
+  /** An address with no check lets any request fire what it reaches, so that can be only one, `joining` included. */
   private assertCheckedIfShared(
-    addressId: string,
-    check: { type: string },
-    joining: string | null,
+    address: Pick<WebhookAddress, 'id' | 'groups' | 'check'>,
+    joining?: string,
   ): void {
-    if (check.type !== 'none') return;
-    const others =
-      this.jobsOnAddress(addressId).filter((j) => j.id !== joining).length +
-      this.subscriptions.onAddress(addressId).filter((s) => s.id !== joining).length;
-    const total = others + (joining === null ? 0 : 1);
-    if (total > 1) {
+    if (address.check.type !== 'none') return;
+    const reached = new Set(this.reachedBy(address).map((l) => l.id));
+    if (joining !== undefined) reached.add(joining);
+    if (reached.size > 1) {
       throw new JobValidationError(
         'an address with no check can have only one job, or every request would fire all of them: add a check to the address first',
         'trigger.address',
@@ -502,6 +508,7 @@ export class JobStore implements JobsInterface {
     for (const g of input.groups ?? []) {
       if (!this.groups.get(g)) throw new JobValidationError(`group not found: ${g}`, 'groups');
     }
+    this.assertCheckedIfShared(input);
     const a = this.addresses.create({ ...input, standalone: true }, by);
     if (!by.person) for (const g of input.groups ?? []) this.dropGrantsOnGroup(g);
     return { ...a, jobCount: 0 };
@@ -509,12 +516,7 @@ export class JobStore implements JobsInterface {
 
   /** Drops the grant of everything an address's requests reach. */
   private dropGrantsOnAddress(id: string): void {
-    const groups = this.addresses.get(id)?.groups ?? [];
-    this.dropGrants([
-      ...this.jobsOnAddress(id),
-      ...groups.flatMap((g) => this.jobsOnGroup(g)),
-      ...this.subscriptions.onAddress(id, groups),
-    ]);
+    this.dropGrants(this.reachedBy(this.addresses.get(id) ?? { id }));
   }
 
   /** Drops the grant of everything listening on a group, when more can now reach it. */
@@ -657,15 +659,15 @@ export class JobStore implements JobsInterface {
     addressIds: string[],
     by: ChangedBy = { person: false },
   ): WebhookGroupView {
-    const members = new Set(this.getGroup(id)?.addresses);
-    const widens = addressIds.some((a) => !members.has(a));
     if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
     this.checkAddresses(addressIds);
-    for (const aid of addressIds) {
-      const a = this.addresses.get(aid)!;
-      if (!a.groups?.includes(id)) this.addresses.setGroups(aid, [...(a.groups ?? []), id]);
-    }
-    if (!by.person && widens) this.dropGrantsOnGroup(id);
+    const joining = addressIds
+      .map((aid) => this.addresses.get(aid)!)
+      .filter((a) => !a.groups?.includes(id))
+      .map((a) => ({ ...a, groups: [...(a.groups ?? []), id] }));
+    for (const a of joining) this.assertCheckedIfShared(a);
+    for (const a of joining) this.addresses.setGroups(a.id, a.groups);
+    if (!by.person && joining.length > 0) this.dropGrantsOnGroup(id);
     return this.groupView(id);
   }
 
@@ -815,13 +817,18 @@ export class JobStore implements JobsInterface {
         if (!this.groups.get(target.id)) {
           throw new JobValidationError(`group not found: ${target.id}`, 'trigger.group');
         }
+        if (!existing || groupOf(existing) !== target.id) {
+          for (const a of this.addresses.list())
+            if (a.groups?.includes(target.id)) this.assertCheckedIfShared(a, jobId);
+        }
         return none({ type: 'webhook', group: target.id, ...path });
       }
       const address = this.addresses.get(target.id);
       if (!address) {
         throw new JobValidationError(`address not found: ${target.id}`, 'trigger.address');
       }
-      this.assertCheckedIfShared(address.id, address.check, jobId);
+      if (!existing || addressOf(existing) !== address.id)
+        this.assertCheckedIfShared(address, jobId);
       return none({ type: 'webhook', address: address.id, ...path });
     }
     // Settings for an address. With a name it is a new address, which the job

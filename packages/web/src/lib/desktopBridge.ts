@@ -29,11 +29,13 @@ export interface PatchDesktopBridge {
    */
   overlayTitleBar?: boolean;
   /**
-   * The server this window's data comes from, when the page is served from the app's own
+   * Where this window reaches its server, when the page is served from the app's own
    * screens on a loopback address (spec/05 § Desktop web bundle). Absent in a browser and on
    * shells that still load the page from the server, where the page's own origin is the server.
    */
   serverOrigin?: string;
+  /** That server's lasting address, to show and copy. Absent on shells whose `serverOrigin` is it. */
+  serverAddress?: string;
   /**
    * The server refused this page's screens as too old: fetch the server's, run them and reload.
    * 'applied' means this window is reloading; 'current' that there is nothing newer to run.

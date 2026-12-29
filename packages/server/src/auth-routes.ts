@@ -50,6 +50,7 @@ import { administratorVouches, type AdministratorsFolder } from './administrator
 import type { LeftByRecovery } from './left-by-recovery.js';
 import { localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
+import { MoveRefused } from './server-move/service.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
 import { replyForbidden } from './caller/authority.js';
 import { isAgents, isPerson, isPersonsApp, senderOf, type AuthedCaller } from './caller/caller.js';
@@ -372,6 +373,8 @@ export interface AuthRoutesDeps {
   removeHost: (hostId: string, by: string) => boolean;
   /** Where the machine's administrator vouches for a recovery (tests, which are not run by root). */
   administrator?: AdministratorsFolder;
+  /** Ends a move that has not handed this server over; `MoveRefused` when it is too far on to end. */
+  endMove?: () => void;
   /** What a recovery leaves that the next computer added would run (`left-by-recovery.ts`). */
   leftByRecovery: () => LeftByRecovery;
   /**
@@ -449,6 +452,19 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   const joinProgress = new JoinProgressStore();
   const now = (): number => (deps.nowMs ? deps.nowMs() : Date.now());
 
+  /** Mints a new surface's credential and adds it to the account. */
+  const signIn = (
+    surface: Omit<Parameters<Registry['pairSurface']>[0], 'issuedAt'>,
+  ): Promise<string> => {
+    const issuedAt = Math.floor(now() / 1000);
+    const { surfaceId, surfaceKind, label } = surface;
+    return deps.registry.signFor(
+      (userPrivateKey) =>
+        mintSurfaceCredential({ userPrivateKey, surfaceId, surfaceKind, label, now: issuedAt }),
+      () => void deps.registry.pairSurface({ ...surface, issuedAt }),
+    );
+  };
+
   // ---- POST /api/auth/account ----
   // First-surface enrolment (spec/10 § User identity). The SERVER is the
   // credential authority: it generates the account Ed25519 keypair itself
@@ -487,27 +503,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         }
         throw e;
       }
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!accountPrivateKey) {
-        // Just bootstrapped — the private key must be present. Absence is an
-        // internal bug, not a client error (NO FALLBACK).
-        throw new Error('bootstrapAccount succeeded but no account private key is available');
-      }
-      const label = parsed.data.label ?? surfaceKind;
       const surfaceId = ulid();
-      const issuedAt = Math.floor(now() / 1000);
-      const credential = await mintSurfaceCredential({
-        userPrivateKey: accountPrivateKey,
+      const credential = await signIn({
         surfaceId,
         surfaceKind,
-        label,
-        now: issuedAt,
-      });
-      deps.registry.pairSurface({
-        surfaceId,
-        surfaceKind,
-        label,
-        issuedAt,
+        label: parsed.data.label ?? surfaceKind,
         deviceId: parsed.data.deviceId,
       });
       deps.logger.info(
@@ -649,6 +649,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
             "Recovery needs this machine's administrator. Run `patch-server pair --recover` here.",
         });
       }
+      // Whoever held the account may have asked for it, to a computer of theirs.
+      try {
+        deps.endMove?.();
+      } catch (err) {
+        if (!(err instanceof MoveRefused)) throw err;
+        return reply.code(err.status).send({ error: err.code, message: err.message });
+      }
       const surfaces = deps.registry.listSurfaces().filter((s) => s.revoked !== true);
       const hostIds = deps.registry.registeredHostIds();
       nonceStore.clear();
@@ -695,10 +702,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         body: { error: `unsupported clientType: ${parsed.data.clientType}` },
       };
     }
-    const accountPrivateKey = deps.registry.getAccountPrivateKey();
-    if (!accountPrivateKey) {
-      throw new Error('account exists but no account private key is available');
-    }
     const label = parsed.data.label ?? surfaceKind;
     const surfaceId =
       deps.registry.surfaceIdForDevice(parsed.data.deviceId, parsed.data.devicePublicKey) ?? ulid();
@@ -709,14 +712,29 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     let result: { credential: string; surfaceId: string };
     const pairedAt = now();
     try {
-      result = await completePairing({
-        nonce: parsed.data.nonce,
-        devicePublicKey: parsed.data.devicePublicKey,
-        surface: { kind: surfaceKind, label, surfaceId },
-        accountPrivateKey,
-        nonceStore,
-        nowMs: pairedAt,
-      });
+      result = await deps.registry.signFor(
+        (accountPrivateKey) =>
+          completePairing({
+            nonce: parsed.data.nonce,
+            devicePublicKey: parsed.data.devicePublicKey,
+            surface: { kind: surfaceKind, label, surfaceId },
+            accountPrivateKey,
+            nonceStore,
+            nowMs: pairedAt,
+          }),
+        () =>
+          void deps.registry.pairSurface({
+            surfaceId,
+            surfaceKind,
+            label,
+            issuedAt: Math.floor(pairedAt / 1000),
+            deviceId: parsed.data.deviceId,
+            // The phone apps keep the key they pair with. The desktop app's join does not.
+            ...(surfaceKind === 'mobile' || surfaceKind === 'voice-app'
+              ? { devicePublicKey: parsed.data.devicePublicKey }
+              : {}),
+          }),
+      );
     } catch (e) {
       if (isClientPairingError(e)) {
         return { status: 400, body: { error: (e as Error).message } };
@@ -724,17 +742,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       throw e;
     }
     onPaired?.();
-    deps.registry.pairSurface({
-      surfaceId: result.surfaceId,
-      surfaceKind,
-      label,
-      issuedAt: Math.floor(pairedAt / 1000),
-      deviceId: parsed.data.deviceId,
-      // The phone apps keep the key they pair with. The desktop app's join does not.
-      ...(surfaceKind === 'mobile' || surfaceKind === 'voice-app'
-        ? { devicePublicKey: parsed.data.devicePublicKey }
-        : {}),
-    });
     deps.disconnectSurface?.(result.surfaceId);
     deps.logger.info({ surfaceId: result.surfaceId, surfaceKind }, 'surface paired');
     return {
@@ -1074,27 +1081,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(status).send({ error: result.reason });
       }
       const account = deps.registry.getAccount();
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!account || !accountPrivateKey) {
-        throw new Error('sign-in redeemed but the account has no private key');
-      }
+      if (!account) throw new Error('sign-in redeemed but there is no account');
       const { label, deviceId, surfaceKind } = result.request;
       const surfaceId = ulid();
-      const issuedAt = Math.floor(now() / 1000);
-      const credential = await mintSurfaceCredential({
-        userPrivateKey: accountPrivateKey,
-        surfaceId,
-        surfaceKind,
-        label,
-        now: issuedAt,
-      });
-      deps.registry.pairSurface({
-        surfaceId,
-        surfaceKind,
-        label,
-        issuedAt,
-        deviceId,
-      });
+      const credential = await signIn({ surfaceId, surfaceKind, label, deviceId });
       deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'signed-in' });
       deps.logger.info({ surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'surface signed in by approval');
       return reply.code(200).send({ credential, accountId: account.accountId, surfaceId });
@@ -1126,24 +1116,20 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         });
       }
       const account = deps.registry.getAccount();
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!account || !accountPrivateKey) {
-        return reply.code(409).send(NO_ACCOUNT);
-      }
+      if (!account) return reply.code(409).send(NO_ACCOUNT);
+      const { label } = parsed.data;
       const issuedAt = Math.floor(now() / 1000);
-      const credential = await mintSurfaceCredential({
-        userPrivateKey: accountPrivateKey,
-        surfaceId,
-        surfaceKind: 'web',
-        label: parsed.data.label,
-        now: issuedAt,
-      });
-      deps.registry.upsertSurface({
-        surfaceId,
-        surfaceKind: 'web',
-        label: parsed.data.label,
-        issuedAt,
-      });
+      const credential = await deps.registry.signFor(
+        (userPrivateKey) =>
+          mintSurfaceCredential({
+            userPrivateKey,
+            surfaceId,
+            surfaceKind: 'web',
+            label,
+            now: issuedAt,
+          }),
+        () => deps.registry.upsertSurface({ surfaceId, surfaceKind: 'web', label, issuedAt }),
+      );
       deps.logger.info({ surfaceId }, 'local credential issued');
       return reply.code(200).send({ credential, accountId: account.accountId, surfaceId });
     },
@@ -1652,33 +1638,32 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       // before the async mint. Concurrent completes race here; one wins.
       peek.used = true;
 
-      const accountPrivateKey = deps.registry.getAccountPrivateKey();
-      if (!accountPrivateKey) {
-        throw new Error('account exists but no account private key is available');
-      }
       const iat = Math.floor(now() / 1000);
       let daemonKey: string;
       try {
-        daemonKey = await mintDaemonKey({
-          userPrivateKey: accountPrivateKey,
-          hostId: parsed.data.hostId,
-          label: parsed.data.label,
-          now: iat,
-        });
+        daemonKey = await deps.registry.signFor(
+          (userPrivateKey) =>
+            mintDaemonKey({
+              userPrivateKey,
+              hostId: parsed.data.hostId,
+              label: parsed.data.label,
+              now: iat,
+            }),
+          () =>
+            deps.registry.setDaemonKey({
+              hostId: parsed.data.hostId,
+              // The HOST's key, submitted with the code. (The daemonKey JWT itself
+              // is signed by, and verified against, the ACCOUNT key — spec/10.)
+              publicKey: parsed.data.publicKey,
+              issuedAt: iat,
+              reported: false,
+            }),
+        );
       } catch (e) {
         // A failed mint must not burn the legitimate registration window.
         peek.used = false;
         throw e;
       }
-
-      deps.registry.setDaemonKey({
-        hostId: parsed.data.hostId,
-        // The HOST's key, submitted with the code. (The daemonKey JWT itself
-        // is signed by, and verified against, the ACCOUNT key — spec/10.)
-        publicKey: parsed.data.publicKey,
-        issuedAt: iat,
-        reported: false,
-      });
       await deps.hostRegistered?.(parsed.data.hostId);
       joinProgress.report(parsed.data.nonce, {
         stage: 'connected',

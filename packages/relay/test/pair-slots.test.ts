@@ -2,6 +2,7 @@
 // way a server and a device drive it, so the same file runs against the Node
 // relay and, through packages/relay-worker/test/run.mjs, the Worker.
 
+import { connect } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { countedAddress } from '../src/address.js';
 import { channelFor, generateServerIdentity, toBase64Url } from '../src/crypto.js';
@@ -115,6 +116,19 @@ describe('pairing-slot directory', () => {
       servers: unknown[];
     };
     expect(raw.servers).toEqual([]);
+  });
+
+  // The Worker reads a request whole, at its platform's own limit.
+  it.skipIf(external)('stops reading a claim that is longer than one', async () => {
+    const { port, hostname } = new URL(relayHttpUrl(relay.url));
+    const socket = connect(Number(port), hostname);
+    let answer = '';
+    socket.on('data', (d) => (answer += String(d))).on('error', () => undefined);
+    socket.write(
+      `PUT /v1/pair-slot HTTP/1.1\r\nhost: x\r\ncontent-length: 25000000\r\n\r\n${'x'.repeat(4096)}`,
+    );
+    await new Promise((r) => socket.once('close', r));
+    expect(answer).toMatch(/^HTTP\/1\.1 413 /);
   });
 
   it('refuses a public address that is not https, has a path, or was not signed', async () => {

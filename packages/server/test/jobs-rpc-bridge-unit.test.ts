@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { COMMAND_CHAT_PROTOCOL, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import type { JobGateTestResult } from '@patch/wire/jobs';
 import { attachJobsRpcBridge, type AttachOptions } from '../src/jobs/rpc-bridge.js';
 import { JobStore } from '../src/jobs/store.js';
@@ -112,6 +112,40 @@ describe('attachJobsRpcBridge — every op branch', () => {
     }
     expect(jobs.list().map((j) => j.name)).toEqual(['mine']);
     expect(dispatched).toEqual([]);
+  });
+
+  it('writes no command for a host too old to say which chat wrote it, and does the rest it asks', async () => {
+    const trigger = { type: 'cron', expression: '0 9 * * *' } as const;
+    const action = { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' } as const;
+    const script = { type: 'script', hostId: 'd1', folder: '/x', command: 'true' };
+    const gate = { hostId: 'd1', folder: '/x', command: 'true' };
+    const job = jobs.create({ name: 'mine', trigger, action });
+    link.protocol = COMMAND_CHAT_PROTOCOL - 1;
+    const ask = (requestId: string, op: 'create' | 'patch', body: object) =>
+      link.emit({
+        type: 'patch.jobs.request',
+        requestId,
+        op,
+        body,
+        ...(op === 'patch' ? { jobId: job.id } : {}),
+      });
+    await ask('r-s', 'create', { name: 'script', trigger, action: script });
+    await ask('r-g', 'create', { name: 'gated', trigger, action, gate });
+    await ask('r-ps', 'patch', { action: script });
+    await ask('r-pg', 'patch', { gate });
+    await link.emit({
+      type: 'patch.jobs.run.request',
+      requestId: 'r-t',
+      op: 'testGate',
+      body: { gate },
+    });
+    for (const id of ['r-s', 'r-g', 'r-ps', 'r-pg', 'r-t']) {
+      expect(findResponse(link, id).error?.message, id).toMatch(/Update Patch on it/);
+    }
+    expect(jobs.get(job.id)).toEqual(job);
+    await ask('r-n', 'create', { name: 'no command', trigger, action });
+    await ask('r-u', 'patch', { gate: null });
+    for (const id of ['r-n', 'r-u']) expect(findResponse(link, id).ok, id).toBe(true);
   });
 
   it('op=testGate refuses a body that is not a check', async () => {
