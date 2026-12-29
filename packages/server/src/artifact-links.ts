@@ -16,7 +16,8 @@ import { createLinks, type LinkRefusal, type LinkScope } from './links.js';
 import type { SealedStore } from './sealed-store.js';
 import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
 
-const VIEW_TTL_MS = 7 * 24 * 3600 * 1000;
+/** The page can read its own link, so a leaked one is good for a day; an open page is given the next (`liveShim`). */
+const VIEW_TTL_MS = 24 * 3600 * 1000;
 const SHARE_TTL_MS = 30 * 24 * 3600 * 1000;
 /** A `.share` file that holds a bare token: the `?share=<token>` form of share link. */
 const OLD_SHARE_RE = /^[0-9a-f]{64}$/;
