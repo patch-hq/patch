@@ -3,11 +3,15 @@
 
 import { createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { writeWhole, type KeyStore } from './key-store';
 
 /** What precedes the seed in an Ed25519 PKCS#8 key (RFC 8410). */
 const PKCS8_HEAD = Buffer.from('302e020100300506032b657004220420', 'hex');
 const SEED_BYTES = 32;
+
+/** Where the key is kept. It is made when the app's window first opens. */
+export const deviceKeyFile = (userData: string): string => join(userData, 'device-key');
 
 export interface DeviceKey {
   /** base64url, as the server records it. */
