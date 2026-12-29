@@ -2,6 +2,7 @@
 // snapshot from a server that holds them replaces a stored token, a token is asked
 // for as it is used, and an ask made while offline waits for the server.
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,32 +27,26 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-function broker(online: { is: boolean }, o: { timeoutMs?: number } = {}) {
-  const sent: Array<Extract<WireEvent, { type: 'credential.request' }>> = [];
-  const made = new CredentialBroker({
-    hostId: 'h1',
-    send: (e) => void sent.push(e as (typeof sent)[number]),
-    isOnline: () => online.is,
-    logger: silent,
-    ...o,
-  });
-  return { broker: made, sent };
+function broker(online: boolean, o: { timeoutMs?: number } = {}) {
+  const rig = serverAsksRig({ online });
+  const sent = rig.sent as Array<Extract<WireEvent, { type: 'credential.request' }>>;
+  const made = new CredentialBroker({ hostId: 'h1', asks: rig.asks, logger: silent, ...o });
+  return { broker: made, sent, up: () => rig.setOnline(true) };
 }
 
 describe('CredentialBroker', () => {
   it('waits while the server is unreachable and asks when it is back', async () => {
-    const online = { is: false };
-    const { broker: b, sent } = broker(online);
+    const { broker: b, sent, up } = broker(false);
     const got = b.get('providerKey', 'groq', { purpose: 'voice' });
     expect(sent).toEqual([]);
-    online.is = true;
+    up();
     b.connected();
     b.answer({ type: 'credential.response', requestId: sent[0]!.requestId, value: 'v' });
     expect(await got).toEqual({ value: 'v' });
   });
 
   it('a refusal is an error, and nothing answers it twice', async () => {
-    const { broker: b, sent } = broker({ is: true });
+    const { broker: b, sent } = broker(true);
     const got = b.get('claude', 'a', { purpose: 'turn' });
     b.answer({ type: 'credential.response', requestId: sent[0]!.requestId, error: 'no' });
     await expect(got).rejects.toThrow('no');
@@ -63,7 +58,7 @@ describe('a server that does not answer', () => {
 
   it('is its own failure, never a refusal', async () => {
     vi.useFakeTimers();
-    const { broker: b } = broker({ is: true });
+    const { broker: b } = broker(true);
     const got = b.get('claude', 'a', { purpose: 'turn' });
     const seen = expect(got).rejects.toBeInstanceOf(CredentialUnanswered);
     await vi.advanceTimersByTimeAsync(30_001);
@@ -71,7 +66,7 @@ describe('a server that does not answer', () => {
   });
 
   it('asks the server for a few at a time, so a crowd does not arrive together', async () => {
-    const { broker: b, sent } = broker({ is: true });
+    const { broker: b, sent } = broker(true);
     const asks = Array.from({ length: 50 }, (_, i) =>
       b.get('claude', `a${i}`, { purpose: 'turn' }),
     );
@@ -80,6 +75,7 @@ describe('a server that does not answer', () => {
     expect(first).toBeLessThan(50);
     for (let n = 0; sent.length < 50 && n < 50; n++) {
       b.answer({ type: 'credential.response', requestId: sent[n]!.requestId, value: 'v' });
+      await new Promise((r) => setImmediate(r));
     }
     expect(sent).toHaveLength(50);
     for (const r of sent.slice(first))
@@ -88,10 +84,9 @@ describe('a server that does not answer', () => {
   });
 
   it('a reconnect asks again for what was waiting, still a few at a time', async () => {
-    const online = { is: false };
-    const { broker: b, sent } = broker(online);
+    const { broker: b, sent, up } = broker(false);
     for (let i = 0; i < 50; i++) void b.get('claude', `a${i}`, { purpose: 'turn' }).catch(() => {});
-    online.is = true;
+    up();
     b.connected();
     expect(sent.length).toBeGreaterThan(0);
     expect(sent.length).toBeLessThan(50);
@@ -110,7 +105,7 @@ describe('a read that stands until something changes', () => {
   afterEach(() => void vi.useRealTimers());
 
   async function leftUnanswered() {
-    const { broker: b, sent } = broker({ is: true });
+    const { broker: b, sent } = broker(true);
     const got = b.untilAnswered(() => b.get('providerKey', 'deepinfra', { purpose: 'voice' }));
     await vi.advanceTimersByTimeAsync(30_001);
     expect(sent).toHaveLength(1);
@@ -169,7 +164,7 @@ describe('Claude accounts the server holds', () => {
       settings: { accountStrategy: { claude: 'priority', codex: 'priority' } },
       emit: () => undefined,
     } as unknown as Parameters<ClaudeAccounts['attach']>[0]);
-    const { broker: b, sent } = broker({ is: true }, { timeoutMs: 20 });
+    const { broker: b, sent } = broker(true, { timeoutMs: 20 });
     accounts.attachBroker(b);
     accounts.applyShared([
       { id: 'a', label: 'Work', connected: true, apiKey: false },
@@ -236,7 +231,7 @@ describe('Claude accounts the server holds', () => {
       settings: { accountStrategy: { claude: 'priority', codex: 'priority' } },
       emit: () => undefined,
     } as unknown as Parameters<ClaudeAccounts['attach']>[0]);
-    const { broker: b, sent } = broker({ is: true });
+    const { broker: b, sent } = broker(true);
     accounts.attachBroker(b);
 
     accounts.applyShared([{ id: 'a', label: 'Work', connected: true, apiKey: false }]);

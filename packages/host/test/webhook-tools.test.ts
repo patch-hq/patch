@@ -2,6 +2,7 @@
 // the MCP tool, the control socket, and the request to the server it becomes.
 // The server's answers are scripted here; its rules are tested on the server.
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -260,21 +261,12 @@ describe('webhook tools', () => {
 
 describe('RemoteWebhooks', () => {
   const make = (online = true) => {
-    const sent: WireEvent[] = [];
-    const remote = new RemoteWebhooks({
-      emit: (e: WireEvent) => sent.push(e),
-      isLinkOnline: () => online,
-      timeoutMs: 30,
-      idGen: (() => {
-        let n = 0;
-        return () => `id-${++n}`;
-      })(),
-    } as never);
-    return { sent, remote };
+    const { asks, sent, deliver } = serverAsksRig({ online, ids: ['id-1'] });
+    return { sent, remote: new RemoteWebhooks(asks, 30), deliver };
   };
 
   it('sends a request and settles on the response that carries its id', async () => {
-    const { sent, remote } = make();
+    const { sent, remote, deliver } = make();
     const p = remote.call('get', 'chat-1', { webhook: 'Phone' }, {});
     expect(sent[0]).toEqual({
       type: 'patch.webhooks.request',
@@ -283,21 +275,19 @@ describe('RemoteWebhooks', () => {
       op: 'get',
       body: { webhook: 'Phone' },
     });
-    expect(
-      remote.handleResponse({
-        type: 'patch.webhooks.response',
-        requestId: 'id-1',
-        ok: true,
-        result: { id: 'a_1' },
-      }),
-    ).toBe(true);
+    deliver({
+      type: 'patch.webhooks.response',
+      requestId: 'id-1',
+      ok: true,
+      result: { id: 'a_1' },
+    });
     await expect(p).resolves.toEqual({ id: 'a_1' });
   });
 
   it('turns a refusal into an error carrying its code', async () => {
-    const { remote } = make();
+    const { remote, deliver } = make();
     const p = remote.call('create', 'chat-1', {}, {});
-    remote.handleResponse({
+    deliver({
       type: 'patch.webhooks.response',
       requestId: 'id-1',
       ok: false,
@@ -310,11 +300,13 @@ describe('RemoteWebhooks', () => {
     });
   });
 
-  it('says so when the link is down or the server does not answer; ignores other events', async () => {
+  it('says so when the link is down or the server does not answer; ignores other frames', async () => {
     await expect(make(false).remote.call('list', 'c', {}, {})).rejects.toMatchObject({
       code: 'offline',
     });
-    await expect(make().remote.call('list', 'c', {}, {})).rejects.toThrow(/timed out/);
-    expect(make().remote.handleResponse({ type: 'chat.note' } as never)).toBe(false);
+    const { remote, deliver } = make();
+    const p = remote.call('list', 'c', {}, {});
+    deliver({ type: 'chat.note', requestId: 'id-1' });
+    await expect(p).rejects.toThrow(/timed out/);
   });
 });

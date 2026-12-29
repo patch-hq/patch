@@ -1,6 +1,7 @@
 // A deadline must not blame the server for time the host itself was frozen.
 // The answer is already in the socket when the loop comes back; node runs expired timers before it reads sockets.
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { connect } from 'node:net';
 import { Worker } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
@@ -22,19 +23,22 @@ describe('credential asks across a frozen host', () => {
     const host = connect(port, '127.0.0.1');
     await new Promise((r) => host.once('connect', r));
 
-    const broker = new CredentialBroker({
-      hostId: 'h',
-      isOnline: () => true,
-      logger: silent,
-      timeoutMs: 100,
-      send: () => {
+    let asked = '';
+    const rig = serverAsksRig({
+      onSend: (e) => {
+        asked = (e as { requestId: string }).requestId;
         host.write('ask\n');
       },
     });
+    const broker = new CredentialBroker({
+      hostId: 'h',
+      asks: rig.asks,
+      logger: silent,
+      timeoutMs: 100,
+    });
     host.on('data', () => {
       // Whatever arrives is the server's answer to the one ask.
-      const [id] = [...(broker as unknown as { pending: Map<string, unknown> }).pending.keys()];
-      broker.answer({ type: 'credential.response', requestId: id!, value: 'v' } as never);
+      broker.answer({ type: 'credential.response', requestId: asked, value: 'v' } as never);
     });
 
     const ask = broker.get('claude', 'a', { purpose: 'test' });

@@ -1,23 +1,18 @@
-// The host's account-wide asks of the Patch server: emit a request, wait for the matching `.response` on the link, by its request. Offline or unanswered asks throw.
+// The host's account-wide asks of the Patch server, through `ServerAsks`. Offline or unanswered asks throw.
 
-import { randomUUID } from 'node:crypto';
 import { HOST_CALLER_ID, LIST_CHATS_MAX_LIMIT } from '@patch/wire';
 import type {
   PatchActivityRequestEvent,
   PatchActivityResponseEvent,
-  PatchHostLogResponseEvent,
   PatchListChatsResponseEvent,
   PatchSearchChatsResponseEvent,
   ScreenRequest,
+  ServerAnswerTo,
+  ServerRequest,
   TimerRequest,
-  TimersResponseEvent,
-  ScreensResponseEvent,
-  WireEvent,
 } from '@patch/wire';
-import type { LinkPort } from './linkPort.js';
 import { serverTooOld, throwIfSensitive, type Asking } from './permission/asking.js';
-import { rows, type FrameTable } from './link/router.js';
-import { deadline } from './deadline.js';
+import type { ServerAsks } from './server-asks.js';
 
 /** Which messages, and which page of them. */
 export type ActivityWindow = Omit<
@@ -35,111 +30,60 @@ const TIMERS_SCREENS_TIMEOUT_MS = 15_000;
 // The server's own wait on the host is 10s per round trip, and a log read makes two.
 const HOST_LOG_TIMEOUT_MS = 30_000;
 
-type ServerAnswer =
-  | PatchListChatsResponseEvent
-  | PatchSearchChatsResponseEvent
-  | PatchActivityResponseEvent
-  | PatchHostLogResponseEvent
-  | TimersResponseEvent
-  | ScreensResponseEvent;
-
-export interface ServerAskDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> {
+export interface ServerAskDeps {
+  asks: ServerAsks;
   /** Thrown when a timers/screens ask is answered with a refusal. */
   refusal: (message: string) => Error;
 }
 
 export function createServerAsk(deps: ServerAskDeps) {
-  const waiting: Array<{
-    response: ServerAnswer['type'];
-    requestId: string;
-    sourceChatId?: string;
-    resolve: (answer: ServerAnswer) => void;
-  }> = [];
-
-  const ask = async <T extends ServerAnswer>(opts: {
-    response: T['type'];
-    requestId: string;
-    sourceChatId?: string;
+  const ask = <Q extends ServerRequest>(opts: {
+    build: (requestId: string) => Q;
     offline: string;
     timeoutMs: number;
     timeoutMessage: string;
-    request: WireEvent;
-  }): Promise<T> => {
-    if (!deps.isLinkOnline()) throw new Error(opts.offline);
-    const { response, requestId, sourceChatId } = opts;
-    return await new Promise<T>((resolve, reject) => {
-      const entry = {
-        response,
-        requestId,
-        ...(sourceChatId === undefined ? {} : { sourceChatId }),
-        resolve: (answer: ServerAnswer): void => {
-          cancel();
-          resolve(answer as T);
-        },
-      };
-      const cancel = deadline(opts.timeoutMs, () => {
-        const at = waiting.indexOf(entry);
-        if (at !== -1) waiting.splice(at, 1);
-        reject(new Error(opts.timeoutMessage));
-      });
-      waiting.push(entry);
-      deps.send(opts.request);
+    legacy?: { sourceChatId: string; answeredWithoutId: () => void };
+  }): Promise<ServerAnswerTo<Q>> =>
+    deps.asks.ask({
+      frame: opts.build,
+      timeoutMs: opts.timeoutMs,
+      failures: {
+        offline: () => new Error(opts.offline),
+        lost: () => new Error(opts.offline),
+        timeout: () => new Error(opts.timeoutMessage),
+      },
+      ...(opts.legacy ? { legacy: opts.legacy } : {}),
     });
-  };
-
-  const answer = (event: ServerAnswer): void => {
-    // A server below protocol 28 answers a list by its chat alone, in the order it was asked.
-    const at = waiting.findIndex(
-      (w) =>
-        w.response === event.type &&
-        (event.requestId === undefined
-          ? 'sourceChatId' in event && w.sourceChatId === event.sourceChatId
-          : w.requestId === event.requestId),
-    );
-    if (at !== -1) waiting.splice(at, 1)[0]!.resolve(event);
-  };
 
   /** An ask for a list of the whole account; the person asked about it is the gate's to wait for. */
-  const askForList = async <
-    T extends
-      | PatchListChatsResponseEvent
-      | PatchSearchChatsResponseEvent
-      | PatchActivityResponseEvent,
-  >(
-    opts: Omit<Parameters<typeof ask<T>>[0], 'requestId' | 'request' | 'sourceChatId'>,
+  const askForList = async <Q extends ServerRequest>(
+    opts: { offline: string; timeoutMs: number; timeoutMessage: string },
     sourceChatId: string,
     asking: Asking | undefined,
-    build: (
-      common: { sourceChatId: string; requestId: string; mayAsk?: true } & Asking,
-    ) => WireEvent,
-  ): Promise<T> => {
-    const requestId = randomUUID();
-    const answer = await ask<T>({
+    build: (common: { sourceChatId: string; requestId: string; mayAsk?: true } & Asking) => Q,
+  ): Promise<ServerAnswerTo<Q>> => {
+    let withoutId = false;
+    const answer = await ask({
       ...opts,
-      requestId,
-      sourceChatId,
-      request: build({ sourceChatId, requestId, ...(asking && { mayAsk: true, ...asking }) }),
-    } as Parameters<typeof ask<T>>[0]);
+      build: (requestId) =>
+        build({ sourceChatId, requestId, ...(asking && { mayAsk: true, ...asking }) }),
+      legacy: { sourceChatId, answeredWithoutId: () => void (withoutId = true) },
+    });
     // Such a server left out what it would have to ask about, and did not say so.
-    if (asking && answer.requestId === undefined && sourceChatId !== HOST_CALLER_ID) {
-      throw serverTooOld();
-    }
-    throwIfSensitive(answer.sensitive);
+    if (asking && withoutId && sourceChatId !== HOST_CALLER_ID) throw serverTooOld();
+    throwIfSensitive((answer as { sensitive?: Parameters<typeof throwIfSensitive>[0] }).sensitive);
     return answer;
   };
 
   const timersOrScreens = async (
     what: 'timers' | 'screens',
-    build: (requestId: string) => WireEvent,
+    build: (requestId: string) => ServerRequest & { type: 'timers.request' | 'screens.request' },
   ): Promise<string> => {
-    const requestId = `${what}-${randomUUID()}`;
-    const answer = await ask<TimersResponseEvent | ScreensResponseEvent>({
-      response: `${what}.response`,
-      requestId,
+    const answer = await ask({
+      build,
       offline: `The ${what} are kept by the server, and the link to it is offline.`,
       timeoutMs: TIMERS_SCREENS_TIMEOUT_MS,
       timeoutMessage: `The server did not answer the ${what} request within 15 seconds.`,
-      request: build(requestId),
     });
     // A refusal ("no timer matches pasta") is an answer for the voice to say, not a host failure.
     if (!answer.ok) throw deps.refusal(answer.message);
@@ -147,19 +91,6 @@ export function createServerAsk(deps: ServerAskDeps) {
   };
 
   return {
-    /** The link frames that answer these asks. */
-    frames: rows(
-      [
-        'patch.list_chats.response',
-        'patch.search_chats.response',
-        'patch.activity.response',
-        'patch.host_log.response',
-        'timers.response',
-        'screens.response',
-      ],
-      answer,
-    ) satisfies FrameTable,
-
     /** Every chat on the account with the host each lives on. Without `asking`, the chats `sourceChatId` is shown with nobody asked. */
     async accountChats(
       sourceChatId: string,
@@ -171,9 +102,8 @@ export function createServerAsk(deps: ServerAskDeps) {
       const chats: AccountChat[] = [];
       let cursor: string | undefined;
       do {
-        const answer = await askForList<PatchListChatsResponseEvent>(
+        const answer = await askForList(
           {
-            response: 'patch.list_chats.response',
             offline: 'patch_list_chats: the server link is offline; cannot list chats',
             timeoutMs: LIST_CHATS_TIMEOUT_MS,
             timeoutMessage: `listing chats: the server did not answer within ${LIST_CHATS_TIMEOUT_MS / 1000}s`,
@@ -200,9 +130,8 @@ export function createServerAsk(deps: ServerAskDeps) {
       limit: number | undefined,
       asking: Asking,
     ): Promise<PatchSearchChatsResponseEvent> {
-      return askForList<PatchSearchChatsResponseEvent>(
+      return askForList(
         {
-          response: 'patch.search_chats.response',
           offline: 'patch_search_chats: the server link is offline; cannot search chats',
           timeoutMs: SEARCH_TIMEOUT_MS,
           timeoutMessage: 'patch_search_chats: the server did not answer within 30s',
@@ -225,21 +154,18 @@ export function createServerAsk(deps: ServerAskDeps) {
       lines: number | undefined,
       asking: Asking,
     ): Promise<{ hostId: string; path: string; lines: string[] }> {
-      const requestId = randomUUID();
-      const answer = await ask<PatchHostLogResponseEvent>({
-        response: 'patch.host_log.response',
-        requestId,
+      const answer = await ask({
         offline: 'patch_host_log: the server link is offline; cannot read the log',
         timeoutMs: HOST_LOG_TIMEOUT_MS,
         timeoutMessage: 'patch_host_log: the server did not answer within 30s',
-        request: {
+        build: (requestId) => ({
           type: 'patch.host_log.request',
           requestId,
           sourceChatId,
           ...target,
           ...(lines !== undefined ? { lines } : {}),
           ...asking,
-        },
+        }),
       });
       throwIfSensitive(answer.sensitive);
       if (!answer.ok || !answer.result) {
@@ -253,9 +179,8 @@ export function createServerAsk(deps: ServerAskDeps) {
       window: ActivityWindow,
       asking: Asking,
     ): Promise<PatchActivityResponseEvent> {
-      return askForList<PatchActivityResponseEvent>(
+      return askForList(
         {
-          response: 'patch.activity.response',
           offline: 'patch_activity: the server link is offline; cannot read activity',
           timeoutMs: ACTIVITY_TIMEOUT_MS,
           timeoutMessage: 'patch_activity: the server did not answer within 45s',

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { WireEvent } from '@patch/wire';
+import { serverAsksRig } from './helpers/server-asks.js';
 import {
   MemoryJobsStore,
   JobNotFoundError,
@@ -110,17 +110,11 @@ describe('JobsInvalidInputError', () => {
 // coverage of jobs-interface.ts.
 describe('RemoteJobsStore', () => {
   function harness(opts: { online?: boolean; requestTimeoutMs?: number } = {}) {
-    const sent: WireEvent[] = [];
-    let online = opts.online ?? true;
-    let seq = 0;
-    const store = new RemoteJobsStore({
-      emit: (e) => sent.push(e),
-      isLinkOnline: () => online,
-      requestTimeoutMs: opts.requestTimeoutMs,
-      idGen: () => `req-${++seq}`,
-    });
+    const rig = serverAsksRig({ online: opts.online ?? true });
+    const { sent } = rig;
+    const store = new RemoteJobsStore(rig.asks, opts.requestTimeoutMs);
     const respond = (requestId: string, result: unknown): void => {
-      store.handleResponse({
+      rig.deliver({
         type: 'patch.jobs.response',
         requestId,
         ok: true,
@@ -128,7 +122,7 @@ describe('RemoteJobsStore', () => {
       });
     };
     const respondError = (requestId: string, error: { code?: string; message: string }): void => {
-      store.handleResponse({
+      rig.deliver({
         type: 'patch.jobs.response',
         requestId,
         ok: false,
@@ -140,9 +134,8 @@ describe('RemoteJobsStore', () => {
       sent,
       respond,
       respondError,
-      setOnline: (v: boolean) => {
-        online = v;
-      },
+      deliver: rig.deliver,
+      setOnline: rig.setOnline,
       lastRequestId: () => sent[sent.length - 1]?.['requestId'] as string,
     };
   }
@@ -251,33 +244,18 @@ describe('RemoteJobsStore', () => {
     expect(h.sent).toHaveLength(0);
   });
 
-  it('handleResponse: ignores events that are not patch.jobs.response', () => {
-    const h = harness();
-    expect(h.store.handleResponse({ type: 'patch.jobs.request' } as unknown as WireEvent)).toBe(
-      false,
-    );
+  it('ignores a frame of another type that carries the id', async () => {
+    const h = harness({ requestTimeoutMs: 20 });
+    const promise = h.store.get('job-1');
+    h.deliver({ type: 'patch.jobs.request', requestId: h.lastRequestId(), ok: true, result: {} });
+    await expect(promise).rejects.toThrow(/timed out/);
   });
 
-  it('handleResponse: ignores a response that fails schema validation', () => {
-    const h = harness();
-    expect(
-      h.store.handleResponse({
-        type: 'patch.jobs.response',
-        // Missing required fields (requestId/ok) — safeParse must fail.
-      } as unknown as WireEvent),
-    ).toBe(false);
-  });
-
-  it('handleResponse: ignores a well-formed response with no matching pending request', () => {
-    const h = harness();
-    expect(
-      h.store.handleResponse({
-        type: 'patch.jobs.response',
-        requestId: 'unknown-req',
-        ok: true,
-        result: null,
-      }),
-    ).toBe(false);
+  it('ignores a response with no matching pending request', async () => {
+    const h = harness({ requestTimeoutMs: 20 });
+    const promise = h.store.get('job-1');
+    h.deliver({ type: 'patch.jobs.response', requestId: 'unknown-req', ok: true, result: null });
+    await expect(promise).rejects.toThrow(/timed out/);
   });
 
   it('handleResponse: a not_found error rejects as JobNotFoundError', async () => {
@@ -307,11 +285,7 @@ describe('RemoteJobsStore', () => {
   it('handleResponse: an error with no message falls back to a default message', async () => {
     const h = harness();
     const promise = h.store.get('job-1');
-    h.store.handleResponse({
-      type: 'patch.jobs.response',
-      requestId: h.lastRequestId(),
-      ok: false,
-    });
+    h.deliver({ type: 'patch.jobs.response', requestId: h.lastRequestId(), ok: false });
     await expect(promise).rejects.toMatchObject({ message: 'jobs response error' });
   });
 
@@ -326,15 +300,15 @@ describe('RemoteJobsStore', () => {
     await expect(h.store.run('job-1')).rejects.toThrow(/timed out/);
   });
 
-  it('defaults requestTimeoutMs and idGen when not provided', async () => {
-    const sent: WireEvent[] = [];
-    const store = new RemoteJobsStore({ emit: (e) => sent.push(e), isLinkOnline: () => true });
+  it('defaults requestTimeoutMs and the request id when not provided', async () => {
+    const { asks, sent, deliver } = serverAsksRig();
+    const store = new RemoteJobsStore(asks);
     const promise = store.list();
     expect(sent).toHaveLength(1);
     const requestId = sent[0]?.['requestId'] as string;
     expect(typeof requestId).toBe('string');
     expect(requestId.length).toBeGreaterThan(0);
-    store.handleResponse({ type: 'patch.jobs.response', requestId, ok: true, result: [] });
+    deliver({ type: 'patch.jobs.response', requestId, ok: true, result: [] });
     await expect(promise).resolves.toEqual([]);
   });
 });
