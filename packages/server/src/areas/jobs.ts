@@ -234,8 +234,7 @@ export function buildJobsArea(
       return [null, null];
     },
     dispatcher: jobDispatcher,
-    hostLink,
-    idGenerator,
+    hostAsks: core.hostAsks,
     ...(opts.recurrenceTranslateTimeoutMs !== undefined
       ? { recurrenceTranslateTimeoutMs: opts.recurrenceTranslateTimeoutMs }
       : {}),
