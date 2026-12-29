@@ -8,7 +8,8 @@ gradle.beforeProject { project ->
     if (
       task.name ==~ /createBundle\w+ReleaseJsAndAssets/ ||
         task.name ==~ /(configure|build)CMakeRelWithDebInfo.*/ ||
-        task.name ==~ /externalNativeBuild\w*Release/
+        task.name ==~ /externalNativeBuild\w*Release/ ||
+        task.name ==~ /prefab\w*Release(Configure)?Package/
     ) task.enabled = false
   }
 }
