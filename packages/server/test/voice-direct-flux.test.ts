@@ -22,38 +22,58 @@ class FluxHost extends InProcessHostLink {
 
   override send(surfaceId: string, event: WireEvent): boolean {
     const sent = super.send(surfaceId, event);
+    this.react(event, 'd1');
+    return sent;
+  }
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (sent) this.react(event, hostId);
+    return sent;
+  }
+  private react(event: WireEvent, from: string): void {
     if (event.type === 'patch.voice.direct_flux_open') {
       if (this.onOpen === 'ready') {
-        void this.emit({
-          type: 'patch.voice.direct_flux_event',
-          requestId: event.requestId,
-          event: { kind: 'ready' },
-        });
+        void this.emit(
+          {
+            type: 'patch.voice.direct_flux_event',
+            requestId: event.requestId,
+            event: { kind: 'ready' },
+          },
+          from,
+        );
       } else if (this.onOpen === 'refuse') {
-        void this.emit({
-          type: 'patch.voice.direct_flux_closed',
-          requestId: event.requestId,
-          ok: false,
-          retryable: false,
-          error: { code: 'engine_failed', message: 'the key was refused' },
-        });
+        void this.emit(
+          {
+            type: 'patch.voice.direct_flux_closed',
+            requestId: event.requestId,
+            ok: false,
+            retryable: false,
+            error: { code: 'engine_failed', message: 'the key was refused' },
+          },
+          from,
+        );
       }
     }
     if (event.type === 'patch.voice.direct_flux_audio') {
-      void this.emit({
-        type: 'patch.voice.direct_flux_event',
-        requestId: event.requestId,
-        event: { kind: 'end', turnIndex: 0, transcript: 'hello', windowEnd: 1, costUsd: 0.0001 },
-      });
-      void this.emit({
-        type: 'patch.voice.direct_flux_closed',
-        requestId: event.requestId,
-        ok: true,
-        audioSeconds: 1,
-        costUsd: 0.0001,
-      });
+      void this.emit(
+        {
+          type: 'patch.voice.direct_flux_event',
+          requestId: event.requestId,
+          event: { kind: 'end', turnIndex: 0, transcript: 'hello', windowEnd: 1, costUsd: 0.0001 },
+        },
+        from,
+      );
+      void this.emit(
+        {
+          type: 'patch.voice.direct_flux_closed',
+          requestId: event.requestId,
+          ok: true,
+          audioSeconds: 1,
+          costUsd: 0.0001,
+        },
+        from,
+      );
     }
-    return sent;
   }
 }
 

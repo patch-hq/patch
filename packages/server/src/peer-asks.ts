@@ -40,9 +40,9 @@ export interface Refusing {
 }
 
 /** Frames of these types, from the asked peer with the ask's `requestId`, go to `onFrame` until the answer arrives. */
-export interface Streaming<F extends { type: string }> {
-  types: readonly F['type'][];
-  onFrame: (frame: F) => void;
+export interface Streaming<F extends { type: string }, S extends F['type'] = F['type']> {
+  types: readonly S[];
+  onFrame: (frame: Extract<F, { type: S }>) => void;
 }
 
 interface Waiting<F extends { type: string }> {
@@ -99,7 +99,7 @@ export function createAsks<
       return false;
     }
     if (streamed) {
-      w.stream?.onFrame(frame);
+      w.stream?.onFrame(frame as never);
       w.rearm?.();
       return true;
     }
@@ -125,7 +125,7 @@ export function createAsks<
       surfaceId: string;
       timeoutMs: number;
       frame: (requestId: string) => Q;
-      stream?: Streaming<Extract<F, { type: S }>>;
+      stream?: Streaming<F, S>;
       signal?: AbortSignal;
     }): Promise<AskResult<Extract<F, { type: A[Q['type']] }>>> {
       const requestId = deps.idGenerator();
