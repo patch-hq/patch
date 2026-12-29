@@ -142,7 +142,9 @@ async function twoHosts() {
     const outcome: Promise<Outcome> = remote.daemon.permissions.request(
       chatId,
       'AskUserQuestion',
-      { questions: [{ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] },
+      {
+        questions: [{ header: 'h', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }],
+      },
       'ask',
     );
     return { requestId: (await asked).requestId, outcome };

@@ -3,6 +3,7 @@
 
 import {
   labelText,
+  parseAskUserQuestion,
   requestCard,
   requestView,
   stripMarkdown,
@@ -21,25 +22,15 @@ export interface Ask {
 
 type PermissionRequest = Extract<WireEvent, { type: 'chat.permission_request' }>;
 
-interface QuestionArgs {
-  questions?: { question?: unknown; options?: { label?: unknown }[]; multiSelect?: unknown }[];
-}
-
 const MOST_BUTTONS = 3;
 
 /** The first question's text and, when it can be answered by a button, its option labels. */
 function questionOf(args: unknown): { text: string; options: string[] | null } | null {
-  const list = (args as QuestionArgs | null)?.questions;
-  const first = Array.isArray(list) ? list[0] : undefined;
-  if (typeof first?.question !== 'string' || first.question === '') return null;
-  const labels = (first.options ?? []).map((o) => o.label);
-  const single = list!.length === 1 && first.multiSelect !== true;
-  const buttons =
-    single &&
-    labels.length > 0 &&
-    labels.length <= MOST_BUTTONS &&
-    labels.every((l): l is string => typeof l === 'string' && l !== '');
-  return { text: first.question, options: buttons ? (labels as string[]) : null };
+  const list = parseAskUserQuestion(args);
+  if (list === null) return null;
+  const { question, options, multiSelect } = list[0]!;
+  const buttons = list.length === 1 && !multiSelect && options.length <= MOST_BUTTONS;
+  return { text: question, options: buttons ? options.map((o) => o.label) : null };
 }
 
 /** The longest request a notification shows whole: about three lines on a phone. */

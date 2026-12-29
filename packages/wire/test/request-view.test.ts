@@ -181,10 +181,12 @@ describe('what a request card says', () => {
 
 describe('the card a request is drawn on', () => {
   const screen = { tool: 'Screen control', args: {}, description: 'Use the screen of Mac mini' };
-  const question = { tool: 'AskUserQuestion', args: { questions: [] } };
+  const questions = [{ header: 'h', question: 'Which?', options: [{ label: 'A' }] }];
+  const question = { tool: 'AskUserQuestion', args: { questions } };
   it.each<[string, AskedRequest, ReturnType<typeof requestCard>]>([
     ['Patch asking for the screen', screen, 'screen'],
     ['a question', question, 'question'],
+    ['a question that cannot be read', { ...question, args: { command: 'ls' } }, 'question'],
     ['any other tool', { tool: 'Bash', args: { command: 'ls' } }, 'request'],
     ['the screen name, with arguments', { ...screen, args: { command: 'ls' } }, 'request'],
     ['the screen name, with nothing said', { tool: 'Screen control', args: {} }, 'request'],
@@ -192,7 +194,7 @@ describe('the card a request is drawn on', () => {
     ['the question name, in an agent’s words', { ...question, agentWords: true }, 'request'],
     [
       'the question name, with more arguments',
-      { tool: 'AskUserQuestion', args: { questions: [], command: 'ls' } },
+      { tool: 'AskUserQuestion', args: { questions, command: 'ls' } },
       'request',
     ],
   ])('%s', (_name, request, card) => expect(requestCard(request)).toBe(card));

@@ -327,6 +327,10 @@ export const View = React.forwardRef<unknown, Record<string, unknown>>((props, r
 View.displayName = 'View';
 export const Text = passthrough('Text');
 export const Image = passthrough('Image');
+// As the real one gives an app.
+globalThis.requestAnimationFrame ??= (run) => setTimeout(() => run(0), 0) as unknown as number;
+globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
+
 let _scrollContent = 100;
 /** How tall what a ScrollView holds is when it is mounted; it shows 100 of it. */
 export function __setScrollContent(height: number): void {

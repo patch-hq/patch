@@ -2,7 +2,7 @@
 // tool was given, one way for every tool, and all of it. It is text an agent or a tool chose, so an app draws it as
 // plain text, with every hidden character marked.
 
-import { ASK_USER_QUESTION } from './ask-user-question.js';
+import { ASK_USER_QUESTION, parseAskUserQuestion } from './ask-user-question.js';
 import { unifiedLines, type DiffLine } from './diff-lines.js';
 import { SCREEN_CONTROL_TOOL } from './screen-control.js';
 import { markHidden, type Detail } from './sensitive/card.js';
@@ -215,7 +215,8 @@ const QUESTION_ARGS = new Set(['questions', 'answers', 'annotations', 'metadata'
 
 /**
  * The card a request is drawn on. The `screen` and `question` cards do not list what a tool was given, and an agent
- * may word its tool's name, so a request by such a name that says anything more is drawn as any other.
+ * may word its tool's name, so a request by such a name that says anything more is drawn as any other. A question that
+ * cannot be read stays one: its card offers only Cancel.
  */
 export function requestCard(request: AskedRequest): 'screen' | 'question' | 'request' {
   const { tool, args, description, agentWords } = request;
@@ -223,9 +224,9 @@ export function requestCard(request: AskedRequest): 'screen' | 'question' | 'req
   if (agentWords) return 'request';
   // Patch always says whose screen it is; an agent that names no words of its own gives none.
   if (tool === SCREEN_CONTROL_TOOL && description && given.length === 0) return 'screen';
-  if (tool === ASK_USER_QUESTION && given.every((name) => QUESTION_ARGS.has(name)))
-    return 'question';
-  return 'request';
+  if (tool !== ASK_USER_QUESTION) return 'request';
+  const whole = given.every((name) => QUESTION_ARGS.has(name));
+  return whole || parseAskUserQuestion(args) === null ? 'question' : 'request';
 }
 
 /**
