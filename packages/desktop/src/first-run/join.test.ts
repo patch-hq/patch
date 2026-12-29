@@ -351,6 +351,46 @@ test('a typed code for a public-address server pairs with it directly, not throu
   });
 });
 
+test('an address someone else listed cannot send this computer’s request on to another host', async () => {
+  await withDirectory(async (relayUrl) => {
+    // `origin` stands for a machine on this computer's own network.
+    const squatter = createServer((_req, res) => {
+      res.writeHead(307, { location: `${origin}/any/path` }).end();
+    });
+    await new Promise<void>((r) => squatter.listen(0, '127.0.0.1', r));
+    try {
+      const { port } = squatter.address() as AddressInfo;
+      await claimAt(relayUrl, '7KQ', `http://127.0.0.1:${port}`);
+      await assert.rejects(joinWithCode('7KQ-M4X2P', opts(relayUrl)), SetupFailure);
+      assert.deepEqual(requests, []);
+    } finally {
+      await new Promise<void>((r) => squatter.close(() => r()));
+    }
+  });
+});
+
+test('a server found through the relay is asked before any listed address', async () => {
+  await withRelayedServer(async ({ relayUrl, identity }) => {
+    let asked = 0;
+    const squatter = createServer((_req, res) => {
+      asked++;
+      res.writeHead(404).end('{}');
+    });
+    await new Promise<void>((r) => squatter.listen(0, '127.0.0.1', r));
+    try {
+      const { port } = squatter.address() as AddressInfo;
+      await claimAt(relayUrl, '7KQ', `http://127.0.0.1:${port}`);
+      await claimPairSlot(relayUrl, identity, '7KQ', Date.now() + 60_000);
+      await show('7KQM4X2P', { serverKey: toBase64Url(identity.publicKey) });
+      const joined = await joinWithCode('7KQ-M4X2P', opts(relayUrl));
+      assert.equal(joined.connection.mode, 'relay');
+      assert.equal(asked, 0);
+    } finally {
+      await new Promise<void>((r) => squatter.close(() => r()));
+    }
+  });
+});
+
 test('a server passing the exchange on to the one showing the code gets nothing', async () => {
   await withDirectory(async (relayUrl) => {
     // The code is shown by a server elsewhere; this address forwards to it.
