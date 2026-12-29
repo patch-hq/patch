@@ -32,11 +32,14 @@ export async function openRowMenu(page: Page, testId: string): Promise<void> {
   await page.locator('[role="menu"]').waitFor({ state: 'visible' });
 }
 
-/** Split the focused tab to the right with ⌘\ and wait for the second group. */
+/** The tabs' contents on screen, in reading order: one per group, more where a group is split. */
+export const panes = (page: Page): Locator => page.locator('.pane-view');
+
+/** Put a new chat beside the focused tab with ⌘\ and wait for its pane. */
 export async function splitRight(page: Page): Promise<void> {
-  const before = await groups(page).count();
+  const before = await panes(page).count();
   await page.keyboard.press('ControlOrMeta+Backslash');
-  await expect(groups(page)).toHaveCount(before + 1);
+  await expect(panes(page)).toHaveCount(before + 1);
 }
 
 interface LayoutNode {
@@ -66,6 +69,21 @@ export const shownByGroup = (page: Page): Promise<(string | null)[]> =>
     return leaves(root).map((g) => {
       const w = workspaces[g.workspaceId!]!;
       const ref = w.tabs.find((t) => t.id === w.activeId)!.ref;
+      return ref.kind === 'chat' ? `chat:${ref.chatId}` : ref.kind;
+    });
+  });
+
+/** What each pane shows, in reading order, named as `shownByGroup` does. */
+export const shownByPane = (page: Page): Promise<(string | null)[]> =>
+  page.evaluate(() => {
+    const store = (
+      window as unknown as {
+        __layoutStore: { getState(): { workspaces: Record<string, Workspace> } };
+      }
+    ).__layoutStore;
+    const all = Object.values(store.getState().workspaces).flatMap((w) => w.tabs);
+    return [...document.querySelectorAll<HTMLElement>('.pane-view')].map((pane) => {
+      const { ref } = all.find((t) => t.id === pane.dataset['tab'])!;
       return ref.kind === 'chat' ? `chat:${ref.chatId}` : ref.kind;
     });
   });

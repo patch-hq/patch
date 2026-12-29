@@ -116,6 +116,19 @@ describe('corruption is loud', () => {
       (l: Raw) => (l['history'].entries[0].tabId = 'x'),
       /missing tab/,
     ],
+    [
+      'a split of a tab the workspace does not have',
+      (l: Raw) =>
+        (l['workspaces'][0].splits = [
+          {
+            type: 'split',
+            id: 'p',
+            dir: 'row',
+            children: ['wa-t0', 'x'].map((id) => ({ node: { type: 'pane', id }, size: 0.5 })),
+          },
+        ]),
+      /splits a missing tab/,
+    ],
     ['a non-numeric size', (l: Raw) => (l['root'].children[0].size = 'big'), /size/],
   ])('rejects %s', (_, edit, why) => {
     expect(() => decodeLayout(mutated(edit))).toThrow(LayoutCorruptError);

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   groupsOf,
   normalise,
-  removeGroup,
+  removeLeaf,
   resize,
-  splitGroup,
+  splitLeaf,
   MIN_PANE_FRACTION,
 } from '../model/tree.js';
 import type { Node, Split } from '../model/types.js';
@@ -24,9 +24,9 @@ function assertInvariants(n: Node): void {
   }
 }
 
-describe('splitGroup', () => {
+describe('splitLeaf', () => {
   it('wraps a lone group in a split, new group on the chosen side', () => {
-    const out = splitGroup(group('a'), 'a', 'right', group('b'));
+    const out = splitLeaf(group('a'), 'a', 'right', group('b'));
     expect(ids(out)).toEqual(['a', 'b']);
     expect(out).toMatchObject({ type: 'split', dir: 'row' });
     expect(sizes(out)).toEqual([0.5, 0.5]);
@@ -37,14 +37,14 @@ describe('splitGroup', () => {
     ['top', ['b', 'a'], 'column'],
     ['bottom', ['a', 'b'], 'column'],
   ] as const)('%s puts the new group in order %j on a %s split', (edge, order, dir) => {
-    const out = splitGroup(group('a'), 'a', edge, group('b'));
+    const out = splitLeaf(group('a'), 'a', edge, group('b'));
     expect(ids(out)).toEqual(order);
     expect((out as Split).dir).toBe(dir);
   });
 
   it('adds a sibling, not a nested split, when the parent runs the same way', () => {
     const root = split('s', 'row', group('a'), group('b'));
-    const out = splitGroup(root, 'a', 'right', group('c'));
+    const out = splitLeaf(root, 'a', 'right', group('c'));
     expect(ids(out)).toEqual(['a', 'c', 'b']);
     expect((out as Split).children).toHaveLength(3);
     expect(sizes(out)).toEqual([0.25, 0.25, 0.5]);
@@ -53,20 +53,20 @@ describe('splitGroup', () => {
 
   it('nests when the parent runs the other way', () => {
     const root = split('s', 'row', group('a'), group('b'));
-    const out = splitGroup(root, 'a', 'bottom', group('c'));
+    const out = splitLeaf(root, 'a', 'bottom', group('c'));
     expect(ids(out)).toEqual(['a', 'c', 'b']);
     expect((out as Split).children[0]!.node).toMatchObject({ type: 'split', dir: 'column' });
     assertInvariants(out);
   });
 });
 
-describe('removeGroup', () => {
+describe('removeLeaf', () => {
   it('returns null for the only group', () => {
-    expect(removeGroup(group('a'), 'a')).toBeNull();
+    expect(removeLeaf(group('a'), 'a')).toBeNull();
   });
 
   it('collapses a split left with one child', () => {
-    const out = removeGroup(split('s', 'row', group('a'), group('b')), 'a');
+    const out = removeLeaf(split('s', 'row', group('a'), group('b')), 'a');
     expect(out).toMatchObject({ type: 'group', id: 'b' });
   });
 
@@ -81,7 +81,7 @@ describe('removeGroup', () => {
         { node: group('c'), size: 0.2 },
       ],
     };
-    expect(sizes(removeGroup(root, 'a')!)).toEqual([0.6, 0.4]);
+    expect(sizes(removeLeaf(root, 'a')!)).toEqual([0.6, 0.4]);
   });
 
   it('flattens a collapsed split that now runs the same way as its parent', () => {
@@ -91,7 +91,7 @@ describe('removeGroup', () => {
       split('c', 'column', split('r2', 'row', group('a'), group('b')), group('x')),
       group('d'),
     );
-    const out = removeGroup(root, 'x')!;
+    const out = removeLeaf(root, 'x')!;
     expect(ids(out)).toEqual(['a', 'b', 'd']);
     expect((out as Split).children).toHaveLength(3);
     assertInvariants(out);

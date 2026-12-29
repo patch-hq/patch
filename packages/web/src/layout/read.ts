@@ -33,7 +33,7 @@ export function num(v: unknown, path: string): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : corrupt(path, v, 'expected a number');
 }
 
-/** A split tree whose leaves are `G`; the stored shapes differ only in what a group holds. */
+/** A split tree whose leaves are `G`; the stored shapes differ only in their leaves. */
 export type Tree<G> =
   | G
   | {
@@ -46,18 +46,20 @@ export type Tree<G> =
 export function readTree<G>(
   v: unknown,
   path: string,
-  group: (n: Record<string, unknown>, id: string, path: string) => G,
+  leafType: string,
+  leaf: (n: Record<string, unknown>, id: string, path: string) => G,
 ): Tree<G> {
   const n = rec(v, path);
   const id = str(n['id'], `${path}.id`);
-  if (n['type'] === 'group') return group(n, id, path);
-  if (n['type'] !== 'split') return corrupt(`${path}.type`, n['type'], 'expected group or split');
+  if (n['type'] === leafType) return leaf(n, id, path);
+  if (n['type'] !== 'split')
+    return corrupt(`${path}.type`, n['type'], `expected ${leafType} or split`);
   const dir = n['dir'];
   if (dir !== 'row' && dir !== 'column') corrupt(`${path}.dir`, dir, 'expected row or column');
   const children = arr(n['children'], `${path}.children`).map((c, i) => {
     const child = rec(c, `${path}.children[${i}]`);
     return {
-      node: readTree(child['node'], `${path}.children[${i}].node`, group),
+      node: readTree(child['node'], `${path}.children[${i}].node`, leafType, leaf),
       size: num(child['size'], `${path}.children[${i}].size`),
     };
   });

@@ -1,7 +1,8 @@
-// Pure operations on the layout tree. Invariants held by every function here:
+// Pure operations on a split tree, whether its leaves are the window's groups or one group's
+// panes. Invariants held by every function here:
 // a split has at least two children, no split has a child split on its own axis,
 // and a split's sizes sum to 1.
-import type { Edge, Group, Node, Split } from './types.js';
+import type { Edge, Group, Leaf, Node, Split } from './types.js';
 
 export const MIN_PANE_FRACTION = 0.12;
 
@@ -11,32 +12,34 @@ export const newGroup = (workspaceId: string): Group => ({
   workspaceId,
 });
 
-export function groupsOf(node: Node): Group[] {
-  return node.type === 'group' ? [node] : node.children.flatMap((c) => groupsOf(c.node));
+export function leavesOf<L extends Leaf>(node: Node<L>): L[] {
+  return node.type === 'split' ? node.children.flatMap((c) => leavesOf(c.node)) : [node];
 }
 
-export function findGroup(node: Node, id: string): Group | undefined {
-  if (node.type === 'group') return node.id === id ? node : undefined;
-  for (const c of node.children) {
-    const found = findGroup(c.node, id);
-    if (found) return found;
-  }
-  return undefined;
-}
+export const groupsOf = (node: Node): Group[] => leavesOf(node);
 
-/** The group to the right of `id` within its row split, if any. */
-export function rightNeighbour(node: Node, id: string): Group | undefined {
-  if (node.type === 'group') return undefined;
-  const i = node.children.findIndex((c) => findGroup(c.node, id));
+export const findLeaf = <L extends Leaf>(node: Node<L>, id: string): L | undefined =>
+  leavesOf(node).find((leaf) => leaf.id === id);
+
+export const findGroup = (node: Node, id: string): Group | undefined => findLeaf(node, id);
+
+/** The leaf to the right of `id` within its row split, if any. */
+export function rightNeighbour<L extends Leaf>(node: Node<L>, id: string): L | undefined {
+  if (node.type !== 'split') return undefined;
+  const i = node.children.findIndex((c) => findLeaf(c.node, id));
   if (i < 0) return undefined;
   const inside = rightNeighbour(node.children[i]!.node, id);
   const sibling = node.dir === 'row' ? node.children[i + 1] : undefined;
-  return inside ?? (sibling ? groupsOf(sibling.node)[0] : undefined);
+  return inside ?? (sibling ? leavesOf(sibling.node)[0] : undefined);
 }
 
 /** A split of `children`, restored to the invariants: same-axis child splits are
  *  absorbed, sizes sum to 1, and fewer than two children is no split at all. */
-function build(id: string, dir: Split['dir'], children: Split['children']): Node | null {
+function build<L extends Leaf>(
+  id: string,
+  dir: Split['dir'],
+  children: Split<L>['children'],
+): Node<L> | null {
   const flat = children.flatMap((c) =>
     c.node.type === 'split' && c.node.dir === dir
       ? c.node.children.map((g) => ({ node: g.node, size: g.size * c.size }))
@@ -56,8 +59,8 @@ function build(id: string, dir: Split['dir'], children: Split['children']): Node
 }
 
 /** Rebuild a tree whose splits may break the invariants (loaded or hand-made). */
-export function normalise(node: Node): Node {
-  if (node.type === 'group') return node;
+export function normalise<L extends Leaf>(node: Node<L>): Node<L> {
+  if (node.type !== 'split') return node;
   const children = node.children.map((c) => ({ node: normalise(c.node), size: c.size }));
   const out = build(node.id, node.dir, children);
   if (out === null) throw new Error(`Split ${node.id} has no children`);
@@ -80,42 +83,47 @@ export function updateGroup(node: Node, id: string, fn: (g: Group) => Group): No
   return mapGroups(node, (g) => (g.id === id ? fn(g) : g));
 }
 
-/** Remove a group. Null when it was the only one. */
-export function removeGroup(node: Node, id: string): Node | null {
-  if (node.type === 'group') return node.id === id ? null : node;
+/** Remove a leaf. Null when it was the only one. */
+export function removeLeaf<L extends Leaf>(node: Node<L>, id: string): Node<L> | null {
+  if (node.type !== 'split') return node.id === id ? null : node;
   const children = node.children.flatMap((c) => {
-    const next = removeGroup(c.node, id);
+    const next = removeLeaf(c.node, id);
     return next === null ? [] : [{ ...c, node: next }];
   });
   return build(node.id, node.dir, children);
 }
 
-/** Put `group` beside `targetId` on `edge`. A same-axis parent gains a sibling; otherwise
- *  the target is wrapped in a new split. The new group takes half the target's share. */
-export function splitGroup(node: Node, targetId: string, edge: Edge, group: Group): Node {
+/** Put `leaf` beside `targetId` on `edge`. A same-axis parent gains a sibling; otherwise
+ *  the target is wrapped in a new split. The new leaf takes half the target's share. */
+export function splitLeaf<L extends Leaf>(
+  node: Node<L>,
+  targetId: string,
+  edge: Edge,
+  leaf: L,
+): Split<L> {
   const dir: Split['dir'] = edge === 'left' || edge === 'right' ? 'row' : 'column';
   const before = edge === 'left' || edge === 'top';
-  const wrap = (target: Node): Node => ({
+  const wrap = (target: Node<L>): Split<L> => ({
     type: 'split',
     id: crypto.randomUUID(),
     dir,
     children: before
       ? [
-          { node: group, size: 0.5 },
+          { node: leaf, size: 0.5 },
           { node: target, size: 0.5 },
         ]
       : [
           { node: target, size: 0.5 },
-          { node: group, size: 0.5 },
+          { node: leaf, size: 0.5 },
         ],
   });
-  const visit = (n: Node): Node => {
-    if (n.type === 'group') return n.id === targetId ? wrap(n) : n;
+  const visit = (n: Node<L>): Node<L> => {
+    if (n.type !== 'split') return n.id === targetId ? wrap(n) : n;
     const at = n.dir === dir ? n.children.findIndex((c) => c.node.id === targetId) : -1;
-    if (at >= 0 && n.children[at]!.node.type === 'group') {
+    if (at >= 0 && n.children[at]!.node.type !== 'split') {
       const target = n.children[at]!;
       const half = target.size / 2;
-      const added = { node: group, size: half };
+      const added = { node: leaf, size: half };
       const kept = { ...target, size: half };
       const children = [...n.children];
       children.splice(at, 1, ...(before ? [added, kept] : [kept, added]));
@@ -124,13 +132,20 @@ export function splitGroup(node: Node, targetId: string, edge: Edge, group: Grou
     const children = n.children.map((c) => ({ ...c, node: visit(c.node) }));
     return build(n.id, n.dir, children)!;
   };
-  return visit(node);
+  const out = visit(node);
+  if (out.type !== 'split') throw new Error(`${targetId} is not in the tree`);
+  return out;
 }
 
 /** Drag the divider after child `index`: it and the next child trade `delta`. A child
  *  never shrinks below MIN_PANE_FRACTION (less in a crowded split), nor below its size if already smaller. */
-export function resize(node: Node, splitId: string, index: number, delta: number): Node {
-  if (node.type === 'group') return node;
+export function resize<L extends Leaf>(
+  node: Node<L>,
+  splitId: string,
+  index: number,
+  delta: number,
+): Node<L> {
+  if (node.type !== 'split') return node;
   if (node.id !== splitId) {
     let changed = false;
     const children = node.children.map((c) => {

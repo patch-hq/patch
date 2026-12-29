@@ -1,6 +1,6 @@
 // Dragging a tab, or anything that opens as one (a sidebar chat row): the source,
-// the row it can be dropped on (an insertion marker) and a group's outer edge (a
-// split). A tab moves; a ref opens through `place`. Released outside the window a
+// the row it can be dropped on (an insertion marker) and a pane's outer edge (a
+// split inside the group). A tab moves; a ref opens through `place`. Released outside the window a
 // tab leaves for a window of its own.
 import { useState, type DragEvent } from 'react';
 import { TAB_DRAG_TYPE } from '../lib/dragState.js';
@@ -27,7 +27,7 @@ function dropOn(e: DragEvent, target: MoveTarget): void {
   } else if (isRef(payload.ref)) {
     openRef(
       payload.ref,
-      'index' in target ? { type: 'drop-tab', ...target } : { type: 'drop-edge', ...target },
+      'index' in target ? { type: 'drop-tab', ...target } : { type: 'split', ...target },
     );
   } else {
     throw new Error(`Not a tab drag: ${raw}`);
@@ -36,14 +36,18 @@ function dropOn(e: DragEvent, target: MoveTarget): void {
 
 const isTabDrag = (e: DragEvent): boolean => e.dataTransfer.types.includes(TAB_DRAG_TYPE);
 
-/** The slot a tab dropped at `x` would take: before the first tab whose middle is to the right. */
+/** The slot a tab dropped at `x` would take: before the first tab whose middle is to the right, and never between joined tabs. */
 function insertionIndex(row: HTMLElement, x: number): number {
   const tabs = [...row.querySelectorAll('[role="tab"]')];
   const next = tabs.findIndex((t) => {
     const box = t.getBoundingClientRect();
     return x < box.left + box.width / 2;
   });
-  return next === -1 ? tabs.length : next;
+  if (next === -1) return tabs.length;
+  const pair = tabs[next]!.closest('.tab-pair');
+  return pair && tabs[next] !== pair.firstElementChild
+    ? tabs.indexOf(pair.lastElementChild!) + 1
+    : next;
 }
 
 export function edgeAt(box: DOMRect, x: number, y: number): Edge | null {
@@ -78,7 +82,7 @@ export function dragSource(tab: Tab): {
   };
 }
 
-/** Props that make a row that opens `ref` draggable onto a tab row or a group's edge. */
+/** Props that make a row that opens `ref` draggable onto a tab row or a pane's edge. */
 export function refDragSource(ref: Ref): { draggable: true; onDragStart(e: DragEvent): void } {
   return { draggable: true, onDragStart: (e) => setDragged(e, { ref }) };
 }
@@ -109,8 +113,8 @@ export function useRowDrop(groupId: string): {
   };
 }
 
-/** A group's content as a drop target. Only its outer edges accept: there is no middle zone. */
-export function useEdgeDrop(groupId: string): {
+/** The pane showing `tabId` as a drop target. Only its outer edges accept: there is no middle zone. */
+export function useEdgeDrop(tabId: string): {
   zone: Edge | null;
   props: { onDragOver(e: DragEvent): void; onDragLeave(): void; onDrop(e: DragEvent): void };
 } {
@@ -133,7 +137,7 @@ export function useEdgeDrop(groupId: string): {
         setZone(null);
         if (!edge) return;
         e.preventDefault();
-        dropOn(e, { groupId, edge });
+        dropOn(e, { tabId, edge });
       },
     },
   };

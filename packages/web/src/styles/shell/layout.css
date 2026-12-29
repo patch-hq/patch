@@ -107,16 +107,13 @@
   background: var(--accent-tint);
 }
 
-/* A group: its tab row, then the active tab's content. It is the query container
-   the chat bar's tool buttons collapse against. */
+/* A group: its tab row, then the panes its active tab shows. */
 .group-view {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
-  container-type: inline-size;
-  container-name: group;
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
@@ -141,6 +138,23 @@
   min-height: 0;
   background: var(--bg-elevated);
   overflow: hidden;
+}
+
+/* One tab's content, and the query container it is laid out against. The panes of a group
+   are parted by a hairline, not the gap between cards. */
+.pane-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.group-content .pane-divider {
+  flex-basis: 1px;
+  background: var(--line);
 }
 
 /* Chrome-style tab row: filled tabs on the recessed row, the active one white and
@@ -218,7 +232,7 @@
   cursor: pointer;
   user-select: none;
 }
-.pane-tab:not(.active):hover {
+.pane-tab:not(.active, .shown):hover {
   color: var(--ink-2);
   background: color-mix(in srgb, var(--bg-panel) 70%, var(--line));
 }
@@ -226,12 +240,33 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.pane-tab.active {
+.pane-tab:is(.active, .shown) {
   color: var(--ink);
   background: var(--bg-elevated);
 }
 .tab-row-focused .pane-tab.active {
   box-shadow: inset 0 2px 0 var(--accent);
+}
+/* Tabs that show together share one shape in the row. */
+.tab-pair {
+  display: flex;
+  flex: 0 1 auto;
+}
+.tab-pair .pane-tab {
+  border-radius: 0;
+}
+.tab-pair .pane-tab:first-child {
+  border-top-left-radius: 10px;
+}
+.tab-pair .pane-tab:last-child {
+  border-top-right-radius: 10px;
+}
+.tab-pair .pane-tab + .pane-tab::before {
+  content: '';
+  position: absolute;
+  inset: 9px auto 9px 0;
+  width: 1px;
+  background: var(--line);
 }
 .pane-tab .badge {
   flex: 0 0 auto;
@@ -253,7 +288,7 @@
 .pane-tab-close {
   --icon-btn-size: 20px;
 }
-.pane-tab:not(.active):not(:hover) .pane-tab-close {
+.pane-tab:not(.active, .shown, :hover) .pane-tab-close {
   display: none;
 }
 
@@ -325,7 +360,7 @@
   flex-basis: 46px;
 }
 
-/* Drop zones drawn over a group while a tab is dragged: the outer quarter of a side
+/* Drop zones drawn over a pane while a tab is dragged: the outer quarter of a side
    splits there. The middle accepts nothing. */
 .drop-zones {
   position: absolute;

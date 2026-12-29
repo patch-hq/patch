@@ -140,13 +140,18 @@ export const TabButton = memo(function TabButton({
   tab,
   groupId,
   active,
+  shown,
   subject,
+  closesGroup,
   onContextMenu,
 }: {
   tab: Tab;
   groupId: string;
-  /** The workspace's own tab: closing it closes the group. */
+  /** On screen: the active tab, or beside it in its split. */
+  shown: boolean;
+  /** The workspace's own tab, which leads the row. */
   subject: boolean;
+  closesGroup: boolean;
   active: boolean;
   onContextMenu(e: MouseEvent, tab: Tab): void;
 }): JSX.Element {
@@ -165,7 +170,7 @@ export const TabButton = memo(function TabButton({
       role="tab"
       tabIndex={0}
       aria-selected={active}
-      className={`pane-tab${active ? ' active' : ''}`}
+      className={`pane-tab${shown ? ' shown' : ''}${active ? ' active' : ''}`}
       data-testid={`tab-${tab.id}`}
       onClick={onActivate}
       onKeyDown={(e) => {
@@ -201,8 +206,8 @@ export const TabButton = memo(function TabButton({
         tabIndex={-1}
         className="icon-btn pane-tab-close"
         data-testid={`tab-close-${tab.id}`}
-        aria-label={subject ? 'Close group' : 'Close tab'}
-        title={shortcutTitle(subject ? 'Close group' : 'Close tab', closeGlyphs)}
+        aria-label={closesGroup ? 'Close group' : 'Close tab'}
+        title={shortcutTitle(closesGroup ? 'Close group' : 'Close tab', closeGlyphs)}
         onClick={(e) => {
           e.stopPropagation();
           onClose();

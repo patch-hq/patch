@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { shownByGroup } from './support/layout';
+import { shownByPane } from './support/layout';
 
 // The Inbox (spec/14 § Inbox): every decision and waiting chat in one list, one
 // at a time or all unfolded. Real browser + real CSS, at desktop and phone width.
@@ -242,23 +242,23 @@ test.describe('inbox — opening a chat', () => {
     ]);
     await page.locator('[data-chat-id="t_a"]').getByTestId('inbox-open').click();
     await expect(page.getByTestId('inbox-route')).toBeVisible();
-    // The chat opened in a group of its own beside the list.
+    // The chat opened beside the list, in the same group.
     // Its composer is the one not inside a card.
     await expect(page.getByTestId('composer')).toHaveCount(3);
     // Reading it there marks it read, but its card stays to be answered.
     await expect(page.getByTestId('inbox-title')).toHaveText(['first chat', 'second chat']);
-    // A second ↗ reuses the same space beside rather than adding another group.
-    const groups = (): Promise<unknown> => shownByGroup(page);
-    await expect.poll(groups).toEqual(['inbox', 'chat:t_a']);
+    // A second ↗ reuses the same space beside rather than splitting again.
+    const onScreen = (): Promise<unknown> => shownByPane(page);
+    await expect.poll(onScreen).toEqual(['inbox', 'chat:t_a']);
     await page.locator('[data-chat-id="t_b"]').getByTestId('inbox-open').click();
-    await expect.poll(groups).toEqual(['inbox', 'chat:t_b']);
+    await expect.poll(onScreen).toEqual(['inbox', 'chat:t_b']);
     await expect(page.getByTestId('inbox-route')).toBeVisible();
 
     // The sidebar's Inbox link, with the chat beside focused, brings the same
     // Inbox forward rather than opening a second one over the chat.
     await page.getByTestId('nav-inbox').click();
     await expect(page.getByTestId('inbox-route')).toHaveCount(1);
-    await expect.poll(groups).toEqual(['inbox', 'chat:t_b']);
+    await expect.poll(onScreen).toEqual(['inbox', 'chat:t_b']);
   });
 });
 

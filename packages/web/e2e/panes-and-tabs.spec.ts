@@ -6,6 +6,8 @@ import {
   openRowMenu,
   settleInitialFocus,
   shownByGroup,
+  panes,
+  shownByPane,
   splitRight,
   tabIds,
   tabNamed,
@@ -177,12 +179,12 @@ test.describe('drag and drop', () => {
     await expect(tabNamed(page, 'July Seasonal Food')).toHaveCount(1);
   });
 
-  test('a divider drag resizes the two groups', async ({ page }) => {
+  test('a divider drag resizes the two sides of a split', async ({ page }) => {
     await page.goto(HARNESS);
     await openInNewTab(page, 'nav-jobs');
     await splitRight(page);
 
-    const before = (await groups(page).first().boundingBox())!;
+    const before = (await panes(page).first().boundingBox())!;
     const divider = page.locator('.pane-divider').first();
     const d = (await divider.boundingBox())!;
     await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
@@ -190,7 +192,7 @@ test.describe('drag and drop', () => {
     await page.mouse.move(d.x + 150, d.y + d.height / 2);
     await page.mouse.up();
 
-    const after = (await groups(page).first().boundingBox())!;
+    const after = (await panes(page).first().boundingBox())!;
     expect(after.width).toBeGreaterThan(before.width + 50);
   });
 });
@@ -202,11 +204,11 @@ test.describe('persistence', () => {
     await splitRight(page);
     await openInNewTab(page, 'nav-pads');
     const count = await tabs(page).count();
-    const groupCount = await groups(page).count();
+    const paneCount = await panes(page).count();
 
     await page.reload();
 
-    await expect(groups(page)).toHaveCount(groupCount);
+    await expect(panes(page)).toHaveCount(paneCount);
     await expect(tabs(page)).toHaveCount(count);
   });
 });
@@ -246,16 +248,31 @@ test.describe('keyboard', () => {
     await expect(tabs(page).last()).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('⌘\\ on a chat adds an empty group; on another tab it splits that tab out', async ({
+  test('⌘\\ puts a new chat beside the tab on screen, in the same group', async ({ page }) => {
+    await page.goto(HARNESS);
+    await splitRight(page);
+    await expect(groups(page)).toHaveCount(1);
+    expect(await shownByPane(page)).toEqual(['chat:chat_bus', 'newChat']);
+
+    await openInNewTab(page, 'nav-jobs');
+    expect(await shownByPane(page)).toEqual(['jobs']);
+    await tabs(page).first().click();
+    expect(await shownByPane(page)).toEqual(['chat:chat_bus', 'newChat']);
+  });
+
+  test('⌘W on the first side of a split leaves the other with the whole group', async ({
     page,
   }) => {
     await page.goto(HARNESS);
-    await expect(groups(page)).toHaveCount(1);
-    await splitRight(page);
-    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'newChat']);
-
     await openInNewTab(page, 'nav-jobs');
-    await splitRight(page);
-    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'newChat', 'jobs']);
+    await tabs(page).first().click();
+    await tabs(page).last().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Split right' }).click();
+    await expect(panes(page)).toHaveCount(2);
+    await tabs(page).first().click();
+    await page.keyboard.press('ControlOrMeta+w');
+    await expect(panes(page)).toHaveCount(1);
+    await expect(groups(page)).toHaveCount(1);
+    expect(await shownByPane(page)).toEqual(['jobs']);
   });
 });

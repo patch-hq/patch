@@ -184,12 +184,14 @@ describe('TabRow', () => {
     expect(groupsOf(store().root).map((g) => g.id)).toEqual(['g2']);
   });
 
-  it('a chat tab’s right-click menu: Rename, Open in new window, Close tab, Close other tabs', () => {
+  it('a chat tab’s right-click menu: Rename, the splits, a window, and closing', () => {
     two();
     mount();
     fireEvent.contextMenu(tab('w1-t0'));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
       'Rename',
+      'Split right',
+      'Split down',
       'Open in new window',
       'Close group',
       'Close other tabs',
@@ -253,6 +255,77 @@ describe('TabRow', () => {
   });
 });
 
+describe('a split group', () => {
+  const joined = () => {
+    two();
+    mount();
+    fireEvent.contextMenu(tab('w1-t1'));
+    fireEvent.click(screen.getByText('Split right'));
+  };
+
+  it('shows both tabs, joined in the row, with the accent on the focused one', async () => {
+    joined();
+    expect(await screen.findByTestId('content-chat-a')).toBeTruthy();
+    expect(await screen.findByTestId('content-chat-b')).toBeTruthy();
+    expect(tab('w1-t0').parentElement).toBe(tab('w1-t1').parentElement);
+    expect(tab('w1-t0').parentElement!.className).toBe('tab-pair');
+    expect(tab('w1-t0').className).toBe('pane-tab shown');
+    expect(tab('w1-t1').className).toBe('pane-tab shown active');
+  });
+
+  it('a pointer down in one side focuses it, as one step of Back', () => {
+    joined();
+    const steps = store().history.entries.length;
+    fireEvent.pointerDown(screen.getByTestId('pane-w1-t0'));
+    expect(focusedRef(store())).toEqual(chat('a'));
+    fireEvent.pointerDown(screen.getByTestId('pane-w2-t0'));
+    fireEvent.pointerDown(screen.getByTestId('pane-w1-t1'));
+    expect(focusedRef(store())).toEqual(chat('b'));
+    expect(store().history.entries).toHaveLength(steps + 3);
+  });
+
+  it('closing the first tab leaves the other side, so it says Close tab', () => {
+    joined();
+    expect(screen.getByTestId('tab-close-w1-t0').getAttribute('aria-label')).toBe('Close tab');
+    fireEvent.click(screen.getByTestId('tab-close-w1-t0'));
+    expect(groupRefs()).toEqual([[chat('b')], [chat('c')]]);
+    expect(screen.getByTestId('tab-close-w1-t1').getAttribute('aria-label')).toBe('Close group');
+  });
+
+  it('Move to new group is offered to every tab but the first', () => {
+    joined();
+    fireEvent.contextMenu(tab('w1-t0'));
+    expect(screen.queryByText('Move to new group')).toBeNull();
+    fireEvent.contextMenu(tab('w1-t1'));
+    fireEvent.click(screen.getByText('Move to new group'));
+    expect(groupRefs()).toEqual([[chat('a')], [chat('b')], [chat('c')]]);
+  });
+
+  it('Split right on the tab already on screen puts a new chat beside it', () => {
+    two();
+    mount();
+    fireEvent.contextMenu(tab('w1-t0'));
+    fireEvent.click(screen.getByText('Split right'));
+    expect(groupsOf(store().root)).toHaveLength(2);
+    expect(focusedRef(store())).toMatchObject({ kind: 'newChat' });
+  });
+
+  it('zen shows the focused side alone', async () => {
+    joined();
+    act(() => useUiStore.setState({ zenMode: true }));
+    expect(await screen.findByTestId('content-chat-b')).toBeTruthy();
+    expect(screen.queryByTestId('pane-w1-t0')).toBeNull();
+  });
+
+  it('dragging the line between the sides resizes them', () => {
+    joined();
+    const { id } = store().workspaces['w1']!.splits[0]!;
+    act(() => store().resizePanes('w1', id, 0, 0.2));
+    const sizes = store().workspaces['w1']!.splits[0]!.children.map((c) => c.size);
+    expect(sizes[0]).toBeCloseTo(0.7);
+  });
+});
+
 describe('dragging a tab', () => {
   it('shows an insertion marker in the row and drops at the gap under the pointer', () => {
     two();
@@ -309,24 +382,24 @@ describe('DropZones', () => {
   it('are absent until a tab is dragged', () => {
     two();
     mount();
-    expect(screen.queryByTestId('drop-zones-g1')).toBeNull();
+    expect(screen.queryByTestId('drop-zones-w1-t0')).toBeNull();
     act(() => _setTabDragging(true));
-    expect(screen.getByTestId('drop-zones-g1')).toBeTruthy();
+    expect(screen.getByTestId('drop-zones-w1-t0')).toBeTruthy();
     act(() => _setTabDragging(false));
-    expect(screen.queryByTestId('drop-zones-g1')).toBeNull();
+    expect(screen.queryByTestId('drop-zones-w1-t0')).toBeNull();
   });
 
-  function zonesOf(groupId: string): HTMLElement {
+  function zonesOf(tabId: string): HTMLElement {
     two();
     mount();
     act(() => _setTabDragging(true));
-    const zones = screen.getByTestId(`drop-zones-${groupId}`);
+    const zones = screen.getByTestId(`drop-zones-${tabId}`);
     zones.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
     return zones;
   }
 
   it('the outer quarter of a side highlights that side and accepts the drop', () => {
-    const zones = zonesOf('g2');
+    const zones = zonesOf('w2-t0');
     const at = (clientX: number, clientY: number) =>
       drag(zones, 'dragover', { clientX, clientY, dataTransfer: dragData('w1-t1') });
     expect(at(390, 150)).toBe(false);
@@ -336,7 +409,7 @@ describe('DropZones', () => {
   });
 
   it('the middle accepts nothing', () => {
-    const zones = zonesOf('g2');
+    const zones = zonesOf('w2-t0');
     const data = dragData('w1-t1');
     expect(drag(zones, 'dragover', { clientX: 200, clientY: 150, dataTransfer: data })).toBe(true);
     expect(screen.queryByTestId(/^drop-zone-/)).toBeNull();
@@ -344,12 +417,12 @@ describe('DropZones', () => {
     expect(groupsOf(store().root)).toHaveLength(2);
   });
 
-  it('dropping on the left edge splits the group, the tab in a group of its own', () => {
-    const zones = zonesOf('g2');
+  it('dropping on the left edge shows the tab on that side of the same group', () => {
+    const zones = zonesOf('w2-t0');
     dropOn(zones, { clientX: 5, clientY: 150, dataTransfer: dragData('w1-t1') });
-    const groups = groupsOf(store().root);
-    expect(groups).toHaveLength(3);
-    expect(groupRefs()).toEqual([[chat('a')], [chat('b')], [chat('c')]]);
+    expect(groupRefs()).toEqual([[chat('a')], [chat('c'), chat('b')]]);
+    const panes = screen.getByTestId('group-content-g2').querySelectorAll('.pane-view');
+    expect([...panes].map((p) => p.getAttribute('data-tab'))).toEqual(['w1-t1', 'w2-t0']);
     expect(focusedRef(store())).toEqual(chat('b'));
   });
 });
