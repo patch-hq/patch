@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Patch</title>
+    <!--
+      The window an update shows while the app is not running (shipit.ts). Opened as
+      update-window.html#<state>; window.js hosts it. It posts its height once it can
+      be painted, and the value of the button pressed.
+    -->
+    <style>
+      @font-face {
+        font-family: 'Fraunces Variable';
+        font-weight: 100 900;
+        src: url(./fraunces.woff2) format('woff2-variations');
+      }
+      @font-face {
+        font-family: 'Figtree Variable';
+        font-weight: 300 900;
+        src: url(./figtree.woff2) format('woff2-variations');
+      }
+      /* @palette */
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg-elevated);
+        color: var(--ink);
+        font:
+          14px/1.4 'Figtree Variable',
+          -apple-system,
+          system-ui,
+          sans-serif;
+        cursor: default;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      main:not([hidden]) {
+        display: grid;
+        grid-template-columns: 36px 1fr;
+        gap: 16px 14px;
+        align-items: center;
+        padding: 24px 22px;
+      }
+      .logo {
+        width: 36px;
+        height: 36px;
+      }
+      h1 {
+        margin: 0;
+        font:
+          500 19px/1.2 'Fraunces Variable',
+          Georgia,
+          serif;
+        font-variation-settings:
+          'opsz' 144,
+          'SOFT' 30;
+      }
+      #failed h1 {
+        color: var(--danger);
+      }
+      p {
+        margin: 2px 0 0;
+        color: var(--ink-3);
+      }
+      .bar {
+        grid-column: 1 / -1;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .bar::after {
+        content: '';
+        display: block;
+        width: 35%;
+        height: 100%;
+        border-radius: 2px;
+        background: var(--accent);
+        animation: slide 1.4s ease-in-out infinite;
+      }
+      @keyframes slide {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(290%);
+        }
+      }
+      .actions {
+        grid-column: 1 / -1;
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      button {
+        padding: 9px 14px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: transparent;
+        color: var(--ink);
+        font: inherit;
+        font-weight: 600;
+        line-height: 1;
+      }
+      button[type='submit'] {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="logo" viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r="32" fill="#3a5e2c" />
+        <text
+          x="32"
+          y="46"
+          text-anchor="middle"
+          font-family="Georgia, 'Times New Roman', serif"
+          font-style="italic"
+          font-weight="500"
+          font-size="44"
+          fill="#ebe7dc"
+        >
+          p
+        </text>
+      </symbol>
+    </svg>
+
+    <main hidden id="updating">
+      <svg class="logo"><use href="#logo" /></svg>
+      <div>
+        <h1>Updating Patch</h1>
+        <p>Reopens in a few seconds</p>
+      </div>
+      <div class="bar"></div>
+    </main>
+
+    <main hidden id="finishing">
+      <svg class="logo"><use href="#logo" /></svg>
+      <div>
+        <h1>Finishing update</h1>
+        <p>Patch opens when it’s done</p>
+      </div>
+      <div class="bar"></div>
+    </main>
+
+    <main hidden id="long-wait">
+      <svg class="logo"><use href="#logo" /></svg>
+      <div>
+        <h1>Still updating</h1>
+        <p>Opening now can stop the update</p>
+      </div>
+      <div class="bar"></div>
+      <div class="actions">
+        <button type="button" value="open">Open anyway</button>
+        <button type="submit" value="wait">Keep waiting</button>
+      </div>
+    </main>
+
+    <main hidden id="failed">
+      <svg class="logo"><use href="#logo" /></svg>
+      <div>
+        <h1>Update didn’t finish</h1>
+        <p>Patch is still on the old version</p>
+      </div>
+      <div class="actions">
+        <button type="submit" value="open">Open Patch</button>
+      </div>
+    </main>
+
+    <script>
+      const post = (message) => window.webkit.messageHandlers.patch.postMessage(message);
+      const state = document.getElementById(location.hash.slice(1));
+      state.hidden = false;
+      for (const button of state.querySelectorAll('button')) {
+        button.addEventListener('click', () => post({ answer: button.value }));
+      }
+      addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.target.closest('button')) {
+          state.querySelector('button[type=submit]')?.click();
+        }
+      });
+      document.fonts.ready.then(() => post({ height: state.offsetHeight }));
+    </script>
+  </body>
+</html>
