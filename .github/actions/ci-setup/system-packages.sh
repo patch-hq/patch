@@ -14,28 +14,31 @@ set -euo pipefail
 # out on every connection on 2026-11-12), so use the first that answers.
 codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
 mirror=
-rejected=()
-for m in https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/ https://mirrors.edge.kernel.org/ubuntu/; do
-  # InRelease alone is not enough: a mirror has answered it while failing every
-  # .deb download (kernel.org, 2026-11-15), so also fetch a real package file.
-  # Download to a file first: piping into awk-with-exit makes zcat die of
-  # SIGPIPE, and under pipefail that reads as a failed mirror.
-  # Playwright's fonts live in universe, so probe a universe .deb as well
-  # (2026-12-01: azure served main and the universe index, then timed out on
-  # every universe .deb).
-  # A mirror that answers slowly is no use either: under 200 kB/s for ten seconds is given up
-  # on, rather than waited for (2026-12-29: azure crawled at 65 kB/s and cost a job 150 seconds).
-  ok=1
-  for comp in main universe; do
-    deb=
-    if curl -4 -fsS --connect-timeout 10 --speed-limit 200000 --speed-time 10 --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/${comp}/binary-amd64/Packages.gz"; then
-      deb=$(zcat /tmp/apt-Packages.gz | awk '/^Filename: /{print $2; exit}' || true)
-    fi
-    if [ -z "$deb" ] || ! curl -4 -fsS --connect-timeout 10 --max-time 20 -o /dev/null "${m}${deb}"; then ok=0; break; fi
+# A mirror that answers slowly is no use either: under 1 MB/s for five seconds is given up on (a good
+# one gives 10 or more). On 2026-12-29 azure gave 65 kB/s, then 215, and cost jobs one to three
+# minutes each. When none is that fast the runner itself is slow, and the second round takes less.
+for slowest in 1000000 100000; do
+  rejected=()
+  for m in https://azure.archive.ubuntu.com/ubuntu/ https://archive.ubuntu.com/ubuntu/ https://mirror.us.leaseweb.net/ubuntu/ https://mirrors.xtom.com/ubuntu/ https://mirrors.edge.kernel.org/ubuntu/; do
+    # InRelease alone is not enough: a mirror has answered it while failing every
+    # .deb download (kernel.org, 2026-11-15), so also fetch a real package file.
+    # Download to a file first: piping into awk-with-exit makes zcat die of
+    # SIGPIPE, and under pipefail that reads as a failed mirror.
+    # Playwright's fonts live in universe, so probe a universe .deb as well
+    # (2026-12-01: azure served main and the universe index, then timed out on
+    # every universe .deb).
+    ok=1
+    for comp in main universe; do
+      deb=
+      if curl -4 -fsS --connect-timeout 10 --speed-limit "$slowest" --speed-time 5 --max-time 60 -o /tmp/apt-Packages.gz "${m}dists/${codename}/${comp}/binary-amd64/Packages.gz"; then
+        deb=$(zcat /tmp/apt-Packages.gz | awk '/^Filename: /{print $2; exit}' || true)
+      fi
+      if [ -z "$deb" ] || ! curl -4 -fsS --connect-timeout 10 --max-time 20 -o /dev/null "${m}${deb}"; then ok=0; break; fi
+    done
+    if [ "$ok" = 1 ]; then mirror=$m; break 2; fi
+    echo "::warning::apt mirror unreachable or too slow: $m"
+    rejected+=("$m")
   done
-  if [ "$ok" = 1 ]; then mirror=$m; break; fi
-  echo "::warning::apt mirror unreachable or too slow: $m"
-  rejected+=("$m")
 done
 [ -n "$mirror" ] || { echo "::error::no apt mirror reachable"; exit 1; }
 echo "using apt mirror $mirror"
