@@ -1,4 +1,4 @@
-import { type TimerRequest } from '@patch/wire';
+import { type TimerRequest, type WaitingAsk } from '@patch/wire';
 import { request } from '../request.js';
 
 /** spec/14 § Batch mode — the check-in choice `Batch` offers. */
@@ -66,6 +66,8 @@ export const glanceApi = {
       repeatable: true,
       body: { chatId },
     }),
+  /** spec/09 § Waiting on you — what each chat that needs the user is asking. */
+  getWaitingAsks: () => request<{ asks: WaitingAsk[] }>('/api/chats/asks'),
   // spec/09 § bell — what agents sent, with read state.
   getNotifications: () => request<NotificationsResponse>('/api/notifications'),
   markNotificationsRead: (target: { ids: string[] } | { all: true }) =>

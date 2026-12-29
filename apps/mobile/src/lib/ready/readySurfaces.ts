@@ -1,67 +1,84 @@
-// The one owner of every surface that shows the ready set (spec/15 § Ready chip,
-// § Home-screen widgets): the status-bar chip and the Unread widget. Ready is the
+// The one owner of everything outside the app that shows chats (spec/15 § Ready
+// chip, § Home-screen widgets): the status-bar chip and the widgets. Ready is the
 // Unread view's set over the inbox, from the roster index. Each surface says what
-// it would draw for the set; one is drawn only when that differs from the last
-// draw. Draws are serialised, so a clear can never land before an older show.
+// it would draw; one is drawn only when that differs from the last draw. Draws are
+// serialised, so a clear can never land before an older show.
 //
-// Two triggers: with the app running, the roster index's `ready` channel; with
+// Two triggers: with the app running, the roster index's `home` channel; with
 // the app put away, a chat push wakes the background task (lib/handover.ts),
 // which re-reads the roster. The notifications master switch calls `sync` too.
 
 import { Platform } from 'react-native';
 import { errorCopy } from '@patch/wire';
-import { refreshRoster } from '../rosterRefresh';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { refreshRoster, useRosterAnswered } from '../rosterRefresh';
+import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { roster, subscribe } from '../../stores/rosterIndex';
 import { useUiStore } from '../../stores/uiStore';
 import { readyChip } from './readyChip';
-import { readyWidget } from './readyWidget';
+import { homeWidgets } from './homeWidgets';
+import { refreshWaitingAsks, waitingAsks } from './waitingAsks';
 
 export interface Drawing {
   /** Equal keys draw the same thing. */
   key: string;
-  failed: 'readyChipFailed' | 'readyWidgetFailed';
+  failed: 'readyChipFailed' | 'homeWidgetsFailed';
   draw(): Promise<void>;
 }
 
-const SURFACES: readonly ((rows: readonly ChatRow[]) => Drawing)[] = [readyChip, readyWidget];
-
-const drawn: (string | null)[] = SURFACES.map(() => null);
+const drawn: Record<Drawing['failed'], string | null> = {
+  readyChipFailed: null,
+  homeWidgetsFailed: null,
+};
 let chain: Promise<void> = Promise.resolve();
 
-function readyRows(): ChatRow[] {
+function rowsOf(ids: readonly string[]): ChatRow[] {
   const { chats } = useChatStore.getState();
-  return roster
-    .ready()
-    .map((id) => chats[id]!)
-    .sort((a, b) => b.lastUserActivity - a.lastUserActivity);
+  return ids.map((id) => chats[id]!);
+}
+
+function draw(drawing: Drawing): void {
+  const { key, failed } = drawing;
+  if (key === drawn[failed]) return;
+  drawn[failed] = key;
+  chain = chain.then(async () => {
+    if (drawn[failed] !== key) return; // a later draw replaces it
+    try {
+      await drawing.draw();
+    } catch (e) {
+      drawn[failed] = null; // try again on the next change
+      useUiStore.getState().pushError(errorCopy.title(failed), { detail: e as Error });
+    }
+  });
 }
 
 /** Redraw every surface whose content changed. */
-export function syncReadySurfaces(): Promise<void> {
+export async function syncReadySurfaces(): Promise<void> {
   // Live Updates and app widgets are Android's.
-  if (Platform.OS !== 'android') return chain;
-  const rows = readyRows();
-  SURFACES.forEach((surface, i) => {
-    const drawing = surface(rows);
-    if (drawing.key === drawn[i]) return;
-    drawn[i] = drawing.key;
-    chain = chain.then(async () => {
-      try {
-        await drawing.draw();
-      } catch (e) {
-        drawn[i] = null; // try again on the next change
-        useUiStore.getState().pushError(errorCopy.title(drawing.failed), { detail: e as Error });
-      }
-    });
-  });
-  return chain;
+  if (Platform.OS !== 'android') return;
+  const rows = rowsOf(roster.home());
+  const drawWidgets = (): void => {
+    const { answered } = useRosterAnswered.getState();
+    draw(homeWidgets({ rows, asks: waitingAsks(), answered }));
+  };
+  draw(readyChip(rowsOf(roster.ready())));
+  drawWidgets();
+  if (await refreshWaitingAsks(rows)) drawWidgets();
+  await chain;
 }
 
 /** Keep the surfaces in step with the roster while the app runs. Returns the unsubscribe. */
 export function startReadySurfaces(): () => void {
-  void syncReadySurfaces();
-  return subscribe('ready', () => void syncReadySurfaces());
+  const sync = (): void => void syncReadySurfaces();
+  sync();
+  const offs = [
+    subscribe('home', sync),
+    useRosterAnswered.subscribe(sync),
+    // Pairing and signing out.
+    usePresenceStore.subscribe((s, prev) => {
+      if (s.connection !== prev.connection) sync();
+    }),
+  ];
+  return () => offs.forEach((off) => off());
 }
 
 /** A chat push reached the put-away app: re-read the roster, then redraw. */
@@ -72,6 +89,6 @@ export async function refreshReadySurfaces(): Promise<void> {
 
 /** Test seam: forget what was last drawn. */
 export function _resetReadySurfaces(): void {
-  drawn.fill(null);
+  drawn.readyChipFailed = drawn.homeWidgetsFailed = null;
   chain = Promise.resolve();
 }

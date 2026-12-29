@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/one_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_panel_bg"
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="14dp">
+  <TextView
+      android:id="@+id/one_message"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:gravity="center"
+      android:textColor="@color/home_muted"
+      android:textSize="14sp" />
+  <LinearLayout
+      android:id="@+id/one_chat"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:orientation="vertical"
+      android:visibility="gone">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+      <ImageView
+          android:id="@+id/one_mark"
+          android:layout_width="16dp"
+          android:layout_height="16dp"
+          android:layout_marginEnd="8dp"
+          android:importantForAccessibility="no" />
+      <TextView
+          android:id="@+id/one_title"
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:ellipsize="end"
+          android:maxLines="1"
+          android:textColor="@color/home_ink"
+          android:textSize="16sp"
+          android:textStyle="bold" />
+      <TextView
+          android:id="@+id/one_state"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="8dp"
+          android:paddingHorizontal="8dp"
+          android:paddingVertical="2dp"
+          android:textSize="12sp"
+          android:textStyle="bold" />
+    </LinearLayout>
+    <TextView
+        android:id="@+id/one_line"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginVertical="6dp"
+        android:autoSizeMaxTextSize="14sp"
+        android:autoSizeMinTextSize="10dp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:textColor="@color/home_ink_2" />
+    <TextView
+        android:id="@+id/one_delivery"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="6dp"
+        android:maxLines="1"
+        android:textColor="@color/status_waiting"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+      <TextView
+          android:id="@+id/one_previous"
+          android:layout_width="36dp"
+          android:layout_height="36dp"
+          android:background="@drawable/widget_field"
+          android:contentDescription="@string/home_previous"
+          android:gravity="center"
+          android:text="‹"
+          android:textColor="@color/home_ink_2"
+          android:textSize="16sp" />
+      <TextView
+          android:id="@+id/one_position"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:gravity="center"
+          android:minWidth="34dp"
+          android:paddingHorizontal="8dp"
+          android:textColor="@color/home_muted"
+          android:textSize="13dp" />
+      <TextView
+          android:id="@+id/one_next"
+          android:layout_width="36dp"
+          android:layout_height="36dp"
+          android:background="@drawable/widget_field"
+          android:contentDescription="@string/home_next"
+          android:gravity="center"
+          android:text="›"
+          android:textColor="@color/home_ink_2"
+          android:textSize="16sp" />
+      <FrameLayout
+          android:layout_width="0dp"
+          android:layout_height="36dp"
+          android:layout_marginStart="8dp"
+          android:layout_weight="1">
+        <TextView
+            android:id="@+id/one_reply"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_field"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:text="@string/home_reply"
+            android:textColor="@color/home_muted"
+            android:textSize="14sp" />
+      </FrameLayout>
+      <TextView
+          android:id="@+id/one_deny"
+          android:layout_width="wrap_content"
+          android:layout_height="36dp"
+          android:background="@drawable/widget_field"
+          android:gravity="center"
+          android:paddingHorizontal="12dp"
+          android:text="@string/home_deny"
+          android:textColor="@color/home_ink_2"
+          android:textSize="13dp"
+          android:textStyle="bold" />
+      <TextView
+          android:id="@+id/one_approve"
+          android:layout_width="wrap_content"
+          android:layout_height="36dp"
+          android:background="@drawable/widget_button"
+          android:gravity="center"
+          android:paddingHorizontal="12dp"
+          android:text="@string/home_approve"
+          android:textColor="@color/home_cream_light"
+          android:textSize="13dp"
+          android:textStyle="bold"
+          android:layout_marginStart="8dp" />
+      <TextView
+          android:id="@+id/one_open"
+          android:layout_width="wrap_content"
+          android:layout_height="36dp"
+          android:background="@drawable/widget_button"
+          android:gravity="center"
+          android:paddingHorizontal="16dp"
+          android:text="@string/home_open"
+          android:textColor="@color/home_cream_light"
+          android:textSize="13dp"
+          android:textStyle="bold"
+          android:layout_marginStart="8dp" />
+    </LinearLayout>
+  </LinearLayout>
+</FrameLayout>

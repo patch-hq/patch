@@ -1,6 +1,6 @@
 // The ready surfaces (spec/15 § Ready chip, § Home-screen widgets): what counts
-// as ready, what the chip and the Unread widget say, and that a native module is
-// only called when what it shows changes.
+// as ready, what the chip and the widgets say, and that a native module is only
+// called when what it shows changes.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,22 +8,32 @@ const chip = vi.hoisted(() => ({
   show: vi.fn(async () => ({ promoted: true })),
   clear: vi.fn(async () => undefined),
 }));
-const widgets = vi.hoisted(() => ({ setUnread: vi.fn(async (_json: string) => undefined) }));
+const widgets = vi.hoisted(() => ({ setChats: vi.fn(async (_json: string) => undefined) }));
+const getWaitingAsks = vi.hoisted(() => vi.fn(async () => ({ asks: [] as unknown[] })));
+vi.mock('../src/api/rest', () => ({ api: { getWaitingAsks } }));
+const credential = vi.hoisted(() => ({ jwt: 'jwt' as string | null }));
+vi.mock('../src/lib/credential', () => ({ loadCredential: () => credential.jwt }));
 const master = vi.hoisted(() => ({ off: false }));
 const platform = vi.hoisted(() => ({ OS: 'android', Version: 36 }));
 vi.mock('react-native', () => ({
   NativeModules: { PatchReadyChip: chip, PatchHomeWidgets: widgets },
   Platform: platform,
   AppState: { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) },
+  NativeEventEmitter: class {},
 }));
 vi.mock('../src/lib/notificationsMaster', () => ({ notificationsOff: () => master.off }));
 const refreshRoster = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('../src/lib/rosterRefresh', () => ({ refreshRoster }));
+vi.mock('../src/lib/rosterRefresh', async () => {
+  const { create } = await import('zustand');
+  return { refreshRoster, useRosterAnswered: create(() => ({ answered: true })) };
+});
 const pushError = vi.hoisted(() => vi.fn());
 vi.mock('../src/stores/uiStore', () => ({ useUiStore: { getState: () => ({ pushError }) } }));
 
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { _resetReadyChip } from '../src/lib/ready/readyChip';
+import { _resetWaitingAsks } from '../src/lib/ready/waitingAsks';
+import { useRosterAnswered } from '../src/lib/rosterRefresh';
 import {
   _resetReadySurfaces,
   refreshReadySurfaces,
@@ -73,13 +83,35 @@ function setChats(...rows: ChatRow[]): void {
   seedChats(Object.fromEntries(rows.map((r) => [r.chatId, r])));
 }
 
-const lastWidget = (): unknown => JSON.parse(widgets.setUnread.mock.lastCall![0]);
+interface Handed {
+  chatId: string;
+  title: string;
+  line: string;
+  state: string;
+  at: number;
+  answer: { by: string };
+}
+const lastFeed = (): { problem: string | null; chats: Handed[] } =>
+  JSON.parse(widgets.setChats.mock.lastCall![0]);
+const READY = ['waiting', 'failed', 'ready'];
+/** What the Unread widget lists. */
+const lastUnread = (): Handed[] => lastFeed().chats.filter((c) => READY.includes(c.state));
 
 beforeEach(() => {
   _resetReadySurfaces();
   _resetReadyChip();
+  _resetWaitingAsks();
+  credential.jwt = 'jwt';
+  useRosterAnswered.setState({ answered: true });
   master.off = false;
-  for (const fn of [chip.show, chip.clear, widgets.setUnread, pushError, refreshRoster]) {
+  for (const fn of [
+    chip.show,
+    chip.clear,
+    widgets.setChats,
+    pushError,
+    refreshRoster,
+    getWaitingAsks,
+  ]) {
     fn.mockClear();
   }
   setChats();
@@ -91,7 +123,7 @@ it('draws nothing off Android', async () => {
   await syncReadySurfaces();
   platform.OS = 'android';
   expect(chip.show).not.toHaveBeenCalled();
-  expect(widgets.setUnread).not.toHaveBeenCalled();
+  expect(widgets.setChats).not.toHaveBeenCalled();
 });
 
 describe('what is ready', () => {
@@ -104,8 +136,11 @@ describe('what is ready', () => {
       unread('running', { chatStatus: { state: 'running', since: 0 } }),
     );
     await syncReadySurfaces();
-    const rows = lastWidget() as { chatId: string }[];
-    expect(rows.map((r) => r.chatId).sort()).toEqual(['failed', 'unread', 'waiting']);
+    expect(
+      lastUnread()
+        .map((r) => r.chatId)
+        .sort(),
+    ).toEqual(['failed', 'unread', 'waiting']);
   });
 
   it('leaves out archived, snoozed and the Manager', async () => {
@@ -116,7 +151,7 @@ describe('what is ready', () => {
       unread('pinned', { pinned: true }),
     );
     await syncReadySurfaces();
-    expect((lastWidget() as { chatId: string }[]).map((r) => r.chatId)).toEqual(['pinned']);
+    expect(lastUnread().map((r) => r.chatId)).toEqual(['pinned']);
   });
 
   it('hides the chip but not the widget while the notifications master switch is off', async () => {
@@ -124,7 +159,7 @@ describe('what is ready', () => {
     setChats(unread('a'));
     await syncReadySurfaces();
     expect(chip.show).not.toHaveBeenCalled();
-    expect(lastWidget()).toHaveLength(1);
+    expect(lastUnread()).toHaveLength(1);
   });
 });
 
@@ -182,81 +217,90 @@ describe('the status-bar chip', () => {
   });
 });
 
-describe('the Unread widget', () => {
-  it('lists the chats the user touched most recently first', async () => {
+describe('the widgets', () => {
+  it('are handed every inbox chat, the ones needing the user first, then the last touched', async () => {
     setChats(
+      row({ chatId: 'read', lastUserActivity: 900 }),
+      row({
+        chatId: 'running',
+        chatStatus: { state: 'running', since: 0 },
+        lastUserActivity: 800,
+      }),
       unread('old', { lastUserActivity: 100 }),
       unread('new', { lastUserActivity: 300 }),
-      unread('mid', { lastUserActivity: 200 }),
+      row({ chatId: 'failed', chatStatus: { state: 'failed', since: 0 } }),
+      row({ chatId: 'waiting', chatStatus: { state: 'waiting_for_user', since: 0 } }),
+      row({ chatId: 'archived', status: 'archived' }),
     );
     await syncReadySurfaces();
-    expect((lastWidget() as { chatId: string }[]).map((r) => r.chatId)).toEqual([
-      'new',
-      'mid',
-      'old',
+    expect(lastFeed().chats.map((c) => [c.chatId, c.state])).toEqual([
+      ['waiting', 'waiting'],
+      ['failed', 'failed'],
+      ['new', 'ready'],
+      ['old', 'ready'],
+      ['running', 'running'],
+      ['read', 'read'],
     ]);
   });
 
-  it('is handed every ready chat with its title, preview, state and time', async () => {
+  it('are handed each title, line and time', async () => {
     setChats(
       unread('a', { name: 'Alpha', lastReply: 'all done', lastUserActivity: 200 }),
-      row({
-        chatId: 'b',
-        name: 'Beta',
-        chatStatus: { state: 'waiting_for_user', since: 0 },
-        lastUserActivity: 100,
-      }),
+      unread('b', { name: 'Beta' }),
       row({
         chatId: 'c',
         name: 'Gamma',
-        chatStatus: { state: 'failed', since: 0 },
-        lastReply: 'gh auth expired',
+        chatStatus: { state: 'running', since: 0 },
+        lastReply: 'half a sent',
+        statusSummary: 'Running the build',
       }),
     );
     await syncReadySurfaces();
-    expect(lastWidget()).toEqual([
-      expect.objectContaining({
-        chatId: 'a',
-        title: 'Alpha',
-        subtitle: 'all done',
-        state: 'ready',
-        at: 200,
-      }),
-      expect.objectContaining({
-        chatId: 'b',
-        title: 'Beta',
-        subtitle: 'waiting on you',
-        state: 'waiting',
-        at: 100,
-      }),
-      expect.objectContaining({
-        chatId: 'c',
-        title: 'Gamma',
-        subtitle: 'gh auth expired',
-        state: 'failed',
-      }),
+    expect(lastFeed().chats).toEqual([
+      expect.objectContaining({ title: 'Alpha', line: 'all done', at: 200 }),
+      expect.objectContaining({ title: 'Beta', line: 'Ready' }),
+      expect.objectContaining({ title: 'Gamma', line: 'Running the build' }),
     ]);
   });
 
-  it('is emptied when nothing is ready', async () => {
+  it('are not redrawn as a running chat streams its reply', async () => {
+    const running = { chatStatus: { state: 'running', since: 0 } } as const;
+    setChats(row({ chatId: 'a', ...running, lastReply: 'one' }));
+    const stop = startReadySurfaces();
     await syncReadySurfaces();
-    expect(widgets.setUnread).toHaveBeenCalledWith('[]');
+    setChats(row({ chatId: 'a', ...running, lastReply: 'one two', lastSeq: 6 }));
+    await syncReadySurfaces();
+    stop();
+    expect(widgets.setChats).toHaveBeenCalledTimes(1);
   });
 
-  it("is redrawn when a ready chat's preview changes, though the chip says the same", async () => {
+  it('clip a long reply', async () => {
+    setChats(unread('a', { lastReply: '😀'.repeat(5000) }));
+    await syncReadySurfaces();
+    const { line } = lastFeed().chats[0]!;
+    expect(line.length).toBeLessThanOrEqual(281);
+    expect(line).toMatch(/^(😀)+…$/u);
+  });
+
+  it('are emptied when there are no chats', async () => {
+    await syncReadySurfaces();
+    expect(lastFeed()).toEqual({ problem: null, chats: [] });
+  });
+
+  it("are redrawn when a ready chat's preview changes, though the chip says the same", async () => {
     setChats(unread('a', { name: 'Alpha', lastReply: 'one' }));
     await syncReadySurfaces();
     setChats(unread('a', { name: 'Alpha', lastReply: 'two' }));
     await syncReadySurfaces();
-    expect(widgets.setUnread).toHaveBeenCalledTimes(2);
+    expect(widgets.setChats).toHaveBeenCalledTimes(2);
     expect(chip.show).toHaveBeenCalledTimes(1);
   });
 
   it('draws 500 ready chats in one call', async () => {
     setChats(...Array.from({ length: 500 }, (_, i) => unread(`c${i}`, { lastUserActivity: -i })));
     await syncReadySurfaces();
-    expect(widgets.setUnread).toHaveBeenCalledTimes(1);
-    expect(lastWidget()).toHaveLength(500);
+    expect(widgets.setChats).toHaveBeenCalledTimes(1);
+    expect(lastUnread()).toHaveLength(500);
     expect(chip.show).toHaveBeenCalledWith(
       '500 ready',
       '500 chats ready',
@@ -264,18 +308,98 @@ describe('the Unread widget', () => {
       expect.any(String),
     );
   });
+
+  it('say why they cannot show the chats', async () => {
+    useRosterAnswered.setState({ answered: false });
+    await syncReadySurfaces();
+    expect(lastFeed().problem).toBe('unreachable');
+    credential.jwt = null;
+    await syncReadySurfaces();
+    expect(lastFeed().problem).toBe('unpaired');
+  });
+});
+
+describe('what a waiting chat asks', () => {
+  const waiting = (over: Partial<ChatRow> = {}): ChatRow =>
+    row({
+      chatId: 'a',
+      chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+      ...over,
+    });
+  const ask = {
+    chatId: 'a',
+    line: 'Permission: Bash · ls',
+    notice: 'A needs you: Permission: Bash · ls',
+    actions: { kind: 'permission', requestId: 'r1' },
+  };
+
+  it('is shown with the words its approval goes back with', async () => {
+    getWaitingAsks.mockResolvedValueOnce({ asks: [ask] });
+    setChats(waiting());
+    await syncReadySurfaces();
+    expect(lastFeed().chats[0]).toMatchObject({
+      line: ask.line,
+      answer: { by: 'approval', requestId: 'r1', notice: ask.notice },
+    });
+  });
+
+  it('is answered in the chat when it cannot be read whole here', async () => {
+    getWaitingAsks.mockResolvedValueOnce({ asks: [{ ...ask, actions: undefined }] });
+    setChats(waiting());
+    await syncReadySurfaces();
+    expect(lastFeed().chats[0]!.answer).toEqual({ by: 'opening' });
+  });
+
+  it('is replied to when it is a question', async () => {
+    getWaitingAsks.mockResolvedValueOnce({
+      asks: [
+        { ...ask, actions: { kind: 'question', requestId: 'r1', questionText: 'Which night?' } },
+      ],
+    });
+    setChats(
+      waiting({ chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'question' } }),
+    );
+    await syncReadySurfaces();
+    expect(lastFeed().chats[0]!.answer).toMatchObject({
+      by: 'question',
+      questionText: 'Which night?',
+    });
+  });
+
+  it('is read again only when a waiting chat changes', async () => {
+    setChats(waiting(), row({ chatId: 'b' }));
+    await syncReadySurfaces();
+    setChats(waiting(), row({ chatId: 'b', name: 'Renamed' }));
+    await syncReadySurfaces();
+    expect(getWaitingAsks).toHaveBeenCalledTimes(1);
+    setChats(waiting({ lastUpdated: 5 }));
+    await syncReadySurfaces();
+    expect(getWaitingAsks).toHaveBeenCalledTimes(2);
+  });
+
+  it('is reported when it cannot be read, and read at the next change', async () => {
+    getWaitingAsks.mockRejectedValueOnce(new Error('down'));
+    setChats(waiting());
+    await syncReadySurfaces();
+    expect(pushError).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Couldn’t load what chats ask' }),
+      { detail: new Error('down') },
+    );
+    await syncReadySurfaces();
+    expect(getWaitingAsks).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('failures', () => {
   it('shows a native failure naming the surface and retries on the next sync', async () => {
-    widgets.setUnread.mockRejectedValueOnce(new Error('boom'));
+    widgets.setChats.mockRejectedValueOnce(new Error('boom'));
     await syncReadySurfaces();
     expect(pushError).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'Unread widget failed' }),
+      expect.objectContaining({ text: 'Home-screen widgets failed' }),
       { detail: new Error('boom') },
     );
     await syncReadySurfaces();
-    expect(widgets.setUnread).toHaveBeenCalledTimes(2);
+    expect(widgets.setChats).toHaveBeenCalledTimes(2);
     expect(chip.clear).toHaveBeenCalledTimes(1);
   });
 
@@ -285,27 +409,27 @@ describe('failures', () => {
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Ready chip failed' }), {
       detail: new Error('chip down'),
     });
-    expect(widgets.setUnread).toHaveBeenCalledTimes(1);
+    expect(widgets.setChats).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('triggers', () => {
-  it("draws at start and again whenever the roster's ready channel moves", async () => {
+  it("draws at start and again whenever the roster's home channel moves", async () => {
     const stop = startReadySurfaces();
     await syncReadySurfaces();
-    expect(widgets.setUnread).toHaveBeenLastCalledWith('[]');
+    expect(lastFeed().chats).toEqual([]);
     setChats(unread('a', { name: 'Alpha' }));
     await syncReadySurfaces();
-    expect(lastWidget()).toEqual([expect.objectContaining({ chatId: 'a' })]);
+    expect(lastUnread()).toEqual([expect.objectContaining({ chatId: 'a' })]);
     stop();
     setChats(unread('a', { name: 'Alpha' }), unread('b'));
-    expect(widgets.setUnread).toHaveBeenCalledTimes(2);
+    expect(widgets.setChats).toHaveBeenCalledTimes(2);
   });
 
   it('re-reads the roster before redrawing when a push wakes the put-away app', async () => {
     const order: string[] = [];
     refreshRoster.mockImplementationOnce(async () => void order.push('roster'));
-    widgets.setUnread.mockImplementationOnce(async () => void order.push('draw'));
+    widgets.setChats.mockImplementationOnce(async () => void order.push('draw'));
     await refreshReadySurfaces();
     expect(order).toEqual(['roster', 'draw']);
   });

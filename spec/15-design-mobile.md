@@ -575,12 +575,30 @@ While any chat is ready for the user, Android 16 shows `N ready` as a chip besid
 
 ## Home-screen widgets
 
-Two Android home-screen widgets. Neither needs the app open to be tapped; both are native views that JS feeds.
+Seven Android home-screen widgets. None needs the app open to be tapped or drawn; all are native views. The mockups are `design/widgets-v2/`.
 
 - Call Manager: one tap opens the Manager's chat (`patch://call`), where its call button starts the call; a link never starts one.
-- Unread: the Unread view's set as a scrolling list, the same ready set the status-bar chip counts, the chat the user last touched first. A row is the chat's name, a one-line preview, a ring for its state (`ready`, `waiting` on the user, `failed`) and the same time the Chats tab shows for it (the user's last activity); a tap opens that chat. The header opens the Chats tab on the Unread view (`patch://chats?view=unread`). With nothing ready it says so.
+- New chat: a field and a mic. The field opens the new-chat screen (`patch://new-chat`) with the keyboard up; the mic opens it and starts a voice call there.
+- Unread: the Unread view's set as a scrolling list, the same ready set the status-bar chip counts, the chat the user last touched first. The header opens the Chats tab on the Unread view (`patch://chats?view=unread`).
+- Chats: every chat in Pinned and the project folders as a scrolling list: waiting on the user, then failed, then finished and unread, then running, then read, the last touched first within each. The header counts the chats waiting on the user and opens the Chats tab.
+- One chat: one of those chats at a time, in the same order. Arrows step round them; the widget stays on the chat it was stepped to until that chat leaves the list, then goes back to the first. A tap on the text opens the chat.
+- Notifications: the notifications Patch is showing, newest first. A tap does what tapping the notification does, and takes it down; dismissing the notification removes its row.
 
-JS owns what the ready set is and when to draw it, for the chip and the Unread widget together: one owner redraws every surface that shows it, on the chip's two triggers (the roster's `ready` channel while the app runs, a chat push while it is put away) and when the notifications master switch changes. A surface is redrawn only when what it would show differs from the last draw. The master switch hides the chip only: the widget is not a notification. The whole set is handed over, however long; the widget keeps the last list it was given, so it draws without the app running.
+A row in Unread and Chats is the chat's name, one line, a mark for its state and the same time the Chats tab shows for it (the user's last activity); a tap opens that chat. The line is what a waiting chat asks, a running chat's status summary (its reply is still being written, so is not quoted), or the last reply.
+
+What the One chat widget offers depends on what the chat waits for:
+
+- An approval that a notification could carry (`09-notifications.md` § Notification actions): Approve and Deny. The widget shows the whole request, and the answer goes with the same words (`notice`) and is checked the same way.
+- Any other approval: Open, as the request has to be read whole in the chat.
+- Anything else: a reply field, which opens the reply sheet over the home screen without opening Patch. The sheet's text answers the question the chat asks, or is an ordinary message.
+
+An answer is sent from a headless task over its own short-lived connection, as a notification's is. The widget or sheet says `Sending…`, then `Sent`, `Not sent — server unreachable. Tap again to retry.` or `Open the chat to answer this`. A reply sent again unchanged keeps its message id, so it is taken once.
+
+A `patch://` link only opens a screen, since any app can send one. The mic, Approve, Deny and a notification row act, so they go to an activity no other app can start.
+
+JS owns which chats these are and when to draw them, for the chip and the widgets together: one owner redraws every surface that shows chats, on two triggers (the roster's `home` channel while the app runs, a chat push while it is put away) and when the notifications master switch changes. A surface is redrawn only when what it would show differs from the last draw. The master switch hides the chip only: these widgets are not notifications. The whole list is handed over, however long; the widgets keep the last one they were given. What waiting chats ask is read from `GET /api/chats/asks` (`09-notifications.md` § Waiting on you), again only when a waiting chat changes. With no chats, a widget says so; not paired, or with the server not answering when last asked, it says that and shows no chats.
+
+The Notifications widget is native alone: it reads the list Android keeps of the app's notifications, and is redrawn as Patch's notification service posts one, takes one down or hears of a swipe.
 
 A failed redraw is reported as an error and retried on the next change. A widget the installed APK does not have is an error too, never skipped; a build that adds one bumps the runtime version so the JS cannot reach an APK without it.
 
