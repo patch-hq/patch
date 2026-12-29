@@ -175,6 +175,82 @@ describe('Flux routes', () => {
     }
   });
 
+  it('a host that goes quiet ends the stream with a retryable error and is told to close it', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      hostLink.onOpen = 'silent';
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const opened = built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/flux',
+        headers: auth,
+        payload: open,
+      });
+      await vi.waitFor(() =>
+        expect(hostLink.events.some((e) => e.type === 'patch.voice.direct_flux_open')).toBe(true),
+      );
+      await vi.advanceTimersByTimeAsync(20_001);
+      const res = await opened;
+      const lines = res.body
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l));
+      expect(lines.at(-1)).toMatchObject({ error: { retryable: true } });
+      expect(hostLink.events.some((e) => e.type === 'patch.voice.direct_flux_close')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      await built.app.close();
+    }
+  });
+
+  it('a host that drops mid-stream ends it at once', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      hostLink.onOpen = 'silent';
+      const opened = built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/flux',
+        headers: auth,
+        payload: open,
+      });
+      await vi.waitFor(() =>
+        expect(hostLink.events.some((e) => e.type === 'patch.voice.direct_flux_open')).toBe(true),
+      );
+      hostLink.setStatus('offline');
+      const res = await opened;
+      const lines = res.body
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l));
+      expect(lines.at(-1)).toMatchObject({ error: { retryable: true } });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('closes the stream on the host when the device hangs up', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      hostLink.onOpen = 'silent';
+      await built.app.listen({ port: 0, host: '127.0.0.1' });
+      const port = (built.app.server.address() as { port: number }).port;
+      const hangUp = new AbortController();
+      const res = await fetch(`http://127.0.0.1:${port}/api/voice/direct/flux`, {
+        method: 'POST',
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify(open),
+        signal: hangUp.signal,
+      });
+      await res.body!.getReader().read();
+      hangUp.abort();
+      await vi.waitFor(() =>
+        expect(hostLink.events.some((e) => e.type === 'patch.voice.direct_flux_close')).toBe(true),
+      );
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('refuses audio for a stream that is not this device’s, bad settings, and an unknown chat', async () => {
     const { built, auth } = await makeApp();
     try {
