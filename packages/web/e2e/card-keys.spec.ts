@@ -23,7 +23,8 @@ const request = (seq: number, tool: string, args: unknown): Record<string, unkno
 });
 
 test('digits typed in the composer while cards appear answer none of them', async ({ page }) => {
-  await page.goto(`/app/dev-harness.html?chat=${CHAT}`);
+  // A socket to answer on: without one no key could approve anything.
+  await page.goto(`/app/dev-harness.html?chat=${CHAT}&ws=fake`);
   // Plan mode with two requests waiting offers every key there is, 1 to 5.
   await page.evaluate((chatId) => {
     const { __store } = window as unknown as {
