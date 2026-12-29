@@ -617,11 +617,11 @@ refuses a release that is not signed as stable, whatever GitHub's prerelease fla
 says; the flag only says where to look. Signing one needs the approval of the
 `stable` environment's reviewer. The job that holds the keys signs with the runner's own
 OpenSSH and runs nothing from the repository; jobs without a key check the build before it,
-and the result after it. Once `release/patch-stable.pub` names a stable key,
-`release.json.sig` of a stable release holds two signatures over the same bytes, the
-release key's and then the stable key's, and a build that pins the stable key
-(`STABLE_PUBLIC_KEY`, `isStableRelease`) takes only a release with both for a stable one.
-An older build reads the first and ignores the second (deploy.md § The stable key).
+and the result after it. `release.json.sig` of a stable release holds two signatures over
+the same bytes, the release key's and then the stable key's (`release/patch-stable.pub`).
+The server and its install script pin the stable key (`STABLE_PUBLIC_KEY`,
+`isStableRelease`) and take only a release with both for a stable one. A build from before
+the pin reads the first and ignores the second (deploy.md § The stable key).
 Only a server on the stable channel and the server's install script ask whether a release
 is stable: everything else follows its server. The fixed-name copies a stable release adds for
 the website are not in the manifest, and servers do not mirror them.
