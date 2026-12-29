@@ -1,23 +1,19 @@
 #!/usr/bin/env node
 // host-asks-check — the server asks a host something and waits for its answer in ONE place
-// (packages/server/src/host-asks.ts). A file that keeps a map of waiting asks and finds the entry
-// by the `requestId` of a frame it heard is writing that again by hand.
+// (packages/server/src/peer-asks.ts, bound in `host-asks.ts` and `device-control.ts`). A file that keeps a
+// map of waiting asks and finds the entry by the `requestId` of a frame it heard is writing that again by hand.
 //
-// A ratchet: `host-asks-check.baseline.json` lists the files that still do. The check fails on a
-// file that is not listed, and on a listed file that no longer matches (take it out of the list:
-// `--ratchet` writes today's list). The list only ever shrinks.
+// It fails on any file that does.
 //
-//   node scripts/host-asks-check.mjs            # fail on a new file, or a stale entry
-//   node scripts/host-asks-check.mjs --ratchet  # write today's list
+//   node scripts/host-asks-check.mjs
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './lib/is-main.mjs';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
-const BASELINE = join(ROOT, 'scripts', 'host-asks-check.baseline.json');
 const OWNER = new Set(['packages/server/src/host-asks.ts', 'packages/server/src/peer-asks.ts']);
 
 /**
@@ -39,21 +35,11 @@ export function offenders() {
 
 if (isMain(import.meta.url)) {
   const found = offenders();
-  if (process.argv.includes('--ratchet')) {
-    writeFileSync(BASELINE, `${JSON.stringify(found, null, 2)}\n`);
-    console.log(`host-asks-check: ${found.length} file(s) written to the baseline`);
-  } else {
-    const listed = new Set(JSON.parse(readFileSync(BASELINE, 'utf8')));
-    const added = found.filter((f) => !listed.has(f));
-    const stale = [...listed].filter((f) => !found.includes(f));
-    for (const f of added) {
-      console.error(
-        `${f}: waits for a host's answer by hand. Use HostAsks (packages/server/src/host-asks.ts).`,
-      );
-    }
-    for (const f of stale)
-      console.error(`${f}: no longer waits by hand. Run with --ratchet to drop it.`);
-    if (added.length > 0 || stale.length > 0) process.exit(1);
-    console.log(`host-asks-check: ok (${found.length} still to move)`);
+  for (const f of found) {
+    console.error(
+      `${f}: waits for a peer's answer by hand. Use HostAsks or the device asks (packages/server/src/peer-asks.ts).`,
+    );
   }
+  if (found.length > 0) process.exit(1);
+  console.log('host-asks-check: ok');
 }
