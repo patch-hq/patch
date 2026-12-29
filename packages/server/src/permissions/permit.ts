@@ -59,6 +59,8 @@ export interface Request {
   lineage?: 'marked' | 'not-enough';
   /** The scopes the thing itself needs, any one of them: whoever approves must be able to do it. */
   scopes?: readonly Scope[];
+  /** Only a turn outside content started is asked. */
+  freeInOrdinary?: boolean;
 }
 
 export type Permission =
@@ -124,9 +126,10 @@ export class Permissions {
     const { approvals, chats } = this.deps;
     const source = await chats.open(asker.chatId);
     if (source?.hostId !== asker.hostId) return this.refuse('never_for_agents', uses);
+    const restricted = this.isRestricted(asker);
+    if (request.freeInOrdinary && !restricted) return { ok: true };
 
     const cardChatId = await this.personsChat(source);
-    const restricted = this.isRestricted(asker);
     const chatIds = new Set(uses.flatMap(chatsOf));
     const reached = await this.rows(chatIds);
     const digest = digestOf({ uses, restricted, ...(lastsOf(uses) ? {} : { runs: request.runs }) });
@@ -135,18 +138,17 @@ export class Permissions {
     const mode = this.deps.mode();
     const verdict = decideAll(
       uses.map((u): Facts => {
-        const targets = chatsOf(u).flatMap((id) => reached.get(id) ?? []);
+        const targets = chatsOf(u).map((id) => reached.get(id));
         return {
           mode,
           everyTime: everyTimeOf(u),
           restricted,
           allowed: this.deps.allowances.allows(cardChatId, areaOf(u.action)),
-          // A chat the server has no row for is nothing to reach: the request itself reports it missing.
           inLineage:
             request.lineage !== 'not-enough' &&
             (!restricted || this.whileRestricted(u, request)) &&
-            chatsOf(u).length > 0 &&
-            targets.every((row) => inLineage(lineageOf(source), lineageOf(row))),
+            targets.length > 0 &&
+            targets.every((row) => row && inLineage(lineageOf(source), lineageOf(row))),
         };
       }),
     );

@@ -111,7 +111,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
   kit.route(
     app,
     accountsList,
-    open(() => accountsCall({ op: 'list' })),
+    switchedOn(() => ({ run: () => accountsCall({ op: 'list' }) })),
   );
   kit.route(
     app,
@@ -121,7 +121,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
   kit.route(
     app,
     accounts,
-    open(() => accountsCall({ op: 'list' })),
+    switchedOn(() => ({ run: () => accountsCall({ op: 'list' }) })),
   );
   kit.route(
     app,
@@ -146,6 +146,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
     app,
     screens,
     switchedOn(({ body }) => ({
+      always: body.bedtimeStart !== undefined || body.bedtimeEnd !== undefined,
       run: async () => {
         try {
           return { message: await deps.screens(body) };

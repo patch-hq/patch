@@ -324,6 +324,30 @@ describe('the screen, under an ordinary turn', () => {
   });
 });
 
+describe('the TV’s bedtime', () => {
+  const change = { action: 'tv_limits', bedtimeStart: '21:00' };
+
+  it('is read unasked in an ordinary turn, and changed once a person allows it', async () => {
+    const t = await setup();
+    expect((await t.call('/internal/screens', { action: 'tv_limits' })).status).toBe(200);
+    expect(t.asked).toEqual([]);
+    for (const body of [change, { action: 'tv_limits', bedtimeEnd: '07:00' }]) {
+      expect((await t.call('/internal/screens', body)).status).toBe(200);
+    }
+    expect(t.asked.map(({ uses }) => uses.map((u) => u.action))).toEqual([
+      ['account.interface'],
+      ['account.interface'],
+    ]);
+    expect(JSON.stringify(t.asked[0]!.uses)).toContain('21:00');
+  });
+
+  it('stays as it is when the person says no', async () => {
+    const t = await setup({ person: 'deny' });
+    expect((await t.call('/internal/screens', change)).status).toBe(403);
+    expect(t.sent).toEqual([]);
+  });
+});
+
 const TOOLS = [
   ['/internal/screens', { action: 'list' }, 'screens list'],
   ['/internal/timers', { action: 'list' }, 'timers list'],

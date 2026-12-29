@@ -490,6 +490,45 @@ describe('jobs, called by a chat', () => {
     expect([t.jobs.tested, t.jobs.ran]).toEqual([[], []]);
   });
 
+  it('gives a restricted turn no job’s address unasked, its own included', async () => {
+    const t = await setup('deny');
+    const reads = [
+      ['GET', '/internal/jobs'],
+      ['GET', '/internal/webhook-watch'],
+      ['POST', `/internal/jobs/${t.mine}/enable`],
+      ['GET', `/internal/jobs/${t.mine}/webhooks`],
+    ] as const;
+    const own = await t.call(chatAuth(t.me), 'GET', '/internal/jobs?unasked=true');
+    expect(own.json().jobs).toHaveLength(1);
+    expect((await t.call(chatAuth(t.me), 'GET', '/internal/webhook-watch')).statusCode).toBe(200);
+    expect(t.asked()).toEqual([]);
+    t.daemon.chatState.require(t.me).restricted = true;
+    for (const [method, url] of reads) {
+      expect((await t.call(chatAuth(t.me), method, url)).statusCode, url).toBe(403);
+    }
+    expect(t.asked()).toEqual([['job.list'], ['job.list'], ['job.change'], ['webhook.read']]);
+    const unasked = await t.call(chatAuth(t.me), 'GET', '/internal/jobs?unasked=true');
+    expect([unasked.statusCode, unasked.json().jobs]).toEqual([200, []]);
+  });
+
+  it('asks in a restricted turn for the reads of Patch any other makes unasked', async () => {
+    const t = await setup('deny');
+    const reads = ['/folders', '/internal/hosts', '/internal/manager', '/internal/accounts'];
+    t.answerWith(async () => ({
+      status: 200,
+      body: { hosts: [], settings: {}, waiting: 0, sending: 0, lastSent: null },
+    }));
+    for (const url of reads) {
+      expect((await t.call(chatAuth(t.me), 'GET', url)).statusCode, url).toBe(200);
+    }
+    expect(t.asked()).toEqual([]);
+    t.daemon.chatState.require(t.me).restricted = true;
+    for (const url of reads) {
+      expect((await t.call(chatAuth(t.me), 'GET', url)).statusCode, url).toBe(403);
+    }
+    expect(t.asked()).toEqual(reads.map(() => ['account.interface']));
+  });
+
   const cron = { type: 'cron', expression: '0 0 * * *' } as const;
   const create = (t: World, headers: Record<string, string>, body: object) =>
     t.call(headers, 'POST', '/internal/jobs', { name: 'j', trigger: cron, ...body });
@@ -664,7 +703,7 @@ describe('jobs, called by a chat', () => {
     expect(t.asked()).toEqual([
       ['start.wider-mode'],
       ['job.restricted-command'],
-      ['job.restricted-command'],
+      ['job.change', 'job.restricted-command'],
     ]);
   });
 

@@ -56,11 +56,11 @@ function hookPathOf(job: { id: string; trigger: { type: string; address?: string
   return `/api/webhooks/${job.trigger.type === 'webhook' && job.trigger.address ? job.trigger.address : job.id}`;
 }
 
-/** What reading `job` needs; nothing when it is the caller's own. */
+/** What reading `job` needs; nothing when the caller is free to. */
 const reads = (job: Job | undefined, what: string): SensitiveUse[] =>
   job === undefined ? [] : [{ action: 'job.read', subject: { job: jobLabel(job), what } }];
 
-/** What changing `job` needs; nothing when it is the caller's own. */
+/** What changing `job` needs; nothing when the caller is free to. */
 const changes = (job: Job | undefined, change: string, value?: string): SensitiveUse[] =>
   job === undefined
     ? []
@@ -93,17 +93,24 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     }
   };
 
-  /** The job `id` names when it is somebody else's; undefined when the caller may change it: a person every job, a chat its own. */
-  const others = async (
-    req: FastifyRequest,
-    id: string,
-    itsOwn = false,
-  ): Promise<Job | undefined> => {
+  const restricted = (req: FastifyRequest): boolean => {
     const caller = callerOf(req);
-    if (caller.kind === 'host') return undefined;
+    return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId);
+  };
+  /**
+   * Whether the caller reads, runs and changes `job` unasked: a person every job, a chat its own. A restricted
+   * turn no job: one says the address its sender posts to, and runs with no turn to hold to the restriction.
+   */
+  const freeTo = (req: FastifyRequest, job: Job): boolean => {
+    const caller = callerOf(req);
+    return caller.kind === 'host' || (job.ownerChatId === caller.chatId && !restricted(req));
+  };
+  /** The job `id` names when the caller must ask about it. */
+  const asksAbout = async (req: FastifyRequest, id: string): Promise<Job | undefined> => {
+    if (callerOf(req).kind === 'host') return undefined;
     const job = await jobCall(() => deps.jobs.get(id));
     if (!job) throw refuse(404, 'job_not_found', `job not found: ${id}`);
-    return job.ownerChatId === caller.chatId && !itsOwn ? undefined : job;
+    return freeTo(req, job) ? undefined : job;
   };
 
   /**
@@ -121,7 +128,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     const off = starts ? daemon.chatState.require(caller.chatId).disabledTools : undefined;
     return {
       ...body,
-      ...(daemon.permissionMode.restrictedNow(caller.chatId) ? { restricted: true as const } : {}),
+      ...(restricted(req) ? { restricted: true as const } : {}),
       ...(off ? { disabledTools: [...new Set([...(body.disabledTools ?? []), ...off])] } : {}),
     };
   };
@@ -143,10 +150,8 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     app,
     jobsList,
     asks(async ({ query, req }) => {
-      const caller = callerOf(req);
       const list = () => jobCall(() => deps.jobs.list());
-      const own = (jobs: Job[]) =>
-        jobs.filter((job) => caller.kind === 'host' || job.ownerChatId === caller.chatId);
+      const own = (jobs: Job[]) => jobs.filter((job) => freeTo(req, job));
       const jobs = await list();
       const all = own(jobs).length === jobs.length;
       return {
@@ -181,7 +186,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       jobCall(async () => {
         const caller = callerOf(req);
         const body = marked(req, asked);
-        const job = await others(req, id);
+        const job = await asksAbout(req, id);
         const held =
           caller.kind === 'host'
             ? { body, needs: [], pins: [] }
@@ -199,7 +204,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     run: (id: string) => T | Promise<T>,
   ): ((ctx: { params: { id: string }; req: FastifyRequest }) => Promise<Work<T>>) => {
     return async ({ params: { id }, req }) => ({
-      uses: changes(await others(req, id), change),
+      uses: changes(await asksAbout(req, id), change),
       value: { change, id },
       run: () => jobCall(() => run(id)),
     });
@@ -224,21 +229,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     jobDisable,
     asks(onJob('Turn it off', async (id) => ({ job: await deps.jobs.disable(id) }))),
   );
-  kit.cliRoute(
-    app,
-    jobRun,
-    asks(async ({ params: { id }, req }) => {
-      const caller = callerOf(req);
-      // It runs at once, with no turn to hold to the restriction, so a restricted chat asks for its own too.
-      const restricted =
-        caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId);
-      return {
-        uses: changes(await others(req, id, restricted), 'Run it now'),
-        value: { change: 'Run it now', id },
-        run: () => jobCall(() => deps.jobs.run(id)),
-      };
-    }),
-  );
+  kit.cliRoute(app, jobRun, asks(onJob('Run it now', (id) => deps.jobs.run(id))));
   // A chat's check is held to what that chat may write into a job.
   kit.cliRoute(
     app,
@@ -279,21 +270,27 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   kit.route(
     app,
     webhookWatchList,
-    open(async ({ req }) => {
+    asks(({ req }) => {
       const chatId = callerChat(req);
-      const jobs = await jobCall(() => deps.jobs.list());
       return {
-        ok: true,
-        watches: jobs
-          .filter((j) => j.ownerChatId === chatId)
-          .map((j) => ({
-            id: j.id,
-            hookPath: hookPathOf(j),
-            ...(j.filter ? { filter: j.filter } : {}),
-            ...(j.expiresAt !== undefined
-              ? { expiresAt: new Date(j.expiresAt).toISOString() }
-              : {}),
-          })),
+        uses: restricted(req) ? [{ action: 'job.list', subject: {} }] : [],
+        value: 'watches',
+        run: async () => {
+          const jobs = await jobCall(() => deps.jobs.list());
+          return {
+            ok: true,
+            watches: jobs
+              .filter((j) => j.ownerChatId === chatId)
+              .map((j) => ({
+                id: j.id,
+                hookPath: hookPathOf(j),
+                ...(j.filter ? { filter: j.filter } : {}),
+                ...(j.expiresAt !== undefined
+                  ? { expiresAt: new Date(j.expiresAt).toISOString() }
+                  : {}),
+              })),
+          };
+        },
       };
     }),
   );
@@ -318,7 +315,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     asks(async ({ params: { id }, query, req }) => {
       const limit = parseRunsLimit(query?.limit);
       return {
-        uses: reads(await others(req, id), 'Its runs'),
+        uses: reads(await asksAbout(req, id), 'Its runs'),
         value: { read: 'runs', id, limit },
         run: async () => ({ runs: await jobCall(() => deps.jobs.runs(id, limit)) }),
       };
@@ -329,7 +326,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     jobWebhooks,
     asks(async ({ params: { id }, query, req }) => {
       const limit = parseRunsLimit(query?.limit);
-      const job = await others(req, id);
+      const job = await asksAbout(req, id);
       return {
         uses:
           job === undefined

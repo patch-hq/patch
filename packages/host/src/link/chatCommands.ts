@@ -98,17 +98,17 @@ export function createChatCommands(
       daemon.snooze.set(target(id), until, opts),
     clearSnoozeBack: (id: string) => daemon.snooze.clearBack(target(id)),
 
-    goal: (id: string, goals: GoalSetInput | null) =>
-      daemon.goals.set(target(id), goals, undefined, true),
-    todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1]) =>
-      daemon.todos.set(target(id), todos),
+    goal: (id: string, goals: GoalSetInput | null, byPerson: boolean) =>
+      daemon.goals.set(target(id), goals, undefined, byPerson),
+    todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1], byPerson: boolean) =>
+      daemon.todos.set(target(id), todos, byPerson),
     decision: (id: string, decisionId: string, action: DecisionAction) =>
       daemon.decisions.settle(target(id), decisionId, action),
     /** `null` cancels the chat's pending wake. */
-    loop: (id: string, wake: Wake | null) => {
+    loop: (id: string, wake: Wake | null, byPerson: boolean) => {
       const chatId = target(id);
       if (wake === null) daemon.wakes.cancel(chatId);
-      else daemon.wakes.schedule(chatId, wake, true);
+      else daemon.wakes.schedule(chatId, wake, byPerson);
     },
 
     setModel: async (id: string, model: string, opts?: { retry?: boolean }) =>
@@ -125,6 +125,8 @@ type Row<T extends FrameType> = (
   chats: ChatCommands,
   event: Extract<WireEvent, { type: T }>,
 ) => unknown;
+
+const personAsked = (e: { origin?: 'machine' | undefined }): boolean => e.origin === undefined;
 
 /** The `chat.*` frames that are one command each. */
 export const chatFrames = {
@@ -151,8 +153,8 @@ export const chatFrames = {
   'chat.snooze_request': (c, e) =>
     c.snooze(e.chatId, e.snoozedUntil, e.setId !== undefined ? { setId: e.setId } : {}),
   'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
-  'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals),
-  'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos),
+  'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals, personAsked(e)),
+  'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos, personAsked(e)),
   'chat.decision_request': (c, { type: _t, chatId, decisionId, ...action }) =>
     c.decision(chatId, decisionId, action),
   'chat.loop_request': (c, e) =>
@@ -167,6 +169,7 @@ export const chatFrames = {
             ...(e.loop.in !== undefined ? { in: e.loop.in } : {}),
             ...(e.loop.notAfter !== undefined ? { notAfter: e.loop.notAfter } : {}),
           },
+      personAsked(e),
     ),
 } satisfies { [T in FrameType]?: Row<T> };
 

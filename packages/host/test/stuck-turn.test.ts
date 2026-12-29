@@ -8,8 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
+import { goalSetOf } from '../src/chat/goalSet.js';
 import { Daemon } from '../src/chatRunner.js';
 import { HIDDEN_IDLE_CLOSE_MS } from '../src/session/ChatSession.js';
+import { chatFrames, createChatCommands } from '../src/link/chatCommands.js';
 import { createMetaStore } from '../src/meta.js';
 import { chatInputToSendOptions, type SendInputOptions } from '../src/sendOptions.js';
 import { ChatPermissionMode } from '../src/permissionMode.js';
@@ -191,6 +193,33 @@ describe('a restricted turn that is over', () => {
     t.daemon.wakes.schedule(t.chatId, { in: '1h', message: 'mine' }, true);
     expect(t.daemon.wake.peek(t.chatId)?.restricted).toBeUndefined();
     t.daemon.wakes.cancel(t.chatId);
+    // The same through the server, which says when an agent asked.
+    const from = createChatCommands(t.daemon, pino({ level: 'silent' }));
+    const at = { chatId: t.chatId };
+    const goals = goalSetOf([{ text: 'g' }]);
+    const loop = { message: 'go', every: '10m' };
+    const todos = [{ text: 'one', status: 'pending' as const }];
+    const marks = async (by: { origin?: 'machine' }) => {
+      await chatFrames['chat.goal_request'](from, {
+        type: 'chat.goal_request',
+        ...at,
+        goals,
+        ...by,
+      });
+      chatFrames['chat.loop_request'](from, { type: 'chat.loop_request', ...at, loop, ...by });
+      chatFrames['chat.todos_request'](from, { type: 'chat.todos_request', ...at, todos, ...by });
+      const state = t.daemon.chatState.get(t.chatId);
+      const found = [
+        state?.goalSet?.restricted,
+        t.daemon.wake.peek(t.chatId)?.restricted,
+        state?.todosRestricted,
+      ];
+      await t.daemon.goals.setProse(t.chatId, null);
+      t.daemon.wakes.cancel(t.chatId);
+      return found.map((mark) => mark === true);
+    };
+    expect(await marks({})).toEqual([false, false, false]);
+    expect(await marks({ origin: 'machine' })).toEqual([true, true, true]);
     await prompt('l3', false);
     expect(restricted()).toBe(false);
     expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(false);

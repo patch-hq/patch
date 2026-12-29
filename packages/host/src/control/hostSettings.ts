@@ -29,7 +29,7 @@ import { mcpServerWords } from '../permission/words.js';
 import { callerOf } from './caller.js';
 import { refuse } from './errors.js';
 import { hostStop } from './hostRoutes.js';
-import { asks, open, type RouteKit } from './kit.js';
+import { asks, open, switchedOn, type RouteKit } from './kit.js';
 
 /**
  * The host-scoped controls this host owns (spec/02 § Control IPC): the same
@@ -112,12 +112,12 @@ export function registerHostSettings(
   kit.cliRoute(
     app,
     hostDescribe,
-    open(() => host.describe()),
+    switchedOn(() => ({ run: () => host.describe() })),
   );
   kit.cliRoute(
     app,
     foldersList,
-    open(() => host.folders.snapshot()),
+    switchedOn(() => ({ run: () => host.folders.snapshot() })),
   );
 
   kit.cliRoute(
@@ -221,13 +221,15 @@ export function registerHostSettings(
   kit.cliRoute(
     app,
     backends,
-    open(() => ({ backends: host.backends.list(), accounts: host.backends.accounts() })),
+    switchedOn(() => ({
+      run: () => ({ backends: host.backends.list(), accounts: host.backends.accounts() }),
+    })),
   );
 
   kit.cliRoute(
     app,
     models,
-    open(() => host.models()),
+    switchedOn(() => ({ run: () => host.models() })),
   );
 
   for (const [entry, op] of [

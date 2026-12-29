@@ -5380,7 +5380,7 @@ export const ChatSpawnRequestEvent = z
     ...hostIdField,
     folder: z.string().min(1),
     prompt: z.string().optional(),
-    /** What sent the first message, when it was not a person: the server's job dispatcher. */
+    /** Who started it, when it was not a person: the server's job dispatcher, or another chat's agent. */
     source: ChatInputSource.optional(),
     parentChatId: z.string().min(1).optional(),
     name: z.string().optional(),
@@ -6641,6 +6641,8 @@ export const ChatGoalRequestEvent = z
     type: z.literal('chat.goal_request'),
     chatId: z.string().min(1),
     goals: GoalSetInput.nullable(),
+    /** An agent asked for this, not a person. A server too old to say so leaves it out. */
+    origin: z.literal('machine').optional(),
   })
   .strict();
 export type ChatGoalRequestEvent = z.infer<typeof ChatGoalRequestEvent>;
@@ -6656,6 +6658,8 @@ export const ChatTodosRequestEvent = z
     type: z.literal('chat.todos_request'),
     chatId: z.string().min(1),
     todos: z.array(TodoItem),
+    /** An agent asked for this, not a person. A server too old to say so leaves it out. */
+    origin: z.literal('machine').optional(),
   })
   .strict();
 export type ChatTodosRequestEvent = z.infer<typeof ChatTodosRequestEvent>;
@@ -6768,6 +6772,8 @@ export const ChatLoopRequestEvent = z
         message: "'in' needs 'every' and cannot be combined with 'at'",
       })
       .nullable(),
+    /** An agent asked for this, not a person. A server too old to say so leaves it out. */
+    origin: z.literal('machine').optional(),
   })
   .strict();
 export type ChatLoopRequestEvent = z.infer<typeof ChatLoopRequestEvent>;

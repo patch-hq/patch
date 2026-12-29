@@ -28,8 +28,10 @@ type Prepare<D extends RouteDef> = (
 ) => Work<RouteResult<D>> | Promise<Work<RouteResult<D>>>;
 
 interface ToolCall<D extends RouteDef> {
-  /** What a restricted turn asks about. Absent, the call as it was sent. */
+  /** What is asked about. Absent, the call as it was sent. */
   use?: SensitiveUse;
+  /** This call changes what a person set, so an ordinary turn asks too. */
+  always?: boolean;
   run: () => Answer<D>;
 }
 type PrepareTool<D extends RouteDef> = (ctx: Ctx<D>, restricted: boolean) => ToolCall<D>;
@@ -47,7 +49,10 @@ export type Stance<D extends RouteDef> = { readonly [STANCE]: true } & (
   | { kind: 'switched-on'; prepare: PrepareTool<D> }
 );
 
-/** The route reads, or acts on the calling chat alone: nothing in it needs a person's leave. */
+/**
+ * The route reads or acts on the calling chat alone, or gives the tools process what it starts from: nothing in
+ * it needs a person's leave, whatever started the turn.
+ */
 export const open = <D extends RouteDef>(handle: (ctx: Ctx<D>) => Answer<D>): Stance<D> => ({
   [STANCE]: true,
   kind: 'open',
@@ -71,8 +76,9 @@ export const asks = <D extends RouteDef>(prepare: Prepare<D>): Stance<D> => ({
 });
 
 /**
- * A tool a person switched on that reaches what is around them: a screen, a timer, this computer. A turn of
- * theirs is held to that switch alone; a restricted turn asks the person about every call. `prepare` refuses
+ * A read of Patch, or a tool a person switched on that reaches what is around them: a screen, a timer, this
+ * computer. A turn of theirs is held to that switch alone, but for a call that says `always`; a restricted turn
+ * asks the person about every call. `prepare` refuses
  * what cannot run before anyone is asked.
  */
 export const switchedOn = <D extends RouteDef>(prepare: PrepareTool<D>): Stance<D> => ({
@@ -100,8 +106,8 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
   ): Work<RouteResult<D>> => {
     const caller = callerOf(ctx.req);
     const restricted = caller.kind === 'chat' && restriction().restrictedNow(caller.chatId);
-    const { use, run } = prepare(ctx, restricted);
-    if (!restricted) return freely(run);
+    const { use, always, run } = prepare(ctx, restricted);
+    if (caller.kind === 'host' || !(restricted || always)) return freely(run);
     const { method, url: path } = ctx.req;
     const asSent = { method, path, body: saidWords(ctx.body) };
     return {

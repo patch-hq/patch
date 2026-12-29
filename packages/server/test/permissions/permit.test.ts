@@ -119,6 +119,27 @@ describe('who may ask, and what is asked about', () => {
     }
   });
 
+  it('takes a chat it has no record of for nobody’s own', async () => {
+    const { permissions, state } = rig();
+    expect(why(await permissions.permit(send('nobody')))).toBe('approval_required');
+    state.mode = 'off';
+    expect(why(await permissions.permit(send('nobody')))).toBe('sensitive_off');
+    const uses = ['me', 'nobody'].map((chat) => use('chat.stop', { chat })) as Request['uses'];
+    expect(why(await permissions.permit(send('me', 'x', { uses })))).toBe('sensitive_off');
+  });
+
+  it('asks about what is open to any chat only in a turn outside content started', async () => {
+    const { permissions, state } = rig();
+    const open = { uses: [use('webhook.read', { what: 'All' })], freeInOrdinary: true } as const;
+    for (const mode of ['ask', 'always'] as const) {
+      state.mode = mode;
+      const ordinary = { ...open, uses: [...open.uses] } as Partial<Request>;
+      expect(await permissions.permit(send('me', 'x', ordinary))).toEqual({ ok: true });
+      const outside = send('me', 'x', { ...ordinary, ...as('me', { restricted: true }) });
+      expect(why(await permissions.permit(outside)), mode).toBe('approval_required');
+    }
+  });
+
   it('asks about its own chat where being its own is not reason enough', async () => {
     const { permissions } = rig();
     expect(why(await permissions.permit(send('me', 'x', { lineage: 'not-enough' })))).toBe(

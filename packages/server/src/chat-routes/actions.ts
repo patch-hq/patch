@@ -16,7 +16,7 @@ import { isHostSide, senderOf, type AuthedCaller } from '../caller/caller.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from '../chat-lifecycle.js';
 import { authed, called } from '../http/authed.js';
 import { archiveCancelled } from '../pending-work.js';
-import { knownChat, sendUnknownChat } from './shared.js';
+import { askingSource, knownChat, sendUnknownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const ArchiveBody = z.object({ archived: z.boolean() }).strict();
@@ -43,16 +43,13 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
     body: z.infer<typeof SendToBody>,
     caller: AuthedCaller,
   ): Promise<ChatInputEvent> => {
-    const asking = caller.kind === 'allowed-agent' ? caller.chatId : undefined;
-    const title = asking === undefined ? null : ((await deps.roster.get(asking))?.name ?? null);
+    const source = await askingSource(deps, caller);
     return {
       type: 'chat.input',
       chatId,
       message: body.message,
       localId: body.localId ?? deps.idGenerator(),
-      ...(asking === undefined
-        ? {}
-        : { origin: 'machine', source: { kind: 'chat', chatId: asking, title } }),
+      ...(source === undefined ? {} : { origin: 'machine', source }),
     };
   };
 

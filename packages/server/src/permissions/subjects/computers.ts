@@ -159,9 +159,11 @@ export const diagnoseDevice: Subject = ({ params, body }, look) =>
 export const readsLogOf = (hostId: string) =>
   use('computer.diagnostics', { computer: hostId, what: 'Reads its log' });
 
-/** An agent's own computer keeps its log in a file the agent can read anyway. */
-export const readLog: Subject = ({ params, hostId }) =>
-  params['hostId'] === hostId ? 'open' : { uses: [readsLogOf(params['hostId']!)] };
+/** An agent's own computer keeps its log in a file an ordinary turn can read anyway. */
+export const readLog: Subject = ({ params, hostId }) => ({
+  uses: [readsLogOf(params['hostId']!)],
+  freeInOrdinary: params['hostId'] === hostId,
+});
 
 export const readDeviceLog: Subject = ({ body }) => {
   const device = textField(body, 'device');

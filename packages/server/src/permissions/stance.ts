@@ -68,10 +68,13 @@ export type Need = Pick<Request, 'lineage'> & {
   showsQuery?: readonly string[] | 'all';
   /** The handler shows an agent only what it is shown unasked, which is what one on a host too old to ask gets. */
   narrows?: true;
+  /** Only a turn outside content started is asked. */
+  freeInOrdinary?: boolean;
   /** What the handler is given instead, when the request names what it acts on indirectly. */
   body?: unknown;
   query?: unknown;
 };
+/** `open`: the chat acting as itself, or following up what a person already allowed. Nothing is asked, whatever started the turn. */
 type Wants = Need | 'open' | 'never' | Refused;
 export type Subject = (req: AgentRequest, look: Lookups) => Wants | Promise<Wants>;
 export type AgentStance = 'open' | 'never' | Subject;
@@ -102,7 +105,7 @@ export const parentsOnly =
 export const need = (
   action: ActionId,
   subject: unknown,
-  how: Pick<Need, 'shows' | 'showsQuery' | 'lineage' | 'tells' | 'narrows'> = {},
+  how: Pick<Need, 'shows' | 'showsQuery' | 'lineage' | 'tells' | 'narrows' | 'freeInOrdinary'> = {},
 ): Need => ({ uses: [use(action, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */
@@ -157,10 +160,10 @@ const unshownQuery = (query: unknown, shows: Need['showsQuery'] = []): string | 
  * Undefined: nothing to ask.
  */
 export function askingAll(
-  { uses, shows, showsQuery }: Need,
+  { uses, shows, showsQuery, freeInOrdinary }: Need,
   sent: { reads: boolean; method: string; path: string; body?: unknown; query?: unknown },
   hideSecrets: (text: string) => string,
-): Pick<Request, 'uses' | 'part'> | undefined {
+): Pick<Request, 'uses' | 'part' | 'freeInOrdinary'> | undefined {
   const { reads, method, path } = sent;
   const rest = unshown(sent.body, shows);
   const part = unshownQuery(sent.query, showsQuery);
@@ -173,6 +176,7 @@ export function askingAll(
   const all: Uses = [first, ...more];
   return {
     uses: all,
+    ...(freeInOrdinary && declared ? { freeInOrdinary } : {}),
     ...(reads && part !== undefined ? { part: hideSecrets(part) } : {}),
   };
 }
@@ -199,6 +203,14 @@ export const timeOf = (ms: unknown): string | undefined => {
 /** A thing by the name it goes by and its id, since two may share a name. */
 export const named = (name: string | undefined, id: string): string =>
   name === undefined || name === id ? id : `${name} (${id})`;
+
+/** A read of Patch itself that any chat's ordinary turn makes unasked. */
+export const ordinaryRead: Subject = ({ method, url }) =>
+  need(
+    'account.interface',
+    { method, path: url },
+    { shows: 'all', showsQuery: 'all', freeInOrdinary: true },
+  );
 
 /** A request that says which chat it is for: the caller's own, since nothing lets an agent act as another. */
 export const asItself: Subject = ({ body, chatId }) =>

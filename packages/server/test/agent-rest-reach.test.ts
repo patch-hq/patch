@@ -393,7 +393,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(event).not.toHaveProperty('forAgent');
   });
 
-  it('a subagent leaves messages and calls to the chat that started it, whoever would allow it', async () => {
+  it('a subagent leaves messages, calls and what the chat works through to the chat that started it, whoever would allow it', async () => {
     await rig.hostLink.emit(
       {
         type: 'chat.spawned',
@@ -410,6 +410,10 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['/api/chats/stranger/send-to', { message: 'go' }],
         ['/api/threads/manager/send-to', { message: 'go' }],
         ['/api/calls/command', { op: 'start', chatId: 'stranger' }],
+        [`/api/chats/${AGENT}/goal`, { goals: null }],
+        [`/api/chats/${AGENT}/todos`, { todos: [] }],
+        [`/api/chats/${AGENT}/reminder`, { reminder: 'go' }],
+        [`/api/chats/${AGENT}/loop`, { loop: { message: 'go', every: '10m' } }],
       ] as const) {
         const res = await rig.bridge(HOST, 'POST', path, body, 'helper');
         expect(res.status, `${mode} ${path}`).toBe(403);
@@ -430,6 +434,74 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(from).toMatchObject(
       Array(2).fill({ origin: 'machine', source: { kind: 'chat', chatId: AGENT } }),
     );
+  });
+
+  it('a chat an agent starts carries who started it, and one a person starts does not', async () => {
+    await setMode('always');
+    const before = rig.hostLink.sent.length;
+    const body = { hostId: HOST, folder: '/tmp/chat', prompt: 'go' };
+    await rig.bridge(HOST, 'POST', '/api/chats', body, AGENT);
+    await rig.app.inject({ method: 'POST', url: '/api/chats', headers: person, payload: body });
+    const starts = rig.hostLink.sent
+      .slice(before)
+      .flatMap(({ event }) => (event.type === 'chat.spawn_request' ? [event.source] : []));
+    expect(starts).toEqual([{ kind: 'chat', chatId: AGENT, title: null }, undefined]);
+  });
+
+  it('a goal, tasks or loop goes to the host with whether an agent set it', async () => {
+    await setMode('ask');
+    const changes = [
+      ['goal', { goals: null }],
+      ['todos', { todos: [] }],
+      ['loop', { loop: { message: 'go', every: '10m' } }],
+    ] as const;
+    const before = rig.hostLink.sent.length;
+    for (const [what, body] of changes) {
+      const url = `/api/chats/${AGENT}/${what}`;
+      expect((await rig.bridge(HOST, 'POST', url, body, AGENT)).status, what).toBe(200);
+      await rig.app.inject({ method: 'POST', url, headers: person, payload: body });
+    }
+    const origins = rig.hostLink.sent
+      .slice(before)
+      .flatMap(({ event }) =>
+        event.type === 'chat.goal_request' ||
+        event.type === 'chat.todos_request' ||
+        event.type === 'chat.loop_request'
+          ? [event.origin]
+          : [],
+      );
+    expect(origins).toEqual(changes.flatMap(() => ['machine', undefined]));
+  });
+
+  it('what only a person does is no agent’s, whatever the setting', async () => {
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [method, path, body] of [
+        ['GET', '/api/auth/signin/pending', undefined],
+        ['POST', '/api/auth/signin/s1/deny', {}],
+        ['POST', '/api/voice/note', {}],
+        ['PUT', '/api/issue-reporting', { enabled: true }],
+        ['POST', '/api/issue-reports', { text: 'go' }],
+      ] as const) {
+        const res = await rig.bridge(HOST, method, path, body, AGENT);
+        expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
+      }
+    }
+  });
+
+  it('a turn outside content started asks for the reads any other makes unasked', async () => {
+    const log = `/api/hosts/${HOST}/log`;
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const path of ['/api/hosts', '/api/settings/shared', '/api/artifact-templates', log]) {
+        const outside = await rig.bridge(HOST, 'GET', path, undefined, AGENT, { restricted: true });
+        expect(outside.body, `${mode} ${path}`).toMatchObject({ error: 'approval_required' });
+        await cancel(outside.body);
+        if (path === log) continue;
+        const ordinary = await rig.bridge(HOST, 'GET', path, undefined, AGENT);
+        expect(ordinary.status, `${mode} ${path}`).toBe(200);
+      }
+    }
   });
 
   it('no agent says what the person marked or pressed Send on, to its own chat or its parent', async () => {
