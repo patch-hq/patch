@@ -5,6 +5,7 @@
 
 import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
 import {
+  CheckChallenge,
   DEVICE_PROOF_HEADER,
   NEEDS_PROOF_ERROR,
   NOT_FOUND_CODE,
@@ -12,6 +13,9 @@ import {
   isExpiredAnswer,
   sendRenewing,
 } from '@patch/wire';
+import { deviceChecker } from '../check/checker.js';
+import { askToBeAllowed, proofHeader, proveRoute } from '../check/flow.js';
+import { routeWhat, stopWords, type CheckStop } from '../check/words.js';
 import { requestProof } from '../lib/deviceProof.js';
 import {
   credentialPlatform,
@@ -45,6 +49,57 @@ export class ApiError extends Error {
   /** The server's own sentence, when it sent one. */
   get detail(): string | null {
     return errorFields(this.body, this.status).detail;
+  }
+}
+
+/** A checked call that did not go through, and why: its message is the words for the person. */
+export class CheckStopped extends Error {
+  override readonly name = 'CheckStopped';
+  readonly stop: CheckStop;
+  constructor(stop: CheckStop) {
+    super(stopWords(stop, deviceChecker()?.kind));
+    this.stop = stop;
+  }
+}
+
+const REFUSED_AS: Record<string, CheckStop> = {
+  check_failed: 'failed',
+  check_unknown_device: 'unknown-device',
+  check_unreadable: 'unreadable',
+};
+
+/** A checked route, called without its proof, is refused with the challenge for that very call; this sends it again with the proof. */
+async function checked<T>(
+  path: string,
+  init: RequestOptions,
+  run: (i: RequestOptions) => Promise<T>,
+): Promise<T> {
+  const refused = async (e: unknown): Promise<never> => {
+    const stop = e instanceof ApiError ? REFUSED_AS[e.code] : undefined;
+    if (!stop) throw e;
+    if (stop === 'unknown-device') void askToBeAllowed();
+    throw new CheckStopped(stop);
+  };
+  let first: unknown;
+  try {
+    return await run(init);
+  } catch (e) {
+    const challenge =
+      e instanceof ApiError && e.code === 'check_required'
+        ? CheckChallenge.safeParse((e.body as { challenge?: unknown }).challenge)
+        : undefined;
+    if (!challenge?.success) return refused(e);
+    first = challenge.data;
+  }
+  const proved = await proveRoute(first as CheckChallenge, routeWhat(path));
+  if (!proved.ok) {
+    if (proved.stop === 'unknown-device') void askToBeAllowed();
+    throw new CheckStopped(proved.stop);
+  }
+  try {
+    return await run({ ...init, headers: { ...init.headers, ...proofHeader(proved.proof!) } });
+  } catch (e) {
+    return refused(e);
   }
 }
 
@@ -103,6 +158,9 @@ const WHOLE_SENTENCE: ReadonlySet<string> = new Set([
   'unsupported_format',
   'manager_home',
   'manager_folder',
+  'check_failed',
+  'check_unknown_device',
+  'check_unreadable',
 ]);
 
 function errorMessageFrom(parsed: unknown, status: number): string {
@@ -372,12 +430,14 @@ function send<T>(
   // It fails as not reached, and whoever sent it says so, or holds it itself under an id (the outbox).
   const again = method !== 'POST' || init.repeatable === true;
   return renewing(
-    async () =>
-      read
-        ? holdUntilReached(() => attemptWatched(path, init, consume), init.signal)
-        : again
-          ? consume(await holdUntilReached(() => attempt(path, init), init.signal))
-          : consume(await attempt(path, init)),
+    () =>
+      checked(path, init, async (i) =>
+        read
+          ? holdUntilReached(() => attemptWatched(path, i, consume), i.signal)
+          : again
+            ? consume(await holdUntilReached(() => attempt(path, i), i.signal))
+            : consume(await attempt(path, i)),
+      ),
     init.signal,
   );
 }

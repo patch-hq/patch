@@ -1,0 +1,56 @@
+import type { CheckKind } from '@patch/wire';
+
+/** Why a check did not let something through. */
+export type CheckStop =
+  | 'cancelled'
+  | 'failed'
+  | 'unknown-device'
+  | 'unreadable'
+  | 'cannot-check'
+  | 'no-policy'
+  | 'locked'
+  | 'expired'
+  | 'update';
+
+/** The words for a stop; `kind` is this device's check, a passkey being a browser's. */
+export function stopWords(stop: CheckStop, kind?: CheckKind): string {
+  switch (stop) {
+    case 'cancelled':
+      return 'Not approved: the check was cancelled';
+    case 'failed':
+      return 'Not approved: the check did not hold';
+    case 'expired':
+      return 'Not approved: the check took too long';
+    case 'unknown-device':
+      return 'This device cannot approve yet';
+    case 'unreadable':
+      return 'The check cannot be read on the server';
+    case 'cannot-check':
+      return `This ${kind === 'webauthn' ? 'browser' : 'device'} can't check it's you. Approve on another device.`;
+    case 'no-policy':
+      return 'Set a screen lock on this device to approve here';
+    case 'locked':
+      return 'Unlock this device, then approve again';
+    case 'update':
+      return 'Update Patch on this device, or approve on another one';
+  }
+}
+
+export const JOIN_WORDS = {
+  allowed: 'Allowed. Approve again.',
+  denied: 'Not allowed to approve',
+  expired: 'The request ran out',
+} as const;
+
+/** What the system's check shows for a call that has no card of its own. */
+const ROUTE_WHAT: readonly [RegExp, string][] = [
+  [/^\/api\/auth\/signin\/[^/]+\/approve$/, 'Approve a sign-in'],
+  [/^\/api\/auth\/pair\/start$/, 'Pair a device'],
+  [/^\/api\/devices$/, 'Make a device token'],
+  [/^\/api\/settings(\/shared)?$/, 'Change Sensitive actions'],
+  [/^\/api\/check\/requests\/[^/]+\/allow$/, 'Allow a device to approve'],
+];
+
+export const JOIN_WHAT = 'Ask to approve on this device';
+export const routeWhat = (path: string): string =>
+  ROUTE_WHAT.find(([re]) => re.test(path.split('?')[0]!))?.[1] ?? 'Approve this change';
