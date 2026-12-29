@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pruneStaged, stageUpdate, stagedBuild } from '../../src/update/stage.js';
+import { checkForUpdate } from '../../src/update/manifest.js';
+import { pruneStaged, stageUpdate, stagedRelease } from '../../src/update/stage.js';
 import { TEST_KEY, release } from './helpers.js';
 
 let dir: string;
@@ -44,9 +45,11 @@ describe('stageUpdate', () => {
       fetchImpl: release(dir, '0.2.0'),
     });
     expect(res.staged).toBe(true);
-    const staged = stagedBuild(home, '0.2.0');
-    expect(staged).not.toBeNull();
-    expect(existsSync(join(staged!, 'install'))).toBe(true);
+    const staged = stagedRelease(home, '0.2.0');
+    expect(await checkForUpdate({ ...base(), ...staged! })).toMatchObject({
+      available: true,
+      version: '0.2.0',
+    });
   });
 
   it('refuses a build whose digest does not match, and keeps nothing', async () => {
@@ -57,7 +60,7 @@ describe('stageUpdate', () => {
     });
     expect(res.staged).toBe(false);
     expect(res.message).toMatch(/does not match release 0\.2\.0/);
-    expect(stagedBuild(home, '0.2.0')).toBeNull();
+    expect(stagedRelease(home, '0.2.0')).toBeNull();
     expect(existsSync(join(home, 'staged', '0.2.0'))).toBe(false);
   });
 
@@ -70,7 +73,7 @@ describe('stageUpdate', () => {
     });
     expect(res.staged).toBe(false);
     expect(res.message).toMatch(/not newer than the running 0\.2\.0/);
-    expect(stagedBuild(home, '0.2.0')).toBeNull();
+    expect(stagedRelease(home, '0.2.0')).toBeNull();
   });
 
   it('refuses when the server publishes a different version than the one asked for', async () => {
@@ -81,14 +84,14 @@ describe('stageUpdate', () => {
     });
     expect(res.staged).toBe(false);
     expect(res.message).toMatch(/publishes 0\.2\.0, not 0\.3\.0/);
-    expect(stagedBuild(home, '0.3.0')).toBeNull();
+    expect(stagedRelease(home, '0.3.0')).toBeNull();
   });
 
   it('drops an older staged build when a newer one is staged', async () => {
     await stageUpdate({ ...base(), version: '0.2.0', fetchImpl: release(dir, '0.2.0') });
     await stageUpdate({ ...base(), version: '0.2.1', fetchImpl: release(dir, '0.2.1') });
-    expect(stagedBuild(home, '0.2.0')).toBeNull();
-    expect(stagedBuild(home, '0.2.1')).not.toBeNull();
+    expect(stagedRelease(home, '0.2.0')).toBeNull();
+    expect(stagedRelease(home, '0.2.1')).not.toBeNull();
   });
 });
 
@@ -96,9 +99,9 @@ describe('pruneStaged', () => {
   it('removes staged builds at or below the running version, keeps newer ones', async () => {
     await stageUpdate({ ...base(), version: '0.2.0', fetchImpl: release(dir, '0.2.0') });
     pruneStaged(home, '0.2.0');
-    expect(stagedBuild(home, '0.2.0')).toBeNull();
+    expect(stagedRelease(home, '0.2.0')).toBeNull();
     await stageUpdate({ ...base(), version: '0.2.1', fetchImpl: release(dir, '0.2.1') });
     pruneStaged(home, '0.2.0');
-    expect(stagedBuild(home, '0.2.1')).not.toBeNull();
+    expect(stagedRelease(home, '0.2.1')).not.toBeNull();
   });
 });
