@@ -103,7 +103,7 @@ describe('MCP OAuth sign-in routes', () => {
       expect(back.statusCode).toBe(200);
       expect(back.body).toContain('Signed in');
       // On the app's origin, and it can show words the other server chose.
-      expect(back.headers['content-security-policy']).toBe(PLAIN_PAGE_CSP);
+      expect(back.headers).toMatchObject({ 'content-security-policy': PLAIN_PAGE_CSP });
 
       expect((await call('GET', `/api/mcp-oauth/status/${signInId}`)).json()).toEqual({
         status: 'done',
