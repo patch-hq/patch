@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useLoadView, type LoadView } from '@patch/client';
+import { useRetryView, type LoadView } from '@patch/client';
 
 /** What a read tells of itself: its value, an ask in flight and why it failed. */
 interface ReadFacts {
@@ -34,24 +34,12 @@ export function useQueryView(
   again: QueryKey | (() => unknown),
 ): { view: LoadView; retry(): void } {
   const askAgain = useAskAgain();
-  const pending = q.isFetching ?? q.error === null;
-  // Retry starts a new ask, so its first seconds are loading again.
-  const [since, setSince] = useState<number | null>(null);
-  useEffect(() => {
-    if (!pending) setSince(null);
-  }, [pending]);
-  const view = useLoadView({
-    hasValue: q.data !== undefined,
-    pending,
-    error: q.error?.message ?? null,
-    since,
-  });
-  return {
-    view,
-    retry() {
-      setSince(Date.now());
-      if (typeof again === 'function') again();
-      else askAgain(again);
+  return useRetryView(
+    {
+      hasValue: q.data !== undefined,
+      pending: q.isFetching ?? q.error === null,
+      error: q.error?.message ?? null,
     },
-  };
+    () => (typeof again === 'function' ? again() : askAgain(again)),
+  );
 }

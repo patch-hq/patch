@@ -9,7 +9,8 @@
 //   server  → {"type":"hello","publicKey":…,"signature":…}   Ed25519 over
 //                                  "patch-relay-v1|<channel>|<nonce>"
 //   server  ← {"type":"ready"}
-//   server  ← {"type":"open","cid":N}          a device arrived
+//   server  ← {"type":"open","cid":N,"from":…}   a device arrived; `from` stands for its
+//                                  address (`hiddenAddress`), absent when not known
 //   server  ↔ binary  [cid u32 BE][opaque bytes]
 //   server  ← {"type":"close","cid":N}         a device left
 //   server  → {"type":"close","cid":N,"reason":…}   drop that device; it is told the reason
@@ -20,19 +21,27 @@
 // 4408 no hello in time, 4409 replaced by a newer connection of the same server,
 // 4410 closed by the server, 4429 channel full, 4503 server went away.
 
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { isIP, type AddressInfo } from 'node:net';
 import { ed25519 } from '@noble/curves/ed25519';
 import { randomBytes } from '@noble/hashes/utils';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
-import { countedAddress } from './address.js';
+import { countedAddress, hiddenAddress } from './address.js';
 import { closeReason } from './control.js';
 import { channelFor, fromBase64Url, toBase64Url } from './crypto.js';
 import { badPairSlotClaim, PAIR_SLOT_RE, PairSlotDirectory } from './pair-slots.js';
 
+/** The headers a proxy in front may write the caller's address in. */
+export const TRUSTED_PROXIES = ['x-forwarded-for', 'cf-connecting-ip'] as const;
+
 export interface RelayServerOptions {
   port: number;
   host?: string;
+  /**
+   * The one of those the proxy in front writes; its last entry is the caller. Without
+   * it the only address known is the proxy's, so servers are told nothing of a device's.
+   */
+  trustedProxy?: (typeof TRUSTED_PROXIES)[number];
   /** Devices allowed on one channel at once. */
   maxClientsPerChannel?: number;
   /** Largest message the relay forwards. A transport frame is at most ~64 KiB. */
@@ -69,8 +78,10 @@ export interface RelayServerHandle {
 
 interface Channel {
   server: WebSocket;
-  clients: Map<number, WebSocket>;
+  clients: Map<number, { ws: WebSocket; from: string | undefined }>;
   nextCid: number;
+  /** Hides devices' addresses from this server (`hiddenAddress`). */
+  key: Uint8Array;
 }
 
 const CHANNEL_RE = /^[A-Za-z0-9_-]{22}$/;
@@ -85,9 +96,18 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   const slots = new PairSlotDirectory();
   const maxAddresses = opts.maxLookupAddresses ?? 10_000;
 
+  /** The caller's address as the trusted proxy wrote it. */
+  const namedAddress = (req: IncomingMessage): string | undefined => {
+    const written = opts.trustedProxy && req.headers[opts.trustedProxy];
+    const last = written?.toString().split(',').pop()?.trim() ?? '';
+    return isIP(last) ? last : undefined;
+  };
+  const addressOf = (req: IncomingMessage): string =>
+    namedAddress(req) ?? req.socket.remoteAddress ?? '';
+
   /**
    * One address's minute of requests of one kind. Each call counts one more from
-   * `ip`: why it is refused, or null when it may go ahead. The address is the TCP peer's.
+   * `ip`: why it is refused, or null when it may go ahead.
    */
   function perMinute(limit: number): (ip: string) => string | null {
     /** Oldest window first. */
@@ -121,7 +141,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     }
     // A server claims a pairing-code slot, signed with its own key.
     if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
-      const refused = claimRefused(countedAddress(req.socket.remoteAddress ?? '', 48));
+      const refused = claimRefused(countedAddress(addressOf(req), 48));
       if (refused) return json(res, 429, { error: refused });
       const chunks: Buffer[] = [];
       let size = 0;
@@ -149,7 +169,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     // A device asks which servers hold a slot. Rate-limited per address.
     const asked = /^\/v1\/pair-slot\/([^/]+)$/.exec(url.pathname);
     if (asked && req.method === 'GET') {
-      const refused = lookupRefused(countedAddress(req.socket.remoteAddress ?? ''));
+      const refused = lookupRefused(countedAddress(addressOf(req)));
       if (refused) return json(res, 429, { error: refused });
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return json(res, 400, { error: 'bad slot' });
@@ -178,7 +198,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
         return;
       }
       if (role === 'server') acceptServer(ws, channel);
-      else acceptClient(ws, channel);
+      else acceptClient(ws, channel, namedAddress(req));
     });
   });
 
@@ -213,19 +233,22 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
         server: ws,
         clients: previous?.clients ?? new Map(),
         nextCid: previous?.nextCid ?? 1,
+        key: previous?.key ?? randomBytes(32),
       };
       channels.set(channel, entry);
       previous?.server.close(4409, 'replaced');
       ws.send(JSON.stringify({ type: 'ready' }));
       // Devices that were on the replaced connection are still here: tell the new one.
-      for (const cid of entry.clients.keys()) ws.send(JSON.stringify({ type: 'open', cid }));
+      for (const [cid, { from }] of entry.clients) {
+        ws.send(JSON.stringify({ type: 'open', cid, from }));
+      }
 
       ws.on('message', (frame: RawData, binary: boolean) => {
         opts.onFrame?.({ channel, from: 'server', binary, bytes: new Uint8Array(frame as Buffer) });
         if (binary) {
           const buf = frame as Buffer;
           if (buf.length < 4) return;
-          entry.clients.get(buf.readUInt32BE(0))?.send(buf.subarray(4), { binary: true });
+          entry.clients.get(buf.readUInt32BE(0))?.ws.send(buf.subarray(4), { binary: true });
           return;
         }
         try {
@@ -235,7 +258,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
             reason?: unknown;
           };
           if (msg.type === 'close' && typeof msg.cid === 'number') {
-            entry.clients.get(msg.cid)?.close(4410, closeReason(msg.reason));
+            entry.clients.get(msg.cid)?.ws.close(4410, closeReason(msg.reason));
           }
         } catch {
           ws.close(4400, 'bad control message');
@@ -244,12 +267,12 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       ws.once('close', () => {
         if (channels.get(channel) !== entry) return; // replaced: the clients moved with it
         channels.delete(channel);
-        for (const client of entry.clients.values()) client.close(4503, 'server went away');
+        for (const client of entry.clients.values()) client.ws.close(4503, 'server went away');
       });
     });
   }
 
-  function acceptClient(ws: WebSocket, channel: string): void {
+  function acceptClient(ws: WebSocket, channel: string, address: string | undefined): void {
     const entry = channels.get(channel);
     if (!entry) {
       ws.close(4404, 'server offline');
@@ -260,8 +283,9 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       return;
     }
     const cid = entry.nextCid++;
-    entry.clients.set(cid, ws);
-    entry.server.send(JSON.stringify({ type: 'open', cid }));
+    const from = address && hiddenAddress(entry.key, address);
+    entry.clients.set(cid, { ws, from });
+    entry.server.send(JSON.stringify({ type: 'open', cid, from }));
     ws.send(JSON.stringify({ type: 'ready' }));
     ws.on('message', (data: RawData, isBinary: boolean) => {
       opts.onFrame?.({
@@ -284,7 +308,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     });
     ws.once('close', () => {
       const live = channels.get(channel);
-      if (live?.clients.get(cid) !== ws) return;
+      if (live?.clients.get(cid)?.ws !== ws) return;
       live.clients.delete(cid);
       if (live.server.readyState === live.server.OPEN) {
         live.server.send(JSON.stringify({ type: 'close', cid }));

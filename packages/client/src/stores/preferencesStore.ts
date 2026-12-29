@@ -42,6 +42,8 @@ export interface PreferencesState {
   forget(): void;
   /** Fetch from the server. Never rejects: a failure lands in `error` and is toasted. */
   load(): Promise<void>;
+  /** `load` in place of a read still out, whose late answer then writes nothing. */
+  retry(): Promise<void>;
   /** Write a partial update through to the server and settle on its answer. Rejects on failure. */
   update(patch: Partial<AccountPreferences>): Promise<void>;
   /** Save or delete prompts: a merge by id, `null` deletes. Settles on the server's committed state. */
@@ -97,6 +99,8 @@ function readStored(): Stored | null {
 }
 
 let reading: Promise<void> | null = null;
+/** The read whose answer counts: a replaced one writes nothing. */
+let current: object | null = null;
 /** Writes answered so far. A read issued before a write was answered carries the preferences from before it. */
 let written = 0;
 
@@ -114,20 +118,25 @@ export const usePreferencesStore = createAccountStore<PreferencesState>((set, ge
     set({ preferences: settings, shared });
   },
   forget() {
+    reading = current = null;
     set({ preferences: null, shared: null, details: null, error: null });
   },
   load() {
-    // Overlapping callers share one read, so a greeting and a Retry make one request.
-    reading ??= (async () => {
+    // Overlapping callers share one read, so a greeting and an opened page make one request.
+    if (reading !== null) return reading;
+    const mine = {};
+    current = mine;
+    const read = (async () => {
       try {
         const writtenBefore = written;
         const { preferences, shared, ...details } = await api.settings();
+        if (current !== mine) return;
         // A response without them is a server that does not serve preferences, which is worth
         // saying out loud rather than storing `undefined` as though it were the account's answer.
         if (!preferences) throw new Error('server returned no account preferences');
         // A read can race a push, as a reply can (see apply), and a write's own answer.
-        const current = get().shared;
-        const staleShared = current !== null && shared && current.version > shared.version;
+        const held = get().shared;
+        const staleShared = held !== null && shared && held.version > shared.version;
         const stalePreferences = staleShared || written !== writtenBefore;
         set({
           details,
@@ -136,10 +145,17 @@ export const usePreferencesStore = createAccountStore<PreferencesState>((set, ge
           ...(staleShared || !shared ? {} : { shared: showAgreedNames(shared) }),
         });
       } catch (e) {
-        set({ error: (e as Error).message });
+        if (current === mine) set({ error: (e as Error).message });
       }
-    })().finally(() => (reading = null));
-    return reading;
+    })().finally(() => {
+      if (current === mine) reading = null;
+    });
+    return (reading = read);
+  },
+  retry() {
+    reading = null;
+    set({ error: null });
+    return get().load();
   },
   async update(patch) {
     const { preferences } = await api.setPreferences(patch);

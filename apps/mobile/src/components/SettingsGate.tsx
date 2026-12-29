@@ -3,7 +3,7 @@
 // across starts, or this load's) and until then says what is happening. Only a device that has
 // never had settings stops here, and a failed load shows its reason with a Retry.
 
-import { usePreferencesStore, useLoadView } from '@patch/client';
+import { usePreferencesStore, useRetryView } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
 import { space } from '../lib/theme';
@@ -32,7 +32,10 @@ export function SettingsGate({
 }): React.ReactElement | null {
   const loaded = usePreferencesStore((s) => s.preferences !== null);
   const error = usePreferencesStore((s) => s.error);
-  const view = useLoadView({ hasValue: loaded, pending: error === null, error });
+  const { view, retry } = useRetryView(
+    { hasValue: loaded, pending: error === null, error },
+    usePreferencesStore.getState().retry,
+  );
   if (loaded) return <>{children}</>;
   if (quiet) return null;
   return (
@@ -41,7 +44,7 @@ export function SettingsGate({
         view={view}
         testID={error === null ? undefined : 'settings-gate-error'}
         failed={`Couldn’t load settings: ${error}`}
-        onRetry={() => void usePreferencesStore.getState().load()}
+        onRetry={retry}
       />
     </View>
   );

@@ -45,7 +45,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    While the tests run, another job, which holds no key, uploads the large files to a
    draft release; the signing job compares each with what it signed before making the
    draft visible. The draft of a release that fails stays hidden until the next release
-   removes it.
+   removes it. The public relay is deployed when its code changed, and then tried at its live
+   address in a run of its own (`relay-check.yml`), which no release waits for.
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
    notarises and checks the new one, waits for the release to be out, gives way

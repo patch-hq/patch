@@ -227,7 +227,7 @@ Older hosts report no `serverMove` and are refused as targets; they are not told
 ## Relay
 
 `patch-relay` is the relay of `10-auth.md` § Relay: one small Node process with
-no state and nothing to configure but `PORT` (default 8787). It is run behind a
+no state, set up by `PORT` (default 8787) and `PATCH_TRUSTED_PROXY`, the header its proxy writes the caller's address in. It is run behind a
 TLS reverse proxy that passes WebSocket upgrades (`reverse_proxy 127.0.0.1:8787`
 in Caddy), and the address people use is its `wss://` address. A server uses a
 relay when `PATCH_RELAY_URL` names one; a server the desktop app installs on a

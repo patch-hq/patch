@@ -67,6 +67,18 @@ wanted() {
   done) | LC_ALL=C sort > "$work/wanted"
 }
 differs() { LC_ALL=C comm "$1" "$work/wanted" <(cut -d' ' -f1-3 "$work/held" | LC_ALL=C sort) | cut -d' ' -f1; }
+# All of a release uploads in under a minute, but now and then GitHub leaves one file hanging for
+# five. Each upload that runs out of time gives the next one twice as long, in case GitHub is slow.
+limit=120
+upload() {
+  local status=0
+  timeout "$limit" gh release upload "$tag" "$@" --repo "$GITHUB_REPOSITORY" --clobber || status=$?
+  [ "$status" -ne 124 ] || {
+    echo "the upload was not done in $limit seconds" >&2
+    limit=$((limit * 2))
+  }
+  return "$status"
+}
 # Picks up wherever an attempt before it stopped.
 fill() {
   local name missing=()
@@ -77,7 +89,7 @@ fill() {
   while read -r name; do missing+=("$dir/$name"); done < <(differs -23)
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "uploading ${#missing[@]} of $(wc -l < "$work/wanted" | tr -d ' ') files"
-    gh release upload "$tag" "${missing[@]}" --repo "$GITHUB_REPOSITORY" --clobber || return 1
+    upload "${missing[@]}" || return 1
     held || return 1
   fi
   diff "$work/wanted" <(cut -d' ' -f1-3 "$work/held" | LC_ALL=C sort) >&2

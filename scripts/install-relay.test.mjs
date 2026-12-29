@@ -5,7 +5,7 @@ import { relayUnit, releasePath, staleReleases } from './install-relay.mjs';
 
 test('the relay unit binds loopback on 8787, takes no debugger signal and always restarts', () => {
   const u = relayUnit({ home: '/h/.patch-relay', node: '/usr/bin/node' });
-  assert.match(u, /Environment=PORT=8787 HOST=127\.0\.0\.1/);
+  assert.match(u, /Environment=PORT=8787 HOST=127\.0\.0\.1 PATCH_TRUSTED_PROXY=x-forwarded-for$/m);
   assert.match(
     u,
     /ExecStart=\/usr\/bin\/node --disable-sigusr1 \/h\/\.patch-relay\/current\/dist\/cli\.js/,

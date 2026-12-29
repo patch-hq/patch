@@ -5,7 +5,7 @@
 import React from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { MessageCircle } from 'lucide-react-native';
-import { searchNote, useLinkDown, useLoadView } from '@patch/client';
+import { searchNote, useLinkDown, useRetryView } from '@patch/client';
 import type { ChatSearchFilter, ChatSearchHit } from '@patch/wire';
 import { CHATS_SEARCHING, CHATS_SEARCH_INDEXING } from '../../lib/labels';
 import { EMPTY_STATES } from '../../lib/emptyStates';
@@ -31,8 +31,8 @@ export function SearchResults({
   onToggle: (filter: ChatSearchFilter) => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const { response, pending, error, retry } = useChatSearch(query, exclude);
-  const view = useLoadView({ hasValue: response !== null, pending, error });
+  const { response, pending, error, retry: ask } = useChatSearch(query, exclude);
+  const { view, retry } = useRetryView({ hasValue: response !== null, pending, error }, ask);
   const held = searchNote(error, useLinkDown(), pending);
   const note = { ...typography.meta, paddingHorizontal: space.lg, paddingVertical: space.sm };
   return (
