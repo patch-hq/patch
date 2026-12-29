@@ -122,13 +122,35 @@ describe('POST /api/jobs/gate-test', () => {
     expect(jobs.json().jobs).toEqual([]);
   });
 
+  it('takes no word from an app on which chat wrote a command, for a check or for a job', async () => {
+    const job = {
+      name: 'j',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'script', hostId: 'd1', folder: '/work', command: 'true' },
+    };
+    const send = (method: 'POST' | 'PATCH', url: string, payload: object) =>
+      built.app.inject({ method, url, headers: auth, payload });
+    const claimed = { commandChatId: 'c1' };
+    const { id } = (await send('POST', '/api/jobs', job)).json();
+    const refused = [
+      await send('POST', '/api/jobs', { ...job, ...claimed }),
+      await send('PATCH', `/api/jobs/${id}`, claimed),
+      await send('POST', '/api/jobs/gate-test', { gate, ...claimed }),
+    ];
+    expect(refused.map((r) => r.statusCode)).toEqual([400, 400, 400]);
+    built.jobs.patch(id, claimed);
+    expect((await send('PATCH', `/api/jobs/${id}`, { name: 'k' })).json()).not.toHaveProperty(
+      'commandChatId',
+    );
+  });
+
   it('takes the check’s own time limit', async () => {
     const { ask } = await test({ exitCode: 0 }, { gate: { ...gate, timeoutMs: 5000 } });
     expect(ask).toMatchObject({ timeoutMs: 5000 });
   });
 
   it('refuses a body that is not a check, naming what is wrong', async () => {
-    for (const payload of [{}, { gate: { hostId: 'd1' } }, { gate, extra: 1 }]) {
+    for (const payload of [{}, { gate: { hostId: 'd1' } }, { gate, commandChatId: 'c1' }]) {
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/jobs/gate-test',

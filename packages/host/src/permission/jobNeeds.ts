@@ -36,7 +36,14 @@ const goalWords = (set: SpawnAction['goals']): string | undefined =>
     .join('\n\n');
 
 /** Said by the card for what the job starts or sends, or set by this host. */
-const SAID_OF_JOB = ['name', 'action', 'ownerChatId', 'restricted', 'disabledTools'];
+const SAID_OF_JOB = [
+  'name',
+  'action',
+  'ownerChatId',
+  'restricted',
+  'disabledTools',
+  'commandChatId',
+];
 const SAID_OF_ACTION = [
   ...['type', 'hostId', 'folder', 'chatId', 'prompt', 'skill', 'command', 'goals'],
   ...['model', 'preferredAccountId', 'permissionMode'],

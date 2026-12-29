@@ -1582,7 +1582,7 @@ describe('buildSdkEnv — what the agent process is and is not told', () => {
     const inherited = { PATCH_CHAT_ID: 'from-elsewhere', PATCH_CHAT_BEARER: 'from-elsewhere' };
     const none = withHostEnv(inherited, () => buildSdkEnv(base));
     expect(none.env['PATCH_CHAT_ID']).toBeUndefined();
-    expect(none.env['PATCH_CHAT_BEARER']).toBeUndefined();
+    expect(none.env['PATCH_CHAT_BEARER']).toBe('');
 
     const chat = withHostEnv(inherited, () =>
       buildSdkEnv({

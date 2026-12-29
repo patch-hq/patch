@@ -54,7 +54,7 @@ export function credentialFilePath(): string {
   return join(configHomeDir(), 'credential.jwt');
 }
 
-/** The origin of the server that issued the credential. */
+/** Where an older CLI kept the origin of the server that issued the credential. */
 export function credentialServerPath(): string {
   return join(configHomeDir(), 'credential.server');
 }
@@ -151,13 +151,14 @@ export function loadConfig(chatAbove: () => boolean = startedByChat): ResolvedCo
   // Inside a chat the host has put that chat's token in the environment, and
   // the CLI calls as the chat. Anywhere else it is a person's terminal: the
   // host mints `local.key` and writes it beside the socket, and the CLI reads
-  // it from that file (spec/02 § Control IPC).
+  // it from that file (spec/02 § Control IPC). A host gives an empty one to what
+  // it starts for a chat that can no longer act.
   let hostBearer: string | null = process.env.PATCH_CHAT_BEARER || null;
   const inChat = hostBearer !== null;
   if (!inChat) {
-    if (chatAbove()) {
+    if (process.env.PATCH_CHAT_BEARER !== undefined || chatAbove()) {
       throw new Error(
-        'config: this command was started by a chat but PATCH_CHAT_BEARER is not set, so it cannot call as that chat, and only a person may use the keys kept here',
+        'config: this command was started by a chat but has no token for it in PATCH_CHAT_BEARER, so it cannot call as that chat, and only a person may use the keys kept here. The token was dropped, or the chat is archived, gone or on another computer',
       );
     }
     const keyPath = defaultLocalKeyPath();

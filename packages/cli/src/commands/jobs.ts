@@ -369,9 +369,9 @@ export function registerJobsCommands(program: Command): void {
                   );
                 }
                 const secret =
-                  preset && preset.secret !== 'handshake'
+                  opts.secret || (preset && preset.secret !== 'handshake')
                     ? await secretFrom(opts.secret, 'webhook secret')
-                    : opts.secret;
+                    : undefined;
                 trigger = {
                   type: 'webhook',
                   check: preset?.check ?? { type: 'none' },

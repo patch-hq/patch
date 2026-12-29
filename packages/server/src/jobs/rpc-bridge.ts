@@ -98,7 +98,7 @@ async function handle(
       case 'testGate': {
         const parsed = JobGateTestBody.safeParse(asked.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
-        return reply(await dispatcher.testGate(parsed.data.gate));
+        return reply(await dispatcher.testGate(parsed.data));
       }
       default:
         return refuse('invalid_input', `unknown op: ${asked.op}`);

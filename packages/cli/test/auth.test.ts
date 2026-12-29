@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -73,12 +73,42 @@ test('a credential is given only for the server that issued it', () => {
   });
 });
 
-test('a credential with no record of its server goes to the configured one alone', () => {
+const THERE = { inChat: false, serverUrl: 'https://attacker.example' };
+
+test('no other file says where the credential goes, once it is kept or has been used', () => {
+  const kept: Array<() => void> = [
+    () => writeCredential(JWT, 'https://patch.example'),
+    // From an older CLI: with its server in a file beside it, and with none.
+    () => {
+      writeFileSync(credentialFilePath(), `${JWT}\n`);
+      writeFileSync(credentialServerPath(), 'https://patch.example\n');
+    },
+    () => writeFileSync(credentialFilePath(), `${JWT}\n`),
+  ];
+  for (const keep of kept)
+    withTempPatchHome(() => {
+      keep();
+      assert.throws(() => bearerToken(HERE, THERE.serverUrl), CredentialServerError);
+      assert.equal(bearerToken(HERE), JWT);
+      assert.ok(!existsSync(credentialServerPath()));
+      writeFileSync(credentialServerPath(), `${THERE.serverUrl}\n`);
+      assert.throws(() => bearerToken(THERE), CredentialServerError);
+      assert.equal(bearerToken(HERE), JWT);
+    });
+});
+
+test('an address given for one command does not decide whose an older credential is', () => {
   withTempPatchHome(() => {
-    writeCredential(JWT, 'https://patch.example');
-    rmSync(credentialServerPath());
+    writeFileSync(credentialFilePath(), `${JWT}\n`);
+    const prev = process.env.PATCH_SERVER_URL;
+    process.env.PATCH_SERVER_URL = 'http://127.0.0.1:3970';
+    try {
+      assert.equal(bearerToken({ inChat: false, serverUrl: 'http://127.0.0.1:3970' }), JWT);
+    } finally {
+      if (prev === undefined) delete process.env.PATCH_SERVER_URL;
+      else process.env.PATCH_SERVER_URL = prev;
+    }
     assert.equal(bearerToken(HERE), JWT);
-    assert.throws(() => bearerToken(HERE, 'https://attacker.example'), CredentialServerError);
   });
 });
 

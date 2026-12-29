@@ -647,10 +647,22 @@ export function gateVerdict(exitCode: number | null, stdout: string): GateVerdic
 }
 
 /**
+ * The chat that wrote a job's script or gate, set by its host (spec/08 § Whose command it is): the
+ * command calls Patch as that chat. Absent: a person wrote it.
+ */
+const CommandChatId = z.string().min(1).optional();
+
+/**
  * `POST /api/jobs/gate-test`: ask a host to run a check once, for a job that may
  * not be saved yet. Nothing is recorded and nothing is started.
  */
-export const JobGateTestBody = z.object({ gate: JobGate }).strict();
+export const JobGateTestBody = z
+  .object({
+    gate: JobGate,
+    commandChatId: CommandChatId,
+    restricted: z.literal(true).optional(),
+  })
+  .strict();
 export type JobGateTestBody = z.infer<typeof JobGateTestBody>;
 
 /**
@@ -861,6 +873,8 @@ export const Job = z
     outsideAccess: OutsideAccess.optional(),
     /** A restricted turn created or edited it: every run is restricted. Set, never cleared. */
     restricted: z.literal(true).optional(),
+    /** The last chat to write its script or gate. Set, never cleared. */
+    commandChatId: CommandChatId,
     /**
      * The switched-off tools of every chat that wrote it: each chat it starts has them off
      * (spec/02 § Tools switched off). Added to, never taken from.
@@ -1132,6 +1146,7 @@ export const JobCreateBody = z
     subscription: z.boolean().optional(),
     /** Set by the host for a restricted turn (spec/08 § Outside content). */
     restricted: z.literal(true).optional(),
+    commandChatId: CommandChatId,
     /** Set by the host for a chat with tools switched off (spec/02 § Tools switched off). */
     disabledTools: z.array(z.string().min(1)).optional(),
   })
@@ -1191,6 +1206,7 @@ export const JobPatchBody = z
     expiresAt: z.number().int().nullable().optional(),
     /** Set by the host for a restricted turn; nothing takes it away. */
     restricted: z.literal(true).optional(),
+    commandChatId: CommandChatId,
     /** Set by the host for a chat with tools switched off; added to the job's own, never replacing them. */
     disabledTools: z.array(z.string().min(1)).optional(),
   })

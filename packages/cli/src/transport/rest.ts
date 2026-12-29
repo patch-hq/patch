@@ -53,6 +53,8 @@ export class RestClient {
     const url = this.base + path;
     const init: RequestInit = {
       method,
+      // What is sent is for this server alone: a redirect comes back as an error, never followed.
+      redirect: 'manual',
       headers: { ...this.headers(body !== undefined), ...headers },
     };
     if (body !== undefined) init.body = JSON.stringify(body);

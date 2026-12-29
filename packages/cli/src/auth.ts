@@ -7,7 +7,15 @@
 // NO FALLBACKS — missing identity, malformed seed, expired/revoked
 // credentials all surface immediately.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { generateUserKeypair, loadUserIdentity, type UserKeypair } from '@patch/auth';
 import {
@@ -81,14 +89,33 @@ export function readIdentity(): UserKeypair {
   return loadUserIdentity(raw);
 }
 
-/** Keep the credential the server at `serverUrl` issued. */
+/**
+ * Keep the credential the server at `serverUrl` issued: the token on one line and that server on the
+ * next, in the one file, so that nothing but a write of the credential changes where it is sent.
+ */
 export function writeCredential(jwt: string, serverUrl: string): void {
   ensureConfigDir();
-  // First, so a write cut short leaves the old credential refused rather than sent to the new server.
-  writeFileSync(credentialServerPath(), new URL(serverUrl).origin + '\n', { mode: 0o600 });
   const path = credentialFilePath();
-  writeFileSync(path, jwt + '\n', { mode: 0o600 });
-  chmodSync(path, 0o600);
+  const next = `${path}.${process.pid}.tmp`;
+  writeFileSync(next, `${jwt}\n${new URL(serverUrl).origin}\n`, { mode: 0o600 });
+  renameSync(next, path);
+  rmSync(credentialServerPath(), { force: true });
+}
+
+/** The credential kept here and its server, which one from an older CLI names in a file beside it or not at all. */
+function readCredential(configured: string): { jwt: string; issuedBy: string } {
+  const path = credentialFilePath();
+  if (!existsSync(path)) throw new CredentialMissingError();
+  const [jwt = '', issuedBy] = readFileSync(path, 'utf8').trim().split('\n');
+  if (jwt === '') throw new CredentialCorruptError('empty file');
+  if (issuedBy !== undefined) return { jwt, issuedBy };
+  const beside = existsSync(credentialServerPath())
+    ? readFileSync(credentialServerPath(), 'utf8').trim()
+    : undefined;
+  const server = beside ?? new URL(configured).origin;
+  // An address given for one command does not say whose the credential is from then on.
+  if (beside !== undefined || !process.env.PATCH_SERVER_URL) writeCredential(jwt, server);
+  return { jwt, issuedBy: server };
 }
 
 /** Load identity (creating if missing) — only for the QR bootstrap flow. */
@@ -111,29 +138,15 @@ export function cliDevice(): { deviceId: string; deviceName: string } {
   return { deviceId: loadOrCreateIdentity().publicKey, deviceName: 'patch-cli' };
 }
 
-/**
- * The person's sign-in, for calls to `server`. NO FALLBACK — missing = throw. One kept without a
- * record of its server belongs to the server this computer is set up for.
- */
+/** The person's sign-in, for calls to `server`. NO FALLBACK — missing = throw. */
 export function bearerToken(
   config: Pick<ResolvedConfig, 'inChat' | 'serverUrl'>,
   server: string = config.serverUrl,
 ): string {
   if (config.inChat) throw new ChatSignInError();
-  const path = credentialFilePath();
-  if (!existsSync(path)) throw new CredentialMissingError();
-  const issuedBy = existsSync(credentialServerPath())
-    ? readFileSync(credentialServerPath(), 'utf8').trim()
-    : new URL(config.serverUrl).origin;
+  const { jwt: raw, issuedBy } = readCredential(config.serverUrl);
   const asked = new URL(server).origin;
   if (issuedBy !== asked) throw new CredentialServerError(issuedBy, asked);
-  let raw: string;
-  try {
-    raw = readFileSync(path, 'utf8').trim();
-  } catch (err) {
-    throw new CredentialCorruptError((err as Error).message);
-  }
-  if (raw.length === 0) throw new CredentialCorruptError('empty file');
   // Sanity-check the JWT shape (3 dot-separated base64url segments).
   const parts = raw.split('.');
   if (parts.length !== 3) {

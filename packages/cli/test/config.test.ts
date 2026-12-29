@@ -84,6 +84,9 @@ test('loadConfig: a command a chat started that dropped its token is refused, wh
     assert.throws(() => loadConfig(() => true), /started by a chat/);
     writeFileSync(join(dir, 'local.key'), 'from-the-file\n');
     assert.throws(() => loadConfig(() => true), /started by a chat/);
+    // What the host starts for nobody, or for a chat that is archived: no chat need be found above it.
+    process.env.PATCH_CHAT_BEARER = '';
+    assert.throws(() => loadConfig(() => false), /started by a chat/);
   });
 });
 

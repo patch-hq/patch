@@ -40,7 +40,9 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { JobExecRequestEvent, WireEvent } from '@patch/wire';
 import { SCRIPT_ACTION_OUTPUT_LIMIT } from '@patch/wire/jobs';
+import type { ChatTokenFor } from './control/caller.js';
 import { expandHome } from './expandHome.js';
+import { asChat, personsEnv } from './launchEnv.js';
 import { DetachedProcesses, readExitCode } from './detachedProcess.js';
 import { inWorkSlice } from './workSlice.js';
 
@@ -77,6 +79,7 @@ export interface JobRunsDeps {
   runDir: string;
   /** Where results go. The server link buffers while it is offline. */
   emit(event: WireEvent): void;
+  chatTokenFor: ChatTokenFor;
   logger: Logger;
   now?(): number;
   pollMs?: number;
@@ -261,7 +264,10 @@ export class JobRuns {
         exitFile: p.exit,
         cwd: folder,
         env: {
-          ...process.env,
+          ...personsEnv(),
+          ...(event.runAs !== undefined
+            ? asChat(this.deps.chatTokenFor(event.runAs.chatId, event.runAs.restricted === true))
+            : {}),
           PATCH_JOB_COMMAND: event.command,
           PATCH_JOB_ID: event.jobId,
           PATCH_FIRE_ID: event.fireId,
