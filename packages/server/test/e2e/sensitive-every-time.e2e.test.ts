@@ -1,6 +1,6 @@
-// What asks every time, by every way an agent has to it, whatever was always allowed: making every computer run
-// a command through the Claude Code settings, letting a phone answer by itself, and moving where Patch Voice
-// connects. Hooks, a listener's full access and a webhook open to whoever posts first follow the setting.
+// What asks every time, by every way an agent has to it, whatever was always allowed: giving a listener full
+// access, making every computer run a command through the Claude Code settings, letting a phone answer by itself,
+// and moving where Patch Voice connects. Hooks and a webhook open to whoever posts first follow the setting.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { until } from './harness.js';
@@ -66,6 +66,23 @@ const make = async (): Promise<Made> => {
 
 const ASKS: [string, (m: Made) => Asked | Promise<Asked>][] = [
   [
+    'full access for a job',
+    (m) => rest('PUT', `/api/jobs/${m.job}/outside-access`, { full: true }),
+  ],
+  [
+    'full access for a subscription',
+    async (m) => {
+      const listening = await w.call(agent, '/internal/webhooks/subscribe', {
+        webhook: m.address,
+        filter: 'true',
+        description: 'News',
+      }).answer;
+      expect(listening.status, JSON.stringify(listening.body)).toBe(200);
+      const id = (listening.body['subscription'] as { id: string }).id;
+      return rest('PUT', `/api/jobs/${id}/outside-access`, { full: true });
+    },
+  ],
+  [
     'a command in the Claude Code settings',
     () =>
       rest(
@@ -118,23 +135,6 @@ const ASKS: [string, (m: Made) => Asked | Promise<Asked>][] = [
 ];
 
 const RUNS_UNASKED: [string, (m: Made) => Asked | Promise<Asked>][] = [
-  [
-    'full access for a job',
-    (m) => rest('PUT', `/api/jobs/${m.job}/outside-access`, { full: true }),
-  ],
-  [
-    'full access for a subscription',
-    async (m) => {
-      const listening = await w.call(agent, '/internal/webhooks/subscribe', {
-        webhook: m.address,
-        filter: 'true',
-        description: 'News',
-      }).answer;
-      expect(listening.status, JSON.stringify(listening.body)).toBe(200);
-      const id = (listening.body['subscription'] as { id: string }).id;
-      return rest('PUT', `/api/jobs/${id}/outside-access`, { full: true });
-    },
-  ],
   ['arming a handshake', (m) => rest('POST', `/api/addresses/${m.address}/arm-handshake`)],
   [
     'a webhook made with a sender that sets its secret',

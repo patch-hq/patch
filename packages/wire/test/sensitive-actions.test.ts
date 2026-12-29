@@ -198,7 +198,9 @@ describe('the list of sensitive actions', () => {
       'account.tv-bedtime',
       'account.voice-address',
       'account.waiting-sign-ins',
+      'job.outside-access',
     ]);
+    expect(asks('job.outside-access', { full: false })).toBe(false);
     expect(asks('account.commands', { runs: ['hooks', 'disableAllHooks'] })).toBe(false);
     expect(asks('account.commands', { runs: ['hooks', 'statusLine'] })).toBe(true);
     expect(asks('computer.screen', { patch: true })).toBe(true);
