@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential, type SurfaceKind } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { hostSnapshot, turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
@@ -48,20 +48,20 @@ describe('chat REST routes', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function bootstrap() {
+  async function bootstrap(surfaceKind: SurfaceKind = 'terminal') {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(20));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
       surfaceId: 'srf-rest',
-      surfaceKind: 'terminal',
+      surfaceKind,
       label: 'cli',
       issuedAt: 1,
     });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-rest',
-      surfaceKind: 'terminal',
+      surfaceKind,
       label: 'cli',
     });
     // `d1` must be a REGISTERED host: every host-addressed route refuses an
@@ -1804,7 +1804,7 @@ describe('chat REST routes', () => {
   });
 
   it('POST /api/chats/:id/decisions/:id forwards an answer to an open card and refuses one not open (spec/09 § patch_decide)', async () => {
-    const { registry, jwt } = await bootstrap();
+    const { registry, jwt } = await bootstrap('mobile');
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {

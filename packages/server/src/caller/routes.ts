@@ -105,8 +105,8 @@ const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   agent: stance,
 });
 
-/** Tells a chat what the person marked or pressed Send on, which only the app they did it in can say. */
-const saidByThePerson = agent(['account'], 'never');
+/** Tells a chat what the person marked, answered or pressed Send on, which only the app they did it in can say. */
+const saidByThePerson = agent(['person'], 'never');
 
 export const ROUTES = {
   // Signing in, pairing and credentials
@@ -211,7 +211,7 @@ export const ROUTES = {
   'POST /api/chats/:id/archive': agent(['account', 'host'], changeChat('Archive it')),
   'POST /api/chats/:id/hide': agent(['account', 'host'], changeChat('Hide it')),
   'POST /api/chats/:id/disable': agent(['account', 'host'], changeChat('Switch it off')),
-  'POST /api/chats/:id/decisions/:decisionId': agent(['account'], 'never'),
+  'POST /api/chats/:id/decisions/:decisionId': saidByThePerson,
   'POST /api/chats/query': ['account'],
   'POST /api/chats/bulk': agent(['account'], changeChats),
   'GET /api/chats/counts': ['account'],
@@ -242,7 +242,7 @@ export const ROUTES = {
     ['account', 'screen'],
     changeChat('Open an artifact'),
   ),
-  'POST /api/chats/:chatId/artifact/:artifactId/action': agent(['account', 'screen'], 'never'),
+  'POST /api/chats/:chatId/artifact/:artifactId/action': agent(['person', 'screen'], 'never'),
   'GET /api/chats/:chatId/artifact/:artifactId/share': agent(['account'], readChat('files')),
   'PUT /api/chats/:chatId/artifact/:artifactId/share': agent(
     ['account'],
@@ -327,7 +327,7 @@ export const ROUTES = {
   'GET /audio/:sessionId': 'public',
   // Not for a voice device or a TV: the server picks a device's chat and mints for it (`device-control.ts`).
   'POST /api/voice/token': ['account', 'voice', 'screen'],
-  'POST /api/voice/note': ['account'],
+  'POST /api/voice/note': ['person'],
   'POST /api/voice/turn-check': ['account'],
   'POST /api/voice/transcribe': ['account', 'screen'],
   'POST /api/voice/direct/transcribe': ['account', 'voice'],
@@ -338,7 +338,7 @@ export const ROUTES = {
   'POST /api/voice/direct/reading': ['account', 'voice'],
   'POST /api/voice/direct/timing': ['account', 'voice'],
   'POST /api/voice/direct/end': ['account', 'voice'],
-  'POST /api/voice/direct/turn': ['account', 'voice'],
+  'POST /api/voice/direct/turn': ['person', 'voice'],
   'POST /api/voice/voiceprint': ['account'],
   'GET /api/voice/recent-voices': agent(['account', 'host'], askInterface),
 
@@ -579,8 +579,8 @@ export const ROUTES = {
   'POST /internal/diag/permission-request': 'public',
   'POST /internal/diag/voice-inject': 'public',
   'GET /api/issue-reporting': ['account'],
-  'PUT /api/issue-reporting': ['account'],
-  'POST /api/issue-reports': ['account'],
+  'PUT /api/issue-reporting': ['person'],
+  'POST /api/issue-reports': ['person'],
   'POST /api/client-crashes': ['account', 'voice', 'screen'],
   'GET /api/client-crashes': ['account'],
   'GET /api/problem-report': ['account'],

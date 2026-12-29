@@ -542,7 +542,7 @@ describe('direct call routes', () => {
         headers: auth,
         payload: { chatId: 'c1', text: 'hi' },
       });
-      expect(res.statusCode).toBe(400);
+      expect(res.statusCode).toBe(403);
     } finally {
       await built.app.close();
     }

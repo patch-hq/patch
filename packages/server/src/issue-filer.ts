@@ -1,10 +1,11 @@
 // Privacy-preserving GitHub issue filer.
 //
 // Two ways in, one way out:
-//   - automatic: every server error log line, uncaught exception and phone crash
-//     becomes a report — only when "Share bug reports" is on (off by default);
-//   - manual: the Report a bug button, which always works because pressing it
-//     is the consent, and says what it sent.
+//   - automatic: every server error log line, uncaught exception and crash of
+//     a person's app becomes a report — only when "Share bug reports" is on (off
+//     by default);
+//   - manual: the Report a bug button in a person's app, which always works
+//     because pressing it is the consent, and says what it sent.
 //
 // What leaves is an ALLOWLIST: kind, build version, platform, a scrubbed error
 // message, a scrubbed stack, and (manual only) the words the person typed and a
