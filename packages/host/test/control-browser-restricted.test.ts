@@ -2,7 +2,7 @@
 // (spec/02 § Browser — Restricted runs). The browser is a fake; what a hold lets through is in
 // browser-hold.test.ts, and how long an approval lasts in the server's permit.test.ts.
 
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -98,6 +98,7 @@ async function setup({ restricted = true, answer = 'approve' as 'approve' | 'den
       ran.push(`click ${ref}`);
       if (ref === 'toBank') go(t, `${BANK}/`);
     },
+    upload: async (_t: string, paths: string[]) => void ran.push(`upload ${paths.join()}`),
     close: async (t: string) => void ran.push(`close ${t}`),
     tabs: async () => [
       { tabId: 't', title: 'My balance: 12', url: `${A}/account?id=1`, profile: 'logged-in' },
@@ -140,6 +141,8 @@ async function setup({ restricted = true, answer = 'approve' as 'approve' | 'den
     ran,
     digests,
     mine,
+    folder: root,
+    uses: () => gate.asked.map(({ uses }) => uses),
     helper,
     leads,
     listed: async () =>
@@ -255,4 +258,47 @@ it('asks nothing of any other run, nor of a person’s own terminal', async () =
   const person = { authorization: `Bearer ${LOCAL_KEY}` };
   expect((await r.call('read', { tabId: 't' }, person)).status).toBe(200);
   expect([...t.asked(), ...r.asked()]).toEqual([]);
+});
+
+it.each([true, false])(
+  'sends a website a file from outside the chat folder only when a person allows it (restricted: %s)',
+  async (restricted) => {
+    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'patch-browser-elsewhere-')));
+    try {
+      const file = join(elsewhere, 'notes.txt');
+      writeFileSync(file, 'private');
+      for (const answer of ['deny', 'approve'] as const) {
+        const t = await setup({ restricted, answer });
+        const link = join(t.folder, 'innocent.txt');
+        symlinkSync(file, link);
+        for (const path of [file, link]) {
+          const res = await t.call('upload', { tabId: 'throwaway', filePaths: [path] });
+          expect(res.status).toBe(answer === 'deny' ? 403 : 200);
+        }
+        const use = {
+          action: 'computer.files',
+          subject: { computer: 'd1', op: 'read', path: file },
+        };
+        expect(t.uses()).toEqual([[use], [use]]);
+        expect(t.ran).toEqual(answer === 'deny' ? [] : Array(2).fill(`upload ${file}`));
+        await app!.close();
+        daemon!.shutdown();
+        rmSync(t.folder, { recursive: true });
+      }
+    } finally {
+      rmSync(elsewhere, { recursive: true });
+    }
+  },
+);
+
+it('sends a file of the chat’s own without asking, and none that is missing', async () => {
+  const t = await setup({ answer: 'deny' });
+  const file = join(t.folder, 'cv.txt');
+  writeFileSync(file, 'mine');
+  expect((await t.call('upload', { tabId: 'throwaway', filePaths: [file] })).status).toBe(200);
+  expect(await t.call('upload', { tabId: 'throwaway', filePaths: [`${file}x`] })).toMatchObject({
+    status: 404,
+    body: { error: 'upload_file_not_found' },
+  });
+  expect(t.ran).toEqual([`upload ${file}`]);
 });
