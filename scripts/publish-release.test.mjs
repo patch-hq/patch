@@ -54,6 +54,11 @@ if (args[1] === 'upload') {
   done();
 }
 if (failure && !lost) done();
+if (args[1] === 'graphql') {
+  const nodes = state.releases.map((r) => ({ databaseId: r.id, name: r.name, isDraft: r.draft }));
+  const input = JSON.stringify({ data: { repository: { releases: { nodes } } } });
+  done(execFileSync('jq', ['-r', args[args.indexOf('--jq') + 1]], { input }));
+}
 const fields = {};
 args.forEach((flag, i) => {
   if (flag !== '-f' && flag !== '-F') return;
@@ -207,9 +212,22 @@ test('a Mac app that lands later is a release of its own, and the one already ou
   assert.deepEqual(state.releases.slice(1), [out, beside]);
 });
 
+test('the list of every release with its files, megabytes of it, is never asked for', () => {
+  const { runs, state } = run([
+    ['stage', early],
+    ['publish', signed],
+  ]);
+  for (const { status, stderr } of runs) assert.equal(status, 0, stderr);
+  assert.deepEqual(
+    state.calls.filter((c) => /repos\/o\/r\/releases(\?|$| --)/.test(c) && !c.includes('-X POST')),
+    [],
+  );
+});
+
 test('either step picks up where GitHub interrupted it', () => {
   for (const failure of [
     ['release upload', 'HTTP 502'],
+    ['graphql', 'HTTP 502'],
     ['-X POST', 'HTTP 502'],
     ['-X POST', 'HTTP 502', 'lost'],
     ['/assets', 'HTTP 502'],
