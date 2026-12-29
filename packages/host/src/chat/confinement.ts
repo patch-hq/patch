@@ -24,7 +24,7 @@ const LEAST_MODE: Record<StartKind, SdkPermissionMode> = {
 
 export type StartingChat = Pick<
   ChatState,
-  'chatId' | 'folder' | 'permissionMode' | 'disabledTools' | 'subagent'
+  'chatId' | 'folder' | 'model' | 'permissionMode' | 'disabledTools' | 'subagent'
 >;
 
 export interface StartRequest {
@@ -40,6 +40,7 @@ export interface StartRequest {
   goal?: string | undefined;
   /** The rest of the job that starts it, as its card says it. */
   job?: string | undefined;
+  /** What a chat runs on: the model asked for, or the one it gets. A command has none: it runs as its chat's do. */
   model?: string | undefined;
   /** The id of the signed-in account it is locked to. */
   preferredAccountId?: string | undefined;
@@ -73,11 +74,13 @@ export function assertShellOn(chat: Pick<ChatState, 'disabledTools'>): void {
 /** What `parent` starts when it asks for `request`, and what that needs. */
 export function startUnder(parent: StartingChat, request: StartRequest): Start {
   const { kind, computer } = request;
-  const held = parent.permissionMode;
-  if (held === undefined) throw new Error(`chat ${parent.chatId} carries no permission mode`);
-  if (kind === 'watch' || kind === 'job') assertShellOn(parent);
-  const least = LEAST_MODE[kind];
-  const permissionMode = request.permissionMode ?? (isWiderMode(least, held) ? least : held);
+  const isCommand = kind === 'watch' || kind === 'job';
+  const { permissionMode: mode, model } = parent;
+  if (mode === undefined) throw new Error(`chat ${parent.chatId} carries no permission mode`);
+  if (isCommand) assertShellOn(parent);
+  const held = { mode, model };
+  const least = { mode: LEAST_MODE[kind], model };
+  const permissionMode = request.permissionMode ?? (isWiderMode(least, held) ? least : held).mode;
 
   const own = pinFolder(parent.folder);
   const pinned =
@@ -111,8 +114,8 @@ export function startUnder(parent: StartingChat, request: StartRequest): Start {
   }
   if (computer !== undefined) need('start.other-computer');
   else if (escapesFolder(relative(own.path, folder))) need('start.outside-folder');
-  if (isWiderMode(permissionMode, held)) {
-    need('start.wider-mode', { ownMode: held, mode: permissionMode });
+  if (isWiderMode({ mode: permissionMode, model: isCommand ? model : request.model }, held)) {
+    need('start.wider-mode', { ownMode: mode, mode: permissionMode });
   }
   if (request.hidden) need('start.hidden');
 

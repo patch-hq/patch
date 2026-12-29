@@ -56,7 +56,7 @@ describe('makeTitleGenerator', () => {
     const opts = sdk.lastOptions();
     expect(opts?.model).toBe('set-model');
     expect(opts?.inferenceProfile).toBe('classifier');
-    expect(opts?.permissionMode).toBe('bypassPermissions');
+    expect(opts?.permissionMode).toBeUndefined();
     expect(opts?.oauthAccessToken).toBe('tok-123');
     expect(opts?.cwd).toBe(baseInput.folder);
     expect(opts?.resumeSessionId).toBeUndefined();

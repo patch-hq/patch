@@ -12,6 +12,7 @@ import {
   type RpcObject,
 } from './codexClient.js';
 import { CodexSession } from './codexSession.js';
+import { CODEX_SMALL_JOB, codexSmallJobThread } from './codexSmallJob.js';
 import { loadsProject, projectFolder, upward } from './folderTrust.js';
 import { CodexTurnError, codexModelName, codexPermission } from './codexTranslate.js';
 import {
@@ -151,7 +152,8 @@ export class CodexBackend implements SdkBackend {
    * The chat's `codex app-server`, with its thread started or resumed, or the
    * one a previous host left running under its runner, taken over.
    */
-  async openChatSession(opts: SdkRunOptions): Promise<ProviderSession> {
+  async openChatSession(given: SdkRunOptions): Promise<ProviderSession> {
+    const opts = given.inferenceProfile === undefined ? given : { ...given, ...CODEX_SMALL_JOB };
     codexPermission(opts.permissionMode);
     const { unsupported } = codexDisabledMcpTools(opts.disabledTools);
     if (unsupported.length)
@@ -271,10 +273,13 @@ export class CodexBackend implements SdkBackend {
     opts: SdkRunOptions,
     endpoint: CodexEndpointLaunch | undefined,
   ): Promise<{ id: string; path: string | undefined }> {
-    const config: RpcObject = { ...endpoint?.config };
+    const smallJob =
+      opts.inferenceProfile && (await codexSmallJobThread(client, opts.inferenceProfile));
+    const config: RpcObject = { ...smallJob?.config, ...endpoint?.config };
     const mcpServers = codexMcpServers(opts);
     if (mcpServers) config.mcp_servers = mcpServers;
     const base = {
+      ...smallJob,
       model: endpoint ? endpoint.model : opts.model && codexModelName(opts.model),
       ...(endpoint ? { modelProvider: endpoint.modelProvider } : {}),
       cwd: opts.cwd,

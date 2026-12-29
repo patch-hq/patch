@@ -292,16 +292,16 @@ export class Delegates {
   }): Work<{ id: string; label: string; result?: Promise<DelegateResult> }> {
     const parent = this.host.chatState.require(opts.parentChatId);
     const label = opts.title?.trim() || (makePreviewSnippet(opts.prompt) ?? 'subagent');
+    const model = opts.model ?? this.host.opts.agentDefaultModel?.() ?? parent.model;
     const start = startUnder(parent, {
       kind: 'subagent',
       folder: opts.folder,
       disallowedTools: opts.disallowedTools,
       prompt: opts.prompt,
       name: label,
-      model: opts.model,
+      model,
       preferredAccountId: opts.preferredAccountId,
     });
-    const model = opts.model ?? this.host.opts.agentDefaultModel?.() ?? parent.model;
     // A lock is only ever a person's choice for that chat: an agent does not inherit its parent's.
     const { preferredAccountId } = opts;
     const chat = {

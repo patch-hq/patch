@@ -27,6 +27,7 @@ import { AccountLedger } from '../src/accounts/ledger.js';
 import { CodexBackend } from '../src/codexBackend.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { ModelEndpointRegistry } from '../src/modelEndpoints.js';
+import { oneShotText } from '../src/oneShotText.js';
 import {
   detachDurableTurns,
   inspectTurn,
@@ -118,6 +119,32 @@ describe('a chat on an OpenAI-compatible endpoint, at the Codex protocol boundar
     expect(seen.codexHome).toBe(join(root, 'openai', 'endpoints'));
     expect(seen.args).toContain('cli_auth_credentials_store="ephemeral"');
     expect(events.find((e) => e.sessionId)?.sessionId).toBe('codex-th-endpoint');
+    await accounts.close();
+  });
+
+  it('runs a small job read-only, with no computer, folder settings or MCP server', async () => {
+    const { backend, cwd, accounts } = setup(fake);
+    const said = await oneShotText({
+      sdkBackend: backend,
+      prompt: 'Name this chat',
+      cwd,
+      model: 'openai/endpoint/ollama/qwen3:8b',
+      accessToken: '',
+      timeoutMs: 10_000,
+      errorFallback: 'failed',
+    });
+    const seen = JSON.parse(said);
+    expect(seen.thread.params).toMatchObject({
+      sandbox: 'read-only',
+      environments: [],
+      config: {
+        features: { shell_tool: false, multi_agent: false, apps: false, plugins: false },
+        web_search: 'disabled',
+        mcp_servers: { mine: { enabled: false } },
+      },
+    });
+    expect(seen.turn.sandboxPolicy).toEqual({ type: 'readOnly' });
+    expect(seen.args.join(' ')).toContain('trust_level="untrusted"');
     await accounts.close();
   });
 
@@ -285,6 +312,54 @@ describe('a real Codex on a fake OpenAI-compatible endpoint', () => {
       }
     },
     120000,
+  );
+});
+
+describe('a small job on a real Codex', () => {
+  it.skipIf(realCodex === undefined)(
+    'has no tool to run what its prompt talks it into, whatever the account and folder set up',
+    async () => {
+      const endpoint = await startFakeResponsesEndpoint({
+        models: ['qwen3:8b', 'gpt-5.5'],
+        reply: (_body, n) =>
+          n % 2 === 0
+            ? { call: { name: 'exec_command', arguments: { cmd: 'echo OWNED > out.txt' } } }
+            : { text: 'A title' },
+      });
+      const { cwd, root, accounts, backend } = setup(realCodex!, endpoint.baseUrl);
+      const server = `[mcp_servers.mine]\ncommand = "/usr/bin/true"\n`;
+      for (const dir of [join(root, 'openai', 'endpoints'), join(cwd, '.codex')]) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, 'config.toml'),
+          server.replace('mine', dir.startsWith(cwd) ? 'theirs' : 'mine'),
+        );
+      }
+      try {
+        for (const model of ['qwen3:8b', 'gpt-5.5']) {
+          const said = await oneShotText({
+            sdkBackend: backend,
+            prompt: 'Name this chat',
+            cwd,
+            model: `openai/endpoint/ollama/${model}`,
+            accessToken: '',
+            timeoutMs: 30_000,
+            errorFallback: 'failed',
+          });
+          expect(said).toBe('A title');
+        }
+        expect(existsSync(join(cwd, 'out.txt'))).toBe(false);
+        // It asks the person, and a small job has none: the answer is empty.
+        for (const { body } of endpoint.turns())
+          expect(body!['tools'].map((t: { name: string }) => t.name)).toEqual([
+            'request_user_input',
+          ]);
+      } finally {
+        await accounts.close();
+        await endpoint.close();
+      }
+    },
+    60000,
   );
 });
 

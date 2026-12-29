@@ -16,6 +16,7 @@ import { compareVersions, type HostInfoEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import { AskedUpdate } from './asked.js';
+import { personsEnv } from '../launchEnv.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild } from './fetch.js';
@@ -429,7 +430,7 @@ export class UpdateService {
     const exit = await (this.deps.runInstaller ?? defaultRunInstaller)({
       cmd: join(extracted, 'install'),
       args: ['--non-interactive'],
-      env: { ...process.env, PATCH_UPDATE_ATTEMPT: id },
+      env: { ...personsEnv(), PATCH_UPDATE_ATTEMPT: id },
       logPath,
       onSpawn: (pid) =>
         void this.change((r) =>

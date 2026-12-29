@@ -213,6 +213,22 @@ test('ChatView: renders an assistant message inline as it streams', async () => 
   assert.match(lastFrame() ?? '', /assistant: hello from the agent/);
 });
 
+test('ChatView: a message, a tool call and its result cannot drive the terminal', async () => {
+  _resetChatHistory();
+  const { ws, emit } = makeDrivableWs();
+  const { frames } = render(<ChatView ws={ws} chatId="c_esc" onExit={(): void => undefined} />);
+  await new Promise((r) => setTimeout(r, 30));
+  const evil = '\u001b]52;c;cm0=\u0007';
+  const at = { chatId: 'c_esc' };
+  emit('chat.message', { type: 'chat.message', ...at, role: 'assistant', content: evil, seq: 0 });
+  const call = { ...at, tool: 'Bash', callId: 'x' };
+  emit('chat.tool_call', { type: 'chat.tool_call', ...call, args: { command: evil }, seq: 1 });
+  emit('chat.tool_result', { type: 'chat.tool_result', ...call, result: evil, seq: 2 });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(frames.at(-1)!.split('‹U+001B›]52;c;cm0=‹U+0007›').length, 4);
+  assert.ok(!frames.join('').includes('\u001b]52'));
+});
+
 test('ChatView: attaches (tracks + replays) the chat on mount so the attach path renders', async () => {
   // Regression for G1-15: attaching to a pre-existing chat must request a
   // replay so the existing wire stream renders, not just live-from-now events.

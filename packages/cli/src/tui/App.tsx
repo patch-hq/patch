@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
+import { markHidden } from '@patch/wire';
 import type { ResolvedConfig } from '../config.js';
 import { Picker } from './Picker.js';
 import { ChatView } from './ChatView.js';
@@ -67,7 +68,7 @@ export function App(props: AppProps): React.JSX.Element {
   if (error) {
     return (
       <Box flexDirection="column">
-        <Text color="red">error: {error}</Text>
+        <Text color="red">error: {markHidden(error)}</Text>
       </Box>
     );
   }

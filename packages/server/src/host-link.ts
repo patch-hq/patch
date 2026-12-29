@@ -29,6 +29,7 @@ import {
 } from './jobs/outside-access.js';
 
 import {
+  COMMAND_CHAT_PROTOCOL,
   DECISION_ANSWERS_PROTOCOL,
   encode,
   hostIdNamesSender,
@@ -41,6 +42,7 @@ import {
   type ChatInputEvent,
   type ChatSideRequestEvent,
   type ChatSpawnRequestEvent,
+  type JobExecRequestEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { HostIngest } from './host-ingest.js';
@@ -56,6 +58,13 @@ const startsWithToolsOff = (event: WireEvent): event is ChatSpawnRequestEvent =>
 /** Whether this message answers a decision card, which only a host of protocol 29 or later settles. */
 const answersCard = (event: WireEvent): event is ChatInputEvent =>
   event.type === 'chat.input' && event.answers !== undefined;
+
+/** The result of a command not sent, as an older host would run a chat's command as itself. */
+const commandRefused = ({ jobId, fireId }: JobExecRequestEvent, host: string): WireEvent => ({
+  type: 'job.exec_result',
+  ...{ jobId, fireId, ok: false, exitCode: null, durationMs: 0, stdout: '', stderr: '' },
+  error: `${host} is too old to run a command a chat wrote as that chat. Update it. Nothing was run.`,
+});
 
 /** What a handler of a host frame says about it. `refused`: not recorded, do not acknowledge. */
 /** What the server's queue may take before it is sent: a message, an edit's fork or a side thread. */
@@ -680,6 +689,12 @@ export class InboundHostLink implements HostLink {
     )
       return true;
     const link = this.linkFor(hostId);
+    if (event.type === 'job.exec_request' && event.runAs && link.protocol < COMMAND_CHAT_PROTOCOL) {
+      // After the caller has recorded what it sent, so the refusal finds it.
+      const refusal = commandRefused(event, this.opts.hostName?.(hostId) ?? hostId);
+      queueMicrotask(() => this.inject(refusal, hostId));
+      return true;
+    }
     if (isInboxEvent(event)) {
       // On disk before anyone is told it was accepted. A throw here means it was
       // not accepted: the caller says so to whoever sent it.

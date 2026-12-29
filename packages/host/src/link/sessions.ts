@@ -4,6 +4,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
+import type { ChatTokenFor } from '../control/caller.js';
 import type { FolderRegistry } from '../folders.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import { HostSearchManager } from '../hostSearch/index.js';
@@ -19,6 +20,7 @@ export interface SessionsDeps {
   /** Read at use: the registry is built after the link. */
   folderRegistry: () => Pick<FolderRegistry, 'list'>;
   send: (event: WireEvent) => void;
+  chatTokenFor: ChatTokenFor;
 }
 
 export function createSessions(d: SessionsDeps) {
@@ -50,6 +52,7 @@ export function createSessions(d: SessionsDeps) {
   const jobRuns = new JobRuns({
     runDir: join(d.patchHome, 'job-runs'),
     emit: d.send,
+    chatTokenFor: d.chatTokenFor,
     logger: logger.child({ component: 'job-runs' }),
   });
   d.lifecycle.own('script runs', 'work', () => jobRuns.dispose());

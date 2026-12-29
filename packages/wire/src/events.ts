@@ -10433,6 +10433,11 @@ export const JobExecRequestEvent = z
      * (spec/08 § The command gets the trigger event).
      */
     payload: z.unknown().optional(),
+    /** The chat that wrote the command, which calls Patch as that chat. Absent: a person wrote it. */
+    runAs: z
+      .object({ chatId: z.string().min(1), restricted: z.literal(true).optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 export type JobExecRequestEvent = z.infer<typeof JobExecRequestEvent>;

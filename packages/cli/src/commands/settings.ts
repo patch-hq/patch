@@ -41,7 +41,7 @@ import {
   type RouteInput,
 } from '@patch/wire/control';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, run, secretFrom } from './_common.js';
+import { confirmed, emitJson, emitText, getTransport, run, secretFrom } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { usageLine } from './accountUsageLines.js';
 import { CLI_SETTINGS, type CliEntry } from './settingKeys.js';
@@ -700,9 +700,11 @@ export function registerSettingsCommands(program: Command): void {
   accounts
     .command('disconnect <backend> <accountId>')
     .description('Take an account out of every host’s sequence (it stays listed)')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (backend: string, accountId: string, opts: CommonOpts) => {
+    .action(async (backend: string, accountId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Take ${accountId} out of use on every host?`);
         emitJson(
           await server(opts).post<unknown>(
             `/api/accounts/${backendOf(backend)}/${encodeURIComponent(accountId)}/disconnect`,
@@ -865,14 +867,14 @@ export function registerSettingsCommands(program: Command): void {
     });
 
   keys
-    .command('set <keyId> <value>')
-    .description('Set the account key: every host uses it')
+    .command('set <keyId> [value]')
+    .description('Set the account key, used by every host; omit the value to type or pipe it in')
     .option('--json', 'JSON output')
-    .action(async (keyId: string, value: string, opts: CommonOpts) => {
+    .action(async (keyId: string, value: string | undefined, opts: CommonOpts) => {
       await run(opts, async () => {
         const res = await server(opts).put<unknown>(
           `/api/providers/keys/${encodeURIComponent(keyId)}`,
-          { value },
+          { value: await secretFrom(value, 'key') },
         );
         if (opts.json) emitJson(res);
         else emitText(`${keyId}: set`);
@@ -882,9 +884,11 @@ export function registerSettingsCommands(program: Command): void {
   keys
     .command('revoke <keyId>')
     .description('Delete a key from every host')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (keyId: string, opts: CommonOpts) => {
+    .action(async (keyId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Delete the ${keyId} key from every host?`);
         const res = await server(opts).delete<unknown>(
           `/api/providers/keys/${encodeURIComponent(keyId)}`,
         );

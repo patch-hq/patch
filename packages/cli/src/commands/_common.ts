@@ -10,7 +10,7 @@
 //      stdout is `{"error": "..."}`.
 
 import { createInterface } from 'node:readline';
-import type { ChatStatusInfo } from '@patch/wire';
+import { markHidden, type ChatStatusInfo } from '@patch/wire';
 import { listChats } from '@patch/wire/control';
 import type { Transport } from '../transport/index.js';
 import { buildTransport } from '../transport/index.js';
@@ -28,12 +28,17 @@ export function getTransport(opts: CommonOpts = {}): Transport {
   return buildTransport(loadConfig(), opts.remote ? { forceRest: true } : {});
 }
 
+/** JSON writes the upper control characters as they are, and some terminals obey them. */
+const escapeControls = (json: string): string =>
+  json.replace(/[\u007f-\u009f]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`);
+
 export function emitJson(value: unknown): void {
-  process.stdout.write(JSON.stringify(value, null, 2) + '\n');
+  process.stdout.write(escapeControls(JSON.stringify(value, null, 2)) + '\n');
 }
 
+/** For a person's terminal. Names and messages in it may be an agent's, so what a terminal would obey is marked. */
 export function emitText(line: string): void {
-  process.stdout.write(line + '\n');
+  process.stdout.write(markHidden(line) + '\n');
 }
 
 /** Format a top-level error for `--json` and human modes consistently. */
@@ -42,7 +47,7 @@ export function fail(opts: CommonOpts, err: unknown, exitCode = 1): never {
   if (opts.json) {
     process.stdout.write(JSON.stringify({ error: message }) + '\n');
   } else {
-    process.stderr.write('[patch] error: ' + message + '\n');
+    process.stderr.write('[patch] error: ' + markHidden(message) + '\n');
   }
   process.exit(exitCode);
 }
@@ -131,7 +136,12 @@ export function parseBoolFlag(flag: string, raw: string): boolean {
  * arguments, and the shell keeps them.
  */
 export async function secretFrom(flag: string | undefined, name: string): Promise<string> {
-  if (flag) return flag;
+  if (flag) {
+    process.stderr.write(
+      `[patch] warning: the ${name} in this command can be read by other users of this computer and is kept by the shell. Leave it out to type it or pipe it in.\n`,
+    );
+    return flag;
+  }
   const input = createInterface({ input: process.stdin, output: process.stderr });
   input.setPrompt(`${name}: `);
   input.prompt();
@@ -140,6 +150,24 @@ export async function secretFrom(flag: string | undefined, name: string): Promis
     break;
   }
   throw new Error(`no ${name} given: type it at the prompt or pipe it in`);
+}
+
+/** Asks before what cannot simply be undone. With no terminal to ask on, only `--yes` answers. */
+export async function confirmed(
+  opts: { yes?: boolean },
+  question: () => string | Promise<string>,
+): Promise<void> {
+  if (opts.yes) return;
+  if (!process.stdin.isTTY)
+    throw new Error('nothing was changed: with no terminal to ask on, this needs --yes');
+  const asked = `${markHidden(await question())} [y/N] `;
+  const input = createInterface({ input: process.stdin, output: process.stderr });
+  const answer = await new Promise<string>((resolve) => {
+    input.once('close', () => resolve(''));
+    input.question(asked, resolve);
+  });
+  input.close();
+  if (!/^y(es)?$/i.test(answer.trim())) throw new Error('nothing was changed');
 }
 
 /** Wrap a command body so all thrown errors become `fail()`. */

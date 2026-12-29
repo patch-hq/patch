@@ -467,7 +467,7 @@ describe('jobs, called by a chat', () => {
     const person = await tryCheck(t, HOST, gate);
     expect([person.statusCode, person.json().result]).toEqual([200, 'run']);
     expect((await tryCheck(t, chatAuth(t.me), gate)).statusCode).toBe(200);
-    expect(t.jobs.tested).toEqual([gate, gate]);
+    expect(t.jobs.tested).toEqual([{ gate }, { gate, commandChatId: t.me }]);
     const fromPlan = await tryCheck(t, chatAuth(t.child), gate);
     expect([fromPlan.statusCode, t.asked()]).toEqual([403, [['start.wider-mode']]]);
     const keys = `cat ${patchHomeOf(daemon!.metaStore)}/local.key`;
@@ -479,6 +479,22 @@ describe('jobs, called by a chat', () => {
     const shellOff = await tryCheck(t, chatAuth(t.me), gate);
     expect([shellOff.statusCode, shellOff.json().error]).toEqual([403, 'start_exceeds_parent']);
     expect(t.jobs.tested).toHaveLength(2);
+  });
+
+  it('records the chat that wrote a job’s command, whatever the body claims, and nobody for a person', async () => {
+    const t = await setup('approve');
+    const script = { type: 'script', hostId: 'd1', folder: t.folder, command: 'true' };
+    const body = {
+      name: 'j',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: script,
+      commandChatId: t.theirs,
+    };
+    const made = await t.call(chatAuth(t.me), 'POST', '/internal/jobs', body);
+    expect(t.jobs.get(made.json().jobId)?.commandChatId).toBe(t.me);
+    const { commandChatId: _claimed, ...plain } = body;
+    const persons = await t.call(HOST, 'POST', '/internal/jobs', plain);
+    expect(t.jobs.get(persons.json().jobId)).not.toHaveProperty('commandChatId');
   });
 
   it('asks a person before a restricted chat runs a job or a check, its own job included', async () => {

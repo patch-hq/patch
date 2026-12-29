@@ -8,7 +8,8 @@ import type { Logger } from 'pino';
 import type { Deadlines } from './deadlines.js';
 import type { JobExecRequestEvent, JobExecResultEvent, WireEvent } from '@patch/wire';
 import { GATE_DEFAULT_TIMEOUT_MS, gateVerdict } from '@patch/wire/jobs';
-import type { JobGate, JobGateTestResult } from '@patch/wire/jobs';
+import type { JobGate, JobGateTestBody, JobGateTestResult } from '@patch/wire/jobs';
+import { runAs } from './build.js';
 import type { FireDir } from './fire-dir.js';
 import { digestPayload } from './logs.js';
 import { execTail, type Outcomes, type RunTrigger } from './outcomes.js';
@@ -133,10 +134,10 @@ export class Gate {
   }
 
   /**
-   * Asks a check once, for a person trying it. The same request, the same reading of the answer
+   * Asks a check once, for whoever is trying it. The same request, the same reading of the answer
    * and the same time limit as a real fire; nothing is recorded and no job is involved.
    */
-  test(gate: JobGate, payload: unknown): Promise<JobGateTestResult> {
+  test({ gate, ...writer }: JobGateTestBody, payload: unknown): Promise<JobGateTestResult> {
     const broken = (reason: string): JobGateTestResult => ({
       result: 'broken',
       reason,
@@ -160,6 +161,7 @@ export class Gate {
         command: gate.command,
         timeoutMs,
         payload,
+        ...runAs(writer),
       });
       if (!sent) {
         this.testing.delete(fireId);
@@ -198,6 +200,7 @@ export class Gate {
       command: gate.command,
       timeoutMs,
       payload,
+      ...runAs(job),
     };
     this.gating.set(gateKey(fireId), { gate, job, payload, trigger, payloadDigest });
     this.o.deadlines.set(gateDeadline(fireId), this.o.nowMs() + timeoutMs + this.o.answerSlackMs);

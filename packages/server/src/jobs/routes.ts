@@ -38,6 +38,11 @@ import { authed } from '../http/authed.js';
 
 const { RRule } = rrulePkg;
 
+/** Whose command it is, only the host of the chat that wrote it says. */
+const CreateBody = JobCreateBody.omit({ commandChatId: true });
+const PatchBody = JobPatchBody.omit({ commandChatId: true });
+const GateTestBody = JobGateTestBody.pick({ gate: true });
+
 export interface JobRoutesDeps {
   logger: Logger;
   registry: Registry;
@@ -94,12 +99,12 @@ export interface JobRoutesDeps {
  * state, not part of the stored job — `JobPatchBody` is strict and would
  * refuse them coming back, so clients build explicit patch bodies.
  *
- * `disabledTools` stays here: an installed phone app reads a job strictly, and one key it does not
- * know would stop its editor opening the job.
+ * `disabledTools` and `commandChatId` stay here: an installed phone app reads a job strictly, and one
+ * key it does not know would stop its editor opening the job.
  */
 function withCounts(
-  { disabledTools: _kept, ...job }: import('./types.js').Job,
-  counts: JobRoutesDeps['jobCounts'],
+  { disabledTools: _tools, commandChatId: _chat, ...job }: import('./types.js').Job,
+  counts?: JobRoutesDeps['jobCounts'],
 ): import('./types.js').JobWithCounts {
   if (!counts) return job;
   return { ...job, ...counts(job.id) };
@@ -271,7 +276,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     '/api/jobs',
     rl,
     authed(deps.registry, async (req, reply, auth) => {
-      const parsed = JobCreateBody.safeParse(req.body);
+      const parsed = CreateBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -303,7 +308,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         { jobId: job.id, name: job.name, trigger: job.trigger.type, action: job.action.type },
         'jobs: created',
       );
-      return reply.code(201).send(job);
+      return reply.code(201).send(withCounts(job));
     }),
   );
 
@@ -314,7 +319,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (!deps.jobs.get(req.params.id)) {
         return reply.code(404).send({ error: 'job not found' });
       }
-      const parsed = JobPatchBody.safeParse(req.body);
+      const parsed = PatchBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -340,7 +345,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         }
         throw err;
       }
-      return reply.code(200).send(job);
+      return reply.code(200).send(withCounts(job));
     }),
   );
 
@@ -396,7 +401,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         if (saved.outsideAccess !== undefined && !isPerson(auth)) {
           return reply.code(403).send(needsPerson(`POST /api/jobs/${saved.id}/run with a draft`));
         }
-        const parsed = JobPatchBody.safeParse(rawBody.draft);
+        const parsed = PatchBody.safeParse(rawBody.draft);
         if (!parsed.success) {
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
@@ -451,7 +456,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     '/api/jobs/gate-test',
     rl,
     authed(deps.registry, async (req, reply) => {
-      const parsed = JobGateTestBody.safeParse(req.body);
+      const parsed = GateTestBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -459,7 +464,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       const unknownHost = checkRegisteredHost(deps.registry, gate.hostId);
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
-      return reply.code(200).send(await deps.dispatcher.testGate(gate));
+      return reply.code(200).send(await deps.dispatcher.testGate(parsed.data));
     }),
   );
 

@@ -5,7 +5,7 @@ import type { HealthzResponse } from '@patch/wire';
 
 export async function healthz(serverUrl: string): Promise<HealthzResponse> {
   const url = new URL('/api/healthz', serverUrl).toString();
-  const res = await fetch(url);
+  const res = await fetch(url, { redirect: 'manual' });
   if (!res.ok) {
     throw new Error(`healthz: ${res.status} ${res.statusText}`);
   }

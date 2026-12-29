@@ -72,6 +72,7 @@ import { basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { hostMark } from './localKey.js';
+import { personsEnv } from './launchEnv.js';
 import { TERMINAL_RUNNER_SOURCE } from './terminalRunner.js';
 import { RunnerLink, type RunnerLinkHandlers } from './runnerLink.js';
 import type { Logger } from 'pino';
@@ -352,7 +353,7 @@ export class TerminalSessions {
     const kind: SessionKind = size === undefined ? 'pipe' : 'pty';
     const shell = process.env.SHELL || 'bash';
     const python = this.opts.python ?? 'python3';
-    const env: NodeJS.ProcessEnv = { ...process.env };
+    const env = personsEnv();
     if (kind === 'pipe') {
       env.TERM = 'dumb';
       // No TTY means nobody can answer a credential prompt — fail loudly

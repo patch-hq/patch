@@ -46,8 +46,8 @@ export interface Lookups {
   signIn(id: string): string | undefined;
   account(id: string): string | undefined;
   draft(id: string): { hostId?: string; folder?: string; text: string; model?: string } | undefined;
-  /** The mode a chat starts in when the request names none; no `model` is the account's default. */
-  newChatMode(model: string | undefined): PermissionMode;
+  /** The model a chat runs on, the account's default when none is named, and the mode it starts in when none is. */
+  newChat(model: string | undefined): { model: string; usualMode: PermissionMode };
   /** The chats a bulk action would act on now. */
   bulkTargets(body: unknown): Promise<string[] | undefined>;
   /** What the paths of `op` really come to on that computer, as it says. */
