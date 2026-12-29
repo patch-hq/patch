@@ -13,13 +13,7 @@ test('the relay is uploaded with every binding wrangler.json gives it', () => {
   const metadata = metadataOf(config, config.migrations.at(-1).tag);
   assert.deepEqual(
     metadata.bindings.map((b) => `${b.type} ${b.name}`),
-    [
-      'durable_object_namespace CHANNEL',
-      'durable_object_namespace SLOTS',
-      'ratelimit CONNECTS',
-      'ratelimit LOOKUPS',
-      'ratelimit CLAIMS',
-    ],
+    ['durable_object_namespace CHANNEL', 'durable_object_namespace SLOTS'],
   );
   assert.equal('migrations' in metadata, false);
 });

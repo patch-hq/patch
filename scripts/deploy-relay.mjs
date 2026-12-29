@@ -18,8 +18,7 @@ const KEPT = ['$schema', 'name', 'main', 'workers_dev', 'routes'];
 
 /** The upload's metadata, for a Worker whose last applied migration is `publishedTag`. */
 export function metadataOf(config, publishedTag) {
-  const { compatibility_date, durable_objects, ratelimits, migrations, observability, ...rest } =
-    config;
+  const { compatibility_date, durable_objects, migrations, observability, ...rest } = config;
   const unsent = Object.keys(rest).filter((key) => !KEPT.includes(key));
   if (unsent.length > 0) {
     throw new Error(`scripts/deploy-relay.mjs does not send wrangler.json's ${unsent.join(', ')}`);
@@ -33,10 +32,7 @@ export function metadataOf(config, publishedTag) {
     main_module: 'index.js',
     compatibility_date,
     observability,
-    bindings: [
-      ...durable_objects.bindings.map((b) => ({ type: 'durable_object_namespace', ...b })),
-      ...ratelimits.map((b) => ({ type: 'ratelimit', ...b })),
-    ],
+    bindings: durable_objects.bindings.map((b) => ({ type: 'durable_object_namespace', ...b })),
     ...(due.length > 0 && {
       migrations: {
         old_tag: publishedTag,
