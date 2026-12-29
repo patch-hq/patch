@@ -309,14 +309,15 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     await setMode('ask');
     rig.hostLink.realPath = (path) => path.replace('/repo/notes', '/home/someone/private');
     const files = `/api/hosts/${OTHER}/files`;
-    const folders = `/api/folders/browse?hostId=${OTHER}&dir=/repo/notes`;
+    const folder = `hostId=${OTHER}&dir=/repo/notes`;
     const wanted = '/home/someone/private';
     for (const [method, path, body] of [
       ['GET', `${files}/content?path=/repo/notes`],
       ['PUT', `${files}/content`, { path: '/repo/notes', content: 'x', baseVersion: 'v' }],
       ['POST', `${files}/delete`, { path: '/repo/notes' }],
       ['POST', `${files}/rename`, { path: '/a', to: '/repo/notes' }],
-      ['GET', folders],
+      ['GET', `/api/folders/browse?${folder}`],
+      ['POST', `/api/folders/create?${folder}`],
     ] as Array<[string, string, object?]>) {
       const first = await rig.bridge(HOST, method, path, body, AGENT);
       const { card } = ApprovalRequired.parse(first.body);
@@ -331,21 +332,17 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         const event = rig.hostLink.sent
           .slice(before)
           .map((s) => s.event)
-          .find((e) =>
-            e.type === 'patch.host_files.request'
-              ? e.forAgent !== 'resolve'
-              : e.type === 'patch.folders.browse.request',
-          );
+          .find((e) => 'requestId' in e && !('forAgent' in e && e.forAgent === 'resolve'));
         expect(event).toBeDefined();
         return event!;
       });
+      expect(told).toMatchObject({ type: 'patch.host_files.request', forAgent: 'run' });
       expect(JSON.stringify(told)).toContain(wanted);
       expect(JSON.stringify(told)).not.toContain('/repo/notes');
-      if (told.type === 'patch.host_files.request') expect(told.forAgent).toBe('run');
       const { requestId } = told as { requestId: string };
-      const type = told.type.replace('request', 'response');
+      const type = 'patch.host_files.response';
       await rig.hostLink.emit(
-        { type, requestId, hostId: OTHER, ok: true, path: wanted, entries: [] } as never,
+        { type, requestId, hostId: OTHER, ok: true, path: wanted, entries: [] },
         OTHER,
       );
       expect((await run).status, `${method} ${path}`).toBe(200);
