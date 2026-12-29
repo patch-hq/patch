@@ -43,6 +43,10 @@ export class Challenges {
       : undefined;
   }
 
+  clear(): void {
+    this.open.clear();
+  }
+
   private sweep(): void {
     for (const [id, c] of this.open) if (c.expiresAt <= this.now()) this.open.delete(id);
   }

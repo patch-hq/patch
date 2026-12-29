@@ -84,16 +84,21 @@ export class CheckGate {
   }
 
   /** A device that is not set up proves it holds a key, to ask to be allowed. */
-  async join(surfaceId: string, label: string, proof: CheckProof): Promise<NewKey | CheckRefusal> {
+  async join(surfaceId: string, proof: CheckProof): Promise<NewKey | CheckRefusal> {
     const { devices } = this.deps;
     if (devices.broken) return this.refuse('check_unreadable');
-    const subject: Subject = { for: 'join', value: { label } };
+    const subject: Subject = { for: 'join', value: {} };
     const message = this.messageFor(surfaceId, subject, proof.id);
     if (message === undefined || !devices.setUp || devices.get(surfaceId)) {
       return this.refuse('check_failed', undefined, 'this device cannot ask');
     }
     const key = await this.proveNew(message, proof);
     return 'reason' in key ? this.refuse('check_failed', undefined, key.reason) : key;
+  }
+
+  /** After the reset nothing asked before it can be proved. */
+  forget(): void {
+    this.challenges.clear();
   }
 
   private accountId(): string {

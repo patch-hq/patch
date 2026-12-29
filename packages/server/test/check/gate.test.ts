@@ -322,14 +322,9 @@ describe('when the records cannot be read', () => {
 });
 
 describe('asking to be allowed', () => {
-  const join = (
-    rig: ReturnType<typeof build>,
-    device: SoftDevice,
-    surfaceId: string,
-    label = 'Laptop',
-  ) => {
-    const subject: Subject = { for: 'join', value: { label } };
-    return rig.gate.join(surfaceId, label, signed(rig, device, surfaceId, subject, true));
+  const join = (rig: ReturnType<typeof build>, device: SoftDevice, surfaceId: string) => {
+    const subject: Subject = { for: 'join', value: {} };
+    return rig.gate.join(surfaceId, signed(rig, device, surfaceId, subject, true));
   };
 
   it('is refused before anyone is set up, since the device would just set itself up', async () => {
@@ -345,22 +340,12 @@ describe('asking to be allowed', () => {
       kind: 'ed25519',
       publicKey: device.publicKey,
     });
-    const subject: Subject = { for: 'join', value: { label: 'Laptop' } };
+    const subject: Subject = { for: 'join', value: {} };
     const forged = {
       ...signed(rig, ed25519Device(), 'laptop', subject, true),
       publicKey: device.publicKey,
     };
-    expect(await rig.gate.join('laptop', 'Laptop', forged)).toMatchObject({
-      error: 'check_failed',
-    });
-  });
-
-  it('is signed for the label it is shown with', async () => {
-    const rig = build();
-    await rig.gate.verify('mac', answer(), signed(rig, p256Device(), 'mac', answer(), true));
-    const device = p256Device();
-    const proof = signed(rig, device, 'laptop', { for: 'join', value: { label: 'Laptop' } }, true);
-    expect(await rig.gate.join('laptop', 'Mac of the CEO', proof)).toMatchObject({
+    expect(await rig.gate.join('laptop', forged)).toMatchObject({
       error: 'check_failed',
     });
   });

@@ -38,7 +38,7 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import { isHostSide, isPerson, type KnownCaller } from './caller/caller.js';
+import { isAgents, isHostSide, isPerson, type KnownCaller } from './caller/caller.js';
 import { settingsReadBy, settingsSentTo } from './caller/sent.js';
 import { authed, called } from './http/authed.js';
 
@@ -205,7 +205,10 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.patch(
     '/api/settings/shared',
     handle(SharedSettingsPatch, async (_req, body, caller) => {
-      await shared.update(body, { person: !isHostSide(caller) && isPerson(caller) });
+      await shared.update(body, {
+        person: !isHostSide(caller) && isPerson(caller),
+        asked: isAgents(caller),
+      });
     }),
   );
 

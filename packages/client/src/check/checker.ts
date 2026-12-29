@@ -18,12 +18,11 @@ export interface DeviceChecker {
   prove(challenge: CheckChallenge, what: string, setUp: boolean): Promise<CheckProof | 'cancelled'>;
 }
 
-let current: { checker: DeviceChecker; label: () => string } | null = null;
+let current: DeviceChecker | null = null;
 
-/** `null` for a device whose app cannot check. `label` names this device to the others when it asks to be allowed. */
-export function setDeviceChecker(checker: DeviceChecker | null, label = (): string => ''): void {
-  current = checker && { checker, label };
+/** `null` for a device whose app cannot check. */
+export function setDeviceChecker(checker: DeviceChecker | null): void {
+  current = checker;
 }
 
-export const deviceChecker = (): DeviceChecker | null => current?.checker ?? null;
-export const deviceLabel = (): string => current?.label() ?? '';
+export const deviceChecker = (): DeviceChecker | null => current;

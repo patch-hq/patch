@@ -75,6 +75,8 @@ export async function answerPermission(
   reason?: string,
 ): Promise<void> {
   const { requestId } = request;
+  const under = useCheckStore.getState().answering[requestId];
+  if (answer !== 'deny' && (under === 'checking' || under === 'sent')) return;
   if (answer === 'deny' || request.what === undefined || serverLacksCheck()) {
     setAnswering(requestId, null);
     send(request, answer, reason, undefined);

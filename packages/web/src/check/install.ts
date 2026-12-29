@@ -1,7 +1,6 @@
 import type { DeviceChecker } from '@patch/client';
 import { setDeviceChecker } from '@patch/client';
 import { getDesktopBridge, type PatchDesktopBridge } from '../lib/desktopBridge.js';
-import { deviceLabel } from '../lib/deviceLabel.js';
 import { passkeyChecker } from './passkey.js';
 
 type DesktopCheck = NonNullable<PatchDesktopBridge['check']>;
@@ -27,12 +26,6 @@ const desktopChecker = (check: DesktopCheck): DeviceChecker => ({
  */
 export function installDeviceChecker(): void {
   const bridge = getDesktopBridge();
-  if (!bridge) return setDeviceChecker(passkeyChecker, deviceLabel);
-  const name =
-    bridge.deviceIdentity && 'deviceName' in bridge.deviceIdentity
-      ? bridge.deviceIdentity.deviceName
-      : null;
-  setDeviceChecker(bridge.check ? desktopChecker(bridge.check) : null, () =>
-    name ? `Patch on ${name}` : deviceLabel(),
-  );
+  if (!bridge) return setDeviceChecker(passkeyChecker);
+  setDeviceChecker(bridge.check ? desktopChecker(bridge.check) : null);
 }

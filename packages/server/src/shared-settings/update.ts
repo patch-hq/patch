@@ -20,12 +20,13 @@ import { endpointKeysFor, replaceEndpointKeys } from './credentials.js';
 
 /**
  * Takes the patch's input shape: it is parsed here, which fills in a field's default. `person`: someone asked for
- * this on their own app, which is what changing the protected settings takes.
+ * this on their own app, which is what changing the protected settings takes. `asked`: an agent whose request was let
+ * through; any other caller is a credential on its own, which cannot end the device check by turning Computer use off.
  */
 export function update(
   store: SettingsStore,
   patch: z.input<typeof SharedSettingsPatch>,
-  by: { person: boolean } = { person: false },
+  by: { person: boolean; asked?: boolean } = { person: false },
 ): SharedSettings {
   if (RETIRED_SETTING_PATHS.some((path) => path in patch)) {
     throw new SettingsError(
@@ -34,7 +35,9 @@ export function update(
       'This app is too old to change what agents may do. Update it, then use Settings → Agents → Sensitive actions.',
     );
   }
-  if (!by.person && PROTECTED_SETTING_PATHS.some((path) => path in patch)) {
+  const endsCheck =
+    store.settings.experimentalComputerUse && patch.experimentalComputerUse === false && !by.asked;
+  if (!by.person && (endsCheck || PROTECTED_SETTING_PATHS.some((path) => path in patch))) {
     const { error, message } = needsPerson('change what agents may do');
     throw new SettingsError(403, error, message);
   }

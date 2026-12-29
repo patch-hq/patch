@@ -9,7 +9,7 @@ export type Subject =
       for: 'route';
       value: { method: string; route: string; params: unknown; query: unknown; body: unknown };
     }
-  | { for: 'join'; value: { label: string } };
+  | { for: 'join'; value: Record<string, never> };
 
 export interface Frame {
   accountId: string;

@@ -47,16 +47,12 @@ export type CheckProof = z.infer<typeof CheckProof>;
 export const CheckedDecision = z.enum(['approve', 'approve_with_session_allow']);
 export type CheckedDecision = z.infer<typeof CheckedDecision>;
 
-export const MAX_DEVICE_LABEL_CHARS = 80;
-
 /** `POST /api/check/challenge`. */
 export const CheckChallengeBody = z.discriminatedUnion('for', [
   z
     .object({ for: z.literal('answer'), requestId: z.string().min(1), decision: CheckedDecision })
     .strict(),
-  z
-    .object({ for: z.literal('join'), label: z.string().min(1).max(MAX_DEVICE_LABEL_CHARS) })
-    .strict(),
+  z.object({ for: z.literal('join') }).strict(),
 ]);
 export type CheckChallengeBody = z.infer<typeof CheckChallengeBody>;
 
@@ -92,9 +88,7 @@ export const CheckRefusal = z
 export type CheckRefusal = z.infer<typeof CheckRefusal>;
 
 /** `POST /api/check/requests`: a device that is not set up asks to be allowed to approve. */
-export const CheckRequestBody = z
-  .object({ label: z.string().min(1).max(MAX_DEVICE_LABEL_CHARS), proof: CheckProof })
-  .strict();
+export const CheckRequestBody = z.object({ proof: CheckProof }).strict();
 export type CheckRequestBody = z.infer<typeof CheckRequestBody>;
 
 export const CheckDevice = z

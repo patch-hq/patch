@@ -60,6 +60,10 @@ export class JoinRequests {
     return true;
   }
 
+  endAll(): void {
+    for (const id of [...this.waiting.keys()]) this.end(id, 'denied');
+  }
+
   private sweep(): void {
     for (const r of [...this.waiting.values()])
       if (r.expiresAt <= this.now()) this.end(r.id, 'expired');

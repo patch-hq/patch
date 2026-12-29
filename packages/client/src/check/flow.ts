@@ -13,7 +13,7 @@ import {
 import { ApiError } from '../rest/request.js';
 import { api } from '../rest/endpoints/index.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { deviceChecker, deviceLabel, type DeviceChecker } from './checker.js';
+import { deviceChecker, type DeviceChecker } from './checker.js';
 import { useCheckStore } from './store.js';
 import { JOIN_WHAT, JOIN_WORDS, type CheckStop } from './words.js';
 
@@ -122,12 +122,11 @@ export async function askToBeAllowed(): Promise<CheckStop | 'asked'> {
     const state = await refreshCheckState();
     const checker = await ready(state);
     if (typeof checker === 'string') return checker;
-    const label = deviceLabel();
-    const challenge = await api.checkChallenge({ for: 'join', label });
+    const challenge = await api.checkChallenge({ for: 'join' });
     if (!challenge.required) throw new Error('The server asked for no check of a device joining');
     const proved = await prove(checker, challenge, JOIN_WHAT, true);
     if (!proved.ok) return proved.stop;
-    const asked = await api.checkAsk({ label, proof: proved.proof! });
+    const asked = await api.checkAsk({ proof: proved.proof! });
     useCheckStore.setState({
       join: { phase: 'waiting', id: asked.id },
     });

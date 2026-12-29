@@ -2,7 +2,6 @@
 // fingerprint or the screen lock, one key for each surface id (nativeDeviceCheck.ts).
 
 import { stopWords, usePresenceStore, type DeviceChecker } from '@patch/client';
-import { deviceIdentity } from './deviceIdentity';
 import { CheckError, keyStatus, makeKey, signCheck } from './nativeDeviceCheck';
 
 const surfaceId = (): string => {
@@ -53,6 +52,3 @@ export const androidChecker: DeviceChecker = {
     }
   },
 };
-
-/** How this device is named to the others when it asks to be allowed. */
-export const checkerLabel = (): string => deviceIdentity().deviceName;

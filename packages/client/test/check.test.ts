@@ -66,7 +66,7 @@ beforeEach(() => {
     signature: 'sig',
   }));
   const checker: DeviceChecker = { kind: 'p256', status: async () => status, prove };
-  setDeviceChecker(checker, () => 'Patch on MacBook');
+  setDeviceChecker(checker);
   server = { state: state(), challenges: [] };
   fetchMock = vi.fn(async (url: string) => {
     const path = new URL(url).pathname;

@@ -129,7 +129,7 @@ export class CheckServer {
         const w: Waiting = {
           id: randomUUID(),
           surface,
-          label: String(body!['label']),
+          label: surface,
           key: key as Waiting['key'],
         };
         this.waiting.push(w);

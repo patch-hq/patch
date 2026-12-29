@@ -22,6 +22,8 @@ export interface CheckRoutesDeps {
   gate: CheckGate;
   devices: CheckDevices;
   requests: JoinRequests;
+  /** What a device is called where a person decides about it: the server's own record, never what the device says now. */
+  labelOf: (surfaceId: string) => string;
   connections: Pick<SurfaceConnections, 'sendToAll'>;
   /** What an answer to this waiting card is a check of, or undefined when it is not waiting. */
   answerSubject: (requestId: string, decision: CheckedDecision) => Subject | undefined;
@@ -63,7 +65,7 @@ export function registerCheckRoutes(app: FastifyInstance, deps: CheckRoutesDeps)
       if (body.data.for === 'join') {
         return {
           required: true,
-          ...gate.challenge(caller.surfaceId, { for: 'join', value: { label: body.data.label } }),
+          ...gate.challenge(caller.surfaceId, { for: 'join', value: {} }),
         } satisfies CheckChallengeAnswer;
       }
       const subject = deps.answerSubject(body.data.requestId, body.data.decision);
@@ -86,9 +88,9 @@ export function registerCheckRoutes(app: FastifyInstance, deps: CheckRoutesDeps)
       if (!body.success) {
         return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
       }
-      const key = await gate.join(caller.surfaceId, body.data.label, body.data.proof);
+      const key = await gate.join(caller.surfaceId, body.data.proof);
       if ('error' in key) return reply.code(403).send(key);
-      const request = requests.add(caller.surfaceId, body.data.label, key);
+      const request = requests.add(caller.surfaceId, deps.labelOf(caller.surfaceId), key);
       if (request === 'too_many') {
         return reply.code(429).send({ error: 'too_many', message: 'too many devices are waiting' });
       }
@@ -149,6 +151,8 @@ export function registerCheckRoutes(app: FastifyInstance, deps: CheckRoutesDeps)
     }
     lastResetAt = now();
     devices.reset();
+    requests.endAll();
+    gate.forget();
     return { ok: true };
   });
 }
