@@ -14,7 +14,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
 import { callElapsedMs, SCREEN_UNTRUSTED } from '@patch/wire/audio';
-import type { GlanceCard, ScreenPage } from '@patch/wire';
+import type { GlanceCard, ScreenPage, TimerRequest } from '@patch/wire';
 import {
   SNOOZE_SECONDS,
   chooseView,
@@ -80,11 +80,14 @@ import {
   MAX_PAGE_ASKS,
   PageAskGate,
   pageAskIn,
+  proofNow,
   sendPageAsks,
   requirePreferences,
   useChatStore,
   type ChatRow,
 } from '@patch/client';
+import { loadCredential } from '../lib/credential.js';
+import { webCredentialPlatform } from '../lib/restPlatform.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -97,6 +100,7 @@ import { type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
 const TOKEN_KEY = 'patch.screen.token.v1';
 const SUBPROTOCOL = 'patch.device';
 const CLOSE_REPLACED = 4409;
+const NOT_SET_UP = 'This screen is not set up. Add it in Patch settings.';
 /** The Manager's thread: what "Call Patch" rings. */
 const MANAGER_CHAT = 'thread_manager';
 
@@ -114,6 +118,7 @@ declare global {
   }
 }
 const native = tvBridge();
+const tvToken = native?.token();
 const interactive = native === undefined;
 
 // --- the token -----------------------------------------------------------
@@ -209,7 +214,6 @@ document.body.append(mainEl, boxEl, bubblesEl, dismissFull, statusEl);
 // --- messages to the server ------------------------------------------------
 
 let socket: WebSocket | null = null;
-let token = '';
 /** This screen's surface id, from its token; set before anything can be pressed. */
 let screenId = '';
 
@@ -241,10 +245,14 @@ function dismissCard(cardId: string): void {
   send({ type: 'card_dismissed', cardId });
 }
 
-async function timersApi(body: Record<string, unknown>): Promise<void> {
+async function timersApi(body: TimerRequest): Promise<void> {
+  if (!native) {
+    await api.timerAction(body);
+    return;
+  }
   const res = await fetch('/api/timers', {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${await tvToken}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
@@ -257,7 +265,7 @@ function report(p: Promise<void>): void {
   p.catch((e: Error) => showStatus(e.message));
 }
 
-function update(t: ScreenTimer, change: Record<string, unknown>): void {
+function update(t: ScreenTimer, change: Omit<TimerRequest, 'action' | 'timer'>): void {
   report(timersApi({ action: 'update', timer: t.id, ...change }));
 }
 
@@ -1160,34 +1168,45 @@ function applyFrame(frame: DeviceControlOutbound): void {
 
 // --- connection ------------------------------------------------------------
 
-function connect(deviceId: string): void {
+async function connect(deviceId: string): Promise<void> {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${proto}//${location.host}/device/control`, [SUBPROTOCOL, token]);
+  // Read each time: the account layer replaces the token as it binds and renews it.
+  const token = loadCredential();
+  if (token === null) return setup(NOT_SET_UP);
+  const proof = await proofNow(token);
+  const shown = [SUBPROTOCOL, token, ...(proof === null ? [] : [proof])];
+  const ws = new WebSocket(`${proto}//${location.host}/device/control`, shown);
   socket = ws;
+  /** What the server said was wrong, before it closed. */
+  let said = '';
   ws.addEventListener('open', () => {
     showStatus('');
     send({ type: 'hello', deviceId, fwVersion: __PATCH_VERSION__, muted: false });
     sendStates();
   });
   ws.addEventListener('message', (m: MessageEvent<string>) => {
-    applyFrame(DeviceControlOutbound.parse(JSON.parse(m.data)));
+    const frame = DeviceControlOutbound.parse(JSON.parse(m.data));
+    if (frame.type === 'error') said = frame.message;
+    applyFrame(frame);
   });
   ws.addEventListener('close', (e) => {
-    // Only a refusal drops the token (spec/10 § Renewal). A server that failed
-    // while checking it (`auth error`) is dialled again like a dropped link; a
-    // screen's token never expires, so there is nothing to renew.
-    if (verdictOfClose(e.code, e.reason)?.kind === 'refused') {
+    // Only a refusal drops the token (spec/10 § Renewal). One that ran out is
+    // renewed, and `auth error` is dialled again like a dropped link.
+    const verdict = verdictOfClose(e.code, e.reason)?.kind;
+    const notSetUp = (): void => {
       localStorage.removeItem(TOKEN_KEY);
-      setup('This screen is not set up. Add it in Patch settings.');
-      return;
-    }
+      setup(NOT_SET_UP);
+    };
+    if (verdict === 'refused') return notSetUp();
     if (e.code === CLOSE_REPLACED) {
       // The same screen opened somewhere else; reconnecting would only take it back and start a fight.
       setup('This screen is open somewhere else.');
       return;
     }
-    showStatus('Offline: reconnecting', true);
-    setTimeout(() => connect(deviceId), 2000);
+    showStatus((verdict === 'retry' && said) || 'Offline: reconnecting', true);
+    const again = (): void => void setTimeout(() => void connect(deviceId), 2000);
+    if (verdict !== 'expired') return again();
+    void webCredentialPlatform.renew().then((r) => (r.kind === 'refused' ? notSetUp() : again()));
   });
 }
 
@@ -1224,7 +1243,6 @@ function redrawOnStores(): void {
 }
 
 if (native) {
-  void native.token().then((t) => (token = t));
   window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
   window.patchStatus = (text) => showStatus(text, text !== '');
   render();
@@ -1235,13 +1253,12 @@ if (native) {
 
 function start(stored: string | null): void {
   if (stored === null) {
-    setup('This screen is not set up. Add it in Patch settings.');
+    setup(NOT_SET_UP);
     return;
   }
-  token = stored;
   let deviceId: string;
   try {
-    deviceId = deviceIdOf(token);
+    deviceId = deviceIdOf(stored);
     screenId = deviceId;
   } catch (e) {
     localStorage.removeItem(TOKEN_KEY);
@@ -1255,5 +1272,5 @@ function start(stored: string | null): void {
   reloadWhenStale();
   render();
   setInterval(render, 250);
-  connect(deviceId);
+  void connect(deviceId);
 }

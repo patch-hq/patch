@@ -5,7 +5,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AUTH_CLOSE_REASONS,
-  DEVICE_PROOF_HEADER,
   NEEDS_PERSON_ERROR,
   NEEDS_PROOF_ERROR,
   VOICE_APP_FORBIDDEN,
@@ -26,6 +25,7 @@ import {
   type Caller,
   type Scope,
 } from './caller.js';
+import { proofOf } from './device-proof.js';
 import { askInterface } from '../permissions/subjects/chats.js';
 import { ROUTES, type AgentRoute, type RouteAccess } from './routes.js';
 
@@ -77,6 +77,11 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   req.log.warn({ route, caller: caller.kind }, 'caller refused');
   if (isHostSide(caller)) return reply.code(403).send(needsPerson(route));
   if (isVoiceOnly(caller)) return reply.code(403).send(VOICE_APP_FORBIDDEN);
+  const needsProof = {
+    error: NEEDS_PROOF_ERROR,
+    message: `${route} needs proof that this is the device that signed in: check its clock is right, or sign in again`,
+  };
+  if (caller.kind === 'device' && caller.unproved) return reply.code(403).send(needsProof);
   if (caller.kind === 'surface' && !isPersonsApp(caller)) {
     const access = accessOf(req.method, routeOf(req));
     if (
@@ -84,12 +89,7 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
       access !== 'public' &&
       withStance(access).scopes.some((scope) => scope === 'mint' || scope === 'person')
     ) {
-      if (caller.unproved) {
-        return reply.code(403).send({
-          error: NEEDS_PROOF_ERROR,
-          message: `${route} needs proof that this is the device that signed in: check its clock is right, or sign in again`,
-        });
-      }
+      if (caller.unproved) return reply.code(403).send(needsProof);
       return reply.code(403).send({
         error: NEEDS_PERSON_ERROR,
         message: `${route} needs a person in the Patch app: a CLI or local sign-in cannot do this`,
@@ -184,8 +184,7 @@ export function registerCallerAuthority(
     );
   });
   app.addHook('onRequest', async (req, reply) => {
-    const proof = [req.headers[DEVICE_PROOF_HEADER]].flat()[0];
-    const caller = await deriveCaller(req.headers.authorization, registry, internal, proof);
+    const caller = await deriveCaller(req.headers.authorization, registry, internal, proofOf(req));
     req.caller = caller;
     // A relayed device that shows a credential keeps its place in the tunnel.
     if (caller.kind !== 'public') signedIn(req.peer);
