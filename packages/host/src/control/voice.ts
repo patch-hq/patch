@@ -98,40 +98,45 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(
     app,
     notify,
-    open(async ({ body, req }) => {
+    switchedOn(({ body, req }, restricted) => {
       const callerChatId = callerChat(req);
       const { channel, message, priority, deviceId, deepLink, quickReplies, spoken } = body;
       if (spoken !== undefined && priority !== 'urgent') {
         throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
       }
       chatOrRefuse(callerChatId);
-      // A notification takes its chat out of Archived only; Hidden is the user's call.
-      daemon.lifecycle.unarchiveForNotify(callerChatId);
-      // Urgent means the user must see this now: a snoozed chat shows as needing them and keeps its snooze.
-      if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
-        await daemon.lifecycle.declareReport(callerChatId, message);
-      }
-      emitWire({
-        type: 'notify',
-        chatId: callerChatId,
-        ...(channel !== undefined ? { channel } : {}),
-        message,
-        ...(priority !== undefined ? { priority } : {}),
-        ...(deviceId !== undefined ? { deviceId } : {}),
-        ...(deepLink !== undefined ? { deepLink } : {}),
-        ...(quickReplies !== undefined && quickReplies.length > 0
-          ? {
-              actions: {
-                kind: 'message' as const,
-                ...(daemon.permissionMode.restrictedNow(callerChatId)
-                  ? { restrictedReplies: quickReplies }
-                  : { quickReplies }),
-              },
-            }
-          : {}),
-        ...(spoken !== undefined ? { spoken } : {}),
-      });
-      return alertAnswer(daemon.chatState.get(callerChatId));
+      return {
+        // A plain notification opens the chat. Speaking is heard in the house, by an open call too, and a link
+        // leads wherever the run chose.
+        own: channel !== 'speakers' && spoken === undefined && deepLink === undefined,
+        run: async () => {
+          // A notification takes its chat out of Archived only; Hidden is the user's call.
+          daemon.lifecycle.unarchiveForNotify(callerChatId);
+          // Urgent means the user must see this now: a snoozed chat shows as needing them and keeps its snooze.
+          if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
+            await daemon.lifecycle.declareReport(callerChatId, message);
+          }
+          emitWire({
+            type: 'notify',
+            chatId: callerChatId,
+            ...(channel !== undefined ? { channel } : {}),
+            message,
+            ...(priority !== undefined ? { priority } : {}),
+            ...(deviceId !== undefined ? { deviceId } : {}),
+            ...(deepLink !== undefined ? { deepLink } : {}),
+            ...(quickReplies !== undefined && quickReplies.length > 0
+              ? {
+                  actions: {
+                    kind: 'message' as const,
+                    ...(restricted ? { restrictedReplies: quickReplies } : { quickReplies }),
+                  },
+                }
+              : {}),
+            ...(spoken !== undefined ? { spoken } : {}),
+          });
+          return alertAnswer(daemon.chatState.get(callerChatId));
+        },
+      };
     }),
   );
 

@@ -40,7 +40,7 @@ import {
 import { callerChat } from './caller.js';
 import { Refusal, askServer, errorMessage, linkFailure, refuse } from './errors.js';
 import { handingOut, reading } from './handOut.js';
-import { asks, open, serverDecides, type RouteKit } from './kit.js';
+import { asks, open, serverDecides, switchedOn, type RouteKit } from './kit.js';
 
 export interface ArtifactsDeps {
   daemon: Daemon;
@@ -282,29 +282,35 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   kit.route(
     app,
     pad,
-    open(async ({ body: { ...input }, req }) => {
+    switchedOn(({ body: { ...input }, req }) => {
       const callerChatId = callerChat(req);
       const roots = fileRoots(callerChatId);
-      let result: unknown;
-      try {
-        result = await runPadOp(deps.padRequest, roots, { ...input, chatId: callerChatId });
-      } catch (err) {
-        if (err instanceof Refusal) throw err;
-        throw err instanceof PadInputError || err instanceof ArtifactInputError
-          ? refuse(400, 'invalid_input', err)
-          : refuse(502, 'pad_failed', err);
-      }
-      if (input.op === 'create' || input.op === 'update' || input.op === 'reply') {
-        const pad = result as { id: string; name: string };
-        daemon.chatEvents.artifact(callerChatId, {
-          artifactId: `pad-${pad.id}`,
-          title: pad.name,
-          url: `/pads/${pad.id}`,
-          path: `pad:${pad.id}`,
-          ref: { kind: 'pad', padId: pad.id },
-        });
-      }
-      return result;
+      return {
+        // A capture is the app as the person had it, with every chat's name down its side.
+        own: input.op !== 'capture',
+        run: async () => {
+          let result: unknown;
+          try {
+            result = await runPadOp(deps.padRequest, roots, { ...input, chatId: callerChatId });
+          } catch (err) {
+            if (err instanceof Refusal) throw err;
+            throw err instanceof PadInputError || err instanceof ArtifactInputError
+              ? refuse(400, 'invalid_input', err)
+              : refuse(502, 'pad_failed', err);
+          }
+          if (input.op === 'create' || input.op === 'update' || input.op === 'reply') {
+            const pad = result as { id: string; name: string };
+            daemon.chatEvents.artifact(callerChatId, {
+              artifactId: `pad-${pad.id}`,
+              title: pad.name,
+              url: `/pads/${pad.id}`,
+              path: `pad:${pad.id}`,
+              ref: { kind: 'pad', padId: pad.id },
+            });
+          }
+          return result;
+        },
+      };
     }),
   );
 

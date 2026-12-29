@@ -102,6 +102,7 @@ describe('TvService', () => {
   it('stores the PIN as a salted hash the TV can check', () => {
     const svc = make();
     svc.setPin('2468');
+    expect(svc.configFrame().now).toBe(clock);
     const frame = svc.configFrame();
     expect(frame.pin).not.toBeNull();
     expect(JSON.stringify(frame)).not.toContain('2468');
@@ -160,6 +161,24 @@ describe('TvService', () => {
       // The next evening it is a new night: locked again.
       clock = Date.parse('2026-12-02T22:30:00Z');
       expect((await ask(svc, { action: 'tv_open', target: 'Netflix' })).ok).toBe(false);
+    });
+
+    it('takes the PIN for tonight alone, never for a night to come', async () => {
+      const svc = make();
+      svc.unlocked('2026-12-02');
+      expect(svc.configFrame().unlockedNight).toBeNull();
+      clock = Date.parse('2026-12-02T22:30:00Z');
+      expect((await ask(svc, { action: 'tv_open', target: 'Netflix' })).ok).toBe(false);
+    });
+
+    it('lets only a person in the app move the bedtime while the lock is up', async () => {
+      const svc = make();
+      const asked = await ask(svc, { action: 'tv_limits', bedtimeEnd: '22:30' });
+      expect(asked).toMatchObject({ ok: false, message: expect.stringContaining('PIN') });
+      expect(() => svc.setBedtime('23:30', null, { person: false })).toThrow(/PIN/);
+      expect(svc.bedtime()).toMatchObject({ start: '22:00', end: '07:00' });
+      svc.setBedtime('23:30', null, { person: true });
+      expect(svc.bedtime().start).toBe('23:30');
     });
 
     it('counts the small hours as the night that began the evening before', async () => {

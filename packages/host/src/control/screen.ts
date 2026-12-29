@@ -109,7 +109,8 @@ export function registerScreen(
         let patch: boolean;
         try {
           if (restricted) screen().mayAsk(chatId);
-          patch = aim !== undefined && (await screen().reachesPatch(chatId, aim(body)));
+          const { keys } = body as { keys?: string[] };
+          patch = aim !== undefined && (await screen().reachesPatch(chatId, aim(body), keys));
         } catch (err) {
           throw screenFailure(err);
         }

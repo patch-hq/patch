@@ -12,6 +12,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import kotlin.concurrent.thread
@@ -44,7 +46,7 @@ class TvService : Service() {
         credential = Credential(prefs)
         controller = Controller(this)
         power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        overlay = LockOverlay(this, ::pinMatches, ::unlocked)
+        overlay = LockOverlay(this, ::tryPin, ::unlocked) { prefs.pinTries.waitWords(now()) }
         val channel = NotificationChannel("patch_tv", "Patch TV", NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         startForeground(
@@ -108,6 +110,10 @@ class TvService : Service() {
         when (frame.getString("type")) {
             "tv_config" -> {
                 prefs.config = TvConfig.parse(frame)
+                // A server older than this field sends none.
+                if (frame.has("now")) {
+                    prefs.serverTime = ServerTime(bootCount(), frame.getLong("now") - SystemClock.elapsedRealtime())
+                }
                 enforce()
             }
             "tv_command" -> runCommand(frame)
@@ -173,16 +179,23 @@ class TvService : Service() {
         }
     }
 
-    private fun pinMatches(pin: String): Boolean {
+    private fun bootCount() = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)
+
+    private fun now(): Long =
+        ServerTime.now(prefs.serverTime, bootCount(), SystemClock.elapsedRealtime(), System.currentTimeMillis())
+
+    private fun tryPin(pin: String): Boolean {
         val c = prefs.config
         val salt = c?.pinSalt
         val hash = c?.pinHash
-        return salt != null && hash != null && Pin.matches(pin, salt, hash)
+        val right = salt != null && hash != null && Pin.matches(pin, salt, hash)
+        prefs.pinTries = if (right) PinTries() else prefs.pinTries.wrongAt(now())
+        return right
     }
 
     private fun unlocked() {
         val c = prefs.config ?: return
-        val night = Bedtime.state(System.currentTimeMillis(), c.zone, c.start, c.end).night
+        val night = Bedtime.state(now(),c.zone, c.start, c.end).night
         prefs.unlockedNight = night
         prefs.unlockPending = true
         lockShown = false
@@ -200,7 +213,7 @@ class TvService : Service() {
     private fun enforce() {
         val c = prefs.config ?: return
         val s = try {
-            Bedtime.state(System.currentTimeMillis(), c.zone, c.start, c.end)
+            Bedtime.state(now(),c.zone, c.start, c.end)
         } catch (e: Exception) {
             say("The bedtime is not usable: ${e.message}")
             return

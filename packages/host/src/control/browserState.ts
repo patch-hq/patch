@@ -6,7 +6,7 @@ import type { browserState, RouteParts } from '@patch/wire/control';
 import { readFileSync } from 'node:fs';
 import { parseState } from '../browser.js';
 import { placeOf } from '../browserHold.js';
-import { namesBySite, siteOf, Sites, type SomeState } from '../browserSites.js';
+import { isSameServer, namesBySite, siteOf, Sites, type SomeState } from '../browserSites.js';
 import { pinFile, readPinned } from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import type { Work } from '../permission/work.js';
@@ -52,6 +52,8 @@ function named(sites: readonly string[]): Sites {
 export async function stateWork(
   daemon: Daemon,
   caller: ControlCaller,
+  /** The address of the account's own Patch, where every call is asked about. */
+  patch: string,
   tabId: string,
   asked: Asked,
 ): Promise<Work<object>> {
@@ -64,20 +66,27 @@ export async function stateWork(
           restricted: daemon.permissionMode.restrictedNow(caller.chatId),
         };
 
-  /** Nothing to ask when it is all the chat's own and no outside content started the turn. */
+  const isPatch = (site: string): boolean => isSameServer(site, patch);
+
+  /** Nothing to ask when it is all the chat's own, none of it Patch's, and no outside content started the turn. */
   const uses = (
     isOwn: (own: Sites) => boolean,
+    touchesPatch: boolean,
     sites: 'all' | string[],
     more: { names?: string; file?: string },
-  ): SensitiveUse[] =>
-    chat === undefined || (!chat.restricted && isOwn(chat.own))
-      ? []
-      : [
-          {
-            action: 'computer.browser',
-            subject: { computer: daemon.hostId, op: asked.action, sites, ...more },
-          },
-        ];
+  ): SensitiveUse[] => {
+    if (chat === undefined) return [];
+    const onPatch = touchesPatch || isPatch(chat.page);
+    if (!onPatch && !chat.restricted && isOwn(chat.own)) return [];
+    const computer = daemon.hostId;
+    const change = `Use the agent browser: state ${asked.action}`;
+    return [
+      { action: 'computer.browser', subject: { computer, op: asked.action, sites, ...more } },
+      ...(onPatch
+        ? [{ action: 'computer.screen' as const, subject: { computer, change, patch: true } }]
+        : []),
+    ];
+  };
 
   /** localStorage is the page's own, so it is touched only while the tab is still on it. */
   const onPage = <T>(local: unknown, call: () => Promise<T>): Promise<T> =>
@@ -125,7 +134,13 @@ export async function stateWork(
     return {
       uses: [
         ...reads,
-        ...uses((own) => own.cover(all), [...bySite.keys()], { names, ...(file && { file }) }),
+        ...uses(
+          (own) => own.cover(all),
+          all.origins.some((o) => isPatch(o.origin)) ||
+            all.cookies.some((c) => new Sites([patch]).hasCookie(c)),
+          [...bySite.keys()],
+          { names, ...(file && { file }) },
+        ),
       ],
       value: { tabId, all, file },
       run: () => {
@@ -174,6 +189,7 @@ export async function stateWork(
     return {
       uses: uses(
         (own) => !takesSignIns && touched !== 'all' && touched.every((site) => own.hasOrigin(site)),
+        touched === 'all' || touched.some(isPatch),
         touched,
         file === undefined ? {} : { file },
       ),

@@ -66,6 +66,17 @@ class Prefs(context: Context) {
         get() = p.getBoolean("unlockPending", false)
         set(v) = p.edit().putBoolean("unlockPending", v).apply()
 
+    var serverTime: ServerTime?
+        get() = if (p.contains("serverBoot")) ServerTime(p.getInt("serverBoot", 0), p.getLong("serverAtBoot", 0)) else null
+        set(v) {
+            if (v != null) p.edit().putInt("serverBoot", v.boot).putLong("serverAtBoot", v.atBootMs).apply()
+        }
+
+    /** Kept, so starting the app or the TV again gives no fresh tries. */
+    var pinTries: PinTries
+        get() = PinTries(p.getInt("wrongPins", 0), p.getLong("lastWrongPin", 0))
+        set(v) = p.edit().putInt("wrongPins", v.wrong).putLong("lastWrongPin", v.lastMs).apply()
+
     /** The last thing the updater did, in words; shown on the TV and nothing else. */
     var updateStatus: String
         get() = p.getString("updateStatus", "No update check yet") ?: ""

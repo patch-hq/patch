@@ -35,6 +35,7 @@ import {
   changeMemory,
   changeServer,
   changeSettings,
+  changeTvBedtime,
   deviceToken,
   joinCode,
   pairDevice,
@@ -341,8 +342,8 @@ export const ROUTES = {
   // Voice, timers and hardware
   'POST /api/timers': ['account', 'screen', 'device'],
   'GET /api/tv': ['account'],
-  'PUT /api/tv/bedtime': ['account'],
-  'PUT /api/tv/pin': ['account'],
+  'PUT /api/tv/bedtime': agent(['account'], changeTvBedtime),
+  'PUT /api/tv/pin': agent(['person'], 'never'),
   'GET /device/control': 'public',
   'POST /api/devices': agent(['mint'], deviceToken),
   'POST /api/devices/:id/diag': agent(['account'], diagnoseDevice),

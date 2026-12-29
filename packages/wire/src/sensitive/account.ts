@@ -57,6 +57,14 @@ export const ACCOUNT_ACTIONS = {
     subject: strict({}),
     details: () => [],
   }),
+  'account.tv-bedtime': action({
+    area: 'account',
+    everyTime: () => true,
+    title: "Change the TV's bedtime",
+    /** One left out stays as it is. */
+    subject: strict({ start: optStr, end: optStr }),
+    details: (s) => [...text('Starts', s.start), ...text('Ends', s.end)],
+  }),
   'account.memory': action({
     area: 'account',
     title: 'Change a saved memory',
@@ -77,21 +85,18 @@ export const ACCOUNT_ACTIONS = {
   }),
   'account.pair-device': action({
     area: 'account',
-    mints: true,
     title: 'Pair a device to the account',
     subject: strict({ device: optStr }),
     details: (s) => text('Device', s.device),
   }),
   'account.join-code': action({
     area: 'account',
-    mints: true,
     title: 'Create a code that adds a computer to the account',
     subject: strict({}),
     details: () => [],
   }),
   'account.device-token': action({
     area: 'account',
-    mints: true,
     title: 'Create a token for a device',
     subject: strict({ label: optStr }),
     details: (s) => text('Device', s.label),

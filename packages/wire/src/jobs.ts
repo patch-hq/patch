@@ -11,7 +11,8 @@ import { isValidTimeZone } from './cron-tz.js';
 import { PermissionMode } from './events.js';
 import { GoalSetInput } from './goals.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
-import { WebhookCheck, WebhookHandshake } from './webhook.js';
+import type { SensitiveUse } from './sensitive/use.js';
+import { armsHandshake, WebhookCheck, WebhookHandshake } from './webhook.js';
 import { zoneFormatter } from './zoneFormatter.js';
 
 export * from './webhook.js';
@@ -127,6 +128,43 @@ export const WebhookTriggerInput = z.union([
     .strict(),
 ]);
 export type WebhookTriggerInput = z.infer<typeof WebhookTriggerInput>;
+
+/**
+ * What a person is asked about for the webhook trigger of a job an agent writes, as it was sent: listening on a
+ * webhook or group that is already there reads what it receives, as a subscription does, and one made for the
+ * job may open to whoever posts first.
+ */
+export function webhookTriggerUses(
+  job: { trigger?: unknown; name?: unknown; filter?: unknown },
+  nameOf: (id: string) => string = (id) => id,
+): SensitiveUse[] {
+  const { name, filter } = job;
+  const { address, group, addressName, handshake, secret } = (job.trigger ?? {}) as {
+    address?: string;
+    group?: string;
+    addressName?: string;
+    handshake?: WebhookHandshake;
+    secret?: string;
+  };
+  const target = address ?? group;
+  return [
+    ...(target === undefined
+      ? []
+      : [
+          {
+            action: 'webhook.subscribe' as const,
+            subject: {
+              target: nameOf(target),
+              filter: typeof filter === 'string' ? filter : undefined,
+              description: name,
+            },
+          },
+        ]),
+    ...(armsHandshake({ handshake, secret })
+      ? [{ action: 'webhook.handshake' as const, subject: { webhook: addressName ?? name } }]
+      : []),
+  ];
+}
 
 /**
  * A general recurring schedule expressed as an RFC 5545 RRULE (spec/08 §

@@ -32,7 +32,7 @@ import { saidWords } from '../permission/words.js';
 import type { Work } from '../permission/work.js';
 import { callerChat, callerOf } from './caller.js';
 import { refuse } from './errors.js';
-import { asks, open, type RouteKit } from './kit.js';
+import { asks, open, switchedOn, type RouteKit } from './kit.js';
 
 export interface JobsDeps {
   /** Jobs store backing `patch jobs …`. Production: RemoteJobsStore. Tests: MemoryJobsStore. */
@@ -258,23 +258,37 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
   kit.route(
     app,
     webhookWatch,
-    open(async ({ body, req }) => {
+    switchedOn(({ body, req }) => {
       let plan: ReturnType<typeof planWebhookWatch>;
       try {
         plan = planWebhookWatch({ ...body, chatId: callerChat(req) });
       } catch (err) {
         throw refuse(400, 'invalid_input', err);
       }
-      const { secret, expiresAt } = plan;
-      const job = await jobCall(() => deps.jobs.create(marked(req, plan.job)));
+      const { job: asked, secret, expiresAt } = plan;
+      const job = marked(req, asked);
       return {
-        ok: true,
-        id: job.id,
-        // A new hook is posted to `<server url>/api/webhooks/<address>` with
-        // `Authorization: Bearer <secret>`; `patch hooks list` prints the full URL.
-        hookPath: hookPathOf(job),
-        secret,
-        ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+        use: {
+          action: 'webhook.change',
+          subject: {
+            webhook: job.name,
+            change:
+              'Create a webhook that wakes this chat, and give the agent its address and secret',
+            value: saidWords(body),
+          },
+        },
+        run: async () => {
+          const made = await jobCall(() => deps.jobs.create(job));
+          return {
+            ok: true,
+            id: made.id,
+            // A new hook is posted to `<server url>/api/webhooks/<address>` with
+            // `Authorization: Bearer <secret>`; `patch hooks list` prints the full URL.
+            hookPath: hookPathOf(made),
+            secret,
+            ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
+          };
+        },
       };
     }),
   );

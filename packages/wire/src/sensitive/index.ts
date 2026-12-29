@@ -20,7 +20,6 @@ export * from './use.js';
 export type { Names } from './define.js';
 
 export const areaOf = (id: ActionId): Area => ACTIONS[id].area;
-export const mintsOf = (id: ActionId): boolean => ACTIONS[id].mints;
 /** Whether this asks whatever is always allowed. */
 export const everyTimeOf = (use: SensitiveUse): boolean =>
   ACTIONS[use.action].everyTime(checkedSubject(use) as never);

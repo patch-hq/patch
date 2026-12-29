@@ -1,7 +1,7 @@
 // What every route in the table answers a chat's agent, asked for real through its host's link.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ApprovalRequired, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { ACTIONS, ApprovalRequired, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { ROUTES, type RouteAccess } from '../../src/caller/routes.js';
 import { Bodies } from '../../src/jobs/webhook/rpc-bridge.js';
 import { callerRig } from '../helpers/caller-rig.js';
@@ -344,11 +344,52 @@ describe('every route, asked for by an agent', () => {
       // A host takes the server over with these, the account's signing key among them.
       ['GET', '/api/server-move/keys?moveId=m1', undefined],
       ['POST', '/api/server-move/commit', {}],
+      // What a person at the TV answers to.
+      ['PUT', '/api/tv/pin', { pin: '1234' }],
+      // A subscription of another chat's own, which wakes that chat.
+      ['POST', '/api/jobs', { name: 'j', action: { type: 'spawn' }, ownerChatId: OTHER }],
     ] as const) {
       const res = await rig.bridge('host-a', method, path, body, AGENT);
       expect(res.status, `${method} ${path}`).toBe(403);
       expect(res.body, `${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
     }
+  });
+
+  it('asks every time, under any setting, for a route only a caller that may mint can use', async () => {
+    await setMode('always');
+    const minting = asked.filter(
+      ([, access]) =>
+        typeof access === 'object' && 'scopes' in access && String(access.scopes) === 'mint',
+    );
+    expect(minting.map(([key]) => key)).toContain('POST /api/server-move');
+    for (const [key] of minting) {
+      const { body } = await ask(key, { hostId: 'host-a', to: 'host-a', message: 'm' });
+      if ((body as { error?: string }).error === 'never_for_agents') continue;
+      const { approvalId, card } = ApprovalRequired.parse(body);
+      expect(card.canAlways, key).toBe(false);
+      await cancel(approvalId);
+    }
+  });
+
+  it('asks every time to move the TV’s bedtime, naming both ends of it', async () => {
+    await setMode('always');
+    const { body } = await ask('PUT /api/tv/bedtime', { start: '23:00', end: null });
+    const { approvalId, card } = ApprovalRequired.parse(body);
+    expect(card).toMatchObject({ actionId: 'account.tv-bedtime', canAlways: false });
+    expect(card.details.map((d) => d.value)).toEqual(['23:00', '07:00']);
+    await cancel(approvalId);
+  });
+
+  it('names the webhook a job is to listen to, as the hook tools do', async () => {
+    await setMode('ask');
+    const body = {
+      ...{ name: 'j', action: { type: 'spawn', prompt: 'p', folder: '/work', hostId: 'host-a' } },
+      trigger: { type: 'webhook', address: 'address-1' },
+    };
+    const { approvalId, card } = ApprovalRequired.parse((await ask('POST /api/jobs', body)).body);
+    // The second title: hearing what that webhook receives is asked for as itself.
+    expect(JSON.stringify(card)).toContain(ACTIONS['webhook.subscribe'].title);
+    await cancel(approvalId);
   });
 
   it('lists every chat to the host itself, and asks for an agent', async () => {
