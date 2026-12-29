@@ -531,6 +531,7 @@ export class SessionTurns {
           fork: undefined,
           restricted:
             left.restricted ?? this.host.permissionMode.inRestrictedTurn(chatId, branchId),
+          pastUuids: [],
         },
         new AbortController(),
         undefined,
@@ -648,12 +649,18 @@ export class SessionTurns {
         return go;
       },
       start: async (abort, go) => {
-        const [first] = ledger.in('accepted');
+        const owed = ledger.in('accepted');
+        const [first] = owed;
         const started = await startProcess(
           host,
           turns.runner!.request(),
           this.processBranch(chatId, branchId, turns.side),
-          { uuid: first!.uuid, fork: first!.turn.fork, restricted: isRestrictedEntry(first!) },
+          {
+            uuid: first!.uuid,
+            fork: first!.turn.fork,
+            restricted: isRestrictedEntry(first!),
+            pastUuids: owed.flatMap((e) => e.pastUuids ?? []),
+          },
           abort,
           go.accountId,
         );

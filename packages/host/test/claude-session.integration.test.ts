@@ -414,7 +414,7 @@ describe('a chat session over a real runner', () => {
     expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['a']);
   }, 30000);
 
-  it('after the process is killed, sends again under the same uuid what the provider holds no session for, and what it had not started', async () => {
+  it('after the process is killed, sends again what the provider holds no session for, under a new uuid, and what it had not started, under its own', async () => {
     const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const first = newSeen();
     const s1 = chat(ledger, first);
@@ -440,7 +440,11 @@ describe('a chat session over a real runner', () => {
     await s2.resume(undefined);
     // The spec names no session, so the provider holds nothing of alpha: both go again, in order.
     await until(() => received().length === 2, 'both at the new claude');
-    expect(received().map((m) => m.uuid)).toEqual([messageUuid('a'), messageUuid('b')]);
+    expect(received().map((m) => m.uuid)).toEqual([
+      ledger2.in('handed', 'started').find((e) => e.localId === 'a')!.uuid,
+      messageUuid('b'),
+    ]);
+    expect(received()[0]!.uuid).not.toBe(messageUuid('a'));
     expect(runnerPid()).not.toBe(info.claudePid);
     release('alpha');
     release('beta');
@@ -459,11 +463,9 @@ describe('a chat session over a real runner', () => {
       readFileSync(join(config.turnsDir, 'chat1', 'runner.json'), 'utf8'),
     ) as { pid: number; claudePid: number };
     process.kill(-info.claudePid, 'SIGKILL');
-    // The session opens a new process and gives it the message again (no session was named), under the same uuid.
-    await until(
-      () => received().filter((m) => m.uuid === messageUuid('a')).length === 2,
-      'alpha again',
-    );
+    // The session opens a new process and gives it the message again (no session was named), under a new uuid.
+    await until(() => received().length === 2, 'alpha again');
+    expect(received()[1]!.uuid).not.toBe(messageUuid('a'));
     expect(seen.failed).toEqual([]);
     release('alpha');
     await until(() => seen.settles === 1, 'settle');

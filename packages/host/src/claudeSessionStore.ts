@@ -51,9 +51,14 @@ export const restrictedClaudeConfig = {
   ],
 };
 
-/** Where Claude Code keeps `sessionId`'s transcript inside the chat's own dir. */
+/** Where Claude Code, run under `configDir`, keeps `sessionId`'s transcript. */
+export function transcriptPath(configDir: string, folder: string, sessionId: string): string {
+  return join(configDir, 'projects', encodeFolder(folder), `${sessionId}.jsonl`);
+}
+
+/** Where it keeps it inside the chat's own dir. */
 export function chatTranscriptPath(chatDir: string, folder: string, sessionId: string): string {
-  return join(chatClaudeDir(chatDir), 'projects', encodeFolder(folder), `${sessionId}.jsonl`);
+  return transcriptPath(chatClaudeDir(chatDir), folder, sessionId);
 }
 
 function nonEmpty(path: string): boolean {
@@ -119,6 +124,44 @@ export function createClaudeSessionStore(opts: ClaudeSessionStoreOptions): Claud
       await mkdir(join(chatClaudeDir(opts.chatDir), 'projects'), { recursive: true });
     },
   };
+}
+
+interface LinkedEntry extends SessionStoreEntry {
+  uuid: string;
+  parentUuid?: string | null;
+  isSidechain?: boolean;
+  isApiErrorMessage?: boolean;
+  isMeta?: boolean;
+}
+
+/**
+ * Where to reopen a conversation so that it no longer ends in messages refused unanswered: the last
+ * message before them, or null when nothing came before. Undefined when it does not end in them:
+ * whatever was really said after one stays.
+ */
+export function pointBefore(
+  entries: readonly SessionStoreEntry[],
+  refused: readonly string[],
+): string | null | undefined {
+  const linked = entries.filter((e): e is LinkedEntry => typeof e['uuid'] === 'string');
+  const byUuid = new Map(linked.map((e) => [e.uuid, e]));
+  const above = (e: LinkedEntry) => byUuid.get(e.parentUuid ?? '');
+  const isMessage = (e: LinkedEntry) =>
+    (e.type === 'user' || e.type === 'assistant') && e.isApiErrorMessage !== true;
+
+  let first: LinkedEntry | undefined;
+  for (
+    let at = linked.filter((e) => e.isSidechain !== true).at(-1);
+    at !== undefined;
+    at = above(at)
+  ) {
+    if (refused.includes(at.uuid)) first = at;
+    else if (isMessage(at) && at.isMeta !== true) break;
+  }
+  if (first === undefined) return undefined;
+  let before = above(first);
+  while (before !== undefined && !isMessage(before)) before = above(before);
+  return before?.uuid ?? null;
 }
 
 /**

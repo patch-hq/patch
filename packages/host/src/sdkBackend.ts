@@ -205,6 +205,11 @@ export interface SdkRunOptions {
    */
   fork?: { throughNativeId: string | null } | undefined;
   /**
+   * Ids that what is about to be sent went under before, when it was refused unanswered. The
+   * session is reopened from before those copies, where the provider can, so the agent reads the message once.
+   */
+  leaveOut?: readonly string[] | undefined;
+  /**
    * The id the provider records this turn's user message under, for a provider
    * that takes one (`branching.userTurnIds`): Patch records it as the message's
    * `nativeRef`, so a side thread can keep the user's own turn.

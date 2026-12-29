@@ -449,7 +449,7 @@ describe('a Codex chat session over a real runner', () => {
     await current!.close('shutdown');
   }, 30000);
 
-  it('after the process is killed, sends again what the provider never took, under the same uuid, and does not report it cut off', async () => {
+  it('after the process is killed, sends again what the provider never took, and does not report it cut off', async () => {
     const ledger = ledgerAt();
     const s1 = chat(ledger, newSeen());
     await s1.send({ localId: 'a', content: 'one please' });
@@ -468,8 +468,9 @@ describe('a Codex chat session over a real runner', () => {
     const s2 = chat(ledger2, second);
     await s2.resume(undefined);
     await until(() => methods().length >= 1, 'the first message at the new app-server');
-    // This provider never named a session, so it holds nothing of "a": it is sent, once, under its own uuid.
-    expect(received()[0]?.params['clientUserMessageId']).toBe(messageUuid('a'));
+    // This provider never named a session, so it holds nothing of "a": it is sent, once, under a new uuid.
+    expect(JSON.stringify(received()[0]?.params)).toContain('one please');
+    expect(received()[0]?.params['clientUserMessageId']).not.toBe(messageUuid('a'));
     expect(runnerPid()).not.toBe(info.pid);
     release('one');
     release('two');

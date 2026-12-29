@@ -22,6 +22,7 @@ import type { Ledger, LedgerEntry, TurnMeta } from './ledger.js';
 import { isRestrictedEntry, messageUuid } from './ledger.js';
 import { specHash, type SessionSpec } from './spec.js';
 import { andThen, type MaybeAsync } from './maybeAsync.js';
+import { TurnFailedError } from '../providers/claude/limits.js';
 
 export type SessionState = 'closed' | 'starting' | 'busy' | 'idle';
 
@@ -51,6 +52,9 @@ export const TOKEN_EXPIRY_MARGIN_MS = 15 * 60 * 1000;
 export const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
 /** A stop the agent has not answered by now ends its process instead: Stop always ends the turn. */
 export const STOP_GRACE_MS = 15_000;
+
+/** What a turn fails with when the agent says it is done with a message it never began. */
+export const NEVER_RUN = 'The agent skipped this message without running it';
 
 export interface StartedProcess {
   provider: ProviderSession;
@@ -560,9 +564,17 @@ export class ChatSession {
         if (entry !== undefined) observer.started(entry);
         break;
       }
-      case 'completed':
+      case 'completed': {
+        const skipped = ledger.in('handed').find((e) => e.uuid === event.uuid);
+        if (skipped !== undefined) {
+          ledger.advance(event.uuid, 'started');
+          observer.started(skipped);
+          const error = new TurnFailedError(NEVER_RUN, undefined, false, true);
+          return this.handle(from, { type: 'failed', failure: { error } });
+        }
         ledger.advance(event.uuid, 'completed');
         break;
+      }
       case 'cancelled':
         ledger.advance(event.uuid, 'cancelled');
         break;

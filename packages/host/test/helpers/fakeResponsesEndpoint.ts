@@ -11,6 +11,8 @@ import type { AddressInfo } from 'node:net';
 
 export type ScriptedReply =
   | { text: string }
+  /** The request is turned away with this HTTP status. */
+  | { refused: number }
   | { call: { name: string; arguments: Record<string, unknown> } };
 
 export interface RecordedRequest {
@@ -73,6 +75,11 @@ export async function startFakeResponsesEndpoint(opts: {
       }
       if (req.method === 'POST' && path === '/responses') {
         const reply = opts.reply(body ?? {}, n++);
+        if ('refused' in reply) {
+          res.writeHead(reply.refused, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { type: 'usage_limit_reached', message: 'limit' } }));
+          return;
+        }
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
         const id = `resp_${n}`;
         let seq = 0;

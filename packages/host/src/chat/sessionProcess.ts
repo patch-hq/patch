@@ -78,7 +78,13 @@ export async function startProcess(
   host: ProcessHost,
   req: RunRequest,
   branch: ProcessBranch,
-  first: { uuid: string; fork: LedgerEntry['turn']['fork']; restricted: boolean },
+  first: {
+    uuid: string;
+    fork: LedgerEntry['turn']['fork'];
+    restricted: boolean;
+    /** What the messages it is started for went under before. */
+    pastUuids: readonly string[];
+  },
   abort: AbortController,
   accountId: string | undefined,
   survivor?: Survivor,
@@ -139,6 +145,7 @@ export async function startProcess(
     oauth,
     session,
     resumeId,
+    leaveOut: resumeId === undefined || fork !== undefined ? [] : first.pastUuids,
     turnIds: newSessionId !== undefined ? { promptId: first.uuid, newSessionId } : undefined,
     permissionMode,
     restricted,
@@ -152,7 +159,8 @@ export async function startProcess(
     host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
   const provider = await host.opts.sdkBackend.openChatSession(opts);
   // A provider that names its sessions itself says which one it opened.
-  const minted = newSessionId === undefined ? undefined : (provider.sessionId ?? newSessionId);
+  const opened = provider.sessionId ?? newSessionId;
+  const minted = opened === resumeId ? undefined : opened;
   return {
     provider,
     // A process continues the session it started or minted, so a message that follows it needs no new one.

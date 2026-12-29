@@ -98,6 +98,39 @@ describe('Retry of a failed turn', () => {
     t.daemon.shutdown();
   });
 
+  it('Continue runs a turn refused in a chat that already has a session', async () => {
+    const prompts: string[] = [];
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-carry-'))),
+      sdkBackend: withSessions({
+        run: (o): AsyncGenerator<SdkEnvelope> => {
+          prompts.push(o.prompt);
+          const go = prompts.length;
+          async function* gen(): AsyncGenerator<SdkEnvelope> {
+            if (go === 2) throw refused('The provider refused this request');
+            yield { type: 'assistant', content: 'done', sessionId: 's1' };
+            yield { type: 'result', sessionId: 's1' };
+          }
+          return gen();
+        },
+      }),
+      ...withAvailability(fakeAccountService()),
+      emit: () => undefined,
+      logger: pino({ level: 'silent' }),
+      generateChatId: () => 'chat-1',
+    });
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-carry-f-')));
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'one', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'two', localId: 'l2' });
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('errored'));
+    void daemon.sessionTurns.carryOn(chatId);
+    await vi.waitFor(() => expect(prompts).toEqual(['one', 'two', 'two']));
+    await vi.waitFor(() => expect(daemon.sessionTurns.isWorking(chatId)).toBe(false));
+    daemon.shutdown();
+  });
+
   it('is accepted once it is written down, not when an account can run it', async () => {
     const t = await failedTurn([]);
     let free!: () => void;
