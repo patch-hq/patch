@@ -50,7 +50,7 @@ describe('letting another app in', () => {
   it("the local administrator's routes take the secret and this machine, neither alone", async () => {
     rig = await callerRig();
     await rig.surface('mobile');
-    const elsewhere = [
+    const elsewhere: { headers?: Record<string, string>; remoteAddress?: string }[] = [
       { headers: { 'x-forwarded-for': '192.0.2.1' } },
       { headers: { [RELAY_MARKER.name]: RELAY_MARKER.value } },
       { remoteAddress: '203.0.113.5' },
