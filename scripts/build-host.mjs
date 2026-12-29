@@ -827,7 +827,7 @@ export async function buildHostArtifacts(opts = {}) {
     artifacts: artifacts.map(({ dir: _dir, ...rest }) => rest),
   };
   writeFileSync(join(outRoot, 'host-latest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  copyFileSync(join(DAEMON, 'installer', 'curl-install.sh'), join(outRoot, 'install.sh'));
+  copyFileSync(join(DAEMON, 'installer', 'curl-install.sh'), join(outRoot, 'install-host.sh'));
   return { outRoot, manifest, artifacts };
 }
 

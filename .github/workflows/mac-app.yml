@@ -117,7 +117,7 @@ jobs:
           github-token: ${{ github.token }}
       - run: |
           mv dist/host/host-latest-darwin-arm64.json dist/host/host-latest.json
-          cp packages/host/installer/curl-install.sh dist/host/install.sh
+          cp packages/host/installer/curl-install.sh dist/host/install-host.sh
       - name: Build the desktop app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
