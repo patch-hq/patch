@@ -41,9 +41,11 @@ check(!isPerson(sourcePid: 100, own: 100), "the helper's own event is not")
 
 do {
     var c = agentControl()
-    check(c.personInput(at: 1), "a person's event takes the computer from the agent")
-    check(!c.personInput(at: 1.1), "a second event in the same take over reports nothing")
+    c.personInput(at: 1)
+    check(c.phase == .agent && c.lastPerson == 1, "a person's event is noted and leaves the agent in control")
+    check(c.takeOver(), "Take over takes the computer from the agent")
     check(c.driver == .user, "the person has it after")
+    check(!c.takeOver(), "a second press reports nothing")
 }
 
 do {
@@ -52,7 +54,7 @@ do {
     check(c.phase == .agent && c.lastPerson == nil, "showing the same driver changes nothing")
     c.show(.user, now: 2)
     check(c.phase == .person, "the host taking over disarms")
-    check(!c.personInput(at: 3), "input while the host has taken over reports nothing")
+    check(!c.takeOver(), "a press once the host has taken over reports nothing")
 }
 
 do {
@@ -63,21 +65,25 @@ do {
 
 do {
     var c = agentControl()
-    _ = c.personInput(at: 10)
+    _ = c.takeOver()
+    c.personInput(at: 10)
     c.show(.agent, now: 10.2)
     check(c.isHandingBack && c.driver == .user, "hand back waits while input is recent")
     check(c.deadline() == 11.0, "it next looks one second after the last input")
-    check(!c.personInput(at: 10.8), "input during the wait reports nothing")
-    check(c.deadline() == 11.8, "and pushes the deadline back")
-    check(!c.elapse(now: 11.5) && c.isHandingBack, "too early to decide")
-    check(!c.elapse(now: 11.8) && c.phase == .agent, "still for a second: the agent has it")
+    c.personInput(at: 10.8)
+    check(c.deadline() == 11.8, "input during the wait pushes the deadline back")
+    c.elapse(now: 11.5)
+    check(c.isHandingBack, "too early to decide")
+    c.elapse(now: 11.8)
+    check(c.phase == .agent, "still for a second: the agent has it")
 }
 
 do {
     var c = Control(lastPerson: 99.5)
     c.show(.agent, now: 100)
     check(c.isHandingBack && c.deadline() == 100.5, "a first show right after the person's click waits for stillness")
-    check(!c.elapse(now: 100.5) && c.phase == .agent, "and the agent has it once they have been still for a second")
+    c.elapse(now: 100.5)
+    check(c.phase == .agent, "and the agent has it once they have been still for a second")
 }
 
 do {
@@ -94,25 +100,28 @@ do {
 
 do {
     var c = agentControl()
-    _ = c.personInput(at: 10)
+    _ = c.takeOver()
+    c.personInput(at: 10)
     c.show(.agent, now: 12)
     check(c.phase == .agent, "a person already still for a second hands back at once")
 }
 
 do {
     var c = agentControl()
-    _ = c.personInput(at: 10)
+    _ = c.takeOver()
+    c.personInput(at: 10)
     c.show(.agent, now: 10.1)
-    for t in stride(from: 10.5, through: 14.5, by: 0.5) { _ = c.personInput(at: t) }
+    for t in stride(from: 10.5, through: 14.5, by: 0.5) { c.personInput(at: t) }
     check(c.isHandingBack, "input keeps arriving: still waiting")
-    check(c.deadline() == 15.1, "the give-up time is five seconds after the request")
-    check(c.elapse(now: 15.1) && c.phase == .person, "five seconds on, the person keeps it and it is reported")
-    check(!c.elapse(now: 20), "nothing more to decide")
+    check(c.deadline() == 15.1, "the wait ends five seconds after the request")
+    c.elapse(now: 15.1)
+    check(c.phase == .agent && c.deadline() == nil, "five seconds on, the agent has it all the same")
 }
 
 do {
     var c = agentControl()
-    _ = c.personInput(at: 10)
+    _ = c.takeOver()
+    c.personInput(at: 10)
     c.show(.agent, now: 10.1)
     c.show(.user, now: 10.2)
     check(c.phase == .person && !c.isHandingBack, "taking over again ends the wait")
@@ -120,7 +129,8 @@ do {
 
 do {
     var c = agentControl()
-    _ = c.personInput(at: 10)
+    _ = c.takeOver()
+    c.personInput(at: 10)
     c.show(.agent, now: 10.1)
     c.show(.agent, now: 10.9)
     check(c.deadline() == 11.0, "asking again does not restart the wait")

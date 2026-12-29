@@ -70,8 +70,8 @@ export interface ScreenBanner {
   title: string;
 }
 
-/** What a person did at the computer: used its mouse or keyboard, or pressed a banner button. */
-export type PersonAction = 'input' | 'hand-back' | 'stop';
+/** The banner button a person pressed. Using the mouse or keyboard is not one: taking over is explicit. */
+export type PersonAction = 'take-over' | 'hand-back' | 'stop';
 
 /** What input is for: a control, where the mouse presses, or whatever has the keyboard. */
 export type ScreenAim = { ref: string } | { pointer: PointerRequest } | 'keyboard';
@@ -119,11 +119,11 @@ export interface ScreenDriver {
    */
   personLastSeenAt(): Promise<number | undefined>;
   /**
-   * Show who has the computer, on the computer, and start reporting what a person does there to
+   * Show who has the computer, on the computer, and start reporting the buttons pressed there to
    * `onPerson`; `null` clears both. Throws if it cannot be drawn. A change of `driver` to `agent`
-   * (or a first show with it) resolves once the person has been still for 1 second; if they are
-   * still active after 5, it reports `input` and then resolves. A platform with no banner does the
-   * same without drawing.
+   * (or a first show with it) resolves once the person has been still for 1 second, or after 5
+   * seconds if they have not. A platform with no banner does the same without drawing, and has
+   * nothing to report.
    */
   showSession(banner: ScreenBanner | null): Promise<void>;
   /** The one listener for `PersonAction`s, set once by the session's owner. */

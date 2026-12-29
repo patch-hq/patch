@@ -106,7 +106,7 @@ export interface Helper {
   close(): void;
 }
 
-const PERSON_ACTIONS: readonly string[] = ['input', 'hand-back', 'stop'];
+const PERSON_ACTIONS: readonly string[] = ['take-over', 'hand-back', 'stop'];
 
 interface Waiting {
   resolve: (v: unknown) => void;

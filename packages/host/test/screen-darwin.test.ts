@@ -195,14 +195,14 @@ describe('darwin screen driver session', () => {
   });
 
   it('passes the helper’s events to the one listener', () => {
-    let emit: (a: 'input') => void = () => {};
+    let emit: (a: 'take-over') => void = () => {};
     const d = createDarwinScreenDriver({
       logger: pino({ level: 'silent' }),
       helper: { onEvent: (l: typeof emit) => (emit = l) } as never,
     });
     const seen: string[] = [];
     d.onPerson((a) => seen.push(a));
-    emit('input');
-    expect(seen).toEqual(['input']);
+    emit('take-over');
+    expect(seen).toEqual(['take-over']);
   });
 });
