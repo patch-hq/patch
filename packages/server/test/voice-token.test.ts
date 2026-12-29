@@ -448,7 +448,7 @@ describe('POST /api/voice/token', () => {
       refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
       isHostOnline: () => true,
       hostProtocol: () => 21,
-      recordSessionHost: () => undefined,
+      recordSession: () => undefined,
       sessionIdFactory: () => 'fixed-session-id',
       jtiFactory: () => 'fixed-jti',
     });
