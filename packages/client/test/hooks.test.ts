@@ -65,10 +65,10 @@ describe('statusLine', () => {
       text: 'Offline',
     });
   });
-  it('says Updating for an announced server restart, with no version', () => {
+  it('names the server for an announced restart, with no version', () => {
     expect(statusLine({ ...down, updating: true, dialFailed: true }, null)).toEqual({
       kind: 'updating',
-      text: 'Updating',
+      text: 'Server updating…',
     });
   });
   it('says the server cannot be reached only once a dial has failed', () => {
@@ -76,8 +76,11 @@ describe('statusLine', () => {
     expect(statusLine(down, null)).toBeNull();
     expect(statusLine({ ...up, connection: 'connecting' }, away('offline'))).toBeNull();
   });
-  it('says Updating for a restarting chat host with the link up, in the same words', () => {
-    expect(statusLine(up, away('restarting'))).toEqual({ kind: 'updating', text: 'Updating' });
+  it('names the restarting chat host with the link up', () => {
+    expect(statusLine(up, away('restarting'))).toEqual({
+      kind: 'updating',
+      text: 'Studio updating…',
+    });
   });
   it('names the host only when the open chat host is offline', () => {
     expect(statusLine(up, away('offline'))).toEqual({

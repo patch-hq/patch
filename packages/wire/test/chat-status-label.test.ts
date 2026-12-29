@@ -18,7 +18,7 @@ describe('chatStatusLabel', () => {
         awaySince: 1,
         hostName,
       })?.text,
-    ).toBe('Updating');
+    ).toBe('Mac updating…');
     expect(chatStatusLabel({ state: 'queued_offline', since: 0 })?.text).toBe('Waiting');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'auth' })?.text).toBe('Failed');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'held_message_expired' })).toEqual({
@@ -30,7 +30,7 @@ describe('chatStatusLabel', () => {
     const held = { state: 'queued_offline' as const, since: 0, awaySince: 1, hostName: 'Mac' };
     expect(chatStatusLabel({ ...held, away: 'restarting' })).toEqual({
       kind: 'updating',
-      text: 'Updating',
+      text: 'Mac updating…',
     });
     expect(chatStatusLabel({ ...held, away: 'offline' })).toEqual({
       kind: 'offline',
@@ -64,7 +64,7 @@ describe('status line words', () => {
   it('is one fixed wording, with no version or estimate', () => {
     expect(STATUS_LINE_WORDS).toEqual({
       offline: 'Offline',
-      updating: 'Updating',
+      serverUpdating: 'Server updating…',
       cantReach: 'Can’t reach Patch',
     });
     expect(lastSeenPhrase('16:41')).toBe('Last seen 16:41');
