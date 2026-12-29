@@ -65,6 +65,10 @@ export class ReminderSchedule {
     return this.held.get(chatId);
   }
 
+  chatIds(): string[] {
+    return [...this.held.keys()];
+  }
+
   put(told: Told): void {
     this.hold(told);
     this.saved(this.deps.db.write(NEEDS_YOU.put, { ...told, asks: JSON.stringify(told.asks) }));

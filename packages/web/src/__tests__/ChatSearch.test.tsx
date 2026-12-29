@@ -379,6 +379,27 @@ describe('sidebar chat search', () => {
     expect(hitIds()).toHaveLength(200);
   });
 
+  it('sorts by the key and direction picked, keeps it for the next query, and drops it on close', async () => {
+    search.mockResolvedValue(response({ hits: [hit({ chatId: 'a' })] }));
+    renderSidebar();
+    type('bus');
+    await settle();
+    expect(search.mock.lastCall![1].sort).toEqual({ by: 'relevance', dir: 'desc' });
+    fireEvent.click(screen.getByTestId('cq-sort-trigger'));
+    expect(screen.queryByTestId('cq-dir-asc')).toBeNull();
+    fireEvent.click(screen.getByTestId('cq-sort-updated'));
+    fireEvent.click(screen.getByTestId('cq-dir-asc'));
+    await settle();
+    expect(search.mock.lastCall![1].sort).toEqual({ by: 'updated', dir: 'asc' });
+    expect(screen.getByTestId('cq-sort-trigger')).toHaveTextContent('Updated, oldest');
+    type('buses');
+    await settle();
+    expect(search.mock.lastCall![0]).toBe('buses');
+    expect(search.mock.lastCall![1].sort).toEqual({ by: 'updated', dir: 'asc' });
+    act(() => useUiStore.getState().closeSearch());
+    expect(useUiStore.getState().searchSort.by).toBe('relevance');
+  });
+
   it('Escape closes the field, clears the query and chips, and brings the chat list back', async () => {
     search.mockResolvedValue(response());
     useChatStore.getState().hydrate([chat({ chatId: 'c1', name: 'kept' })]);

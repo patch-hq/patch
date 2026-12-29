@@ -18,7 +18,7 @@ import {
 const ASK = { id: 'q1', label: 'MacBook', kind: 'p256' as const, expiresAt: Date.now() + 60_000 };
 
 const stateOf = (enrolled: boolean) => ({
-  protocol: 33 as const,
+  protocol: 34 as const,
   required: true,
   setUp: true,
   broken: false,

@@ -18,6 +18,7 @@ import {
   type ClaudeBedrock,
   bedrockAtCap,
   bedrockCapResetsAt,
+  SESSION_HISTORY_PROTOCOL,
 } from '@patch/wire';
 import { type SettingsStore } from './store.js';
 
@@ -295,6 +296,11 @@ export class Snapshots {
     const settings = this.store.current();
     if ((this.store.opts.hostProtocol(hostId) ?? 0) < NAMES_ASKING_CHAT_PROTOCOL) {
       settings.agentsControlChats = false;
+    }
+    // A host below SESSION_HISTORY_PROTOCOL reads settings strictly and would refuse a key it does not know.
+    const settingsForHost: Partial<typeof settings> = settings;
+    if ((this.store.opts.hostProtocol(hostId) ?? 0) < SESSION_HISTORY_PROTOCOL) {
+      delete settingsForHost.archivedSessionHistoryDays;
     }
     const header = {
       type: 'settings.snapshot' as const,

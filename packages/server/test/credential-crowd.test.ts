@@ -8,8 +8,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { CredentialBroker, CredentialUnanswered } from '../../host/src/credentialBroker.js';
+import { createServerAsks, type ServerAsks } from '../../host/src/server-asks.js';
 import { SharedSettingsService } from '../src/shared-settings/service.js';
 import { memoryKeyStore } from './helpers/key-store.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const LIMIT = 600;
 const URL_SLOW = 'https://slow.example.com/mcp';
@@ -18,6 +20,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let dir: string;
 let service: SharedSettingsService;
 let broker: CredentialBroker;
+let serverAsks: ServerAsks;
 /** Round trip to the server, split either side of it. */
 let netMs = 10;
 /** What one renewal of an MCP sign-in takes at the server (its call to the provider). */
@@ -33,6 +36,7 @@ beforeEach(() => {
   service = new SharedSettingsService({
     hostName: (id) => id,
     hostGone: (id) => `${id} is offline`,
+    hostAsks: hostAsksWithNoHost(),
     dataDir: dir,
     keyStore: memoryKeyStore(dir),
     sendToHost: (_hostId, event: WireEvent) => {
@@ -52,17 +56,19 @@ beforeEach(() => {
     },
   });
   service.setProviderKey('groq', 'gsk_fake_groq_key_for_tests_1234');
-  broker = new CredentialBroker({
-    hostId: 'd1',
-    isOnline: () => linkUp,
-    logger: { info: () => undefined, warn: () => undefined },
-    timeoutMs: LIMIT,
-    send: (event) => {
-      setTimeout(() => {
-        if (linkUp) service.handleHostEvent(event, 'd1');
-      }, netMs / 2);
+  const logger = { info: () => undefined, warn: () => undefined };
+  serverAsks = createServerAsks({
+    logger,
+    link: {
+      isLinkOnline: () => linkUp,
+      send: (event) => {
+        setTimeout(() => {
+          if (linkUp) service.handleHostEvent(event, 'd1');
+        }, netMs / 2);
+      },
     },
   });
+  broker = new CredentialBroker({ hostId: 'd1', asks: serverAsks, logger, timeoutMs: LIMIT });
 });
 afterEach(() => {
   broker.close();
@@ -118,6 +124,7 @@ describe('a crowd of credential asks against the real server', () => {
     await sleep(3);
     // The link drops with answers on their way, and comes back.
     linkUp = false;
+    serverAsks.gone({ at: Date.now(), cause: 'unexplained', code: 1006 });
     await sleep(netMs * 2);
     linkUp = true;
     broker.connected();

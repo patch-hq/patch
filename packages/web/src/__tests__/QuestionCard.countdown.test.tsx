@@ -44,7 +44,9 @@ function entry(over: Partial<ChatEventEntry> = {}): ChatEventEntry {
 }
 
 function renderCard(over: Partial<ChatEventEntry> = {}) {
-  return render(<QuestionCard entry={entry(over)} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+  return render(
+    <QuestionCard chatId="c1" entry={entry(over)} onAnswer={vi.fn()} onCancel={vi.fn()} />,
+  );
 }
 
 /** The arc's remaining fraction, read back off the dash offset it was drawn with. */

@@ -18,11 +18,11 @@ class FakeHost extends InProcessHostLink {
   constructor(private readonly respond: (e: Req) => Omit<Res, 'type' | 'requestId' | 'hostId'>) {
     super();
   }
-  override sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
-    super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.mcp_app.request') return;
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (event.type !== 'patch.mcp_app.request') return sent;
     this.asked.push(event);
-    this.emit(
+    void this.emit(
       {
         type: 'patch.mcp_app.response',
         requestId: event.requestId,
@@ -31,6 +31,7 @@ class FakeHost extends InProcessHostLink {
       },
       hostId,
     );
+    return sent;
   }
 }
 

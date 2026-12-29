@@ -8,7 +8,8 @@
 //                                                own run leaves out
 //   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
 //                                                unit tests this diff can affect, and
-//                                                the browser specs it changes
+//                                                the browser specs it changes or that open a
+//                                                file it changes
 //
 // Each slice is {name, layers, packages, tests, shard, specs, unitShard, system, phone}: the verify.mjs
 // --layers, --packages and --unit-shard it runs, the test files it runs of other packages
@@ -28,6 +29,8 @@
 // in around them.
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path/posix';
 import { affectedTests, reachesAll, repoGraph, suiteSizes } from './affected-tests.mjs';
 import { browserSpecs } from './lib/browser-share.mjs';
 import { isMain } from './lib/is-main.mjs';
@@ -80,14 +83,20 @@ export function browserSlices() {
 const E2E = 'packages/web/e2e/';
 
 /**
- * The browser specs a PR adds or changes, which run before it merges; the rest of the layer
+ * The browser specs a PR adds or changes, and those that open a file it changes by its path (the
+ * desktop app's first page, the website), which run before it merges; the rest of the layer
  * waits for the release. More than a runner's share of them is run as the whole layer.
  *
  * @param {string[]} changed every path in the diff
  * @param {string[]} specs every browser spec there is (browser-share.mjs)
+ * @param {(path: string) => string} read a spec's text
  */
-export function changedSpecSlices(changed, specs) {
-  const mine = specs.filter((spec) => changed.includes(`${E2E}${spec}`));
+export function changedSpecSlices(changed, specs, read) {
+  const opens = (path) =>
+    [...read(path).matchAll(/['"`]((?:\.\.\/)+[^'"`\n]+)['"`]/g)].some(([, to]) =>
+      changed.includes(join(dirname(path), to)),
+    );
+  const mine = specs.filter((spec) => changed.includes(E2E + spec) || opens(E2E + spec));
   if (mine.length === 0) return [];
   if (mine.length > specs.length / BROWSER_SHARDS) return browserSlices();
   return [
@@ -127,6 +136,7 @@ const SUITE_SECONDS = {
   '@patch/web': 452,
   '@patch/host': 349,
   '@patch/mobile': 300,
+  '@patch/client': 120,
 };
 const REST_SECONDS = 120;
 const SLICE_SECONDS = 420;
@@ -150,7 +160,7 @@ export function prSlices(affected, sizes, rest) {
   if (files.length === 0) return [...unitSlices([...whole, ...rest]), CHECKS];
 
   // The small packages ride with a suite that is on the shared runner, or else with the files.
-  const shared = whole.includes('@patch/mobile');
+  const shared = whole.some((suite) => !(suite in OWN_RUNNERS));
   const extra = shared || rest.length === 0 ? 0 : REST_SECONDS;
   const total = files.reduce((sum, f) => sum + f.seconds, extra);
   const n = Math.ceil(total / SLICE_SECONDS);
@@ -255,9 +265,10 @@ function planFor(base) {
       `${suite} ${tests === 'all' ? sizes[suite] : tests.length} of ${sizes[suite]}`,
   );
   const cause = changed.find(reachesAll);
+  const read = (path) => readFileSync(path, 'utf8');
   return [
     `${cause ? `everything, for ${cause}` : `${changed.length} changed file(s)`}: ${counts.join(', ')}; whole: ${rest.join(', ') || 'none'}`,
-    [...changedSpecSlices(changed, browserSpecs(E2E)), ...prSlices(affected, sizes, rest)],
+    [...changedSpecSlices(changed, browserSpecs(E2E), read), ...prSlices(affected, sizes, rest)],
   ];
 }
 

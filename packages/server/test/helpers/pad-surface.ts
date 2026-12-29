@@ -19,14 +19,15 @@ export async function actAsPadSurface(
     const editor = (): any => document.getElementById('pad-editor')?.contentWindow ?? window;
     window.addEventListener('message', (e: any) => {
       if (e.source !== editor() || !e.data) return;
-      if (e.data.type === 'pad:state') editor().postMessage({ type: 'pad:host', send: true }, '*');
+      if (e.data.type === 'pad:state')
+        editor().postMessage({ type: 'pad:host', send: true, message: true }, '*');
       if (e.data.type !== 'pad:send') return;
       const batch = e.data.batch;
       window
         .fetch(`/api/pads/${e.data.id}/send`, {
           method: 'POST',
           headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ id: batch }),
+          body: JSON.stringify({ id: batch, message: e.data.message }),
         })
         .then(
           (r: any) =>

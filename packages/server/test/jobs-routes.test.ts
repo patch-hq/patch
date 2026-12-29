@@ -17,6 +17,7 @@ import { JobLogs, JOB_LOG_MAX_LIMIT } from '../src/jobs/logs.js';
 import { JobListEntry, JobWithCounts } from '../src/jobs/types.js';
 import type { JobsInterface, Job, JobCreateBody, JobPatchBody } from '../src/jobs/types.js';
 import { observe } from './helpers/observe.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -773,6 +774,7 @@ describe('jobs REST routes', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
     registerJobRoutes(app, {
+      hostAsks: hostAsksWithNoHost(),
       logger: silentLogger,
       registry,
       jobs: store,
@@ -830,6 +832,7 @@ describe('jobs REST routes', () => {
       const app = Fastify();
       registerCallerAuthority(app, registry);
       registerJobRoutes(app, {
+        hostAsks: hostAsksWithNoHost(),
         logger: silentLogger,
         roster: { get: async () => undefined } as never,
         registry,
@@ -902,6 +905,7 @@ describe('jobs REST routes', () => {
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
       });
       registerJobRoutes(app, {
+        hostAsks: hostAsksWithNoHost(),
         logger: silentLogger,
         registry,
         jobs: store,
@@ -1159,6 +1163,7 @@ describe('jobs REST routes', () => {
       registerCallerAuthority(app, registry);
       const { JobLogs } = await import('../src/jobs/logs.js');
       registerJobRoutes(app, {
+        hostAsks: hostAsksWithNoHost(),
         logger: silentLogger,
         registry,
         jobs,

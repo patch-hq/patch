@@ -6,7 +6,7 @@
     android:orientation="vertical"
     android:padding="12dp">
   <LinearLayout
-      android:id="@+id/unread_header"
+      android:id="@+id/list_header"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:gravity="center_vertical"
@@ -29,7 +29,7 @@
         android:importantForAccessibility="no"
         android:src="@drawable/widget_dot" />
     <TextView
-        android:id="@+id/unread_count"
+        android:id="@+id/list_count"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
@@ -45,13 +45,14 @@
       android:background="@drawable/widget_rows_bg"
       android:clipToOutline="true">
     <ListView
-        android:id="@+id/unread_list"
+        android:id="@+id/list_rows"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:divider="@color/home_rule"
-        android:dividerHeight="1dp" />
+        android:dividerHeight="1dp"
+        android:paddingHorizontal="12dp" />
     <TextView
-        android:id="@+id/unread_empty"
+        android:id="@+id/list_message"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"

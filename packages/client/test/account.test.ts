@@ -108,7 +108,7 @@ describe('notifications', () => {
 });
 
 describe('account events', () => {
-  it('own the four lists the server re-sends whole', () => {
+  it('own the lists the server re-sends whole, and the devices asking to approve', () => {
     const handlers = new Map<string, (event: never) => void>();
     registerAccountStateEvents({
       own: (type: string, h: never) => handlers.set(type, h),
@@ -116,6 +116,8 @@ describe('account events', () => {
     } as never as Connection);
     expect([...handlers.keys()].sort()).toEqual([
       'cards.changed',
+      'check.device_requested',
+      'check.device_resolved',
       'notifications.changed',
       'settings.changed',
       'timers.changed',

@@ -1,3 +1,4 @@
+import type { HostAsks } from '../host-asks.js';
 import { type McpOAuthOps } from '../mcp-oauth.js';
 import { refreshOpenAI, refreshClaude } from '../provider-refresh.js';
 import { type Logger } from 'pino';
@@ -29,12 +30,17 @@ export interface ValidateOpenAIKey {
   (key: string): Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
+/** The surface id settings frames to hosts are sent under. */
+export const SETTINGS_SURFACE = 'shared-settings';
+
 export interface SharedSettingsOptions {
   dataDir: string;
   /** Where this account's secrets key is kept, outside `dataDir`. */
   keyStore: AccountKeyStore;
   /** Send one frame to one host. */
   sendToHost: (hostId: string, event: WireEvent) => void;
+  /** Asks a host something and waits for its answer (the AWS profile check). */
+  hostAsks: Pick<HostAsks, 'ask'>;
   /** Hosts that are connected right now. */
   onlineHostIds: () => string[];
   /** The wire protocol an online host said in its hello. */

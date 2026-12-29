@@ -235,18 +235,22 @@ describe('GET /api/folders/browse', () => {
     ) {
       super();
     }
-    override send(surfaceId: string, event: WireEvent): void {
-      super.send(surfaceId, event);
+    override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+      const sent = super.sendTo(hostId, surfaceId, event);
       if (event.type === 'patch.folders.browse.request') {
         const r = this.respond(event);
-        if (r === null) return; // simulate the host never answering (timeout)
-        this.emit({
-          type: 'patch.folders.browse.response',
-          hostId: 'd1',
-          requestId: event.requestId,
-          ...r,
-        } as Extract<WireEvent, { type: 'patch.folders.browse.response' }>);
+        if (r === null) return sent; // simulate the host never answering (timeout)
+        void this.emit(
+          {
+            type: 'patch.folders.browse.response',
+            hostId,
+            requestId: event.requestId,
+            ...r,
+          } as Extract<WireEvent, { type: 'patch.folders.browse.response' }>,
+          hostId,
+        );
       }
+      return sent;
     }
   }
 
@@ -435,13 +439,16 @@ describe('GET /api/folders/browse', () => {
     const hostLink = new FakeBrowseHost(() => ({ ok: true, entries: [] }));
     const built = await buildAll({ logger: false, registry, hostLink });
     try {
-      await hostLink.emit({
-        type: 'patch.folders.browse.response',
-        hostId: 'd1',
-        requestId: 'never-requested',
-        ok: true,
-        entries: [],
-      });
+      await hostLink.emit(
+        {
+          type: 'patch.folders.browse.response',
+          hostId: 'd1',
+          requestId: 'never-requested',
+          ok: true,
+          entries: [],
+        },
+        'd1',
+      );
       const res = await built.app.inject({
         method: 'GET',
         url: '/api/folders/browse?hostId=d1',

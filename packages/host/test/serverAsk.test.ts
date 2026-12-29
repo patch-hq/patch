@@ -3,19 +3,16 @@ import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import pino from 'pino';
 import { FrameRouter } from '../src/link/router.js';
 import { createServerAsk } from '../src/serverAsk.js';
+import { serverAsksRig } from './helpers/server-asks.js';
 
 class Refused extends Error {}
 
 function harness(online = true) {
-  const sent: WireEvent[] = [];
-  const ask = createServerAsk({
-    send: (e) => sent.push(e),
-    isLinkOnline: () => online,
-    refusal: (m) => new Refused(m),
-  });
-  // Replies reach the asks the way the link delivers them: through the router and serverAsk's own frames.
+  const { asks, sent } = serverAsksRig({ online });
+  const ask = createServerAsk({ asks, refusal: (m) => new Refused(m) });
+  // Replies reach the asks the way the link delivers them: through the router and the owner's frames.
   const router = new FrameRouter('h1', pino({ level: 'silent' }), () => undefined);
-  router.attach({ open: ask.frames, hostScoped: {} });
+  router.attach({ open: asks.frames, hostScoped: {} });
   const deliver = (event: WireEvent) => router.route(event, () => undefined);
   return { ask, sent, deliver };
 }

@@ -8,12 +8,15 @@ export function QueryMenu({
   label,
   testId,
   active = false,
+  align,
   children,
 }: {
   label: string;
   testId: string;
   /** Drawn as in use, e.g. a filter is set. */
   active?: boolean;
+  /** Which edge of the button the pop-up lines up with. */
+  align?: 'start' | 'end';
   children: (close: () => void) => ReactNode;
 }): JSX.Element {
   return (
@@ -24,6 +27,7 @@ export function QueryMenu({
         'data-testid': `${testId}-trigger`,
       }}
       popup="dialog"
+      align={align}
       popupClassName="cq-popup"
       popupTestId={`${testId}-popup`}
       trigger={

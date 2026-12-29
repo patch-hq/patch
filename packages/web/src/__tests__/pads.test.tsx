@@ -229,7 +229,7 @@ describe('PadPane', () => {
     const ask = (source: Window) =>
       window.dispatchEvent(
         new MessageEvent('message', {
-          data: { type: 'pad:send', id: 'care', batch: 'abcdef012345' },
+          data: { type: 'pad:send', id: 'care', batch: 'abcdef012345', message: 'Bigger' },
           source,
         }),
       );
@@ -240,7 +240,7 @@ describe('PadPane', () => {
     await waitFor(() =>
       expect(sent).toHaveBeenCalledWith({ type: 'pad:sent', batch: 'abcdef012345', ok: true }, '*'),
     );
-    expect(send.mock.calls).toEqual([['care', 'abcdef012345']]);
+    expect(send.mock.calls).toEqual([['care', 'abcdef012345', 'Bigger']]);
     other.remove();
   });
   it('says why when the pad’s screens cannot be read, instead of a blank frame', async () => {

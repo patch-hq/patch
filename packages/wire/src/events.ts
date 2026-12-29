@@ -2777,6 +2777,9 @@ export const HostHealthEvent = z
     memAvailableBytes: z.number().int().gte(0).optional(),
     swapTotalBytes: z.number().int().gte(0).optional(),
     swapUsedBytes: z.number().int().gte(0).optional(),
+    /** The disk the host keeps its work on; absent when the host cannot measure it. */
+    diskTotalBytes: z.number().int().gte(0).optional(),
+    diskFreeBytes: z.number().int().gte(0).optional(),
     load1: z.number().gte(0),
     cpuCount: z.number().int().gte(1),
     /** Worst delay of the host process's own event loop since the last report. */
@@ -2787,6 +2790,20 @@ export const HostHealthEvent = z
   })
   .strict();
 export type HostHealthEvent = z.infer<typeof HostHealthEvent>;
+
+/**
+ * One resource a host is running short of (spec/03 § Host health). `usedPercent`
+ * is whole percent for memory and disk; for cpu it is the load per core times
+ * 100. `critical` is memory so short the host holds new turns.
+ */
+export const HostStrainItem = z
+  .object({
+    resource: z.enum(['disk', 'memory', 'cpu']),
+    usedPercent: z.number().int().gte(0),
+    critical: z.boolean().optional(),
+  })
+  .strict();
+export type HostStrainItem = z.infer<typeof HostStrainItem>;
 
 /**
  * Host → server: one backend's credential on one host is missing or expired
@@ -3373,6 +3390,8 @@ export const SharedSettings = z
     providerSettings: z.record(z.string(), z.record(z.string(), z.number())),
     /** Days of inactivity after which a host deletes a chat's log and removes its clean, fully pushed agent worktrees, at startup. Patch's own, separate from Claude Code's setting. 0 means never: nothing is deleted. */
     cleanupPeriodDays: z.number().int().min(0).max(3650),
+    /** Days an archived chat keeps the provider's own session data (its memory of the chat) before a host clears it, at startup. Patch's record of the chat is always kept. 0 means forever: nothing is cleared. */
+    archivedSessionHistoryDays: z.number().int().min(0).max(3650).default(0),
     /** Which of the AI jobs Patch runs on its own are on (spec/02 § Automatic AI jobs). Written whole. */
     autoJobs: AutoJobSettings,
     /**
@@ -3702,6 +3721,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   permissionModeDefault: 'auto',
   providerSettings: {},
   cleanupPeriodDays: DEFAULT_CLEANUP_PERIOD_DAYS,
+  archivedSessionHistoryDays: 0,
   autoJobs: { ...DEFAULT_AUTO_JOBS },
   snoozeMorningHour: 9,
   snoozeEveningHour: 17,
@@ -4591,7 +4611,7 @@ export const HostInfoEvent = z
     compat: CompatVerdict.optional(),
     /** This host can take a call from another host and let one go (spec/07 § Switching a call's chat). */
     callMoves: z.boolean().optional(),
-    /** Screen control's mode on this host. Absent from a host before protocol 33, which counts as on (spec/10 § Device check). */
+    /** Screen control's mode on this host. Absent from a host before protocol 34, which counts as on (spec/10 § Device check). */
     screenMode: ScreenMode.optional(),
     /** The PATH chats run with: resolving, resolved, or why it could not be read. */
     userEnv: UserEnvState.optional(),
@@ -4748,6 +4768,8 @@ export const HostInfoEvent = z
     awsProfiles: z.array(AwsProfileInfo).optional(),
     /** The folder each fixed-id chat (the Manager) runs in on this host by default: its own, under its own HOME. */
     chatFolders: z.record(z.string(), z.string()).optional(),
+    /** Server-owned: what this host is short of right now, from its health reports. Absent when nothing is. */
+    strain: z.array(HostStrainItem).optional(),
   })
   .strict();
 export type HostInfoEvent = z.infer<typeof HostInfoEvent>;
@@ -9574,6 +9596,76 @@ export const PatchFoldersBrowseResponseEvent = z
 export type PatchFoldersBrowseResponseEvent = z.infer<typeof PatchFoldersBrowseResponseEvent>;
 
 // ---------------------------------------------------------------------------
+// Session history RPC (spec/02-host.md § Session history): server → host.
+//
+// A provider keeps its own per-chat session data (for Claude Code, its transcripts and the files written
+// beside them) under the chat's dir on the host. `patch.session_history.request` asks the host that holds
+// it how much there is (`sizes`, split by the chat's status), or to clear it (`clear`, by scope). Patch's
+// own record of a chat is never touched: a cleared chat stays readable, but resuming it ends in the
+// lost-session path. requestId-correlated like `patch.folders.browse.*`.
+
+export const SessionHistoryScope = z.enum(['archived', 'archived-and-errored', 'all-idle']);
+export type SessionHistoryScope = z.infer<typeof SessionHistoryScope>;
+
+const ByteCount = z.number().int().nonnegative();
+
+/** Bytes of provider session data on a host, by the status of the chat that holds it, and how many chats' data could not be read. */
+export const SessionHistorySizes = z
+  .object({ active: ByteCount, archived: ByteCount, errored: ByteCount, unreadable: ByteCount })
+  .strict();
+export type SessionHistorySizes = z.infer<typeof SessionHistorySizes>;
+
+/** A chat whose session data was left in place: still in use, or clearing it failed. */
+export const SessionHistorySkip = z
+  .object({
+    chatId: z.string().min(1),
+    reason: z.enum(['in_use', 'failed']),
+    message: z.string().optional(),
+  })
+  .strict();
+export type SessionHistorySkip = z.infer<typeof SessionHistorySkip>;
+
+export const SessionHistoryCleared = z
+  .object({
+    bytesFreed: ByteCount,
+    chatsCleared: z.number().int().nonnegative(),
+    skipped: z.array(SessionHistorySkip),
+  })
+  .strict();
+export type SessionHistoryCleared = z.infer<typeof SessionHistoryCleared>;
+
+export const PatchSessionHistoryRequestEvent = z
+  .object({
+    type: z.literal('patch.session_history.request'),
+    requestId: z.string().min(1),
+    ...hostIdField,
+    ...forSurfaceIdField,
+    op: z.enum(['sizes', 'clear']),
+    /** Which chats to clear. Required for `clear`, absent for `sizes`. */
+    scope: SessionHistoryScope.optional(),
+  })
+  .strict();
+export type PatchSessionHistoryRequestEvent = z.infer<typeof PatchSessionHistoryRequestEvent>;
+
+export const PatchSessionHistoryResponseEvent = z
+  .object({
+    type: z.literal('patch.session_history.response'),
+    requestId: z.string().min(1),
+    ...hostIdField,
+    ok: z.boolean(),
+    /** Answer to `sizes`. */
+    sizes: SessionHistorySizes.optional(),
+    /** Answer to `clear`. */
+    cleared: SessionHistoryCleared.optional(),
+    error: z
+      .object({ code: z.enum(['invalid', 'internal']), message: z.string() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PatchSessionHistoryResponseEvent = z.infer<typeof PatchSessionHistoryResponseEvent>;
+
+// ---------------------------------------------------------------------------
 // Files (spec/03 § Files): one service by absolute path on the host that owns
 // the disk. Nothing is relative to a chat. The host's user can already open a
 // shell, which reaches every file they can, so the service is not confined to
@@ -11396,6 +11488,14 @@ export const NotifyActions = z
   .strict();
 export type NotifyActions = z.infer<typeof NotifyActions>;
 
+/** What a chat that needs the user asks first (`GET /api/chats/asks`). `notice` goes back with an answer to it. */
+export interface WaitingAsk {
+  chatId: string;
+  line: string;
+  notice: string;
+  actions?: NotifyActions;
+}
+
 export const NotifyEvent = z
   .object({
     type: z.literal('notify'),
@@ -12008,6 +12108,7 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'patch.recurrence.translate.request',
   'patch.terminal.open',
   'patch.folders.browse.request',
+  'patch.session_history.request',
   'patch.host_files.request',
   'patch.host_files.open',
   'patch.mcp_app.request',
@@ -12293,6 +12394,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchRecurrenceTranslateResponseEvent,
   PatchFoldersBrowseRequestEvent,
   PatchFoldersBrowseResponseEvent,
+  PatchSessionHistoryRequestEvent,
+  PatchSessionHistoryResponseEvent,
   PatchHostFilesRequestEvent,
   PatchHostFilesResponseEvent,
   PatchHostFilesOpenEvent,
@@ -12673,6 +12776,8 @@ export const EVENT_SCHEMAS = {
   'patch.recurrence.translate.response': PatchRecurrenceTranslateResponseEvent,
   'patch.folders.browse.request': PatchFoldersBrowseRequestEvent,
   'patch.folders.browse.response': PatchFoldersBrowseResponseEvent,
+  'patch.session_history.request': PatchSessionHistoryRequestEvent,
+  'patch.session_history.response': PatchSessionHistoryResponseEvent,
   'patch.host_files.request': PatchHostFilesRequestEvent,
   'patch.host_files.response': PatchHostFilesResponseEvent,
   'patch.host_files.open': PatchHostFilesOpenEvent,
@@ -13078,6 +13183,8 @@ export const EVENT_DIRECTIONS = {
   'patch.recurrence.translate.response': HOST_TO_SERVER,
   'patch.folders.browse.request': SERVER_TO_HOST,
   'patch.folders.browse.response': HOST_TO_SERVER,
+  'patch.session_history.request': SERVER_TO_HOST,
+  'patch.session_history.response': HOST_TO_SERVER,
   'patch.host_files.request': SERVER_TO_HOST,
   'patch.host_files.response': HOST_TO_SERVER,
   'patch.host_files.open': SURFACE_TO_HOST,

@@ -53,7 +53,7 @@ async function open(page: Page, origin = ''): Promise<void> {
       window as never as { __presenceStore: { getState(): { setServerProtocol(n: number): void } } }
     ).__presenceStore
       .getState()
-      .setServerProtocol(33);
+      .setServerProtocol(34);
   });
 }
 
@@ -265,7 +265,7 @@ test('an address that is an IP cannot check: it says so and only Deny works', as
   await ask(page);
   await seed(page, {
     server: {
-      protocol: 33,
+      protocol: 34,
       required: true,
       setUp: false,
       broken: false,
@@ -313,7 +313,7 @@ test('Linked devices says how each one approves', async ({ page }) => {
   });
   await seed(page, {
     server: {
-      protocol: 33,
+      protocol: 34,
       required: true,
       setUp: true,
       broken: false,

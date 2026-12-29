@@ -52,13 +52,20 @@
   // Send becomes a chat turn, so it goes by the Patch surface framing this page, which holds
   // the credential; this page's link can only record changes.
   var hostSends = false;
+  var hostTakesMessages = false; // it passes on what was typed, not only the changes
   var awaitingHost = {};
-  function hostSend(batch) {
+  function canSend(message) {
+    return hostSends && (hostTakesMessages || !message);
+  }
+  function hostSend(body) {
     // No status: the batch stays queued and goes when a surface says it can send.
-    if (!hostSends) return Promise.reject(new Error('Update Patch to send'));
+    if (!canSend(body.message)) return Promise.reject(new Error('Update Patch to send'));
     return new Promise(function (resolve, reject) {
-      awaitingHost[batch] = { resolve: resolve, reject: reject };
-      window.parent.postMessage({ type: 'pad:send', id: slug, batch: batch }, '*');
+      awaitingHost[body.id] = { resolve: resolve, reject: reject };
+      window.parent.postMessage(
+        { type: 'pad:send', id: slug, batch: body.id, message: body.message },
+        '*',
+      );
     });
   }
   window.addEventListener('message', function (e) {
@@ -67,6 +74,7 @@
     if (d.type === 'pad:host') {
       var could = hostSends;
       hostSends = d.send === true;
+      hostTakesMessages = d.message === true;
       renderPanel();
       if (hostSends && !could) queue.flush();
       return;
@@ -78,7 +86,7 @@
     else waiting.reject(Object.assign(new Error(d.error), { status: d.status }));
   });
   function request(method, path, body) {
-    return path === '/send' ? hostSend(body.id) : api(method, path, body);
+    return path === '/send' ? hostSend(body) : api(method, path, body);
   }
   // Rejects with `status` set when the server answered, and without it when it did not.
   function api(method, path, body) {
@@ -627,151 +635,15 @@
   );
 
   // ---------- dictation ----------
-  // The mic on a note box. Recording and transcription live in Patch's own page
-  // (PadPane), which owns the mic permission and the API credential; this frame
-  // only asks it to start and stop and drops the words it sends back into the
-  // box. pointerdown is cancelled so the box keeps focus: a blur ends the note.
-  var dict = null;
-  function addMic(host, ta) {
-    var b = el('button', 'mic', host);
-    b.type = 'button';
-    b.title = 'Dictate';
-    b.setAttribute('aria-label', 'Dictate');
-    b.innerHTML =
-      '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-    b.addEventListener('pointerdown', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    });
-    b.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (dict && dict.ta === ta && dict.state === 'recording') {
-        dict.state = 'transcribing';
-        b.className = 'mic busy';
-        window.parent.postMessage({ type: 'pad:dictate', action: 'stop' }, '*');
-        return;
-      }
-      if (dict) return;
-      dict = { ta: ta, btn: b, state: 'recording', watch: watchInView(ta) };
-      b.className = 'mic rec';
-      window.parent.postMessage({ type: 'pad:dictate', action: 'start' }, '*');
-      ta.focus();
-    });
-    return b;
-  }
-  // Tell the app whether the note box being dictated into is inside this frame's
-  // viewport: scrolled out of sight, its dictation shows in the pop-up instead.
-  function watchInView(ta) {
-    if (typeof IntersectionObserver === 'undefined') return null;
-    var io = new IntersectionObserver(function (entries) {
-      var last = entries[entries.length - 1];
-      if (last)
-        window.parent.postMessage(
-          { type: 'pad:dictate-visible', visible: last.isIntersecting },
-          '*',
-        );
-    });
-    io.observe(ta);
-    return io;
-  }
-  function micOff() {
-    if (!dict) return;
-    if (dict.watch) dict.watch.disconnect();
-    window.parent.postMessage({ type: 'pad:dictate', action: 'cancel' }, '*');
-    dict.btn.className = 'mic';
-    dict = null;
-  }
-  // A note that ends (Enter, a click elsewhere) while its dictation is still in
-  // flight must not throw the words away: the recording is stopped, the box
-  // waits, and the note is saved once the words are in it. Returns true when it
-  // is waiting. Only Escape discards a dictation.
-  function endWhenWordsLand(ta, end) {
-    if (!dict || dict.ta !== ta) return false;
-    if (dict.state === 'recording') {
-      dict.state = 'transcribing';
-      dict.btn.className = 'mic busy';
-      window.parent.postMessage({ type: 'pad:dictate', action: 'stop' }, '*');
-    }
-    dict.then = end;
-    return true;
-  }
-  function insertWords(ta, t) {
-    var a = ta.selectionStart,
-      z = ta.selectionEnd,
-      v = ta.value;
-    var lead = a > 0 && !/\s$/.test(v.slice(0, a)) ? ' ' : '';
-    ta.value = v.slice(0, a) + lead + t + v.slice(z);
-    ta.selectionStart = ta.selectionEnd = a + lead.length + t.length;
-    ta.focus();
-  }
-  window.addEventListener('message', function (e) {
-    var d = e.data;
-    if (e.source !== window.parent || !d) return;
-    if (d.type === 'pad:chord') {
-      dictChord = { alt: !!d.alt, shift: !!d.shift, code: d.code };
-      sendState();
-      return;
-    }
-    if (d.type === 'pad:dictate-toggle') {
-      // The dictate chord, pressed with focus in this frame: the note box that
-      // has focus (or is dictating) takes it, as if its mic had been clicked.
-      var ae = document.activeElement;
-      var btn =
-        dict && dict.state === 'recording'
-          ? dict.btn
-          : ae && ae.classList && ae.classList.contains('note-draft')
-            ? ae.parentNode.querySelector('.mic')
-            : null;
-      if (btn) btn.click();
-      return;
-    }
-    if (d.type !== 'pad:dictation') return;
-    var cur = dict;
-    dict = null;
-    if (cur && cur.watch) cur.watch.disconnect();
-    if (cur) cur.btn.className = 'mic';
-    if (d.status === 'error') {
-      if (cur) {
-        cur.btn.title = 'Dictation failed: ' + d.message;
-        cur.btn.className = 'mic err';
-      }
-      toast('Dictation failed: ' + d.message, 6000);
-      if (cur && cur.then) cur.then();
-      return;
-    }
-    var t = d.text || '';
-    if (!t) {
-      if (cur && cur.then) cur.then();
-      return;
-    }
-    if (cur && cur.ta.isConnected) {
-      insertWords(cur.ta, t);
-      if (cur.then) cur.then();
-      return;
-    }
-    // Nobody is waiting for these words (the box was closed, or the page was
-    // left and has come back): they still must not be lost, so they open as a
-    // note, editable, saved like any other.
-    startNote({ x: 40, y: 80 }, t);
+  var dictation = PadDictation.create(toast, function (words) {
+    togglePanel(true);
+    bar.take(words);
   });
-
-  // The dictate chord, relayed by PadPane: toggle the mic on the open note box.
   window.addEventListener('message', function (e) {
     var d = e.data;
-    if (e.source !== window.parent || !d || d.type !== 'pad:dictate-chord') return;
-    var reply = function (result) {
-      window.parent.postMessage({ type: 'pad:dictate-chord-result', result: result }, '*');
-    };
-    var live = dict ? dict.btn : null;
-    var box = document.activeElement;
-    var btn = live;
-    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode)
-      btn = box.parentNode.querySelector('button.mic');
-    if (!btn) return reply('no-box');
-    var stopping = !!(dict && dict.state === 'recording');
-    btn.click();
-    reply(stopping ? 'stopped' : 'started');
+    if (e.source !== window.parent || !d || d.type !== 'pad:chord') return;
+    dictChord = { alt: !!d.alt, shift: !!d.shift, code: d.code };
+    sendState();
   });
 
   // ---------- notes ----------
@@ -789,13 +661,13 @@
     var ta = el('textarea', 'note-draft', n);
     ta.placeholder = placeholder;
     ta.value = value;
-    addMic(n, ta);
+    dictation.addMic(n, ta);
     var ended = false;
     var finish = function (save) {
       if (ended) return;
-      if (save && endWhenWordsLand(ta, finishSaving)) return;
+      if (save && dictation.endWhenWordsLand(ta, finishSaving)) return;
       ended = true;
-      micOff();
+      dictation.cancel(ta);
       var text = ta.value.trim();
       n.remove();
       done(save && text ? text : null);
@@ -873,7 +745,6 @@
     if (window.parent === window) return;
     var mod = e.metaKey || e.ctrlKey;
     if (phase === 'down' && !mod) return;
-    var ae = document.activeElement;
     window.parent.postMessage(
       {
         type: 'pad:key',
@@ -884,7 +755,7 @@
         ctrl: e.ctrlKey,
         alt: e.altKey,
         shift: e.shiftKey,
-        note: !!(dict || (ae && ae.classList && ae.classList.contains('note-draft'))),
+        note: dictation.ready(),
       },
       '*',
     );
@@ -1178,7 +1049,7 @@
       var li = el('li', '', heldList);
       el('span', 'k', li).textContent = 'Not sent';
       el('span', '', li).textContent =
-        (e.op === 'add' ? describe(e.change) : HELD[e.op]) + ' · ' + e.reason;
+        (e.op === 'add' ? describe(e.change) : e.message || HELD[e.op]) + ' · ' + e.reason;
       var again = el('button', '', li);
       again.textContent = 'Send again';
       again.addEventListener('click', function () {
@@ -1194,7 +1065,7 @@
     var count = $('count');
     count.textContent = pending.length;
     count.classList.toggle('has', pending.length > 0);
-    $('send').disabled = pending.length === 0 || sending;
+    bar.update(pending.length, sending);
     var hist = $('history');
     hist.textContent = '';
     var batches = state.batches.slice().reverse();
@@ -1206,6 +1077,7 @@
         (b.changeIds.length
           ? b.changeIds.length + ' change' + (b.changeIds.length === 1 ? '' : 's') + ' · '
           : '') + when;
+      if (b.message) el('span', 'said', li).textContent = b.message;
       if (b.pictures && b.pictures.length) {
         var pics = el('span', 'pics', li);
         b.pictures.forEach(function (pic) {
@@ -1226,18 +1098,25 @@
   var sending = false;
   function send() {
     sending = true;
-    renderPanel();
-    queue.add('send', { batch: PadQueue.newId() }).then(function (landed) {
+    queue.add('send', { batch: PadQueue.newId(), message: bar.text() || undefined }).then(function (
+      landed,
+    ) {
       sending = false;
       if (landed) toast('Sent to the chat');
       return refresh();
     }, fail);
+    bar.clear();
+    renderPanel();
   }
-  $('send').addEventListener('click', function () {
+  var bar = PadMessageBar.create('pad.message.' + slug, dictation, function () {
     // An app too old to send for this page never says it can, so the press says why.
-    if (!hostSends) return toast('Update Patch to send', 5000);
-    // ⌘Enter with the list closed: the design can record a change too, so what goes is seen first.
-    if (panel.hidden) return togglePanel(true);
+    if (!canSend(bar.text())) return toast('Update Patch to send', 5000);
+    // The design can record a change too, so what goes is seen first. On a phone the bar shows
+    // the message with the list closed; elsewhere it closes with the list.
+    var unseen = state.changes.some(function (c) {
+      return c.status === 'pending';
+    });
+    if (panel.classList.contains('closed') && (unseen || !narrow.matches)) return togglePanel(true);
     // Text still being typed into the design goes with this Send: the frame half is told to
     // finish it, and the press waits for it to say the text is in.
     if (!editingText) return send();
@@ -1246,9 +1125,9 @@
   });
 
   function togglePanel(open) {
-    panel.hidden = open === undefined ? !panel.hidden : !open;
+    var closed = panel.classList.toggle('closed', open === undefined ? undefined : !open);
     try {
-      localStorage.setItem('pad.panel', panel.hidden ? '0' : '1');
+      localStorage.setItem('pad.panel', closed ? '0' : '1');
     } catch (e) {
       /* ignore */
     }
@@ -1271,7 +1150,7 @@
   }
   // The Pad says how it opens (Desktop or Phone); a device the user picked for this Pad wins.
   setDevice(savedDevice || 'desktop');
-  panel.hidden = narrow.matches ? true : savedPanel === '0';
+  panel.classList.toggle('closed', narrow.matches || savedPanel === '0');
   var savedMode = null;
   try {
     savedMode = localStorage.getItem('pad.mode');

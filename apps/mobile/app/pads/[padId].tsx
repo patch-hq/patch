@@ -1,5 +1,5 @@
 // One Pad (spec/14 § Pads). The editor — View/Edit,
-// Select/Note/Draw, the screen list, the numbered changes and Send — is the
+// Select/Note/Draw, the screen list, the numbered changes, the message bar and Send — is the
 // Pad's own page, served by the server from a signed URL and shown in a
 // WebView. The header around it is Patch's: the Pad's name (tap to rename), the
 // app and chat it belongs to, a way to that chat, and Delete (confirmed).
@@ -31,10 +31,10 @@ import {
 } from '@patch/client';
 import { NotLoaded } from '../../src/components/NotLoaded';
 import { hasOpenedPad, markPadOpened } from '../../src/lib/padOpened';
+import { usePadDictation } from '../../src/lib/usePadDictation';
 import { heldTo } from '../../src/lib/heldWebView';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
-import { QuickMessageBox } from '../../src/components/QuickMessageBox';
 import { openUntappedLink } from '../../src/lib/openLink';
 import { padBadge } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
@@ -76,6 +76,9 @@ export default function PadScreen(): React.ReactElement {
   const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
   const bridgeKey = React.useMemo(() => randomUUID(), []);
   const { frameUrl, relink } = usePadFrameUrl(padId, copy.value?.frameUrl);
+  const toEditor = (message: object): void =>
+    webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(message)},'*');true;`);
+  const dictation = usePadDictation(padId, copy.value ?? null, toEditor);
   // Any frame in the WebView can post here, the design's included: what does
   // not carry the bridge's key, in the bridge's shape, is not the editor's.
   const onEditorMessage = (e: WebViewMessageEvent): void => {
@@ -92,9 +95,8 @@ export default function PadScreen(): React.ReactElement {
       void padCopy(padId).refresh();
       return;
     }
-    void answerPadEditor(padId, said.message, api.sendPad)?.then((reply) =>
-      webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(reply)},'*');true;`),
-    );
+    if (message) dictation.hear(message);
+    void answerPadEditor(padId, said.message, api.sendPad)?.then(toEditor);
   };
   const linkDown = useLinkDown();
   const hasInternet = usePresenceStore((s) => s.hasInternet);
@@ -285,6 +287,7 @@ export default function PadScreen(): React.ReactElement {
           domStorageEnabled
           // A link in a screen asks for a new window; it opens in the browser, not in here.
           onOpenWindow={(e) => openUntappedLink(e.nativeEvent.targetUrl)}
+          onLoadStart={dictation.reloading}
           onLoad={() => markPadOpened(padId)}
           onError={(e) => setFrameError(e.nativeEvent.description)}
           onHttpError={(e) =>
@@ -294,7 +297,6 @@ export default function PadScreen(): React.ReactElement {
           style={{ flex: 1 }}
         />
       )}
-      <QuickMessageBox chatId={pad.chatId} />
     </KeyboardAvoidingView>
   );
 }

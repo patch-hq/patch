@@ -4,7 +4,7 @@
 import { z } from 'zod';
 
 /** The wire protocol an app must speak to check itself. Below it the server asks nothing, and above it refuses an answer with no proof. */
-export const CHECK_PROTOCOL = 33;
+export const CHECK_PROTOCOL = 34;
 
 /** The header a checked REST call carries its proof in: the proof as JSON, base64url. */
 /** How long a challenge lives on the server. An app measures this from when the challenge arrived, never against `expiresAt`, which is the server's clock. */

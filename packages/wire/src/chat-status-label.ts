@@ -13,13 +13,13 @@ export interface ChatStatusLabel {
 
 /** How a host that is away reads, wherever it is named: in a label, a banner or a refusal. */
 export function hostAwayPhrase(hostName: string, away: 'restarting' | 'offline'): string {
-  return `${hostName} is ${away}`;
+  return away === 'offline' ? `${hostName} is offline` : `${hostName} updating…`;
 }
 
 /** The words of the one status line (spec/12 § Offline), shared by web and phone. */
 export const STATUS_LINE_WORDS = {
   offline: 'Offline',
-  updating: 'Updating',
+  serverUpdating: 'Server updating…',
   cantReach: 'Can’t reach Patch',
 } as const;
 
@@ -46,7 +46,9 @@ export function chatStatusLabel(status: ChatStatusInfo | null | undefined): Chat
     return { kind: 'offline', text: hostAwayPhrase(status.hostName, 'offline') };
   }
   // A row draws an updating chat as its spinning icon alone: the word is for a line that has no icon.
-  if (status?.away === 'restarting') return { kind: 'updating', text: STATUS_LINE_WORDS.updating };
+  if (status?.away === 'restarting') {
+    return { kind: 'updating', text: hostAwayPhrase(status.hostName, 'restarting') };
+  }
   if (status?.state === 'queued_offline') return { kind: 'waiting', text: 'Waiting' };
   switch (status?.state) {
     case 'failed':

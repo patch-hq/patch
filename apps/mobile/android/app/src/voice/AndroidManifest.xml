@@ -1,9 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <application>
     <!-- Home-screen widgets and the launcher shortcuts that open patch:// links. -->
-    <service android:name="dev.patchhq.app.UnreadRowsService" tools:node="remove"/>
+    <service android:name="dev.patchhq.app.ChatRowsService" tools:node="remove"/>
+    <service android:name="dev.patchhq.app.NoticeRowsService" tools:node="remove"/>
+    <service android:name="dev.patchhq.app.HomeActionService" tools:node="remove"/>
+    <activity android:name="dev.patchhq.app.HomeActionActivity" tools:node="remove"/>
+    <activity android:name="dev.patchhq.app.HomeReplyActivity" tools:node="remove"/>
+    <receiver android:name="dev.patchhq.app.PatchNotificationsService" tools:node="remove"/>
     <receiver android:name="dev.patchhq.app.CallWidgetProvider" tools:node="remove"/>
     <receiver android:name="dev.patchhq.app.UnreadWidgetProvider" tools:node="remove"/>
+    <receiver android:name="dev.patchhq.app.NewChatWidgetProvider" tools:node="remove"/>
+    <receiver android:name="dev.patchhq.app.ChatsWidgetProvider" tools:node="remove"/>
+    <receiver android:name="dev.patchhq.app.OneChatWidgetProvider" tools:node="remove"/>
+    <receiver android:name="dev.patchhq.app.NotificationsWidgetProvider" tools:node="remove"/>
     <!-- The incoming-call ringing: Patch Voice never rings (spec/07 § Voice-only app). -->
     <service android:name="dev.patchhq.app.PatchMessagingService" tools:node="remove"/>
     <service android:name="dev.patchhq.app.RingWakeTaskService" tools:node="remove"/>

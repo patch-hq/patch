@@ -7,7 +7,12 @@ import {
   bedrockMonth,
   BEDROCK_SPEND_IDS_KEPT,
 } from '@patch/wire';
-import { SettingsError, type BedrockAccountInput, type ClaudeAccountEdit } from './types.js';
+import {
+  SETTINGS_SURFACE,
+  SettingsError,
+  type BedrockAccountInput,
+  type ClaudeAccountEdit,
+} from './types.js';
 import { type SettingsStore } from './store.js';
 import { placeByAuto } from './accounts.js';
 import { type Snapshots } from './snapshot.js';
@@ -18,15 +23,6 @@ export class Bedrock {
    * when it reported them, which is what says it runs Bedrock accounts.
    */
   private readonly awsProfiles = new Map<string, AwsProfileInfo[]>();
-  readonly profileChecks = new Map<
-    string,
-    {
-      hostId: string;
-      resolve: (e: PatchAwsProfileCheckResponseEvent) => void;
-      reject: (err: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
 
   constructor(
     private readonly store: SettingsStore,
@@ -129,30 +125,34 @@ export class Bedrock {
     awsProfile: string,
   ): Promise<PatchAwsProfileCheckResponseEvent> {
     const name = this.store.opts.hostName(hostId);
-    if (!this.store.opts.onlineHostIds().includes(hostId)) {
-      throw new SettingsError(409, 'host_offline', this.store.opts.hostGone(hostId));
-    }
     if (!this.awsProfiles.has(hostId)) {
+      if (!this.store.opts.onlineHostIds().includes(hostId)) {
+        throw new SettingsError(409, 'host_offline', this.store.opts.hostGone(hostId));
+      }
       throw new SettingsError(
         409,
         'bedrock_unsupported',
         `${name} cannot run Amazon Bedrock accounts; update Patch on it first`,
       );
     }
-    const requestId = randomUUID();
-    const answer = await new Promise<PatchAwsProfileCheckResponseEvent>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.profileChecks.delete(requestId);
-        reject(new SettingsError(504, 'daemon_timeout', `${name} did not answer`));
-      }, this.store.opts.profileCheckTimeoutMs ?? 20_000);
-      this.profileChecks.set(requestId, { hostId, resolve, reject, timer });
-      this.store.opts.sendToHost(hostId, {
+    const asked = await this.store.opts.hostAsks.ask({
+      peerId: hostId,
+      surfaceId: SETTINGS_SURFACE,
+      timeoutMs: this.store.opts.profileCheckTimeoutMs ?? 20_000,
+      frame: (requestId) => ({
         type: 'patch.aws_profile_check.request',
         requestId,
         hostId,
         awsProfile,
-      });
+      }),
     });
+    if (asked.kind === 'offline') {
+      throw new SettingsError(409, 'host_offline', this.store.opts.hostGone(hostId));
+    }
+    if (asked.kind === 'timeout') {
+      throw new SettingsError(504, 'daemon_timeout', `${name} did not answer`);
+    }
+    const answer = asked.answer;
     if (!answer.exists) {
       throw new SettingsError(
         400,
@@ -272,16 +272,5 @@ export class Bedrock {
       }
     }
     this.store.commit({ secrets: true });
-  }
-
-  hostOffline(hostId: string): void {
-    for (const [requestId, p] of this.profileChecks) {
-      if (p.hostId !== hostId) continue;
-      clearTimeout(p.timer);
-      this.profileChecks.delete(requestId);
-      p.reject(
-        new SettingsError(409, 'host_offline', `${this.store.opts.hostName(hostId)} went offline`),
-      );
-    }
   }
 }

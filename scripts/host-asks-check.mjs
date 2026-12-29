@@ -1,58 +1,72 @@
 #!/usr/bin/env node
-// host-asks-check — the server asks a host something and waits for its answer in ONE place
-// (packages/server/src/host-asks.ts). A file that listens on the host link, keeps a timer and
-// keeps a pending map is writing that again by hand.
+// host-asks-check — asking a peer something and waiting for its answer is done in ONE place per side: the core
+// is packages/wire/src/peer-asks.ts, bound in packages/server/src/host-asks.ts (and `device-control.ts`) for the
+// server and in packages/host/src/server-asks.ts for the host. A file that keeps a map of waiting asks and finds
+// the entry by the `requestId` of a frame it heard is writing that again by hand. On the host, a file that parks
+// a promise by request id behind a timer is the same thing.
 //
-// A ratchet: `host-asks-check.baseline.json` lists the files that still do. The check fails on a
-// file that is not listed, and on a listed file that no longer matches (take it out of the list:
-// `--ratchet` writes today's list). The list only ever shrinks.
+// It fails on any file that does.
 //
-//   node scripts/host-asks-check.mjs            # fail on a new file, or a stale entry
-//   node scripts/host-asks-check.mjs --ratchet  # write today's list
+//   node scripts/host-asks-check.mjs
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './lib/is-main.mjs';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
-const BASELINE = join(ROOT, 'scripts', 'host-asks-check.baseline.json');
-const OWNER = new Set(['packages/server/src/host-asks.ts', 'packages/server/src/peer-asks.ts']);
 
-/** Whether this source waits on a host's answer by hand. */
-export const waitsByHand = (source) =>
-  /\bhostLink\.onEvent\(/.test(source) &&
-  /\bsetTimeout\(/.test(source) &&
-  /(pending|waiting)\w*\s*=\s*new Map/i.test(source);
+/**
+ * Whether this server source waits on a peer's answer by hand: a listener that looks a waiting entry up by the
+ * `requestId` of the frame it heard. Waiting for something that carries no `requestId` (a spawn, which
+ * is answered by the chat it made) is not asking.
+ */
+export const waitsByHand = (source) => /\.(?:get|delete)\(\s*\w+\.requestId\s*\)/.test(source);
+
+/**
+ * Whether this host source waits on the server's answer by hand: it parks a promise, looks the waiter up by a
+ * request id (in a map, or by searching a list) and keeps a timer for it. A file that looks a request up by id
+ * for another reason (a person's permission, a session the server opened) parks no promise on a timer.
+ */
+export const waitsOnServerByHand = (source) =>
+  (/\.(?:get|delete)\(\s*[\w.]*requestId\s*\)/.test(source) ||
+    /\.(?:find|findIndex)\(\s*\(?\w+\)?\s*=>[^;]*\.requestId\s*===/.test(source)) &&
+  /new Promise/.test(source) &&
+  /\b(?:setTimeout|deadline)\(/.test(source);
+
+const SIDES = [
+  {
+    dir: 'packages/server/src',
+    owner: new Set(['packages/server/src/host-asks.ts']),
+    waits: waitsByHand,
+    use: 'HostAsks or the device asks',
+  },
+  {
+    dir: 'packages/host/src',
+    owner: new Set(['packages/host/src/server-asks.ts']),
+    waits: waitsOnServerByHand,
+    use: 'ServerAsks',
+  },
+];
 
 export function offenders() {
-  const files = execFileSync('git', ['ls-files', 'packages/server/src'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-  })
-    .split('\n')
-    .filter((f) => f.endsWith('.ts') && !OWNER.has(f));
-  return files.filter((f) => waitsByHand(readFileSync(join(ROOT, f), 'utf8'))).sort();
+  return SIDES.flatMap(({ dir, owner, waits }) =>
+    execFileSync('git', ['ls-files', dir], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => f.endsWith('.ts') && !owner.has(f))
+      .filter((f) => waits(readFileSync(join(ROOT, f), 'utf8'))),
+  ).sort();
 }
 
 if (isMain(import.meta.url)) {
   const found = offenders();
-  if (process.argv.includes('--ratchet')) {
-    writeFileSync(BASELINE, `${JSON.stringify(found, null, 2)}\n`);
-    console.log(`host-asks-check: ${found.length} file(s) written to the baseline`);
-  } else {
-    const listed = new Set(JSON.parse(readFileSync(BASELINE, 'utf8')));
-    const added = found.filter((f) => !listed.has(f));
-    const stale = [...listed].filter((f) => !found.includes(f));
-    for (const f of added) {
-      console.error(
-        `${f}: waits for a host's answer by hand. Use HostAsks (packages/server/src/host-asks.ts).`,
-      );
-    }
-    for (const f of stale)
-      console.error(`${f}: no longer waits by hand. Run with --ratchet to drop it.`);
-    if (added.length > 0 || stale.length > 0) process.exit(1);
-    console.log(`host-asks-check: ok (${found.length} still to move)`);
+  for (const f of found) {
+    const { use } = SIDES.find(({ dir }) => f.startsWith(dir));
+    console.error(
+      `${f}: waits for a peer's answer by hand. Use ${use} (core: packages/wire/src/peer-asks.ts).`,
+    );
   }
+  if (found.length > 0) process.exit(1);
+  console.log('host-asks-check: ok');
 }

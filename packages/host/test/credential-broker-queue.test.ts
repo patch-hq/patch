@@ -1,5 +1,6 @@
 // The broker's clock starts when an ask goes out, and a queued ask is always reached (spec/10 § Credentials on a host).
 
+import { serverAsksRig } from './helpers/server-asks.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { CredentialBroker } from '../src/credentialBroker.js';
@@ -10,13 +11,9 @@ afterEach(() => vi.useRealTimers());
 const silent = { info: () => undefined, warn: () => undefined };
 
 function rig() {
-  const sent: Array<Extract<WireEvent, { type: 'credential.request' }>> = [];
-  const broker = new CredentialBroker({
-    hostId: 'h',
-    isOnline: () => true,
-    logger: silent,
-    send: (e) => sent.push(e as never),
-  });
+  const rig = serverAsksRig();
+  const sent = rig.sent as Array<Extract<WireEvent, { type: 'credential.request' }>>;
+  const broker = new CredentialBroker({ hostId: 'h', asks: rig.asks, logger: silent });
   const ask = (n: number) => {
     const outcome: { value?: string; failed?: string } = {};
     void broker.get('claude', `a${n}`, { purpose: 't' }).then(
@@ -30,7 +27,7 @@ function rig() {
       broker.answer({ type: 'credential.response', requestId: r.requestId, value: r.id } as never);
     }
   };
-  return { broker, sent, ask, answerAll };
+  return { broker, sent, ask, answerAll, drop: rig.drop, up: () => rig.setOnline(true) };
 }
 
 describe('credential asks and the queue', () => {
@@ -50,6 +47,7 @@ describe('credential asks and the queue', () => {
       requestId: sent[0]!.requestId,
       value: 'x',
     } as never);
+    await vi.advanceTimersByTimeAsync(0);
     expect(sent).toHaveLength(9);
     // 40 s after it joined the queue, 11 s after it went out: still waiting, not failed.
     await vi.advanceTimersByTimeAsync(11_000);
@@ -77,20 +75,23 @@ describe('credential asks and the queue', () => {
     expect(outcomes.every((o) => o.failed === 'CredentialUnanswered')).toBe(true);
   });
 
-  it('takes an answer that was on its way when the link dropped and came back', async () => {
-    const { broker, sent, ask } = rig();
+  it('asks again after the link drops and comes back, and counts its places right', async () => {
+    const { broker, sent, ask, drop, up } = rig();
     const outcomes = Array.from({ length: 12 }, (_, i) => ask(i));
     const first = sent.slice(0, 8);
-    // Drop and reconnect: everything still waiting is asked again.
+    // Drop and reconnect: the asks that were out are asked again, a few at a time.
+    drop();
+    await vi.advanceTimersByTimeAsync(0);
+    up();
     broker.connected();
     expect(sent).toHaveLength(16);
-    // The answers to the first sending arrive after the second.
+    // The first sending died with the link: its answers, arriving late, settle nothing.
     for (const r of first) {
       broker.answer({ type: 'credential.response', requestId: r.requestId, value: 'old' } as never);
     }
     await vi.advanceTimersByTimeAsync(0);
-    expect(outcomes.slice(0, 8).every((o) => o.value === 'old')).toBe(true);
-    // The answers to the second sending are for asks already done: nothing happens, and the places stay counted right.
+    expect(outcomes.slice(0, 8).every((o) => o.value === undefined)).toBe(true);
+    // The second sending is answered and settles them, once; a place freed by each lets the next ask out.
     for (const r of sent.slice(8, 16)) {
       broker.answer({
         type: 'credential.response',
@@ -98,13 +99,18 @@ describe('credential asks and the queue', () => {
         value: 'again',
       } as never);
     }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcomes.slice(0, 8).every((o) => o.value === 'again')).toBe(true);
     const later = sent.length;
     const more = Array.from({ length: 10 }, (_, i) => ask(100 + i));
     expect(sent.length - later).toBeGreaterThan(0);
-    for (const r of sent) {
-      broker.answer({ type: 'credential.response', requestId: r.requestId, value: 'z' } as never);
+    // Each answer frees a place, so the next asks go out a moment later: answer in rounds until none is left.
+    for (let round = 0; round < 5; round++) {
+      for (const r of sent) {
+        broker.answer({ type: 'credential.response', requestId: r.requestId, value: 'z' } as never);
+      }
+      await vi.advanceTimersByTimeAsync(0);
     }
-    await vi.advanceTimersByTimeAsync(0);
     expect([...outcomes, ...more].every((o) => o.value !== undefined)).toBe(true);
   });
 });

@@ -377,11 +377,15 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
+.question-other-field {
+  margin-bottom: var(--space-sm);
+}
 .question-other-input {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px var(--space-sm);
-  margin-bottom: var(--space-sm);
+  /* The mic's corner: as tall as it needs, and no text under it. */
+  min-height: 40px;
+  padding: 9px 42px 9px var(--space-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   /* The option rows' surface, not a hardcoded `#fff` behind an undefined

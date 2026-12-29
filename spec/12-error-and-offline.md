@@ -24,17 +24,17 @@ The server alone decides a chat's status (`01-server.md` § Responsibilities). H
 
 Beside the state the status carries what surfaces would otherwise guess (all optional). `lastEnd` { `turnId`, `cause`, `stoppedBy`? }: how the last turn ended, as the host stated it — `completed`, `stopped` (any stop; `stoppedBy` says `user` or `other`), `interrupted` (a newer message or a send now), `failed` or `cut-off` — kept on every state until the next turn ends, so a surface reads "stopped" from it at any time, not from the status it happens to see when `chat.stopped` arrives. While `waiting_for_user`, `waitingOn` says what the turn is parked on (`permission`, `question` or `handoff`, an approval outranking the others) and `messageEffect` what a person's message does to it (`answers` a question, `cancels` a hand-off; absent for an approval, which a message does not settle). Both come from the host's per-request `kind` and `message`.
 
-| Status                     | Wire                  | Means                                                                                                                                          |
-| -------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Idle                       | `idle`                | No turn running and nothing owed                                                                                                               |
-| Running                    | `running`             | A turn is in flight                                                                                                                            |
-| Waiting for the user       | `waiting_for_user`    | A question is unresolved                                                                                                                       |
-| Queued for an offline host | `queued_offline`      | The server holds a message for the chat's host, which is offline                                                                               |
-| Host updating              | `host_restarting`     | The chat's host announced a restart (an update or a service restart) and has not yet reattached, whatever the chat was doing; read as Updating |
-| Host offline               | `host_offline`        | The chat's host went without announcing a restart, or did not return within two minutes of announcing one, whatever the chat was doing         |
-| Paused until a reset       | `paused`              | The turn met a temporary limit; carries the reset time and the account (§ Limits and sign-in)                                                  |
-| Waiting for sign-in        | `waiting_for_sign_in` | The account the turn needs is signed out; carries the account                                                                                  |
-| Failed                     | `failed`              | The turn ended in a failure that will not clear by itself; carries a reason                                                                    |
+| Status                     | Wire                  | Means                                                                                                                                                    |
+| -------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Idle                       | `idle`                | No turn running and nothing owed                                                                                                                         |
+| Running                    | `running`             | A turn is in flight                                                                                                                                      |
+| Waiting for the user       | `waiting_for_user`    | A question is unresolved                                                                                                                                 |
+| Queued for an offline host | `queued_offline`      | The server holds a message for the chat's host, which is offline                                                                                         |
+| Host updating              | `host_restarting`     | The chat's host announced a restart (an update or a service restart) and has not yet reattached, whatever the chat was doing; read as `<host> updating…` |
+| Host offline               | `host_offline`        | The chat's host went without announcing a restart, or did not return within two minutes of announcing one, whatever the chat was doing                   |
+| Paused until a reset       | `paused`              | The turn met a temporary limit; carries the reset time and the account (§ Limits and sign-in)                                                            |
+| Waiting for sign-in        | `waiting_for_sign_in` | The account the turn needs is signed out; carries the account                                                                                            |
+| Failed                     | `failed`              | The turn ended in a failure that will not clear by itself; carries a reason                                                                              |
 
 A chat query can filter on the status state, as the server derives it (`04-chats-and-folders.md` § Chat query), so a list of the failed, or of the chats waiting for the user, is the server's answer, not a surface's guess.
 
@@ -199,9 +199,10 @@ Having no network, or a poor one, is a normal state, not an error. The work of a
 
 - One status line, across the top of the window, says which fact holds; the one function that decides it reads the link state and the open chat's status, so every surface says the same words and nothing else repeats them: no banner, no composer placeholder, no toast. Its states, in order of precedence:
   - Offline: the link is down and the device has no internet (the OS's answer). A link that still answers is never offline, whatever the OS says.
-  - Updating: the server announced a restart and the link is down, or the open chat's host is updating (§ Chat status). Server and host restarts are the same word, with no version and no time estimate; the user is never asked to tell them apart.
+  - `Server updating…`: the server announced a restart and the link is down.
+  - `<host> updating…`: the open chat's host is updating (§ Chat status). Neither carries a version or a time estimate.
   - Can’t reach Patch: only once a dial has failed since the link was last up. A redial still in flight, as on resuming from the background, shows nothing, and a dial that failed while the device had no internet does not count: when the network returns the device dials at once and starts clean.
-  - `<host> is offline. Last seen 16:41`: the open chat's host is offline. This is the only line that names a host.
+  - `<host> is offline. Last seen 16:41`: the open chat's host is offline.
     Link states win over the chat's host state, because what the device knows about hosts is stale while the link is down. The right side of the line reads `N waiting to send` from the outbox: what the device still holds, not what the server holds for an away host.
 - Connected means the server has greeted the device. A socket that opens and is dropped before the greeting is not a connection; the restart notice stays up through repeated redials until the greeting arrives or the restart window ends, so the line does not flicker.
 - No grace-period banners, no escalation for how long the server has been gone, no takeover, no toast caused by having no network. A slow or intermittent link shows no banner and no toast: requests simply hold, and a screen with nothing yet to show says so itself (§ Loading).
@@ -283,7 +284,7 @@ A user's `chat.input` is either delivered or shown as not sent. Every input carr
 
 ### Server restarts
 
-- All connections drop; surfaces show Updating until the server greets them again or the restart window ends (§ Offline).
+- All connections drop; surfaces show `Server updating…` until the server greets them again or the restart window ends (§ Offline).
 - The stop is bounded: every connection gets the going-away notice, open requests are cut rather than waited on, a socket still open 2 seconds after its notice is closed, and a stop that has not finished in 15 seconds ends the process and is logged as a fault.
 - Nothing is marked failed and no chat changes status because the server went. Turns keep running on their hosts, whose outboxes hold what they produce.
 - The server starts from its record, chat index and held messages on disk (`01-server.md`), so every chat and its history is available to surfaces as soon as it is up, before any host has reconnected.

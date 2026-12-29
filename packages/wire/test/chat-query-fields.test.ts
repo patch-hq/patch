@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DATE_QUICK_PICKS,
   FILTER_FIELDS,
+  SEARCH_DEFAULT_SORT,
+  SEARCH_SORTS,
   SECTION_VIEWS,
   SORT_FIELDS,
   VIEW_KINDS,
@@ -10,6 +12,7 @@ import {
   automationTicks,
   groupKey,
   groupLabel,
+  sortLabel,
   sortOfView,
   viewQuery,
   withFilter,
@@ -28,6 +31,14 @@ describe('section views', () => {
       for (const s of v.sorts) expect(SORT_FIELDS[s]).toBeDefined();
       expect(v.sorts).toContain(v.defaultSort.by);
     }
+  });
+});
+
+describe('search sorts', () => {
+  it('open on relevance, which has no direction to name', () => {
+    expect(SEARCH_SORTS[0]).toBe(SEARCH_DEFAULT_SORT.by);
+    expect(sortLabel(SEARCH_DEFAULT_SORT)).toBe('Relevance');
+    expect(sortLabel({ by: 'name', dir: 'asc' })).toBe('Name, a to z');
   });
 });
 

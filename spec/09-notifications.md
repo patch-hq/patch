@@ -478,6 +478,8 @@ The message names the chat and what is being asked: the question text itself for
 
 A request can be approved from a notification only when the notification holds all of it. One that is too long, changes a file, spans lines, has a hidden character, or would be altered as markdown is taken out of a notification says how it starts, ends in `…` and has no buttons. A chat's name is cut to 40 characters, so it cannot push the request out of view.
 
+`GET /api/chats/asks` → `{ asks: [{ chatId, line, notice, actions? }] }` is what each waiting chat asks first, for a surface that shows it outside the chat (`15-design-mobile.md` § Home-screen widgets). `line` is the ask alone; `notice` is the words an answer goes back with; `actions` is there only when a notification would carry them.
+
 ## Snoozed chats
 
 A snoozed chat (`04-chats-and-folders.md` § Snooze) produces no notification of any kind on any channel — push/FCM, desktop, the in-app toast and the bell — for completion, `patch_report`, `patch_notify`, `patch_ask_human`, `patch_call`, permissions, questions and errors. The rule is applied once, where every notification is routed (the server's notification router, the bell's log and the call orchestrator), by looking the chat up at the moment the notification would be sent. A dropped notification is logged, is not queued and is not replayed when the snooze ends; the Back state replaces it (`04-chats-and-folders.md` § Back). A permission prompt that expires still expires, and finished chats (`06-threads-manager-speakers.md` § Finished chats) skips snoozed chats.

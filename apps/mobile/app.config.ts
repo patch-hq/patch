@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.36',
+  version: '0.3.37',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -280,8 +280,10 @@ const config: ExpoConfig = {
   // an older APK rings from the push itself, and starts a decline task this JS does not have.
   // 0.3.35: a call or timer push wakes the JS task PatchRingWake, which rings a timer through
   // PatchVoiceAudioService.ringTimer; an older APK starts PatchCallWake, which this JS does not have.
-  // 0.3.36: PatchDeviceCheck holds the device check key (plugins/withDeviceCheck.js); the JS throws without it.
-  runtimeVersion: '0.3.36',
+  // 0.3.36: five more home-screen widgets; the JS hands them their chats through PatchHomeWidgets.setChats,
+  // which an older APK does not have.
+  // 0.3.37: PatchDeviceCheck holds the device check key (plugins/withDeviceCheck.js); the JS throws without it.
+  runtimeVersion: '0.3.37',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

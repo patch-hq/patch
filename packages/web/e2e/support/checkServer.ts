@@ -92,7 +92,7 @@ export class CheckServer {
       const json = (data: unknown, status = 200) => route.fulfill({ status, json: data });
       if (path === '/api/check/state') {
         return json({
-          protocol: 33,
+          protocol: 34,
           required: this.required,
           setUp: this.setUp,
           broken: false,

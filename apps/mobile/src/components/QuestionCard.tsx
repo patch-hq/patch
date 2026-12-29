@@ -19,6 +19,7 @@ import {
   type QuestionPicks,
 } from '@patch/client';
 import { parseAskUserQuestion, type AskQuestion } from '@patch/wire';
+import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Group } from './ui/Group';
 import { Row } from './ui/Row';
@@ -200,9 +201,13 @@ function QuestionForm({
   const requestId = entry.requestId;
   const [picks, setPicks] = useState<QuestionPicks>(NO_PICKS);
   const { picked, otherOn, otherText } = picks;
+  const dictationKey = (question: string): string => `question:${requestId}:${question}`;
+  const dictating = useDictationSessionStore((s) =>
+    questions.some((q) => dictationKey(q.question) === s.session?.target.key) ? s.session : null,
+  );
   useQuestionActivity(
     !resolved,
-    [picked, otherOn, otherText],
+    [picked, otherOn, otherText, dictating?.partial],
     onActivity,
     entry.permissionExpiry?.windowMs,
   );
@@ -214,16 +219,15 @@ function QuestionForm({
     [storedAnswers, questions],
   );
 
-  const answers = answersOf(questions, picks);
-  const answered = Object.keys(answers).length > 0;
+  const answered = Object.keys(answersOf(questions, picks)).length > 0;
   const toggle = (question: string, label: string, multiSelect: boolean): void =>
     setPicks((prev) => togglePick(prev, question, label, multiSelect));
   const toggleOtherOn = (question: string, multiSelect: boolean): void =>
     setPicks((prev) => toggleOther(prev, question, multiSelect));
 
-  function submit(): void {
-    if (!requestId || !answered) return;
-    onAnswer(requestId, answers);
+  function send(next: QuestionPicks): void {
+    const chosen = answersOf(questions, next);
+    if (requestId && Object.keys(chosen).length > 0) onAnswer(requestId, chosen);
   }
 
   return (
@@ -288,11 +292,12 @@ function QuestionForm({
             </Group>
             {otherActive && !resolved ? (
               <OtherAnswerField
-                dictationKey={`question:${requestId}:${q.question}`}
+                dictationKey={dictationKey(q.question)}
                 chatId={chatId}
                 question={q.question}
                 value={otherText[q.question] ?? ''}
                 onChangeText={(text) => setPicks((prev) => typeOther(prev, q.question, text))}
+                onSubmit={(text) => send(typeOther(picks, q.question, text))}
                 onFocusChange={onInputFocusChange}
               />
             ) : null}
@@ -310,7 +315,11 @@ function QuestionForm({
       <QuestionFooter
         entry={entry}
         onCancel={onCancel}
-        submit={{ disabled: !answered, onPress: submit }}
+        submit={{
+          disabled: !answered && !dictating,
+          onPress: () =>
+            dictating ? dictationSession.requestSend(dictating.target.key) : send(picks),
+        }}
       />
     </View>
   );

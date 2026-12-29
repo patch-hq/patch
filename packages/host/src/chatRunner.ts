@@ -90,6 +90,7 @@ import { ChatAttachments } from './chatAttachments.js';
 import { AgentChanges } from './hostFiles/agentChanges.js';
 import { UserEdits } from './hostFiles/userEdits.js';
 import { ChatCleanup } from './chat/cleanup.js';
+import { SessionHistory } from './chat/sessionHistory.js';
 import { ChatSettings } from './chat/settings.js';
 import { ChatSpawner } from './chat/spawner.js';
 import { ChatTitles } from './chat/titles.js';
@@ -719,6 +720,7 @@ export class Daemon implements ChatContext {
   readonly intake: Intake = new Intake(this);
   readonly sessionTurns: SessionTurns;
   readonly cleanup = new ChatCleanup(this);
+  readonly sessionHistory = new SessionHistory(this, (chatId) => this.cleanup.inUse(chatId));
   readonly spawner = new ChatSpawner(this);
   readonly settings = new ChatSettings(this);
   readonly titles = new ChatTitles(this);

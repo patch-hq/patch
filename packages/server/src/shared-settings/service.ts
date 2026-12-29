@@ -103,7 +103,6 @@ export class SharedSettingsService {
     this.renewal.recheckProviderKeys(...a);
   readonly refreshCredentials: Renewal['refreshCredentials'] = (...a) =>
     this.renewal.refreshCredentials(...a);
-  readonly hostOffline: Bedrock['hostOffline'] = (...a) => this.bedrock.hostOffline(...a);
   readonly addBedrock: Bedrock['addBedrock'] = (...a) => this.bedrock.addBedrock(...a);
   readonly editClaude: Bedrock['editClaude'] = (...a) => this.bedrock.editClaude(...a);
   readonly handleHostEvent: HostEvents['handleHostEvent'] = (...a) =>

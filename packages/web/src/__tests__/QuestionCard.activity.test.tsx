@@ -34,7 +34,13 @@ describe('question card activity', () => {
     vi.useFakeTimers();
     const onActivity = vi.fn();
     render(
-      <QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} onActivity={onActivity} />,
+      <QuestionCard
+        chatId="c1"
+        entry={entry}
+        onAnswer={vi.fn()}
+        onCancel={vi.fn()}
+        onActivity={onActivity}
+      />,
     );
     expect(onActivity).not.toHaveBeenCalled();
 
@@ -58,7 +64,13 @@ describe('question card activity', () => {
     const onActivity = vi.fn();
     const short = { ...entry, permissionExpiry: { at: Date.now() + 5_000, windowMs: 5_000 } };
     render(
-      <QuestionCard entry={short} onAnswer={vi.fn()} onCancel={vi.fn()} onActivity={onActivity} />,
+      <QuestionCard
+        chatId="c1"
+        entry={short}
+        onAnswer={vi.fn()}
+        onCancel={vi.fn()}
+        onActivity={onActivity}
+      />,
     );
     fireEvent.click(screen.getByText('Other'));
     const box = screen.getByRole('textbox');
@@ -82,7 +94,13 @@ describe('question card activity', () => {
     const onActivity = vi.fn();
     render(
       <StrictMode>
-        <QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} onActivity={onActivity} />
+        <QuestionCard
+          chatId="c1"
+          entry={entry}
+          onAnswer={vi.fn()}
+          onCancel={vi.fn()}
+          onActivity={onActivity}
+        />
       </StrictMode>,
     );
     expect(onActivity).not.toHaveBeenCalled();
@@ -91,10 +109,17 @@ describe('question card activity', () => {
   it('does not ping once resolved', () => {
     const onActivity = vi.fn();
     const { rerender } = render(
-      <QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} onActivity={onActivity} />,
+      <QuestionCard
+        chatId="c1"
+        entry={entry}
+        onAnswer={vi.fn()}
+        onCancel={vi.fn()}
+        onActivity={onActivity}
+      />,
     );
     rerender(
       <QuestionCard
+        chatId="c1"
         entry={{
           ...entry,
           permissionResolved: 'approve',

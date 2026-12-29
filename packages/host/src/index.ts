@@ -18,6 +18,7 @@ import type { MainTestHooks } from './testing.js';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { assembleControl } from './assemble/control.js';
 import { createServerAsk } from './serverAsk.js';
+import { createServerAsks } from './server-asks.js';
 import type { LinkPort } from './linkPort.js';
 import { lineUp, type SandboxState } from '@patch/wire';
 import { createMetaStore } from './meta.js';
@@ -157,11 +158,12 @@ async function startHost(
     send: (event) => link.send(event),
     isLinkOnline: () => greeting.online,
   };
+  // Everything this host asks the server and waits for goes through this one owner.
+  const serverAsks = createServerAsks({ link: port, logger });
   // Every credential this host uses is asked for over the link (spec/10 § Credentials on a host).
   const broker = new CredentialBroker({
     hostId: selfHostId,
-    send: port.send,
-    isOnline: port.isLinkOnline,
+    asks: serverAsks,
     logger,
     // The server answering ends the wait of every turn that was waiting on it (`availability` is built below).
     answered: () => availability.reachability.noteAnswer(availability.reachability.server),
@@ -358,7 +360,7 @@ async function startHost(
 
   const greeting = new LinkGreeting(selfHostId, config.patchHome, logger);
   const serverAsk = createServerAsk({
-    ...port,
+    asks: serverAsks,
     refusal: (message) => new ChatLookupError(message),
   });
   const remote = createRemoteHost({
@@ -366,7 +368,7 @@ async function startHost(
     configuredServerUrl: config.configuredServer.http,
     logger,
     isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
-    ...port,
+    asks: serverAsks,
   });
   const { webBotAuth, peekFromServer, replyFromServer, sendToViaServer } = remote;
 
@@ -484,7 +486,7 @@ async function startHost(
 
   // `daemon`, `audioServer` and `linked` are read lazily: all exist by the time
   // a voice session or a chat message reaches this.
-  const serverApiClient = new ServerApiClient(port);
+  const serverApiClient = new ServerApiClient(serverAsks);
   const voiceWiring = createChatVoiceWiring({
     settings,
     serverAsk,
@@ -792,7 +794,7 @@ async function startHost(
     hostStateStore,
     recordImports,
     remote,
-    serverAsk,
+    serverAsks,
     sessions,
     snapshot,
     broker,

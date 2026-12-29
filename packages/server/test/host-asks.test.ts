@@ -193,6 +193,158 @@ describe('asking a host', () => {
   });
 });
 
+describe('a streamed answer', () => {
+  const speak = (
+    asks: ReturnType<typeof setup>['asks'],
+    onFrame: (seq: number) => boolean | void,
+    extra = {},
+  ) =>
+    asks.ask({
+      peerId: 'h2',
+      surfaceId: 's1',
+      timeoutMs: 1_000,
+      frame: (requestId) =>
+        ({
+          type: 'patch.voice.direct_speak_request',
+          requestId,
+          chatId: 'c1',
+          engine: 'elevenlabs',
+          model: 'm',
+          voice: 'v',
+          sound: 'normal',
+          text: 't',
+          stream: true,
+        }) as WireEvent as never,
+      stream: { types: ['patch.voice.direct_speak_chunk'], onFrame: (f) => onFrame(f.seq) },
+      ...extra,
+    });
+  const chunk = (requestId: string, seq: number): WireEvent =>
+    ({ type: 'patch.voice.direct_speak_chunk', requestId, seq, pcmBase64: 'AA==' }) as WireEvent;
+  const final = (requestId: string): WireEvent =>
+    ({ type: 'patch.voice.direct_speak_response', requestId, ok: true }) as WireEvent;
+
+  it("hands the asked host's declared frames over until the answer settles the ask", async () => {
+    const { link, asks } = setup();
+    const seen: number[] = [];
+    const pending = speak(asks, (n) => void seen.push(n));
+    await link.emit(chunk('r1', 0), 'h2');
+    await link.emit(chunk('r1', 1), 'd1');
+    await link.emit(chunk('r1', 1), 'h2');
+    await link.emit(final('r1'), 'h2');
+    await link.emit(chunk('r1', 2), 'h2');
+    expect(await pending).toMatchObject({ kind: 'answer' });
+    expect(seen).toEqual([0, 1]);
+    expect(asks.inFlight()).toBe(0);
+  });
+
+  it('settles with the frame the handler calls final as the answer', async () => {
+    const { link, asks } = setup();
+    const seen: number[] = [];
+    const pending = speak(asks, (n) => (seen.push(n), n === 1));
+    await link.emit(chunk('r1', 0), 'h2');
+    expect(asks.inFlight()).toBe(1);
+    await link.emit(chunk('r1', 1), 'h2');
+    expect(await pending).toMatchObject({
+      kind: 'answer',
+      peerId: 'h2',
+      answer: { type: 'patch.voice.direct_speak_chunk', seq: 1 },
+    });
+    await link.emit(chunk('r1', 2), 'h2');
+    expect(seen).toEqual([0, 1]);
+    expect(asks.inFlight()).toBe(0);
+  });
+
+  it('leaves nothing waiting or timed when the handler drops the ask', async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, asks, logger } = setup();
+      const abort = new AbortController();
+      const pending = speak(asks, () => abort.abort(new Error('too much')), {
+        signal: abort.signal,
+      });
+      const rejected = expect(pending).rejects.toThrow('too much');
+      await link.emit(chunk('r1', 0), 'h2');
+      await rejected;
+      expect(asks.inFlight()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(logger.warn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts the time the host may stay silent from its last frame', async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, asks } = setup();
+      const pending = speak(asks, () => {});
+      await vi.advanceTimersByTimeAsync(900);
+      await link.emit(chunk('r1', 0), 'h2');
+      await vi.advanceTimersByTimeAsync(900);
+      expect(asks.inFlight()).toBe(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await pending).toMatchObject({ kind: 'timeout', peerId: 'h2' });
+      expect(asks.inFlight()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('an ask the caller drops', () => {
+  it("ends at once with the signal's reason, logs nothing, and leaves nothing waiting", async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, asks, answer, logger } = setup();
+      const abort = new AbortController();
+      const pending = asks.ask({
+        peerId: 'h2',
+        surfaceId: 's1',
+        timeoutMs: 1_000,
+        signal: abort.signal,
+        frame: (requestId) => ({
+          type: 'patch.skills.request',
+          requestId,
+          folder: '/f',
+          hostId: 'h2',
+        }),
+      });
+      const rejected = expect(pending).rejects.toThrow('hung up');
+      abort.abort(new Error('hung up'));
+      await rejected;
+      expect(asks.inFlight()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await link.emit(answer('r1', 'h2'), 'h2');
+      expect(logger.warn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is not sent at all when the signal is already aborted', async () => {
+    const { link, asks } = setup();
+    const abort = new AbortController();
+    abort.abort(new Error('gone'));
+    await expect(
+      asks.ask({
+        peerId: 'h2',
+        surfaceId: 's1',
+        timeoutMs: 1_000,
+        signal: abort.signal,
+        frame: (requestId) => ({
+          type: 'patch.skills.request',
+          requestId,
+          folder: '/f',
+          hostId: 'h2',
+        }),
+      }),
+    ).rejects.toThrow('gone');
+    expect(asks.inFlight()).toBe(0);
+    expect(link.sent).toHaveLength(0);
+  });
+});
+
 describe('what a route sends in place of an answer', () => {
   const words = { what: 'skills error', statuses: { folder_not_found: 404 } };
 

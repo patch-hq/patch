@@ -144,7 +144,10 @@ export function DictationPill(): React.ReactElement | null {
           Icon={X}
           onPress={dictationSession.cancel}
         />
-        {session.target.draft || session.phase === 'error' || session.sendAfter ? null : (
+        {session.target.draft ||
+        session.target.padId !== undefined ||
+        session.phase === 'error' ||
+        session.sendAfter ? null : (
           <PillButton
             testID="dictation-pill-send"
             label={`Send to ${session.target.label}`}

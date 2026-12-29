@@ -10,13 +10,20 @@ import {
   prSlices,
 } from './ci-plan.mjs';
 
-const SIZES = { '@patch/server': 340, '@patch/web': 420, '@patch/host': 500, '@patch/mobile': 380 };
-const NONE = { '@patch/server': [], '@patch/web': [], '@patch/host': [], '@patch/mobile': [] };
+const SIZES = {
+  '@patch/server': 340,
+  '@patch/web': 420,
+  '@patch/host': 500,
+  '@patch/mobile': 380,
+  '@patch/client': 160,
+};
+const NONE = Object.fromEntries(Object.keys(SIZES).map((suite) => [suite, []]));
 const ALL = {
   '@patch/server': 'all',
   '@patch/web': 'all',
   '@patch/host': 'all',
   '@patch/mobile': 'all',
+  '@patch/client': 'all',
 };
 const files = (n) => Array.from({ length: n }, (_, i) => `test/${i}.test.ts`);
 const names = (slices) => slices.map((x) => x.name);
@@ -56,16 +63,29 @@ test('a PR that reaches everything takes six runners, and no browser layer', () 
 
 test('a PR runs the browser specs it changes on one runner, and the whole layer when they are many', () => {
   const specs = Array.from({ length: 40 }, (_, i) => `s${i}.spec.ts`);
+  const read = () => '';
   const diff = (files) => files.map((name) => `packages/web/e2e/${name}`);
   assert.deepEqual(
-    changedSpecSlices(['packages/web/src/a.ts', ...diff(['gone.spec.ts'])], specs),
+    changedSpecSlices(['packages/web/src/a.ts', ...diff(['gone.spec.ts'])], specs, read),
     [],
   );
-  const few = changedSpecSlices(diff(['s3.spec.ts', 's1.spec.ts']), specs);
+  const few = changedSpecSlices(diff(['s3.spec.ts', 's1.spec.ts']), specs, read);
   assert.deepEqual(names(few), ['browser changed']);
   assert.deepEqual([few[0].layers, few[0].specs], ['browser', 's1.spec.ts,s3.spec.ts']);
   assert.equal(few[0].system, true);
-  assert.deepEqual(changedSpecSlices(diff(specs.slice(0, 11)), specs), browserSlices());
+  assert.deepEqual(changedSpecSlices(diff(specs.slice(0, 11)), specs, read), browserSlices());
+});
+
+test('a browser spec that opens a file by its path runs when that file changes', () => {
+  const read = (path) =>
+    path.endsWith('first-run.spec.ts') ? "join(HERE, '../../desktop/src/setup/setup.html')" : '';
+  const slices = (...changed) =>
+    changedSpecSlices(changed, ['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'first-run.spec.ts'], read);
+  assert.deepEqual(
+    slices('packages/desktop/src/setup/setup.html').map((s) => s.specs),
+    ['first-run.spec.ts'],
+  );
+  assert.deepEqual(slices('packages/desktop/src/main.ts'), []);
 });
 
 test('a PR that reaches a few tests runs them on one runner, with the small packages', () => {

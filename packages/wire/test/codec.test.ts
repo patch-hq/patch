@@ -1510,6 +1510,24 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     parent: null,
     entries: [{ name: 'portfolio', path: '/Users/tom/projects/portfolio' }],
   },
+  'patch.session_history.request': {
+    type: 'patch.session_history.request',
+    requestId: 'sh1',
+    hostId: 'host-a',
+    op: 'clear',
+    scope: 'archived-and-errored',
+  },
+  'patch.session_history.response': {
+    type: 'patch.session_history.response',
+    requestId: 'sh1',
+    hostId: 'host-a',
+    ok: true,
+    cleared: {
+      bytesFreed: 4_700_000_000,
+      chatsCleared: 212,
+      skipped: [{ chatId: 'c1', reason: 'in_use' }],
+    },
+  },
   'patch.terminal.open': {
     type: 'patch.terminal.open',
     hostId: 'host-a',

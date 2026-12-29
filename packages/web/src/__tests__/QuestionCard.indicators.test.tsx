@@ -47,7 +47,7 @@ function renderCard(questions: unknown[]) {
     requestId: 'req-ind',
     toolArgs: { questions },
   };
-  return render(<QuestionCard entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
+  return render(<QuestionCard chatId="c1" entry={entry} onAnswer={vi.fn()} onCancel={vi.fn()} />);
 }
 
 /** Every answer row of one question, in render order: its options then `Other`. */

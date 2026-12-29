@@ -3,7 +3,7 @@ import type { CheckState } from '@patch/wire';
 import { approvesWith } from '../src/check/words.js';
 
 const state = (devices: CheckState['devices'], setUp = true): CheckState => ({
-  protocol: 33,
+  protocol: 34,
   required: true,
   setUp,
   broken: false,
