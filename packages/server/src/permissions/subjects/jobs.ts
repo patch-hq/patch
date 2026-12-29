@@ -58,7 +58,8 @@ const keepingToolsOff = async (
 /** A job made over REST belongs to no chat, so it outlives the one that asked. */
 export const createJob: Subject = async (req, look) => {
   const { body } = req;
-  if (runsCommand(body)) return 'never';
+  // An id in use is answered with the job that has it, which is another action: reading it.
+  if (runsCommand(body) || field(body, 'id') !== undefined) return 'never';
   const { name: _name, trigger, ...rest } = (body ?? {}) as Record<string, unknown>;
   const about = {
     name: textField(body, 'name'),

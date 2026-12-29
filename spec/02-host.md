@@ -195,6 +195,8 @@ process was started with (§ Chat sessions), so a reattached process whose contr
 the host's finishes the turn it is in and is replaced before its next message. Until then
 a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
 agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
+In one before contract 5 an ACP agent may have been told to stop asking, by its own auto-edit mode or an
+allow-always answer (§ Provider adapters).
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
@@ -500,9 +502,16 @@ was last sent in memory and asks the agent again when it changes.
   (`nativeRef`): the tool call id, or the message id where the agent gives one,
   else one made from where the message began in the turn's output.
 - A permission request goes through Patch's permission flow. Under bypass every
-  call is allowed and under accept edits every edit, delete and move; otherwise
-  the user is asked, and "allow for the session" picks the agent's allow-always
-  option. A stop is `session/cancel`; an agent that has not finished 15 seconds
+  call is allowed. Under accept edits an edit, delete or move is allowed when every
+  file it says it changes is, through links, inside the chat's folder; one that
+  does not say, or a move that does not give both ends, is asked about. The agent
+  is kept in its own asking mode for this, since its auto-edit mode would ask Patch
+  nothing. Otherwise the user is asked. The agent is only ever given its allow-once
+  option, so it asks about every call, and each is checked for the host's keys
+  (`10-auth.md` § The authority of a turn). Patch keeps "Allow all <tool> this
+  session" itself, for that tool by its name and kind, beside the agent process: a
+  host restart keeps it and it ends with the process. An agent that offers no
+  allow-once option has the call refused, under bypass too, and the chat says so. A stop is `session/cancel`; an agent that has not finished 15 seconds
   later is ended.
 - Declared capabilities: interrupt always, resume where the agent advertises
   load or resume. ACP has no edit, rewind, branch, steer, system prompt or native-tool switch,

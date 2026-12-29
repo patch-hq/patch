@@ -222,12 +222,13 @@ export class Ledger {
     this.save();
   }
 
-  /** Change what a message not yet begun says, and what it was sent as. */
-  rewrite(uuid: string, content: string, asked?: TurnMeta['asked']): void {
+  /** Change what a message not yet begun says, and what it was sent as. This can restrict it and never frees it. */
+  rewrite(uuid: string, content: string, asked?: TurnMeta['asked'], restricted?: boolean): void {
     const entry = this.entries.find((e) => e.uuid === uuid);
     if (entry === undefined || RANK[entry.state] >= RANK.started) return;
     entry.content = content;
     if (asked !== undefined) entry.turn = { ...entry.turn, asked };
+    if (restricted) entry.turn = { ...entry.turn, restricted: true };
     this.save();
   }
 

@@ -67,6 +67,9 @@ export function attachJobsRpcBridge(opts: AttachOptions): () => void {
 const RUNS_A_COMMAND =
   'a restricted chat cannot create or change a job that runs a command (a script or a gate); ask a person to do it';
 
+/** An id is a device's, to send a create again: one in use is answered with its job, which a chat may have to ask to read. */
+const HostJobCreateBody = JobCreateBody.omit({ id: true });
+
 function runsCommand(...parts: Array<{ action?: Job['action']; gate?: Job['gate'] | null }>) {
   const job = Object.assign({}, ...parts) as { action?: Job['action']; gate?: unknown };
   return job.action?.type === 'script' || (job.gate !== undefined && job.gate !== null);
@@ -122,7 +125,7 @@ async function handle(
         if (!event.jobId) return refuse('invalid_input', 'missing jobId');
         return reply(await jobs.get(event.jobId));
       case 'create': {
-        const parsed = JobCreateBody.safeParse(event.body);
+        const parsed = HostJobCreateBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
         if (refusesCommand && parsed.data.restricted && runsCommand(parsed.data)) {
           return refuse('invalid_input', RUNS_A_COMMAND);

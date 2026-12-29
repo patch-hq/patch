@@ -8,8 +8,9 @@ import { createHash } from 'node:crypto';
  * 3 speaks the same and starts the agent with the hook that keeps it from the host's keys, so a process
  * started before that is replaced at its chat's next message.
  * 4 speaks the same, and what a restricted turn starts holds a token that says so.
+ * 5 speaks the same, and an ACP agent has only ever been allowed one call at a time and kept in its asking mode.
  */
-export const CONTROL_CONTRACT = 4;
+export const CONTROL_CONTRACT = 5;
 
 export interface SessionSpec {
   cwd: string;

@@ -22,6 +22,8 @@ interface SendBack {
   fromBranchName: string | null;
   summary: string;
   at: number;
+  /** The branch's latest turn was a restricted one, so the turn that is told of it is too. */
+  restricted: boolean;
 }
 
 /** The note that carries a side branch's conclusion to its parent; `when` is already spoken ("2 min ago"). */
@@ -37,7 +39,13 @@ export function sendBackNote(
 }
 
 export type BranchGraphHost = ChatPart<
-  'chatLog' | 'turnControl' | 'sessionTurns' | 'autoJobs' | 'chatEvents' | 'intake',
+  | 'chatLog'
+  | 'turnControl'
+  | 'sessionTurns'
+  | 'autoJobs'
+  | 'chatEvents'
+  | 'intake'
+  | 'permissionMode',
   'summarizeBranchSendBack'
 >;
 
@@ -289,11 +297,14 @@ export class BranchGraph {
   }
 
   /** What side branches have sent back to this branch, as a leading note for the turn about to run on it; they are owed only once. */
-  consumeSendBacks(chatId: string, branchId: string): string {
+  consumeSendBacks(chatId: string, branchId: string): { note: string; restricted: boolean } {
     const owed = this.owed.get(chatId)?.get(branchId) ?? [];
     this.owed.get(chatId)?.delete(branchId);
     const now = this.host.now();
-    return owed.map((sb) => sendBackNote(sb, spokenTime(sb.at, now, accountTimeZone()))).join('');
+    return {
+      note: owed.map((sb) => sendBackNote(sb, spokenTime(sb.at, now, accountTimeZone()))).join(''),
+      restricted: owed.some((sb) => sb.restricted),
+    };
   }
 
   /**
@@ -318,6 +329,7 @@ export class BranchGraph {
     if (!state) return { ok: false, error: `chat ${chatId} not found` };
     const parentBranchId = branch.parentBranchId;
     const { first, last } = this.trackText(chatId, branchId);
+    const restricted = host.permissionMode.inRestrictedTurn(chatId, branchId);
     let summary: string;
     const summarize = host.autoJobs.sendBackSummary ? host.opts.summarizeBranchSendBack : undefined;
     if (summarize) {
@@ -344,6 +356,7 @@ export class BranchGraph {
       fromBranchName,
       summary,
       at: host.now(),
+      restricted,
     });
     const row: ChatMessageEvent = {
       type: 'chat.message',

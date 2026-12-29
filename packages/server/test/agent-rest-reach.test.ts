@@ -240,6 +240,9 @@ describe('an agent’s REST calls, held to the account setting by the server', (
       payload: job,
     });
     const theirs = (byPerson.json() as { id: string }).id;
+    // An id already used is answered with its job, which a create asks nobody about.
+    const named = await rig.bridge(HOST, 'POST', '/api/jobs', { ...job, id: theirs }, AGENT);
+    expect(named).toMatchObject({ status: 403, body: { error: 'never_for_agents' } });
     expect(rig.jobs.get(theirs)?.disabledTools).toBeUndefined();
     const edit = await rig.bridge(HOST, 'PATCH', `/api/jobs/${theirs}`, { name: 'mine' }, AGENT);
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
