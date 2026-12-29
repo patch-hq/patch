@@ -97,18 +97,21 @@ export class PcmAligner {
   }
 }
 
-/** Where the helper lives: inside the packaged app, or next to the source in dev. */
+/** Where a native helper lives: inside the packaged app, or next to the source in dev. */
 export function helperPath(opts: {
   packaged: boolean;
   resourcesPath: string;
   devDir: string;
+  /** The helper's file name. */
+  name?: 'patch-audio' | 'patch-check';
 }): string {
+  const name = opts.name ?? 'patch-audio';
   const path = opts.packaged
-    ? join(opts.resourcesPath, 'bin', 'patch-audio')
-    : join(opts.devDir, '..', 'build', 'native', 'patch-audio');
+    ? join(opts.resourcesPath, 'bin', name)
+    : join(opts.devDir, '..', 'build', 'native', name);
   if (!existsSync(path)) {
     throw new Error(
-      `The audio helper is missing at ${path}. Run \`node scripts/build-native.cjs\` in packages/desktop.`,
+      `The ${name} helper is missing at ${path}. Run \`node scripts/build-native.cjs\` in packages/desktop.`,
     );
   }
   return path;

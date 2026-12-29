@@ -54,6 +54,9 @@ mac:
     # a Core Audio tap, and noticing which apps have the mic open. macOS only.
     - from: build/native/patch-audio
       to: bin/patch-audio
+    # The device check's Secure Enclave helper (native/patch-check).
+    - from: build/native/patch-check
+      to: bin/patch-check
   category: public.app-category.developer-tools
   # App icon = the web favicon (build/icon.png, rendered 1024² from
   # packages/web/public/favicon.svg). electron-builder generates the .icns.
@@ -87,6 +90,7 @@ mac:
   # or hardened runtime and notarization refuse it.
   binaries:
     - Contents/Resources/bin/patch-audio
+    - Contents/Resources/bin/patch-check
   # The system-audio permission prompt's wording (Meeting mode hears the call).
   extendInfo:
     NSAudioCaptureUsageDescription: Patch hears your meetings' audio so it can take notes.
