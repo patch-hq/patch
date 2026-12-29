@@ -29,6 +29,7 @@ import {
 } from '@patch/client';
 import { useChangeNote } from '../stores/pendingRows';
 import { RowChangeNote } from './chats/RowChangeNote';
+import { PendingLine } from './chats/PendingLine';
 import { StatusBadge } from './StatusBadge';
 import { PinIcon } from './PinIcon';
 import { previewLine } from '../lib/badge';
@@ -411,6 +412,7 @@ function ChatRowView({
                 {back.line.text}
               </Text>
             ) : null}
+            {row.status === 'archived' ? null : <PendingLine row={row} />}
             {note !== null ? (
               <RowChangeNote chatId={row.chatId} note={note} />
             ) : statusLabel && statusLabel.kind !== 'updating' ? (

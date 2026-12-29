@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ChatInFlight, goalSetOpen, type GoalSetView } from '@patch/wire';
+import { ChatInFlight, goalSetOpen, pendingWork, type GoalSetView } from '@patch/wire';
 import { withReadableGoalSet } from '../src/roster-ops.js';
-import { pendingWork } from '../src/pending-work.js';
 
 const base = { chatId: 'c1', pendingWake: null, backgroundTasks: null, runningAgents: null };
 

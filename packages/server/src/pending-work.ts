@@ -1,30 +1,7 @@
-// What a chat still has in flight — a self-wake or loop, an open goal, watches
-// and sub-agents running — read off the server's mirror of the chat. The one
-// place that decides a chat is "waiting" rather than finished, so the chat
-// lists, `patch_peek` and what archive reports cancelling cannot disagree.
+// What archiving a chat stops, read off the same in-flight view the lists show.
 
-import { goalSetOpen, type ArchiveCancelled, type ChatInFlight } from '@patch/wire';
+import { pendingWork, type ArchiveCancelled } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
-
-export function pendingWork(
-  row: Pick<ChatSummary, 'pendingWake' | 'goalSet' | 'backgroundTasks' | 'runningAgents'>,
-): ChatInFlight {
-  const { backgroundTasks, runningAgents } = row;
-  return {
-    wake: row.pendingWake,
-    goal:
-      row.goalSet && goalSetOpen(row.goalSet)
-        ? {
-            title:
-              row.goalSet.goals[Math.min(row.goalSet.current, row.goalSet.goals.length - 1)]!.title,
-            phase: row.goalSet.phase,
-          }
-        : null,
-    watches:
-      backgroundTasks !== null && runningAgents !== null ? backgroundTasks - runningAgents : null,
-    agents: runningAgents,
-  };
-}
 
 /** What archiving this chat stops: its in-flight work, plus a turn that is running. */
 export function archiveCancelled(
