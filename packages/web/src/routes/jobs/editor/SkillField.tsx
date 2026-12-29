@@ -2,8 +2,9 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { api } from '../../../api/rest.js';
-import { resolveSkillEditTarget, usePushWait } from '@patch/client';
+import { resolveSkillEditTarget, waitWords } from '@patch/client';
 import { errorCopy, STEP_LABEL } from '@patch/wire';
+import { useQueryView } from '../../../lib/useQueryView.js';
 import { openFile } from '../../../files/openFile.js';
 import { Select } from '../../../components/Select.js';
 import { Row } from './Field.js';
@@ -25,19 +26,15 @@ export function SkillField({
   folder,
   hostId,
 }: SkillFieldProps): JSX.Element {
-  const {
-    data: skillsData,
-    error,
-    isLoading,
-    errorUpdateCount,
-    refetch,
-  } = useQuery({
-    queryKey: ['skills', folder, hostId],
+  const queryKey = ['skills', folder, hostId];
+  const read = useQuery({
+    queryKey,
     queryFn: () => api.skills(folder, hostId),
     enabled: folder.trim().length > 0 && hostId.trim().length > 0,
   });
-  const loading = usePushWait('Loading skills…');
-  const retrying = isLoading && errorUpdateCount > 0;
+  const { data: skillsData, error, isLoading, errorUpdateCount } = read;
+  const { view, retry } = useQueryView(read, queryKey);
+  const askedAgain = isLoading && errorUpdateCount > 0;
   const availableSkills = skillsData?.skills ?? [];
   const opts =
     value && !availableSkills.includes(value) ? [value, ...availableSkills] : availableSkills;
@@ -57,7 +54,7 @@ export function SkillField({
               {s}
             </option>
           ))}
-          {isLoading ? <option disabled>{loading}</option> : null}
+          {isLoading ? <option disabled>{waitWords(view, 'Loading skills…')}</option> : null}
           {skillsData?.skills.length === 0 ? (
             <option disabled>No skills in this folder</option>
           ) : null}
@@ -77,16 +74,11 @@ export function SkillField({
           </button>
         )}
       </div>
-      {error !== null || retrying ? (
+      {error !== null || askedAgain ? (
         <div className="jf-problem jf-with-retry" role="alert" data-testid={`${testid}-error`}>
           {errorCopy.title('loadSkillsFailed').text}
-          <button
-            type="button"
-            className="set-link"
-            disabled={retrying}
-            onClick={() => void refetch()}
-          >
-            {retrying ? 'Retrying…' : STEP_LABEL.retry}
+          <button type="button" className="set-link" disabled={view === 'loading'} onClick={retry}>
+            {view === 'loading' ? 'Retrying…' : STEP_LABEL.retry}
           </button>
         </div>
       ) : null}

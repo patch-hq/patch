@@ -34,3 +34,25 @@ test('a folder with no skills says so, with no problem shown', async ({ page }) 
   await expect(page.getByTestId('job-spawn-skill')).toContainText('No skills in this folder');
   await expect(page.getByTestId('job-spawn-skill-error')).toHaveCount(0);
 });
+
+test('a retry that hangs can be retried, and the new ask replaces it', async ({ page }) => {
+  await stubEditor(page, { jobs: [cronJob()], skills: { skills: ['plant'] } });
+  let host: 'refuses' | 'hangs' | 'answers' = 'refuses';
+  await page.route('**/api/skills**', (r) => {
+    if (host === 'answers') return r.fallback();
+    if (host === 'hangs') return undefined;
+    return r.fulfill({ status: 504, json: { error: 'daemon_timeout' } });
+  });
+  await page.goto(editJob('j_cron'));
+  const problem = page.getByTestId('job-spawn-skill-error');
+  const retry = problem.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeVisible();
+  host = 'hangs';
+  await retry.click();
+  await expect(problem).toContainText('Retrying…');
+  await expect(retry).toBeEnabled();
+  host = 'answers';
+  await retry.click();
+  await expect(page.getByTestId('job-spawn-skill')).toContainText('plant');
+  await expect(problem).toHaveCount(0);
+});
