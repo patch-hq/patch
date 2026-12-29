@@ -68,6 +68,7 @@ describe('TerminalPanel against a real host shell', { timeout: 30_000 }, () => {
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
     host = new TerminalSessions({
       runDir: join(dir, '.terminals'),
+      secret: Buffer.from('a test secret'),
       emit: (e) => useTerminalStore.getState().ingest(e),
     });
   });
