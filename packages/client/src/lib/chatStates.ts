@@ -100,6 +100,7 @@ export function matchesStateFilter(row: ChatRow, filter: ChatStateFilter): boole
         badge === 'working' ||
         // Held rather than finished (spec/14 § Status badges).
         badge === 'paused' ||
+        badge === 'waiting' ||
         badge === 'away' ||
         badge === 'agents' ||
         (badge === 'background' && !commandsOnlyBackground(row)) ||

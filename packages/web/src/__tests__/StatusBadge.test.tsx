@@ -36,6 +36,7 @@ describe('StatusBadge', () => {
     ['read', 'Read'],
     ['background', 'Background job running'],
     ['monitoring', 'Monitoring'],
+    ['waiting', 'Waiting'],
   ] as const)('titles the %s badge "%s" — a name, not an explainer', (badge, title) => {
     render(<StatusBadge badge={badge} />);
     const el = screen.getByTestId(`badge-${badge}`);
@@ -62,6 +63,7 @@ describe('StatusBadge class-name contract', () => {
     'errored',
     'background',
     'monitoring',
+    'waiting',
   ] as const;
 
   it.each(BADGES)('emits `badge badge-%s`, never the bare state name', (badge) => {
