@@ -51,6 +51,8 @@ export interface ArtifactDataFollowerOptions {
   file: string;
   rootsOf: (chatId: string) => ChatFileRoots | undefined;
   serverApi: ServerApiRpc;
+  /** What the page shows is about to change with its file. */
+  changing: (chatId: string, artifactId: string) => void;
   logger: { error: (obj: object, msg: string) => void };
   pollMs?: number;
   retryMs?: number;
@@ -124,6 +126,7 @@ export class ArtifactDataFollower {
         this.drop(artifactId);
         return;
       }
+      this.opts.changing(chatId, artifactId);
       const { data } = readArtifactData(roots, absPath);
       this.broken.delete(artifactId);
       await this.put(page, { data });

@@ -18,7 +18,7 @@ import { callerChat } from './caller.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { Refusal, linkFailure, refuse, relayFailure } from './errors.js';
 import { handingOut, reading } from './handOut.js';
-import { asks, open, serverDecides, switchedOn, type RouteKit } from './kit.js';
+import { asks, serverDecides, switchedOn, type RouteKit } from './kit.js';
 import { ChatLookupError } from '../audio/chatLookup.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
 import { CLIP_FILE, decodeClip, fetchClip, isClipUrl } from '../audio/clipSource.js';
@@ -168,46 +168,50 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(
     app,
     report,
-    open(async ({ body: { title, body }, req }) => {
+    switchedOn(({ body: { title, body }, req }) => {
       const callerChatId = callerChat(req);
       const state = chatOrRefuse(callerChatId);
-      let ans;
-      try {
-        ans = await deps.serverApi({
-          method: 'POST',
-          path: '/api/reports/agent',
-          body: { chatId: callerChatId, title, body },
-        });
-      } catch (err) {
-        throw linkFailure(err, 502);
-      }
-      const kept = ans.body as { id?: string; error?: string } | undefined;
-      if (ans.status >= 400 || typeof kept?.id !== 'string') {
-        throw new Refusal(ans.status >= 400 && ans.status < 500 ? 400 : 502, {
-          error: 'report_refused',
-          message: kept?.error ?? `server answered ${ans.status}`,
-        });
-      }
-      // Kept means delivered: the push goes now, and a failure past this point is logged rather
-      // than refused, since a refusal would have the agent send the same report again.
-      emitWire({
-        type: 'notify',
-        chatId: callerChatId,
-        message: `${state.name ?? 'A chat'}: ${title}`,
-        priority: 'normal',
-        kind: 'report',
-        reportId: kept.id,
-      });
-      try {
-        await daemon.lifecycle.declareReport(callerChatId, title);
-      } catch (err) {
-        app.log.error(
-          { err, chatId: callerChatId, reportId: kept.id },
-          'patch_report: kept and pushed, but the chat row could not show it',
-        );
-      }
-      app.log.info({ chatId: callerChatId, reportId: kept.id, title }, 'patch_report: kept');
-      return { ok: true, id: kept.id };
+      return {
+        run: async () => {
+          let ans;
+          try {
+            ans = await deps.serverApi({
+              method: 'POST',
+              path: '/api/reports/agent',
+              body: { chatId: callerChatId, title, body },
+            });
+          } catch (err) {
+            throw linkFailure(err, 502);
+          }
+          const kept = ans.body as { id?: string; error?: string } | undefined;
+          if (ans.status >= 400 || typeof kept?.id !== 'string') {
+            throw new Refusal(ans.status >= 400 && ans.status < 500 ? 400 : 502, {
+              error: 'report_refused',
+              message: kept?.error ?? `server answered ${ans.status}`,
+            });
+          }
+          // Kept means delivered: the push goes now, and a failure past this point is logged rather
+          // than refused, since a refusal would have the agent send the same report again.
+          emitWire({
+            type: 'notify',
+            chatId: callerChatId,
+            message: `${state.name ?? 'A chat'}: ${title}`,
+            priority: 'normal',
+            kind: 'report',
+            reportId: kept.id,
+          });
+          try {
+            await daemon.lifecycle.declareReport(callerChatId, title);
+          } catch (err) {
+            app.log.error(
+              { err, chatId: callerChatId, reportId: kept.id },
+              'patch_report: kept and pushed, but the chat row could not show it',
+            );
+          }
+          app.log.info({ chatId: callerChatId, reportId: kept.id, title }, 'patch_report: kept');
+          return { ok: true, id: kept.id };
+        },
+      };
     }),
   );
 

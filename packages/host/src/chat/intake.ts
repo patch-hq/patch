@@ -20,6 +20,7 @@ export type IntakeHost = ChatPart<
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
+  | 'panels'
   | 'permissionMode'
   | 'snooze'
   | 'preflight'
@@ -68,12 +69,14 @@ export class Intake {
 
   /**
    * Only a person's new message is free of the chat's restriction. A message whose sender keeps no
-   * mark of its own, and a retry, is as restricted as the chat it lands in.
+   * mark of its own, and a retry, is as restricted as the chat it lands in. A panel's is
+   * restricted too when a restricted turn wrote the panel.
    */
   private restrictedAs(req: SendInputOptions, state: ChatState): boolean {
     if (isPersonsMessage(req) && req.retryOfSeq === undefined) return req.restricted === true;
     return (
       state.restricted === true ||
+      (req.panel !== undefined && this.host.panels.isRestricted(req.chatId, req.panel)) ||
       (req.restricted ?? this.host.permissionMode.restrictedNow(req.chatId))
     );
   }

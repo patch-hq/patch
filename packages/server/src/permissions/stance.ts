@@ -102,7 +102,8 @@ export const tells =
   (subject: Subject): Subject =>
   async (req, look) => {
     const wants = await subject(req, look);
-    return typeof wants === 'string' || 'refusal' in wants ? wants : { ...wants, tells: true };
+    if (wants === 'open') return { uses: [], shows: 'all', showsQuery: 'all', tells: true };
+    return wants === 'never' || 'refusal' in wants ? wants : { ...wants, tells: true };
   };
 /** The subject, for what a subagent leaves to the chat that started it, whoever would allow it. */
 export const parentsOnly =

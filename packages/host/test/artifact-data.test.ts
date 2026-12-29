@@ -21,6 +21,7 @@ describe('ArtifactDataFollower', () => {
       file: join(dir, 'kept.json'),
       rootsOf: roots,
       serverApi,
+      changing: () => undefined,
       logger: { error },
       pollMs: 20,
       retryMs: 60,

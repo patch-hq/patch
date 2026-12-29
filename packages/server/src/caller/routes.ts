@@ -259,7 +259,7 @@ export const ROUTES = {
   'GET /api/chats/:chatId/jobs': agent(['account'], readChat('diagnostics')),
 
   // Artifacts, pads, views and reports
-  'POST /api/reports/agent': agent(['account', 'host'], asItself),
+  'POST /api/reports/agent': agent(['account', 'host'], tells(asItself)),
   'GET /api/reports': ['account'],
   'GET /api/reports/:id': ['account'],
   'POST /api/reports/:id/done': ['account'],
@@ -319,7 +319,7 @@ export const ROUTES = {
   'POST /api/views/:id/marks': saidByThePerson,
   'POST /api/views/:id/send': saidByThePerson,
   'DELETE /api/views/:id': ['account'],
-  'POST /api/views/agent': agent(['account', 'host'], asItself),
+  'POST /api/views/agent': agent(['account', 'host'], tells(asItself)),
   'GET /api/artifacts': ['account'],
   'GET /api/artifact-templates': agent(['account', 'host'], ordinaryRead),
   'GET /api/artifact-templates/:id': agent(['account', 'host'], ordinaryRead),

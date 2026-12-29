@@ -204,12 +204,21 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
   };
 }
 
-/** Has claude read its plugins and skills again. The folder's servers are read again with them, so not once it is held. */
+type Loads = Pick<SdkRunOptions, 'folderHeld' | 'patchHomeOnly'>;
+
+/**
+ * Whether outside content may have written what claude would load now: its folder is held, or the process is
+ * a restricted one, which can write its own config dir.
+ */
+const loadsNoMore = ({ folderHeld, patchHomeOnly }: Loads): boolean =>
+  patchHomeOnly !== undefined || folderHeld?.() === true;
+
+/** Has claude read its plugins and skills again, and with them the folder's servers. */
 export async function reloadPlugins(
-  { folderHeld }: Pick<SdkRunOptions, 'folderHeld'>,
+  loads: Loads,
   query: { reloadPlugins(): Promise<unknown> },
 ): Promise<void> {
-  if (folderHeld?.() !== true) await query.reloadPlugins();
+  if (!loadsNoMore(loads)) await query.reloadPlugins();
 }
 
 const toldOfCalls = (called: (call: ToolCall) => void): HookCallbackMatcher[] => [
@@ -226,7 +235,7 @@ const toldOfCalls = (called: (call: ToolCall) => void): HookCallbackMatcher[] =>
 /**
  * The SDK `hooks` option for an agent process: `reload` at each tool boundary, so a skill changed
  * mid-turn is seen by the next step; the refusals of the host's keys and of detaching; the MCP supervisor's
- * when there is one; and no change of settings once the folder is held. That refuses the user's own too: after
+ * when there is one; and no change of settings once it `loadsNoMore`. That refuses the user's own too: after
  * any change it takes, claude reads every settings file again.
  */
 export function agentHooks(
@@ -239,7 +248,7 @@ export function agentHooks(
     'confineReadsTo' | 'patchHomeOnly' | 'configDir' | 'memory' | 'folderHeld'
   > = {},
 ): { hooks: Record<'PreToolUse' | 'PostToolBatch' | 'ConfigChange', HookCallbackMatcher[]> } {
-  const { confineReadsTo, folderHeld } = opts;
+  const { confineReadsTo } = opts;
   const called = opts.memory?.called;
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
   return {
@@ -264,7 +273,7 @@ export function agentHooks(
         ...(supervised?.PostToolBatch ?? []),
       ],
       ConfigChange: [
-        { hooks: [async () => (folderHeld?.() === true ? { decision: 'block' as const } : {})] },
+        { hooks: [async () => (loadsNoMore(opts) ? { decision: 'block' as const } : {})] },
       ],
     },
   };

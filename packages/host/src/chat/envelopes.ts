@@ -31,6 +31,7 @@ export type EnvelopeHost = ChatPart<
   | 'chatLog'
   | 'contextCapture'
   | 'hostFacts'
+  | 'panels'
   | 'permissionMode'
   | 'permissions'
   | 'todos'
@@ -302,6 +303,7 @@ export class EnvelopeHandler {
       case 'tool_use': {
         const { tool } = env;
         if (!tool) return;
+        host.panels.toolCalled(chatId, tool.name);
         run.events.emit({
           type: 'chat.tool_call',
           chatId,

@@ -493,7 +493,7 @@ name says it writes. The limits below are this check's too, so what the host mus
 from such a file: it is marked, or kept beside the keys.
 
 A restricted run (`08-triggers-and-jobs.md` § Outside content) may name nothing
-in the Patch home but its attachments, the config dir restricted processes have
+in the Patch home but the attachments of its chat's folder, the config dir restricted processes have
 to themselves, the tool results Claude Code saves beside the chat's transcripts,
 and its chat's folder where that is in there. The transcripts are refused it, to
 read as to write: Claude Code itself writes them, and the chat's next ordinary

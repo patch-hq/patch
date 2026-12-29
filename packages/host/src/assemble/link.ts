@@ -123,6 +123,7 @@ export function assembleLink(d: LinkDeps) {
     file: join(patchHome, 'artifact-data.json'),
     rootsOf: (chatId) => daemon.chatFileRoots(chatId),
     serverApi: serverApiClient.request,
+    changing: (chatId, viewId) => void daemon.panels.writing(chatId, { kind: 'view', viewId }),
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.

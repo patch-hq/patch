@@ -24,6 +24,16 @@ export interface HeldJob<B> {
 
 export const jobLabel = (job: Pick<Job, 'id' | 'name'>): string => `${job.name} (${job.id})`;
 
+/** What a restricted turn asks before it is given a webhook: whoever knows the address can start its chat again. */
+export const wakingWebhook = (webhook: string, asked: unknown): SensitiveUse => ({
+  action: 'webhook.change',
+  subject: {
+    webhook,
+    change: 'Create a webhook that wakes this chat, and give the agent its address and secret',
+    value: saidWords(asked),
+  },
+});
+
 /** The first turn an action sends. */
 const told = ({ skill, prompt }: { skill?: string; prompt?: string }): string =>
   [skill && `/${skill}`, prompt].filter(Boolean).join('\n');
@@ -163,6 +173,11 @@ export function heldNewJob(
 ): HeldJob<JobCreateBody> {
   const held = heldJob(daemon, chatId, body, body.name, body.ownerChatId === undefined);
   if (body.ownerChatId !== undefined) {
+    const { trigger } = body;
+    const makesWebhook = trigger.type === 'webhook' && 'check' in trigger;
+    if (makesWebhook && daemon.permissionMode.restrictedNow(chatId)) {
+      held.needs.push(wakingWebhook(body.name, body));
+    }
     return { ...held, body: { ...held.body, ownerChatId: chatId } };
   }
   const { name, trigger, ...rest } = held.body;
