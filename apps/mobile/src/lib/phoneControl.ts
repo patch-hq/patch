@@ -7,6 +7,7 @@
 import { NativeModules, Platform } from 'react-native';
 import type { PhoneCommand } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
+import { useVoiceStore } from '../stores/voiceStore';
 import { errorCopy } from '@patch/wire';
 
 interface PatchMediaKeyNativeModule {
@@ -24,6 +25,10 @@ function mediaKey(): PatchMediaKeyNativeModule {
 export async function runPhoneCommand(command: PhoneCommand): Promise<void> {
   // A server from before it refused the other kinds still relays them.
   if (command.kind !== 'media') throw new Error(`Patch does not carry out "${command.kind}"`);
+  // Android gives the key to the newest media session. During a pause that is the call's own, which would resume it
+  // and open the microphone.
+  if (useVoiceStore.getState().callPaused !== null)
+    throw new Error('A call is paused on this phone. Resume or end it first.');
   return mediaKey().send(command.action);
 }
 

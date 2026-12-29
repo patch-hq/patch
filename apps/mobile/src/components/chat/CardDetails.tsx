@@ -52,11 +52,8 @@ function ArgumentName({ name }: { name: string }): React.ReactElement {
 
 /** A scroll area of a card, whose approval waits until the end of it has been on screen with all of it `drawn`. */
 function useReadArea(drawn: boolean): ReturnType<typeof useScrollArea> {
-  const [read, setRead] = React.useState(false);
-  const area = useScrollArea(() => {
-    if (drawn) setRead(true);
-  });
-  useHeldApproval(area.more && !read);
+  const area = useScrollArea(drawn);
+  useHeldApproval(!area.read);
   return area;
 }
 

@@ -3,13 +3,13 @@
 
 import {
   labelText,
+  requestCard,
   requestView,
   stripMarkdown,
   type ChatSummary,
   type NotifyActions,
   type WireEvent,
 } from '@patch/wire';
-import { QUESTION_TOOL } from '../record-rows.js';
 
 export interface Ask {
   key: string;
@@ -78,7 +78,7 @@ function requestAsk(r: PermissionRequest): Ask {
   // Its card says what would run, which a line cannot: it is answered in the chat.
   const { sensitive } = r.request;
   if (sensitive) return { key: r.requestId, line: `Permission: ${sensitive.title}` };
-  if (r.request.tool === QUESTION_TOOL) {
+  if (requestCard(r.request) === 'question') {
     const q = questionOf(r.request.args);
     if (q === null) return { key: r.requestId, line: 'has a question for you' };
     return {

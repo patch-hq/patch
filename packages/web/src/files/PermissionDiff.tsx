@@ -1,8 +1,8 @@
-import { fileKey, useChatStore, useFilesStore, useHeldApproval } from '@patch/client';
+import { fileKey, useChatStore, useFilesStore } from '@patch/client';
 import { markCode } from '@patch/wire';
 import { createEditor, type Editor } from '@patch/editor';
-import { useEffect, useRef, useState, type JSX } from 'react';
-import { watchEndShown } from '../lib/endShown.js';
+import { useEffect, useRef, type JSX } from 'react';
+import { EndMark } from '../components/EndMark.js';
 import { openChatFile } from './openFile.js';
 
 export interface Proposal {
@@ -69,8 +69,6 @@ export function PermissionDiff({
 }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
-  const [read, setRead] = useState<string | null>(null);
-  useHeldApproval(proposed !== read);
 
   useEffect(() => {
     if (proposed === null || !host.current) return;
@@ -88,10 +86,6 @@ export function PermissionDiff({
       onlyChanges: true,
     });
   }, [proposed, current, path]);
-  useEffect(
-    () => (proposed === null ? undefined : watchEndShown(host.current!, () => setRead(proposed))),
-    [proposed],
-  );
   useEffect(
     () => () => {
       editor.current?.destroy();
@@ -119,7 +113,10 @@ export function PermissionDiff({
           {problem}
         </div>
       ) : (
-        <div className="fx-cm" ref={host} />
+        <div className="fx-cm">
+          <div ref={host} />
+          <EndMark key={proposed} />
+        </div>
       )}
     </div>
   );

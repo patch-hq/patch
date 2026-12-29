@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { useContext, useEffect, useState } from 'react';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, requestCard } from '@patch/wire';
 import { isLogged, loggedOf } from '@patch/wire/rows';
 import {
   type ChatEventEntry,
@@ -17,7 +17,7 @@ import { RequestBody } from '../../components/RequestBody.js';
 import { PermissionDiff, useProposal } from '../../files/PermissionDiff.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { PermissionOutcome } from './PermissionOutcome.js';
-import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
+import { ScreenControlCardBody } from './ScreenControlCard.js';
 import { rendererFor } from './tools/toolRenderers.js';
 import { ApprovalSweepContext, EMPTY_TIMELINE, matchesPermission } from './timelineShared.js';
 
@@ -60,7 +60,7 @@ export function PermissionCard({
   ): void;
   onApproveAll(): void;
 }): JSX.Element {
-  const isScreen = entry.tool === SCREEN_CONTROL_TOOL;
+  const isScreen = requestCard(askedOf(entry)) === 'screen';
   const computerUseOn = usePreference((p) => p.experimentalComputerUse);
   const updatePreferences = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
@@ -139,18 +139,18 @@ export function PermissionCard({
       role="group"
       aria-label="permission request"
     >
-      {isScreen ? (
-        <ScreenControlCardBody entry={entry} chatId={chatId} hostId={hostId} hostName={hostName} />
-      ) : (
-        <CardTexts value={onText}>
+      <CardTexts value={onText}>
+        {isScreen ? (
+          <ScreenControlCardBody {...{ entry, chatId, hostId, hostName }} />
+        ) : (
           <RequestBody
             request={askedOf(entry)}
             diffDrawn={typeof proposal?.proposed === 'string'}
             answered={resolved !== undefined}
           />
-          {proposal ? <PermissionDiff chatId={chatId} proposal={proposal} /> : null}
-        </CardTexts>
-      )}
+        )}
+        {proposal ? <PermissionDiff chatId={chatId} proposal={proposal} /> : null}
+      </CardTexts>
       {entry.requestId && !resolved && denying ? (
         <form
           className="permission-reason"

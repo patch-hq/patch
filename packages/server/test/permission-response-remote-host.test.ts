@@ -183,6 +183,27 @@ describe('answering a question card on a chat that lives on a remote host', () =
     expect(t.home.received.some((e) => e.type === 'chat.permission_response')).toBe(false);
   });
 
+  it('given on a notification, counts only with the words the server says of it', async () => {
+    const t = await twoHosts();
+    const { requestId, outcome } = await t.ask();
+    const answer = (notice: string, label: string) =>
+      t.surface.send({
+        type: 'chat.permission_response',
+        chatId: t.chatId,
+        requestId,
+        approve: true,
+        decision: 'approve_with_edits',
+        editedNewString: JSON.stringify({ 'Which?': label }),
+        notice,
+      } as never);
+    const refused = t.surface.waitFor('chat.error', (e) => e.chatId === t.chatId);
+    answer('unnamed chat needs you: Something else?', 'A');
+    expect((await refused).error.code).toBe('forbidden');
+    answer('unnamed chat needs you: Which?', 'B');
+    const result = await within(outcome, 3000, 'agent never received the answer');
+    expect(result.updatedInput?.['answers']).toEqual({ 'Which?': 'B' });
+  });
+
   it("is delivered once the chat's host is back when it was unreachable at the moment of the answer", async () => {
     const t = await twoHosts();
     const { requestId, outcome } = await t.ask();

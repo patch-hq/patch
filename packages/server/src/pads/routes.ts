@@ -52,7 +52,13 @@ import {
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { createLinks, LINK_REFUSAL_TEXT, type LinkRefusal, type LinkScope } from '../links.js';
+import {
+  createLinks,
+  LINK_REFUSAL_TEXT,
+  withoutLinks,
+  type LinkRefusal,
+  type LinkScope,
+} from '../links.js';
 import { wantsHtml } from '../signin-page.js';
 import { batchMessage, type PicturePlan } from './format.js';
 import { DrawingQueue, renderChangePictures, renderThumbnails } from './pictures.js';
@@ -435,7 +441,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
       const used = new Set(entries.map((e) => e.id ?? slugify(e.name)));
       let sid = slugify(s.name);
       for (let i = 2; used.has(sid); i++) sid = `${slugify(s.name)}-${i}`;
-      writeFileSync(join(root, file), s.html);
+      writeFileSync(join(root, file), withoutLinks(s.html));
       entries.push({
         id: sid,
         name: s.name.trim(),

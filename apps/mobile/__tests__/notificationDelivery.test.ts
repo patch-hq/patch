@@ -138,7 +138,12 @@ describe('sendBackgroundChatInput', () => {
 describe('sendBackgroundPermissionDecision', () => {
   it('sends chat.permission_response and resolves sent on the matching echo', async () => {
     saveCredential('jwt');
-    const promise = sendBackgroundPermissionDecision('mac-chat', 'req-9', 'deny');
+    const promise = sendBackgroundPermissionDecision(
+      'mac-chat',
+      'req-9',
+      'deny',
+      'x needs you: Bash',
+    );
     const ws = FakeWebSocket.last();
     ws.emitOpen();
     const sent = JSON.parse(ws.sent[1] as string);
@@ -148,6 +153,7 @@ describe('sendBackgroundPermissionDecision', () => {
       // answered with no chatId went to Hetzner and was lost).
       chatId: 'mac-chat',
       requestId: 'req-9',
+      notice: 'x needs you: Bash',
       approve: false,
       decision: 'deny',
     });
@@ -157,7 +163,12 @@ describe('sendBackgroundPermissionDecision', () => {
 
   it('approve maps to approve:true', async () => {
     saveCredential('jwt');
-    const promise = sendBackgroundPermissionDecision('mac-chat', 'req-9', 'approve');
+    const promise = sendBackgroundPermissionDecision(
+      'mac-chat',
+      'req-9',
+      'approve',
+      'x needs you: Bash',
+    );
     const ws = FakeWebSocket.last();
     ws.emitOpen();
     expect(JSON.parse(ws.sent[1] as string)).toMatchObject({ approve: true, decision: 'approve' });
@@ -165,9 +176,19 @@ describe('sendBackgroundPermissionDecision', () => {
     await expect(promise).resolves.toBe('sent');
   });
 
+  it('a refusal by the server is not a failure to send', async () => {
+    saveCredential('jwt');
+    const promise = sendBackgroundPermissionDecision('mac-chat', 'req-9', 'approve', 'x');
+    const ws = FakeWebSocket.last();
+    ws.emitOpen();
+    const error = { code: 'forbidden', message: 'Open the chat to answer this.' };
+    ws.emitMessage(JSON.stringify({ type: 'chat.error', chatId: 'mac-chat', error }));
+    await expect(promise).resolves.toBe('refused');
+  });
+
   it('an echo for a different requestId does not settle it', async () => {
     saveCredential('jwt');
-    const promise = sendBackgroundPermissionDecision('mac-chat', 'req-9', 'approve', {
+    const promise = sendBackgroundPermissionDecision('mac-chat', 'req-9', 'approve', 'x', {
       timeoutMs: 20,
     });
     const ws = FakeWebSocket.last();
@@ -180,7 +201,13 @@ describe('sendBackgroundPermissionDecision', () => {
 describe('sendBackgroundQuestionAnswer', () => {
   it('sends approve_with_edits carrying the answer keyed on the question text', async () => {
     saveCredential('jwt');
-    const promise = sendBackgroundQuestionAnswer('mac-chat', 'req-9', 'Which bed?', 'North');
+    const promise = sendBackgroundQuestionAnswer(
+      'mac-chat',
+      'req-9',
+      'Which bed?',
+      'North',
+      'x needs you: Which bed?',
+    );
     const ws = FakeWebSocket.last();
     ws.emitOpen();
     const sent = JSON.parse(ws.sent[1] as string);
@@ -190,6 +217,7 @@ describe('sendBackgroundQuestionAnswer', () => {
       // answered with no chatId went to Hetzner and was lost).
       chatId: 'mac-chat',
       requestId: 'req-9',
+      notice: 'x needs you: Which bed?',
       approve: true,
       decision: 'approve_with_edits',
       editedNewString: JSON.stringify({ 'Which bed?': 'North' }),

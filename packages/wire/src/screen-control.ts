@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 // Screen control's shared vocabulary (spec/02 § Screen control), used by the host, server and surfaces.
 
+/** The tool a host names when it asks to use its computer's screen. */
+export const SCREEN_CONTROL_TOOL = 'Screen control';
+
 export const SCREEN_MODES = ['enabled', 'ask-when-in-use', 'ask', 'disabled'] as const;
 export const ScreenMode = z.enum(SCREEN_MODES);
 export type ScreenMode = z.infer<typeof ScreenMode>;

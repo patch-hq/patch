@@ -232,7 +232,6 @@ describe('AppShell', () => {
       incomingCall: null,
       note: null,
       call: null,
-      permission: null,
       session: null,
       activeDevices: {},
     });
@@ -1173,6 +1172,17 @@ describe('AppShell', () => {
 
   // ---- Voice-permission banner wiring ----
 
+  const ask = (chatId: string, requestId: string): void =>
+    useChatStore.setState(({ chats }) => ({
+      chats: {
+        ...chats,
+        [chatId]: {
+          ...chats[chatId]!,
+          pendingPermissions: [{ requestId, tool: 'Bash', args: {}, description: 'edit a file' }],
+        },
+      },
+    }));
+
   it('responding to a voice-permission request resolves the matching inline card', async () => {
     await renderShell('/chats/c-vp', [makeRow('c-vp')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-vp'));
@@ -1186,11 +1196,7 @@ describe('AppShell', () => {
       // The voice-permission banner only renders while a voice interaction is
       // in flight (`note !== null || call !== null`).
       useVoiceStore.getState().startNote('c-vp', 'toggle');
-      useVoiceStore.getState().setPermission({
-        chatId: 'c-vp',
-        requestId: 'req-vp',
-        request: { tool: 'Bash', args: {}, description: 'edit a file' },
-      });
+      ask('c-vp', 'req-vp');
     });
     fireEvent.click(await screen.findByTestId('voice-permission-approve'));
     await vi.waitFor(() =>
@@ -1223,11 +1229,7 @@ describe('AppShell', () => {
     }));
     act(() => {
       useVoiceStore.getState().startNote('c-vp-deny', 'toggle');
-      useVoiceStore.getState().setPermission({
-        chatId: 'c-vp-deny',
-        requestId: 'req-vp-deny',
-        request: { tool: 'Bash', args: {}, description: 'edit a file' },
-      });
+      ask('c-vp-deny', 'req-vp-deny');
     });
     fireEvent.click(await screen.findByTestId('voice-permission-deny'));
     await vi.waitFor(() =>
@@ -1275,7 +1277,7 @@ describe('AppShell', () => {
     // surface an error the user could do nothing useful with. It now
     // resolves like any other answer and lets the outbox
     // redeliver once the link is good.
-    await renderShell('/');
+    await renderShell('/', [makeRow('c-vp2')]);
     // Wait for the mount's own chat.focus_change frame before arming the
     // failure — it must not be the call that throws.
     await waitFor(() =>
@@ -1286,11 +1288,7 @@ describe('AppShell', () => {
     });
     act(() => {
       useVoiceStore.getState().startNote('c-vp2', 'toggle');
-      useVoiceStore.getState().setPermission({
-        chatId: 'c-vp2',
-        requestId: 'req-vp2',
-        request: { tool: 'Bash', args: {}, description: 'edit a file' },
-      });
+      ask('c-vp2', 'req-vp2');
     });
     fireEvent.click(await screen.findByTestId('voice-permission-approve'));
     await waitFor(() => {

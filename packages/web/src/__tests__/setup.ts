@@ -126,8 +126,14 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
 }
 
 // jsdom ships no IntersectionObserver and does no layout. The stub behaves as
-// a real one does at the start — reports every observed element as on screen —
-// and lets a test move one: `intersect(el, false)` is "scrolled out of view".
+// a real one does at the start — reports every observed element, as on screen
+// unless `startOffScreen` says not — and lets a test move one:
+// `intersect(el, false)` is "scrolled out of view".
+let startsOffScreen: (el: Element) => boolean = () => false;
+/** Test helper: what is out of view when it is first drawn, for this test. */
+export function startOffScreen(which: (el: Element) => boolean): void {
+  startsOffScreen = which;
+}
 function placed(el: Element, isIntersecting: boolean): Partial<IntersectionObserverEntry> {
   const box = new DOMRect(0, isIntersecting ? 0 : -100, 10, 10);
   return {
@@ -145,9 +151,7 @@ class FakeIntersectionObserver {
     const set = observed.get(el) ?? new Set();
     set.add(this.cb);
     observed.set(el, set);
-    queueMicrotask(() => {
-      if (observed.get(el)?.has(this.cb)) this.cb([placed(el, true)]);
-    });
+    this.cb([placed(el, !startsOffScreen(el))]);
   }
   unobserve(el: Element): void {
     observed.get(el)?.delete(this.cb);
@@ -199,6 +203,7 @@ beforeEach(async () => {
 // everything a test may mock (windows, navigation).
 afterEach(async () => {
   cleanup();
+  startsOffScreen = () => false;
   // Unsent attachments live in a module-level store keyed by chat.
   useComposerAttachmentStore.getState()._reset();
   // Unsent text lives in a module-level store keyed by chat too.

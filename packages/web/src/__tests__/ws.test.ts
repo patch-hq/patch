@@ -43,6 +43,9 @@ async function connectAndOpen(): Promise<{ ws: Connection; fake: FakeWS }> {
   return { ws, fake };
 }
 
+const pending = (): string[] =>
+  useChatStore.getState().chats['c1']!.pendingPermissions.map((p) => p.requestId);
+
 beforeEach(() => {
   installSocket();
   useChatStore.getState()._reset();
@@ -65,7 +68,7 @@ beforeEach(() => {
     surfaceId: null,
     hosts: {},
   });
-  useVoiceStore.setState({ note: null, call: null, incomingCall: null, permission: null });
+  useVoiceStore.setState({ note: null, call: null, incomingCall: null });
   useUiStore.getState().clearToasts();
 });
 
@@ -309,8 +312,7 @@ describe('Connection history pages (spec/03 § Chat history)', () => {
     ws.close();
   });
 
-  it('a pending permission request in a page raises the mid-voice banner', async () => {
-    useVoiceStore.getState().startNote('c1', 'ptt');
+  it('a permission request in a page is pending on its chat', async () => {
     const { ws, fake } = await connectAndOpen();
     fake.receive(
       page(
@@ -326,16 +328,11 @@ describe('Connection history pages (spec/03 § Chat history)', () => {
         ],
       ),
     );
-    expect(useVoiceStore.getState().permission?.requestId).toBe('r1');
+    expect(pending()).toEqual(['r1']);
     ws.close();
   });
 
-  it('an answered question in a page resolves its card and clears the banner', async () => {
-    useVoiceStore.getState().setPermission({
-      requestId: 'r1',
-      chatId: 'c1',
-      request: { tool: 'Bash', args: {}, description: 'Approve Bash?' },
-    });
+  it('an answered question in a page resolves its card and is no longer pending', async () => {
     const { ws, fake } = await connectAndOpen();
     fake.receive(
       page([
@@ -349,7 +346,7 @@ describe('Connection history pages (spec/03 § Chat history)', () => {
         { type: 'chat.permission_response', chatId: 'c1', requestId: 'r1', approve: true },
       ]),
     );
-    expect(useVoiceStore.getState().permission).toBeNull();
+    expect(pending()).toEqual([]);
     const card = useChatStore
       .getState()
       .timelines['c1']!.find((e) => e.kind === 'permission' && e.requestId === 'r1');
@@ -1028,27 +1025,11 @@ describe('Connection dispatch — incoming call + chime', () => {
   });
 });
 
-describe('Connection dispatch — mid-voice permission banner + permission_response echo', () => {
+describe('Connection dispatch — permission_response echo', () => {
   beforeEach(() => {
     useChatStore
       .getState()
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/proj' });
-  });
-
-  it('carries the whole request, with or without a description', async () => {
-    useVoiceStore.getState().startNote('c1', 'ptt');
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r1',
-      seq: 1,
-      request: { tool: 'Bash', args: { command: 'ls' } },
-    });
-    expect(useVoiceStore.getState().permission?.request).toEqual({
-      tool: 'Bash',
-      args: { command: 'ls' },
-    });
   });
 
   it('chat.permission_response with no chatId (surface-originated ack) is not dispatched to chatStore', async () => {
@@ -1062,10 +1043,12 @@ describe('Connection dispatch — mid-voice permission banner + permission_respo
     expect(useChatStore.getState().chats['c1']).toBe(before);
   });
 
-  it('chat.permission_response for a DIFFERENT requestId does not clear the voice banner', async () => {
-    useVoiceStore.getState().setPermission({
-      requestId: 'r1',
+  it('chat.permission_response for a DIFFERENT requestId leaves the request pending', async () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.permission_request',
       chatId: 'c1',
+      requestId: 'r1',
+      seq: 1,
       request: { tool: 'Bash', args: {}, description: 'x' },
     });
     const { fake } = await connectAndOpen();
@@ -1075,7 +1058,7 @@ describe('Connection dispatch — mid-voice permission banner + permission_respo
       requestId: 'other-request',
       approve: true,
     });
-    expect(useVoiceStore.getState().permission).not.toBeNull();
+    expect(pending()).toEqual(['r1']);
   });
 
   it('chat.permission_response resolves "deny" when `decision` explicitly says so (even if approve is true)', async () => {
@@ -1149,61 +1132,6 @@ describe('Connection dispatch — mid-voice permission banner + permission_respo
       .timelines['c1']!.find((e) => e.kind === 'permission' && e.requestId === 'r10');
     expect(card?.permissionResolved).toBe('approve');
     expect(card?.permissionAnswers).toEqual({ 'Which library?': 'date-fns' });
-  });
-});
-
-describe('Connection dispatch — chat.state clearing the voice permission banner', () => {
-  it('clears the banner only when it belongs to this chat and activity leaves awaiting-permission', async () => {
-    useVoiceStore.getState().setPermission({
-      requestId: 'r1',
-      chatId: 'c1',
-      request: { tool: 'Bash', args: {}, description: 'x' },
-    });
-    const { fake } = await connectAndOpen();
-    // A chat.state for a DIFFERENT chat must not clear it.
-    fake.receive({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c2',
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 1,
-      lastActivityAt: 1,
-    });
-    expect(useVoiceStore.getState().permission).not.toBeNull();
-    // Still awaiting-permission for c1 → banner stays.
-    fake.receive({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'waiting_for_user', since: 0 },
-      lastUpdated: 2,
-      lastActivityAt: 2,
-    });
-    expect(useVoiceStore.getState().permission).not.toBeNull();
-    // c1 leaves awaiting-permission → banner clears.
-    fake.receive({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'idle', since: 0 },
-      lastUpdated: 3,
-      lastActivityAt: 3,
-    });
-    expect(useVoiceStore.getState().permission).toBeNull();
-  });
-
-  it('is a no-op when there is no pending voice permission at all', async () => {
-    const { fake } = await connectAndOpen();
-    expect(() =>
-      fake.receive({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions' as const,
-        chatId: 'c1',
-        chatStatus: { state: 'idle', since: 0 },
-        lastUpdated: 1,
-        lastActivityAt: 1,
-      }),
-    ).not.toThrow();
   });
 });
 

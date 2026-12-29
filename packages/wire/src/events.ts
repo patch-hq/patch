@@ -5338,6 +5338,11 @@ export const ChatPermissionResponseEvent = z
      */
     reason: z.string().optional(),
     /**
+     * Surface→server: the words of the notification this was answered from. An approval given there counts
+     * only when they are the server's own and say all of the request (spec/09 § Notification actions).
+     */
+    notice: z.string().optional(),
+    /**
      * Host→surface echo ONLY (spec/14 § Main chat panel — Question
      * prompts): the `{[questionText]: selectedOptionLabel}` this
      * `AskUserQuestion` was actually resolved with, decoded from

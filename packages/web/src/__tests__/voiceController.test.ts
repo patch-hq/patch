@@ -165,7 +165,7 @@ describe('voiceController', () => {
     useUiStore.getState().clearToasts();
     fakeHost();
     clearCalls();
-    useVoiceStore.setState({ note: null, call: null, session: null, permission: null });
+    useVoiceStore.setState({ note: null, call: null, session: null });
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -989,7 +989,7 @@ describe('startCall follows the account call mode', () => {
     vi.mocked(startDirectCall).mockClear();
     fakeHost();
     clearCalls();
-    useVoiceStore.setState({ note: null, call: null, session: null, permission: null });
+    useVoiceStore.setState({ note: null, call: null, session: null });
     __setAudioOpenerForTests(stubOpener);
   });
   afterEach(() => {

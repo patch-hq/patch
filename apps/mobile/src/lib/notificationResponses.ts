@@ -53,6 +53,8 @@ interface PendingRetry {
   requestId?: string;
   questionText?: string;
   decision?: 'approve' | 'deny';
+  /** The words of the notification a request was answered on. */
+  notice?: string;
   /**
    * A reply's message id, minted once and reused by every retry, so a reply
    * that did reach the host (only its ack was late) is not run a second time.
@@ -187,7 +189,11 @@ interface NotificationResponseLike {
   notification: {
     request: {
       identifier: string;
-      content: { title?: string | null; data?: Record<string, unknown> | null };
+      content: {
+        title?: string | null;
+        body?: string | null;
+        data?: Record<string, unknown> | null;
+      };
     };
   };
 }
@@ -215,6 +221,7 @@ function performSend({
   requestId,
   questionText,
   decision,
+  notice,
   localId,
   restricted,
 }: PendingRetry): Promise<NotificationDeliveryResult> {
@@ -227,20 +234,19 @@ function performSend({
     );
   }
   if (retryAs === 'permission')
-    return attempt(() => sendBackgroundPermissionDecision(chatId, requestId!, decision!));
-  return attempt(() => sendBackgroundQuestionAnswer(chatId, requestId!, questionText!, text));
+    return attempt(() => sendBackgroundPermissionDecision(chatId, requestId!, decision!, notice!));
+  return attempt(() =>
+    sendBackgroundQuestionAnswer(chatId, requestId!, questionText!, text, notice!),
+  );
 }
 
-async function settle(
-  identifier: string,
-  result: NotificationDeliveryResult,
-  retry: PendingRetry,
-): Promise<void> {
+async function sendAndSettle(identifier: string, retry: PendingRetry): Promise<void> {
+  const result = await performSend(retry);
   const { channelId } = retry;
   const trigger = { channelId };
-  if (result === 'sent') {
+  if (result !== 'failed') {
     clearPendingRetry(identifier);
-    if (retry.retryAs === 'permission') {
+    if (result === 'sent' && retry.retryAs === 'permission') {
       await Notifications.dismissNotificationAsync(identifier);
       return;
     }
@@ -249,7 +255,7 @@ async function settle(
       identifier,
       content: {
         title: retry.title,
-        body: 'Sent',
+        body: result === 'sent' ? 'Sent' : 'Open the chat to answer this',
         data: { chatId: retry.chatId, channelId },
       },
       trigger,
@@ -269,6 +275,7 @@ async function settle(
 async function handleResponse(response: NotificationResponseLike): Promise<void> {
   const identifier = response.notification.request.identifier;
   const title = response.notification.request.content.title ?? undefined;
+  const notice = response.notification.request.content.body ?? '';
   const data = response.notification.request.content.data ?? {};
   const chatId = typeof data['chatId'] === 'string' ? (data['chatId'] as string) : undefined;
   const actions = parseActionsPayload(data['actions']);
@@ -289,14 +296,13 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
     // decideResponseIntent only ever returns 'retry' when `failedRetry` was
     // true above, i.e. exactly when `pendingRetry` is non-null — so this is
     // not a second, independently-reachable empty case.
-    const retry = pendingRetry as PendingRetry;
-    await settle(identifier, await performSend(retry), retry);
+    await sendAndSettle(identifier, pendingRetry as PendingRetry);
     return;
   }
 
   if (intent.kind === 'reply') {
     const localId = `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const reply: PendingRetry = {
+    await sendAndSettle(identifier, {
       retryAs: 'reply',
       chatId: intent.chatId,
       text: intent.text,
@@ -304,21 +310,18 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
       ...(intent.restricted ? { restricted: true } : {}),
       title,
       channelId,
-    };
-    await settle(identifier, await performSend(reply), reply);
+    });
     return;
   }
 
   if (intent.kind === 'permission') {
-    const result = await attempt(() =>
-      sendBackgroundPermissionDecision(intent.chatId, intent.requestId, intent.decision),
-    );
-    await settle(identifier, result, {
+    await sendAndSettle(identifier, {
       retryAs: 'permission',
       chatId: intent.chatId,
       text: intent.decision,
       requestId: intent.requestId,
       decision: intent.decision,
+      notice,
       title,
       channelId,
     });
@@ -326,20 +329,13 @@ async function handleResponse(response: NotificationResponseLike): Promise<void>
   }
 
   // 'question_answer'
-  const result = await attempt(() =>
-    sendBackgroundQuestionAnswer(
-      intent.chatId,
-      intent.requestId,
-      intent.questionText,
-      intent.answer,
-    ),
-  );
-  await settle(identifier, result, {
+  await sendAndSettle(identifier, {
     retryAs: 'question_answer',
     chatId: intent.chatId,
     text: intent.answer,
     requestId: intent.requestId,
     questionText: intent.questionText,
+    notice,
     title,
     channelId,
   });

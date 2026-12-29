@@ -24,7 +24,11 @@ import {
 import { serveLinks } from './testUtils/mediaLinks';
 import { PAGE_ASKS_READ_MS, useChatStore, usePresenceStore } from '@patch/client';
 import { __injected } from './stubs/webview';
-import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import {
+  __getLinkingOpenedUrls,
+  __resetLinkingOpenedUrls,
+  __setScrollContent,
+} from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __resetArtifactViewer } from '../src/components/ArtifactViewer';
 import { routerMock, __setLocalSearchParams } from './stubs/expo-router';
@@ -145,18 +149,19 @@ describe('Artifact card', () => {
     await flush();
     const action = { id: 'x1', text: 'Step done' };
     const data = JSON.stringify({ type: 'patch:artifact-action', ...action });
+    __setScrollContent(400);
     actSync(() =>
       findHost(r.root, byTestId('artifact-viewer-webview')).props.onMessage({
         nativeEvent: { data },
       }),
     );
+    __setScrollContent(100);
     expect(hasText(findHost(r.root, byTestId('page-ask')), 'Step done')).toBe(true);
     await actAsync(() => new Promise((done) => setTimeout(done, PAGE_ASKS_READ_MS + 50)));
     // The box shows 160 of 400: Send waits for the rest to be scrolled to.
     const text = findHost(r.root, byTestId('page-ask-text')).props;
     const sendOff = () => findHost(r.root, byTestId('page-ask-send')).props.disabled;
     actSync(() => text.onLayout({ nativeEvent: { layout: { height: 160 } } }));
-    actSync(() => text.onContentSizeChange(300, 400));
     expect(sendOff()).toBe(true);
     actSync(() => text.onScroll({ nativeEvent: { contentOffset: { y: 240 } } }));
     expect(sendOff()).toBe(false);

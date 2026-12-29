@@ -26,7 +26,12 @@ export interface Links {
   check(token: string, resource: string, rev: number, nowMs: number): LinkVerdict;
 }
 
-const TOKEN_RE = /^([rsw])\.([0-9a-z]{1,11})\.([0-9a-z]{1,11})\.([A-Za-z0-9_-]{43})$/;
+const TOKEN = /([rsw])\.([0-9a-z]{1,11})\.([0-9a-z]{1,11})\.([A-Za-z0-9_-]{43})/;
+const TOKEN_RE = new RegExp(`^${TOKEN.source}$`);
+const TOKENS = new RegExp(TOKEN.source, 'g');
+
+/** A page as text, with no link in it that still opens anything. */
+export const withoutLinks = (page: string): string => page.replace(TOKENS, '');
 
 export function createLinks(secret: Buffer): Links {
   const mac = (g: LinkGrant): Buffer =>

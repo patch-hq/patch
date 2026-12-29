@@ -126,8 +126,11 @@ function countPush(now: number): void {
   store().set(PUSHES_KEY, JSON.stringify({ day: today(now), count: pushesToday(now) + 1 }));
 }
 
-/** A push's data as a position; null when it is not a handover push or is malformed. */
-export function positionFromPush(data: unknown): HandoverPosition | null {
+/** How far the server's clock may be ahead of this phone's. */
+const CLOCK_SLACK_MS = 5 * 60_000;
+
+/** A push's data as a position; null when it is not a handover push, is malformed, or is dated ahead of now. */
+export function positionFromPush(data: unknown, now: number = Date.now()): HandoverPosition | null {
   if (data === null || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
   if (d['kind'] !== 'view_position') return null;
@@ -136,6 +139,11 @@ export function positionFromPush(data: unknown): HandoverPosition | null {
   const surfaceId = d['surfaceId'];
   if (!page.success || !Number.isFinite(updatedAt) || typeof surfaceId !== 'string') {
     console.warn('[patch] handover: malformed push', d);
+    return null;
+  }
+  // The newest position wins, so one dated ahead would shut out every real one until then.
+  if (updatedAt > now + CLOCK_SLACK_MS) {
+    console.warn('[patch] handover: push dated ahead of now', d);
     return null;
   }
   const seq = d['seq'] === undefined ? undefined : Number(d['seq']);
@@ -157,7 +165,7 @@ export function setHandoverPushListener(l: ((p: HandoverPosition) => void) | nul
 
 /** A handover push arrived (background task, or the foreground listener). */
 export function receiveHandoverPush(data: unknown, now: number = Date.now()): void {
-  const p = positionFromPush(data);
+  const p = positionFromPush(data, now);
   if (!p) return;
   countPush(now);
   if (p.updatedAt <= readHandledAt()) {
