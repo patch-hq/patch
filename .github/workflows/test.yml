@@ -157,7 +157,8 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &verify-code
-          fetch-depth: 0
+          fetch-depth: 0 # the version is the number of commits
+          filter: blob:none
       - uses: actions/checkout@v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
@@ -165,6 +166,7 @@ jobs:
       - uses: ./.github/actions/ci-setup
         with:
           system-deps: ${{ matrix.slice.system }}
+          phone: ${{ matrix.slice.phone }}
       # Samples every 5s so a 137 can be traced to a process: memory, the
       # biggest resident processes, and the job's cgroup limit and OOM counter
       # (a cgroup kill leaves nothing in `free`). The log is printed on failure.

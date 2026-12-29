@@ -10,10 +10,10 @@
 //                                                unit tests this diff can affect, and
 //                                                the browser specs it changes
 //
-// Each slice is {name, layers, packages, tests, shard, specs, unitShard, system}: the verify.mjs
+// Each slice is {name, layers, packages, tests, shard, specs, unitShard, system, phone}: the verify.mjs
 // --layers, --packages and --unit-shard it runs, the test files it runs of other packages
 // (PATCH_UNIT_TESTS), its PATCH_BROWSER_SHARD or PATCH_BROWSER_SPECS, and whether the runner
-// needs Chromium, Xvfb and the keyring. On a branch they also have the `lane` they wait in. No runner repeats another's work.
+// needs Chromium, Xvfb and the keyring, and the phone app's dependencies. On a branch they also have the `lane` they wait in. No runner repeats another's work.
 //
 // A PR runs the tests its diff can affect: of the big suites, the files affected-tests.mjs
 // finds; of the small packages, the whole of each one the diff touches or that depends on it
@@ -64,6 +64,7 @@ const slice = (fields) => ({
   specs: '',
   unitShard: '',
   system: false,
+  phone: true,
   ...fields,
 });
 
@@ -72,7 +73,7 @@ const shardsOf = (n) => Array.from({ length: n }, (_, i) => `${i + 1}/${n}`);
 
 export function browserSlices() {
   return shardsOf(BROWSER_SHARDS).map((shard) =>
-    slice({ name: `browser ${shard}`, layers: 'browser', shard, system: true }),
+    slice({ name: `browser ${shard}`, layers: 'browser', shard, system: true, phone: false }),
   );
 }
 
@@ -89,18 +90,28 @@ export function changedSpecSlices(changed, specs) {
   const mine = specs.filter((spec) => changed.includes(`${E2E}${spec}`));
   if (mine.length === 0) return [];
   if (mine.length > specs.length / BROWSER_SHARDS) return browserSlices();
-  return [slice({ name: 'browser changed', layers: 'browser', specs: mine.join(), system: true })];
+  return [
+    slice({
+      name: 'browser changed',
+      layers: 'browser',
+      specs: mine.join(),
+      system: true,
+      phone: false,
+    }),
+  ];
 }
 
 export function unitSlices(packages) {
   return buckets(packages).flatMap((b) => {
     const unit = { layers: 'unit', packages: b.packages, system: b.system };
     if (b.name === 'rest') return [slice({ ...unit, name: 'unit rest' })];
+    // These suites run nothing of the phone app's, which is a quarter of what is installed.
     // A suite on one runner is shard 1/1: a slice that names its shard can run its failed
     // files alone the second time.
     return shardsOf(b.shards).map((unitShard) =>
       slice({
         ...unit,
+        phone: false,
         name: b.shards === 1 ? `unit ${b.name}` : `unit ${b.name} ${unitShard}`,
         unitShard,
       }),
