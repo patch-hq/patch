@@ -13,6 +13,7 @@ import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const KEY_A = 'AIzaFakeGeminiKeyForTestsAAAA1111';
 const KEY_B = 'AIzaFakeGeminiKeyForTestsBBBB2222';
@@ -43,6 +44,7 @@ describe('ACP accounts in the shared settings', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (hostId, event) => {

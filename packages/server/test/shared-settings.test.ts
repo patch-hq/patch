@@ -37,6 +37,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { HOST_REQUIRED } from './helpers/host-required.js';
+import { hostAsksWithNoHost } from './helpers/host-asks.js';
 
 const promptEntry = (id: string, over: Partial<PromptEntry> = {}): PromptEntry => ({
   id,
@@ -105,6 +106,7 @@ describe('SharedSettingsService', () => {
       broadcast: (e) => broadcasts.push(e),
       hostName: (id) => ({ d1: 'hetzner', d2: 'mac' })[id] ?? id,
       hostGone: (id) => `${{ d1: 'hetzner', d2: 'mac' }[id] ?? id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       validateClaude,
       validateOpenAIKey: async (k) =>
         k.startsWith('sk-')
@@ -659,6 +661,7 @@ describe('SharedSettingsService', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (hostId, event) => {
@@ -705,6 +708,7 @@ describe('SharedSettingsService', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => void sent.push(event.type),
@@ -724,6 +728,7 @@ describe('SharedSettingsService', () => {
     const first: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => undefined,
@@ -742,6 +747,7 @@ describe('SharedSettingsService', () => {
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
       hostGone: (id) => `${id} is offline`,
+      hostAsks: hostAsksWithNoHost(),
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => {
@@ -1185,6 +1191,7 @@ describe('provider key rechecks', () => {
       const svc = new SharedSettingsService({
         hostName: (id) => id,
         hostGone: (id) => `${id} is offline`,
+        hostAsks: hostAsksWithNoHost(),
         dataDir: dir,
         keyStore: memoryKeyStore(dir),
         sendToHost: () => undefined,
