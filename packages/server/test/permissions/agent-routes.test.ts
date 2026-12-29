@@ -1,8 +1,9 @@
 // What every route in the table answers a chat's agent, asked for real through its host's link.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApprovalRequired, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
 import { ROUTES, type RouteAccess } from '../../src/caller/routes.js';
+import { Bodies } from '../../src/jobs/webhook/rpc-bridge.js';
 import { callerRig } from '../helpers/caller-rig.js';
 
 const AGENT = 'chat-a';
@@ -29,7 +30,7 @@ describe('every route, asked for by an agent', () => {
   afterAll(() => rig.close());
 
   const asked = Object.entries<RouteAccess>(ROUTES).filter(([, access]) => access !== 'public');
-  const setMode = async (sensitiveActions: 'ask' | 'off') => {
+  const setMode = async (sensitiveActions: 'ask' | 'off' | 'always') => {
     const res = await rig.app.inject({
       method: 'PATCH',
       url: '/api/settings',
@@ -139,6 +140,141 @@ describe('every route, asked for by an agent', () => {
     expect(card).toMatchObject({ area: 'other-chats', canAlways: true });
     expect(card.details).toContainEqual({ label: 'Which part', value: 'limit: 5', kind: 'quote' });
     await cancel(approvalId);
+  });
+
+  describe('and every operation of the webhook tool', () => {
+    type Op = keyof typeof Bodies;
+    let n = 0;
+    const answer = async (op: Op, body: object) => {
+      const requestId = `w${++n}`;
+      await rig.hostLink.emit(
+        { type: 'patch.webhooks.request', requestId, chatId: AGENT, op, body } as WireEvent,
+        'host-a',
+      );
+      return vi.waitFor(() => {
+        for (const { event } of rig.hostLink.sent) {
+          if (event.type === 'patch.webhooks.response' && event.requestId === requestId)
+            return event;
+        }
+        throw new Error(`no answer to ${op}`);
+      });
+    };
+    const SECRET = 'whsec "one"';
+    let webhook: string;
+    let subscription: string;
+    beforeAll(async () => {
+      await setMode('always');
+      const made = async (op: Op, body: object) => {
+        const { ok, result, error } = await answer(op, body);
+        expect(ok, JSON.stringify(error)).toBe(true);
+        return result as Record<'webhook' | 'subscription', { id: string }>;
+      };
+      webhook = (await made('create', { name: 'Phone', sender: 'bearer', secret: SECRET })).webhook
+        .id;
+      await made('group_create', { name: 'Home' });
+      const listens = { webhook: 'Phone', filter: 'true', description: 'any' };
+      subscription = (await made('subscribe', listens)).subscription.id;
+      await setMode('ask');
+    });
+
+    it('names every field on the card, or asks nobody', async () => {
+      const check = { type: 'token', from: { in: 'header', name: 'x-check-field' } };
+      const handshake = { type: 'saveSecret', field: 'handshake-field' };
+      const other = { sender: 'other', secret: SECRET, check, handshake };
+      const page = { filter: 'payload.a', since: '2026-01-02', last: 17, limit: 18, cursor: 'c-1' };
+      const wake = { filter: 'payload.b', description: 'wakes it' };
+      /** A body for each way to call it, which between them send every field it takes. */
+      const CALLS: Record<Op, object[]> = {
+        list: [{ group: 'Home' }],
+        get: [{ webhook: 'Phone' }, { webhook: 'Phone', showSecret: true }],
+        create: [{ name: 'New one', groups: ['Home'], ...other }],
+        update: [{ webhook: 'Phone', name: 'New one', ...other }],
+        rotate: [{ webhook: 'Phone', keepOldFor: '24h' }],
+        end_previous_secret: [{ webhook: 'Phone' }],
+        delete: [{ webhook: 'Phone' }],
+        groups: [{}],
+        group_create: [{ name: 'New one', webhooks: ['Phone'] }],
+        group_rename: [{ group: 'Home', name: 'New one' }],
+        group_delete: [{ group: 'Home' }],
+        group_add: [{ group: 'Home', webhooks: ['Phone'] }],
+        group_remove: [{ group: 'Home', webhooks: ['Phone'] }],
+        requests: [
+          { webhook: 'Phone', ...page },
+          { group: 'Home', ...page },
+        ],
+        request: [{ id: await received() }],
+        subscribe: [
+          { webhook: 'Phone', ...wake },
+          { group: 'Home', ...wake },
+        ],
+        subscription_update: [{ subscription, ...wake }],
+        subscriptions: [{}],
+        unsubscribe: [{ subscription: 'none' }],
+      };
+      // A secret is never shown, showing one is the card's title, and a subscription is named by what it is on.
+      const SAID: Record<string, string> = {
+        secret: '(not shown)',
+        showSecret: "Show a webhook's secret",
+        subscription: 'Phone',
+      };
+      const asks: string[] = [];
+      for (const [op, bodies] of Object.entries(CALLS) as [Op, object[]][]) {
+        const sent = new Set(bodies.flatMap((body) => Object.keys(body)));
+        expect([...sent].sort(), op).toEqual(Object.keys(Bodies[op].shape).sort());
+        for (const body of bodies) {
+          const { sensitive } = await answer(op, body);
+          if (sensitive === undefined) continue;
+          const { approvalId, card } = ApprovalRequired.parse(sensitive);
+          const says = [card.title, ...card.details.map((d) => d.value)].join('\n');
+          for (const [field, value] of Object.entries(body)) {
+            for (const word of SAID[field] ? [SAID[field]] : words(value)) {
+              expect(says, `${op}: ${field}`).toContain(word);
+            }
+          }
+          asks.push(op);
+          await cancel(approvalId);
+        }
+      }
+      const unasked = Object.keys(CALLS).filter((op) => !asks.includes(op));
+      expect(unasked).toEqual(['list', 'groups', 'subscriptions', 'unsubscribe']);
+    });
+
+    /** Each plain value in it, however deep. */
+    const words = (value: unknown): string[] =>
+      value !== null && typeof value === 'object'
+        ? Object.values(value).flatMap(words)
+        : [String(value)];
+    /** A request the webhook has kept. */
+    const received = async () => {
+      const sent = await rig.app.inject({
+        method: 'POST',
+        url: `/api/webhooks/${webhook}`,
+        headers: { authorization: `Bearer ${SECRET}` },
+        payload: {},
+      });
+      expect(sent.statusCode).toBeLessThan(300);
+      const log = await rig.app.inject({ url: `/api/addresses/${webhook}/requests`, headers: web });
+      return (log.json() as { requests: { id: string }[] }).requests[0]!.id;
+    };
+
+    it('shows no secret of a webhook that a filter holds, by the tool or by the route', async () => {
+      const filter = `payload.token = ${JSON.stringify(SECRET)}`;
+      const route = `/api/addresses/${webhook}/requests?${new URLSearchParams({ filter, last: '5' }).toString()}`;
+      const wake = { webhook: 'Phone', filter, description: 'any' };
+      for (const asked of [
+        (await answer('requests', { webhook: 'Phone', filter })).sensitive,
+        (await answer('requests', { webhook: 'Phone', filter, last: 5 })).sensitive,
+        (await answer('subscribe', wake)).sensitive,
+        (await rig.bridge('host-a', 'GET', route, undefined, AGENT)).body,
+      ]) {
+        const { approvalId, card } = ApprovalRequired.parse(asked);
+        const says = card.details.map((d) => d.value).join('\n');
+        expect(says).toContain('payload.token');
+        expect(says).toContain('••••');
+        expect(says).not.toContain('whsec');
+        await cancel(approvalId);
+      }
+    });
   });
 
   it('raises no card when sensitive actions are off', async () => {

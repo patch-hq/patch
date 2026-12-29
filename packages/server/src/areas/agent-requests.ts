@@ -3,6 +3,7 @@ import type { HostFilesClient } from '../host-files-routes.js';
 import type { ArtifactLibrary } from '../artifact-library.js';
 import type { HooksInterface } from '../hooks/types.js';
 import type { JobsInterface } from '../jobs/types.js';
+import { hideSecrets } from '../jobs/webhook/redact.js';
 import type { RequestLog } from '../jobs/webhook/requests.js';
 import type { MemoryStore } from '../memories.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
@@ -52,6 +53,7 @@ export function openToAgents(
       const request = requestLog.get(id);
       return request ? (webhook(request.addressId) ?? request.addressId) : undefined;
     },
+    hideSecrets: (text) => hideSecrets(text, jobs.listAddresses()),
     hook: (id) => hooks.get(id)?.name,
     claudeSettings: () => settings.current().claudeSettingsJson,
     memory: (id) => memories.get(id)?.name,

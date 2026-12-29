@@ -5,7 +5,7 @@ import type { FastifyRequest } from 'fastify';
 import type { ActionId, ChatSummary, HostFileOp, PermissionMode, SensitiveUse } from '@patch/wire';
 import type { Template } from '../artifact-library.js';
 import type { Refused } from '../caller/caller.js';
-import type { Asker, Request } from './permit.js';
+import type { Asker, Request, Uses } from './permit.js';
 
 /** The parts of a request a subject reads: the same parsed values its handler is given. */
 export interface AgentRequest {
@@ -28,6 +28,8 @@ export interface Lookups {
   webhookGroup(id: string): string | undefined;
   /** The webhook a logged request came to. */
   webhookOfRequest(id: string): string | undefined;
+  /** The text with every webhook's secret masked. */
+  hideSecrets(text: string): string;
   hook(id: string): string | undefined;
   /** The Claude Code settings text every computer has now. */
   claudeSettings(): string;
@@ -142,12 +144,38 @@ const omit = (body: unknown, names: readonly string[]): unknown =>
 export const meaningOf = (body: unknown): unknown => omit(body, PLUMBING);
 
 /** What a body holds that the card does not already show. */
-export const unshown = (body: unknown, shows: Need['shows'] = []): string | undefined =>
+const unshown = (body: unknown, shows: Need['shows'] = []): string | undefined =>
   shows === 'all' ? undefined : wordsOf(omit(meaningOf(body), shows));
 
 /** What a query holds that the card does not already show. */
-export const unshownQuery = (query: unknown, shows: Need['showsQuery'] = []): string | undefined =>
+const unshownQuery = (query: unknown, shows: Need['showsQuery'] = []): string | undefined =>
   shows === 'all' ? undefined : wordsOf(omit(query, shows));
+
+/**
+ * What to ask, with whatever was sent that `need` does not declare put on the card. A read is of what its uses
+ * name, and its query only picks a part of that. Anything else may do more by it, so it is one more use.
+ * Undefined: nothing to ask.
+ */
+export function askingAll(
+  { uses, shows, showsQuery }: Need,
+  sent: { reads: boolean; method: string; path: string; body?: unknown; query?: unknown },
+  hideSecrets: (text: string) => string,
+): Pick<Request, 'uses' | 'part'> | undefined {
+  const { reads, method, path } = sent;
+  const rest = unshown(sent.body, shows);
+  const part = unshownQuery(sent.query, showsQuery);
+  const declared = rest === undefined && (reads || part === undefined);
+  const [first, ...more] = [
+    ...uses,
+    ...(declared ? [] : [use('account.interface', { method, path, body: rest })]),
+  ];
+  if (first === undefined) return undefined;
+  const all: Uses = [first, ...more];
+  return {
+    uses: all,
+    ...(reads && part !== undefined ? { part: hideSecrets(part) } : {}),
+  };
+}
 
 /** The body with the values of these fields left out of sight, wherever they are: a secret is hashed, never shown or kept. */
 export function without(body: unknown, secrets: readonly string[]): unknown {
