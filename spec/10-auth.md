@@ -478,8 +478,13 @@ of these files in the Patch home, or would read a folder that holds them
   before a host was upgraded, provider and MCP credentials.
 
 Writing one is refused as reading it is, since a secret the agent chose is as
-good as one it read. A path is followed through `~`, `$HOME`, `$PATCH_HOME`,
-symlinks, `..`, wildcards and an earlier `cd`. A command that names the Patch
+good as one it read. A path is judged by the file it opens and not by how it is
+written: it is read as each provider's own tools read it (trimmed, its accents
+composed, a `file:` address, `%2F` undone), followed through `~`, `$HOME`,
+`$PATCH_HOME`, symlinks, `..`, wildcards and an earlier `cd`, and matched to the
+Patch home by which folder it is, since macOS and a mount give one folder several
+names. One that cannot be judged is refused, such as `/proc/self/cwd`, which is
+another folder to each program. A command that names the Patch
 home and one of these files is refused even when it only mentions them.
 
 **What the host acts on is not changed by a chat.** Read, the rest of the Patch home
@@ -488,12 +493,13 @@ the host's settings, the list of trusted folders, the update record, what is kep
 other chats and turns, the installed versions. What a chat may change there is
 `attachments`, `threads`, `logs`, `meetings`, `tmp`, `browser/downloads` and its own
 agent's config dir. A command is held to the files it redirects to and those it gives
-to the usual programs (`rm`, `mv`, `cp`, `tee`, `sed -i` and the like); a tool, to every path it is given when its
-name says it writes. The limits below are this check's too, so what the host must be sure of it does not take
+to the usual programs (`rm`, `mv`, `cp`, `tee`, `sed -i` and the like) or changes by an `apply_patch`; a tool, to
+every path it is given when its name says it writes; an ACP agent's call, by its `kind` and never its name, unless
+that is one that changes nothing. The limits below are this check's too, so what the host must be sure of it does not take
 from such a file: it is marked, or kept beside the keys.
 
 A restricted run (`08-triggers-and-jobs.md` § Outside content) may name nothing
-in the Patch home but the attachments of its chat's folder, the config dir restricted processes have
+in the Patch home but the attachments of its chat's folder (to read, not to change), the config dir restricted processes have
 to themselves, the tool results Claude Code saves beside the chat's transcripts,
 and its chat's folder where that is in there. The transcripts are refused it, to
 read as to write: Claude Code itself writes them, and the chat's next ordinary
@@ -519,7 +525,8 @@ Where it is asked:
   asking is not seen.
 - `patch_watch`, and the command of a job or gate a chat writes: by the host, as
   it is started or saved, whichever agent asks.
-- A file a chat shows or publishes, or saves its browser's state to: by the host, of the real path, as it opens it.
+- A file a chat shows or publishes, saves its browser's state to, or has made from a template or a Pad's capture:
+  by the host, of the real path, as it opens or makes it.
 
 **What this does not stop.** It reads the call, not what the call does. A shell
 that sets out to reach a key, or a restricted one a transcript or the user's Claude

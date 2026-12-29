@@ -351,7 +351,9 @@ export class CodexSession implements ProviderSession {
           : await onPermissionRequest?.(
               codexApproval(m.method, m.params, this.changes.get(m.params.itemId)),
             );
-      client.respond(id, { decision: decision?.approve ? 'accept' : 'decline' });
+      // Codex takes a yes to its own change and not another in its place.
+      const accepted = decision?.approve === true && decision.updatedInput === undefined;
+      client.respond(id, { decision: accepted ? 'accept' : 'decline' });
     } else if (m.method === 'item/tool/requestUserInput') {
       const questions = m.params.questions as RpcObject[];
       const result = await onPermissionRequest?.({

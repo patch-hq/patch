@@ -133,7 +133,7 @@ describe('an ACP session', () => {
     expect(session.sessionId).toMatch(/^acp-fake-r-/);
     expect(asked).toEqual([
       {
-        tool: 'List files',
+        tool: 'Fake ACP: List files',
         args: { command: 'ls' },
         description: 'List files',
         agentWords: true,

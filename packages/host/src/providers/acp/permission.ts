@@ -6,9 +6,11 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk';
 import type { AcpTranslator } from '../../acpTranslate.js';
 import { patchHomeFrom } from '../../config.js';
-import { reachesHostKeys, real } from '../../keyGuard.js';
+import { reaches } from '../../keyGuard.js';
 import { escapesFolder } from '../../pathEscape.js';
+import { real } from '../../realPlace.js';
 import type { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
+import { reachOf, type Reach } from '../../toolReach.js';
 
 export type AcpPermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions';
 
@@ -17,6 +19,34 @@ type Answer = (r: RequestPermissionResponse) => void;
 export const CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
 
 const EDITS: ReadonlySet<unknown> = new Set(['edit', 'delete', 'move']);
+const CHANGES_NOTHING: ReadonlySet<unknown> = new Set([
+  'read',
+  'search',
+  'execute',
+  'think',
+  'fetch',
+  'switch_mode',
+]);
+
+/**
+ * What the call reaches, by its kind, which the protocol fixes, and not by its name, which the agent words: one
+ * of no kind that is known to change nothing may change every file it names.
+ */
+function reachOfCall(call: RequestPermissionRequest['toolCall'], args: unknown): Reach {
+  const diffs = (call.content ?? []).flatMap((c) => (c.type === 'diff' ? [c.path] : []));
+  const said = [
+    call.rawInput,
+    // What it said of the call before asking about it.
+    args,
+    (call.locations ?? []).map((l) => l.path),
+    diffs,
+    // An agent that sends no input says the command in the title.
+    { command: call.title },
+  ];
+  const reach = reachOf(said, diffs.length > 0 || !CHANGES_NOTHING.has(call.kind));
+  // One that names no folder searches the chat's.
+  return call.kind === 'search' ? { ...reach, searches: ['.', ...(reach.opens ?? [])] } : reach;
+}
 
 /**
  * Whether every file the call says it changes is in `folder`. A link is judged as itself and as what
@@ -68,15 +98,7 @@ export async function answerPermission(o: {
     : { envelopes: [], name: req.toolCall.title ?? 'tool', args: {}, fileChanges: false };
   o.push(tool.envelopes);
   const guard = { patchHome: patchHomeFrom(process.env), cwd: o.cwd, only: o.patchHomeOnly };
-  const named = [
-    req.toolCall.rawInput,
-    // What it said of the call before asking about it.
-    tool.args,
-    (req.toolCall.locations ?? []).map((l) => l.path),
-    // An agent that sends no input says the command in the title.
-    { command: req.toolCall.title },
-  ];
-  if (named.some((input) => reachesHostKeys(tool.name, { input }, guard))) {
+  if (reaches(reachOfCall(req.toolCall, tool.args), guard)) {
     return selected(pick('reject_once', 'reject_always'));
   }
   const once = pick('allow_once');
@@ -96,7 +118,8 @@ export async function answerPermission(o: {
   if (!o.ask)
     throw new Error(`${o.label} asked permission and this chat has no way to ask the user`);
   const asked = o.ask({
-    tool: tool.name,
+    // Marked as the agent's, so that no name it words is one Patch gives a card or an answer of its own.
+    tool: `${o.label}: ${tool.name}`,
     args: tool.args,
     ...(tool.fileChanges ? { fileChanges: true as const } : {}),
     ...(req.toolCall.title ? { description: req.toolCall.title, agentWords: true as const } : {}),

@@ -2,7 +2,7 @@
 // listings are scoped to; a person's own terminal is held to neither (spec/02 § Control IPC).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -207,6 +207,17 @@ it('a template is saved as the chat that asks, not as this computer', async () =
   expect(res.statusCode, res.body).toBe(200);
   expect(t.done).toEqual(['/api/artifact-templates']);
   expect(t.askedAs).toEqual([t.me]);
+});
+
+it('a template is not written where no chat may write, though the folder is the chat’s own', async () => {
+  const t = await setup();
+  const home = patchHomeOf(t.daemon.metaStore);
+  const chat = await t.daemon.spawner.spawn({ folder: home, permissionMode: 'acceptEdits' });
+  const body = { op: 'use', path: 'made.html', templateId: 't1' };
+  const res = await t.call(chatAuth(chat), artifactTemplate.method, artifactTemplate.path, body);
+  expect(res.statusCode, res.body).toBe(403);
+  expect(existsSync(join(home, 'made.html'))).toBe(false);
+  expect(t.done).toEqual([]);
 });
 
 describe('a route that changes this computer', () => {

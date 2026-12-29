@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RequestPermissionRequest } from '@agentclientprotocol/sdk';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { answerPermission, type AcpPermissionMode } from '../src/providers/acp/permission.js';
 
 type Call = Partial<RequestPermissionRequest['toolCall']>;
@@ -24,6 +24,70 @@ describe('an ACP agent under accept edits', () => {
     writeFileSync(join(outside, 'b.txt'), 'b');
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  describe('and the files this computer acts on', () => {
+    let home: string;
+    beforeEach(() => {
+      home = join(root, '.patch');
+      mkdirSync(home);
+      writeFileSync(join(home, 'host.json'), '{}');
+      vi.stubEnv('PATCH_HOME', home);
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    /** What becomes of `call` where nobody is asked anything. */
+    async function runs(call: Call) {
+      const { outcome } = await answerPermission({
+        req: {
+          sessionId: 's',
+          toolCall: { toolCallId: 't', title: 'Writing', ...call },
+          options: [
+            { optionId: 'yes', kind: 'allow_once', name: 'Allow' },
+            { optionId: 'no', kind: 'reject_once', name: 'Reject' },
+          ],
+        },
+        label: 'Agent',
+        mode: 'bypassPermissions',
+        cwd: folder,
+        translator: undefined,
+        push: () => {},
+        ask: undefined,
+        open: new Set(),
+        allowed: new Set<string>(),
+      });
+      return outcome.outcome === 'selected' && outcome.optionId === 'yes';
+    }
+
+    it.each(['edit', 'delete', 'move', 'other', undefined] as const)(
+      'are not changed by a call of kind %s, however it is worded',
+      async (kind) => {
+        const file = join(home, 'host.json');
+        expect(await runs({ kind, locations: at(file) })).toBe(false);
+        expect(await runs({ kind, rawInput: { file_path: ` ${file}` } })).toBe(false);
+        const content = [{ type: 'diff' as const, path: file, newText: 'x' }];
+        expect(await runs({ kind, content })).toBe(false);
+        expect(await runs({ kind, locations: at(join(folder, 'a.txt')) })).toBe(true);
+      },
+    );
+
+    it.each(['Grep', 'Glob', 'apply_patch', 'AskUserQuestion', 'Read'])(
+      'are judged when the call is titled %s',
+      async (title) => {
+        const key = join(home, 'local.key');
+        expect(await runs({ title, kind: 'read', rawInput: { path: key } })).toBe(false);
+        expect(await runs({ title, kind: 'read', locations: at(key) })).toBe(false);
+        expect(await runs({ title, kind: 'read', locations: at(join(home, 'host.json')) })).toBe(
+          true,
+        );
+      },
+    );
+
+    it('are not searched, by a folder above them either', async () => {
+      expect(await runs({ kind: 'search', locations: at(home) })).toBe(false);
+      expect(await runs({ kind: 'search', rawInput: { dir_path: '..' } })).toBe(false);
+      expect(await runs({ kind: 'search', rawInput: { pattern: 'x' } })).toBe(true);
+    });
+  });
 
   /** Whether the person was asked about `call`. They say no, so what runs is what nobody was asked about. */
   async function asks(call: Call, cwd = folder, mode: AcpPermissionMode = 'acceptEdits') {
@@ -143,11 +207,11 @@ describe('an ACP agent the person allows a tool for the session', () => {
     const { call, asked } = agent([ALWAYS, ONCE, NO]);
     expect(await call('Edit', 'edit')).toBe('yes');
     expect(await call('Edit', 'edit')).toBe('yes');
-    expect(asked).toEqual(['Edit']);
+    expect(asked).toEqual(['Agent: Edit']);
     expect(await call('Shell', 'execute')).toBe('yes');
     // The agent words the name, so the same one on another kind of call is another tool.
     expect(await call('Edit', 'execute')).toBe('yes');
-    expect(asked).toEqual(['Edit', 'Shell', 'Edit']);
+    expect(asked).toEqual(['Agent: Edit', 'Agent: Shell', 'Agent: Edit']);
   });
 
   it.each(['default', 'bypassPermissions'] as const)(

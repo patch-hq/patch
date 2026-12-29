@@ -5,7 +5,7 @@ import type { PermissionMode, RunningItem } from '@patch/wire';
 import { CodexRuntime } from '../codexRuntime.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
 import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
-import { reachesHostKeys } from '../keyGuard.js';
+import { reaches } from '../keyGuard.js';
 import { escapesFolder } from '../pathEscape.js';
 import { pinFolder, unmoved } from '../permission/folder.js';
 import type { Work } from '../permission/work.js';
@@ -64,7 +64,7 @@ export class ChatWatches {
       only: restrictedPatchHome(host, chatId, restricted),
       own: configDir,
     };
-    if (reachesHostKeys('patch_watch', { command }, guard)) {
+    if (reaches({ commands: [command] }, guard)) {
       throw new WatchRefusedError(prompts.text('denial.host-keys'));
     }
     const own = host.permissionMode.of(chatId);

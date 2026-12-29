@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { HostFileOp, PatchHostFilesRequestEvent } from '@patch/wire';
 import { expandHome } from '../expandHome.js';
-import { reachesHostKeys } from '../keyGuard.js';
+import { reaches } from '../keyGuard.js';
 import { isOpenAt, metLink, nameOfOpen, OPEN_NO_LINKS } from '../openedFile.js';
 import { prompts } from '../promptStore.js';
 import { fsError, HostFileError, requireCanonical } from './errors.js';
@@ -35,8 +35,11 @@ async function real(path: string): Promise<string> {
 
 function refuseKeys(path: string, op: HostFileOp, { patchHome }: Deps): void {
   // A folder moved takes the key files under it along, as a search of it reads them.
-  const as = op === 'rename' ? [op, 'Grep'] : [op];
-  if (as.some((tool) => reachesHostKeys(tool, { path }, { patchHome, cwd: '/' }))) {
+  const reach = {
+    [op === 'write' || ON_THE_NAME.has(op) ? 'changes' : 'opens']: [path],
+    ...(op === 'rename' ? { searches: [path] } : {}),
+  };
+  if (reaches(reach, { patchHome, cwd: '/' })) {
     throw new HostFileError('permission_denied', prompts.text('denial.host-keys'));
   }
 }

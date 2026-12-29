@@ -707,6 +707,7 @@ folder these name, such as a hook's script, with the files those name in turn. B
 folder, every listed folder and the folders above them, in
 `<patchHome>/folder-config-holds.json`, so a host restart loses nothing. When the
 last of that work ends, folders that stand as they did are dropped from the note.
+A note that cannot be read holds every folder until a person trusts it again.
 It is not known who made a change, so a person's own made in that time is held
 too. It is judged by what the files say and not by what the run was seen to do, so
 it does not matter how they were written. It does not cover:

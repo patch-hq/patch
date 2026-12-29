@@ -7,7 +7,6 @@ import {
   ftruncateSync,
   lstatSync,
   openSync,
-  readlinkSync,
   readSync,
   realpathSync,
   writeSync,
@@ -18,6 +17,7 @@ import { refuse } from './control/refusal.js';
 import { isOpenAt, metLink, OPEN_NO_LINKS, WRITE_NO_LINKS } from './openedFile.js';
 import { escapesFolder } from './pathEscape.js';
 import { prompts } from './promptStore.js';
+import { real } from './realPlace.js';
 
 export class ArtifactInputError extends Error {
   override readonly name = 'ArtifactInputError';
@@ -79,33 +79,6 @@ function realPathOf(path: string): string | undefined {
   }
 }
 
-/** Where the link at `path` leads, or undefined when it is not one. */
-function linkedFrom(path: string): string | undefined {
-  try {
-    return resolve(realpathSync.native(dirname(path)), readlinkSync(path));
-  } catch {
-    return undefined;
-  }
-}
-
-/** Where `absPath` really is, as far as it exists. A link to nothing leads where it says. */
-function realPlaceOf(absPath: string): string {
-  let above = absPath;
-  let rest = '';
-  for (;;) {
-    try {
-      return join(realpathSync.native(above), rest);
-    } catch (err) {
-      const linked = absent(err) ? linkedFrom(above) : undefined;
-      if (linked === undefined) {
-        if (above === dirname(above)) throw err;
-        rest = join(basename(above), rest);
-      }
-      above = linked ?? dirname(above);
-    }
-  }
-}
-
 /** Opens what `absPath` leads to and hands over the open file with the path it has. */
 function withOpened<T>(absPath: string, use: (fd: number, realPath: string, stat: Stats) => T): T {
   const realPath = realPathOf(absPath);
@@ -126,8 +99,8 @@ function withOpened<T>(absPath: string, use: (fd: number, realPath: string, stat
 
 const isOwn = ({ folder, extraRoots }: ChatFileRoots, realPath: string): boolean =>
   [folder, ...extraRoots].some((root) => {
-    const real = realPathOf(root);
-    return real !== undefined && !escapesFolder(relative(real, realPath));
+    const at = realPathOf(root);
+    return at !== undefined && !escapesFolder(relative(at, realPath));
   });
 
 function named(folder: string, path: string): { absPath: string; relPath: string } {
@@ -156,7 +129,7 @@ export function placeOf(
   op: 'read' | 'write' = 'read',
 ): Pick<PinnedFile, 'absPath' | 'relPath' | 'realPath' | 'own'> {
   const name = named(roots.folder, path);
-  const realPath = realPlaceOf(name.absPath);
+  const realPath = real(name.absPath);
   unlessBarred(roots, realPath, op);
   return { ...name, realPath, own: isOwn(roots, realPath) };
 }
@@ -247,7 +220,9 @@ export function placeForNewFile(
   path: string,
 ): { absPath: string; relPath: string; realPath: string } {
   const name = named(roots.folder, path);
-  const above = realPlaceOf(dirname(name.absPath));
+  const above = real(dirname(name.absPath));
   if (!isOwn(roots, above)) throw outside(roots, path);
-  return { ...name, realPath: join(above, basename(name.absPath)) };
+  const realPath = join(above, basename(name.absPath));
+  unlessBarred(roots, realPath, 'write');
+  return { ...name, realPath };
 }

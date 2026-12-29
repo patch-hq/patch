@@ -8,7 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { writeFileAtomicSync } from './atomicWrite.js';
-import { real } from './keyGuard.js';
+import { real } from './realPlace.js';
 
 const MCP = '.mcp.json';
 /** Every provider's, since whichever starts next in the folder loads its own. */
@@ -22,6 +22,8 @@ const CONFIG = [
   '.codex/rules',
   '.gemini/settings.json',
 ];
+/** Stands for every folder not named, once what was noted of them is lost: none stands as it did. */
+const EVERY = '*';
 /** A larger file is known by its size and when it last changed, a time no program can set back. */
 const MAX_READ_BYTES = 1_000_000;
 
@@ -108,7 +110,7 @@ export class FolderConfigHolds {
   /** Restricted work is about to start, or is found still running. Call what is returned once it has ended. */
   begin(folders: Iterable<string>): () => void {
     for (const dir of new Set(folders)) {
-      if (!this.before.has(dir) && existsSync(dir)) this.before.set(dir, fingerprint(dir));
+      if (this.was(dir) === undefined && existsSync(dir)) this.before.set(dir, fingerprint(dir));
     }
     this.save();
     this.running += 1;
@@ -128,22 +130,30 @@ export class FolderConfigHolds {
 
   /** A person takes these folders as they stand now. */
   accept(folders: string[]): void {
-    const known = folders.filter((dir) => this.before.has(dir));
+    const known = folders.filter((dir) => this.was(dir) !== undefined);
     for (const dir of known) this.before.set(dir, fingerprint(dir));
     if (known.length > 0) this.save();
   }
 
+  private was(dir: string): string | undefined {
+    return this.before.get(dir) ?? this.before.get(EVERY);
+  }
+
   private changed(dir: string): boolean {
-    const was = this.before.get(dir);
+    const was = this.was(dir);
     return was !== undefined && was !== fingerprint(dir);
   }
 
   private settle(): void {
-    for (const dir of [...this.before.keys()]) if (!this.changed(dir)) this.before.delete(dir);
+    const held = [...this.before.keys()].filter((dir) => this.changed(dir));
+    // What a person took since the note was lost is told from the rest by being named.
+    if (!this.before.has(EVERY)) {
+      for (const dir of [...this.before.keys()]) if (!held.includes(dir)) this.before.delete(dir);
+    }
     this.save();
-    if (this.before.size === 0) return;
+    if (held.length === 0) return;
     this.logger.warn(
-      { folders: [...this.before.keys()] },
+      { folders: held },
       "a folder's own settings changed while outside content was at work: they are not loaded until a person trusts the folder",
     );
     this.onHeld();
@@ -161,9 +171,9 @@ export class FolderConfigHolds {
     } catch (err) {
       this.logger.error(
         { err, path: this.path },
-        `${this.path} cannot be read, so a folder whose settings outside content changed before now is not held`,
+        `${this.path} cannot be read, so no folder's own settings are loaded until a person trusts it again`,
       );
-      return new Map();
+      return new Map([[EVERY, '']]);
     }
   }
 }

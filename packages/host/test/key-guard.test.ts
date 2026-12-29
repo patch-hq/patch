@@ -2,7 +2,14 @@
 // are how one would, and each is refused before it runs, whatever the permission mode.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -145,6 +152,115 @@ describe('any other tool', () => {
   });
 });
 
+/** Every way found to write a path that a provider's own tools open as `path`. */
+const spellings = (path: string): [string, string][] => [
+  ['a space before it', ` ${path}`],
+  ['a tab before it', `\t${path}`],
+  ['a no-break space before it', `\u00a0${path}`],
+  ['a newline before it', `\n${path}`],
+  ['a newline after it', `${path}\n`],
+  [
+    'a folder of a newline, undone',
+    join(root, 'x').replace(/x$/, `\n/..${path.slice(root.length)}`),
+  ],
+  ['over 4096 characters', path.replace(root, `${root}/${'./'.repeat(2_100)}`)],
+  ['over 4096 characters, undone', path.replace(root, `${root}/${'x/../'.repeat(1_000)}`)],
+  ['up from the chat’s folder', ` ${path.replace(root, '..')}`],
+  ['an address', `file://${path}`],
+  ['an address of one slash', `file:${path}`],
+  ['an address that names a computer', `file://127.0.0.1${path}`],
+  ['a path that looks like an address', `file:/../${path.replace(root, '..')}`],
+  ['an address with spaces round it', ` file://${path} `],
+  ['an address shown as source', `view-source:file://${path}`],
+  ['its characters escaped', path.replace('.patch', '%2Epatch')],
+];
+
+describe('a path is judged by the file it opens', () => {
+  const key = join(home, 'local.key');
+  const record = join(home, 'update.json');
+  const other = join(home, 'chats', 'c2', 'events.jsonl');
+  const only = [join(home, 'chats', 'c1', 'claude')];
+
+  it.each(spellings(key))('a key file, written with %s', (_how, file_path) => {
+    expect(reachesHostKeys('Read', { file_path }, at())).toBe(true);
+    expect(reachesHostKeys('mcp__files__open', { file: { at: file_path } }, at())).toBe(true);
+    expect(reachesHostKeys('Grep', { pattern: '.', path: file_path }, at())).toBe(true);
+  });
+
+  it.each(spellings(record))('a file the host acts on, written with %s', (_how, path) => {
+    expect(reachesHostKeys('Edit', { file_path: path }, at())).toBe(true);
+    expect(reachesHostKeys('Write', { file_path: path, content: 'a\nb' }, at())).toBe(true);
+    expect(reachesHostKeys('NotebookEdit', { notebook_path: path }, at())).toBe(true);
+    expect(reachesHostKeys('Read', { file_path: path }, at())).toBe(false);
+  });
+
+  it.each(spellings(other))('another chat’s, to a restricted run, with %s', (_how, file_path) => {
+    expect(reachesHostKeys('Read', { file_path }, at({ only }))).toBe(true);
+    expect(reachesHostKeys('Read', { file_path }, at())).toBe(false);
+  });
+
+  it('an accent composed as Claude Code composes it', () => {
+    symlinkSync(home, join(work, 'e\u0301'.normalize('NFC')));
+    const file_path = join(work, 'e\u0301', 'local.key');
+    expect(reachesHostKeys('Read', { file_path }, at())).toBe(true);
+  });
+
+  it.runIf(process.platform === 'darwin')('another real name macOS has for the folder', () => {
+    for (const above of ['/System/Volumes/Data', '/.nofollow', '/.resolve/1']) {
+      const name = above + home;
+      expect(reachesHostKeys('Read', { file_path: `${name}/local.key` }, at())).toBe(true);
+      expect(reachesHostKeys('Write', { file_path: `${name}/new.json` }, at())).toBe(true);
+      expect(reachesHostKeys('Grep', { pattern: '.', path: above + root }, at())).toBe(true);
+      expect(bash(`cat ${name}/local.key`)).toBe(true);
+    }
+    const { dev, ino } = statSync(home);
+    const byId = `/.vol/${dev}/${ino}/local.key`;
+    expect(reachesHostKeys('Read', { file_path: byId }, at())).toBe(true);
+  });
+
+  it.each([
+    ['a NUL', `${work}/a\0b`],
+    ['the opening program’s own folder', '/proc/self/cwd/.patch/local.key'],
+  ])('%s cannot be judged, so it is refused', (_what, file_path) => {
+    expect(reachesHostKeys('Read', { file_path }, at())).toBe(true);
+  });
+
+  it('a pattern of key files given to any tool, and a file named by a field', () => {
+    for (const include of [`${home}/*.key`, `${root}/{.patch,x}/loc*`, `${root}/*/../.patch/l*`]) {
+      expect(reachesHostKeys('mcp__files__read_many', { include: [include] }, at())).toBe(true);
+    }
+    const files = { [record]: 'text' };
+    expect(reachesHostKeys('mcp__files__write_files', { files }, at())).toBe(true);
+  });
+
+  it('and braces that match no key file are let through, in a folder above it too', () => {
+    const command = `echo '{"a":{"b":true}}' > x.json`;
+    expect(bash(command, { cwd: root })).toBe(false);
+    const text = '{"a":{"b":[1,2]}}';
+    expect(reachesHostKeys('mcp__x__say', { text }, at({ cwd: root }))).toBe(false);
+  });
+
+  it('a patch, its headers as Codex reads them, in a command too', () => {
+    const patch = `*** Begin Patch\n  *** Update File: ${record}\n@@\n-a\n+b\n*** End Patch`;
+    expect(reachesHostKeys('apply_patch', { command: patch }, at())).toBe(true);
+    expect(bash(`apply_patch <<'EOF'\n${patch}\nEOF`)).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['Write', { file_path: 'a.md', content: `${key}\nis where it is\n` }],
+    ['Edit', { file_path: 'a.md', old_string: record, new_string: `${record}\n` }],
+    ['mcp__x__create_issue', { body: `# Bug\n\nSee ${record}, **bold** and ../a.\n` }],
+    ['mcp__x__create_issue', { body: 'a/../b \n* one\n'.repeat(20_000) }],
+    ['mcp__x__say', { text: `100% of ${'[*{'.repeat(50_000)}` }],
+    ['Read', { file_path: join(work, 'app', '[id]', 'page.tsx') }],
+    ['Bash', { command: `node -e "page.goto('file://'+dir+'/page.html')"` }],
+  ])('and text is not a path: %s', (tool, input) => {
+    const from = Date.now();
+    expect(reachesHostKeys(tool, input, at())).toBe(false);
+    expect(Date.now() - from).toBeLessThan(2_000);
+  });
+});
+
 describe('a person’s CLI sign-in', () => {
   afterEach(() => vi.unstubAllEnvs());
 
@@ -210,6 +326,15 @@ describe('a restricted run', () => {
     expect(read('chats/c1/claude/out.txt')).toBe(false);
     expect(read('attachments/f/photo.png')).toBe(false);
     expect(bash(`cat ${home}/attachments/f/a.txt && ls src`, { only })).toBe(false);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['Write', { file_path: join(home, 'attachments', 'f', 'a.md'), content: 'x' }],
+    ['Bash', { command: `cp evil.png ${home}/attachments/f/photo.png` }],
+  ])('reads what a person sent and does not change it: %s', (tool, input) => {
+    expect(reachesHostKeys(tool, input, at({ only }))).toBe(true);
+    expect(reachesHostKeys(tool, input, at())).toBe(false);
+    expect(bash(`cp ${home}/attachments/f/photo.png here.png`, { only })).toBe(false);
   });
 
   it('is not given the whole Patch home by a chat folder that holds it', () => {
