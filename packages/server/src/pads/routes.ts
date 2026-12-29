@@ -243,11 +243,7 @@ function serveFileUnder(root: string, rel: string): { type: string; body: Buffer
   };
 }
 
-export interface PadService {
-  unsub: () => void;
-}
-
-export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): PadService {
+export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): void {
   const store = new PadStore(deps.padsDir);
   const links = createLinks(deps.linkSecret);
   /** A link's address is the same for a whole window of `ttlMs`, so a surface
@@ -972,7 +968,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
   // ------------------------------------------------ 3. agent tools (link) --
 
-  const unsub = deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
+  deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
     if (event.type !== 'patch.pad.request') return;
     const reply = (
       ok: boolean,
@@ -1172,8 +1168,6 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       message: lines.join(' '),
     };
   }
-
-  return { unsub };
 }
 
 const BLANK_PAGE =
