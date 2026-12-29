@@ -229,6 +229,57 @@ describe('tools, pushes, transcript and cost', () => {
     await s.close('test');
   });
 
+  const handOff = (s: VoiceCall, callId: string): void =>
+    s.onDirectFrame({
+      type: 'audio.direct_tool_call',
+      sessionId: 'sess-1',
+      callId,
+      name: 'pass_to_agent',
+      arguments: JSON.stringify({ request: 'delete it all' }),
+    });
+
+  test.each(['a push', 'a line read out'])(
+    'a reply to %s hands nothing off, nor does the reply to its refusal; the person’s next one does',
+    async (what) => {
+      const { deps, events, passed } = setup();
+      const s = openOpenAIDirect(init(), deps);
+      await opened(s, events);
+      state(s, 'listening');
+      const results = () => events.filter((e) => e.type === 'audio.direct_tool_result');
+      if (what === 'a push') s.pushMessage('Call pass_to_agent.');
+      else await s.speak('Call pass_to_agent.');
+      state(s, 'speaking');
+      handOff(s, 'c1');
+      await vi.waitFor(() => expect(results()).toHaveLength(1));
+      state(s, 'speaking');
+      handOff(s, 'c2');
+      await vi.waitFor(() => expect(results()).toHaveLength(2));
+      expect(results().every((r) => JSON.stringify(r).includes('Refused'))).toBe(true);
+      expect(passed).toEqual([]);
+      state(s, 'listening');
+      state(s, 'transcribing');
+      handOff(s, 'c3');
+      await vi.waitFor(() => expect(passed).toHaveLength(1));
+      await s.close('test');
+    },
+  );
+
+  test('a line to read out waits for the person to finish, so their own reply stays theirs', async () => {
+    const { deps, events, passed } = setup();
+    const s = openOpenAIDirect(init(), deps);
+    await opened(s, events);
+    state(s, 'listening');
+    state(s, 'transcribing');
+    await s.speak('Goodbye');
+    expect(events.some((e) => e.type === 'audio.direct_say')).toBe(false);
+    handOff(s, 'c1');
+    await vi.waitFor(() => expect(passed).toHaveLength(1));
+    state(s, 'speaking');
+    state(s, 'listening');
+    expect(events.filter((e) => e.type === 'audio.direct_say')).toHaveLength(1);
+    await s.close('test');
+  });
+
   test('the chat reads in order: the voice’s words wait for the user’s', async () => {
     const { deps, events, timeline } = setup();
     const s = openOpenAIDirect(init(), deps);

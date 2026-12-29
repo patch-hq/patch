@@ -28,7 +28,7 @@ function setup() {
     hostId: 'h1',
     folderRegistry: folderRegistry as never,
     hostStateStore: { update },
-    claudeMcp: { write: async () => undefined },
+    claudeMcp: { file: () => '/c', write: async () => undefined },
     logger: { info: () => undefined },
   });
   const sent: WireEvent[] = [];

@@ -119,6 +119,18 @@ describe('a watch starts under its chat', () => {
     daemon.watches.stop(parentChatId, rec.taskId);
   });
 
+  it("shows a watch's time limit, what wakes the chat and whether a restart runs it again", async () => {
+    const { daemon, parentChatId, outside } = await setup('default');
+    const subject = (more: object = {}) =>
+      daemon.watches.prepare(parentChatId, { ...watch, cwd: outside, ...more }).uses[0]?.subject;
+    // Left out, it runs again.
+    expect(subject()).toMatchObject({ timeoutSec: 5, rerunOnReboot: true });
+    expect(subject({ rerunOnReboot: false, wakeOnMatch: '^UP' })).toMatchObject({
+      rerunOnReboot: false,
+      wakeOnMatch: '^UP',
+    });
+  });
+
   it('does not start for a chat or sub-agent whose shell tool is off, nor run again after a reboot', async () => {
     const { daemon, parentChatId, folder } = await setup('bypassPermissions');
     const { id } = await daemon.delegates

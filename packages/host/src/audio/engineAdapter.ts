@@ -1,6 +1,7 @@
 // What a voice agent engine is given, and what it does for its call
 // (voiceCall.ts owns everything else).
 
+import type { SpeakerStamp } from '@patch/wire';
 import type { SpeakerGate } from './deviceVoice.js';
 import type { Logger } from 'pino';
 import type {
@@ -57,6 +58,17 @@ export interface CallDeps {
   /** Set when this session carries on a call whose last provider session ended. */
   carry?: CallCarry;
   now?: () => number;
+}
+
+/** What asked for a reply, which its tool calls are judged by. */
+export interface ReplyFor {
+  /**
+   * The person's own words. False when Patch had the voice speak: about what an agent wrote or a waiting approval,
+   * or to read a text out.
+   */
+  spoken: boolean;
+  /** Who said them, from an engine that asks for its replies. */
+  asked?: SpeakerStamp | undefined;
 }
 
 /** A tool's answer to the voice, and whether the provider should treat it as a failure. */

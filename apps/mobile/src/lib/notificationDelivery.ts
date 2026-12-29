@@ -108,11 +108,19 @@ export async function sendBackgroundChatInput(
      * a first attempt that did arrive (only its ack was late) is not run again.
      */
     localId?: string;
+    /** A restricted run wrote the text, so the turn it starts is restricted. */
+    restricted?: true;
   } = {},
 ): Promise<NotificationDeliveryResult> {
   const localId = options.localId ?? newReplyLocalId();
   return sendAndAwaitAck(
-    { type: 'chat.input', chatId, message: text, localId },
+    {
+      type: 'chat.input',
+      chatId,
+      message: text,
+      localId,
+      ...(options.restricted ? { restricted: true } : {}),
+    },
     (msg) =>
       (msg['type'] === 'chat.input_ack' || msg['type'] === 'chat.queued') &&
       msg['chatId'] === chatId &&

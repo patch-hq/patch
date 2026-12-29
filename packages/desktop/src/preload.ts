@@ -36,6 +36,7 @@ interface NotifyActionsPayload {
   questionText?: string;
   options?: string[];
   quickReplies?: string[];
+  restrictedReplies?: string[];
 }
 
 interface NotifyPayload {
@@ -58,7 +59,7 @@ interface NotificationSendPayload {
   requestId: string;
   chatId: string;
   intent:
-    | { kind: 'reply'; text: string }
+    | { kind: 'reply'; text: string; restricted?: true }
     | { kind: 'permission'; requestId: string; decision: 'approve' | 'deny' }
     | { kind: 'question_answer'; requestId: string; questionText: string; answer: string }
     | { kind: 'ignore' };

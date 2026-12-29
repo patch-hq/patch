@@ -11323,6 +11323,12 @@ export const NotifyActions = z
     options: z.array(z.string().min(1)).max(3).optional(),
     /** 'message' only, ≤2 (spec/06 § `patch_notify`). */
     quickReplies: z.array(z.string().min(1)).max(2).optional(),
+    /**
+     * `quickReplies` when a restricted chat or turn wrote them (spec/08 § Outside content): a tap sends its text
+     * `restricted`. Under a name of their own, so that an app from before it offers none of them rather than
+     * sending one as the person's own message.
+     */
+    restrictedReplies: z.array(z.string().min(1)).max(2).optional(),
   })
   .strict();
 export type NotifyActions = z.infer<typeof NotifyActions>;

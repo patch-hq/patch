@@ -627,7 +627,7 @@ export class CascadeAdapter implements EngineAdapter {
       // The chat reads in order: what the user said, what the voice said, then the hand-off.
       this.finishReply();
       for (const call of calls.tools) {
-        const result = await this.runTool(call);
+        const result = await this.runTool(call, !opts.relay);
         if (signal.aborted || this.closed) return;
         this.addHistory({ role: 'tool', tool_call_id: call.id, content: result });
       }
@@ -640,7 +640,7 @@ export class CascadeAdapter implements EngineAdapter {
     }
   }
 
-  private async runTool(call: ModelToolCall): Promise<string> {
+  private async runTool(call: ModelToolCall, spoken: boolean): Promise<string> {
     let args: Record<string, unknown>;
     try {
       const parsed: unknown = call.args.trim() === '' ? {} : JSON.parse(call.args);
@@ -651,8 +651,8 @@ export class CascadeAdapter implements EngineAdapter {
       return `The arguments to ${call.name} were not a JSON object: ${call.args}`;
     }
     this.log('tool call', { id: call.id, name: call.name, args });
-    if (call.name === END_CALL_TOOL_NAME) this.hangingUp = true;
-    const { result } = await this.host.callTool(call.name, args);
+    if (call.name === END_CALL_TOOL_NAME && spoken) this.hangingUp = true;
+    const { result } = await this.host.callTool(call.name, args, { spoken });
     this.log(`tool answered (${call.name})`, { chars: result.length, result });
     return result;
   }

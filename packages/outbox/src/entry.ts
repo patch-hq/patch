@@ -37,6 +37,8 @@ export interface OutboxTurn {
   fromApp?: McpAppRef;
   /** The decision card this message answers; its text is the note, or on a `text` card the answer. */
   answers?: DecisionAnswer;
+  /** A restricted run wrote these words (`NotifyActions.restrictedReplies`), so what they start is restricted. */
+  restricted?: true;
   /** Heard by an open microphone and sent with no press: a screen's one-way call. */
   spoken?: true;
   /** Once sent, ask the host to run this turn now instead of after the running one. */
@@ -206,6 +208,7 @@ export function chatInputEvent(entry: OutboxEntry): ChatInputEvent {
     ...(entry.afterTurn ? { afterTurn: true } : {}),
     ...(entry.fromApp ? { fromApp: entry.fromApp } : {}),
     ...(entry.answers ? { answers: entry.answers } : {}),
+    ...(entry.restricted ? { restricted: true as const } : {}),
     ...(entry.spoken ? { spoken: true as const } : {}),
   };
 }

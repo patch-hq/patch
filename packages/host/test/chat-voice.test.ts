@@ -519,6 +519,17 @@ describe('chat voice glue', () => {
     expect(pushed[0]!.text.endsWith(answer)).toBe(true);
   });
 
+  it.each([true, false])(
+    "a hand-off carries the chat's restriction, and lifts none (%s)",
+    async (restricted) => {
+      const { daemon, events, folder, glue } = setup({ isRestricted: () => restricted });
+      const chatId = await daemon.spawner.spawn({ folder });
+      glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
+      await vi.waitFor(() => expect(messagesOn(events, chatId).join()).toContain('agent says hi'));
+      expect(daemon.permissionMode.restrictedNow(chatId)).toBe(restricted);
+    },
+  );
+
   it('pass to agent: written into the chat at once, and the answer pushed to the call that asked', async () => {
     const { daemon, events, folder, glue, byId, open, holdTurns, releaseTurns } = setup();
     const chatId = await daemon.spawner.spawn({ folder });

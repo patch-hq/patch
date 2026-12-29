@@ -80,6 +80,13 @@ class OpenAIDirectAdapter implements EngineAdapter {
    * the chat reads in order (what was said, then what was answered).
    */
   private readonly heldReplies = new Map<string, AudioDirectTranscriptEvent>();
+  /**
+   * A text the user did not say is with the provider: `given` to the surface, or `answered`, once a reply has begun
+   * since. The user speaking after that is what the next reply is for; before it, which is first is not known.
+   */
+  private unasked?: 'given' | 'answered' | undefined;
+  /** Texts to read out, until nobody is talking. */
+  private toRead: string[] = [];
 
   constructor(
     private readonly host: VoiceCall,
@@ -165,12 +172,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
   }
 
   speakAbout(text: string): void {
-    this.deps.sendAudio({
-      type: 'audio.direct_say',
-      sessionId: this.host.sessionId,
-      text,
-      verbatim: false,
-    });
+    this.say(text, false);
   }
 
   isIdle(): boolean {
@@ -212,7 +214,11 @@ class OpenAIDirectAdapter implements EngineAdapter {
       else this.host.call.approval.drop();
     }
     this.host.noteState(next);
-    if (next === 'transcribing') this.host.userSpeaking();
+    if (next === 'transcribing') {
+      this.host.userSpeaking();
+      if (this.unasked === 'answered') this.unasked = undefined;
+    } else if (next !== 'listening' && this.unasked === 'given') this.unasked = 'answered';
+    this.readOut();
     if (next !== 'connecting' && !this.host.live) this.host.attachCall();
     else this.host.call.flush();
   }
@@ -225,7 +231,9 @@ class OpenAIDirectAdapter implements EngineAdapter {
     } catch {
       /* the tool reports the missing arguments itself */
     }
-    const { result } = await this.host.callTool(frame.name, args);
+    const { result } = await this.host.callTool(frame.name, args, {
+      spoken: this.unasked === undefined,
+    });
     if (this.host.closed || this.host.failure.fatal) return;
     this.deps.sendAudio({
       type: 'audio.direct_tool_result',
@@ -233,6 +241,8 @@ class OpenAIDirectAdapter implements EngineAdapter {
       callId: frame.callId,
       output: JSON.stringify({ result }),
     });
+    // The surface asks for the reply to it at once: nothing else is said first.
+    if (this.isIdle()) this.host.noteState('thinking');
   }
 
   private onUserWords(frame: AudioDirectTranscriptEvent): void {
@@ -276,16 +286,24 @@ class OpenAIDirectAdapter implements EngineAdapter {
   }
 
   async injectTranscript(text: string): Promise<void> {
-    this.say(text, false);
+    if (this.host.live) this.say(text, false);
   }
 
   /** An out-of-band reply that reads `text` out and is not kept as conversation. */
   async speak(text: string): Promise<void> {
-    this.say(text, true);
+    if (!this.host.live) return;
+    this.toRead.push(text);
+    this.readOut();
   }
 
+  private readOut(): void {
+    if (this.toRead.length > 0 && this.isIdle()) this.say(this.toRead.shift()!, true);
+  }
+
+  /** Have the voice reply to a text the user did not say. The call is not quiet again until the surface says so. */
   private say(text: string, verbatim: boolean): void {
-    if (!this.host.live) return;
+    this.unasked = 'given';
+    this.host.noteState('thinking');
     this.deps.sendAudio({
       type: 'audio.direct_say',
       sessionId: this.host.sessionId,

@@ -26,7 +26,14 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
     prompt: 'p',
   },
   'start.other-computer': { kind: 'chat', computer: 'h1', folder: '/srv/x', prompt: 'p' },
-  'start.wider-mode': { kind: 'watch', ownMode: 'plan', mode: 'auto' },
+  'start.wider-mode': {
+    kind: 'watch',
+    ownMode: 'plan',
+    mode: 'auto',
+    timeoutSec: 600,
+    wakeOnMatch: '^UP',
+    rerunOnReboot: true,
+  },
   'start.hidden': { kind: 'subagent', prompt: 'p' },
   'start.trust-folder': { folder: '/srv/x', computer: 'h1' },
   'start.chat': {
@@ -80,6 +87,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
     server: 's',
     op: 'save',
     folder: '/f',
+    file: '/f/.mcp.json',
     command: 'npx x',
     environment: 'A=1',
   },
@@ -271,6 +279,22 @@ describe('the list of sensitive actions', () => {
     expect(card.title).toBe(ACTIONS['start.hidden'].title);
     expect(card.details.map((d) => d.label)).toEqual(['Also', 'Starting', 'Folder', 'Prompt']);
     expect(card.details[0]?.value).toBe(ACTIONS['start.outside-folder'].title);
+  });
+
+  it("shows a background command's own terms, exactly", () => {
+    const rows = (more: object) =>
+      cardOf(
+        [{ action: 'start.outside-folder', subject: { kind: 'watch', folder: '/f', ...more } }],
+        names,
+      ).details.map((d) => `${d.label}: ${d.value}`);
+    const all = rows({ timeoutSec: 5430, rerunOnReboot: true, wakeOnMatch: '^UP' });
+    expect(all).toContain('Time limit: 1 h 30 min 30 s');
+    expect(all).toContain('After a restart: Runs again');
+    expect(all).toContain('Wakes the chat on: ^UP');
+    expect(rows({ timeoutSec: 600, rerunOnReboot: false }).slice(-2)).toEqual([
+      'Time limit: 10 min',
+      'After a restart: Does not run again',
+    ]);
   });
 
   it('offers no "Always allow" when a request crosses areas', () => {

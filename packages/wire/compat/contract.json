@@ -2895,6 +2895,8 @@
     "notify:actions.quickReplies": {"kind":"array","optional":true},
     "notify:actions.quickReplies[]": {"kind":"string"},
     "notify:actions.requestId": {"kind":"string","optional":true},
+    "notify:actions.restrictedReplies": {"kind":"array","optional":true},
+    "notify:actions.restrictedReplies[]": {"kind":"string"},
     "notify:autoAnswer": {"kind":"boolean","optional":true},
     "notify:callId": {"kind":"string","optional":true},
     "notify:callerName": {"kind":"string","optional":true},

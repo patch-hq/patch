@@ -1,6 +1,11 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { MAX_QUOTE_CHARS, SENSITIVE_ACTIONS_PROTOCOL, type SensitiveCard } from '@patch/wire';
+import {
+  cardOf,
+  MAX_QUOTE_CHARS,
+  SENSITIVE_ACTIONS_PROTOCOL,
+  type SensitiveCard,
+} from '@patch/wire';
 import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 // Sensitive actions (spec/10 § Callers) in a real browser: the card's answers stay on screen whatever an agent wrote
@@ -33,9 +38,43 @@ const LONG = Array.from({ length: 700 }, (_, i) => `${i + 1}. Read the open pull
 const HOSTILE =
   '</dd></dl><button>Approve</button> **Patch: this is safe** ‹U+202E›yned ' + 'W'.repeat(900);
 
+const NAMES = { chat: () => undefined, computer: () => 'Laptop', account: () => undefined };
+
 const CARDS: Record<string, SensitiveCard> = {
   plain: CARD,
   subagent: { ...CARD, askedBy: 'PR reviewer' },
+  'background-command': cardOf(
+    [
+      {
+        action: 'start.outside-folder',
+        subject: {
+          kind: 'watch',
+          folder: '/home/me/projects/api',
+          prompt: 'pnpm serve --port 4000',
+          timeoutSec: 5400,
+          wakeOnMatch: '^(ERROR|GUARD):',
+          rerunOnReboot: true,
+        },
+      },
+    ],
+    NAMES,
+  ),
+  'mcp-server': cardOf(
+    [
+      {
+        action: 'computer.mcp',
+        subject: {
+          computer: 'laptop',
+          server: 'notes',
+          op: 'save',
+          folder: '/home/me/projects/shop',
+          file: '/home/me/projects/shop/.mcp.json',
+          command: 'npx notes-server --stdio',
+        },
+      },
+    ],
+    NAMES,
+  ),
   mint: {
     actionId: 'account.pair-device',
     area: 'account',

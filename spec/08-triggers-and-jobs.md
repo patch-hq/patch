@@ -235,6 +235,8 @@ The restriction follows the work. A chat created restricted, or a restricted tur
 - Wakes and loops, background task deliveries, goals, the todo list, a subagent's follow-up and report, and a hook's resubmit. In a chat created restricted, every turn Patch starts.
 - A side branch's conclusion sent back to its parent: the turn that carries it is restricted, even when a person's message starts it (`04-chats-and-folders.md` § Send back).
 - A decision card: its answer starts restricted work, though a person gives it and whenever they do.
+- A notification's quick replies: the text is the agent's, so tapping one starts restricted work. What a person types into Reply is their own.
+- A voice call's hand-offs: the voice agent writes them, from what the chat read as well as what the user said.
 - Webhook watches and subscriptions set up or changed: their deliveries are restricted even with full access given.
 - Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even with full access given. A script action or a gate runs a command with no turn to hold back, so a person is asked for such a job each time.
 

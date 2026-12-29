@@ -120,7 +120,14 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         ...(deviceId !== undefined ? { deviceId } : {}),
         ...(deepLink !== undefined ? { deepLink } : {}),
         ...(quickReplies !== undefined && quickReplies.length > 0
-          ? { actions: { kind: 'message' as const, quickReplies } }
+          ? {
+              actions: {
+                kind: 'message' as const,
+                ...(daemon.permissionMode.restrictedNow(callerChatId)
+                  ? { restrictedReplies: quickReplies }
+                  : { quickReplies }),
+              },
+            }
           : {}),
         ...(spoken !== undefined ? { spoken } : {}),
       });
