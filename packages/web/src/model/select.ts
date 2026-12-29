@@ -1,5 +1,6 @@
 // Pure selectors over a layout.
-import { refKey } from './tab.js';
+import { shownTabs } from './splits.js';
+import { homeOf, refKey } from './tab.js';
 import { findGroup, groupsOf } from './tree.js';
 import type { Group, Ref, Scene, Selection, Tab, Workspace } from './types.js';
 
@@ -27,8 +28,11 @@ export const focusedTab = (layout: Scene): Tab => activeTab(focusedWorkspace(lay
 
 export const focusedRef = (layout: Scene): Ref => focusedTab(layout).ref;
 
-/** The one selection fact: what the focused group is a window onto. */
-export const focusedSubject = (layout: Scene): Ref => focusedWorkspace(layout).subject;
+/** The one selection fact: what the focused group is a window onto. Each side of a split stands for itself. */
+export function focusedSubject(layout: Scene): Ref {
+  const workspace = focusedWorkspace(layout);
+  return shownTabs(workspace).length > 1 ? homeOf(activeTab(workspace).ref) : workspace.subject;
+}
 
 export const chatIdOf = (ref: Ref): string | null =>
   'chatId' in ref && ref.chatId !== undefined ? ref.chatId : null;
@@ -36,9 +40,9 @@ export const chatIdOf = (ref: Ref): string | null =>
 /** The chat the focused subject belongs to: a chat, or one of its tools and files. */
 export const focusedChatId = (layout: Scene): string | null => chatIdOf(focusedSubject(layout));
 
-/** The current ref of every group's active tab, left to right. */
+/** The ref of every tab on screen, left to right. */
 export const visibleRefs = (layout: Scene): Ref[] =>
-  groupsOf(layout.root).map((g) => activeTab(workspaceOf(layout, g)).ref);
+  groupsOf(layout.root).flatMap((g) => shownTabs(workspaceOf(layout, g)).map((t) => t.ref));
 
 /** The chats the visible tabs belong to. */
 export const visibleChatIds = (layout: Scene): string[] =>

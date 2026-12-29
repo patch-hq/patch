@@ -5,7 +5,7 @@
 // through `approve_with_edits`. Cancel is a real deny.
 
 import React, { useMemo, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import {
   NO_PICKS,
   QUESTION_OTHER_LABEL,
@@ -25,14 +25,17 @@ import { Row } from './ui/Row';
 import { SectionHeader } from './ui/SectionHeader';
 import { StateChip } from './ui/StateChip';
 import { QuestionCountdown } from './QuestionCountdown';
+import { OtherAnswerField } from './question/OtherAnswerField';
 
 export function QuestionCard({
+  chatId,
   entry,
   onAnswer: answerRequest,
   onCancel: cancelRequest,
   onActivity,
   onInputFocusChange,
 }: {
+  chatId: string;
   entry: ChatEventEntry;
   onAnswer(requestId: string, answers: Record<string, string>): void;
   onCancel(requestId: string): void;
@@ -78,6 +81,7 @@ export function QuestionCard({
 
   return (
     <QuestionForm
+      chatId={chatId}
       entry={entry}
       questions={questions}
       onAnswer={onAnswer}
@@ -175,6 +179,7 @@ function OptionIndicator({
 }
 
 function QuestionForm({
+  chatId,
   entry,
   questions,
   onAnswer,
@@ -182,6 +187,7 @@ function QuestionForm({
   onActivity,
   onInputFocusChange,
 }: {
+  chatId: string;
   entry: ChatEventEntry;
   questions: AskQuestion[];
   onAnswer(requestId: string, answers: Record<string, string>): void;
@@ -281,16 +287,13 @@ function QuestionForm({
               />
             </Group>
             {otherActive && !resolved ? (
-              <TextInput
-                testID="question-other-input"
-                accessibilityLabel={`Other answer for ${q.question}`}
-                multiline
-                autoFocus
-                onFocus={() => onInputFocusChange?.(true)}
-                onBlur={() => onInputFocusChange?.(false)}
+              <OtherAnswerField
+                dictationKey={`question:${requestId}:${q.question}`}
+                chatId={chatId}
+                question={q.question}
                 value={otherText[q.question] ?? ''}
                 onChangeText={(text) => setPicks((prev) => typeOther(prev, q.question, text))}
-                style={{ ...answerField(colors), minHeight: 40 }}
+                onFocusChange={onInputFocusChange}
               />
             ) : null}
             {resolved && otherActive ? (

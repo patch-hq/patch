@@ -174,6 +174,16 @@ describe('putting the open chat away moves on', () => {
     expect(open()).toEqual(['newChat']);
   });
 
+  it('archiving one side of a split leaves the other, instead of opening the next chat', () => {
+    store().load(single([chat('r1'), chat('r3')]));
+    store().splitTab('w1-t1', 'right');
+    store().setActive('g1', 'w1-t0');
+    mount(<QuietBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
+    fireEvent.click(screen.getByTestId('action-archive'));
+    expect(open()).toEqual(['r3']);
+    expect(focusedChatId(store())).toBe('r3');
+  });
+
   it('unarchiving stays put', () => {
     useChatStore
       .getState()

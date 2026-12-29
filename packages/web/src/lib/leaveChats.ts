@@ -1,10 +1,11 @@
 // Putting a chat away (archive, hide, snooze, delete) takes it off the screen
 // (spec/04 § Lifecycle). The group you are on moves to the next chat in the
-// sidebar's order, or to a new chat when none is left; every other group or tab
-// showing the chat closes.
+// sidebar's order, or to a new chat when none is left, unless the other side of a
+// split is still there to fill it; every other group or tab showing the chat closes.
 
 import { useEffect } from 'react';
-import { chatIdOf, focusedSubject } from '../model/select.js';
+import { chatIdOf, focusedSubject, focusedWorkspace } from '../model/select.js';
+import { shownTabs } from '../model/splits.js';
 import { rowsMoved, useChatStore, useListViewStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { Ref } from '../model/types.js';
@@ -24,8 +25,11 @@ export function leaveChats(chatIds: readonly string[]): void {
     const id = chatIdOf(ref);
     return id !== null && gone.has(id);
   };
-  const shown = focusedSubject(useLayoutStore.getState());
-  if (isGone(shown)) {
+  const layout = useLayoutStore.getState();
+  const shown = focusedSubject(layout);
+  const panes = shownTabs(focusedWorkspace(layout));
+  const filled = panes.length > 1 && panes.some((t) => !isGone(t.ref));
+  if (isGone(shown) && !filled) {
     const { filter, chatSort, groupSort } = useListViewStore.getState();
     const next = nextChatAfterArchive(
       Object.values(useChatStore.getState().chats),

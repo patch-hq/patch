@@ -3,9 +3,8 @@
 import { useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { formatBytes } from '@patch/wire';
-import { SERVER_LACKS_IT } from '@patch/client';
+import { SERVER_LACKS_IT, useServerMoveStore } from '@patch/client';
 import { ApiError, api } from '../../api/rest.js';
-import { useServerMoveStore } from '../../stores/serverMoveStore.js';
 import { MoveChoose } from './move/MoveChoose.js';
 import { MoveProgress } from './move/MoveProgress.js';
 import { useQueryView } from '../../lib/useQueryView.js';

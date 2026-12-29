@@ -1,0 +1,34 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Model pill added",
+   "path": "index.html",
+   "width": 412
+  },
+  {
+   "id": "open",
+   "name": "Choosing a model",
+   "path": "open.html",
+   "width": 412
+  },
+  {
+   "id": "one-model",
+   "name": "One model",
+   "path": "one-model.html",
+   "width": 412
+  },
+  {
+   "id": "no-model-set",
+   "name": "Jobs with no model set",
+   "path": "no-model-set.html",
+   "width": 412
+  },
+  {
+   "id": "no-matches",
+   "name": "Nothing matches",
+   "path": "no-matches.html",
+   "width": 412
+  }
+ ]
+}

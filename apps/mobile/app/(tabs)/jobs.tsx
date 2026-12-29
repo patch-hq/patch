@@ -54,23 +54,20 @@ import {
 } from '../../src/lib/jobDescribe';
 import { filterJobs } from '../../src/lib/jobsFilter';
 import {
+  activeJobFilters,
   errorCopy,
+  narrowJobs,
   groupJobs,
   isArchivedJob,
   isExpiredJob,
   groupByUserGroup,
   JOB_SORTS,
+  NO_JOB_FILTER,
   sortJobs,
+  type JobFilter,
   type JobSort,
 } from '@patch/wire';
-import {
-  filterJobsByStatus,
-  isJobFilterActive,
-  JOB_STATUS_FILTERS,
-  JOB_TRIGGER_FILTERS,
-  NO_JOB_FILTER,
-  type JobFilter,
-} from '../../src/lib/jobStatusFilter';
+import { JobFilterPickers } from '../../src/components/JobFilterPickers';
 import { JOBS_SEARCH_PLACEHOLDER } from '../../src/lib/labels';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
@@ -89,7 +86,7 @@ interface JobShape {
   trigger: DescribableTrigger | undefined;
   triggerType?: string;
   cron?: string;
-  action: (DescribableAction & { hostId?: string; key?: string }) | undefined;
+  action: (DescribableAction & { hostId?: string; key?: string; model?: string }) | undefined;
   archived?: boolean;
   oneOff?: boolean;
   expiredAt?: number;
@@ -115,7 +112,7 @@ function toDescribableTrigger(raw: unknown): DescribableTrigger | undefined {
 
 function toDescribableAction(
   raw: unknown,
-): (DescribableAction & { hostId?: string; key?: string }) | undefined {
+): (DescribableAction & { hostId?: string; key?: string; model?: string }) | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const a = raw as Record<string, unknown>;
   const str = (k: string): string | undefined =>
@@ -129,6 +126,7 @@ function toDescribableAction(
     command: str('command'),
     hostId: str('hostId'),
     key: str('key'),
+    model: str('model'),
   };
 }
 
@@ -269,14 +267,7 @@ export default function Jobs(): React.ReactElement {
   );
 
   const searched = React.useMemo(() => filterJobs(rows, query), [rows, query]);
-  const filtered = React.useMemo(
-    () =>
-      filterJobsByStatus(
-        searched.map((j) => ({ ...j, triggerType: j.triggerType ?? '' })),
-        filter,
-      ),
-    [searched, filter],
-  );
+  const filtered = React.useMemo(() => narrowJobs(searched, filter), [searched, filter]);
   const visible = React.useMemo(() => sortJobs(filtered, sort), [filtered, sort]);
   const groups = React.useMemo(() => groupJobs(visible), [visible]);
   // Only draw section headers once there is more than one section to tell
@@ -472,22 +463,7 @@ export default function Jobs(): React.ReactElement {
                   options={JOB_SORTS.map((o) => ({ id: o.value, label: o.label }))}
                   onSelect={(v) => setSort(v as JobSort)}
                 />
-                <OptionPicker
-                  testID="jobs-filter-status"
-                  selectedId={filter.status}
-                  selectedLabel={JOB_STATUS_FILTERS.find((o) => o.value === filter.status)!.label}
-                  emptyText="No filters"
-                  options={JOB_STATUS_FILTERS.map((o) => ({ id: o.value, label: o.label }))}
-                  onSelect={(v) => setFilter({ ...filter, status: v as JobFilter['status'] })}
-                />
-                <OptionPicker
-                  testID="jobs-filter-trigger"
-                  selectedId={filter.trigger}
-                  selectedLabel={JOB_TRIGGER_FILTERS.find((o) => o.value === filter.trigger)!.label}
-                  emptyText="No filters"
-                  options={JOB_TRIGGER_FILTERS.map((o) => ({ id: o.value, label: o.label }))}
-                  onSelect={(v) => setFilter({ ...filter, trigger: v as JobFilter['trigger'] })}
-                />
+                <JobFilterPickers jobs={jobs} filter={filter} setFilter={setFilter} />
               </View>
             </View>
           ) : null}
@@ -510,7 +486,7 @@ export default function Jobs(): React.ReactElement {
                 icon={Clock}
                 title={EMPTY_STATES.jobSearch.title}
                 body={
-                  query.trim().length === 0 && isJobFilterActive(filter)
+                  query.trim().length === 0 && activeJobFilters(filter) > 0
                     ? 'No jobs match the filter.'
                     : EMPTY_STATES.jobSearch.body
                 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_JOB_FILTER } from '../../../lib/jobFilter.js';
+import { NO_JOB_FILTER } from '@patch/wire';
 import { buildView, indents, sequencesOf, whatRuns, type ListJob } from '../list/jobsView.js';
 import { follows, makeJob } from '@patch/client/testing';
 

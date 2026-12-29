@@ -14,6 +14,7 @@ export function QuestionPermission({
 }): React.ReactElement {
   return (
     <QuestionCard
+      chatId={chatId}
       entry={entry}
       onInputFocusChange={(focused) => {
         answerInputFocusedRef.current = focused;

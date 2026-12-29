@@ -3,14 +3,15 @@
 // narrows which sequences are shown but never cuts a chain in two.
 
 import type { Job, JobLatestRun } from '@patch/wire/jobs';
-import { filterJobs, type JobFilter } from '../../../lib/jobFilter.js';
 import {
+  narrowJobs,
   groupJobs,
   isArchivedJob,
   isExpiredJob,
   groupByUserGroup,
   type UserGroupBucket,
   sortJobs,
+  type JobFilter,
   type JobSort,
 } from '@patch/wire';
 import { shortSchedule } from '@patch/client';
@@ -73,7 +74,7 @@ export function buildView(
 ): JobsView {
   const needle = query.trim().toLowerCase();
   const searched = needle ? jobs.filter((j) => haystack(j, senders).includes(needle)) : jobs;
-  const matches = sortJobs(filterJobs(searched, filter), sort);
+  const matches = sortJobs(narrowJobs(searched, filter), sort);
   const kept = new Set(matches.map((j) => j.id));
   const { recurring, oneOff, expired, archived } = groupJobs(matches);
 

@@ -3,6 +3,8 @@
 import { Fragment, useCallback, useState, type JSX, type MouseEvent } from 'react';
 import { Columns2, Plus } from 'lucide-react';
 import type { Group, Tab, Workspace } from '../model/types.js';
+import { heirOf } from '../model/close.js';
+import { rowUnits, shownTabs } from '../model/splits.js';
 import { groupsOf } from '../model/tree.js';
 import { topRightGroup } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -25,6 +27,8 @@ export function TabRow({
 }): JSX.Element {
   const origin = useLayoutStore((s) => groupsOf(s.root)[0]!.id === group.id);
   const last = useLayoutStore((s) => topRightGroup(s.root).id === group.id);
+  const lone = useLayoutStore((s) => !heirOf(s, workspace));
+  const shown = shownTabs(workspace);
   const { marker, props } = useRowDrop(group.id);
   const tabMenu = useContextMenu();
   const plusMenu = useContextMenu();
@@ -38,6 +42,21 @@ export function TabRow({
     },
     [openAt],
   );
+  const button = (tab: Tab): JSX.Element => {
+    const subject = tab === workspace.tabs[0];
+    return (
+      <TabButton
+        key={tab.id}
+        tab={tab}
+        groupId={group.id}
+        active={tab.id === workspace.activeId}
+        shown={shown.includes(tab)}
+        subject={subject}
+        closesGroup={subject && lone}
+        onContextMenu={onTabMenu}
+      />
+    );
+  };
   return (
     <div
       className={`tab-row${focused ? ' tab-row-focused' : ''}${origin ? ' tab-row-origin' : ''}`}
@@ -45,16 +64,16 @@ export function TabRow({
       {...props}
     >
       <div className="tab-scroll" role="tablist" aria-label="Tabs">
-        {workspace.tabs.map((tab, i) => (
-          <Fragment key={tab.id}>
-            {marker === i ? <Marker /> : null}
-            <TabButton
-              tab={tab}
-              groupId={group.id}
-              active={tab.id === workspace.activeId}
-              subject={i === 0}
-              onContextMenu={onTabMenu}
-            />
+        {rowUnits(workspace).map((unit) => (
+          <Fragment key={unit[0]!.id}>
+            {marker === workspace.tabs.indexOf(unit[0]!) ? <Marker /> : null}
+            {unit.length === 1 ? (
+              button(unit[0]!)
+            ) : (
+              <div className="tab-pair" role="presentation">
+                {unit.map(button)}
+              </div>
+            )}
           </Fragment>
         ))}
         {marker === workspace.tabs.length ? <Marker /> : null}
