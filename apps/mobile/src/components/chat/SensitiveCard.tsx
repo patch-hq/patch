@@ -13,7 +13,7 @@ import {
   useCheckStore,
   type PermissionAnswer,
 } from '@patch/client';
-import { fonts, space, useTheme } from '../../lib/theme';
+import { fonts, space, typography, useTheme } from '../../lib/theme';
 import { Group } from '../ui/Group';
 import { Row } from '../ui/Row';
 import { CardDetails } from './CardDetails';
@@ -65,8 +65,7 @@ export function SensitiveCard({
           <Text
             testID="sensitive-check"
             style={{
-              fontFamily: fonts.body,
-              fontSize: 14,
+              ...typography.meta,
               color: line.stopped ? colors.red : colors.ink3,
               paddingHorizontal: space.md + 2,
             }}

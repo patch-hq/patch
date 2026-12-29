@@ -111,13 +111,9 @@
 :where(.permission:not(.question-card-broken)) .permission-buttons button:first-child:hover {
   background: var(--accent-strong);
 }
-/* spec/02 § Permission mode — the Plan Mode escape hatch sits apart from the
-   ordinary Approve/Deny/Approve-all cluster, on the right, since it isn't
-   answering THIS request the way the others do — it's also changing what
-   happens after. */
 /* Deny is never the filled button, alone or not. */
 .permission-buttons button[data-testid='sensitive-deny']:first-child {
-  background: var(--paper-raised, #fff);
+  background: transparent;
   color: var(--ink);
   border: 1px solid var(--line);
 }
@@ -125,6 +121,10 @@
   color: inherit;
   border-color: currentColor;
 }
+/* spec/02 § Permission mode — the Plan Mode escape hatch sits apart from the
+   ordinary Approve/Deny/Approve-all cluster, on the right, since it isn't
+   answering THIS request the way the others do — it's also changing what
+   happens after. */
 .permission-buttons button.permission-bypass-escape {
   margin-left: auto;
 }

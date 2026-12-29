@@ -4,7 +4,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { allowDevice, denyDevice, refreshCheckState, useCheckStore } from '@patch/client';
-import { fonts, space, TAP_TARGET, typography, useTheme } from '../lib/theme';
+import { space, TAP_TARGET, typography, useTheme } from '../lib/theme';
 import { reportFailure } from '../lib/dialogs';
 import { Dialog } from './ui/Dialog';
 
@@ -83,7 +83,7 @@ function TextAction({
         opacity: disabled ? 0.4 : 1,
       }}
     >
-      <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 16, color }}>{label}</Text>
+      <Text style={{ ...typography.rowTitle, color }}>{label}</Text>
     </Pressable>
   );
 }

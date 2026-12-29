@@ -356,7 +356,7 @@ describe('answering a card', () => {
   });
 
   const refuse = (message: string): void => {
-    const change = wire.sent.findLast((e) => e.type === 'change')!;
+    const change = wire.sent.filter((e) => e.type === 'change').at(-1)!;
     changeFrames.result({
       type: 'change.result',
       id: (change as { id: string }).id,

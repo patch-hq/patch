@@ -392,6 +392,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
             hostName: id,
             ...HOST_REQUIRED,
             hostVersion: '1',
+            screenMode: 'ask',
             updateAvailable: false,
             permissionModeDefault: 'default',
             backends: [],
