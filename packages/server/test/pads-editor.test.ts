@@ -789,20 +789,19 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
-  it('words that arrive with no box waiting for them open as a note instead of vanishing', async () => {
+  it('words that arrive with no box waiting for them go in the message bar instead of vanishing', async () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('#p').waitFor();
+    await page.locator('#panelClose').click();
     await page.evaluate(() =>
       window.postMessage({ type: 'pad:dictation', status: 'done', text: 'move the logo' }, '*'),
     );
-    await expect
-      .poll(() => page.locator('.note.draft textarea').inputValue())
-      .toBe('move the logo');
-    await page.keyboard.press('Enter');
-    await expect.poll(async () => (await pending(frameUrl)).map((c) => c.kind)).toEqual(['note']);
+    // The bar closes with the panel here, so it opens to show them.
+    await expect.poll(() => page.locator('#message').isVisible()).toBe(true);
+    expect(await page.locator('#message').inputValue()).toBe('move the logo');
     await ctx.close();
   });
 

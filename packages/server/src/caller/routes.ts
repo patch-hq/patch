@@ -299,6 +299,8 @@ export const ROUTES = {
   'GET /api/padx/:id/:link/editor.js': 'public',
   'GET /api/padx/:id/:link/editor.css': 'public',
   'GET /api/padx/:id/:link/queue.js': 'public',
+  'GET /api/padx/:id/:link/dictation.js': 'public',
+  'GET /api/padx/:id/:link/message-bar.js': 'public',
   'GET /api/padx/:id/:link/pad-view.js': 'public',
   'GET /api/padx/:id/:link/marks.css': 'public',
   'GET /api/padx/:id/:link/frame-link.js': 'public',

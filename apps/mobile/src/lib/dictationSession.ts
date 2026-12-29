@@ -54,11 +54,13 @@ import { recordings, roomToRecord } from './recordings';
 import { landDictatedWords, wordSinkFor, type WordPlace } from './dictationWords';
 
 export interface DictationTarget {
-  /** The composer's draft key: a chat's id, or the new-chat draft's id. */
+  /** The composer's draft key: a chat's id, or the new-chat draft's id; `pad:<id>` for a Pad. */
   key: string;
   /** The words are going into an unsent new-chat draft, not a chat. */
   draft: boolean;
-  /** What the words are going into, for the pill: the chat's name. */
+  /** The words are going into this Pad's editor. */
+  padId?: string;
+  /** What the words are going into, for the pill: the chat's or Pad's name. */
   label: string;
 }
 
@@ -141,6 +143,12 @@ function toastFailure(title: ReturnType<typeof errorCopy.title>, failure: Surfac
   else pushVoiceError(failure);
 }
 
+/** The session is over and no words come of it now: the input that was waiting for them is told. */
+function endWithoutWords(s: DictationSession): void {
+  store.setState({ session: null });
+  wordSinkFor(s.target.key)?.none?.();
+}
+
 function dropRow(s: DictationSession): void {
   if (s.row !== null) clearTranscribing(s.target.key, s.row);
 }
@@ -187,7 +195,7 @@ function unreadEntry(
  * The failure is said, and carried on from, by `useUnreadReads` alone.
  */
 async function unread(s: DictationSession, cause: unknown): Promise<void> {
-  if (store.getState().session?.id === s.id) store.setState({ session: null });
+  if (store.getState().session?.id === s.id) endWithoutWords(s);
   const rec = s.recording;
   if (!rec) {
     // Nothing on the phone to read again: said, not kept as though it could be.
@@ -268,7 +276,8 @@ async function settle(id: number, ending: Ending): Promise<void> {
       return readStored(id);
   }
   dropRow(s);
-  store.setState({ session: null });
+  if (land) store.setState({ session: null });
+  else endWithoutWords(s);
   const rec = s.recording;
   try {
     await rec?.log?.end();
@@ -279,7 +288,7 @@ async function settle(id: number, ending: Ending): Promise<void> {
     // The words go where they are going first, and only then is the audio let go: a kill in between puts
     // them in twice (the person can see that and delete them), never none.
     try {
-      landDictatedWords(s.target.key, s.target.draft, land.words, land.where);
+      landDictatedWords(s.target, land.words, land.where);
     } catch (e) {
       toast(errorCopy.failed('dictation'), e as Error);
       return;
@@ -309,13 +318,13 @@ async function readStored(id: number): Promise<void> {
     // The audio stays where it is, and the next launch or the end of the next dictation reads it.
     toast(errorCopy.title('recordingFailed'), e as Error);
     dropRow(s);
-    store.setState({ session: null });
+    endWithoutWords(s);
     return;
   }
   if (pcm.length === 0) {
     // Nothing was ever recorded, and what went wrong has been said: there is no audio to keep.
     dropRow(s);
-    store.setState({ session: null });
+    endWithoutWords(s);
     if (await removeAudio(rec.id)) await resumeRecordings();
     return;
   }
@@ -574,7 +583,7 @@ function cancel(): void {
   const s = store.getState().session;
   if (!s) return;
   dropRow(s);
-  store.setState({ session: null });
+  endWithoutWords(s);
   if (s.handle) void s.handle.finish(false);
   const rec = s.recording;
   if (rec)

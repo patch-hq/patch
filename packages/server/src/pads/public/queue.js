@@ -31,7 +31,7 @@ var PadQueue = (function () {
       return ['DELETE', '/changes/' + e.id];
     },
     send: function (e) {
-      return ['POST', '/send', { id: e.batch }];
+      return ['POST', '/send', { id: e.batch, message: e.message }];
     },
   };
   var SHOW = {
@@ -78,6 +78,7 @@ var PadQueue = (function () {
       s.batches.push({
         id: e.batch,
         sentAt: e.at,
+        message: e.message,
         changeIds: ids,
         status: 'sending',
         queued: true,

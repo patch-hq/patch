@@ -298,7 +298,7 @@ describe('Pad screen', () => {
     expect(api.sendPad).not.toHaveBeenCalled();
 
     await say({ key, message });
-    expect(vi.mocked(api.sendPad).mock.calls).toEqual([['p1', 'abcdef012345']]);
+    expect(vi.mocked(api.sendPad).mock.calls).toEqual([['p1', 'abcdef012345', undefined]]);
     const reply = JSON.stringify({ type: 'pad:sent', batch: 'abcdef012345', ok: true });
     await vi.waitFor(() => expect(__injected).toEqual([`window.postMessage(${reply},'*');true;`]));
   });
