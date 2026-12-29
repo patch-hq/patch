@@ -54,6 +54,12 @@
 :is([data-kind='command'], [data-kind='diff']) > dd > .card-quote {
   font-family: var(--font-mono);
 }
+/* Takes no room, and has a height to be seen by (components/EndMark.tsx). */
+.card-end {
+  display: block;
+  height: 1px;
+  margin-top: -1px;
+}
 .card-quote > [data-line] {
   display: block;
 }

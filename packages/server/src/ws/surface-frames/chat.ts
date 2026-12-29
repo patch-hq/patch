@@ -7,6 +7,8 @@ import type { ConnectedSurface, SurfaceConnections } from '../../areas/connectio
 import { isPersonsApp, speaksForOwner } from '../../caller/caller.js';
 import type { ActivityLog } from '../../activity-log.js';
 import type { ChatState } from '../../chat-state.js';
+import { noticeAllows } from '../../notifications/needs-you.js';
+import { pendingRequests } from '../../pending-requests.js';
 import type { RecordStore } from '../../record-store.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
 import type { HostLink } from '../../host-link.js';
@@ -29,7 +31,7 @@ export interface ChatFrameDeps {
   hostLink: Pick<HostLink, 'send' | 'hostId'>;
   chatState: Pick<ChatState, 'open' | 'held' | 'stateEventFor'>;
   refuseAway: RefuseAway;
-  records: Pick<RecordStore, 'forkPoint'>;
+  records: Pick<RecordStore, 'forkPoint' | 'openRequests'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
   onChatOpened?: (chatId: string) => void;
   serverQueue?: Pick<
@@ -308,7 +310,15 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         ? undefined
         : 'later';
     }),
-    'chat.permission_response': (event, conn, log) => {
+    'chat.permission_response': async ({ notice, ...event }, conn, log) => {
+      if (notice !== undefined && event.chatId !== undefined && event.decision !== 'deny') {
+        const row = await deps.chatState.open(event.chatId);
+        const requests = await pendingRequests(deps.records, event.chatId, row);
+        if (!row || !noticeAllows(notice, event, row, requests)) {
+          sendControlError(conn, 'forbidden', 'Open the chat to answer this.', event.chatId);
+          return 'stale';
+        }
+      }
       const answered = deps.sensitiveAnswers(event, conn);
       if (answered !== 'pass') {
         if (event.chatId !== undefined) {

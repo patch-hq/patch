@@ -228,8 +228,15 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
 
       test('five answers and a long argument still fit', async ({ page }) => {
         const short = REQUESTS['fetch']!;
-        // Approve all is for the two short ones.
         await ask(page, [short, short, REQUESTS['long-mcp']!], { mode: 'plan' });
+        const all = page.getByRole('button', { name: /^Approve all outstanding/ });
+        // Approve all is for the two short ones, once they have been on screen.
+        if (size === 'phone' || size === 'short') await expect(all).toHaveCount(0);
+        for (const i of [0, 1]) {
+          const end = page.getByTestId('permission').nth(i).getByTestId('card-end');
+          await end.last().scrollIntoViewIfNeeded();
+        }
+        await expect(all.last()).toBeAttached();
         await answersReachable(page, 5);
         await shot(page, `request-five-${size}-${colorScheme}`);
       });

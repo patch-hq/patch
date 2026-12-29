@@ -6,6 +6,7 @@
 // `capture` op) as files it can open and build a design from.
 //
 // POST /api/captures — surface bearer; stores one capture.
+// The page's links are the person's to use, so the chat's agent is given it without them.
 // Stored under `<dir>/<id>/` as meta.json plus the files; only the newest
 // MAX_CAPTURES are kept. NO FALLBACK: an invalid body is a 400.
 
@@ -22,6 +23,7 @@ import {
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { withoutLinks } from './links.js';
 
 export const MAX_CAPTURES = 20;
 /** A capture being written, before it is renamed into place. */
@@ -75,7 +77,7 @@ export class CaptureStore {
       files.push(name);
     };
     if (body.png !== undefined) put('screen.png', Buffer.from(body.png, 'base64'));
-    if (body.html !== undefined) put('page.html', Buffer.from(body.html, 'utf8'));
+    if (body.html !== undefined) put('page.html', Buffer.from(withoutLinks(body.html), 'utf8'));
     if (body.css !== undefined) put('real.css', Buffer.from(body.css, 'utf8'));
     const meta: CaptureMeta = {
       id,

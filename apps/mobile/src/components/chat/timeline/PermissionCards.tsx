@@ -1,6 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
-import { ASK_USER_QUESTION, requestView } from '@patch/wire';
+import { requestCard, requestView } from '@patch/wire';
 import {
   answerPermission,
   askedOf,
@@ -27,10 +27,6 @@ export function PermissionItem({
   entry: ChatEventEntry;
 }): React.ReactElement {
   const { allShown, onText } = useAllShown();
-  if (entry.tool === ASK_USER_QUESTION) return <QuestionPermission chatId={chatId} entry={entry} />;
-  if (entry.tool === 'Screen control') {
-    return <ScreenControlPermission chatId={chatId} entry={entry} />;
-  }
   const resolved = entry.permissionResolved;
   const { requestId, permissionSensitive: card } = entry;
   if (card) {
@@ -48,6 +44,9 @@ export function PermissionItem({
       />
     );
   }
+  const kind = requestCard(askedOf(entry));
+  if (kind === 'question') return <QuestionPermission chatId={chatId} entry={entry} />;
+  if (kind === 'screen') return <ScreenControlPermission chatId={chatId} entry={entry} />;
   const { tool, about, details } = requestView(askedOf(entry), {
     answered: resolved !== undefined,
   });

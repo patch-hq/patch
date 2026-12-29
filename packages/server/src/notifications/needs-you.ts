@@ -8,6 +8,7 @@ import {
   isReservedSpecialThread,
   markHidden,
   stripMarkdown,
+  type ChatPermissionResponseEvent,
   type ChatSummary,
   type NotifyEvent,
   type WireEvent,
@@ -40,6 +41,26 @@ function shownName(row: ChatSummary): string {
   const name = [...stripMarkdown(markHidden(row.name ?? row.preview ?? 'unnamed chat'))];
   if (name.length <= MAX_NAME_CHARS) return name.join('');
   return `${name.slice(0, MAX_NAME_CHARS).join('').trimEnd()}…`;
+}
+
+const noticeOf = (row: ChatSummary, line: string, first: boolean): string =>
+  `${shownName(row)}${first ? '' : ' still'} needs you: ${line}`;
+
+/**
+ * Whether an approval given from a notification may count. Anyone who has a phone's push token can send it one, so
+ * its words have to be what this server says of that request, with buttons that give that answer.
+ */
+export function noticeAllows(
+  notice: string,
+  { requestId, decision }: Pick<ChatPermissionResponseEvent, 'requestId' | 'decision'>,
+  row: ChatSummary,
+  requests: readonly WireEvent[],
+): boolean {
+  const ask = openAsks(row, requests).find((a) => a.actions?.requestId === requestId);
+  const kind = decision === 'approve_with_edits' ? 'question' : 'permission';
+  if (ask?.actions?.kind !== kind) return false;
+  const said = notice.replace(/, and \d+ more$/, '');
+  return [true, false].some((first) => said === stripMarkdown(noticeOf(row, ask.line, first)));
 }
 
 export class NeedsYouNotifier {
@@ -139,7 +160,7 @@ export class NeedsYouNotifier {
 
   private push(row: ChatSummary, asks: Ask[], lead: Ask, first: boolean): void {
     const more = asks.length > 1 ? `, and ${asks.length - 1} more` : '';
-    const message = `${shownName(row)}${first ? '' : ' still'} needs you: ${lead.line}${more}`;
+    const message = `${noticeOf(row, lead.line, first)}${more}`;
     // The name must not change how the request after it reads.
     const altered = lead.actions?.kind === 'permission' && stripMarkdown(message) !== message;
     const event: NotifyEvent = {

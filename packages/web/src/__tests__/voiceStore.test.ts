@@ -51,24 +51,9 @@ describe('voiceStore call-setter no-ops when there is no active call', () => {
   });
 });
 
-describe('voiceStore permission + device-session', () => {
+describe('voiceStore device-session', () => {
   afterEach(() => {
-    useVoiceStore.setState({ permission: null, activeDevices: {} });
-  });
-
-  it('setPermission sets and clears the mid-voice permission prompt', () => {
-    useVoiceStore.getState().setPermission({
-      requestId: 'r1',
-      chatId: 'c1',
-      request: { tool: 'Bash', args: {}, description: 'read file' },
-    });
-    expect(useVoiceStore.getState().permission).toEqual({
-      requestId: 'r1',
-      chatId: 'c1',
-      request: { tool: 'Bash', args: {}, description: 'read file' },
-    });
-    useVoiceStore.getState().setPermission(null);
-    expect(useVoiceStore.getState().permission).toBeNull();
+    useVoiceStore.setState({ activeDevices: {} });
   });
 
   it('setDeviceSession adds an active device and removes it when it ends', () => {

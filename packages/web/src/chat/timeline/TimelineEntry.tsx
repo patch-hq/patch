@@ -1,10 +1,10 @@
 import type { JSX } from 'react';
 import { memo } from 'react';
-import { ASK_USER_QUESTION, type TrackNav } from '@patch/wire';
+import { requestCard, type TrackNav } from '@patch/wire';
 import { inboundOf } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { TurnError } from './TurnError.js';
-import { type ChatEventEntry, type VoiceHandoffView } from '@patch/client';
+import { askedOf, type ChatEventEntry, type VoiceHandoffView } from '@patch/client';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
 import { ArtifactCard } from './MessageAttachments.js';
@@ -151,7 +151,7 @@ export const TimelineEntry = memo(function TimelineEntry({
   // (attachments render inline within the message branch above)
   if (entry.kind === 'permission') {
     // The agent asking the user to choose is not an approval, and gets the question card instead of Approve/Deny.
-    if (entry.tool === ASK_USER_QUESTION) {
+    if (requestCard(askedOf(entry)) === 'question') {
       return (
         <QuestionCard
           entry={entry}
