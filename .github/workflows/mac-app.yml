@@ -365,9 +365,9 @@ jobs:
           open "$MNT" && sleep 5 && screencapture -x "$RUNNER_TEMP/first-run/dmg-window.png" \
             || echo "::warning::could not capture the disk image's window"
           hdiutil detach "$MNT"
-      # A stranger's first run, on the app as it is published: the zip, downloaded
+      # A stranger's first run: the zip as it is published, downloaded
       # (quarantined) and unpacked the way Safari does, accepted by Gatekeeper.
-      # Opened from Downloads it offers to move itself to Applications, and does.
+      # Opened from outside Applications it offers to move itself to Applications, and does.
       # Then "On this computer" — the server starts, the host this app carries is
       # installed as a login service and comes online, and a chat opens — and
       # the login item macOS holds opens the app where it now is, following it
@@ -386,7 +386,11 @@ jobs:
           ditto -x -k "$DL/$(basename "$ZIP")" "$DL"
           xattr -p com.apple.quarantine "$DL/Patch.app"
           spctl -a -vvv -t exec "$DL/Patch.app"
-          node packages/desktop/scripts/smoke-app-location.mjs move "$DL/Patch.app"
+          # As published it starts, and refuses a debugging port. The steps below need one, so
+          # they drive a copy that allows it, re-signed; the host and Node inside stay as signed.
+          node packages/desktop/scripts/smoke-refuses-debugging.mjs "$DL/Patch.app/Contents/MacOS/Patch"
+          DRIVEN=$(node packages/desktop/scripts/inspectable-copy.cjs "$DL/Patch.app/Contents/MacOS/Patch")
+          node packages/desktop/scripts/smoke-app-location.mjs move "${DRIVEN%/Contents/MacOS/Patch}"
           node packages/desktop/scripts/smoke-first-run.mjs /Applications/Patch.app/Contents/MacOS/Patch --first-run
           node packages/desktop/scripts/smoke-app-location.mjs login-item /Applications/Patch.app
           mkdir -p "$HOME/Applications"

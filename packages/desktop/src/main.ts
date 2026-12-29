@@ -53,6 +53,7 @@ import {
   systemPreferences,
   webContents,
 } from 'electron';
+import * as inspector from 'node:inspector';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -142,6 +143,7 @@ import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
+import { refusal } from './refused-switches';
 import { ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 import { initUiLog, readUiLog, uiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
@@ -2238,7 +2240,13 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     UPSTREAM_URL = `${launched.origin}/app/`;
     // The window runs the screens this app carries, served from here; only data comes from the server.
     const shipped = join(process.resourcesPath, 'server', 'web');
-    webBundleStore = new BundleStore(join(userData, 'web-bundle'), shipped);
+    // Their listing is in the app's archive, which macOS holds to the app's signature.
+    const listing = readFileSync(join(__dirname, 'web-bundle.json'));
+    webBundleStore = new BundleStore(
+      join(userData, 'web-bundle'),
+      { dir: shipped, listing },
+      firstRun,
+    );
     webBundleStore.active(); // missing screens are a fault: stop here, say so
     serveApp(webBundleStore, firstRun.appPolicy(origin));
     const keyFile = join(userData, 'device-key');
@@ -2373,6 +2381,16 @@ function showUpdatingWindow(version: string): () => void {
 }
 
 export function bootstrap(): void {
+  const refused = refusal({
+    packaged: app.isPackaged,
+    inspected: inspector.url() !== undefined,
+    hasSwitch: (name) => app.commandLine.hasSwitch(name),
+  });
+  if (refused) {
+    console.error(refused);
+    app.exit(1);
+    return;
+  }
   // Declared before the app is ready, or the window cannot load patch://app.
   registerAppScheme();
   // The agent's tabs keep drawing while no window shows them, so the host's

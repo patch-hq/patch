@@ -292,7 +292,11 @@ A surface credential lasts 90 days. When one has run out the server closes its `
 - On Linux it is in GNOME Keyring or KWallet. Electron's `basic_text` store, a password fixed in its source, counts as no key store. A desktop Electron does not recognise needs `--password-store=gnome-libsecret` (or `kwallet6`) to use a keyring it has.
 - The Windows app is not built. There the key would be under DPAPI.
 
-What this does not stop: on Linux an unlocked keyring answers any program of the same person, and DPAPI is the same, so there it keeps the sign-in out of files, backups and copies of the disk but not from a program that asks for it. On every system a program of the same person can start the app with a debugging port, or change the screens the app has downloaded, and act as its page. The keychain does not close those.
+What this does not stop: on Linux an unlocked keyring answers any program of the same person, and DPAPI is the same, so there it keeps the sign-in out of files, backups and copies of the disk but not from a program that asks for it. The app refuses to start with a debugging port, and checks every file of its screens as it loads it (`11-deployment.md` § Desktop app hardening, § Desktop web bundle), so neither is a way to act as its page. A program of the same person can still:
+
+- start the app with switches that send its traffic elsewhere (a proxy, a name mapped to another address, a certificate check turned off) or log it, and read the credential off a request; the device key does not travel, so the credential cannot be renewed
+- drive the app's window as the person does, where macOS has given that program Accessibility, or on Linux under X11
+- on Linux, change the app itself or read its memory: no signature holds an AppImage to what was shipped
 
 An app signed in before this moves over at its first launch and stays signed in, with the same key. Its plain files are replaced by sealed ones. A value removed from page storage stays readable in that storage's files, so the app seals the rest of what the page keeps, clears page storage whole, which rewrites its files, and puts the rest back; a launch cut short in that is finished by the next.
 

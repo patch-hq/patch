@@ -65,6 +65,8 @@ jobs:
           ls /usr/local/bin/claude /opt/homebrew/bin/claude 2>/dev/null || true
       - name: The sign-in moves into the key store
         run: pnpm --filter @patch/desktop smoke:carry
+      - name: As shipped, it cannot be debugged
+        run: node packages/desktop/scripts/smoke-refuses-debugging.mjs packages/desktop/release/mac-arm64/Patch.app/Contents/MacOS/Patch
       - name: First run, both paths
         env:
           PATCH_E2E_THIS_COMPUTER: '1'

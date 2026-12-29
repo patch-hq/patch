@@ -255,7 +255,7 @@ Use the batch script approach above. This tests the real native experience — w
 ### Level 2: Webview content
 
 - **Tauri**: Uses WebKit. No Chrome DevTools access. Test the web content separately via Playwright against the same URL the webview loads (production URL or localhost dev server).
-- **Electron**: Uses Chromium. Launch with `--remote-debugging-port=9222`, then use Chrome DevTools MCP for full interaction within the native window.
+- **Electron**: Uses Chromium. Run it from source with `--remote-debugging-port=9222` (`electron.md`), then use Chrome DevTools MCP for full interaction within the native window.
 
 For Tauri, the webview is effectively the same as the web deployment, so testing it via the web URL gives equivalent coverage of the web content. The batch script covers everything the web tests can't: tray menus, window lifecycle, native app behavior.
 

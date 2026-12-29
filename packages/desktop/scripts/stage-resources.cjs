@@ -160,6 +160,11 @@ async function main() {
   await fetchNode(vendor, target);
   const nodeDir = path.join(vendor, 'node', `node-v${NODE_PIN}-${target}`);
   const staged = stage({ repoRoot, desktopDir, nodeDir, buildServer: buildServerRelease, target });
+  // What the carried screens are, for the app to check each against as it loads it
+  // (web-bundle/store.ts). In dist/, so inside the archive whose hash the app is signed
+  // with; the screens themselves are outside it.
+  const { writeWebBundle } = await script('build-server.mjs');
+  await writeWebBundle({ dir: path.join(staged, 'server'), out: path.join(desktopDir, 'dist') });
   console.log(`[stage] ${target}: staged into ${staged}`);
 }
 

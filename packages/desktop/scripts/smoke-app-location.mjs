@@ -13,6 +13,8 @@
 //       turned on, the app's login item is registered from <Patch.app>, as macOS's own background-items
 //       database records it, and no longer from <old Patch.app>.
 //
+// The app as shipped refuses the debugging port this drives it over, so <Patch.app>
+// is a copy that allows it (scripts/inspectable-copy.cjs).
 // PATCH_SMOKE_SHOTS, when set, is a directory for screenshots.
 // NO FALLBACK: anything that does not happen in time fails the run, with the
 // app's own output.
@@ -69,9 +71,11 @@ const port = await new Promise((ok, no) => {
 });
 
 let output = '';
-const app = spawn(join(bundle, 'Contents/MacOS/Patch'), [`--remote-debugging-port=${port}`], {
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
+const app = spawn(
+  join(bundle, 'Contents/MacOS/Patch'),
+  ['--inspect=0', `--remote-debugging-port=${port}`],
+  { stdio: ['ignore', 'pipe', 'pipe'] },
+);
 app.stdout.on('data', (d) => (output += d));
 app.stderr.on('data', (d) => (output += d));
 let exited = null;
