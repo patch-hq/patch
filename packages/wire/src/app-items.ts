@@ -1,0 +1,85 @@
+// App items (spec/01 § App items): an app outside Patch ties an item of its own
+// to a chat, sends the chat messages about it, and shows what the agent posts.
+
+import { z } from 'zod';
+
+const line = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((s) => !s.includes('\n'), 'must be one line');
+const webAddress = z
+  .string()
+  .max(2048)
+  .refine((s) => /^https?:\/\//.test(s) && URL.canParse(s), 'must be an http(s) address');
+
+/** The parts of a post. Every one is asked for, so a post can be read with nothing else on screen. */
+const postParts = {
+  about: z.string().trim().min(1).max(400),
+  happened: z.string().trim().min(1).max(2000),
+  /** What the person is asked to do; null when nothing is. */
+  needs: z.string().trim().min(1).max(600).nullable(),
+  link: webAddress.optional(),
+};
+
+/** `patch_post`, as the agent calls it. */
+export const AppPostBody = z.object({ item: z.string().min(1).optional(), ...postParts }).strict();
+export type AppPostBody = z.infer<typeof AppPostBody>;
+
+export const AppPost = z.object({ id: z.string(), at: z.number(), ...postParts });
+export type AppPost = z.infer<typeof AppPost>;
+
+/** An item as its app reads it. */
+export const AppItemView = z.object({
+  id: z.string(),
+  chatId: z.string(),
+  title: z.string(),
+  url: z.string().optional(),
+  /** The chat is working, or something is due to wake it. */
+  active: z.boolean(),
+  /** When the chat last did something; null for a chat that is gone. */
+  lastActiveAt: z.number().nullable(),
+  /** Opens the chat in Patch; null on a server with no address of its own. */
+  chatUrl: z.string().nullable(),
+  /** Oldest first. */
+  posts: z.array(AppPost),
+});
+export type AppItemView = z.infer<typeof AppItemView>;
+
+/** `PUT /api/app/items/:id`: tie an item to a chat, or change one already tied. */
+export const AppItemTie = z
+  .object({ chatId: z.string().min(1), title: line(300), url: webAddress.optional() })
+  .strict();
+export type AppItemTie = z.infer<typeof AppItemTie>;
+
+/** `POST /api/app/items/:id/messages`. */
+export const AppItemMessage = z
+  .object({
+    message: z.string().trim().min(1).max(100_000),
+    /** The person wrote these words in the app: the chat takes them as the person's own. */
+    byUser: z.boolean().optional(),
+    /** The app's own id for the message: sent again, it is not delivered twice. */
+    id: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+/** `POST /api/apps`. */
+export const ConnectedAppCreate = z
+  .object({ name: line(60), updateUrl: webAddress.optional() })
+  .strict();
+export type ConnectedAppCreate = z.infer<typeof ConnectedAppCreate>;
+
+/** A connected app as Settings shows it. The key is answered once, when it is made. */
+export const ConnectedApp = z.object({
+  id: z.string(),
+  name: z.string(),
+  updateUrl: z.string().optional(),
+  createdAt: z.number(),
+  lastUsedAt: z.number().optional(),
+  items: z.number(),
+  /** Why the last update did not reach `updateUrl`. */
+  updateError: z.string().optional(),
+});
+export type ConnectedApp = z.infer<typeof ConnectedApp>;

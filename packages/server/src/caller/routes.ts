@@ -260,6 +260,7 @@ export const ROUTES = {
 
   // Artifacts, pads, views and reports
   'POST /api/reports/agent': agent(['account', 'host'], tells(asItself)),
+  'POST /api/app-items/post': agent(['account', 'host'], tells(asItself)),
   'GET /api/reports': ['account'],
   'GET /api/reports/:id': ['account'],
   'POST /api/reports/:id/done': ['account'],
@@ -580,6 +581,15 @@ export const ROUTES = {
   'POST /api/permissions/cancel': agent(['host'], 'never'),
   'GET /api/permissions/allowances': agent(['account'], 'never'),
   'DELETE /api/permissions/allowances/:chatId/:area': agent(['account'], 'never'),
+  // Connected apps: an app proves itself with its own key, checked by the route
+  'GET /api/app/items': 'public',
+  'GET /api/app/items/:id': 'public',
+  'PUT /api/app/items/:id': 'public',
+  'DELETE /api/app/items/:id': 'public',
+  'POST /api/app/items/:id/messages': 'public',
+  'GET /api/apps': agent(['person'], 'never'),
+  'POST /api/apps': agent(['person'], 'never'),
+  'DELETE /api/apps/:id': agent(['person'], 'never'),
   'GET /api/hooks': agent(['account', 'host'], askInterface),
   'GET /api/hooks/:id': agent(['account', 'host'], askInterface),
   'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook'))),

@@ -121,6 +121,19 @@ The server keeps every report an agent writes with `patch_report` (`09-notificat
 
 After every change the server sends every connected surface `reports.state {open, loadError?}` — the whole open list, newest first, capped at 200 — and sends it on every connect, as `tasks.state` is (`03-wire-protocol.md` § Surface events). A surface draws the Inbox's reports from it, never from its own copy of a write.
 
+## App items
+
+An app outside Patch can tie an item of its own (a task, an email, an order) to a chat, send the chat messages about it, and show what the agent posts back. The agent is told nothing about the app beyond the message it reads. An item belongs to one chat; a chat may hold items of any number, from any apps.
+
+- Connected apps. A person connects an app in Settings → Connected apps, giving a name and, optionally, an update address. The app's key is shown once and kept only as a hash. It opens the `/api/app/…` routes and nothing else, and there only the app's own items. Removing the app ends its key and forgets its items; the chats are untouched. No agent, host or CLI sign-in may connect, list or remove an app.
+- Tying. `PUT /api/app/items/:id {chatId, title, url?}` ties the app's item `:id` (the app's own id for it) to a chat, or changes one already tied, keeping its posts. An unknown chat is 404. `DELETE` unties it.
+- Reading. `GET /api/app/items` and `GET /api/app/items/:id` answer `{id, chatId, title, url?, active, lastActiveAt, chatUrl, posts}`, posts oldest first, the newest 50 kept.
+- Active. An item is active while its chat is working, or while something is due to wake it: a queued message, a self-wake, an open goal, a watch, a subagent, or a usage limit that lifts by itself. It is inactive otherwise, a chat waiting on the person included. Patch works it out from the chat; neither the app nor the agent states it, and items on one chat share it.
+- Messages in. `POST /api/app/items/:id/messages {message, byUser?, id?}` delivers a message to the chat. In front of the words the server says which item and app they are about, and after them how to post back. `byUser: true` says the person wrote the words in the app, and the chat takes them as the person's own message; without it they are an automatic message (`04-chats-and-folders.md` § Messages not from the person). `id` makes a repeat safe.
+- Posts. The agent's `patch_post({item?, about, happened, needs, link?})` keeps a post on an item. `about` says what this is for someone who has forgotten it, `happened` the result or the problem, `needs` the one thing the person is asked to do or null for nothing, `link` what to look at. A post missing a part is refused, so every post can be read on its own. `item` is the short id the message gave, and may be left out when the chat has one item. A chat with no item is refused. A subagent has no `patch_post`.
+- Updates. When an item gains a post or turns active or inactive, the server POSTs `{type: "items.changed", items: [<id>…]}` to the app's update address, and once for every item when the server starts. The request carries nothing else and is not signed: the app reads the items with its key. One that is not answered 2xx is retried four times over about six minutes, and the last failure shows on the app's row in Settings.
+- Kept in the account's `app-items.json`, written atomically. When the file cannot be read, every call is refused with the reason and the file is left as it is.
+
 ## Stack
 
 - Node 22.14+ (`node:sqlite` for the search index), TypeScript.

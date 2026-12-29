@@ -1,0 +1,223 @@
+// App items (spec/01 § App items): an app's key reaches only its own items, a
+// post needs every part, a chat's activity is worked out by the server, and an
+// app is told when something changed.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import type { ChatSummary, WireEvent } from '@patch/wire';
+import { buildAll } from '../src/app.js';
+import { isActive } from '../src/app-items/active.js';
+import { AppItemStore, APP_ITEMS_FILE } from '../src/app-items/store.js';
+import { AppUpdates } from '../src/app-items/updates.js';
+import { admitsHost } from '../src/caller/authority.js';
+import { ROUTES } from '../src/caller/routes.js';
+import { Registry } from '../src/registry.js';
+import { InProcessHostLink } from './helpers/in-process-host-link.js';
+
+const silent = pino({ level: 'silent' });
+const POST = { about: 'The search button', happened: 'It is built.', needs: null };
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'patch-app-items-'));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const open = (): AppItemStore => new AppItemStore({ dir, now: () => 1000, logger: silent });
+
+describe('AppItemStore', () => {
+  it('keeps apps, items and posts across a restart, and never the key itself', () => {
+    const a = open();
+    const { app, key } = a.addApp({ name: 'To do' });
+    a.tie(app.id, 't1', { chatId: 'c1', title: 'Bus game' });
+    a.post('c1', POST);
+    const b = open();
+    expect(b.appOf(key)?.id).toBe(app.id);
+    expect(b.item(app.id, 't1').posts).toHaveLength(1);
+    expect(readFileSync(join(dir, APP_ITEMS_FILE), 'utf8')).not.toContain(key);
+  });
+
+  it('takes a post without an item only when the chat has one', () => {
+    const s = open();
+    const { app } = s.addApp({ name: 'Mail' });
+    expect(() => s.post('c1', POST)).toThrow(/No app has tied/);
+    const one = s.tie(app.id, 'm1', { chatId: 'c1', title: 'From Ann' });
+    expect(s.post('c1', POST).item.id).toBe('m1');
+    s.tie(app.id, 'm2', { chatId: 'c1', title: 'From Bo' });
+    expect(() => s.post('c1', POST)).toThrow(/Say which `item`.*From Ann.*From Bo/);
+    expect(s.post('c1', { ...POST, item: one.ref }).item.id).toBe('m1');
+    expect(() => s.post('c1', { ...POST, item: 'nope' })).toThrow(/no item nope/);
+  });
+
+  it('refuses every call on a file it cannot read, and leaves the file', () => {
+    writeFileSync(join(dir, APP_ITEMS_FILE), '{broken');
+    const s = open();
+    expect(() => s.apps()).toThrow(/could not be read/);
+    expect(() => s.addApp({ name: 'x' })).toThrow(/could not be read/);
+    expect(readFileSync(join(dir, APP_ITEMS_FILE), 'utf8')).toBe('{broken');
+  });
+});
+
+describe('isActive', () => {
+  const row = (state: string, more: object = {}): ChatSummary =>
+    ({
+      status: 'active',
+      pendingWake: null,
+      goalSet: null,
+      backgroundTasks: 0,
+      runningAgents: 0,
+      chatStatus: { state, since: 1 },
+      ...more,
+    }) as unknown as ChatSummary;
+  const wake = { pendingWake: { fireAt: 9 } };
+
+  it.each([
+    ['running', row('running'), true],
+    ['idle', row('idle'), false],
+    ['asleep until a wake', row('idle', wake), true],
+    ['asleep on a watch', row('idle', { backgroundTasks: 1 }), true],
+    ['waiting for the person, with a wake set', row('waiting_for_user', wake), false],
+    ['its computer is off', row('host_offline', wake), false],
+    ['archived', row('idle', { ...wake, status: 'archived' }), false],
+    [
+      'paused until a time',
+      row('paused', { chatStatus: { state: 'paused', limit: { resumeAt: 5 } } }),
+      true,
+    ],
+    ['paused until the person acts', row('paused'), false],
+    ['gone', undefined, false],
+  ])('%s', (_name, chat, active) => expect(isActive(chat)).toBe(active));
+});
+
+describe('AppUpdates', () => {
+  it('tells the app what changed, and tries again when it does not answer', async () => {
+    const store = open();
+    const { app } = store.addApp({ name: 'To do', updateUrl: 'https://todo.example/patch' });
+    store.tie(app.id, 't1', { chatId: 'c1', title: 'Bus game' });
+    const bodies: unknown[] = [];
+    let ok = false;
+    const rows: ChatSummary[] = [];
+    const updates = new AppUpdates({
+      store,
+      logger: silent,
+      lookMs: 5,
+      retryMs: [5, 5],
+      roster: {
+        get: async () => undefined,
+        feedPosition: async () => 0,
+        changedSince: async (after: number) => rows.filter((r) => r.feedPos! > after),
+      },
+      fetch: (async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string));
+        return new Response(null, { status: ok ? 204 : 500 });
+      }) as typeof fetch,
+    });
+    updates.start();
+    await vi.waitFor(() => expect(updates.errorOf(app.id)).toBe('answered 500'));
+    ok = true;
+    updates.changed(app.id, 't1');
+    await vi.waitFor(() => expect(updates.errorOf(app.id)).toBeUndefined());
+    expect(bodies[0]).toEqual({ type: 'items.changed', items: ['t1'] });
+    const told = bodies.length;
+    rows.push({
+      chatId: 'c1',
+      status: 'active',
+      feedPos: 1,
+      chatStatus: { state: 'running' },
+    } as never);
+    await vi.waitFor(() => expect(bodies.length).toBe(told + 1));
+    updates.stop();
+  });
+});
+
+describe('app item routes', () => {
+  async function rig() {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    const hostLink = new InProcessHostLink();
+    const sent: WireEvent[] = [];
+    const send = hostLink.send.bind(hostLink);
+    hostLink.send = (id, event) => {
+      sent.push(event);
+      return send(id, event);
+    };
+    const { app } = await buildAll({ logger: false, registry, hostLink });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    const signIn = async (surfaceKind: 'web' | 'terminal'): Promise<string> => {
+      const surface = { surfaceId: `srf-${surfaceKind}`, surfaceKind, label: 'test' };
+      registry.upsertSurface({ ...surface, issuedAt: 1 });
+      return mintSurfaceCredential({ userPrivateKey: user.privateKey, ...surface });
+    };
+    const call = async (as: string | null, method: string, url: string, payload?: object) => {
+      const res = await app.inject({
+        method: method as 'GET',
+        url,
+        headers: as === null ? {} : { authorization: `Bearer ${as}` },
+        ...(payload ? { payload } : {}),
+      });
+      return { status: res.statusCode, body: res.json() };
+    };
+    return { app, call, sent, signIn };
+  }
+
+  it('an app reaches its own items and nothing else', async () => {
+    const { app, call, sent, signIn } = await rig();
+    try {
+      const person = await signIn('web');
+      const mail = (await call(person, 'POST', '/api/apps', { name: 'Mail' })).body.key;
+      const todo = (await call(person, 'POST', '/api/apps', { name: 'To do' })).body.key;
+      const tie = { chatId: 'c1', title: 'Bus game' };
+      expect((await call(null, 'PUT', '/api/app/items/t1', tie)).status).toBe(401);
+      expect((await call(person, 'PUT', '/api/app/items/t1', tie)).status).toBe(401);
+      expect((await call(todo, 'PUT', '/api/app/items/t1', tie)).body).toMatchObject({
+        id: 't1',
+        active: false,
+        posts: [],
+      });
+      expect((await call(mail, 'GET', '/api/app/items/t1')).status).toBe(404);
+      expect((await call(mail, 'GET', '/api/app/items')).body.items).toEqual([]);
+      expect((await call(todo, 'GET', '/api/chats/c1')).status).toBe(401);
+      expect(
+        (await call(todo, 'PUT', '/api/app/items/t2', { ...tie, chatId: 'nope' })).status,
+      ).toBe(404);
+
+      const say = (body: object) => call(todo, 'POST', '/api/app/items/t1/messages', body);
+      expect((await say({ message: 'Approve', byUser: true, id: 'a1' })).status).toBe(200);
+      expect((await say({ message: 'A new comment' })).status).toBe(200);
+      const inputs = sent.filter((e) => e.type === 'chat.input');
+      expect(inputs[0]!.message).toMatch(/^About "Bus game" in To do \(item \w+\):\n\nApprove\n/);
+      expect(inputs[0]).not.toHaveProperty('origin');
+      expect(inputs[1]).toMatchObject({ origin: 'machine' });
+
+      const post = (body: object) => call(person, 'POST', '/api/app-items/post', body);
+      expect((await post({ chatId: 'c1', ...POST, needs: undefined })).body.error).toMatch(/needs/);
+      expect((await post({ chatId: 'c1', ...POST })).status).toBe(200);
+      expect((await call(todo, 'GET', '/api/app/items/t1')).body.posts).toMatchObject([POST]);
+
+      const { apps } = (await call(person, 'GET', '/api/apps')).body;
+      expect(JSON.stringify(apps)).not.toContain(todo);
+      const { id } = apps.find((a: { name: string }) => a.name === 'To do');
+      expect((await call(person, 'DELETE', `/api/apps/${id}`)).status).toBe(200);
+      expect((await call(todo, 'GET', '/api/app/items')).status).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('only a person connects an app, and a host relays a post', async () => {
+    const { app, call, signIn } = await rig();
+    try {
+      const cli = await signIn('terminal');
+      expect((await call(cli, 'POST', '/api/apps', { name: 'x' })).status).toBe(403);
+      expect(ROUTES['POST /api/apps']).toMatchObject({ agent: 'never' });
+      expect(admitsHost(ROUTES['POST /api/app-items/post'])).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+});

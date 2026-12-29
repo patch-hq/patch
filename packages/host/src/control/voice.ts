@@ -9,6 +9,7 @@ import {
   notify,
   phone,
   report,
+  appPost,
 } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
 import type { Asking } from '../permission/asking.js';
@@ -209,6 +210,38 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
             );
           }
           app.log.info({ chatId: callerChatId, reportId: kept.id, title }, 'patch_report: kept');
+          return { ok: true, id: kept.id };
+        },
+      };
+    }),
+  );
+
+  // An agent's answer to an app that tied an item to this chat (spec/01 § App items).
+  kit.route(
+    app,
+    appPost,
+    switchedOn(({ body, req }) => {
+      const callerChatId = callerChat(req);
+      chatOrRefuse(callerChatId);
+      return {
+        run: async () => {
+          let ans;
+          try {
+            ans = await deps.serverApi({
+              method: 'POST',
+              path: '/api/app-items/post',
+              body: { ...body, chatId: callerChatId },
+            });
+          } catch (err) {
+            throw linkFailure(err, 502);
+          }
+          const kept = ans.body as { id?: string; error?: string } | undefined;
+          if (ans.status >= 400 || typeof kept?.id !== 'string') {
+            throw new Refusal(ans.status >= 400 && ans.status < 500 ? 400 : 502, {
+              error: 'post_refused',
+              message: kept?.error ?? `server answered ${ans.status}`,
+            });
+          }
           return { ok: true, id: kept.id };
         },
       };

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AppPostBody } from '../app-items.js';
 import { isOpenableLink } from '../chatLink.js';
 import { PhoneMediaCommand } from '../events.js';
 import { route } from './route.js';
@@ -110,6 +111,13 @@ export const report = route({
   method: 'POST',
   path: '/internal/report',
   body: ReportBody,
+  result: z.object({ ok: z.boolean(), id: z.string() }),
+});
+
+export const appPost = route({
+  method: 'POST',
+  path: '/internal/app-post',
+  body: AppPostBody,
   result: z.object({ ok: z.boolean(), id: z.string() }),
 });
 

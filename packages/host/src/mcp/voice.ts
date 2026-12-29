@@ -69,6 +69,47 @@ export function registerVoice(ctx: ToolCtx): void {
   );
 
   server.registerTool(
+    'patch_post',
+    {
+      _meta: {
+        blurb: 'Posts a result or a request to the app that sent this chat an item.',
+      },
+      description:
+        'Post to the app an item came from: only for a chat that was sent a message \'About "…" in <app> (item …)\'. The user sees your posts there, in a list of tasks, days later and without this chat: nothing else you write reaches them. Post when you need something from them (a question, a plan to approve, a design to look at, a captcha to press, something to buy), when you have a result, and when the work is finished, including when you gave up. Do not post progress. Write each part for someone who has forgotten what this is: plain words, no bare ticket or PR numbers, error codes or file names. Their answer arrives here as a message. Returns { id }.',
+      inputSchema: {
+        item: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'The item, as the message named it. May be left out when this chat has only one.',
+          ),
+        about: z
+          .string()
+          .min(1)
+          .max(400)
+          .describe('What this is: the job in plain words, for someone who has forgotten it.'),
+        happened: z
+          .string()
+          .min(1)
+          .max(2000)
+          .describe('What happened: the result or the problem, with what they need to decide.'),
+        needs: z
+          .string()
+          .min(1)
+          .max(600)
+          .nullable()
+          .describe('The one thing they are asked to do, or null when nothing is needed.'),
+        link: z
+          .string()
+          .optional()
+          .describe('The web address of what to look at: the design, product or page.'),
+      },
+    },
+    async (args) => run(contract.appPost, { body: definedOnly({ ...args }) }),
+  );
+
+  server.registerTool(
     'patch_play_audio',
     {
       _meta: {

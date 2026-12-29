@@ -1,0 +1,207 @@
+// The apps connected to this account and the items they tied to chats, in one
+// file, `<account folder>/app-items.json`, written atomically. A key is kept
+// only as its hash. A file that cannot be read is never read as empty: every
+// call is refused with the reason, and the file is left as it is.
+
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { AppPost, type AppItemTie, type AppPostBody, type ConnectedAppCreate } from '@patch/wire';
+
+export const APP_ITEMS_FILE = 'app-items.json';
+/** The posts kept on an item; the oldest go first. */
+export const POSTS_KEPT = 50;
+const KEY_PREFIX = 'patchapp_';
+const TOUCH_MS = 60_000;
+
+const StoredApp = z.object({
+  id: z.string(),
+  name: z.string(),
+  updateUrl: z.string().optional(),
+  keyHash: z.string(),
+  createdAt: z.number(),
+  lastUsedAt: z.number().optional(),
+});
+export type StoredApp = z.infer<typeof StoredApp>;
+
+const StoredItem = z.object({
+  /** What the agent calls it: short, and unlike any other app's item. */
+  ref: z.string(),
+  appId: z.string(),
+  /** The app's own id for it. */
+  id: z.string(),
+  chatId: z.string(),
+  title: z.string(),
+  url: z.string().optional(),
+  posts: z.array(AppPost),
+});
+export type StoredItem = z.infer<typeof StoredItem>;
+
+const FileShape = z.object({
+  version: z.literal(1),
+  apps: z.array(StoredApp),
+  items: z.array(StoredItem),
+});
+type FileShape = z.infer<typeof FileShape>;
+
+export class AppItemError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const hashOf = (key: string): string => createHash('sha256').update(key).digest('hex');
+
+export class AppItemStore {
+  private readonly path: string;
+  private data: FileShape = { version: 1, apps: [], items: [] };
+  private readonly problem: string | undefined;
+
+  constructor(
+    private readonly o: {
+      dir: string;
+      now: () => number;
+      logger: { error(obj: object, msg: string): void };
+    },
+  ) {
+    this.path = join(o.dir, APP_ITEMS_FILE);
+    if (!existsSync(this.path)) return;
+    try {
+      this.data = FileShape.parse(JSON.parse(readFileSync(this.path, 'utf8')));
+    } catch (err) {
+      this.problem = `${APP_ITEMS_FILE} could not be read: ${(err as Error).message.split('\n')[0]}`;
+      o.logger.error({ path: this.path, err: (err as Error).message }, 'app items: unreadable');
+    }
+  }
+
+  private readable(): FileShape {
+    if (this.problem !== undefined) throw new AppItemError(503, this.problem);
+    return this.data;
+  }
+
+  /** Commits a change: what is in memory is only ever what is on disk. */
+  private write(next: FileShape): void {
+    this.readable();
+    const tmp = `${this.path}.tmp`;
+    writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600, flush: true });
+    renameSync(tmp, this.path);
+    this.data = next;
+  }
+
+  apps(): readonly StoredApp[] {
+    return this.readable().apps;
+  }
+
+  addApp(input: ConnectedAppCreate): { app: StoredApp; key: string } {
+    const { apps } = this.readable();
+    if (apps.some((a) => a.name.toLowerCase() === input.name.toLowerCase())) {
+      throw new AppItemError(409, `an app named ${input.name} is already connected`);
+    }
+    const key = KEY_PREFIX + randomBytes(32).toString('base64url');
+    const app: StoredApp = {
+      id: randomBytes(8).toString('hex'),
+      ...input,
+      keyHash: hashOf(key),
+      createdAt: this.o.now(),
+    };
+    this.write({ ...this.data, apps: [...apps, app] });
+    return { app, key };
+  }
+
+  /** Ends the app's key and forgets its items. The chats are untouched. */
+  removeApp(id: string): void {
+    const { apps, items } = this.readable();
+    if (!apps.some((a) => a.id === id)) throw new AppItemError(404, `no connected app ${id}`);
+    this.write({
+      ...this.data,
+      apps: apps.filter((a) => a.id !== id),
+      items: items.filter((i) => i.appId !== id),
+    });
+  }
+
+  /** The app a key belongs to. */
+  appOf(key: string | undefined): StoredApp | undefined {
+    const { apps } = this.readable();
+    if (key === undefined || !key.startsWith(KEY_PREFIX)) return undefined;
+    const hash = hashOf(key);
+    const app = apps.find((a) => a.keyHash === hash);
+    if (!app) return undefined;
+    const at = this.o.now();
+    if (app.lastUsedAt === undefined || at - app.lastUsedAt > TOUCH_MS) {
+      const used = { ...app, lastUsedAt: at };
+      this.write({ ...this.data, apps: apps.map((a) => (a === app ? used : a)) });
+      return used;
+    }
+    return app;
+  }
+
+  items(appId: string): StoredItem[] {
+    return this.readable().items.filter((i) => i.appId === appId);
+  }
+
+  item(appId: string, id: string): StoredItem {
+    const item = this.items(appId).find((i) => i.id === id);
+    if (!item) throw new AppItemError(404, `no item ${id}`);
+    return item;
+  }
+
+  itemsOfChat(chatId: string): StoredItem[] {
+    return this.readable().items.filter((i) => i.chatId === chatId);
+  }
+
+  tie(appId: string, id: string, { chatId, title, url }: AppItemTie): StoredItem {
+    const held = this.items(appId).find((i) => i.id === id);
+    const item: StoredItem = {
+      ref: held?.ref ?? randomBytes(4).toString('hex'),
+      appId,
+      id,
+      chatId,
+      title,
+      ...(url !== undefined ? { url } : {}),
+      posts: held?.posts ?? [],
+    };
+    this.replace(held, item);
+    return item;
+  }
+
+  untie(appId: string, id: string): void {
+    const item = this.item(appId, id);
+    this.write({ ...this.data, items: this.data.items.filter((i) => i !== item) });
+  }
+
+  /** Keeps an agent's post on the item it named, or on the chat's only one. */
+  post(chatId: string, { item: ref, ...parts }: AppPostBody): { item: StoredItem; post: AppPost } {
+    const items = this.itemsOfChat(chatId);
+    if (items.length === 0) {
+      throw new AppItemError(
+        404,
+        'No app has tied an item to this chat, so there is nowhere to post.',
+      );
+    }
+    const named = ref === undefined ? items : items.filter((i) => i.ref === ref);
+    if (named.length !== 1) {
+      const list = items.map((i) => `${i.ref} (${i.title})`).join(', ');
+      throw new AppItemError(
+        400,
+        `${ref === undefined ? 'Say which `item` this is about' : `This chat has no item ${ref}`}: ${list}`,
+      );
+    }
+    const held = named[0]!;
+    const post: AppPost = { id: randomBytes(8).toString('hex'), at: this.o.now(), ...parts };
+    const item = { ...held, posts: [...held.posts, post].slice(-POSTS_KEPT) };
+    this.replace(held, item);
+    return { item, post };
+  }
+
+  private replace(held: StoredItem | undefined, item: StoredItem): void {
+    const { items } = this.readable();
+    this.write({
+      ...this.data,
+      items: held ? items.map((i) => (i === held ? item : i)) : [...items, item],
+    });
+  }
+}
