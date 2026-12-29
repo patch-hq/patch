@@ -50,7 +50,7 @@ describe('SignInApprovalPrompt', () => {
     expect(screen.queryByTestId('signin-prompt')).toBeNull();
   });
 
-  it('asks in one title with Deny and Allow, Allow leading and focused', async () => {
+  it('asks in one title with Deny and Allow, Allow leading and neither focused', async () => {
     render(<SignInApprovalPrompt />);
     add();
     expect(await screen.findByTestId('signin-title')).toHaveTextContent(
@@ -58,7 +58,7 @@ describe('SignInApprovalPrompt', () => {
     );
     expect(screen.getByTestId('signin-prompt')).toHaveAttribute('role', 'dialog');
     expect(screen.getByTestId('signin-allow')).toHaveClass('btn-primary');
-    expect(screen.getByTestId('signin-allow')).toHaveFocus();
+    expect(screen.getByTestId('signin-prompt')).toHaveFocus();
   });
 
   it('Allow shows the code in boxes; the device signing in shows it, then closes', async () => {
@@ -103,7 +103,7 @@ describe('SignInApprovalPrompt', () => {
     expect(await screen.findByTestId('signin-title')).toHaveTextContent('Sign-in from Peru');
     expect(screen.getByTestId('signin-title')).toHaveClass('warn');
     expect(screen.getByTestId('signin-deny')).toHaveClass('btn-danger');
-    expect(screen.getByTestId('signin-deny')).toHaveFocus();
+    expect(screen.getByTestId('signin-prompt')).toHaveFocus();
   });
 
   it('a failed answer is shown, and can be dismissed', async () => {

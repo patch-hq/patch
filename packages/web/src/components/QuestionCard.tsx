@@ -311,7 +311,6 @@ function QuestionForm({
   // (spec/14 § Main chat panel — Question prompts). Keyed by question text, and
   // absent means the first option, so an untouched card needs no seeding.
   const [activeOption, setActiveOption] = useState<Record<string, number>>({});
-  const cardRef = useRef<HTMLDivElement>(null);
   useQuestionActivity(
     !resolved,
     [picked, otherOn, otherText],
@@ -331,15 +330,6 @@ function QuestionForm({
     () => (storedAnswers ? picksFromAnswers(storedAnswers, questions) : null),
     [storedAnswers, questions],
   );
-
-  useEffect(() => {
-    if (resolved || !requestId) return;
-    // Land ON the first option rather than on the card, so ↑/↓ answer the
-    // question immediately instead of needing a Tab first. The card itself is
-    // only the fallback for a shape with no option buttons at all.
-    const first = cardRef.current?.querySelector<HTMLElement>('.question-option');
-    (first ?? cardRef.current)?.focus();
-  }, [resolved, requestId]);
 
   // Write every change through, so the NEXT mount of this card starts where
   // this one left off. Only while it is still answerable: a resolved card's
@@ -419,7 +409,6 @@ function QuestionForm({
 
   return (
     <div
-      ref={cardRef}
       className={`permission question-card${resolved ? ` resolved resolved-${resolved}` : ''}`}
       data-testid="question-card"
       data-seq={entry.seq}
