@@ -7,6 +7,8 @@
 //   - a changed file that is not code (package.json, a fixture) runs its whole package and
 //     every package that depends on it. Only what no test can load (css, the native app, the
 //     release scripts, the website) runs just the tests that reach a file naming it
+//   - data a package keeps for its tests runs that package, and of the others the tests that
+//     reach a file naming it, or the code beside it that reads it
 //   - code outside the product source that no test imports (a config, a stub) runs its whole
 //     package and its dependents too
 //   - a package's test config, and the test setup it names, run that whole package
@@ -50,16 +52,23 @@ const DEFINES =
   /^export\s+(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:const|let|function\*?|class|enum|type|interface)\s+(\w+)/gm;
 
 /** Outside the packages, what a unit test only meets by naming it. All else there is for every test. */
-const TOOLING = /^(scripts|\.github|site)\/|^eslint\.config\.mjs$/;
+const TOOLING = /^(scripts|\.github|site|release|testing)\/|^eslint\.config\.mjs$/;
 const GATE =
   /^scripts\/(vitest|test-isolation|lib)\/|^scripts\/(ci-|affected-tests|verify\.|failed-test)|^\.github\/(workflows\/test\.yml|actions\/)/;
+/** Only says which runner takes a browser spec: no unit test runs differently for it. */
+const NOT_GATE = 'scripts/lib/browser-share.mjs';
+/** Inside a package, data that only tests read. */
+const TEST_DATA = /^packages\/[^/]+\/(test|compat)\//;
 const DOCS = /^(spec|docs|design)\/|\.md$/;
 /** Inside a package, what no unit test loads: vitest leaves css out, and the native app is Gradle's. */
 const UNLOADED = /\.css$|^apps\/mobile\/(android|ios|maestro)\//;
 
 /** Does this change reach every test of every suite? */
 export const reachesAll = (path) =>
-  !DOCS.test(path) && !/^(packages|apps)\//.test(path) && (GATE.test(path) || !TOOLING.test(path));
+  !DOCS.test(path) &&
+  !/^(packages|apps)\//.test(path) &&
+  path !== NOT_GATE &&
+  (GATE.test(path) || !TOOLING.test(path));
 
 /** Does this test look at the repository's own files? */
 const readsRepo = (text) =>
@@ -195,6 +204,17 @@ function harness({ files, resolve, uses }, { dir, source }) {
   return { all, named };
 }
 
+/** The code that reads a data file: what names it, and the code in the nearest folder that has any. */
+function readersOf(files, path) {
+  const code = [...files].filter(([f]) => CODE.test(f));
+  const readers = code.filter(([, text]) => text.replace(COMMENT, '$1').includes(basename(path)));
+  for (let dir = dirname(path); dir.includes('/'); dir = dirname(dir)) {
+    const beside = code.filter(([f]) => dirname(f) === dir);
+    if (beside.length > 0) return [...readers, ...beside].map(([f]) => f);
+  }
+  return readers.map(([f]) => f);
+}
+
 /**
  * @returns {Record<string, 'all' | string[]>} for each suite, every test or the files to run,
  *   relative to its package
@@ -230,6 +250,11 @@ export function affectedTests(graph, changed) {
     const [name, pkg] = [...packages].find(([, p]) => path.startsWith(`${p.dir}/`)) ?? [];
     // Not a workspace package (apps/tv): no suite here can see it.
     if (!name) continue;
+    if (!CODE.test(path) && TEST_DATA.test(path)) {
+      whole.add(name);
+      for (const f of readersOf(files, path)) for (const x of reach(f)) reached.add(x);
+      continue;
+    }
     if (!CODE.test(path)) {
       everything(name);
       continue;

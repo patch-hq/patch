@@ -243,7 +243,9 @@ function planFor(base) {
   const graph = repoGraph();
   const affected = affectedTests(graph, changed);
   // Turbo sees no change outside the packages, and the release scripts have tests in them.
-  const outside = changed.some((f) => reachesAll(f) || /^(scripts|\.github)\//.test(f));
+  const outside = changed.some(
+    (f) => reachesAll(f) || /^(scripts|\.github|release|testing)\//.test(f),
+  );
   const rest = (outside ? turboLs([]) : turboLs(['--affected'], { TURBO_SCM_BASE: base })).filter(
     (p) => !(p in SUITE_SECONDS),
   );
