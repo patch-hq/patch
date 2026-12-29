@@ -287,6 +287,72 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     }
   });
 
+  it('no agent says what the person marked or pressed Send on, to its own chat or its parent', async () => {
+    const said = [
+      ['/api/chats/agent-a/artifact/a1/action', { id: 'x', text: 'Approved' }],
+      ['/api/pads/p1/send', {}],
+      ['/api/views/v1/marks', { itemId: 'i', verdict: 'yes' }],
+      ['/api/views/v1/send', {}],
+    ] as const;
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      for (const [path, body] of said) {
+        for (const asking of [AGENT, 'helper']) {
+          const res = await rig.bridge(HOST, 'POST', path, body, asking);
+          expect(res.body, `${mode} ${asking} ${path}`).toMatchObject({
+            error: 'never_for_agents',
+          });
+        }
+      }
+    }
+    // A screen shows pages and their Send too.
+    for (const kind of ['web', 'screen'] as const) {
+      const [url, payload] = said[0];
+      const headers = await rig.surface(kind);
+      const res = await rig.app.inject({ method: 'POST', url, headers, payload });
+      expect(res.json(), kind).toEqual({ error: 'artifact not found' });
+    }
+  });
+
+  it('a template is replaced by the chat that saved it or a person, and saved by no restricted turn', async () => {
+    await setMode('always');
+    const template = (chatId: string, templateId?: string) => ({
+      chatId,
+      name: 'Report',
+      html: `<p>${chatId}</p>`,
+      data: null,
+      ...(templateId === undefined ? {} : { templateId }),
+    });
+    const at = '/api/artifact-templates';
+    const save = (as: string, body: object, asking = {}) =>
+      rig.bridge(HOST, 'POST', at, body, as, asking);
+    const byPerson = async (body: object) =>
+      rig.app.inject({ method: 'POST', url: at, headers: person, payload: body });
+
+    const { templateId: mine } = (await save(AGENT, template(AGENT))).body as {
+      templateId: string;
+    };
+    expect((await save(AGENT, template(AGENT, mine))).status).toBe(200);
+    expect((await save('stranger', template('stranger', mine))).body).toMatchObject({
+      error: 'not_your_template',
+    });
+    expect((await save('stranger', template(AGENT, mine))).body).toMatchObject({
+      error: 'never_for_agents',
+    });
+    for (const body of [template(AGENT), template(AGENT, mine)]) {
+      expect((await save(AGENT, body, { restricted: true })).body).toMatchObject({
+        error: 'never_for_agents',
+      });
+    }
+
+    // Kept by a person from the chat, it is theirs and not the chat's.
+    const { templateId: theirs } = (await byPerson(template(AGENT))).json() as {
+      templateId: string;
+    };
+    expect((await save(AGENT, template(AGENT, theirs))).status).toBe(403);
+    expect((await byPerson(template(AGENT, mine))).statusCode).toBe(200);
+  });
+
   it("an agent's change to an address takes a job's full access from it, allowed or not", async () => {
     await setMode('always');
     const as = async (method: 'POST' | 'PUT' | 'GET', url: string, payload?: object) => {

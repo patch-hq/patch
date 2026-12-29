@@ -34,6 +34,8 @@ const Meta = z.object({
   chatId: z.string(),
   hostId: z.string(),
   folder: z.string(),
+  /** The chat whose agent saved it. Absent when a person did, or when it is not known who did. */
+  owner: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -160,7 +162,7 @@ export class ArtifactLibrary {
 
   /** A new template, or a new version of `templateId`. */
   save(
-    from: Pick<TemplateMeta, 'chatId' | 'hostId' | 'folder'>,
+    from: Pick<TemplateMeta, 'chatId' | 'hostId' | 'folder' | 'owner'>,
     t: { name: string; html: string; data: unknown; templateId?: string | undefined },
   ): Template {
     const was = t.templateId === undefined ? undefined : this.template(t.templateId);
@@ -173,9 +175,7 @@ export class ArtifactLibrary {
     else write(this.file(id, 'data.json'), JSON.stringify({ rev: now, data: t.data }));
     const meta: TemplateMeta = {
       name: t.name,
-      chatId: from.chatId,
-      hostId: from.hostId,
-      folder: from.folder,
+      ...from,
       createdAt: was?.createdAt ?? now,
       updatedAt: now,
     };
