@@ -11,7 +11,8 @@ const SCRIPT = fileURLToPath(new URL('./publish-release.sh', import.meta.url));
 // GitHub's side: its releases and their files. A call whose arguments contain a listed failure
 // fails, once, with that failure's message; one marked `lost` does its work first. The `--jq`
 // filters are run by jq itself. A published release's files cannot be changed, as with GitHub's
-// immutable releases.
+// immutable releases. An upload that `stalls` is ended by `timeout`, and leaves a file with no
+// checksum.
 const GH = `#!/usr/bin/env node
 const fs = require('node:fs'), path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -23,6 +24,7 @@ const breaks = state.failures.findIndex(([when]) => line.includes(when));
 const [, failure, lost] = breaks < 0 ? [] : state.failures.splice(breaks, 1)[0];
 const done = (answer = '') => {
   fs.writeFileSync(file, JSON.stringify(state));
+  if (failure === 'stalls') process.exit(124);
   if (failure) process.stderr.write(failure + '\\n');
   else process.stdout.write(answer);
   process.exit(failure ? 1 : 0);
@@ -42,7 +44,10 @@ if (args[1] === 'upload') {
     const name = path.basename(from), text = fs.readFileSync(from, 'utf8');
     release.assets = release.assets.filter((a) => a.name !== name);
     // An upload that stops half way leaves the files before it.
-    if (failure && from === files.at(-1)) done();
+    if (failure && from === files.at(-1)) {
+      if (failure === 'stalls') release.assets.push({ id: state.next++, name, size: 0, digest: null });
+      done();
+    }
     const digest = 'sha256:' + createHash('sha256').update(text).digest('hex');
     release.assets.push({ id: state.next++, name, size: text.length, digest, text });
   }
@@ -90,7 +95,10 @@ function run(steps, { version = '1.1.9', releases = [published], failures = [] }
   writeFileSync(join(cwd, 'bin/sleep'), '#!/bin/sh\n');
   // macOS has only shasum.
   writeFileSync(join(cwd, 'bin/sha256sum'), '#!/bin/sh\nexec shasum -a 256 "$@"\n');
-  for (const name of ['gh', 'sleep', 'sha256sum']) chmodSync(join(cwd, 'bin', name), 0o755);
+  // Nor has it timeout.
+  writeFileSync(join(cwd, 'bin/timeout'), '#!/bin/sh\necho "limit $1" >&2\nshift\nexec "$@"\n');
+  for (const name of ['gh', 'sleep', 'sha256sum', 'timeout'])
+    chmodSync(join(cwd, 'bin', name), 0o755);
   const github = join(cwd, 'github');
   writeFileSync(github, JSON.stringify({ releases, failures, next: 100, calls: [], uploads: [] }));
   const runs = steps.map(([step, files], i) => {
@@ -208,6 +216,19 @@ test('either step picks up where GitHub interrupted it', () => {
     assert.deepEqual(holds, signed);
     assert.equal(release.draft, false);
   }
+});
+
+test('an upload that hangs is stopped, and the next has longer for the files still missing', () => {
+  const { runs, state, holds } = run([['stage', early]], {
+    failures: Array(2).fill(['release upload', 'stalls']),
+  });
+  assert.equal(runs[0].status, 0, runs[0].stderr);
+  assert.deepEqual(holds, early);
+  assert.deepEqual(
+    state.uploads.map((files) => files.length),
+    [3, 1, 1],
+  );
+  assert.match(runs[0].stderr, /not done in 120 seconds[^]*not done in 240 seconds/);
 });
 
 test('a release that cannot be completed stays a draft', () => {
