@@ -118,6 +118,8 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         run: async () => {
           const html = reading('artifact_not_found', () => readArtifact(file));
           const artifactId = artifactIdFor(callerChatId, relPath);
+          const page = { kind: 'view', viewId: artifactId } as const;
+          const wrote = daemon.panels.writing(callerChatId, page);
           let url: string;
           try {
             url = (
@@ -139,6 +141,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
           } catch (err) {
             throw refuse(502, 'artifact_publish_failed', err);
           }
+          wrote(page, true);
           daemon.chatEvents.artifact(callerChatId, {
             artifactId,
             title: resolvedTitle,
@@ -286,10 +289,14 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     switchedOn(({ body: { ...input }, req }) => {
       const callerChatId = callerChat(req);
       const roots = fileRoots(callerChatId);
+      const writes = input.op === 'create' || input.op === 'update' || input.op === 'reply';
       return {
         // A capture is the app as the person had it, with every chat's name down its side.
         own: input.op !== 'capture',
         run: async () => {
+          const there =
+            writes && input.padId ? ({ kind: 'pad', padId: input.padId } as const) : undefined;
+          const wrote = daemon.panels.writing(callerChatId, there);
           let result: unknown;
           try {
             result = await runPadOp(deps.padRequest, roots, { ...input, chatId: callerChatId });
@@ -299,8 +306,9 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
               ? refuse(400, 'invalid_input', err)
               : refuse(502, 'pad_failed', err);
           }
-          if (input.op === 'create' || input.op === 'update' || input.op === 'reply') {
+          if (writes) {
             const pad = result as { id: string; name: string };
+            wrote({ kind: 'pad', padId: pad.id }, input.op !== 'reply');
             daemon.chatEvents.artifact(callerChatId, {
               artifactId: `pad-${pad.id}`,
               title: pad.name,
@@ -324,6 +332,10 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     open(async ({ body: { ...call }, req }) => {
       const callerChatId = callerChat(req);
       knownChat(callerChatId);
+      const writes = call.op === 'set' || call.op === 'patch';
+      const there =
+        writes && call.viewId ? ({ kind: 'view', viewId: call.viewId } as const) : undefined;
+      const wrote = daemon.panels.writing(callerChatId, there);
       let ans;
       try {
         ans = await deps.serverApi({
@@ -342,6 +354,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         });
       }
       if (call.op === 'set' && body?.id) {
+        wrote({ kind: 'view', viewId: body.id }, true);
         daemon.chatEvents.artifact(callerChatId, {
           artifactId: `view-${body.id}`,
           title: body.title ?? 'View',

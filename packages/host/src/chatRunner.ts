@@ -40,6 +40,7 @@ import type { ChatContext, ChatOpts } from './chat/context.js';
 import type { AppendedPiece } from './chat/appendedPrompt.js';
 import { ContextCapture } from './context/capture.js';
 import { prompts } from './promptStore.js';
+import { ChatPanels } from './chat/panels.js';
 import { ChatPermissions } from './chat/permissions.js';
 import { restrictedPatchHome } from './chat/restriction.js';
 import { reachesHostKeys } from './keyGuard.js';
@@ -395,6 +396,7 @@ export class Daemon implements ChatContext {
   readonly goals: GoalRunner;
   readonly todos: ChatTodos;
   readonly decisions: ChatDecisions;
+  readonly panels = new ChatPanels(this);
   readonly agentHooks: AgentResponseHooks;
   readonly browser: BrowserService;
   /** Screen control on the computer this host runs on (spec/02 § Screen control). */

@@ -702,7 +702,7 @@ until a person trusts it again. Its config here is what runs or allows something
 with nobody asking: `.mcp.json`, `.claude/settings.json`,
 `.claude/settings.local.json`, `.claude/hooks`, `.codex/config.toml`,
 `.codex/hooks.json`, `.codex/rules`, `.gemini/settings.json`, and the files of the
-folder these name, such as a hook's script. Before a restricted process or
+folder these name, such as a hook's script, with the files those name in turn. Before a restricted process or
 `patch_watch` command starts, the host notes how the config stands in the chat's
 folder, every listed folder and the folders above them, in
 `<patchHome>/folder-config-holds.json`, so a host restart loses nothing. When the
@@ -717,6 +717,8 @@ it does not matter how they were written. It does not cover:
   person takes them up, as the rest of the folder's files do;
 - a hook's script, for a process that had already loaded that hook: it runs the
   script as it is now;
+- what a hook reaches without naming a file: the scripts `npm run` finds in `package.json`,
+  a `Makefile`, an installed package, a path the script puts together;
 - a process a restricted run left behind outside its process group.
 
 A process already running in the folder loads nothing more from it once the folder is

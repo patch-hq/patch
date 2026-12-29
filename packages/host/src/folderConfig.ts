@@ -4,10 +4,11 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { writeFileAtomicSync } from './atomicWrite.js';
+import { real } from './keyGuard.js';
 
 const MCP = '.mcp.json';
 /** Every provider's, since whichever starts next in the folder loads its own. */
@@ -21,7 +22,7 @@ const CONFIG = [
   '.codex/rules',
   '.gemini/settings.json',
 ];
-/** A larger file is known by its size and time instead of its text. */
+/** A larger file is known by its size and when it last changed, a time no program can set back. */
 const MAX_READ_BYTES = 1_000_000;
 
 const isFile = (path: string): boolean =>
@@ -37,16 +38,28 @@ function filesAt(path: string): string[] {
   });
 }
 
+/** Trust is asked on every state frame, so nothing throws: what cannot be read stands differently from when it could. */
+const unreadable = (err: unknown): string =>
+  `unreadable: ${(err as NodeJS.ErrnoException).code ?? String(err)}`;
+
 function contentOf(path: string): string {
-  const { size, mtimeMs } = statSync(path);
-  return size > MAX_READ_BYTES ? `${size}:${mtimeMs}` : readFileSync(path, 'utf8');
+  try {
+    const { size, ctimeMs } = statSync(path);
+    return size > MAX_READ_BYTES ? `${size}:${ctimeMs}` : readFileSync(path, 'utf8');
+  } catch (err) {
+    return unreadable(err);
+  }
 }
 
-/** The files of `dir` a settings file names, such as the script a hook runs. */
-function namedIn(text: string, dir: string): string[] {
-  const words = text.replace(/\$\{?\w+\}?\/?/g, ' ').match(/[\w@.~/-]+/g) ?? [];
+/** The files of `dir` that a file in `from` names: the script a settings file runs, or one that script loads. */
+function namedIn(text: string, from: string, dir: string): string[] {
+  const words =
+    text
+      .replace(/\$HOME\b|\$\{HOME\}|(?<![\w@./~-])~(?=\/)/g, () => real(homedir()))
+      .replace(/\$(\{?\w+\}?|\([^()]*\))["']?\/?/g, ' ')
+      .match(/[\w@.~/-]+/g) ?? [];
   return [...new Set(words)]
-    .map((word) => resolve(dir, word))
+    .flatMap((word) => [resolve(dir, word), resolve(from, word)])
     .filter((path) => !relative(dir, path).startsWith('..'))
     .filter(isFile);
 }
@@ -55,18 +68,20 @@ function fingerprint(dir: string): string {
   try {
     return hashOfConfig(dir);
   } catch (err) {
-    // Trust is asked on every state frame. One that cannot be read stands differently from one that could.
-    return `unreadable: ${(err as NodeJS.ErrnoException).code ?? String(err)}`;
+    return unreadable(err);
   }
 }
 
 function hashOfConfig(dir: string): string {
   // The home folder's others are the user's own settings, which no folder's trust decides.
   const names = dir === homedir() ? [MCP] : CONFIG;
-  const files = names.flatMap((name) => filesAt(join(dir, name)));
-  const read = new Map(files.map((path) => [path, contentOf(path)]));
-  for (const text of [...read.values()]) {
-    for (const path of namedIn(text, dir)) if (!read.has(path)) read.set(path, contentOf(path));
+  const files = new Set(names.flatMap((name) => filesAt(join(dir, name))));
+  const read = new Map<string, string>();
+  // A file named by one that is read joins the set, and so is read in its turn.
+  for (const path of files) {
+    const text = contentOf(path);
+    read.set(path, text);
+    for (const named of namedIn(text, dirname(path), dir)) files.add(named);
   }
   return createHash('sha256')
     .update(JSON.stringify([...read].sort()))

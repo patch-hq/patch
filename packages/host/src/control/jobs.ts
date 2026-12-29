@@ -27,7 +27,13 @@ import {
   webhookWatchList,
 } from '@patch/wire/control';
 import { unmoved } from '../permission/folder.js';
-import { heldJob, heldNewJob, jobLabel, type HeldJob } from '../permission/jobNeeds.js';
+import {
+  heldJob,
+  heldNewJob,
+  jobLabel,
+  wakingWebhook,
+  type HeldJob,
+} from '../permission/jobNeeds.js';
 import { saidWords } from '../permission/words.js';
 import type { Work } from '../permission/work.js';
 import { callerChat, callerOf } from './caller.js';
@@ -268,15 +274,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       const { job: asked, secret, expiresAt } = plan;
       const job = marked(req, asked);
       return {
-        use: {
-          action: 'webhook.change',
-          subject: {
-            webhook: job.name,
-            change:
-              'Create a webhook that wakes this chat, and give the agent its address and secret',
-            value: saidWords(body),
-          },
-        },
+        use: wakingWebhook(job.name, body),
         run: async () => {
           const made = await jobCall(() => deps.jobs.create(job));
           return {

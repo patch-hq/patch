@@ -43,6 +43,7 @@ import type { Startup } from './startup.js';
 import type { ChatTitles } from './titles.js';
 import type { ChatTodos } from './todos.js';
 import type { ChatDecisions } from './decisions.js';
+import type { ChatPanels } from './panels.js';
 import type { ToolRuns } from './toolRuns.js';
 import type { Preflight } from './preflight.js';
 import type { SessionTurns } from './sessionTurns.js';
@@ -109,6 +110,7 @@ export interface ChatContext {
   readonly titles: ChatTitles;
   readonly todos: ChatTodos;
   readonly decisions: ChatDecisions;
+  readonly panels: ChatPanels;
   readonly toolRuns: ToolRuns;
   readonly turnControl: TurnControl<TurnRun>;
   readonly turnOrigins: TurnOrigins;

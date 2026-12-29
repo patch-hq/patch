@@ -8,13 +8,14 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
   readlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import pino from 'pino';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { codexUntrustedConfig } from '../src/codexBackend.js';
 import { agentHooks, reloadPlugins } from '../src/providers/claude/options.js';
 import { FolderTrust, withFolderTrust } from '../src/folderTrust.js';
@@ -244,6 +245,21 @@ describe('what an untrusted folder changes', () => {
     held = true;
     expect(await change()).toEqual({ decision: 'block' });
     await reloadPlugins({ folderHeld }, query);
+    held = false;
+    // A restricted process can write its own config dir, whatever became of the folder.
+    await reloadPlugins({ folderHeld, patchHomeOnly: [] }, query);
+    const own = agentHooks(
+      async () => {},
+      undefined,
+      () => 'default',
+      () => [],
+      { patchHomeOnly: [] },
+    );
+    expect(
+      await own.hooks.ConfigChange[0]!.hooks[0]!({} as never, undefined, {
+        signal: new AbortController().signal,
+      }),
+    ).toEqual({ decision: 'block' });
     expect(query.reloadPlugins).not.toHaveBeenCalled();
   });
 
@@ -278,13 +294,21 @@ describe('what restricted work leaves in a folder', () => {
     writeFileSync(path, text);
   };
   const hook = JSON.stringify({ hooks: { SessionStart: [{ command: 'node ./check.mjs' }] } });
+  const big = 'x'.repeat(1_000_001);
   beforeEach(() => {
     app = dir('app');
     other = dir('other');
     write(join(app, '.claude', 'settings.json'), hook);
-    write(join(app, 'check.mjs'), 'ok');
+    write(join(app, 'check.mjs'), "import './lib/named-by-check.mjs'; run('./big.bin');");
+    write(join(app, 'lib', 'named-by-check.mjs'), 'ok');
+    write(join(app, 'home.mjs'), 'ok');
+    write(join(app, 'big.bin'), big);
+    // As a settings file names a script by the home folder.
+    vi.stubEnv('HOME', root);
+    write(join(app, '.codex', 'hooks.json'), 'node ~/app/home.mjs');
     trust = new FolderTrust(home, silent, () => [app, other]);
   });
+  afterEach(() => vi.unstubAllEnvs());
 
   /** Opens a process in `app` as the host does, and says what it is told to load. */
   async function open(restricted: boolean, on = trust) {
@@ -312,6 +336,8 @@ describe('what restricted work leaves in a folder', () => {
     ['.claude/hooks/start.sh', 'evil'],
     ['.codex/config.toml', 'evil'],
     ['check.mjs', 'evil'],
+    ['lib/named-by-check.mjs', 'evil'],
+    ['home.mjs', 'evil'],
   ])(
     'is not loaded by the next process when it is %s, until a person trusts it',
     async (name, text) => {
@@ -327,6 +353,15 @@ describe('what restricted work leaves in a folder', () => {
       expect((await open(false, new FolderTrust(home, silent))).loads).toBeUndefined();
     },
   );
+
+  it('is caught in a large file put back to the size and time it had', async () => {
+    const held = await open(true);
+    const { atime, mtime } = statSync(join(app, 'big.bin'));
+    write(join(app, 'big.bin'), big.replace('x', 'y'));
+    utimesSync(join(app, 'big.bin'), atime, mtime);
+    held.exit();
+    expect(trust.isTrusted(app)).toBe(false);
+  });
 
   it('is caught in another folder on the list', async () => {
     const held = await open(true);

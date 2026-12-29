@@ -13,8 +13,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import pino from 'pino';
-import { patchToolId, type ScreenMode, type SensitiveCard } from '@patch/wire';
+import { patchToolId, type PanelSource, type ScreenMode, type SensitiveCard } from '@patch/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { attachmentsDirFor } from '../src/chatMove.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
@@ -24,6 +25,7 @@ import { createMetaStore, patchHomeOf } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ScreenPatchError, type InputGuard, type ScreenDriver } from '../src/screen/driver.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
+import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
 import { testGate } from './helpers/gate.js';
@@ -143,6 +145,8 @@ async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
         sent.push(`screens ${action}`);
         return 'ok';
       },
+      serverApi: async () => ({ status: 200, body: { id: 'v1', title: 'T' } }),
+      padRequest: async () => ({ id: 'p1', name: 'P' }),
       emitWire: (e) => void sent.push(e.type),
       chatTokenFor: (chat, restricted) => d.chatTokenFor(chat, restricted),
     }),
@@ -512,11 +516,19 @@ describe('screens, timers and the phone', () => {
 
 describe('what an ordinary turn does unasked and a restricted one asks about', () => {
   const said = { message: 'done' };
+  const hookJob = {
+    name: 'j',
+    trigger: { type: 'webhook', check: { type: 'none' } },
+    action: { type: 'message', chatId: 'chat-1', prompt: 'p' },
+    ownerChatId: 'chat-1',
+  };
   it.each([
     ['a notification spoken aloud', '/internal/notify', { ...said, channel: 'speakers' }],
     ['one with words to say', '/internal/notify', { ...said, priority: 'urgent', spoken: 'done' }],
     ['one that opens a link', '/internal/notify', { ...said, deepLink: 'https://a.example/' }],
     ['an address that wakes the chat', '/internal/webhook-watch', {}],
+    ['a job with a webhook of its own', '/internal/jobs', hookJob],
+    ['a report', '/internal/report', { title: 'Read me', body: 'words' }],
     ['a picture of the app', '/internal/pad', { op: 'capture' }],
   ])('%s', async (_name, url, body) => {
     const t = await setup({ person: 'deny' });
@@ -588,6 +600,51 @@ describe('what a restricted turn left running, once the chat is no longer restri
     const t = await setup();
     for (const restricted of [false, true, false]) await turn(t, restricted);
     expect(t.started.map((o) => o.chatToken)).toEqual([t.own, t.left, t.own]);
+  });
+
+  it('starts restricted work with what its panels send, however much later', async () => {
+    const t = await setup();
+    const sends = async (source: PanelSource) => {
+      const localId = `panel${t.started.length}`;
+      const frame = { type: 'chat.input', chatId: t.chatId, message: 'm', localId } as const;
+      await t.d.intake.sendInput(chatInputToSendOptions({ ...frame, source }));
+      const restricted = t.d.permissionMode.restrictedNow(t.chatId);
+      await vi.waitFor(() => expect(t.d.sessionTurns.isWorking(t.chatId)).toBe(false), 3000);
+      return restricted;
+    };
+    const view = { kind: 'view', viewId: 'v1' } as const;
+    const pad = { kind: 'pad', padId: 'p1' } as const;
+    const app = { kind: 'mcp-app', server: 'weather', tool: 'forecast' } as const;
+    const set = { op: 'set', title: 'T', template: 'review-list', data: { items: [] } };
+
+    await t.call('/internal/view', set, t.left);
+    await t.call('/internal/pad', { op: 'reply', padId: 'p1', text: 'words' }, t.left);
+    for (const source of [view, pad]) {
+      await turn(t, false);
+      expect(await sends(source), source.kind).toBe(true);
+    }
+    // The last one's restriction still holds.
+    t.d.panels.toolCalled(t.chatId, 'mcp__weather__forecast');
+    await turn(t, false);
+    expect(await sends(app)).toBe(true);
+    // Written again whole by an ordinary turn, it holds nothing of the restricted one's.
+    await turn(t, false);
+    await t.call('/internal/view', { ...set, viewId: 'v1' });
+    expect(await sends(view)).toBe(false);
+  });
+
+  it('reads what its own folder was sent, and no other folder’s attachments', async () => {
+    const t = await setup();
+    const held = await turn(t, true);
+    const patchHome = dirname(dirname(dirname(dirname(held.configDir!))));
+    const guard = { patchHome, cwd: held.cwd, only: held.patchHomeOnly, own: held.configDir };
+    const refused = (folder: string): boolean => {
+      const dir = attachmentsDirFor(join(patchHome, 'attachments'), folder);
+      return reachesHostKeys('Read', { file_path: join(dir, 'a.png') }, guard);
+    };
+    expect(refused(held.cwd)).toBe(false);
+    expect(refused('/another/project')).toBe(true);
+    expect(reachesHostKeys('Glob', { path: join(patchHome, 'attachments') }, guard)).toBe(true);
   });
 
   it('leaves its settings, scripts and memories to no other process, and shares the transcripts', async () => {
