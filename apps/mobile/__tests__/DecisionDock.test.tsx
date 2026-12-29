@@ -8,6 +8,7 @@ import {
   byLabel,
   byTestId,
   byType,
+  findAllHost,
   findHost,
   flushMicrotasks,
   hasText,
@@ -188,6 +189,20 @@ describe('the dock, open', () => {
     const r = renderRN(<Dock />);
     open(r);
     expect(placeholder(r)).toBe('Type an answer');
+  });
+
+  it('the position lists every card and jumps to the one picked', () => {
+    seed([card({ id: 'a' }), card({ id: 'b' }), card({ id: 'c' })]);
+    const r = renderRN(<Dock />);
+    open(r);
+    press(r, 'decision-position');
+    const rows = findAllHost(r.root, byTestId('decision-jump-option'));
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.props['accessibilityState'].selected).toBe(true);
+    expect(hasText(rows[2]!, '3. Title c')).toBe(true);
+    act(() => rows[2]!.props['onPress']());
+    expect(hasText(findHost(r.root, byTestId('decision-title')), 'Title c')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-position')), '3 of 3')).toBe(true);
   });
 
   it('steps between cards and says where it stands', () => {

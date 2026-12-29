@@ -82,6 +82,21 @@ test.describe('decision cards', () => {
     );
   });
 
+  test('the position opens a list of every card and jumps to the one picked', async ({ page }) => {
+    await stub(page);
+    await load(page);
+    await open(page);
+    await page.getByTestId('decision-position').click();
+    const options = page.getByTestId('decision-jump-option');
+    await expect(options).toHaveCount(5);
+    await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(options.nth(3)).toContainText('What budget for Rob?');
+    await options.nth(3).click();
+    await expect(page.getByTestId('decision-jump')).toHaveCount(0);
+    await expect(page.getByTestId('decision-title')).toHaveText('What budget for Rob?');
+    await expect(page.getByTestId('decision-position')).toContainText('4 of 5');
+  });
+
   test('open, the card sits above the composer with every slot laid out', async ({ page }) => {
     await stub(page);
     await load(page);
@@ -189,12 +204,29 @@ test.describe('decision cards', () => {
     await load(page);
     await open(page);
     await page.getByTestId('decision-more').click();
-    await page.getByText(/^Dismiss/).click();
+    await page.getByText(/^Dismiss \(/).click();
     await expect.poll(() => settled.length).toBe(1);
     expect(settled[0]).toMatchObject({
       url: expect.stringContaining('/api/chats/chat_decisions/decisions/d-yesno'),
       body: { action: 'dismiss' },
     });
+    expect(await sent(page)).toEqual([]);
+  });
+
+  test('Dismiss all, from the menu, asks first and then settles every card', async ({ page }) => {
+    const { settled } = await stub(page);
+    await load(page);
+    await open(page);
+    await page.getByTestId('decision-more').click();
+    await page.getByText('Dismiss all', { exact: true }).click();
+    await expect(page.getByTestId('confirm-modal')).toContainText('Dismiss all 5?');
+    await page.getByTestId('confirm-cancel').click();
+    expect(settled).toHaveLength(0);
+    await page.getByTestId('decision-more').click();
+    await page.getByText('Dismiss all', { exact: true }).click();
+    await page.getByTestId('confirm-ok').click();
+    await expect.poll(() => settled.length).toBe(5);
+    for (const s of settled) expect(s).toMatchObject({ body: { action: 'dismiss' } });
     expect(await sent(page)).toEqual([]);
   });
 

@@ -17,7 +17,10 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useActionGlyphs, shortcutTitle } from '../lib/shortcuts.js';
 import { isSpecialThread } from './chatActions.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
+import { Mic } from 'lucide-react';
 import { CloseIcon } from './icons.js';
+import { toggleChatDictation } from '../lib/composerMic.js';
+import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { dragSource } from './useTabDrag.js';
 
 const behaviour = (ref: Ref): KindBehaviour<Ref> => TAB_KINDS[ref.kind] as KindBehaviour<Ref>;
@@ -136,6 +139,31 @@ function ChatBadge({ chatId }: { chatId: string }): JSX.Element | null {
   return row ? <ChatStatusBadge row={row} /> : null;
 }
 
+/** Dictate into this chat's composer; stays on the tab while it is listening. */
+function TabMic({ chatId, onActivate }: { chatId: string; onActivate(): void }): JSX.Element {
+  const dictating = useDictationSessionStore(
+    (s) => s.session?.target.kind === 'composer' && s.session.target.id === chatId,
+  );
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={`icon-btn pane-tab-mic${dictating ? ' active' : ''}`}
+      data-testid={`tab-mic-${chatId}`}
+      aria-label={dictating ? 'Stop dictating' : 'Dictate into this chat'}
+      aria-pressed={dictating}
+      title={dictating ? 'Stop dictating' : 'Dictate'}
+      onClick={(e) => {
+        e.stopPropagation();
+        onActivate();
+        toggleChatDictation(chatId, e.timeStamp);
+      }}
+    >
+      <Mic size={14} aria-hidden />
+    </button>
+  );
+}
+
 export const TabButton = memo(function TabButton({
   tab,
   groupId,
@@ -201,6 +229,7 @@ export const TabButton = memo(function TabButton({
           aria-label="unsaved changes"
         />
       ) : null}
+      {ref.kind === 'chat' ? <TabMic chatId={ref.chatId} onActivate={onActivate} /> : null}
       <button
         type="button"
         tabIndex={-1}

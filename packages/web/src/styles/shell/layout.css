@@ -285,8 +285,15 @@
   border-radius: 50%;
   background: var(--ink-3);
 }
-.pane-tab-close {
+.pane-tab-close,
+.pane-tab-mic {
   --icon-btn-size: 20px;
+}
+.pane-tab:not(:hover) .pane-tab-mic:not(.active) {
+  display: none;
+}
+.pane-tab-mic.active {
+  color: var(--accent);
 }
 .pane-tab:not(.active, .shown, :hover) .pane-tab-close {
   display: none;

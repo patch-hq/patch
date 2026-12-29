@@ -26,13 +26,13 @@ On a fresh Linux box with systemd, one command installs a server with HTTPS
 `<ip>.sslip.io`), makes the account and prints a QR to scan with the app:
 
 ```bash
-curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh
 patch-server pair            # another QR, whenever you want one
 ```
 
 The installer installs only what the project's release key signed. The key comes
-with the script, from the same GitHub release, so a first install trusts GitHub
-and whoever can edit the project's releases; updates after it trust only the key
+with the script, which is published once on a release that cannot be edited, so
+whoever can publish a release cannot change it; updates after it trust only the key
 (`spec/11-deployment.md` § Release verification). The server needs no configuration to start
 (`spec/01-server.md` § Starting with no settings). A server on a laptop or behind
 a home router has no address of its own; point it at a relay
