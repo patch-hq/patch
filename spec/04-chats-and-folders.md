@@ -411,7 +411,7 @@ A side branch can post its conclusion back into its parent branch's track two wa
 
 1. The host generates a short summary of the branch's own conclusion — a cheap one-shot model query reading what the branch was asked and what it last said, the same mechanism a collapsed tool run's label uses (`chat.tool_run_summary`).
 2. It posts a quiet row into the PARENT branch's track right now: an ordinary `chat.message` (`role: 'system'`, `branchSendBack: {fromBranchId, fromBranchName}`), reading `From <branch name>: <summary>`. Live-emitted when the parent is the active branch (the one view a surface draws for this chat); otherwise it lands on the parent's own track, same as any other side-branch content.
-3. The SAME summary goes to the parent's agent as a note (§ Notes to the agent) on the parent's NEXT turn, so the agent reads it as part of that turn rather than having to notice the row.
+3. The SAME summary goes to the parent's agent as a note (§ Notes to the agent) on the parent's NEXT turn, so the agent reads it as part of that turn rather than having to notice the row. When the branch's latest turn was restricted, the turn that carries the note is restricted too, even when a person's message starts it (`08-triggers-and-jobs.md` § Outside content).
 4. The branch is marked `sentBack: true` (carried on `chat.branches`) and the summariser's own failure (no account with credit, provider error, timeout) is recorded as the row's text rather than silently saying nothing — NO FALLBACK to pretending it worked.
 
 ### Switching tracks

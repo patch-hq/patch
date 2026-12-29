@@ -571,6 +571,36 @@ describe('spec/04 § Send back', () => {
     expect(second.ok).toBe(false);
   });
 
+  it.each([true, false])(
+    "carries the branch's restriction (%s) into the turn that is told of it, and no further",
+    async (restricted) => {
+      const { daemon, events, folder } = setup();
+      const chatId = await daemon.spawner.spawn({ folder });
+      await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
+      const { seq } = replies(replay(daemon, chatId))[0]!;
+      await sideAt(daemon, { chatId, seq, message: 'look', localId: 's1' });
+      const [root, side] = lastBranches(events).branches.map((b) => b.branchId);
+      await daemon.intake.sendInput({
+        chatId,
+        branchId: side!,
+        message: 'what a page said',
+        localId: 's2',
+        origin: 'machine',
+        restricted,
+      });
+      const held = (branchId: string) => daemon.permissionMode.inRestrictedTurn(chatId, branchId);
+      expect([held(root!), held(side!)]).toEqual([false, restricted]);
+
+      await daemon.branches.sendBackToParent(chatId, side!);
+      const tell = (message: string) =>
+        daemon.intake.sendInput({ chatId, message, localId: message, fromUser: true });
+      await tell('what happened?');
+      expect(held(root!)).toBe(restricted);
+      await tell('and now?');
+      expect(held(root!)).toBe(false);
+    },
+  );
+
   it('the root branch has no parent to send back to', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });

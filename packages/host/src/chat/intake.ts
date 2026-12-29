@@ -166,6 +166,7 @@ export class Intake {
           branchId: req.branchId,
           message: this.sideBranchMessage(req),
           localId: req.localId,
+          restricted: req.restricted,
           ...(isPersonsMessage(req) && req.from === undefined && req.disabledTools !== undefined
             ? { disabledTools: req.disabledTools }
             : {}),
@@ -187,6 +188,7 @@ export class Intake {
     branchId: string;
     message: string;
     localId: string;
+    restricted?: boolean;
     fork?: ForkRun;
     disabledTools?: string[];
   }): Promise<void> {
@@ -196,17 +198,18 @@ export class Intake {
     if (!host.branches.graph(chatId).branches.some((b) => b.branchId === branchId)) {
       throw new Error(`sendToBranch: chat ${chatId} has no branch ${branchId}`);
     }
-    const reminder = host.branches.consumeSendBacks(chatId, branchId);
+    const sentBack = host.branches.consumeSendBacks(chatId, branchId);
     await host.sessionTurns.send(
       {
         chatId,
         branchId,
         message,
         localId,
+        restricted: req.restricted === true || sentBack.restricted,
         ...(fork ? { fork } : {}),
         ...(disabledTools !== undefined ? { disabledTools } : {}),
       },
-      reminder + message,
+      sentBack.note + message,
     );
   }
 
@@ -215,8 +218,15 @@ export class Intake {
       folderTrust: this.host.folderTrust,
       now: () => this.host.now(),
       rewrite: () => this.host.opts.preprocessInput?.(req),
-      consumeSendBacks: (chatId) =>
-        this.host.branches.consumeSendBacks(chatId, this.host.chatEvents.branchIdFor(chatId)),
+      consumeSendBacks: (chatId) => {
+        const { note, restricted } = this.host.branches.consumeSendBacks(
+          chatId,
+          this.host.chatEvents.branchIdFor(chatId),
+        );
+        // The agent reads it inside this message, which it restricts whoever sent the message.
+        if (restricted) req.restricted = true;
+        return note;
+      },
       consumeVoice: (chatId) => this.host.voice.consume(chatId),
       consumeDocumentDiffs: (chatId) =>
         this.host.userEdits.consume(chatId, this.host.chatState.get(chatId)?.folder),

@@ -185,7 +185,12 @@ export class ChatSession {
    * Change what a waiting message says, keeping its place: it and what is waiting behind it are taken back from the
    * agent and handed again in order. False when the agent has begun it.
    */
-  async edit(localId: string, content: string, asked?: TurnMeta['asked']): Promise<boolean> {
+  async edit(
+    localId: string,
+    content: string,
+    asked?: TurnMeta['asked'],
+    restricted?: boolean,
+  ): Promise<boolean> {
     const { ledger } = this.deps;
     const waiting = ledger.in('accepted', 'handed');
     const behind = waiting.slice(waiting.findIndex((e) => e.localId === localId));
@@ -199,7 +204,7 @@ export class ChatSession {
     }
     ledger.requeueHanded(taken);
     const edited = taken.length === handed.length;
-    if (edited) ledger.rewrite(target.uuid, content, asked);
+    if (edited) ledger.rewrite(target.uuid, content, asked, restricted);
     await this.deliverOwed();
     return edited;
   }
