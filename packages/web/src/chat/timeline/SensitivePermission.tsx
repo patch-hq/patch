@@ -18,7 +18,8 @@ export function SensitivePermission({
   const onAnswer =
     requestId === undefined || resolved
       ? undefined
-      : (answer: PermissionAnswer) => answerPermission({ chatId, requestId }, answer);
+      : (answer: PermissionAnswer) =>
+          answerPermission({ chatId, requestId, what: card.title }, answer);
   function onKeyDown(e: React.KeyboardEvent): void {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const answers = e.currentTarget.querySelectorAll<HTMLElement>('.permission-buttons button');
@@ -38,7 +39,7 @@ export function SensitivePermission({
       role="group"
       aria-label={card.title}
     >
-      <SensitiveCard card={card} keys onAnswer={onAnswer} />
+      <SensitiveCard card={card} keys requestId={requestId ?? ''} onAnswer={onAnswer} />
       {resolved ? <PermissionOutcome entry={entry} /> : null}
     </div>
   );

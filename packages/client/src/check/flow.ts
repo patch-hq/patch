@@ -136,7 +136,15 @@ export function deviceResolved(id: string, outcome: keyof typeof JOIN_WORDS): vo
   const mine = join?.phase === 'waiting' && join.id === id;
   useCheckStore.setState((s) => ({
     requests: s.requests.filter((r) => r.id !== id),
-    ...(mine ? { join: null, notice: JOIN_WORDS[outcome] } : {}),
+    ...(mine
+      ? {
+          join: null,
+          notice: JOIN_WORDS[outcome],
+          answering: Object.fromEntries(
+            Object.entries(s.answering).filter(([, a]) => a !== 'unknown-device'),
+          ),
+        }
+      : {}),
   }));
   if (mine) void refreshCheckState();
 }

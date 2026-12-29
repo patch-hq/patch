@@ -46,6 +46,15 @@ export interface PatchDesktopBridge {
   readUiLog?(sinceMs: number): Promise<string>;
   /** Save a file into Downloads under a free name; resolves with its path. */
   saveDownload?(name: string, bytes: Uint8Array): Promise<string>;
+  /** The desktop app's own device check (spec/10 § Device check). Absent from an app that has none. */
+  check?: {
+    kind: 'p256' | 'ed25519';
+    status(): Promise<'ready' | 'locked' | 'unsupported' | 'no-policy'>;
+    sign(
+      message: string,
+      what: string,
+    ): Promise<{ signature: string; publicKey: string } | 'cancelled'>;
+  };
   /** This computer's OS, e.g. "macOS 26.3". */
   systemVersion?: string;
   /** The installed desktop app's own version, which a web bundle update does not change. */
@@ -344,6 +353,8 @@ export interface DesktopUpdaterState {
   /** What lastError was about: a background check, or the user's Restart. */
   lastErrorKind: 'check' | 'install' | null;
   availableVersion: string | null;
+  /** Where to download the offered version by hand, for an app that cannot install updates itself (the .deb). */
+  downloadUrl?: string | null;
   downloaded: boolean;
   checking: boolean;
   /** When this shell or its page first fell behind — what the banner escalates on. */

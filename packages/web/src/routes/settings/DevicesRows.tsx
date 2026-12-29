@@ -1,6 +1,6 @@
 // Settings → Devices: the surfaces linked to this account, and linking another.
 
-import { relativeTime, usePreferencesStore } from '@patch/client';
+import { relativeTime, useCheckStore, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState, Fragment } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -60,6 +60,20 @@ const KIND_LABEL: Record<string, string> = {
   tv: 'TV',
 };
 
+/** How a device approves, from the device check's list: its own words for the key it keeps. */
+function approves(d: LinkedDevice, kind: string | undefined): string {
+  if (kind === undefined) return "Can't approve";
+  const how =
+    kind === 'webauthn'
+      ? 'passkey'
+      : kind === 'ed25519'
+        ? 'password'
+        : d.surfaceKind === 'mobile'
+          ? 'fingerprint'
+          : 'Touch ID';
+  return `Approves with ${how}`;
+}
+
 export function DeviceRow({
   device: d,
   onRevoke,
@@ -69,8 +83,15 @@ export function DeviceRow({
   onRevoke: (surfaceId: string) => void;
   extra?: string;
 }): JSX.Element {
+  const check = useCheckStore((s) => s.server);
   const sub = [
     d.isCurrent ? 'This device' : (KIND_LABEL[d.surfaceKind] ?? d.surfaceKind),
+    check?.setUp &&
+    d.surfaceKind !== 'screen' &&
+    d.surfaceKind !== 'voice-device' &&
+    d.surfaceKind !== 'tv'
+      ? approves(d, check.devices.find((c) => c.surfaceId === d.surfaceId)?.kind)
+      : null,
     extra ?? null,
     d.pushDead ? 'Notifications off' : null,
     d.presence ? presenceLine(d.presence) : null,

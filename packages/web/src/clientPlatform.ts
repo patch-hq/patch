@@ -6,6 +6,7 @@ import {
   usePreferencesStore,
   type KeyValueStorage,
 } from '@patch/client';
+import { installDeviceChecker } from './check/install.js';
 import { setAutoUpdateHosts } from './lib/autoUpdatePref.js';
 import { webOutboxPlatform } from './lib/outbox.js';
 import { webDraftsPlatform } from './stores/composerAttachmentStore.js';
@@ -58,3 +59,5 @@ usePreferencesStore.subscribe((s) => {
 });
 
 watchInternet();
+
+installDeviceChecker();

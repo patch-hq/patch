@@ -99,7 +99,10 @@ describe('VoicePermissionBanner', () => {
     render(<VoicePermissionBanner />);
     expect(banner()).toHaveTextContent('Old laptop');
     fireEvent.click(screen.getByTestId('sensitive-approve'));
-    expect(answerPermission).toHaveBeenCalledWith({ requestId: 'r1', chatId: 'c1' }, 'approve');
+    expect(answerPermission).toHaveBeenCalledWith(
+      { requestId: 'r1', chatId: 'c1', what: 'Pair a device to the account' },
+      'approve',
+    );
   });
 
   it('keeps the request being read, and the next starts unread and takes no press at first', () => {

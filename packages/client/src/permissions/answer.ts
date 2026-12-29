@@ -1,7 +1,7 @@
 import { changeNow } from '../changes/index.js';
 import { answerLane } from '../changes/kinds.js';
-import { askToBeAllowed, proveAnswer } from '../check/flow.js';
-import { setAnswering } from '../check/store.js';
+import { askToBeAllowed, proveAnswer, serverChecks } from '../check/flow.js';
+import { setAnswering, useCheckStore } from '../check/store.js';
 import { useChatStore } from '../chat/store.js';
 import { outbox } from '../delivery/outbox.js';
 import { platform } from '../platform.js';
@@ -72,11 +72,12 @@ export async function answerPermission(
   reason?: string,
 ): Promise<void> {
   const { requestId } = request;
-  if (answer === 'deny' || request.what === undefined) {
+  if (answer === 'deny' || request.what === undefined || !serverChecks()) {
     send(request, answer, reason, undefined);
     settle(request, answer);
     return;
   }
+  useCheckStore.setState({ notice: null });
   setAnswering(requestId, 'checking');
   try {
     const checked = await proveAnswer(requestId, answer, request.what);

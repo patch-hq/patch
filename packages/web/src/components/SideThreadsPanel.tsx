@@ -111,7 +111,11 @@ function ThreadPermission({
   return (
     <div className="stp-permission" data-testid="stp-permission-card">
       {permission.sensitive ? (
-        <SensitiveCard card={permission.sensitive} onAnswer={onAnswer} />
+        <SensitiveCard
+          card={permission.sensitive}
+          requestId={permission.requestId}
+          onAnswer={onAnswer}
+        />
       ) : (
         <>
           <CardTexts value={onText}>
@@ -558,7 +562,10 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
             key={p.requestId}
             permission={p}
             onAnswer={(answer) =>
-              answerPermission({ chatId, branchId, requestId: p.requestId }, answer)
+              void answerPermission(
+                { chatId, branchId, requestId: p.requestId, what: p.sensitive?.title },
+                answer,
+              )
             }
           />
         ))}
