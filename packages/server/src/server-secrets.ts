@@ -4,6 +4,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { loadUserIdentity } from '@patch/auth';
 import { accountDirOf, artifactsDirOf, writeJsonDurable } from './account-data.js';
 import { removePlainSecrets, sealPlainSecrets, type PlainSecret } from './sealed-migrate.js';
 import { SealedStoreError, openSealedStore, type SealedStore } from './sealed-store.js';
@@ -14,6 +15,9 @@ export const RELAY_KEY = 'relay-key';
 export const LOCAL_ADMIN_TOKEN = 'local-admin-token';
 export const INTERNAL_TOKEN = 'internal-token';
 export const ARTIFACT_LINK_SECRET = 'artifact-link-secret';
+
+/** The names whose plain copies do not follow yet, sealed in the same write as their new values. */
+const COPIES_DUE = 'plain-copies-due';
 
 function plainFile(name: string, path: string): PlainSecret {
   return {
@@ -30,7 +34,7 @@ function plainFile(name: string, path: string): PlainSecret {
   };
 }
 
-type RawRegistry = { account?: { userPrivateKey?: string } | null };
+type RawRegistry = { account?: { userPublicKey: string; userPrivateKey?: string } | null };
 
 function plainAccountKey(dataDir: string): PlainSecret & { accountExists(): boolean } {
   const path = join(dataDir, 'registry.json');
@@ -41,6 +45,14 @@ function plainAccountKey(dataDir: string): PlainSecret & { accountExists(): bool
     where: path,
     accountExists: () => Boolean(load().account),
     read: () => load().account?.userPrivateKey,
+    /** The registry's public key follows the sealed one; a plain private key is kept in step, never added. */
+    write(value) {
+      const registry = load();
+      if (!registry.account) return;
+      registry.account.userPublicKey = loadUserIdentity(value).publicKey;
+      if (registry.account.userPrivateKey !== undefined) registry.account.userPrivateKey = value;
+      writeJsonDurable(path, registry);
+    },
     remove() {
       const registry = load();
       delete registry.account?.userPrivateKey;
@@ -62,15 +74,23 @@ function plainSecrets(dataDir: string): PlainSecret[] {
   ];
 }
 
+const sealedStoreOf = (dataDir: string): SealedStore =>
+  openSealedStore(dataDir, (name) =>
+    platformKeyStore({ accountDir: join(dataDir, name), dataDir, keysDir: defaultKeysDir() }),
+  );
+
+/** One secret, for a process beside the server, whose folder it only reads. */
+export const readServerSecret = (dataDir: string, name: string): string | undefined =>
+  sealedStoreOf(dataDir).get(name);
+
 /**
  * The data folder's sealed store, holding every secret the folder has. Throws
  * when a plain copy and the sealed one differ, and when the registry has an
  * account whose signing key is nowhere: a new key would orphan every device.
  */
 export function openServerSecrets(dataDir: string): SealedStore {
-  const store = openSealedStore(dataDir, (name) =>
-    platformKeyStore({ accountDir: join(dataDir, name), dataDir, keysDir: defaultKeysDir() }),
-  );
+  const store = sealedStoreOf(dataDir);
+  const keeping = keepingPlainCopies(dataDir, store);
   sealPlainSecrets(store, plainSecrets(dataDir));
   if (plainAccountKey(dataDir).accountExists() && store.get(ACCOUNT_SIGNING_KEY) === undefined) {
     throw new SealedStoreError(
@@ -78,27 +98,36 @@ export function openServerSecrets(dataDir: string): SealedStore {
         'Patch will not make a new key over an existing account: restore the data folder from a backup that has it.',
     );
   }
-  return keepingPlainCopies(dataDir, store);
+  return keeping;
 }
 
 /**
  * `store`, writing each secret it takes to its plain file too. A release before the sealed store that
- * found none would make its own, and this one would then refuse to start on the two.
+ * found none would make its own, and this one would then refuse to start on the two. The sealed write is
+ * the change; copies that a stop kept from following it are written on the next open.
  */
 function keepingPlainCopies(dataDir: string, store: SealedStore): SealedStore {
+  const writeCopies = (): void => {
+    const due = JSON.parse(store.get(COPIES_DUE) ?? '[]') as string[];
+    if (due.length === 0) return;
+    for (const secret of plainSecrets(dataDir)) {
+      if (due.includes(secret.name)) secret.write(store.get(secret.name)!);
+    }
+    store.set({ [COPIES_DUE]: '[]' });
+  };
+  writeCopies();
   const keeping: SealedStore = {
     get: (name) => store.get(name),
-    set(name, value) {
-      store.set(name, value);
-      plainSecrets(dataDir)
-        .find((s) => s.name === name)
-        ?.write?.(value);
+    set(values) {
+      writeCopies();
+      store.set({ ...values, [COPIES_DUE]: JSON.stringify(Object.keys(values)) });
+      writeCopies();
     },
     getOrCreate(name, make) {
       const existing = store.get(name);
       if (existing !== undefined) return existing;
       const made = make();
-      keeping.set(name, made);
+      keeping.set({ [name]: made });
       return made;
     },
   };

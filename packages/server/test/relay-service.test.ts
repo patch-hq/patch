@@ -121,7 +121,7 @@ describe('RelayService', () => {
 
   it('refuses a sealed value that is not a key, rather than making a new identity under it', () => {
     const secrets = openServerSecrets(dir);
-    secrets.set(RELAY_KEY, 'nope');
+    secrets.set({ [RELAY_KEY]: 'nope' });
     expect(() => new RelayService({ secrets, url: 'ws://x' })).toThrow(/not a relay key/);
   });
 

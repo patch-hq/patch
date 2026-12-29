@@ -1,12 +1,21 @@
 // The server's sealed secrets and the two-step move out of plain files: seal
 // and keep the plain copy (an older build still starts), then remove it.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { generateUserKeypair, loadUserIdentity } from '@patch/auth';
+import { readLocalAdminToken } from '../src/local-admin.js';
 import { Registry } from '../src/registry.js';
 import { removePlainSecrets, sealPlainSecrets, type PlainSecret } from '../src/sealed-migrate.js';
 import { SEALED_FILE, openSealedStore, sealedKeyName } from '../src/sealed-store.js';
@@ -19,6 +28,20 @@ import {
   removePlainServerSecrets,
 } from '../src/server-secrets.js';
 import { forgetKey, memoryKeyStore } from './helpers/key-store.js';
+
+/** How many more files are put in place before the process dies; null lives on. */
+const life = vi.hoisted(() => ({ left: null as number | null }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return {
+    ...fs,
+    renameSync: (from: string, to: string) => {
+      if (life.left === 0) throw new Error('killed');
+      if (life.left !== null) life.left -= 1;
+      fs.renameSync(from, to);
+    },
+  };
+});
 
 let dir: string;
 beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'patch-server-secrets-'))));
@@ -66,11 +89,11 @@ describe('the sealed store', () => {
     const store = openSealedStore(dir, keyStoreFor);
     expect(store.get('a')).toBeUndefined();
     expect(existsSync(join(dir, SEALED_FILE))).toBe(false);
-    store.set('a', 'one');
+    store.set({ a: 'one' });
     expect(statSync(join(dir, SEALED_FILE)).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(dir, SEALED_FILE), 'utf8')).not.toContain('one');
     const second = openSealedStore(dir, keyStoreFor);
-    second.set('b', 'two');
+    second.set({ b: 'two' });
     expect(store.get('b')).toBe('two');
     expect(second.get('a')).toBe('one');
   });
@@ -82,18 +105,18 @@ describe('the sealed store', () => {
   });
 
   it('names its key so that it is never an account folder, and differently per folder', () => {
-    openSealedStore(dir, keyStoreFor).set('a', 'one');
+    openSealedStore(dir, keyStoreFor).set({ a: 'one' });
     const name = sealedKeyName(dir)!;
     expect(name).toMatch(/^server-[0-9a-f]{12}$/);
     expect(name).not.toMatch(/^[a-z0-9]+$/);
     const other = mkdtempSync(join(tmpdir(), 'patch-server-secrets-'));
-    openSealedStore(other, (n) => memoryKeyStore(join(other, n))).set('a', 'one');
+    openSealedStore(other, (n) => memoryKeyStore(join(other, n))).set({ a: 'one' });
     expect(sealedKeyName(other)).not.toBe(name);
     rmSync(other, { recursive: true, force: true });
   });
 
   it('refuses to open when the key is missing, and when it is the wrong key', () => {
-    openSealedStore(dir, keyStoreFor).set('a', 'one');
+    openSealedStore(dir, keyStoreFor).set({ a: 'one' });
     const name = sealedKeyName(dir)!;
     const key = memoryKeyStore(join(dir, name)).get()!;
     memoryKeyStore(join(dir, name)).set(Buffer.alloc(32, 7));
@@ -107,7 +130,7 @@ describe('the sealed store', () => {
 
   it('says so when the key store does not keep a new key', () => {
     const deaf = () => ({ get: () => undefined, set: () => undefined });
-    expect(() => openSealedStore(dir, deaf).set('a', 'one')).toThrow(/did not keep/);
+    expect(() => openSealedStore(dir, deaf).set({ a: 'one' })).toThrow(/did not keep/);
     expect(existsSync(join(dir, SEALED_FILE))).toBe(false);
   });
 });
@@ -132,7 +155,7 @@ describe('a folder from before the sealed store', () => {
 
   it('takes a new signing key, in both places, and stays the same account', () => {
     oldFolder();
-    Registry.load(dir).replaceAccountKey();
+    Registry.load(dir).replaceKeys();
     const again = Registry.load(dir);
     const key = again.getAccountPrivateKey()!;
     expect(key).not.toBe(user.privateKey);
@@ -143,8 +166,44 @@ describe('a folder from before the sealed store', () => {
     });
     // With no plain copy to keep in step, none is made.
     removePlainServerSecrets(dir, openServerSecrets(dir));
-    Registry.load(dir).replaceAccountKey();
+    Registry.load(dir).replaceKeys();
     expect(readFileSync(join(dir, 'registry.json'), 'utf8')).not.toContain('userPrivateKey');
+  });
+
+  it.each([
+    ['with the plain copies', true],
+    ['without them', false],
+  ])('killed anywhere in changing its keys, %s, starts with all old or all new', (_, plain) => {
+    const outcomes: string[] = [];
+    for (let finished = false; !finished; ) {
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir);
+      oldFolder();
+      if (!plain) removePlainServerSecrets(dir, openServerSecrets(dir));
+      const registry = Registry.load(dir);
+      life.left = outcomes.length;
+      try {
+        registry.replaceKeys();
+        finished = true;
+      } catch (e) {
+        expect(e).toMatchObject({ message: 'killed' });
+      } finally {
+        life.left = null;
+      }
+
+      const again = Registry.load(dir);
+      const key = again.getAccountPrivateKey()!;
+      const changed = key !== user.privateKey;
+      expect(again.getAccount()).toMatchObject({
+        accountId: user.publicKey,
+        userPublicKey: loadUserIdentity(key).publicKey,
+      });
+      expect(readLocalAdminToken(dir) !== ADMIN).toBe(changed);
+      outcomes.push(changed ? 'new' : 'old');
+    }
+    // Only a death before the one sealed write leaves the old keys.
+    expect(outcomes.length).toBeGreaterThan(3);
+    expect(outcomes).toEqual(['old', ...outcomes.slice(1).map(() => 'new')]);
   });
 
   it('opens the same again and again', () => {
@@ -253,6 +312,7 @@ describe('interrupted', () => {
     name,
     where: `/plain/${name}`,
     read: () => values.get(name),
+    write: (value) => void values.set(name, value),
     remove: () => {
       if (failRemove) throw new Error('interrupted');
       values.delete(name);
@@ -268,9 +328,9 @@ describe('interrupted', () => {
     const store = openSealedStore(dir, keyStoreFor);
     const failing = {
       ...store,
-      set: (n: string, v: string) => {
-        if (n === 'two') throw new Error('interrupted');
-        store.set(n, v);
+      set: (sealing: Record<string, string>) => {
+        if ('two' in sealing) throw new Error('interrupted');
+        store.set(sealing);
       },
     };
     expect(() => sealPlainSecrets(failing, [plain('one'), plain('two')])).toThrow('interrupted');
@@ -322,7 +382,7 @@ describe('a move', () => {
   const storeFor = ({ accountDir }: { accountDir: string }) => memoryKeyStore(accountDir);
 
   it('carries the server key, and the target checks it against the sealed file', () => {
-    openServerSecrets(dir).set('a', 'one');
+    openServerSecrets(dir).set({ a: 'one' });
     const name = sealedKeyName(dir)!;
     const keys = exportKeys(dir, '/keys', storeFor);
     expect(Object.keys(keys)).toEqual([name]);

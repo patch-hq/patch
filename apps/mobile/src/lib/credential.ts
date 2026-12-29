@@ -87,7 +87,10 @@ export function loadAccountId(): string | null {
 }
 
 export interface SurfaceClaims {
-  /** The account id — which IS the account public key (registry.ts: accountId === userPublicKey). */
+  /**
+   * The public key the account signs with (`sub`), which is what this phone knows the account by. The
+   * server's own id for the account is another value once recovery has changed the key (spec/10).
+   */
   accountId: string;
   surfaceId: string;
   surfaceKind: string;

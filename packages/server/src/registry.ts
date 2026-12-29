@@ -19,9 +19,9 @@ import {
 import { join } from 'node:path';
 import { z } from 'zod';
 import { writeJsonDurable } from './account-data.js';
-import { isLocalSurfaceId } from './local-admin.js';
+import { isLocalSurfaceId, newLocalAdminToken } from './local-admin.js';
 import type { SealedStore } from './sealed-store.js';
-import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
+import { ACCOUNT_SIGNING_KEY, LOCAL_ADMIN_TOKEN, openServerSecrets } from './server-secrets.js';
 import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 
@@ -368,10 +368,11 @@ export class Registry {
   }
 
   /**
-   * Sign for the account with a new key: nothing the old one signed, or signs from now on, is accepted.
+   * Sign for the account with a new key, and make the local secret anew in the same step: nothing the old
+   * ones signed or opened, or would from now on, is accepted.
    * The account keeps its id. An older build's plain copy of the key follows, or it would not start on this folder.
    */
-  replaceAccountKey(): void {
+  replaceKeys(): void {
     const { account } = this.state;
     if (!account) throw new Error('there is no account whose key could be replaced');
     const { publicKey, privateKey } = generateUserKeypair();
@@ -382,11 +383,16 @@ export class Registry {
         ...(account.userPrivateKey === undefined ? {} : { userPrivateKey: privateKey }),
       },
       privateKey,
+      { [LOCAL_ADMIN_TOKEN]: newLocalAdminToken() },
     );
   }
 
-  private useAccountKey(record: StoredAccountRecord, privateKey: string): void {
-    this.secrets.set(ACCOUNT_SIGNING_KEY, privateKey);
+  private useAccountKey(
+    record: StoredAccountRecord,
+    privateKey: string,
+    alongside: Record<string, string> = {},
+  ): void {
+    this.secrets.set({ [ACCOUNT_SIGNING_KEY]: privateKey, ...alongside });
     this.accountPrivateKey = privateKey;
     this.state.account = record;
     this.flush();

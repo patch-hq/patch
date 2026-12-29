@@ -52,8 +52,8 @@ export async function signOutQuestion(message: string): Promise<string> {
 }
 
 /**
- * The account `jwt` names, once its signature is that account's own: the id is its public key. It
- * must be made for this phone's key, or any credential the account ever signed would do.
+ * The account's key, as `jwt` names it, once its signature is that key's. The credential must be made
+ * for this phone's key, or any the account ever signed would do.
  */
 function accountThatSigned(jwt: string): string {
   const [header, payload, signature = ''] = jwt.split('.');

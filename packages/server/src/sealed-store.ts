@@ -18,7 +18,8 @@ export class SealedStoreError extends Error {}
 
 export interface SealedStore {
   get(name: string): string | undefined;
-  set(name: string, value: string): void;
+  /** All of them in one write: a stop leaves every one as it was, or every one changed. */
+  set(values: Record<string, string>): void;
   getOrCreate(name: string, make: () => string): string;
 }
 
@@ -109,17 +110,19 @@ export function openSealedStore(
 
   const store: SealedStore = {
     get: (name) => read()[name],
-    set(name, value) {
-      write({ ...read(), [name]: value });
-      if (read()[name] !== value) {
-        throw new SealedStoreError(`${path} did not read back "${name}" as it was written`);
+    set(values) {
+      write({ ...read(), ...values });
+      const kept = read();
+      const lost = Object.keys(values).find((name) => kept[name] !== values[name]);
+      if (lost !== undefined) {
+        throw new SealedStoreError(`${path} did not read back "${lost}" as it was written`);
       }
     },
     getOrCreate(name, make) {
       const existing = read()[name];
       if (existing !== undefined) return existing;
       const made = make();
-      store.set(name, made);
+      store.set({ [name]: made });
       return made;
     },
   };

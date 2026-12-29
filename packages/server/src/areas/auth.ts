@@ -7,7 +7,6 @@ import type { ChatMove } from '../chat-rehome.js';
 import { removalRefusal } from '../host-addressing.js';
 import { registerAuthRoutes, type AuthRoutesHandle } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
-import { replaceLocalAdminToken } from '../local-admin.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { signedTag } from '../release-channel.js';
 import { readServedRelease, releaseCheckProblem } from '../release-mirror.js';
@@ -107,7 +106,6 @@ export function buildAuthArea(
         priority: 'urgent',
       }),
     removeHost: deps.removeHost,
-    replaceLocalAdmin: () => replaceLocalAdminToken(core.secrets),
     ...(opts.administrator ? { administrator: opts.administrator } : {}),
     nowMs: now,
     ...(opts.pairingNonceStore ? { nonceStore: opts.pairingNonceStore } : {}),

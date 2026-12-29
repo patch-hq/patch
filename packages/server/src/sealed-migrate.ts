@@ -12,8 +12,8 @@ export interface PlainSecret {
   /** Where the plain copy is, for the person. */
   where: string;
   read(): string | undefined;
-  /** Write the plain copy of a value made or changed by this build; absent where another writer keeps it. */
-  write?(value: string): void;
+  /** Write the plain copy of a value made or changed by this build. */
+  write(value: string): void;
   remove(): void;
 }
 
@@ -33,7 +33,7 @@ export function sealPlainSecrets(store: SealedStore, secrets: readonly PlainSecr
   for (const secret of secrets) {
     const plain = secret.read();
     if (plain === undefined) continue;
-    if (!agreeing(store, secret, plain)) store.set(secret.name, plain);
+    if (!agreeing(store, secret, plain)) store.set({ [secret.name]: plain });
   }
 }
 
