@@ -21,8 +21,10 @@ export interface Peer {
   kind: 'direct' | 'proxy' | 'relay';
   /** A direct remote on the server's own machine. A proxy there that adds no forwarding header reads the same. */
   here?: true;
-  /** Through the relay: the tunnel's own id for the device (`signedIn`). */
+  /** Through the relay: the tunnel's own id for the device (`signedIn`), new each time it connects. */
   device?: string;
+  /** Through a relay that says: what stands for the device's address, the same when it reconnects. */
+  from?: string;
 }
 
 /**
@@ -34,7 +36,10 @@ export const RELAY_MARKER = {
   value: randomBytes(32).toString('base64url'),
 } as const;
 
-/** Beside the marker, the tunnel's id for the device a request came from. Read only with the marker. */
+/**
+ * Beside the marker, the tunnel's id for the device a request came from, then `.`
+ * and what stands for its address when the relay says. Read only with the marker.
+ */
 export const RELAY_DEVICE_HEADER = 'x-patch-relay-device';
 
 /** Headers a proxy adds to say it is speaking for someone else. */
@@ -83,11 +88,12 @@ export function peerOf(
     return { address: remote, kind: 'direct' };
   const marker = headers[RELAY_MARKER.name];
   if (typeof marker === 'string' && sameSecret(marker, RELAY_MARKER.value)) {
-    const device = headers[RELAY_DEVICE_HEADER];
+    const [device, from] = headers[RELAY_DEVICE_HEADER]?.toString().split('.') ?? [];
     return {
       address: 'relay',
       kind: 'relay',
-      ...(typeof device === 'string' ? { device } : {}),
+      ...(device ? { device } : {}),
+      ...(from ? { from } : {}),
     };
   }
   const local = remote ?? 'unix';
@@ -101,10 +107,12 @@ export function peerOf(
 /**
  * What a peer's limits are counted under. The kind is part of it, so a program
  * on this machine is never counted with the callers a proxy or the tunnel
- * speaks for, whose address can be the same loopback one. A relayed device gets
- * a new id by reconnecting, so the edge also limits the relay as a whole.
+ * speaks for, whose address can be the same loopback one. A relayed device is
+ * counted by what stands for its address. A relay that does not say leaves only
+ * its id, new each time it connects, so the edge also limits those as a whole.
  */
 export function callerKey(peer: Peer): string {
   const key = `${peer.kind}|${peer.address}`;
-  return peer.device === undefined ? key : `${key}|${peer.device}`;
+  const device = peer.from ?? peer.device;
+  return device === undefined ? key : `${key}|${device}`;
 }
