@@ -132,7 +132,7 @@ export function TvGroup(): JSX.Element {
     refetchInterval: 10_000,
   });
   const tv = tvQuery.data;
-  const read = useQueryView(tvQuery);
+  const read = useQueryView(tvQuery, ['tv']);
   const bedtime = useMutation({
     mutationFn: (v: { start: string; end: string | null }) => api.setTvBedtime(v.start, v.end),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tv'] }),

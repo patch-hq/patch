@@ -97,7 +97,7 @@ function ContextBody({
     refetchInterval: 15_000,
   });
 
-  const read = useQueryView(query);
+  const read = useQueryView(query, ['chat-context', chatId, atSeq ?? 'now']);
   if (!query.data) {
     return (
       <LoadState
@@ -241,7 +241,7 @@ function Text({
     staleTime: Infinity,
     retry: false,
   });
-  const read = useQueryView(text);
+  const read = useQueryView(text, ['chat-context-text', chatId, hash]);
   if (text.data === undefined) {
     return (
       <LoadState view={read.view} failed={{ text: problemText(text.error) }} onRetry={read.retry} />

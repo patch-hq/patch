@@ -57,7 +57,7 @@ function Detail({ id }: { id: string }): JSX.Element {
     queryFn: () => api.webhookRequest(id),
   });
   const { data } = read;
-  const { view, retry } = useQueryView(read);
+  const { view, retry } = useQueryView(read, ['webhook-request', id]);
   const json = useRef<HTMLPreElement>(null);
   if (!data) {
     return (
@@ -158,7 +158,7 @@ export function RequestLog({ of }: { of: LogOf }): JSX.Element {
     enabled: filter !== '',
   });
 
-  const logView = useQueryView(log);
+  const logView = useQueryView(log, ['webhook-requests', key, filter]);
   // A refused filter is said beside the box it was typed in; only a down link says something else.
   const filterRefused = log.isError && logView.view !== 'waiting';
   const requests = log.data?.pages.flatMap((p) => p.requests) ?? [];

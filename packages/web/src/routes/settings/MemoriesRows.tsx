@@ -62,7 +62,7 @@ export function MemoryBrowser(): JSX.Element {
     },
   });
 
-  const load = useQueryView(list);
+  const load = useQueryView(list, ['memories', 'list', q, filter, scope]);
   const pages = list.data?.pages ?? [];
   const entries = pages.flatMap((p) => p.entries);
   const total = pages[0]?.total ?? 0;
@@ -182,6 +182,7 @@ function MemoryDetail({ memory }: { memory: MemorySummary }): JSX.Element {
     queryKey: ['memories', 'one', memory.id, memory.updatedAt],
     queryFn: () => api.memory(memory.id),
   });
+  const load = useQueryView(detail, ['memories', 'one', memory.id, memory.updatedAt]);
   const [draft, setDraft] = useState<string | null>(null);
   const body = detail.data?.body;
   const meta = [
@@ -225,7 +226,11 @@ function MemoryDetail({ memory }: { memory: MemorySummary }): JSX.Element {
         {meta.join(' · ')}
       </div>
       {body === undefined ? (
-        <p className="set-sub">{detail.error ? problemText(detail.error) : 'Reading…'}</p>
+        <LoadNote
+          view={load.view}
+          failed={detail.error ? problemText(detail.error) : ''}
+          onRetry={load.retry}
+        />
       ) : draft !== null ? (
         <textarea
           className="set-mem-body"

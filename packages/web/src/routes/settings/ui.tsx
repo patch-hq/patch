@@ -240,9 +240,17 @@ export function Disclosure({
 }
 
 /** A one-line statement inside a card: "Mac hasn't reported yet". */
-export function Note({ children, testid }: { children: ReactNode; testid?: string }): JSX.Element {
+export function Note({
+  children,
+  testid,
+  role,
+}: {
+  children: ReactNode;
+  testid?: string;
+  role?: 'alert';
+}): JSX.Element {
   return (
-    <p className="set-note" data-testid={testid}>
+    <p className="set-note" role={role} data-testid={testid}>
       {children}
     </p>
   );
@@ -262,7 +270,7 @@ export function LoadNote({
 }): JSX.Element | null {
   if (view === 'shown') return null;
   return (
-    <Note testid={testid}>
+    <Note testid={testid} role={view === 'failed' ? 'alert' : undefined}>
       {view === 'failed' ? failed : waitWords(view)}
       {view === 'failed' || view === 'slow' ? (
         <>

@@ -59,9 +59,9 @@ function useFinishedStatusLine(): string {
   const read = useScreenLoad('manager-finished', () => api.getManagerFinished());
   // Read again every 30 seconds while the row is up.
   React.useEffect(() => {
-    const timer = setInterval(() => void read.retry(), 30_000);
+    const timer = setInterval(() => void read.refresh(), 30_000);
     return () => clearInterval(timer);
-  }, [read.retry]);
+  }, [read.refresh]);
   if (read.value !== undefined) return finishedStatusLine(read.value);
   if (read.view === 'failed') return `Could not read finished chats: ${read.error}`;
   return waitWords(read.view);

@@ -103,7 +103,7 @@ export function FileEditor({ hostId, path, line, focused }: FileEditorProps): JS
           view={view}
           failed={{ text: file?.error ?? '' }}
           away={away}
-          onRetry={() => void files().open(hostId, path, { mounted: true })}
+          onRetry={() => void files().open(hostId, path)}
         />
       </div>
     );

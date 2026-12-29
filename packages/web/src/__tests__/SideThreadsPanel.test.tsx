@@ -408,6 +408,38 @@ describe('SideThreadsPanel', () => {
     expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(0);
   });
 
+  it("a thread still loading says so, never showing the last thread's messages, and a refusal has Retry", async () => {
+    const thread = (n: number) => ({
+      branchId: `c1-b${n}`,
+      parentBranchId: 'c1-b0',
+      forkFromSeq: 1,
+      label: `t${n}`,
+      createdAt: n,
+      sideThread: true,
+    });
+    vi.mocked(api.getChatHistory).mockResolvedValue({
+      events: [{ seq: 10, role: 'assistant', content: 'from the first' }],
+    });
+    seedBranches('c1', [thread(1), thread(2)]);
+    openExistingSideThread('c1', 'c1-b1');
+    renderPanel('c1');
+    await screen.findByText('from the first');
+
+    let refuse!: (e: Error) => void;
+    vi.mocked(api.getChatHistory).mockReturnValue(new Promise((_, no) => (refuse = no)));
+    act(() => openExistingSideThread('c1', 'c1-b2'));
+    expect(await screen.findByTestId('load-loading')).toBeTruthy();
+    expect(screen.queryByText('from the first')).toBeNull();
+
+    await act(async () => refuse(new Error('500')));
+    expect(await screen.findByTestId('load-failed')).toBeTruthy();
+    vi.mocked(api.getChatHistory).mockResolvedValue({
+      events: [{ seq: 11, role: 'assistant', content: 'from the second' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('from the second')).toBeTruthy();
+  });
+
   it("shows only the thread's own messages, not the parent messages the track inherits", async () => {
     vi.mocked(api.getChatHistory).mockResolvedValue({
       events: [

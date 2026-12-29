@@ -22,9 +22,9 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
-import { modelHasCapability, type ChatBranch } from '@patch/wire';
+import { errorCopy, modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import {
   answerPermission,
@@ -51,6 +51,8 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSideThreadsStore, orderTabs } from '../stores/sideThreadsStore.js';
 import { startSideThread, openSideThreadDraft } from '../lib/sideThreadActions.js';
 import { api } from '../api/rest.js';
+import { useQueryView } from '../lib/useQueryView.js';
+import { LoadState } from './LoadState.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { Markdown } from './Markdown.js';
@@ -423,12 +425,13 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
   );
   const [text, setText] = useState('');
 
-  const { data } = useQuery({
+  const read = useQuery({
     queryKey: ['side-thread-history', chatId, branchId],
     queryFn: () => api.getChatHistory(chatId, { branchId }),
     refetchInterval: branch.running ? 2000 : false,
-    placeholderData: keepPreviousData,
   });
+  const { data } = read;
+  const load = useQueryView(read, ['side-thread-history', chatId, branchId]);
   const events = ownThreadEvents(
     (data?.events ?? []) as unknown as BranchHistoryEvent[],
     branch.forkFromSeq,
@@ -477,6 +480,11 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
         </div>
       ) : null}
       <div className="stp-stream" ref={stream} data-testid={`stp-stream-${branchId}`}>
+        <LoadState
+          view={load.view}
+          failed={errorCopy.title('loadListFailed')}
+          onRetry={load.retry}
+        />
         {events.map((e) => {
           const failed = threadError(e);
           if (failed) return <TurnError key={e.seq} chatId={chatId} entry={failed} />;
