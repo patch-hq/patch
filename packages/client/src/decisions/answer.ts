@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import {
+  DECISION_ANSWERS_PROTOCOL,
   decisionAnswer,
   decisionTurnText,
   type DecisionAnswer,
@@ -12,7 +13,13 @@ import { phaseOf, type OutboxFile } from '@patch/outbox';
 import { useChatStore } from '../chat/store.js';
 import { useOutboxVersion, useQueueStats } from '../changes/hooks.js';
 import { outbox, sendTurn } from '../delivery/outbox.js';
+import { sendRefused } from '../lib/storageRefused.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
+import { answerWords } from './answerWords.js';
 import { useDeckStore, type Deck } from './deck.js';
+
+/** What failed when a request of the card's own did not go, for `errorCopy.failed`. */
+export const SETTLE_VERB = { tick: 'update', dismiss: 'remove', answer: 'send' } as const;
 
 /** What of a transcript entry says it answers a card: still unconfirmed, with the sender's id. */
 interface Held {
@@ -83,7 +90,7 @@ export function useTurnText(
   );
   if (!answers) return content;
   if (card) return decisionTurnText(card, answers, content);
-  return [answers.picks?.join(', '), content].filter(Boolean).join('\n\n');
+  return answerWords(answers, content);
 }
 
 /** The card up in a deck: the one it names, or the first shown when that one has gone from the list. */
@@ -108,6 +115,12 @@ export async function sendDecisionAnswer(
 ): Promise<string | null> {
   const result = decisionAnswer(card, { ...typed, attached: files.length > 0 });
   if (!result.ok) throw new Error(result.problem);
+  // An older server would pass the words on as a plain message and leave the card open.
+  const server = usePresenceStore.getState().serverProtocol;
+  if (server !== null && server < DECISION_ANSWERS_PROTOCOL) {
+    sendRefused(new Error('Your Patch server is too old to take this answer. Update the server.'));
+    return null;
+  }
   const localId = await sendTurn({
     chatId,
     text: result.message,

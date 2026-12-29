@@ -1,15 +1,15 @@
 // The requests a card makes of its own, which send no message (spec/09 § `patch_decide`): Dismiss, a tick, and Got it
 // or Nothing to add with nothing typed. An answer with words goes through the composer's send instead.
 
-import { acceptOffer } from '@patch/client';
+import { acceptOffer, SETTLE_VERB } from '@patch/client';
 import { errorCopy, offerAccepted, type DecisionAction, type DecisionView } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
-const say = (err: unknown): void =>
-  useUiStore
-    .getState()
-    .pushError(errorCopy.failed('send'), { detail: err instanceof Error ? err : String(err) });
+const say = (err: unknown, { action }: DecisionAction): void =>
+  useUiStore.getState().pushError(errorCopy.failed(SETTLE_VERB[action]), {
+    detail: err instanceof Error ? err : String(err),
+  });
 
 /** An offer's Turn on switches the feature on before it is answered. False, with the reason shown, when that failed. */
 export async function acceptingOffer(card: DecisionView, action: DecisionAction): Promise<boolean> {
@@ -18,7 +18,7 @@ export async function acceptingOffer(card: DecisionView, action: DecisionAction)
     await acceptOffer(card.offer!);
     return true;
   } catch (err) {
-    say(err);
+    say(err, action);
     return false;
   }
 }
@@ -34,7 +34,7 @@ export async function settleCard(
     await api.settleDecision(chatId, card.id, action);
     return true;
   } catch (err) {
-    say(err);
+    say(err, action);
     return false;
   }
 }
