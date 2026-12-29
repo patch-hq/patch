@@ -64,6 +64,8 @@ export const KEY_BINDING_GRACE_SECONDS = 30 * 24 * 60 * 60;
  */
 export const KEY_BINDING_GRACE_FILE = 'key-binding-grace';
 export const SURFACE_CREDENTIALS_FILE = 'surface-credentials.json';
+/** The surfaces that must prove their device key, by id. */
+export const PROVING_SURFACES_FILE = 'proving-surfaces.json';
 
 const SurfaceCredentials = z
   .object({
@@ -225,6 +227,8 @@ export class Registry {
   private accountPrivateKey: string | null;
   private keyBindingGraceUntil = 0;
   private credentials = new Map<string, SurfaceCredentials>();
+  /** The surfaces whose app has proved its device key on a socket, and so always must. */
+  private proving: ReadonlySet<string> = new Set();
 
   private constructor(
     path: string,
@@ -281,6 +285,11 @@ export class Registry {
     }
     const { surfaces } = SurfaceCredentialsFile.parse(JSON.parse(readFileSync(file, 'utf8')));
     this.credentials = new Map(Object.entries(surfaces));
+    const proving = join(this.dataDir, PROVING_SURFACES_FILE);
+    // Absent until the first app proves its key.
+    if (existsSync(proving)) {
+      this.proving = new Set(z.array(z.string()).parse(JSON.parse(readFileSync(proving, 'utf8'))));
+    }
   }
 
   /** Written before it takes effect, so a write that fails changes nothing. */
@@ -518,6 +527,10 @@ export class Registry {
       credentialsFrom: surface.issuedAt,
       ...(devicePublicKey !== undefined ? { devicePublicKey } : {}),
     });
+    // The app that paired may be older than the one that proved the last key.
+    if (this.proving.has(surface.surfaceId)) {
+      this.setProving([...this.proving].filter((id) => id !== surface.surfaceId));
+    }
     return this.upsertSurface({ ...surface, ...(takesId ? { deviceId } : {}) });
   }
 
@@ -568,6 +581,22 @@ export class Registry {
     const held = this.getSurfaceCredentials(surfaceId);
     if (!this.getSurface(surfaceId) || held?.devicePublicKey === publicKey) return;
     this.setSurfaceCredentials(surfaceId, { ...held, devicePublicKey: publicKey });
+  }
+
+  /** This surface's app signed a challenge with `publicKey` as it connected: it is held to that until it pairs again. */
+  recordProvenKey(surfaceId: string, publicKey: string): void {
+    this.recordSurfaceKey(surfaceId, publicKey);
+    if (!this.proving.has(surfaceId)) this.setProving([...this.proving, surfaceId]);
+  }
+
+  /** Whether a person's rights need proof of this surface's key: its app has given it before. */
+  mustProveKey(surfaceId: string): boolean {
+    return this.proving.has(surfaceId);
+  }
+
+  private setProving(surfaceIds: string[]): void {
+    writeJsonDurable(join(this.dataDir, PROVING_SURFACES_FILE), surfaceIds);
+    this.proving = new Set(surfaceIds);
   }
 
   // --- host keys (one record per registered host) ---

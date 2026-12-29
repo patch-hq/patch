@@ -1,7 +1,6 @@
-// What a `voice-app` credential (Patch Voice, spec/07 § Voice-only app) may do
-// on its socket: a frame or event that is not listed here is refused. What it
-// may call over HTTP is the `voice` scope in the server's route table
-// (packages/server/src/caller/routes.ts).
+// What the socket of a `voice-app` credential (Patch Voice, spec/07 § Voice-only
+// app) is sent: an event that is not listed here is not. What it may call and
+// send is the `voice` scope in the server's tables (packages/server/src/caller).
 
 export const VOICE_APP_FORBIDDEN = {
   error: 'forbidden',
@@ -9,8 +8,6 @@ export const VOICE_APP_FORBIDDEN = {
 } as const;
 
 export const VOICE_APP_ALLOWED: {
-  /** Surface→server socket frame types. */
-  frames: readonly string[];
   /**
    * Server→surface event types that reach its socket whatever chat they name
    * (some are trimmed, `voiceAppView`). Any other event reaches it only when it
@@ -18,18 +15,6 @@ export const VOICE_APP_ALLOWED: {
    */
   events: readonly string[];
 } = {
-  frames: [
-    'hello',
-    'surface.heartbeat',
-    'surface.input',
-    'surface.foregrounded',
-    'surface.backgrounded',
-    'surface.speech_engines',
-    'chat.focus_change',
-    'feed.resume',
-    'feed.follow',
-    'call.command',
-  ],
   events: [
     // Signing in, staying signed in, and being told it is revoked or too old.
     'auth.ok',
@@ -57,10 +42,6 @@ export const VOICE_APP_ALLOWED: {
     'device.log_request',
   ],
 };
-
-export function voiceAppMaySend(frameType: string): boolean {
-  return VOICE_APP_ALLOWED.frames.includes(frameType);
-}
 
 /**
  * The account's Voice-only app address: empty (unset), an https URL, or http on

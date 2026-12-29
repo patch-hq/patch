@@ -166,6 +166,14 @@ export interface DeviceControlHandle {
   checkFirmware(): Promise<number>;
 }
 
+interface Live {
+  socket: Socket;
+  presence: DevicePresence;
+  accountId: string;
+  /** The timers it was last told of, which are the ones it may stop. */
+  toldTimers: ReadonlySet<string>;
+}
+
 export function registerDeviceControlRoute(
   app: FastifyInstance,
   deps: DeviceControlDeps,
@@ -173,7 +181,7 @@ export function registerDeviceControlRoute(
   const now = deps.nowMs ?? Date.now;
   const verify = deps.verifyCredential ?? verifySurfaceCredential;
   const target = deps.targetChatId ?? ((): string => SPECIAL_THREAD_IDS.manager);
-  const live = new Map<string, { socket: Socket; presence: DevicePresence; accountId: string }>();
+  const live = new Map<string, Live>();
 
   const send = (socket: Socket, frame: DeviceControlOutbound): void => {
     if (socket.readyState === WebSocket.OPEN) socket.send(encodeDeviceControl(frame));
@@ -186,19 +194,20 @@ export function registerDeviceControlRoute(
    * is not connected, so an alarm is never lost to an unplugged speaker. A
    * screen only shows: it gets every timer, and a ringing one rings on every screen.
    */
-  const timersFor = (deviceId: string, timers: Timer[]): DeviceControlOutbound => ({
-    type: 'timers',
-    serverNow: now(),
-    timers: timers
-      .filter(
-        (t) =>
-          isScreenKind(live.get(deviceId)?.presence.kind ?? 'voice-device') ||
-          t.state !== 'ringing' ||
-          t.deviceId === deviceId ||
-          t.deviceId === undefined ||
-          !live.has(t.deviceId),
-      )
-      .map((t) => ({
+  const tellTimers = (deviceId: string, device: Live, timers: Timer[]): void => {
+    const told = timers.filter(
+      (t) =>
+        isScreenKind(device.presence.kind) ||
+        t.state !== 'ringing' ||
+        t.deviceId === deviceId ||
+        t.deviceId === undefined ||
+        !live.has(t.deviceId),
+    );
+    device.toldTimers = new Set(told.map((t) => t.id));
+    send(device.socket, {
+      type: 'timers',
+      serverNow: now(),
+      timers: told.map((t) => ({
         id: t.id,
         label: t.label,
         kind: t.kind,
@@ -208,10 +217,11 @@ export function registerDeviceControlRoute(
         ...(t.leftMs !== undefined ? { leftMs: t.leftMs } : {}),
         own: t.deviceId === deviceId,
       })),
-  });
+    });
+  };
 
   const syncTimers = (timers: Timer[]): void => {
-    for (const [deviceId, e] of live) send(e.socket, timersFor(deviceId, timers));
+    for (const [deviceId, device] of live) tellTimers(deviceId, device, timers);
   };
 
   const syncScreen = (screenId: string): void => {
@@ -388,9 +398,10 @@ export function registerDeviceControlRoute(
                 const previous = live.get(deviceId);
                 if (previous && previous.socket !== socket)
                   previous.socket.close(CLOSE_REPLACED, 'replaced');
-                live.set(deviceId, {
+                const device: Live = {
                   socket,
                   accountId,
+                  toldTimers: new Set(),
                   presence: {
                     deviceId,
                     label,
@@ -400,12 +411,13 @@ export function registerDeviceControlRoute(
                     connectedAt: now(),
                     lastUsedAt: previous?.presence.lastUsedAt ?? 0,
                   },
-                });
+                };
+                live.set(deviceId, device);
                 deps.logger.info(
                   { deviceId, fwVersion: frame.fwVersion },
                   'device-control: device online',
                 );
-                if (deps.timers) send(socket, timersFor(deviceId, deps.timers.list()));
+                if (deps.timers) tellTimers(deviceId, device, deps.timers.list());
                 if (isScreenKind(kind)) syncScreen(deviceId);
                 if (kind === 'tv' && deps.tv) {
                   try {
@@ -451,7 +463,10 @@ export function registerDeviceControlRoute(
                 );
                 return;
               case 'timer_stopped':
-                if (!deps.timers?.stop(frame.timerId)) {
+                if (
+                  !live.get(deviceId)?.toldTimers.has(frame.timerId) ||
+                  !deps.timers?.stop(frame.timerId)
+                ) {
                   send(socket, { type: 'error', message: `no timer ${frame.timerId}` });
                 }
                 return;
@@ -568,15 +583,9 @@ export function registerDeviceControlRoute(
   );
 
   // spec/16 § Diagnostics: run one console command on a connected voice device.
-  // The account's own surfaces only; a screen's or a device's token is refused.
   app.post(
     '/api/devices/:id/diag',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
-      if (auth.kind === 'device') {
-        return reply
-          .code(403)
-          .send({ error: 'forbidden', message: 'a device cannot run diagnostics' });
-      }
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
       const parsed = DiagBody.safeParse(req.body);
       if (!parsed.success) {
         return reply

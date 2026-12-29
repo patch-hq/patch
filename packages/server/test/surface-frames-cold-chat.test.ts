@@ -25,9 +25,15 @@ function setup() {
     serverQueue: { enqueue: (_s: string, e: WireEvent) => (note(e), true), dropMachine: () => {} },
     presence: { setFocus: () => {} },
     connections: { sendToSurface: vi.fn() },
+    voiceTrustedDevices: () => [],
     refuseAway: () => ({ error: 'host_offline', message: '', hostId: '' }),
   } as unknown as SurfaceFramesDeps);
-  const conn = { surfaceId: 's1', accountId: 'a', watchedChats: new Set<string>() } as never;
+  const conn = {
+    surfaceId: 's1',
+    surfaceKind: 'mobile',
+    accountId: 'a',
+    watchedChats: new Set<string>(),
+  } as never;
   return { frames, conn, seen, chatState };
 }
 
@@ -80,7 +86,12 @@ describe('a stop handed to a host', () => {
       serverQueue: { dropMachine: () => {} },
       connections: { sendToSurface: vi.fn() },
     } as unknown as SurfaceFramesDeps);
-    const conn = { surfaceId: 's1', accountId: 'a', watchedChats: new Set<string>() } as never;
+    const conn = {
+      surfaceId: 's1',
+      surfaceKind: 'mobile',
+      accountId: 'a',
+      watchedChats: new Set<string>(),
+    } as never;
     frames.handle(conn, { type: 'chat.stop_request', chatId: 'chat-1' }, logger);
     await vi.waitFor(() => expect(order).toHaveLength(3));
     expect(order).toEqual(['sent', 'noted', 'host gone']);

@@ -138,6 +138,8 @@ export interface CallStore {
   applyCallRecord(record: CallRecord, surfaceId: string | null): void;
   setCallSet(records: CallRecord[], surfaceId: string | null): void;
   markCallEnded(callId: string, surfaceId: string | null): void;
+  /** The call this surface asked for will not be its: it stops waiting. */
+  callRefused(): void;
 }
 
 export interface CallSurfaceOptions {
@@ -150,6 +152,8 @@ export interface CallSurfaceOptions {
 /** This surface's place among the calls: the one it holds, what rings for it, what it asks of the host. */
 export class CallSurface {
   private readonly declined = new Set<string>();
+  /** The ringing call this surface has answered, until the records say who has it. */
+  private answering: string | null = null;
 
   constructor(private readonly o: CallSurfaceOptions) {}
 
@@ -165,6 +169,19 @@ export class CallSurface {
 
   request(request: CallRequest): void {
     this.o.commands.request(request);
+    if (request.op !== 'accept' || request.callId === undefined) return;
+    this.answering = request.callId;
+    const known = this.o.store().calls.calls[request.callId];
+    if (known !== undefined) this.settleAnswer(known);
+  }
+
+  /** Two devices can answer one ring and the host gives it to the first, so the other stops waiting. Null: the call is over. */
+  private settleAnswer(record: CallRecord | null): void {
+    if (record?.state === 'ringing') return;
+    this.answering = null;
+    if (record === null || record.state === 'ended' || record.surfaceId !== this.id()) {
+      this.o.store().callRefused();
+    }
   }
 
   /**
@@ -228,10 +245,14 @@ export class CallSurface {
     const me = this.id();
     if ('records' in event) {
       store.setCallSet(event.records, me);
+      if (this.answering !== null) {
+        this.settleAnswer(event.records.find((r) => r.callId === this.answering) ?? null);
+      }
       return { lostCall: false, rang: this.syncIncoming() };
     }
     const lostCall = me !== null && takesCallFrom(store.calls, event.record, me);
     store.applyCallRecord(event.record, me);
+    if (event.record.callId === this.answering) this.settleAnswer(event.record);
     return { lostCall, rang: this.syncIncoming() };
   }
 

@@ -105,8 +105,8 @@ const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   agent: stance,
 });
 
-/** Tells a chat what the person marked or pressed Send on, which only the app they did it in can say. */
-const saidByThePerson = agent(['account'], 'never');
+/** Tells a chat what the person marked, answered or pressed Send on, which only the app they did it in can say. */
+const saidByThePerson = agent(['person'], 'never');
 
 /** What an app or a device does as itself: its push token, its key, its log, its own call. No agent is one. */
 const asItsOwnSurface = (scopes: readonly Scope[]): AgentRoute => agent(scopes, 'never');
@@ -119,7 +119,7 @@ export const ROUTES = {
   'POST /api/auth/pair/start': agent(['mint'], pairDevice),
   'POST /api/auth/pair/complete': 'public',
   'POST /api/auth/renew': 'public',
-  'POST /api/auth/device-key': asItsOwnSurface(['account', 'voice']),
+  'POST /api/auth/device-key': asItsOwnSurface(['account', 'voice', 'screen']),
   'POST /api/auth/pair/code/start': 'public',
   'POST /api/auth/pair/code/finish': 'public',
   'POST /api/auth/signin/request': 'public',
@@ -129,11 +129,11 @@ export const ROUTES = {
   'POST /api/auth/local/credential': 'local',
   'POST /api/auth/local/pair': 'local',
   'POST /api/auth/local/recover': 'local',
-  'GET /api/auth/signin/pending': ['account'],
+  'GET /api/auth/signin/pending': ['person'],
   'POST /api/auth/signin/:id/approve': agent(['mint'], approveSignIn),
-  'POST /api/auth/signin/:id/deny': ['account'],
-  'POST /api/auth/revoke': agent(['account', 'voice'], revoke),
-  'GET /api/auth/me': agent(['account', 'voice', 'host'], askInterface),
+  'POST /api/auth/signin/:id/deny': ['person'],
+  'POST /api/auth/revoke': agent(['account', 'voice', 'screen'], revoke),
+  'GET /api/auth/me': agent(['account', 'voice', 'screen', 'host'], askInterface),
   'PUT /api/auth/folders': ['account'],
   'POST /api/auth/daemon/pair/start': agent(['mint'], joinCode),
   'POST /api/auth/daemon/join/start': agent(['mint'], joinCode),
@@ -214,11 +214,11 @@ export const ROUTES = {
   'POST /api/chats/:id/archive': agent(['account', 'host'], changeChat('Archive it')),
   'POST /api/chats/:id/hide': agent(['account', 'host'], changeChat('Hide it')),
   'POST /api/chats/:id/disable': agent(['account', 'host'], changeChat('Switch it off')),
-  'POST /api/chats/:id/decisions/:decisionId': agent(['account'], 'never'),
+  'POST /api/chats/:id/decisions/:decisionId': saidByThePerson,
   'POST /api/chats/query': ['account'],
   'POST /api/chats/bulk': agent(['account'], changeChats),
   'GET /api/chats/counts': ['account'],
-  'GET /api/chats': agent(['account', 'voice', 'host'], listChats('chats')),
+  'GET /api/chats': agent(['account', 'voice', 'screen', 'host'], listChats('chats')),
   'POST /api/chats/read': ['account'],
   'POST /api/chats/unread': ['account'],
   'GET /api/chats/search': ['account'],
@@ -242,10 +242,10 @@ export const ROUTES = {
   'POST /api/reports/:id/done': ['account'],
   'POST /api/reports/done': ['account'],
   'POST /api/chats/:chatId/artifact/:artifactId/view': agent(
-    ['account'],
+    ['account', 'screen'],
     changeChat('Open an artifact'),
   ),
-  'POST /api/chats/:chatId/artifact/:artifactId/action': saidByThePerson,
+  'POST /api/chats/:chatId/artifact/:artifactId/action': agent(['person', 'screen'], 'never'),
   'GET /api/chats/:chatId/artifact/:artifactId/share': agent(['account'], readChat('files')),
   'PUT /api/chats/:chatId/artifact/:artifactId/share': agent(
     ['account'],
@@ -303,7 +303,7 @@ export const ROUTES = {
   'POST /api/artifact-templates/:id/used': agent(['host'], asItself),
   'DELETE /api/artifact-templates/:id': agent(['account'], deleteTemplate),
   'GET /api/chats/:chatId/artifact/:artifactId/thumb': 'public',
-  'GET /api/chats/:id/artifacts': agent(['account', 'host'], readChat('files')),
+  'GET /api/chats/:id/artifacts': agent(['account', 'screen', 'host'], readChat('files')),
   'GET /api/chats/:id/artifacts/:artifactId': agent(['account'], readChat('files')),
   'POST /api/chats/:id/artifacts/archive': agent(
     ['account', 'host'],
@@ -317,7 +317,7 @@ export const ROUTES = {
   ),
 
   // Voice, timers and hardware
-  'POST /api/timers': ['account', 'device'],
+  'POST /api/timers': ['account', 'screen', 'device'],
   'GET /api/tv': ['account'],
   'PUT /api/tv/bedtime': ['account'],
   'PUT /api/tv/pin': ['account'],
@@ -325,13 +325,14 @@ export const ROUTES = {
   'POST /api/devices': agent(['mint'], deviceToken),
   'POST /api/devices/:id/diag': agent(['account'], diagnoseDevice),
   'POST /api/devices/log-pull': agent(['account', 'host'], readDeviceLog),
-  'POST /api/devices/log-upload/:requestId': asItsOwnSurface(['account', 'voice']),
+  'POST /api/devices/log-upload/:requestId': asItsOwnSurface(['account', 'voice', 'screen']),
   'POST /api/speak-test': agent(['account', 'host'], askInterface),
   'GET /audio/:sessionId': 'public',
-  'POST /api/voice/token': asItsOwnSurface(['account', 'voice', 'device']),
-  'POST /api/voice/note': ['account'],
+  // Not for a voice device or a TV: the server picks a device's chat and mints for it (`device-control.ts`).
+  'POST /api/voice/token': asItsOwnSurface(['account', 'voice', 'screen']),
+  'POST /api/voice/note': ['person'],
   'POST /api/voice/turn-check': ['account'],
-  'POST /api/voice/transcribe': ['account'],
+  'POST /api/voice/transcribe': ['account', 'screen'],
   'POST /api/voice/direct/transcribe': asItsOwnSurface(['account', 'voice']),
   'POST /api/voice/direct/flux': asItsOwnSurface(['account', 'voice']),
   'POST /api/voice/direct/flux/audio': asItsOwnSurface(['account', 'voice']),
@@ -340,7 +341,7 @@ export const ROUTES = {
   'POST /api/voice/direct/reading': asItsOwnSurface(['account', 'voice']),
   'POST /api/voice/direct/timing': asItsOwnSurface(['account', 'voice']),
   'POST /api/voice/direct/end': asItsOwnSurface(['account', 'voice']),
-  'POST /api/voice/direct/turn': asItsOwnSurface(['account', 'voice']),
+  'POST /api/voice/direct/turn': asItsOwnSurface(['person', 'voice']),
   'POST /api/voice/voiceprint': ['account'],
   'GET /api/voice/recent-voices': agent(['account', 'host'], askInterface),
 
@@ -498,7 +499,7 @@ export const ROUTES = {
   'PUT /api/mcp-token': agent(['account'], changeKey('Set the token')),
   'DELETE /api/mcp-token': agent(['account'], changeKey('Remove the token')),
   'GET /api/web-bot-auth': ['account'],
-  'GET /api/settings': ['account', 'voice'],
+  'GET /api/settings': ['account', 'voice', 'screen'],
   'PATCH /api/settings': agent(['account'], tells(changeSettings)),
   'GET /api/relay': ['account'],
 
@@ -581,9 +582,9 @@ export const ROUTES = {
   'POST /internal/diag/permission-request': 'public',
   'POST /internal/diag/voice-inject': 'public',
   'GET /api/issue-reporting': ['account'],
-  'PUT /api/issue-reporting': ['account'],
-  'POST /api/issue-reports': ['account'],
-  'POST /api/client-crashes': ['account', 'voice'],
+  'PUT /api/issue-reporting': ['person'],
+  'POST /api/issue-reports': ['person'],
+  'POST /api/client-crashes': ['account', 'voice', 'screen'],
   'GET /api/client-crashes': ['account'],
   'GET /api/problem-report': ['account'],
   'POST /api/problem-report/log': ['account'],

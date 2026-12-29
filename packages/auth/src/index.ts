@@ -53,6 +53,8 @@ export {
 export {
   bindDeviceKey,
   hostProofHolds,
+  provesConnection,
+  provesRequest,
   renewSurfaceCredential,
   RENEWAL_PROOF_WINDOW_SECONDS,
   signHostProof,

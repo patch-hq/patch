@@ -679,7 +679,17 @@ unreachable the app still opens.
   fails the request as a network error, which the page reports as the server
   being unreachable, over the data it already holds. A web build missing from disk
   is a fault, said as one (the load diagnostic: "Patch's own screens are missing
-  from this app").
+  from this app or were changed").
+- Checked every time it is read. Both copies are folders any program of the same
+  person can write to, so each file is held to its listed sha256 as it is served,
+  and a file that is not listed is not served. A downloaded version keeps the signed
+  `release.json`, its signature and `web-bundle.json` beside its files, and its listing
+  counts only when they verify against the project's key and name that version. The
+  carried build's listing is written when the app is packaged, inside the app's
+  archive (§ Desktop app hardening). A changed file is never shown: a downloaded
+  version holding one is deleted, the window loads the carried build, and the next
+  check downloads the version again. A version downloaded before the signed listing was
+  kept is treated as not there, the same way.
 - Older origins. Before `patch://app` the window's origin was a loopback port, or
   the server's own address, and storage belongs to an origin. An app opened for
   the first time since then takes its device key from whichever of those origins
@@ -698,8 +708,8 @@ unreachable the app still opens.
   app carries.
 - Downloaded whole. The shell checks at launch, hourly and when a page sees the
   server on another bundle. A newer version is fetched into a scratch folder, each
-  file checked against the size and checksum the signed release gives it, the bundle's own manifest written
-  last, and the folder renamed into place. A download that fails any check, or
+  file checked against the size and checksum the signed release gives it, and the folder
+  renamed into place. A download that fails any check, or
   stops half way, leaves nothing behind and is reported as a failed check, never
   as up to date. A version is applied only when every file it names is present.
 - Applied on restart, or when idle. Nothing runs from a download until it is
@@ -926,6 +936,7 @@ A person gives the app their microphone, camera and Accessibility permissions, s
 
 - The app is built on a supported Electron major (one of the latest three stable ones). The build asks the registry which those are and fails on an older one, or if it cannot ask.
 - Electron fuses: `RunAsNode`, `NODE_OPTIONS` and the Node inspect arguments are off; embedded asar integrity validation and only-load-from-asar are on. The build reads the fuses back from the packaged app and fails on any that differs.
+- Chromium's debugging port has no fuse. The packaged app looks for it as it starts, before Chromium opens it, says it does not run with it and exits. The same goes for the switches that start the app's processes under another program (`packages/desktop/src/refused-switches.ts`). An app run from source takes all of them. So does a copy with the inspector fuse on, which is what the packaged-app tests drive; the build refuses to ship one.
 - Because the app cannot be run as Node, it carries its own Node (a pinned nodejs.org build, checked against its published checksum) in its resources. That Node runs this computer's server, and on a Mac is signed with its own entitlements, without the microphone or camera.
 - The Mac app needs macOS 13 or later. The update feed says so, so an older Mac is not offered an app it cannot start.
 

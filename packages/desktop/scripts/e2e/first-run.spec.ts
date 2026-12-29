@@ -41,7 +41,7 @@ const APP =
 const RESOURCES = resolve(APP, '../../Resources');
 /** The Node the app carries: what runs its server. The app's own binary cannot (RunAsNode is off). */
 const NODE = join(RESOURCES, 'node', 'bin', 'node');
-/** A copy of the app Playwright can drive: the shipped one refuses the Node inspector. */
+/** A copy of the app Playwright can drive: the shipped one refuses the Node inspector and a debugging port. */
 let DRIVEN = APP;
 const BARE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 const SHOTS = process.env['PATCH_E2E_SHOTS'];
@@ -184,7 +184,7 @@ async function quit(app: ElectronApplication, userData: string): Promise<void> {
 async function plainLaunch(c: { home: string; userData: string }): Promise<string[]> {
   const port = await freePort();
   // The same copy as `launch`: to the keychain another signature is another app, and it would ask.
-  const child = spawn(DRIVEN, [`--remote-debugging-port=${port}`], {
+  const child = spawn(DRIVEN, ['--inspect=0', `--remote-debugging-port=${port}`], {
     env: {
       HOME: c.home,
       PATH: BARE_PATH,

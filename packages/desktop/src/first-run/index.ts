@@ -5,8 +5,9 @@
 // `require`.
 
 import { hostInstallFailure, noInstallCodeFailure } from './failure.js';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { deviceKeyFile, readDeviceKey } from '../device-key.js';
 import type { KeyStore } from '../key-store.js';
 import { savedFile, type SavedConnection, type SavedFile } from './connection.js';
 
@@ -16,12 +17,13 @@ export { machineName } from '@patch/wire/machine-name';
 export { keyBridgeRequests } from './bridge-key-requests.js';
 export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
 export { PINS, downloadPinned } from '@patch/auth';
+import { DEVICE_PROOF_HEADER, requestProofMessage } from '@patch/wire';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
 import { APP_BUNDLE_ID } from '../app-id.js';
 import { freePort, readLocalSecret, startLocalServer, startLocalService } from './local-server.js';
 import { serviceControl, type ServiceControl } from './server-service.js';
-import { bringUpLocal } from './setup-local.js';
+import { bringUpLocal, type LocalDeps } from './setup-local.js';
 import { repointAfterHandover, watchHandover } from './handover.js';
 
 export type { Launch, SetupUi };
@@ -63,7 +65,22 @@ const localHome = (userData: string): string => join(userData, 'server');
 const localCredentialFile = (userData: string, keyStore: KeyStore): SavedFile =>
   savedFile(join(localHome(userData), 'desktop.credential'), keyStore);
 
+/** What signs a call in as this app, with its device key's proof once it has a key (spec/10 § Proof of the device key). */
+export function signedInHeaders(
+  userData: string,
+  keyStore: KeyStore,
+  credential: string,
+): Record<string, string> {
+  const authorization = `Bearer ${credential}`;
+  const file = deviceKeyFile(userData);
+  if (!existsSync(file)) return { authorization };
+  const at = Math.floor(Date.now() / 1000);
+  const signature = readDeviceKey(file, keyStore).sign(requestProofMessage(credential, at));
+  return { authorization, [DEVICE_PROOF_HEADER]: `${at}.${signature}` };
+}
+
 async function post(
+  env: FirstRunEnv,
   origin: string,
   path: string,
   body: unknown,
@@ -74,7 +91,7 @@ async function post(
     headers: {
       'content-type': 'application/json',
       ...('bearer' in auth
-        ? { authorization: `Bearer ${auth.bearer}` }
+        ? signedInHeaders(env.userData, env.keyStore, auth.bearer)
         : { 'x-patch-local-admin': auth.localSecret }),
     },
     body: JSON.stringify(body),
@@ -104,6 +121,7 @@ export function onHandover(userData: string, handler: () => void): () => void {
 export function launch(env: FirstRunEnv): Promise<Launch> {
   const file = connectionFile(env.userData, env.keyStore);
   const local = localCredentialFile(env.userData, env.keyStore);
+  const call: LocalDeps['call'] = (...args) => post(env, ...args);
   return launchPatch({
     afterHandover: (saved) =>
       repointAfterHandover(saved, {
@@ -123,7 +141,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
     deviceId: env.deviceId,
     relayUrl: env.relayUrl,
     installHost: async (origin, credential, name) => {
-      const started = await post(origin, '/api/auth/daemon/pair/start', {}, { bearer: credential });
+      const started = await call(origin, '/api/auth/daemon/pair/start', {}, { bearer: credential });
       if (started.status !== 200 || !started.json.nonce) {
         throw noInstallCodeFailure(
           `The server gave no pairing code for this computer: ${started.json.error ?? `HTTP ${started.status}`}`,
@@ -159,7 +177,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
                 })
               : startLocalServer(base);
           },
-          call: post,
+          call,
           localSecret: () =>
             readLocalSecret({
               releaseDir: join(env.resources, 'server'),

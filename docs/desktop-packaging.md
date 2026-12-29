@@ -37,10 +37,11 @@ requirement (same bundle id, same team).
   Node (`stage-resources.cjs` copies the version `fetch-vendor.mjs` pins). An agent
   plist written by an older app still names the app's binary; the app rewrites it
   at its first launch after updating.
-- Playwright drives Electron through the Node inspector, which the shipped app
-  refuses. Tests that need it use `scripts/inspectable-copy.cjs`: a temporary copy
-  with that one fuse on. The launch checks over `--remote-debugging-port` run the
-  app as built.
+- The shipped app refuses the Node inspector (by fuse) and a debugging port
+  (`src/refused-switches.ts`), and `scripts/smoke-refuses-debugging.mjs` checks both on
+  the app as built. Tests that drive the app use `scripts/inspectable-copy.cjs`: a
+  temporary copy with the inspector fuse on, started with `--inspect=0`. An app run
+  from source can always be debugged.
 - `latest-mac.yml` carries `minimumSystemVersion: '22.0.0'` (Darwin 22 is
   macOS 13; electron-updater compares it with `os.release()`).
 

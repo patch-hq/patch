@@ -383,7 +383,7 @@ The section lists each paired Patch Voice (its device name, when it was last use
 
 ### What its credential can do
 
-The server, not the app, keeps a `voice-app` credential to calls. Everything it is not given is refused with 403 `{error: 'forbidden', message: 'a voice-only app cannot do this'}`, on HTTP and on the socket alike, and logged with the route or frame type. The allowlist is one table in the server (`VOICE_APP_ALLOWED` in `@patch/wire`), so a route or event added later is refused until it is put there. It is given:
+The server, not the app, keeps a `voice-app` credential to calls. Everything it is not given is refused with 403 `{error: 'forbidden', message: 'a voice-only app cannot do this'}`, on HTTP and on the socket alike, and logged with the route or frame type. What it may call and what it may put on the socket is the `voice` scope in the server's two tables (`10-auth.md` § Callers), and what is sent to it is one list (`VOICE_APP_ALLOWED` in `@patch/wire`), so a route, frame or event added later is refused until it is put there. It is given:
 
 - Signing in and staying signed in: `GET /api/auth/me`, renewal (`10-auth.md` § Renewal), its own sign-out.
 - Reading: the chat index and each chat's state, the shared settings, the hosts and their speech engines, app updates, the speech models a direct call loads. The reads are trimmed (below).

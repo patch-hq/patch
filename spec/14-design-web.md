@@ -649,7 +649,7 @@ The tab:
 The shell runs the SPA inside a browser it owns, and hands that browser one
 allowlist: the app's own origin may use the microphone and may WRITE to the
 clipboard. No other permission is granted, and no other origin is granted
-anything. The microphone carries voice notes and voice calls
+anything in the app's own session. The microphone carries voice notes and voice calls
 (`07-voice-app.md`); the clipboard write carries the code block copy control
 (§ Main chat panel) and Copy report on the Connection page
 (`12-error-and-offline.md` § Connection page). Reading the
@@ -662,6 +662,12 @@ other permission refused. That refusal reads as a broken feature rather than a
 denied permission — the copy button just says the copy failed — and a plain
 browser grants both of these itself, so the gap appears in the packaged shell
 alone.
+
+Every session the shell makes has a rule from the moment it exists: a page may
+write the clipboard and go full screen, which a browser allows without asking,
+and nothing else. A web tab is held to that. A permission an agent is granted
+(`02-host.md` § In the Patch app) is for the agent's own tabs, not for a web tab
+on the same site.
 
 ## Message links
 

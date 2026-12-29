@@ -691,7 +691,10 @@ test.describe('dictation', () => {
   test('Dictate listens, shows the live words, and Send puts them into that chat as a message', async ({
     page,
   }) => {
-    const s = await open(page, { chats: chatsOnAccount() });
+    const s = await open(page, {
+      chats: chatsOnAccount(),
+      preferences: { voiceTrustedDevices: ['scr1'] },
+    });
     await page.route('**/api/auth/me', (r) =>
       r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
     );
@@ -745,8 +748,27 @@ test.describe('dictation', () => {
     await expect(page.locator('.m.me').last()).toHaveText('Merge it once the tests pass');
   });
 
-  test('Cancel drops the dictation without sending anything', async ({ page }) => {
+  test('a screen that does not trust everyone says why and opens no session', async ({ page }) => {
     const s = await open(page, { chats: chatsOnAccount() });
+    let minted = 0;
+    await page.route('**/api/voice/token', (r) => {
+      minted += 1;
+      return r.fulfill({ status: 500, json: {} });
+    });
+    s.screen([], null);
+    await page.getByRole('button', { name: 'Chats' }).click();
+    await page.getByRole('button', { name: 'Open' }).click();
+    await page.getByRole('button', { name: 'Dictate' }).click();
+    await expect(page.getByText('This screen cannot tell who is using it')).toBeVisible();
+    await expect(page.locator('.dict')).toHaveCount(0);
+    expect(minted).toBe(0);
+  });
+
+  test('Cancel drops the dictation without sending anything', async ({ page }) => {
+    const s = await open(page, {
+      chats: chatsOnAccount(),
+      preferences: { voiceTrustedDevices: ['scr1'] },
+    });
     await page.route('**/api/auth/me', (r) =>
       r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
     );

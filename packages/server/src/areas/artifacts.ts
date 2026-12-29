@@ -74,6 +74,7 @@ export function buildArtifactsArea(
     hostLink,
     artifactsDir,
     linkSecret,
+    voiceTrustedDevices: () => settings.current().voiceTrustedDevices,
   });
   const captures = new CaptureStore(join(accountDir, 'captures'));
   registerCaptureRoutes(app, { store: captures });

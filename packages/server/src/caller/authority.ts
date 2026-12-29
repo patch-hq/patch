@@ -5,7 +5,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AUTH_CLOSE_REASONS,
+  DEVICE_PROOF_HEADER,
   NEEDS_PERSON_ERROR,
+  NEEDS_PROOF_ERROR,
   VOICE_APP_FORBIDDEN,
   needsPerson,
 } from '@patch/wire';
@@ -82,6 +84,12 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
       access !== 'public' &&
       withStance(access).scopes.some((scope) => scope === 'mint' || scope === 'person')
     ) {
+      if (caller.unproved) {
+        return reply.code(403).send({
+          error: NEEDS_PROOF_ERROR,
+          message: `${route} needs proof that this is the device that signed in: check its clock is right, or sign in again`,
+        });
+      }
       return reply.code(403).send({
         error: NEEDS_PERSON_ERROR,
         message: `${route} needs a person in the Patch app: a CLI or local sign-in cannot do this`,
@@ -176,7 +184,8 @@ export function registerCallerAuthority(
     );
   });
   app.addHook('onRequest', async (req, reply) => {
-    const caller = await deriveCaller(req.headers.authorization, registry, internal);
+    const proof = [req.headers[DEVICE_PROOF_HEADER]].flat()[0];
+    const caller = await deriveCaller(req.headers.authorization, registry, internal, proof);
     req.caller = caller;
     // A relayed device that shows a credential keeps its place in the tunnel.
     if (caller.kind !== 'public') signedIn(req.peer);

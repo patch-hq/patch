@@ -50,7 +50,6 @@ vi.mock('../src/lib/callSounds', async (orig) => ({
   ...(await orig<object>()),
   preloadCallSounds: vi.fn(async () => undefined),
 }));
-vi.mock('../src/lib/relayTransport', () => ({ installRelayTransport: vi.fn() }));
 vi.mock('../src/components/settings/VersionSection', () => ({ UpdatesStatus: () => null }));
 
 import { VoiceRootLayout } from '../src/voice/VoiceRootLayout';

@@ -1,9 +1,10 @@
 import { NOT_A_CHAT_ID, safeChatId } from '../../chat-id.js';
 import type { RefuseAway } from '../../host-away-refusal.js';
 import { type WireEvent } from '@patch/wire';
-import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
+import { SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
+import { speaksForOwner } from '../../caller/caller.js';
 import type { ActivityLog } from '../../activity-log.js';
 import type { ChatState } from '../../chat-state.js';
 import type { RecordStore } from '../../record-store.js';
@@ -185,13 +186,12 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.input': (event, conn, log) => {
       // A focus signal too: the surface clearly cares about this chat.
       conn.watchedChats.add(event.chatId);
-      // Anyone in earshot of a screen can be heard by its open microphone (spec/16 § Who is
-      // speaking), so those words are the owner's only where the owner said the screen trusts them.
-      const overheard = event.spoken === true && conn.surfaceKind === 'screen';
-      if (overheard && !deps.voiceTrustedDevices().includes(conn.surfaceId)) {
-        refuseInput(conn, event, 'speaker_not_trusted', ONE_WAY_UNTRUSTED);
+      if (!speaksForOwner(conn, deps.voiceTrustedDevices())) {
+        refuseInput(conn, event, 'speaker_not_trusted', SCREEN_UNTRUSTED);
         return;
       }
+      // Heard by a screen's open microphone, not sent by a press (spec/16 § Who is speaking).
+      const overheard = event.spoken === true && conn.surfaceKind === 'screen';
       // A card is answered by a person: not by an app's words, nor by what a screen's open microphone heard.
       if (
         event.answers !== undefined &&

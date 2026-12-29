@@ -23,6 +23,7 @@ export const mobileCredentialPlatform: CredentialPlatform = {
   load: loadCredential,
   renew: renewal.renew,
   ensureDeviceKey: renewal.ensureDeviceKey,
+  sign: signWithDeviceKey,
   /** The refused credential is dropped (it can never work again), the app goes back to pairing with a reason, and a sign-out is said once on that screen. A device that never had one has nothing to drop. */
   refused(reason, { neverLinked }) {
     if (!neverLinked) clearCredential();

@@ -13,7 +13,7 @@ import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
-import { callElapsedMs, ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
+import { callElapsedMs, SCREEN_UNTRUSTED } from '@patch/wire/audio';
 import type { GlanceCard, ScreenPage } from '@patch/wire';
 import {
   SNOOZE_SECONDS,
@@ -344,7 +344,7 @@ function setSpeaks(chatId: string, on: boolean): void {
 /** The server refuses these words too; this says why before the microphone opens. */
 function mayListen(): boolean {
   if (requirePreferences().voiceTrustedDevices.includes(screenId)) return true;
-  showStatus(ONE_WAY_UNTRUSTED);
+  showStatus(SCREEN_UNTRUSTED);
   return false;
 }
 
@@ -375,7 +375,7 @@ function call(chatId: string): void {
 }
 
 function beginDictation(chatId: string): void {
-  if (dictating || oneWay) return;
+  if (dictating || oneWay || !mayListen()) return;
   const d: DictationState = {
     chatId,
     status: 'starting',

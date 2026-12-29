@@ -1,4 +1,4 @@
-// Who may call what (packages/server/src/caller): every route is in the one
+// Who may call which route (packages/server/src/caller): every route is in one
 // table, each kind of caller is admitted and refused by it, and a host's
 // requests through its link run as that host.
 
@@ -177,7 +177,7 @@ describe('each kind of caller', () => {
     expect(refused.json()).toEqual({ error: 'forbidden' });
   });
 
-  it('a screen: the account, but it cannot mint a device token, pair, or end another surface', async () => {
+  it("a screen: what its page does, and nothing else of the account's API", async () => {
     const screen = await rig.surface('screen');
     await rig.surface('web', 'srf-other');
     expect((await call(screen, 'GET', '/api/chats')).statusCode).toBe(200);
@@ -186,6 +186,16 @@ describe('each kind of caller', () => {
       ['POST', '/api/auth/pair/start', {}],
       ['POST', '/api/auth/daemon/join/start', {}],
       ['POST', '/api/auth/revoke', { id: 'srf-other' }],
+      ['GET', '/api/auth/signin/pending', undefined],
+      ['POST', '/api/auth/signin/s1/deny', {}],
+      ['POST', '/api/chats', {}],
+      ['POST', '/api/chats/c1/send-to', { message: 'hi' }],
+      ['GET', '/api/chats/search', undefined],
+      ['GET', '/api/settings/shared', undefined],
+      ['PATCH', '/api/settings', {}],
+      ['GET', '/api/jobs', undefined],
+      ['POST', '/api/jobs', {}],
+      ['GET', '/api/hosts', undefined],
     ] as const) {
       const refused = await call(screen, method, url, payload);
       expect(refused.statusCode, `${method} ${url}`).toBe(403);
@@ -209,11 +219,27 @@ describe('each kind of caller', () => {
       ['POST', '/api/addresses/a1/arm-handshake', 'POST /api/addresses/:id/arm-handshake'],
       ['POST', '/api/auth/pair/start', 'POST /api/auth/pair/start'],
       ['POST', '/api/auth/signin/s1/approve', 'POST /api/auth/signin/:id/approve'],
+      ['GET', '/api/auth/signin/pending', 'GET /api/auth/signin/pending'],
+      ['POST', '/api/auth/signin/s1/deny', 'POST /api/auth/signin/:id/deny'],
       ['POST', '/api/auth/daemon/pair/start', 'POST /api/auth/daemon/pair/start'],
       ['POST', '/api/auth/daemon/join/start', 'POST /api/auth/daemon/join/start'],
       ['POST', '/api/devices', 'POST /api/devices'],
       ['POST', '/api/server-move', 'POST /api/server-move'],
       ['POST', '/api/server-move/confirm', 'POST /api/server-move/confirm'],
+      // What the person pressed, answered or said is theirs to say, as is what reaches an issue.
+      ['POST', '/api/pads/p1/send', 'POST /api/pads/:id/send'],
+      ['POST', '/api/views/v1/marks', 'POST /api/views/:id/marks'],
+      ['POST', '/api/views/v1/send', 'POST /api/views/:id/send'],
+      ['POST', '/api/chats/c1/decisions/d1', 'POST /api/chats/:id/decisions/:decisionId'],
+      [
+        'POST',
+        '/api/chats/c1/artifact/a1/action',
+        'POST /api/chats/:chatId/artifact/:artifactId/action',
+      ],
+      ['POST', '/api/voice/note', 'POST /api/voice/note'],
+      ['POST', '/api/voice/direct/turn', 'POST /api/voice/direct/turn'],
+      ['PUT', '/api/issue-reporting', 'PUT /api/issue-reporting'],
+      ['POST', '/api/issue-reports', 'POST /api/issue-reports'],
     ] as const) {
       const refused = await call(cli, method, url, {});
       expect(refused.statusCode, route).toBe(403);
@@ -267,12 +293,17 @@ describe('each kind of caller', () => {
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {
-    for (const kind of ['voice-device', 'tv'] as const) {
-      const device = await rig.surface(kind);
-      const timers = await call(device, 'POST', '/api/timers', { action: 'list' });
-      expect([200, 400, 409], `${kind} timers`).toContain(timers.statusCode);
-      const refused = await call(device, 'GET', '/api/chats');
-      expect(refused.statusCode).toBe(403);
+    const tv = await rig.surface('tv');
+    const speaker = await rig.surface('voice-device');
+    const timers = await call(tv, 'POST', '/api/timers', { action: 'list' });
+    expect([200, 400, 409]).toContain(timers.statusCode);
+    for (const [device, method, url] of [
+      [tv, 'GET', '/api/chats'],
+      [speaker, 'GET', '/api/chats'],
+      [speaker, 'POST', '/api/timers'],
+    ] as const) {
+      const refused = await call(device, method, url);
+      expect(refused.statusCode, `${method} ${url}`).toBe(403);
       expect(refused.json()).toEqual({ error: 'forbidden' });
     }
   });

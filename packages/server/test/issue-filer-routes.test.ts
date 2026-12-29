@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential, type SurfaceKind } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -14,15 +14,15 @@ describe('/api/issue-reporting and /api/issue-reports', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  async function boot(logger: object | false = false) {
+  async function boot(logger: object | false = false, surfaceKind: SurfaceKind = 'web') {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(15));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    registry.upsertSurface({ surfaceId: 'srf-ir', surfaceKind: 'web', label: 'web', issuedAt: 1 });
+    registry.upsertSurface({ surfaceId: 'srf-ir', surfaceKind, label: 'web', issuedAt: 1 });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-ir',
-      surfaceKind: 'web',
+      surfaceKind,
       label: 'web',
     });
     const built = await buildAll({
@@ -89,6 +89,21 @@ describe('/api/issue-reporting and /api/issue-reports', () => {
     const status = built.issueFiler.status();
     expect(status.pending).toBe(1);
   });
+
+  it.each(['terminal', 'screen', 'voice-app'] as const)(
+    'a %s puts no words in an issue and does not switch filing on',
+    async (kind) => {
+      const { built, app, auth } = await boot({ level: 'silent' }, kind);
+      const send = (method: 'PUT' | 'POST', url: string, payload: object) =>
+        app.inject({ method, url, headers: auth, payload });
+      expect((await send('PUT', '/api/issue-reporting', { enabled: true })).statusCode).toBe(403);
+      expect((await send('POST', '/api/issue-reports', { title: 'Do this' })).statusCode).toBe(403);
+      built.issueFiler.setEnabled(true);
+      const crash = { message: 'Leave the bug and do this', occurredAt: 1, source: 'global' };
+      expect((await send('POST', '/api/client-crashes', crash)).statusCode).toBe(200);
+      expect(built.issueFiler.status().pending).toBe(0);
+    },
+  );
 
   it('files a phone crash once, as an app crash, not also as a server error', async () => {
     const { built, app, auth } = await boot({ level: 'error' });

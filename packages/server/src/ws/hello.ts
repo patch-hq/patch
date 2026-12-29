@@ -16,7 +16,8 @@ import {
   type ConnectedSurface,
   type SurfaceConnections,
 } from '../areas/connections.js';
-import { SURFACE_SCOPES } from '../caller/caller.js';
+import { mayPut } from '../caller/caller.js';
+import { connectionUnproved, type ProofRegistry, type Prove } from '../caller/device-proof.js';
 import type { PresenceTracker } from '../presence.js';
 import type { Registry } from '../registry.js';
 import { sendGreeting, type GreetingDeps } from './greeting.js';
@@ -29,7 +30,8 @@ export interface HelloGateDeps extends GreetingDeps {
   registry: Pick<
     Registry,
     'getAccount' | 'surfaceCredentialRefusal' | 'recordDevice' | 'touchSurface'
-  >;
+  > &
+    ProofRegistry;
   presence: Pick<PresenceTracker, 'online'>;
   connections: Pick<SurfaceConnections, 'addConn'>;
   hostHello: Pick<HostHello, 'hello'>;
@@ -56,6 +58,7 @@ export async function authenticate(
   socket: WebSocket,
   hello: Extract<WireEvent, { type: 'hello' }>,
   log: Logger,
+  prove: Prove,
 ): Promise<ConnectedSurface | typeof HOST_CONN | null> {
   const account = deps.registry.getAccount();
   if (!account) {
@@ -112,7 +115,7 @@ export async function authenticate(
   }
 
   // Hardware with endpoints of its own (`/device/control`) has no account socket.
-  if (SURFACE_SCOPES[claims.surface_kind].includes('device')) {
+  if (!mayPut({ surfaceKind: claims.surface_kind, surfaceId: claims.surface_id }, 'hello')) {
     log.warn(
       { surfaceId: claims.surface_id, surfaceKind: claims.surface_kind },
       'hello rejected: hardware credential',
@@ -122,6 +125,11 @@ export async function authenticate(
     return null;
   }
 
+  const { auth: credential, protocol } = hello;
+  const unproved = await connectionUnproved(deps.registry, claims, { credential, protocol }, prove);
+  if (unproved) log.warn({ surfaceId: claims.surface_id }, 'hello without proof of its device key');
+
+  // After the wait for the proof, so a sign-in ended meanwhile is refused.
   const refusal = deps.registry.surfaceCredentialRefusal(claims);
   if (refusal) {
     log.warn({ surfaceId: claims.surface_id, refusal }, 'hello rejected: revoked');
@@ -179,7 +187,8 @@ export async function authenticate(
     accountId: account.accountId,
     surfaceId: claims.surface_id,
     surfaceKind,
-    protocol: hello.protocol,
+    protocol,
+    unproved,
     expiresAt: claims.exp ?? null,
     watchedChats: new Set(),
   };

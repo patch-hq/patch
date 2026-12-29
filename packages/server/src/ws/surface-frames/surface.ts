@@ -53,9 +53,9 @@ export function surfaceFrames(deps: SurfaceFrameDeps): FrameTable {
       deps.presence.heartbeat(conn.accountId, conn.surfaceId);
       deps.activity?.recordVisibility(conn.surfaceId, event.type === 'surface.foregrounded');
     }),
-    hello: (_event, conn, log) => {
-      log.warn({}, 'unexpected hello after auth');
-      serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'duplicate hello');
-    },
+    ...rows(['hello', 'auth.proof'], (event, conn, log) => {
+      log.warn({}, `unexpected ${event.type} after auth`);
+      serverClose(conn.socket, CLOSE_MALFORMED_FRAME, `duplicate ${event.type}`);
+    }),
   };
 }

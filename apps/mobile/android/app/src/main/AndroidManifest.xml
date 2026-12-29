@@ -54,7 +54,7 @@
         <action android:name="com.google.firebase.MESSAGING_EVENT"/>
       </intent-filter>
     </service>
-    <service android:name="dev.patchhq.app.CallDeclineTaskService" android:exported="false"/>
+    <service android:name="dev.patchhq.app.CallWakeTaskService" android:exported="false"/>
     <service android:name="expo.modules.video.playbackService.ExpoVideoPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback">
       <intent-filter>
         <action android:name="androidx.media3.session.MediaSessionService"/>

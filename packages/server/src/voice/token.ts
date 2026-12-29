@@ -112,8 +112,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       }
       // A voice agent setup for one session is a narrower thing than the account's
       // voice setting, so whoever may change that setting may ask for it: a person's
-      // surface. A device's credential is held by its host, and a voice-only app
-      // only makes calls.
+      // surface. Anyone may touch a screen, and a voice-only app only makes calls.
       if (parsed.data.agent && caller.kind === 'device') {
         return reply.code(403).send(needsPerson('choose the voice agent for a session'));
       }

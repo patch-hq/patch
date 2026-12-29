@@ -22,15 +22,14 @@ import { useFolderStore } from '../stores/folderStore';
 import { refreshRoster } from './rosterRefresh';
 import '../stores/pendingRows';
 import './refreshOnDelivery';
-import { startIncomingRing } from './incomingRing';
+import { startIncomingRing, stopIncomingRing } from './incomingRing';
 import { loadPreferences } from './preferences';
 import { reaimAtVoiceAddress } from '../voice/reaim';
 import { errorCopy } from '@patch/wire';
 
 let _booted = false;
-/** Unsubscribes the incoming-call bridge, so a re-pair does not stack a second one. */
+let _linked = false;
 let stopStatsSend: { remove(): void } | null = null;
-let stopCallBridge: (() => void) | null = null;
 let stopProjects: (() => void) | null = null;
 
 export function expoExtra<T = unknown>(key: string): T | undefined {
@@ -38,13 +37,21 @@ export function expoExtra<T = unknown>(key: string): T | undefined {
   return extra[key] as T | undefined;
 }
 
+/**
+ * Open this phone's connection to its server, whether the app is on screen or a call push
+ * woke it in the background (callWake.ts). True when this call is what opened it.
+ */
+export function openLink(): boolean {
+  if (_linked || !loadCredential() || getRoute() === null) return false;
+  recordOwner();
+  restoreHostsFromCopy();
+  getWs().connect();
+  _linked = true;
+  return true;
+}
+
 export async function bootstrap(): Promise<void> {
   if (_booted) return;
-  if (!loadCredential() || getRoute() === null) {
-    // The auth gate in app/index.tsx will redirect to /pair.
-    return;
-  }
-  recordOwner();
 
   // Open the live WS FIRST. It carries host presence, and the server greets a
   // newly-authed surface with the current daemon.online/offline immediately
@@ -52,8 +59,9 @@ export async function bootstrap(): Promise<void> {
   // cold-start fetches below — means the host reads as connected effectively
   // instantly, instead of only after the user taps through the first-launch
   // permission dialogs (spec/12 § connection state). connect() is non-blocking.
-  restoreHostsFromCopy();
-  getWs().connect();
+  openLink();
+  // Not paired: the auth gate in app/index.tsx redirects to /pair.
+  if (!_linked) return;
   // Patch Voice sets up less (spec/07 § Voice-only app): no outbox to resume, no push
   // token, no incoming-call service, no usage stats, notifications or folders — the
   // server refuses what it never asks for, and it never rings.
@@ -124,9 +132,8 @@ export async function bootstrap(): Promise<void> {
   // An agent's call rings natively (spec/15 § Incoming call): the ring the host's records show
   // is handed to it, and its Answer and Decline come back here. Started after the chat list,
   // so the ring names the chat.
-  stopCallBridge?.();
   try {
-    stopCallBridge = startIncomingRing();
+    startIncomingRing();
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: e as Error });
   }
@@ -152,11 +159,11 @@ async function bootstrapVoiceApp(): Promise<void> {
 export function teardown(): void {
   stopStatsSend?.remove();
   stopStatsSend = null;
-  stopCallBridge?.();
-  stopCallBridge = null;
+  stopIncomingRing();
   stopProjects?.();
   stopProjects = null;
   resetPush();
   resetWs();
+  _linked = false;
   _booted = false;
 }

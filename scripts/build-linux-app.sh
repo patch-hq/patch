@@ -37,7 +37,9 @@ node packages/desktop/node_modules/electron/install.js
 dbus-run-session -- bash -euo pipefail -c '
   printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
   store="--no-sandbox --password-store=gnome-libsecret"
-  xvfb-run -a node packages/desktop/scripts/smoke-first-run.mjs "$1" $store
+  xvfb-run -a node packages/desktop/scripts/smoke-refuses-debugging.mjs "$1" $store
+  driven=$(node packages/desktop/scripts/inspectable-copy.cjs "$1")
+  xvfb-run -a node packages/desktop/scripts/smoke-first-run.mjs "$driven" $store
   for was in app cut older; do
     xvfb-run -a packages/desktop/node_modules/.bin/electron $store \
       packages/desktop/scripts/smoke-origin-carry.cjs "$was"

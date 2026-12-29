@@ -26,7 +26,7 @@ Environment facts about the browser layer; the first and last look like a broken
 | --------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | server + host         | `https://patch.tomchambers.me/api`, `wss://patch.tomchambers.me/ws` | Vitest + Playwright API suites talk to the deployed Hetzner stack OR a local `docker compose -f docker-compose.test.yml up` mirror. Host control surface is reachable through the server-proxied `/api/daemon/*` routes.                                                                     |
 | web (deployed)        | `https://patch.tomchambers.me/app/`                                 | Chrome DevTools MCP (`mcp__chrome-devtools__*`) — `select_page` before every action, `take_snapshot` for the a11y tree. Playwright MCP is also available; pick one and stay on it for a run.                                                                                                 |
-| desktop (Electron)    | `/Applications/Patch.app`                                           | Launch with `--remote-debugging-port=9222`, then drive web content via Chrome DevTools MCP against `http://localhost:9222`. Drive the _native shell_ (tray, menu bar, window controls, ⌃Space hotkey) via `mcp__computer-use__*` and AppleScript batch scripts (`testing/macos-desktop.md`). |
+| desktop (Electron)    | run from source (`testing/electron.md`)                             | Launch with `--remote-debugging-port=9222`, then drive web content via Chrome DevTools MCP against `http://localhost:9222`. Drive the _native shell_ (tray, menu bar, window controls, ⌃Space hotkey) via `mcp__computer-use__*` and AppleScript batch scripts (`testing/macos-desktop.md`). |
 | mobile-android        | Pixel_7 AVD on this Mac                                             | `adb` (`~/Library/Android/sdk/platform-tools/adb`) for install/launch/screenshot/tap/intent. `adb shell uiautomator dump` for accessibility-aware element finding. Package id `dev.patchhq.app`. See `testing/android-emulator.md`.                                                          |
 | voice device firmware | physical ESP32-S3 in the corner                                     | OTA flash + control-WSS injected commands via `patch logs --surface <deviceId>` and a host-side Python harness that fakes mic input. See `testing/voice-device.md`.                                                                                                                          |
 | terminal CLI          | this shell                                                          | Spawn `node packages/cli/dist/index.js ...` against the test compose stack; assert on stdout/exit code.                                                                                                                                                                                      |
@@ -243,17 +243,18 @@ turn silently died — an outer-leg failure no loopback test could see).
   `AudioBufferSourceNode` to the speaker — the app's own capture, WSS, and
   playback code, not a headless reimplementation. Runs on the Mac (needs
   Playwright chromium for @patch/web).
-- `scripts/electron-voice-call-live.mjs` — the INSTALLED desktop app. Relaunch
-  Patch with `--remote-debugging-port=9222` plus the fake-mic flags AND
+- `scripts/electron-voice-call-live.mjs` — the desktop app run from source (the
+  packaged one refuses a debugging port; the script's header has the command),
+  with `--remote-debugging-port=9222` plus the fake-mic flags AND
   `--disable-features=AudioServiceOutOfProcess,AudioServiceSandbox` — without
   that last one Electron's sandboxed audio service silently ignores
   `--use-file-for-fake-audio-capture` and the "mic" is pure silence
   (`vadEvents: 0` at the host; looks exactly like a broken call and isn't).
   Use the 48 kHz fixture (`probe-fakemic-48k.wav`). The script attaches over
   CDP and runs the same click-Call / measure-scheduled-PCM assertion as the web
-  test. Quit + `open -a Patch` afterwards to restore a clean launch.
+  test.
 - `scripts/electron-ear-live.mjs` — the EAR (hands-free / working mode) in the
-  installed desktop app, both halves of its contract in one session: an
+  desktop app run from source, both halves of its contract in one session: an
   unaddressed utterance must show greyed (`data-heard-not-sent`) with NO reply
   audio, then a "Patch, …" utterance must get ≥1s of reply PCM. Uses the
   combined fixture `probe-ear-48k.wav` (unaddressed line at ~1.5s, addressed at

@@ -13,7 +13,7 @@ export type Answered = 'pass' | { refused: string };
 
 export type SensitiveAnswers = (
   answer: ChatPermissionResponseEvent,
-  from: { surfaceId: string; protocol: number },
+  from: { surfaceId: string; protocol: number; unproved?: boolean },
 ) => Answered;
 
 export function sensitiveAnswers(deps: {
@@ -30,7 +30,7 @@ export function sensitiveAnswers(deps: {
 
   return ({ requestId, approve, decision }, from) => {
     if (!approvals.has(requestId)) return 'pass';
-    const app = personsApp(from.surfaceId);
+    const app = from.unproved ? undefined : personsApp(from.surfaceId);
     if (!app) return { refused: 'Answer this in the Patch app, on the web or on a phone.' };
     const open = approvals.waiting(requestId);
     // Answered already, or its hour is over: the host is told, and asks the server what the answer was.

@@ -30,7 +30,8 @@ export function createCallRecordSlice<S extends CallStore>(
   get: () => S,
   hooks: CallRecordHooks<S>,
 ): CallStore {
-  callStartRefused.subscribe(() => set(hooks.refused));
+  const callRefused = (): void => set(hooks.refused);
+  callStartRefused.subscribe(callRefused);
   let expiring: object | null = null;
   const expireNotice = (): void => {
     const notice = hooks.notice(get());
@@ -44,6 +45,7 @@ export function createCallRecordSlice<S extends CallStore>(
   return {
     calls: EMPTY_CALL_SET,
     incomingCall: null,
+    callRefused,
     setIncoming: (incomingCall) => set(() => ({ incomingCall }) as Partial<S>),
     applyCallRecord(record, surfaceId) {
       set((s) => {
