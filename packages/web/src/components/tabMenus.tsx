@@ -1,7 +1,8 @@
 // The two menus of a tab row: the + menu (what can be opened here) and a tab's own
 // right-click menu.
 import { useMemo, type JSX } from 'react';
-import { ExternalLink, Pencil, PanelTopClose } from 'lucide-react';
+import { Columns2, ExternalLink, Pencil, PanelTopClose, Rows2 } from 'lucide-react';
+import { heirOf } from '../model/close.js';
 import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
 import { TAB_KINDS } from '../layout/tabKinds.js';
 import { newChatPath } from '../lib/newChat.js';
@@ -14,7 +15,7 @@ import { usePads } from '../lib/pads.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { renameChat } from './chatActions.js';
 import type { ContextMenuItem } from './ContextMenu.js';
-import { CloseIcon } from './icons.js';
+import { CloseIcon, NewGroupIcon } from './icons.js';
 
 const chatTitle = (chatId: string, name: string | null | undefined): string =>
   chatId === SPECIAL_THREAD_IDS.manager ? 'Manager' : stripMarkdown(deriveChatTitle(name ?? null));
@@ -93,10 +94,11 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
   }, [open, chatId, chatName, timeline, pads, terminalOn, inboxOn]);
 }
 
-/** A tab's right-click menu: Rename (a chat), Open in new window, Close tab (group, for the subject), Close other tabs. */
+/** A tab's right-click menu: Rename (a chat), the splits, a group or window of its own, and closing. */
 export function tabMenuItems(tab: Tab, workspace: Workspace): ContextMenuItem[] {
   const ref = tab.ref;
   const layout = useLayoutStore.getState();
+  const subject = tab === workspace.tabs[0];
   return [
     ...(ref.kind === 'chat' && ref.chatId !== SPECIAL_THREAD_IDS.manager
       ? [
@@ -109,6 +111,28 @@ export function tabMenuItems(tab: Tab, workspace: Workspace): ContextMenuItem[] 
         ]
       : []),
     {
+      id: 'split-right',
+      label: 'Split right',
+      icon: <Columns2 size={14} aria-hidden />,
+      run: () => layout.splitTab(tab.id, 'right'),
+    },
+    {
+      id: 'split-down',
+      label: 'Split down',
+      icon: <Rows2 size={14} aria-hidden />,
+      run: () => layout.splitTab(tab.id, 'bottom'),
+    },
+    ...(subject
+      ? []
+      : [
+          {
+            id: 'new-group',
+            label: 'Move to new group',
+            icon: <NewGroupIcon size={14} />,
+            run: () => layout.moveToNewGroup(tab.id),
+          },
+        ]),
+    {
       id: 'new-window',
       label: 'Open in new window',
       icon: <ExternalLink size={14} aria-hidden />,
@@ -116,7 +140,7 @@ export function tabMenuItems(tab: Tab, workspace: Workspace): ContextMenuItem[] 
     },
     {
       id: 'close',
-      label: tab === workspace.tabs[0] ? 'Close group' : 'Close tab',
+      label: subject && !heirOf(layout, workspace) ? 'Close group' : 'Close tab',
       icon: <CloseIcon size={14} />,
       run: () => layout.closeTab(tab.id),
     },

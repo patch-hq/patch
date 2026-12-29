@@ -1,0 +1,39 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "Split right",
+      "path": "index.html"
+    },
+    {
+      "id": "stacked",
+      "name": "Split down",
+      "path": "stacked.html"
+    },
+    {
+      "id": "other-tab",
+      "name": "Another tab in front",
+      "path": "other-tab.html"
+    },
+    {
+      "id": "drag",
+      "name": "Dragging a tab to the edge",
+      "path": "drag.html"
+    },
+    {
+      "id": "menu",
+      "name": "Tab menu",
+      "path": "menu.html"
+    },
+    {
+      "id": "empty",
+      "name": "Split with nothing chosen yet",
+      "path": "empty.html"
+    },
+    {
+      "id": "two-groups",
+      "name": "A split group beside a second group",
+      "path": "two-groups.html"
+    }
+  ]
+}

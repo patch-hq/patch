@@ -1,5 +1,5 @@
-// The layout model: one tree whose leaves are groups, each holding tabs, each tab
-// holding its own history of refs. Pure data; behaviour lives in tree/tab/place.
+// The layout model: one tree whose leaves are groups, each a window onto a workspace of
+// tabs. Pure data; behaviour lives in tree/splits/workspace/place.
 
 import type { Tab as BaseTab, Workspace as BaseWorkspace } from '@patch/client';
 
@@ -64,7 +64,10 @@ export interface Tab extends BaseTab<Ref> {
 }
 
 /** What a group shows: a subject (any ref) and its tabs. `tabs[0]` is the subject tab and stays. */
-export type Workspace = BaseWorkspace<Ref, Tab>;
+export interface Workspace extends BaseWorkspace<Ref, Tab> {
+  /** The tabs that show side by side; a tab is in at most one split. */
+  splits: Split<Pane>[];
+}
 
 /** A window onto one workspace. */
 export interface Group {
@@ -73,15 +76,23 @@ export interface Group {
   workspaceId: string;
 }
 
-export interface Split {
+/** One tab's place in a split; its id is the tab's. */
+export interface Pane {
+  type: 'pane';
+  id: string;
+}
+
+export type Leaf = Group | Pane;
+
+export interface Split<L extends Leaf = Group> {
   type: 'split';
   id: string;
   dir: 'row' | 'column';
   /** `size` is the child's fraction of the split; all sizes sum to 1. */
-  children: { node: Node; size: number }[];
+  children: { node: Node<L>; size: number }[];
 }
 
-export type Node = Group | Split;
+export type Node<L extends Leaf = Group> = L | Split<L>;
 
 /** Where the user was: the one fact Back and Forward step through. */
 export interface Selection {

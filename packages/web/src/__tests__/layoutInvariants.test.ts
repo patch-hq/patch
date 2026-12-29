@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { closeGroup, closeOthers, closeTabs, closeWhere, moveTab } from '../model/close.js';
+import {
+  closeGroup,
+  closeOthers,
+  closeTabs,
+  closeWhere,
+  moveTab,
+  moveToNewGroup,
+} from '../model/close.js';
+import { shownTabs } from '../model/splits.js';
 import { canGo } from '../model/history.js';
 import { commit, go } from '../model/commit.js';
 import { violation } from '../model/invariants.js';
@@ -7,7 +15,7 @@ import { place, type Intent } from '../model/place.js';
 import { tabsOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout, Ref } from '../model/types.js';
-import { emptyLayout, findSubject, remap } from '../model/workspace.js';
+import { emptyLayout, remap } from '../model/workspace.js';
 
 /** Small deterministic generator, so a failure names its seed. */
 function rng(seed: number): () => number {
@@ -44,6 +52,8 @@ function step(l: Layout, r: () => number): Layout {
       groupsOf(l.root).some((g) => l.workspaces[g.workspaceId]!.tabs.includes(t)),
     ),
   );
+  const pane = pick(groups.flatMap((g) => shownTabs(l.workspaces[g.workspaceId]!))).id;
+  const edge = pick(['left', 'right', 'top', 'bottom'] as const);
   const intents: Intent[] = [
     'open',
     'open',
@@ -52,11 +62,8 @@ function step(l: Layout, r: () => number): Layout {
     'group',
     'beside',
     { type: 'drop-tab', groupId: pick(groups).id, index: Math.floor(r() * 4) },
-    {
-      type: 'drop-edge',
-      groupId: pick(groups).id,
-      edge: pick(['left', 'right', 'top', 'bottom'] as const),
-    },
+    { type: 'split', tabId: pane, edge },
+    { type: 'split', tabId: pane, edge },
   ];
   switch (Math.floor(r() * 11)) {
     case 0:
@@ -70,8 +77,10 @@ function step(l: Layout, r: () => number): Layout {
     case 4: {
       const home = Object.values(l.workspaces).find((w) => w.tabs[0]!.id === tab.id);
       if (home) return l;
-      return r() < 0.5 && !findSubject(l, tab.ref)
-        ? moveTab(l, tab.id, { groupId: pick(groups).id, edge: 'right' })
+      const how = r();
+      if (how < 0.2) return moveToNewGroup(l, tab.id);
+      return how < 0.6
+        ? moveTab(l, tab.id, { tabId: pane, edge })
         : moveTab(l, tab.id, { groupId: pick(groups).id, index: Math.floor(r() * 4) });
     }
     case 5: {

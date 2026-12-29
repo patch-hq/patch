@@ -4740,7 +4740,8 @@ function recordingHandlers(): ShortcutHandlers {
     },
     onSplitPane: () => {
       record('splitPane')();
-      useLayoutStore.getState().split();
+      const layout = useLayoutStore.getState();
+      layout.splitTab(focusedTab(layout).id, 'right');
     },
     onBack: record('back'),
     onForward: record('forward'),
