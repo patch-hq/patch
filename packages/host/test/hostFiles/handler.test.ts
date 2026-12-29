@@ -37,7 +37,14 @@ import { handleHostFilesRequest, type HostFilesDeps } from '../../src/hostFiles/
 import { MAX_PROJECT_PLACES } from '../../src/hostFiles/places.js';
 
 /** What a test does to the disk in the middle of an operation: `act`, once `calls` calls of `name` have answered. */
-const midway = vi.hoisted(() => ({ name: '', calls: 0, act: (): void => undefined }));
+const midway = vi.hoisted(() => ({
+  name: '',
+  calls: 0,
+  act: (): void => undefined,
+  answered(name: string): void {
+    if (this.name === name && --this.calls === 0) this.act();
+  },
+}));
 
 vi.mock('node:fs/promises', async (original) => {
   const actual = await original<typeof import('node:fs/promises')>();
@@ -45,7 +52,7 @@ vi.mock('node:fs/promises', async (original) => {
     <A extends unknown[], R>(name: string, call: (...args: A) => Promise<R>) =>
     async (...args: A): Promise<R> => {
       const answer = await call(...args);
-      if (midway.name === name && --midway.calls === 0) midway.act();
+      midway.answered(name);
       return answer;
     };
   return {
@@ -53,6 +60,18 @@ vi.mock('node:fs/promises', async (original) => {
     rename: vi.fn(actual.rename),
     realpath: watched('realpath', actual.realpath),
     open: watched('open', actual.open),
+  };
+});
+
+vi.mock('../../src/openedFile.js', async (original) => {
+  const actual = await original<typeof import('../../src/openedFile.js')>();
+  return {
+    ...actual,
+    isOpenAt: (fd: number, realPath: string) => {
+      const answer = actual.isOpenAt(fd, realPath);
+      midway.answered('isOpenAt');
+      return answer;
+    },
   };
 });
 
@@ -671,9 +690,12 @@ describe('asked by an agent', () => {
         n,
         lstatSync(at(folder, n)).isFile() ? readFileSync(at(folder, n), 'utf8') : '',
       ]);
-    /** Runs what is asked, and puts the link there once `calls` calls of `name` have answered. */
+    /**
+     * Runs what is asked, and puts the link there once `calls` calls of `name` have answered. Whenever that is,
+     * what the link leads to is neither shown nor touched.
+     */
     const flippedAfter = async (
-      name: 'realpath' | 'open',
+      name: 'realpath' | 'open' | 'isOpenAt',
       calls: number,
       { path, to, ...rest }: Named,
     ) => {
@@ -682,8 +704,11 @@ describe('asked by an agent', () => {
         symlinkSync(at('private'), at('work'));
       };
       Object.assign(midway, { name, calls, act });
+      const before = tree('private');
       const res = await run({ ...rest, path: at(path!), ...(to && { to: at(to) }) });
       expect(lstatSync(at('work')).isSymbolicLink()).toBe(true);
+      expect(JSON.stringify(res)).not.toMatch(/only-in-private|"private"|cHJpdmF0ZQ/);
+      expect(tree('private')).toEqual(before);
       return res;
     };
     const ops: Named[] = [
@@ -704,23 +729,14 @@ describe('asked by an agent', () => {
       { op: 'rename', path: 'repo/plain.md', to: 'work/moved' },
     ];
 
-    it.each(ops)('$op $path does nothing, once its path was judged', async (asked) => {
-      const before = tree('private');
-      const res = await flippedAfter('realpath', asked.to === undefined ? 1 : 2, asked);
+    const refused = (res: Response) => {
       expect(res).toMatchObject({
         ok: false,
         error: { code: 'conflict', message: expect.stringContaining('no longer leads to') },
       });
-      expect(JSON.stringify(res)).not.toContain('private"');
-      expect(tree('private')).toEqual(before);
       expect(tree('work.was').map(([name]) => name)).toEqual(['empty', 'f', 'only-in-work']);
-    });
-
-    it.each(ops)('$op $path stays with the one it opened', async (asked) => {
-      const before = tree('private');
-      const res = await flippedAfter('open', 1, asked);
-      expect(JSON.stringify(res)).not.toMatch(/only-in-private|"private"|cHJpdmF0ZQ/);
-      expect(tree('private')).toEqual(before);
+    };
+    const stayed = (asked: Named, res: Response) => {
       if (['read', 'tail'].includes(asked.op)) expect(res.content).toBe(SAFE);
       if (asked.op === 'list') {
         expect(res.entries!.map((e) => e.name)).toEqual(['empty', 'f', 'only-in-work']);
@@ -728,6 +744,21 @@ describe('asked by an agent', () => {
       if (asked.op === 'create' || asked.op === 'mkdir') {
         expect(existsSync(at('work.was', 'made'))).toBe(true);
       }
+    };
+
+    it.each(ops)('$op $path does nothing, once its path was judged', async (asked) => {
+      refused(await flippedAfter('realpath', asked.to === undefined ? 1 : 2, asked));
+    });
+
+    it.each(ops)('$op $path, opened but not yet looked at', async (asked) => {
+      const res = await flippedAfter('open', 1, asked);
+      // Linux says where it is only after the open, when one moved since looks like one reached by a link.
+      if (process.platform === 'darwin') stayed(asked, res);
+      else refused(res);
+    });
+
+    it.each(ops)('$op $path stays with the one it opened and found in place', async (asked) => {
+      stayed(asked, await flippedAfter('isOpenAt', 1, asked));
     });
   });
 

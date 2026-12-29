@@ -561,18 +561,22 @@ export class Registry {
    * Whether a live credential may bind `publicKey`. The key on record always
    * may. A surface with none takes one only from a fresh credential (or during
    * the upgrade's grace), so an old copy of a credential cannot make itself
-   * renewable with a key of its own.
+   * renewable with a key of its own. Hardware's never ran out to begin with, so
+   * it takes the first key shown, however long ago the device was set up.
    */
   surfaceBindAllows(
     claims: { surfaceId: string; issuedAt: number },
     publicKey: string,
     nowSec: number,
   ): boolean {
-    if (!this.getSurface(claims.surfaceId)) return false;
+    const row = this.getSurface(claims.surfaceId);
+    if (!row) return false;
     const proved = this.getSurfaceCredentials(claims.surfaceId)?.devicePublicKey;
     if (proved !== undefined) return proved === publicKey;
     return (
-      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || nowSec < this.keyBindingGraceUntil
+      isDeviceSurfaceKind(row.surfaceKind) ||
+      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS ||
+      nowSec < this.keyBindingGraceUntil
     );
   }
 
@@ -583,13 +587,13 @@ export class Registry {
     this.setSurfaceCredentials(surfaceId, { ...held, devicePublicKey: publicKey });
   }
 
-  /** This surface's app signed a challenge with `publicKey` as it connected: it is held to that until it pairs again. */
+  /** This surface signed with `publicKey` as it connected or called: it is held to that until it pairs again. */
   recordProvenKey(surfaceId: string, publicKey: string): void {
     this.recordSurfaceKey(surfaceId, publicKey);
     if (!this.proving.has(surfaceId)) this.setProving([...this.proving, surfaceId]);
   }
 
-  /** Whether a person's rights need proof of this surface's key: its app has given it before. */
+  /** Whether this surface's rights need proof of its key: it has given it before. */
   mustProveKey(surfaceId: string): boolean {
     return this.proving.has(surfaceId);
   }

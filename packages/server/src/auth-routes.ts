@@ -59,6 +59,7 @@ import {
   senderOf,
   type AuthedCaller,
 } from './caller/caller.js';
+import { proofOf, requestUnproved } from './caller/device-proof.js';
 import { authed, called, surfaceAuthed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
@@ -801,16 +802,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const accountPrivateKey = deps.registry.getAccountPrivateKey();
       const account = deps.registry.getAccount();
       if (!account || !accountPrivateKey) return reply.code(403).send({ error: 'no account' });
-      if (!deps.registry.surfaceBindAllows(auth, parsed.data.publicKey, Math.floor(now() / 1000))) {
+      const credential = (req.headers.authorization ?? '').slice('Bearer '.length).trim();
+      const nowSec = Math.floor(now() / 1000);
+      if (!deps.registry.surfaceBindAllows(auth, parsed.data.publicKey, nowSec)) {
         deps.logger.warn({ surfaceId: auth.surfaceId }, 'device key refused: binding is closed');
         return reply.code(403).send({ error: 'this credential cannot bind a new device key' });
       }
       const result = await bindDeviceKey({
         ...parsed.data,
-        credential: (req.headers.authorization ?? '').slice('Bearer '.length).trim(),
+        credential,
         userPublicKey: account.userPublicKey,
         userPrivateKey: accountPrivateKey,
-        now: Math.floor(now() / 1000),
+        now: nowSec,
       });
       if (!result.ok) {
         deps.logger.warn(
@@ -820,6 +823,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(403).send({ error: result.reason });
       }
       deps.registry.recordSurfaceKey(result.surfaceId, parsed.data.publicKey);
+      // A screen or TV that signs its calls is held to the key from this one on.
+      const bound = { surface_id: auth.surfaceId, surface_kind: auth.surfaceKind };
+      requestUnproved(deps.registry, bound, credential, proofOf(req), nowSec);
       deps.logger.info({ surfaceId: result.surfaceId }, 'device key bound');
       return reply.code(200).send({ credential: result.credential });
     }),
