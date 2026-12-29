@@ -49,6 +49,12 @@ export function loadLinkSecret(secrets: SealedStore): Buffer {
   return secret;
 }
 
+export function refusalCode(
+  refused: Extract<ArtifactAccess, { refused: string }>['refused'],
+): string {
+  return refused === 'unauthenticated' ? refused : `link_${refused}`;
+}
+
 export function artifactPath(chatId: string, artifactId: string): string {
   return `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}`;
 }

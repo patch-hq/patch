@@ -277,6 +277,7 @@ export const ROUTES = {
   ),
   'GET /api/chats/:chatId/artifact/:artifactId': 'public',
   'GET /api/chats/:chatId/artifact/:artifactId/storage': 'public',
+  'POST /api/chats/:chatId/artifact/:artifactId/storage': 'public',
   'PUT /api/chats/:chatId/artifact/:artifactId/storage': 'public',
   'POST /api/captures': ['account'],
   'GET /api/pads': ['account'],
