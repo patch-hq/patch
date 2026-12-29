@@ -92,7 +92,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       # Nothing here builds the phone app.
       - run: pnpm install --frozen-lockfile --filter='!@patch/mobile'
       # Only builds are in this cache, never a test's result, and it lives as long
@@ -337,7 +337,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - *java
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       # As release.yml § android does. Left to Gradle, a download that arrives as a corrupt zip
       # fails the job.
@@ -407,7 +407,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:

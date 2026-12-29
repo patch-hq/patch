@@ -42,7 +42,7 @@ runs:
         sudo chmod 600 /mnt/ci-extra.swap
         sudo mkswap /mnt/ci-extra.swap
         sudo swapon /mnt/ci-extra.swap
-    - run: corepack enable
+    - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       shell: bash
     - run: pnpm install --frozen-lockfile ${{ inputs.phone != 'true' && '--filter=!@patch/mobile' || '' }}
       shell: bash
