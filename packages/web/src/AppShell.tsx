@@ -29,6 +29,7 @@ import { ToolsPanel } from './components/ToolsPanel.js';
 import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { ColumnDivider } from './components/ColumnDivider.js';
+import { HostStrainBanner } from './components/HostStrainBanner.js';
 import { OfflineLine } from './components/OfflineLine.js';
 import { UpdateNeededBanner } from './components/UpdateNeededBanner.js';
 import { TimersBar } from './components/TimersBar.js';
@@ -597,6 +598,7 @@ export function AppShell(): JSX.Element {
   return (
     <div className={`app-shell${zen ? ' zen' : ''}`} data-testid="app-shell">
       <OfflineLine chatId={focusedChat} />
+      <HostStrainBanner chatId={focusedChat} />
       <UpdateNeededBanner />
       <TimersBar />
       <CardsBar />

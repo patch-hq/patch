@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { groupProcesses, parseMeminfo, sustainedLag } from '../src/healthReport.js';
+import {
+  createHealthSampler,
+  groupProcesses,
+  parseMeminfo,
+  sustainedLag,
+} from '../src/healthReport.js';
 
 describe('parseMeminfo', () => {
   it('reads memory and swap in bytes', () => {
@@ -42,5 +47,16 @@ describe('sustainedLag', () => {
   });
   it('reports lag that lasted two windows', () => {
     expect(sustainedLag(1800, 2500)).toBe(1800);
+  });
+});
+
+describe('createHealthSampler', () => {
+  it('reports the disk the host keeps its work on', async () => {
+    const sampler = createHealthSampler();
+    const sample = await sampler.sample();
+    sampler.stop();
+    expect(sample.diskTotalBytes).toBeGreaterThan(0);
+    expect(sample.diskFreeBytes).toBeGreaterThanOrEqual(0);
+    expect(sample.diskFreeBytes).toBeLessThanOrEqual(sample.diskTotalBytes!);
   });
 });

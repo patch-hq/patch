@@ -66,4 +66,41 @@ test.describe('queued message promote (↑)', () => {
     // The settled turn above them never moved.
     await expect(page.getByTestId('msg').first()).toContainText('the running turn');
   });
+
+  test('↑ goes while the host is away, its hover outline with it, and comes back after', async ({
+    page,
+  }) => {
+    const deliver = (delivery: object): Promise<void> =>
+      page.evaluate((d) => {
+        const { applyEvent } = (
+          window as unknown as { __store: { getState(): { applyEvent(e: unknown): void } } }
+        ).__store.getState();
+        for (const [localId, message, queueSeq] of [
+          ['q-first', 'first queued turn', 1],
+          ['q-second', 'second queued turn', 2],
+        ]) {
+          applyEvent({
+            type: 'chat.queued',
+            chatId: 'chat_queued',
+            localId,
+            message,
+            queueSeq,
+            delivery: d,
+          });
+        }
+      }, delivery);
+    await page.goto(QUEUED);
+    await page.getByTestId('queued-promote').nth(1).hover();
+    await expect(page.locator('[data-queue-scope]')).toHaveCount(2);
+
+    await deliver({ when: 'held', reason: 'host_away', since: 1 });
+    await expect(page.getByTestId('queued-promote')).toHaveCount(0);
+    await expect(page.locator('[data-queue-scope]')).toHaveCount(0);
+    await expect(page.getByTestId('queued-edit')).toHaveCount(2);
+    await expect(page.getByTestId('queued-remove')).toHaveCount(2);
+
+    await page.mouse.move(0, 0);
+    await deliver({ when: 'tool', since: 2 });
+    await expect(page.getByTestId('queued-promote')).toHaveCount(2);
+  });
 });

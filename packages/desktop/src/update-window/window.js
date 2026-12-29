@@ -21,9 +21,9 @@ function run([folder, state]) {
   win.titlebarAppearsTransparent = true;
   win.level = $.NSFloatingWindowLevel;
 
+  // A WKScriptMessageHandler, undeclared: that protocol cannot be looked up from a script.
   ObjC.registerSubclass({
     name: 'PatchUpdateWindowMessages',
-    protocols: ['WKScriptMessageHandler'],
     methods: {
       'userContentController:didReceiveScriptMessage:': {
         types: ['void', ['id', 'id']],

@@ -10,7 +10,9 @@ import {
   stripMarkdown,
   type ChatPermissionResponseEvent,
   type ChatSummary,
+  type NotifyActions,
   type NotifyEvent,
+  type WaitingAsk,
   type WireEvent,
 } from '@patch/wire';
 import type { ChatState } from '../chat-state.js';
@@ -45,6 +47,15 @@ function shownName(row: ChatSummary): string {
 
 const noticeOf = (row: ChatSummary, line: string, first: boolean): string =>
   `${shownName(row)}${first ? '' : ' still'} needs you: ${line}`;
+
+/**
+ * The answers `ask` may be given beside `notice`, the words said of it. An approval counts only on words that say
+ * all of the request, so the chat's name must not change how it reads.
+ */
+function answersFor(ask: Ask, notice: string): { actions?: NotifyActions } {
+  const altered = ask.actions?.kind === 'permission' && stripMarkdown(notice) !== notice;
+  return ask.actions && !altered ? { actions: ask.actions } : {};
+}
 
 /**
  * Whether an approval given from a notification may count. Anyone who has a phone's push token can send it one, so
@@ -88,6 +99,21 @@ export class NeedsYouNotifier {
 
   close(): void {
     this.schedule.close();
+  }
+
+  /** What each chat that needs the user is asking first, in the words an answer given outside the chat goes with. */
+  async waitingAsks(): Promise<WaitingAsk[]> {
+    const asks = await Promise.all(
+      this.schedule.chatIds().map(async (chatId): Promise<WaitingAsk[]> => {
+        const row = this.deps.chats.held(chatId);
+        if (!this.waiting(row)) return [];
+        const [ask] = openAsks(row, await this.deps.openRequests(chatId, row));
+        if (ask === undefined) return [];
+        const notice = noticeOf(row, ask.line, true);
+        return [{ chatId, line: ask.line, notice, ...answersFor(ask, notice) }];
+      }),
+    );
+    return asks.flat();
   }
 
   /** The chat frames the server has applied: each says whether its chat needs the user now. */
@@ -161,8 +187,6 @@ export class NeedsYouNotifier {
   private push(row: ChatSummary, asks: Ask[], lead: Ask, first: boolean): void {
     const more = asks.length > 1 ? `, and ${asks.length - 1} more` : '';
     const message = `${noticeOf(row, lead.line, first)}${more}`;
-    // The name must not change how the request after it reads.
-    const altered = lead.actions?.kind === 'permission' && stripMarkdown(message) !== message;
     const event: NotifyEvent = {
       type: 'notify',
       chatId: row.chatId,
@@ -170,7 +194,7 @@ export class NeedsYouNotifier {
       priority: 'normal',
       needsYou: true,
       message,
-      ...(lead.actions && !altered ? { actions: lead.actions } : {}),
+      ...answersFor(lead, message),
       ...(lead.cardId ? { cardId: lead.cardId } : {}),
     };
     if (first) this.deps.bell(event);

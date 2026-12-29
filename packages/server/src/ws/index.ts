@@ -47,6 +47,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     hostLink,
     connections,
     ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),
+    ...(deps.hostStrain ? { strain: deps.hostStrain } : {}),
   });
   const refuseAway = makeRefuseAway(registry, chatState);
   const calls: CallRelay = new CallRelay({
