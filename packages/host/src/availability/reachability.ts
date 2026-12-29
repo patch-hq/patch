@@ -28,6 +28,19 @@ const TRANSIENT_ERRNO = new Set([
 const CONNECTION_WORDS =
   /\b(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPIPE)\b|connection (refused|reset|error)|fetch failed|socket hang up|network (error|is unreachable)/i;
 
+/** A failure of this machine's own files (a lock, a config, a missing path): the network has no part in it, whatever a probe says. */
+const LOCAL_FILE_FAILURE =
+  /^E(NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|NOTEMPTY|ROFS|MFILE|NFILE|NOSPC)\b/;
+
+export function localFileFailure(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { code?: unknown }).code;
+  return (
+    (typeof code === 'string' && LOCAL_FILE_FAILURE.test(code)) ||
+    LOCAL_FILE_FAILURE.test(err.message)
+  );
+}
+
 /** Does a failure name a cause that passes by itself: the provider's own 5xx/overload, an errno, or an abort nobody asked for? */
 export function passingCause(err: unknown): boolean {
   if (err instanceof TurnFailedError && err.passing) return true;
@@ -110,6 +123,7 @@ export class ProviderReachability {
    * to Q1) or not (the caller fails it: this owner has no say).
    */
   async noteFailure(origin: string, err: unknown): Promise<boolean> {
+    if (localFileFailure(err)) return false;
     const reachable = await this.o.reachable(origin);
     if (reachable && !passingCause(err)) return false;
     const message = err instanceof Error ? err.message : String(err);
