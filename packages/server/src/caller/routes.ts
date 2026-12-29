@@ -2,8 +2,10 @@
 // route pattern; the value is the scopes that open it (a caller needs any one),
 // or `'public'` for a route that takes no caller and checks the request itself:
 // a signed link, a webhook secret, a pairing code, a socket that authenticates
-// in its first frame, the local admin token, the diag token, static files,
-// health.
+// in its first frame, the diag token, static files, health.
+//
+// `'local'` is for the server's administrator, on the server's own machine with
+// its local-admin secret. The authority checks both, and no agent may ask.
 //
 // An entry ending in `/*` also covers every route registered beneath it (the
 // files of a static directory).
@@ -93,7 +95,7 @@ export interface AgentRoute {
   scopes: readonly Scope[];
   agent: AgentStance;
 }
-export type RouteAccess = readonly Exclude<Scope, 'host'>[] | AgentRoute | 'public';
+export type RouteAccess = readonly Exclude<Scope, 'host'>[] | AgentRoute | 'public' | 'local';
 
 const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   scopes,
@@ -107,7 +109,7 @@ export const ROUTES = {
   // Signing in, pairing and credentials
   'POST /api/auth/push/register': ['account'],
   'DELETE /api/auth/push/register': ['account'],
-  'POST /api/auth/account': 'public',
+  'POST /api/auth/account': 'local',
   'POST /api/auth/pair/start': agent(['mint'], pairDevice),
   'POST /api/auth/pair/complete': 'public',
   'POST /api/auth/renew': 'public',
@@ -118,8 +120,9 @@ export const ROUTES = {
   'GET /api/auth/signin/:id/state': 'public',
   'POST /api/auth/signin/:id/cancel': 'public',
   'POST /api/auth/signin/:id/redeem': 'public',
-  'POST /api/auth/local/credential': 'public',
-  'POST /api/auth/local/recover': 'public',
+  'POST /api/auth/local/credential': 'local',
+  'POST /api/auth/local/pair': 'local',
+  'POST /api/auth/local/recover': 'local',
   'GET /api/auth/signin/pending': ['account'],
   'POST /api/auth/signin/:id/approve': agent(['mint'], approveSignIn),
   'POST /api/auth/signin/:id/deny': ['account'],

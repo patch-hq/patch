@@ -19,6 +19,8 @@ export interface Peer {
   address: string;
   /** `direct`: the remote itself. `proxy`: a proxy on this machine spoke for it. `relay`: it came through the relay tunnel. */
   kind: 'direct' | 'proxy' | 'relay';
+  /** A direct remote on the server's own machine. A proxy there that adds no forwarding header reads the same. */
+  here?: true;
   /** Through the relay: the tunnel's own id for the device (`signedIn`). */
   device?: string;
 }
@@ -65,17 +67,19 @@ function forwardedAddress(headers: IncomingHttpHeaders, header: string): string 
 }
 
 /**
- * `remote` is the socket's remote address, undefined for a Unix socket. Only a
- * remote on this machine can be a proxy or the relay tunnel; from anyone else
- * every forwarding header and the relay marker are the caller's own words and
- * are not read.
+ * `remote` is the socket's remote address, undefined for a Unix socket, and
+ * `own` the server's end of it: they are equal when this machine calls itself.
+ * Only a remote on this machine can be a proxy or the relay tunnel; from anyone
+ * else every forwarding header and the relay marker are the caller's own words
+ * and are not read.
  */
 export function peerOf(
   remote: string | undefined,
   headers: IncomingHttpHeaders,
   trustedProxy: TrustedProxy,
+  own?: string,
 ): Peer {
-  if (remote !== undefined && !isLoopbackAddress(remote))
+  if (remote !== undefined && remote !== own && !isLoopbackAddress(remote))
     return { address: remote, kind: 'direct' };
   const marker = headers[RELAY_MARKER.name];
   if (typeof marker === 'string' && sameSecret(marker, RELAY_MARKER.value)) {
@@ -88,7 +92,7 @@ export function peerOf(
   }
   const local = remote ?? 'unix';
   if (!FORWARDING_HEADERS.some((h) => headers[h] !== undefined)) {
-    return { address: local, kind: 'direct' };
+    return { address: local, kind: 'direct', here: true };
   }
   const named = trustedProxy === 'none' ? undefined : forwardedAddress(headers, trustedProxy);
   return { address: named ?? local, kind: 'proxy' };
@@ -103,9 +107,4 @@ export function peerOf(
 export function callerKey(peer: Peer): string {
   const key = `${peer.kind}|${peer.address}`;
   return peer.device === undefined ? key : `${key}|${peer.device}`;
-}
-
-/** The caller is a program on the server's own machine, so `localhost` there is this server. */
-export function peerIsHere(peer: Peer): boolean {
-  return peer.kind === 'direct' && isLoopbackAddress(peer.address);
 }
