@@ -26,7 +26,7 @@ import { useMemoriesStore } from '../../stores/memoriesStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { problemText, reworded, useLoadView, useScreenLoad } from '@patch/client';
+import { problemText, reworded, useRetryView, useScreenLoad } from '@patch/client';
 import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, LoadLine, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { confirmDestructive } from '../../lib/dialogs';
@@ -78,14 +78,13 @@ function useMemories(query: string, type: MemoryTypeFilter, scope: string) {
       setMore(false);
     }
   };
-  const view = useLoadView({
-    hasValue: pages !== null,
-    pending: error === null,
-    error,
-  });
+  const { view, retry } = useRetryView(
+    { hasValue: pages !== null, pending: error === null, error },
+    () => setAttempt((n) => n + 1),
+  );
   return {
     view,
-    retry: () => setAttempt((n) => n + 1),
+    retry,
     moreError,
     loaded: pages !== null,
     entries,

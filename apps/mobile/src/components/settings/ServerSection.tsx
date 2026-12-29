@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { formatBytes, type ServerInfo } from '@patch/wire';
-import { SERVER_LACKS_IT, useLoadView, type LoadView } from '@patch/client';
+import { SERVER_LACKS_IT, useRetryView, type LoadView } from '@patch/client';
 import { ApiError, api } from '../../api/rest';
 import { loadCachedServerInfo, saveCachedServerInfo } from '../../lib/serverInfoCache';
 import { ErrorLine, LoadLine, ValueRow } from './ui';
@@ -18,21 +18,25 @@ function useServerInfo(): {
   const [error, setError] = React.useState<Error | null>(null);
   const [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
+    let live = true;
     setError(null);
-    api
-      .server()
-      .then((fresh) => {
+    api.server().then(
+      (fresh) => {
+        if (!live) return;
         setInfo(fresh);
         saveCachedServerInfo(fresh);
-      })
-      .catch((e: Error) => setError(e));
+      },
+      (e: Error) => live && setError(e),
+    );
+    return () => {
+      live = false;
+    };
   }, [attempt]);
-  const view = useLoadView({
-    hasValue: info !== undefined,
-    pending: error === null,
-    error: error?.message ?? null,
-  });
-  return { info, error, view, retry: () => setAttempt((n) => n + 1) };
+  const { view, retry } = useRetryView(
+    { hasValue: info !== undefined, pending: error === null, error: error?.message ?? null },
+    () => setAttempt((n) => n + 1),
+  );
+  return { info, error, view, retry };
 }
 
 export function ServerInfoRows(): React.ReactElement | null {

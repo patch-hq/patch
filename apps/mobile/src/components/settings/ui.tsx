@@ -4,7 +4,7 @@
 // control on the right. Every page composes these so a control reads the same
 // wherever it appears — one button shape, one row, one field, one error line.
 
-import { usePreferencesStore, useLoadView, waitWords } from '@patch/client';
+import { usePreferencesStore, useRetryView, waitWords } from '@patch/client';
 import type { LoadView, SettingsResponse } from '@patch/client';
 import React from 'react';
 import { Pressable, Switch, Text, TextInput, View, type ViewInstance } from 'react-native';
@@ -510,11 +510,10 @@ export function WithSettings({
   const shared = usePreferencesStore((s) => s.shared);
   const details = usePreferencesStore((s) => s.details);
   const error = usePreferencesStore((s) => s.error);
-  const view = useLoadView({
-    hasValue: Boolean(details && preferences),
-    pending: error === null,
-    error,
-  });
+  const { view, retry } = useRetryView(
+    { hasValue: Boolean(details && preferences), pending: error === null, error },
+    usePreferencesStore.getState().retry,
+  );
   if (details && preferences)
     return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
   return (
@@ -523,7 +522,7 @@ export function WithSettings({
         view={view}
         testID={view === 'failed' ? `${testID}-error` : `${testID}-loading`}
         failed={`Couldn’t load settings: ${error}`}
-        onRetry={() => void usePreferencesStore.getState().load()}
+        onRetry={retry}
       />
     </View>
   );

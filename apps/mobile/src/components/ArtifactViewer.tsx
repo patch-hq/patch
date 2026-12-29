@@ -28,7 +28,7 @@ import { PageAskBar } from './PageAskBar';
 import { ArtifactSharePanel } from './ArtifactSharePanel';
 import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
-import { asksForLink, pageAskIn, pageLink, useLoadView, usePageAsks } from '@patch/client';
+import { asksForLink, pageAskIn, pageLink, useRetryView, usePageAsks } from '@patch/client';
 import { NotLoaded } from './NotLoaded';
 import { errorCopy } from '@patch/wire';
 import {
@@ -234,12 +234,14 @@ function ArtifactBody({
 }): React.ReactElement {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const message = error ?? loadError;
-  const view = useLoadView({
-    hasValue: !!source && loadError === null,
-    pending: message === null,
-    error: message === null ? null : `Could not load this file: ${message}`,
-  });
-  const retry = (): void => useArtifactViewerStore.setState({ rev: rev + 1 });
+  const { view, retry } = useRetryView(
+    {
+      hasValue: !!source && loadError === null,
+      pending: message === null,
+      error: message === null ? null : `Could not load this file: ${message}`,
+    },
+    () => useArtifactViewerStore.setState({ rev: rev + 1 }),
+  );
   if (view === 'failed' || view === 'waiting' || view === 'slow') {
     return (
       <View testID={view === 'failed' ? 'artifact-viewer-error' : 'artifact-viewer-waiting'}>

@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { searchNote, useLinkDown, useLoadView } from '@patch/client';
+import { searchNote, useLinkDown, useRetryView } from '@patch/client';
 import { focusedChatId } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -16,8 +16,11 @@ import { useChatSearch } from './useChatSearch.js';
 export function ChatSearchResults({ query }: { query: string }): JSX.Element {
   const exclude = useUiStore((s) => s.searchExclude);
   const toggle = useUiStore((s) => s.toggleSearchExclude);
-  const { response, loading, error, retry } = useChatSearch(query, exclude);
-  const view = useLoadView({ hasValue: response !== null, pending: loading, error });
+  const { response, loading, error, retry: ask } = useChatSearch(query, exclude);
+  const { view, retry } = useRetryView(
+    { hasValue: response !== null, pending: loading, error },
+    ask,
+  );
   const focused = useLayoutStore(focusedChatId);
   const held = searchNote(error, useLinkDown(), loading);
   return (
