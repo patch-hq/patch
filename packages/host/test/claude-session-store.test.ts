@@ -88,6 +88,11 @@ describe('where to reopen a conversation without the messages refused at its end
     expect(pointBefore([], ['u2'])).toBeUndefined();
   });
 
+  it('is not said to be nowhere when what came before them is missing', () => {
+    const [, , refused, error] = line(...answered, ['u2', 'user'], ['e2', 'assistant', refusal]);
+    expect(pointBefore([refused!, error!], ['u2'])).toBeUndefined();
+  });
+
   it('looks past what a subagent wrote', () => {
     const entries = [
       ...line(...answered, ['u2', 'user'], ['e2', 'assistant', refusal]),

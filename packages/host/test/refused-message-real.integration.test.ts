@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveClaudeExecutable } from '../src/claudeExecutable.js';
 import { Daemon } from '../src/chatRunner.js';
 import { CodexBackend } from '../src/codexBackend.js';
 import { CodexClient } from '../src/codexClient.js';
@@ -25,7 +26,6 @@ import {
   testAccountState,
   withAvailability,
 } from '../src/testingAccountService.js';
-import { REAL_CLAUDE_SKIP_REASON, realClaudeEnabled } from './helpers/real-claude.js';
 import { endRunners } from './helpers/runners.js';
 import { startFakeResponsesEndpoint } from './helpers/fakeResponsesEndpoint.js';
 
@@ -107,92 +107,94 @@ async function startMessagesApi(last: string) {
 const times = (word: string, said: string | undefined): number =>
   (said ?? '').split(word).length - 1;
 
-describe.skipIf(!realClaudeEnabled())(
-  `a message a spent account refused, on real Claude Code (opt-in: ${REAL_CLAUDE_SKIP_REASON})`,
-  () => {
-    function host(baseUrl: string) {
-      const home = tempDir('patch-refused-');
-      const folder = tempDir('patch-refused-f-');
-      const real = createRealSdkBackend();
-      const onApi = (o: SdkRunOptions): SdkRunOptions => ({
-        ...o,
-        oauthAccessToken: '',
-        modelEndpoint: { baseUrl, key: o.accountId! },
-      });
-      const ranOn: Array<string | undefined> = [];
-      const turnsDir = join(home, 'turns');
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore: createMetaStore(home),
-        sdkBackend: {
-          run: (o) => real.run(onApi(o)),
-          openChatSession: (o) => real.openChatSession(onApi(o)),
-        },
-        ...withAvailability(
-          fakeAccountService({
-            resolveCredential: async (_model, turn) => {
-              ranOn.push(turn?.chosenAccountId);
-              return { ok: true as const, accessToken: 'tok', accountId: turn?.chosenAccountId };
-            },
-            label: (id) => id,
-            spent: (id) => ({ spent: id === 'a1' }),
-          }),
-          {
-            state: testAccountState(['a1', 'a2'], { now: () => Date.now() }),
-            now: () => Date.now(),
-          },
-        ),
-        durableTurns: {
-          turnsDir,
-          secret: Buffer.from('a test secret'),
-          runner: {
-            command: process.execPath,
-            args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
-          },
-        },
-        emit: () => undefined,
-        logger: pino({ level: 'silent' }),
-        now: () => Date.now(),
-        generateChatId: () => 'chat-1',
-      });
-      cleanups.push(async () => {
-        await daemon.sessionTurns.closeAll('shutdown');
-        await endRunners(turnsDir);
-      });
-      const send = async (message: string, localId: string) => {
-        const chatId =
-          daemon.chatState.get('chat-1')?.chatId ?? (await daemon.spawner.spawn({ folder }));
-        await daemon.intake.sendInput({ chatId, message, localId });
-        await vi.waitFor(() => expect(daemon.sessionTurns.isWorking(chatId)).toBe(false), 30_000);
-        expect(daemon.sessionTurns.owes(chatId)).toBe(false);
-      };
-      return { send, ranOn };
-    }
+// The one a host's turns run. The SDK's own is not: too old to say when it begins and ends a message.
+const installedClaude = resolveClaudeExecutable({
+  home: homedir(),
+  pathEnv: process.env['PATH'] ?? '',
+  override: process.env['CLAUDE_CODE_PATH'],
+});
+const onClaude = describe.skipIf(installedClaude === undefined);
 
-    it('is answered on the next account, read once, and so is what follows', async () => {
-      const api = await startMessagesApi('PLUM');
-      const { send, ranOn } = host(api.baseUrl);
-      await send('PEAR please', 'l1');
-      await send('PLUM please', 'l2');
-      expect(ranOn).toEqual(['a1', 'a2']);
-      expect(['PEAR', 'REPLY-1', 'PLUM'].map((w) => times(w, api.asked[1]))).toEqual([1, 1, 1]);
-      await send('FIG please', 'l3');
-      expect(['PEAR', 'PLUM', 'REPLY-2', 'FIG'].map((w) => times(w, api.asked[2]))).toEqual([
-        1, 1, 1, 1,
-      ]);
-    }, 90_000);
+onClaude('a message a spent account refused, on real Claude Code', () => {
+  function host(baseUrl: string) {
+    const home = tempDir('patch-refused-');
+    const folder = tempDir('patch-refused-f-');
+    const real = createRealSdkBackend();
+    const onApi = (o: SdkRunOptions): SdkRunOptions => ({
+      ...o,
+      oauthAccessToken: '',
+      modelEndpoint: { baseUrl, key: o.accountId! },
+    });
+    const ranOn: Array<string | undefined> = [];
+    const turnsDir = join(home, 'turns');
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: {
+        run: (o) => real.run(onApi(o)),
+        openChatSession: (o) => real.openChatSession(onApi(o)),
+      },
+      ...withAvailability(
+        fakeAccountService({
+          resolveCredential: async (_model, turn) => {
+            ranOn.push(turn?.chosenAccountId);
+            return { ok: true as const, accessToken: 'tok', accountId: turn?.chosenAccountId };
+          },
+          label: (id) => id,
+          spent: (id) => ({ spent: id === 'a1' }),
+        }),
+        { state: testAccountState(['a1', 'a2'], { now: () => Date.now() }), now: () => Date.now() },
+      ),
+      durableTurns: {
+        turnsDir,
+        secret: Buffer.from('a test secret'),
+        runner: {
+          command: process.execPath,
+          args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+        },
+      },
+      emit: () => undefined,
+      logger: pino({ level: 'silent' }),
+      now: () => Date.now(),
+      generateChatId: () => 'chat-1',
+    });
+    cleanups.push(async () => {
+      await daemon.sessionTurns.closeAll('shutdown');
+      await endRunners(turnsDir);
+    });
+    const send = async (message: string, localId: string) => {
+      const chatId =
+        daemon.chatState.get('chat-1')?.chatId ?? (await daemon.spawner.spawn({ folder }));
+      await daemon.intake.sendInput({ chatId, message, localId });
+      await vi.waitFor(() => expect(daemon.sessionTurns.isWorking(chatId)).toBe(false), 30_000);
+      expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+    };
+    return { send, ranOn };
+  }
 
-    it('is answered and read once when it was the first in the chat', async () => {
-      const api = await startMessagesApi('PEAR');
-      const { send, ranOn } = host(api.baseUrl);
-      await send('PEAR please', 'l1');
-      expect(ranOn).toEqual(['a1', 'a2']);
-      expect(times('PEAR', api.asked[0])).toBe(1);
-      await send('PLUM please', 'l2');
-      expect(['PEAR', 'REPLY-1', 'PLUM'].map((w) => times(w, api.asked[1]))).toEqual([1, 1, 1]);
-    }, 90_000);
-  },
-);
+  it('is answered on the next account, read once, and so is what follows', async () => {
+    const api = await startMessagesApi('PLUM');
+    const { send, ranOn } = host(api.baseUrl);
+    await send('PEAR please', 'l1');
+    await send('PLUM please', 'l2');
+    expect(ranOn).toEqual(['a1', 'a2']);
+    expect(['PEAR', 'REPLY-1', 'PLUM'].map((w) => times(w, api.asked[1]))).toEqual([1, 1, 1]);
+    await send('FIG please', 'l3');
+    expect(['PEAR', 'PLUM', 'REPLY-2', 'FIG'].map((w) => times(w, api.asked[2]))).toEqual([
+      1, 1, 1, 1,
+    ]);
+  }, 90_000);
+
+  it('is answered and read once when it was the first in the chat', async () => {
+    const api = await startMessagesApi('PEAR');
+    const { send, ranOn } = host(api.baseUrl);
+    await send('PEAR please', 'l1');
+    expect(ranOn).toEqual(['a1', 'a2']);
+    expect(times('PEAR', api.asked[0])).toBe(1);
+    await send('PLUM please', 'l2');
+    expect(['PEAR', 'REPLY-1', 'PLUM'].map((w) => times(w, api.asked[1]))).toEqual([1, 1, 1]);
+  }, 90_000);
+});
 
 const managedCodex = join(homedir(), '.patch/backends/codex/node_modules/.bin/codex');
 const realCodex =
