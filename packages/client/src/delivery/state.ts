@@ -1,6 +1,13 @@
 import { rowsStateOf } from '@patch/wire/rows';
-import { DELIVERY_WORDS, deliveryHostWords } from '@patch/wire';
-import { expiresAt, notSentDetail, notSentText, phaseOf, type QueueEntry } from '@patch/outbox';
+import { DELIVERY_WORDS, deliveryHostWords, errorCopy } from '@patch/wire';
+import {
+  expiresAt,
+  notSentDetail,
+  notSentLine,
+  notSentText,
+  phaseOf,
+  type QueueEntry,
+} from '@patch/outbox';
 import { useEffect, useMemo, useState } from 'react';
 import { useChatStore } from '../chat/store.js';
 import { useOutboxVersion } from '../changes/hooks.js';
@@ -127,6 +134,18 @@ export function deliveryStateOf(
   };
 }
 
+/** A message the chat refused after the server took it: not sent, for the reason the chat gave, with nothing in the outbox to send again. */
+export function refusedState(refused: { code: string; message: string }): DeliveryState {
+  const human = errorCopy.fromCode(refused, 'host');
+  return {
+    phase: 'notSent',
+    line: notSentLine(human.title.text),
+    detail: human.detail,
+    upload: null,
+    retryable: false,
+  };
+}
+
 /**
  * The id whose delivery a transcript entry shows: a retry still pending on it (the entry is the sent message it
  * re-runs), else the entry's own id while this device is still sending it or the server holds it.
@@ -158,9 +177,7 @@ export function useDeliveryState(
   const entry = useMemo(() => outbox.get(lane, localId), [lane, localId, v]);
   const chatStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
-  const queued = useChatStore(
-    (s) => rowsStateOf(s.timelines[chatId] ?? []).held.byKey.get(localId)?.queued === true,
-  );
+  const shown = useChatStore((s) => rowsStateOf(s.timelines[chatId] ?? []).held.byKey.get(localId));
   const status = useStatusLine(chatStatus);
   const hostName = useHostName(hostId);
   const sent = useUploadProgress((s) =>
@@ -191,5 +208,14 @@ export function useDeliveryState(
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, due - Date.now()) + 1);
     return () => clearTimeout(timer);
   }, [due]);
-  return deliveryStateOf(entry, queued || held, status, hostName, now, blocked, sent);
+  if (!entry && shown?.refused) return refusedState(shown.refused);
+  return deliveryStateOf(
+    entry,
+    shown?.queued === true || held,
+    status,
+    hostName,
+    now,
+    blocked,
+    sent,
+  );
 }

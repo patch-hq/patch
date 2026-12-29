@@ -14,7 +14,7 @@ export function GoalStripButton({ row }: { row: ChatRow }): React.ReactElement |
   const [open, setOpen] = React.useState(false);
   const set = row.goalSet;
   if (!set) return null;
-  const chip = goalChipOf(row, set);
+  const chip = goalChipOf(set);
   return (
     <>
       <Pressable

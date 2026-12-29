@@ -2,9 +2,16 @@ import { addressOrigin } from './pairing.js';
 
 const APP_SCHEME = 'patch://';
 
-/** The address that opens a chat on every surface, and in a message is a link to it (spec/14 § Message links). */
-export function chatLink(chatId: string): string {
-  return `${APP_SCHEME}chats/${encodeURIComponent(chatId)}`;
+/** The address that opens a chat on every surface, and in a message is a link to it (spec/14 § Message links); with a card, that decision card open. */
+export function chatLink(chatId: string, cardId?: string): string {
+  const link = `${APP_SCHEME}chats/${encodeURIComponent(chatId)}`;
+  return cardId === undefined ? link : `${link}?card=${encodeURIComponent(cardId)}`;
+}
+
+/** The decision card a link names (`?card=`), or null when it names none. */
+export function linkedCardId(href: string): string | null {
+  const id = /[?&]card=([^&#]+)/.exec(href)?.[1];
+  return id === undefined ? null : decodeURIComponent(id);
 }
 
 /**

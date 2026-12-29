@@ -24,6 +24,8 @@ const Entry = z
     runTs: z.number().optional(),
     /** A host-update entry: the host it is about; opening it goes to that host in Settings → Hosts. */
     hostId: z.string().min(1).optional(),
+    /** An ask's entry: the decision card Open chat opens. */
+    cardId: z.string().min(1).optional(),
     message: z.string(),
     importance: z.enum(['silent', 'normal', 'urgent']),
     deepLink: z.string().optional(),

@@ -26,7 +26,7 @@ import { WakeHoldBubble } from './timeline/WakeHoldBubble';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { radii, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
-import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
+import { CONTINUE_TEXT, needsYouWords, turnEndOffersContinue } from '@patch/wire';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
 const LIST_CONTENT_STYLE = { padding: LIST_PADDING, flexGrow: 1 } as const;
@@ -76,7 +76,9 @@ export function Transcript({
     showToBeginning,
     callOn,
     listProps,
+    waitingAt,
     goToNewest,
+    goToWaiting,
     goToBeginning,
   } = scroll;
   // Continue sits on the newest end only, and not while a turn is running (as on web).
@@ -140,7 +142,8 @@ export function Transcript({
     [chatId, highlightKey, colors.accentTint, working, lastEndId, onContinue, onAttemptAt],
   );
   return (
-    <>
+    // Its own box, so the scroll buttons sit on the transcript and not under the dock below it.
+    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
       <FlatList
         ref={listRef}
         style={{ flex: 1, opacity: settled ? 1 : 0 }}
@@ -216,9 +219,12 @@ export function Transcript({
         showDown={showScrollToBottom}
         showUp={showToBeginning}
         callOn={callOn}
+        request={row ? needsYouWords(row) : null}
+        waitingAt={waitingAt}
         onDown={goToNewest}
+        onWaiting={goToWaiting}
         onUp={goToBeginning}
       />
-    </>
+    </View>
   );
 }

@@ -113,7 +113,7 @@ describe('Composer slash commands', () => {
     expect(submitSpy).not.toHaveBeenCalled();
   });
 
-  it('with an open card the placeholder invites an answer', () => {
+  it('with a card open but folded the composer is the ordinary message box', () => {
     useChatStore.getState().hydrate([
       {
         ...useChatStore.getState().chats['c1']!,
@@ -122,9 +122,7 @@ describe('Composer slash commands', () => {
       } as never,
     ]);
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    expect(findHost(r.root, byType('TextInput')).props['placeholder']).toBe(
-      'Answer, or say what to change',
-    );
+    expect(findHost(r.root, byType('TextInput')).props['placeholder']).toBe('Message');
   });
 
   it('/loop arms a loop and sends nothing', async () => {

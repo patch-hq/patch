@@ -32,7 +32,9 @@ import { routerMock } from './stubs/expo-router';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import {
   isDictatedSend,
+  shownCards,
   useChatStore,
+  useDeckStore,
   usePresenceStore,
   useComposerDraftStore,
   usePreferencesStore,
@@ -939,5 +941,55 @@ describe('Composer — dictation never disturbs a pending attachment', () => {
     expect(pending).toHaveLength(1);
     expect(useComposerAttachmentStore.getState().byKey['c1'] ?? []).toHaveLength(0);
     sendMessageSpy.mockRestore();
+  });
+});
+
+describe('Composer — an option tapped while dictating (spec/15 § Decision cards)', () => {
+  it('ends the dictation and sends its words, with the typed ones, as the answer with that pick', async () => {
+    const { factory, sessions } = makeDictationFactory();
+    useChatStore.getState().hydrate([
+      {
+        chatId: 'c1',
+        name: 'Chat',
+        hostId: 'd1',
+        folder: '/p',
+        chatStatus: { state: 'idle', since: 0 },
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        lastUpdated: 1,
+        decisions: [{ id: 'a', kind: 'yesno', title: 'Ship it?', createdAt: 1 }],
+      } as never,
+    ]);
+    useDeckStore.setState({ decks: {} });
+    useDeckStore.getState().received('c1', shownCards('c1'), false);
+    useDeckStore.getState().openCard('c1', 'a');
+    const submitRef = { current: () => {} };
+    const sendMessageSpy = vi.spyOn(outboxModule, 'sendMessage').mockResolvedValue('local');
+    const r = renderRN(
+      <Composer
+        chatId="c1"
+        folder="work"
+        dictationFactory={factory}
+        answersCards={{ submitRef }}
+      />,
+    );
+    findHost(r.root, byType('TextInput')).props['onChangeText']('carefully');
+    await actAsync(() => {
+      findHost(r.root, byLabel('Dictate into message')).props['onPress']();
+    });
+    sessions[0]!.finish.mockResolvedValueOnce({ kind: 'text', text: 'and soon' });
+    // What the card's option does: the pick is the deck's, then the composer sends.
+    await actAsync(() => {
+      useDeckStore.getState().setPicks('c1', 'a', ['Yes']);
+      submitRef.current();
+    });
+    await flush();
+    expect(sessions[0]!.finish).toHaveBeenCalledWith(true);
+    const [, text, , extra] = sendMessageSpy.mock.calls[0]!;
+    expect(text).toBe('carefully and soon');
+    expect(extra).toMatchObject({ answers: { decisionId: 'a', picks: ['Yes'] } });
+    sendMessageSpy.mockRestore();
+    expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
   });
 });

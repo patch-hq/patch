@@ -73,6 +73,8 @@ export * from './events/browser.js';
 export * from './events/viewPosition.js';
 export * from './events/listView.js';
 export * from './drafts/index.js';
+export * from './decisions/deck.js';
+export * from './decisions/answer.js';
 export * from './rest/index.js';
 export * from './stores/preferencesStore.js';
 export * from './stores/settingsWrite.js';

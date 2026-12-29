@@ -28,6 +28,12 @@ describe('resolveNotificationAction — chat routing', () => {
     ).toEqual({ action: { type: 'chat', route: '/chats/chat_abc' } });
   });
 
+  it('opens the decision card a push names', () => {
+    expect(
+      resolveNotificationAction({ chatId: 'chat_abc', cardId: 'card 1', kind: 'ask' }, NO_TEXT),
+    ).toEqual({ action: { type: 'chat', route: '/chats/chat_abc?card=card%201' } });
+  });
+
   it('does NOT deep-link a call wake-up (handled by ConnectionService)', () => {
     expect(
       resolveNotificationAction({ kind: 'call', chatId: 'thread_manager', callId: 'c1' }, NO_TEXT),

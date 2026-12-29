@@ -241,7 +241,7 @@ describe('a message the host refuses after the server took it', () => {
       } as WireEvent),
     ).toBeUndefined();
     apply({ error: { code, message: 'nope' }, seq: 5, rejectedLocalId: localId });
-    expect(rows().some((e) => e.localId === localId)).toBe(true);
-    expect(rows().some((e) => e.kind === 'error' && e.errorCode === code)).toBe(true);
+    expect(rows().find((e) => e.localId === localId)).toMatchObject({ refused: { code } });
+    expect(rows().some((e) => e.kind === 'error')).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { usePendingConfirm } from '@patch/client';
 import { outgoingFiles, type OutgoingFile } from '../../lib/outgoingAttachments.js';
+import { answerFor, type Answering } from '../decisions/deckView.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
 
 /** What a send carries beyond its text. */
@@ -10,9 +11,11 @@ export interface SendOptions {
   afterTurn?: boolean;
   interrupt?: boolean;
   dictated?: boolean;
+  /** The decision card this message answers, with what was picked and edited on it. */
+  answer?: Answering;
 }
 
-export type SubmitOptions = Pick<SendOptions, 'afterTurn' | 'interrupt' | 'dictated'>;
+export type SubmitOptions = Pick<SendOptions, 'afterTurn' | 'interrupt' | 'dictated' | 'answer'>;
 
 interface Options {
   att: ComposerAttachments;
@@ -57,6 +60,7 @@ export function useSendPipeline({
       ...(flags.afterTurn ? { afterTurn: true } : {}),
       ...(flags.interrupt ? { interrupt: true } : {}),
       ...(flags.dictated ? { dictated: true } : {}),
+      ...(flags.answer ? { answer: flags.answer } : {}),
     };
     if (!running && canStop) pendingSend.request(true);
     const sentKeys = pending.map((a) => a.key);
@@ -100,7 +104,11 @@ export function useSendPipeline({
     const trimmed = text.trim();
     // Files a send already took are hidden until the host has accepted it.
     const pending = att.visible;
-    if (!trimmed && pending.length === 0) return false;
+    // An answer is allowed by its card's rules (a pick alone is one); any other message needs words or files.
+    const allowed = flags.answer
+      ? answerFor(flags.answer, trimmed, pending.length > 0).ok
+      : trimmed !== '' || pending.length > 0;
+    if (!allowed) return false;
     setValue('');
     finishSend(trimmed, outgoingFiles(att.scope.key, pending), pending, flags);
     return true;

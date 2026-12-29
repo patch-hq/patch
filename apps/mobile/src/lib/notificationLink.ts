@@ -147,7 +147,11 @@ export function deepLinkMatchesText(url: string, text: NotificationText): boolea
 
 function chatAction(data: NotificationData): NotificationAction | null {
   const chatId = data['chatId'];
-  const route = typeof chatId === 'string' ? chatScreen(chatId) : null;
+  const cardId = data['cardId'];
+  const route =
+    typeof chatId === 'string'
+      ? chatScreen(chatId, typeof cardId === 'string' ? cardId : null)
+      : null;
   return route === null ? null : { type: 'chat', route };
 }
 

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import type { JSX } from 'react';
+import type { JSX, MutableRefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ListPlus,
@@ -41,6 +41,7 @@ import { SkillMenu } from './composer/SkillMenu.js';
 import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js';
 import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
 import { openPath } from '../lib/open.js';
+import { answerFor, type Answerer, type Answering } from './decisions/deckView.js';
 
 export interface ComposerProps {
   chatId: string;
@@ -74,6 +75,9 @@ export interface ComposerProps {
   editingTurn?: { text: string; n: number; onCancel(): void };
   /** Only the input (Add, the text, dictation) and Send, in one row: the Inbox's reply box (spec/14 § Inbox). */
   minimal?: boolean;
+  /** The open decision card: Send answers it, and the dock's buttons answer it through `answerRef`. */
+  answering?: Answering | undefined;
+  answerRef?: MutableRefObject<Answerer | null>;
 }
 
 /**
@@ -113,6 +117,8 @@ export function Composer({
   placeholder = 'Type a message',
   editingTurn,
   minimal = false,
+  answering,
+  answerRef,
 }: ComposerProps): JSX.Element {
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
   const hostOnline = usePresenceStore((s) => s.hostOnline);
@@ -180,7 +186,16 @@ export function Composer({
     onScheduleSend,
     onAddToTodo,
   });
-  submitRef.current = send.submit;
+  // An answer pressed while dictation is still landing keeps the card it was pressed on.
+  const heldAnswer = useRef<Answering | undefined>(undefined);
+  useEffect(() => {
+    if (micState === 'idle') heldAnswer.current = undefined;
+  }, [micState]);
+  submitRef.current = (text, flags) => {
+    const answer = heldAnswer.current ?? answering;
+    heldAnswer.current = undefined;
+    return send.submit(text, { ...flags, ...(answer ? { answer } : {}) });
+  };
 
   const actionsRef = useRef<HTMLDivElement>(null);
   const compactActions = useCompactActions(actionsRef);
@@ -252,10 +267,24 @@ export function Composer({
       : []),
   ];
 
-  function handleSubmit(interrupt = false): void {
-    if (micState !== 'idle') dictation.requestSend();
-    else send.submit(value, { interrupt });
+  function handleSubmit(interrupt = false, answer = answering): void {
+    if (micState !== 'idle') {
+      heldAnswer.current = answer;
+      dictation.requestSend();
+    } else send.submit(value, { interrupt, ...(answer ? { answer } : {}) });
   }
+  if (answerRef) {
+    answerRef.current = {
+      send(cardId, picks) {
+        if (answering?.card.id !== cardId) return false;
+        handleSubmit(false, picks ? { ...answering, picks } : answering);
+        return true;
+      },
+      hasContent: () => value.trim().length > 0 || att.all.length > 0,
+    };
+  }
+  const answerCheck = answering ? answerFor(answering, value, att.all.length > 0) : null;
+  const sendOff = answerCheck ? !answerCheck.ok && micState === 'idle' : !hasContent;
 
   // Esc, once the menus and dictation have declined it: leave an earlier-turn edit, else stop the turn.
   function onEscape(): boolean {
@@ -303,6 +332,11 @@ export function Composer({
       ) : null}
       {skills.menu ? <SkillMenu menu={skills.menu} providerLabel={skills.providerLabel} /> : null}
       {jobs.menu ? <JobMenu menu={jobs.menu} /> : null}
+      {answerCheck && !answerCheck.ok && hasContent && micState === 'idle' ? (
+        <div className="composer-answer-why" role="status" data-testid="composer-answer-why">
+          {answerCheck.problem}
+        </div>
+      ) : null}
       <AttachmentChips att={att} />
       <DictationStatus dictation={dictation} />
       <div className="composer-row">
@@ -388,7 +422,7 @@ export function Composer({
                           ? shortcutTitle('Queue', '↵')
                           : shortcutTitle('Send', '↵')
                 }
-                disabled={sendBlocked || att.resolving || !hasContent}
+                disabled={sendBlocked || att.resolving || sendOff}
                 onContextMenu={sendMenu.openAt}
               >
                 <TurnIcon stop={false} />

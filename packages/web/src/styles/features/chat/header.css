@@ -274,7 +274,7 @@
      centred at --measure, so the lane starts where the column ends. When the
      panel is too narrow to leave a gutter it falls back to the panel edge. */
   right: max(2px, calc(var(--measure-slack) - 30px));
-  bottom: 56px;
+  bottom: max(56px, calc(var(--dock-h) + 16px));
   width: 24px;
   display: flex;
   flex-direction: column;
@@ -356,7 +356,8 @@
 .scroll-down-btn {
   position: absolute;
   right: 0;
-  bottom: 12px;
+  /* 12px above the dock, which hangs 16px below this edge; `--dock-h` adds 24px to its height. */
+  bottom: max(12px, calc(var(--dock-h) - 28px));
   min-width: 36px;
   height: 36px;
   border-radius: 18px;

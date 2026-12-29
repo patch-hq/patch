@@ -4,9 +4,16 @@
 // land in group 19 (the Monaco editor right-rail).
 import { useChatRow } from '../lib/chatRows.js';
 import type { JSX } from 'react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
-import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  answerPlaceholder,
+  modelHasCapability,
+  needsYouWords,
+  errorCopy,
+  stopWarning,
+} from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import {
@@ -53,7 +60,8 @@ import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
-import { ChatDecisionCards } from '../components/DecisionCards.js';
+import { DecisionDock } from '../components/decisions/DecisionDock.js';
+import { useAnswering, type Answerer } from '../components/decisions/deckView.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
@@ -151,6 +159,8 @@ function ChatPane({
   }, []);
   const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
     useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
+  const answering = useAnswering(chatId);
+  const answerRef = useRef<Answerer | null>(null);
 
   async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
     try {
@@ -208,12 +218,7 @@ function ChatPane({
           {chatDrop.dropBlocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      <ChatBar
-        row={row}
-        status={status}
-        onArchiveItem={archiveArtifact}
-        onReview={scroll.goToWaiting}
-      />
+      <ChatBar row={row} status={status} onArchiveItem={archiveArtifact} />
       {/* Under the header, not across the top of the window: up there it sat
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}
@@ -302,8 +307,9 @@ function ChatPane({
                     chrome it was one more permanent-looking strip among six. */}
                 <RateLimitCard row={row} />
                 <WakeHoldBubble row={row} />
+                <DecisionDock chatId={chatId} answerer={answerRef} />
               </div>
-              <ScrollControls scroll={scroll} />
+              <ScrollControls scroll={scroll} request={needsYouWords(row)} />
             </section>
           </PendingApprovalCountContext.Provider>
         </BlobChatIdContext.Provider>
@@ -328,7 +334,6 @@ function ChatPane({
                   onSendAnyway={handleHookSendAnyway}
                 />
               ) : null}
-              <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
               <AgentRow agents={status.agents} />
               <NotSentChanges lane={chatId} />
               <Composer
@@ -345,10 +350,12 @@ function ChatPane({
                 // Opening a chat puts the cursor in the composer; the key above re-runs the mount effect on every navigation.
                 autoFocus
                 onSend={handleSend}
-                {...(meetingShown
-                  ? { placeholder: 'Ask about the meeting…' }
-                  : (row.decisions?.length ?? 0) > 0
-                    ? { placeholder: 'Answer, or say what to change' }
+                answering={answering}
+                answerRef={answerRef}
+                {...(answering
+                  ? { placeholder: answerPlaceholder(answering.card.kind) }
+                  : meetingShown
+                    ? { placeholder: 'Ask about the meeting…' }
                     : {})}
                 {...(modelHasCapability(row.model, 'interrupt')
                   ? { onStop: () => void handleStop() }

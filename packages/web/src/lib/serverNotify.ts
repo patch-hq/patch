@@ -45,6 +45,7 @@ function raise(event: NotifyEvent): void {
       title: 'Patch',
       body,
       chatId: event.chatId,
+      ...(event.cardId ? { cardId: event.cardId } : {}),
       ...(event.hostId ? { hostId: event.hostId } : {}),
       ...(event.priority ? { priority: event.priority } : {}),
       ...(event.kind ? { kind: event.kind } : {}),
@@ -56,6 +57,7 @@ function raise(event: NotifyEvent): void {
   showBrowserNotification({
     body,
     chatId: event.chatId,
+    ...(event.cardId ? { cardId: event.cardId } : {}),
     ...(event.hostId ? { hostId: event.hostId } : {}),
     ...(event.kind ? { kind: event.kind } : {}),
     ...(event.priority ? { priority: event.priority } : {}),

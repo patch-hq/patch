@@ -4,7 +4,7 @@ import {
   creditPauseText,
   formatResumeTime,
   goalPausedByStop,
-  headerPill,
+  needsYouWords,
   queueChip,
   queueRefusedCopy,
   sendLabel,
@@ -134,19 +134,27 @@ describe('stopOffered', () => {
   });
 });
 
-describe('headerPill', () => {
+describe('needsYouWords', () => {
   it('says what the chat is waiting on', () => {
-    expect(headerPill({ state: 'running' })).toBeNull();
-    expect(headerPill({ state: 'waiting_for_user', waitingOn: 'permission' })?.text).toBe(
-      'Needs your approval',
-    );
-    expect(headerPill({ state: 'waiting_for_user', waitingOn: 'question' })?.text).toBe(
-      'Needs your answer',
-    );
-    expect(headerPill({ state: 'waiting_for_user', waitingOn: 'handoff' })?.text).toBe('Needs you');
-    expect(
-      headerPill({ state: 'waiting_for_user', waitingOn: 'handoff', message: 'sign in' })?.text,
-    ).toBe('Needs you: sign in');
+    const words = (waitingOn: 'permission' | 'question' | 'handoff', message?: string) =>
+      needsYouWords({
+        chatStatus: { state: 'waiting_for_user', waitingOn, ...(message ? { message } : {}) },
+        pendingPermissions: [],
+      });
+    expect(needsYouWords({ chatStatus: { state: 'running' }, pendingPermissions: [] })).toBeNull();
+    expect(words('permission')).toBe('Needs your approval');
+    expect(words('question')).toBe('Needs your answer');
+    expect(words('handoff')).toBe('Needs you');
+    expect(words('handoff', 'sign in')).toBe('Needs you: sign in');
+  });
+
+  it('leaves decision cards to their dock, and still names a question asked beside them', () => {
+    const row = {
+      chatStatus: { state: 'waiting_for_user', waitingOn: 'question' },
+      decisions: [{}],
+    } as const;
+    expect(needsYouWords({ ...row, pendingPermissions: [] })).toBeNull();
+    expect(needsYouWords({ ...row, pendingPermissions: [{}] })).toBe('Needs your answer');
   });
 });
 

@@ -274,6 +274,18 @@ describe('ServerQueue', () => {
     });
   });
 
+  test('shows a held answer to a card as waiting, naming the card, so every surface keeps the card down', async () => {
+    const q = make();
+    await hostFrame(q, state('idle'));
+    online = false;
+    const answers = { decisionId: 'k1', picks: ['A'] };
+    q.enqueue('srf-1', input('L1', { answers }));
+    expect(injected.find((e) => e.type === 'chat.queued')).toMatchObject({
+      localId: 'L1',
+      answers,
+    });
+  });
+
   describe('a host that is away', () => {
     const expiredWith = (): Array<[string, string, number]> => [];
 

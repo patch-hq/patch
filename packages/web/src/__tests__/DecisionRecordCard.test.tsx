@@ -2,9 +2,50 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { formatDecisionTurn, formatTickTurn, parseDecisionTurn } from '@patch/wire';
+import { useChatStore } from '@patch/client';
 import { DecisionRecordCard } from '../chat/timeline/DecisionRecordCard.js';
+import { MessageEntry } from '../chat/timeline/MessageEntry.js';
 
 afterEach(cleanup);
+
+describe('an answer the host has not settled', () => {
+  /** The answer as this device sent it, then refused by the chat, with `cards` open. */
+  const drawRefused = (cards: unknown[], words: string, files: unknown[] = []) => {
+    useChatStore.setState({
+      chats: { c1: { chatId: 'c1', decisions: cards } as never },
+      timelines: {},
+    });
+    const chats = useChatStore.getState();
+    chats.show('c1');
+    chats.addLocalMessage('c1', words, 'l1', files as never, {
+      answers: { decisionId: 'a', picks: ['Yes'] },
+    });
+    const error = { code: 'decision_not_open', message: 'That decision is already answered' };
+    chats.applyEvents([
+      { type: 'chat.error', chatId: 'c1', rejectedLocalId: 'l1', error } as never,
+    ]);
+    const entry = useChatStore.getState().timelines['c1']!.find((e) => e.localId === 'l1')!;
+    render(<MessageEntry chatId="c1" entry={entry} />);
+  };
+
+  it('is drawn from its card with nothing typed, with its files and that it did not go', () => {
+    drawRefused([{ id: 'a', kind: 'yesno', title: 'Ship it?', createdAt: 1 }], '', [
+      { id: 'f', name: 'plan.pdf', mimeType: 'application/pdf', kind: 'file' },
+    ]);
+    expect(screen.getByTestId('decision-record').textContent).toContain('Ship it?');
+    expect(screen.getByTestId('decision-record').textContent).toContain('Yes');
+    expect(screen.getByText('plan.pdf')).toBeTruthy();
+    expect(screen.getByTestId('delivery-failed').textContent).toContain('Not sent');
+  });
+
+  it('says what was picked when its card has gone', () => {
+    drawRefused([], 'soon');
+    expect(screen.queryByTestId('decision-record')).toBeNull();
+    expect(screen.getByText('Yes')).toBeTruthy();
+    expect(screen.getByText('soon')).toBeTruthy();
+    expect(screen.getByTestId('delivery-failed')).toBeTruthy();
+  });
+});
 
 describe('DecisionRecordCard', () => {
   it('shows the title, answer, edited draft and note', () => {

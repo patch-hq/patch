@@ -61,6 +61,7 @@ import {
   chatPlatform,
   outbox,
   useChatStore,
+  useDeckStore,
   useChangesStore,
   useDirStore,
   useFilesStore,
@@ -3473,6 +3474,7 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 (window as unknown as { __changesStore?: typeof useChangesStore }).__changesStore = useChangesStore;
 (window as unknown as { __dirStore?: typeof useDirStore }).__dirStore = useDirStore;
 (window as unknown as { __uiStore?: typeof useUiStore }).__uiStore = useUiStore;
+(window as unknown as { __deckStore?: typeof useDeckStore }).__deckStore = useDeckStore;
 (window as unknown as { __layoutStore?: typeof useLayoutStore }).__layoutStore = useLayoutStore;
 (window as unknown as { __appTasks?: typeof useAppTasksStore }).__appTasks = useAppTasksStore;
 (window as unknown as { __featureSetup?: typeof useFeatureSetupStore }).__featureSetup =
