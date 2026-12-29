@@ -5,7 +5,7 @@ import { createPublicKey, generateKeyPairSync, randomBytes, createPrivateKey } f
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename, join } from 'node:path';
-import { signRelease } from '../sign-release.mjs';
+import { signRelease, signStable } from '../sign-release.mjs';
 
 const KEY_LITERAL = /^RELEASE_KEY="(ssh-ed25519 [A-Za-z0-9+/=]+)"$/m;
 
@@ -62,6 +62,8 @@ export function throwawaySigner(root) {
         artifactPublicKey: rawPublic(artifact).toString('base64url'),
       });
     },
+    /** Signs the release in `dir` again, as stable. */
+    promote: (dir) => signStable({ dir, releaseKeyPath, repoRoot }),
   };
 }
 

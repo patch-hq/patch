@@ -114,6 +114,11 @@ differ from main's. If the run fails, start it again; the tag stays.
 
 A build whose own Mac app has not landed yet is not promoted.
 
+When a stable release closes a security hole, set `OLDEST_RELEASE` in
+`packages/server/release/install-server.sh` to its version in the next PR. A first
+install has no installed version to compare with, so that is what stops an older
+stable release being given to a new server as the latest.
+
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:
 `Patch-mac-arm64.zip`, `Patch-mac-arm64.dmg`, `Patch-linux-x86_64.AppImage`,
