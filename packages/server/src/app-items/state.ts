@@ -2,8 +2,7 @@
 // Pending comes first: a question stands even while the agent works on, or
 // sleeps until a timer.
 
-import type { AppItemState, ChatSummary } from '@patch/wire';
-import { pendingWork } from '../pending-work.js';
+import { pendingWork, type AppItemState, type ChatSummary } from '@patch/wire';
 import type { StoredItem } from './store.js';
 
 /** How long a message counts as work before the chat shows it was taken. */
