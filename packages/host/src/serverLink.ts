@@ -41,6 +41,7 @@
 // disconnect plus the normal backoff reconnect.
 
 import WebSocket from 'ws';
+import type { HostProof } from '@patch/auth';
 import type { Logger } from 'pino';
 import {
   CLOSE_CLIENT_TOO_OLD,
@@ -100,7 +101,9 @@ export interface ServerLinkOptions {
    */
   url: string | (() => string);
   /** EdDSA-JWT daemonKey read from ~/.patch/daemon.key. */
-  daemonKey: string;
+  daemonKey: string | (() => string);
+  /** This host's proof that the credential is its own, made at each dial (spec/10 § Renewal). */
+  hostProof?: () => HostProof | undefined;
   /** Host package version, sent in the hello frame. */
   clientVersion: string;
   /**
@@ -272,6 +275,7 @@ interface ServerLinkHelloFrame {
   clientGitSha?: string;
   clientBuiltAt?: string;
   auth: string;
+  hostProof?: HostProof;
   protocol: number;
   outboxEpoch: string;
 }
@@ -520,13 +524,15 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     ws = socket;
 
     socket.on('open', () => {
+      const proof = opts.hostProof?.();
       const hello: ServerLinkHelloFrame = {
         type: 'hello',
         clientType: 'host',
         clientVersion: opts.clientVersion,
         ...(opts.clientGitSha ? { clientGitSha: opts.clientGitSha } : {}),
         ...(opts.clientBuiltAt ? { clientBuiltAt: opts.clientBuiltAt } : {}),
-        auth: opts.daemonKey,
+        auth: typeof opts.daemonKey === 'function' ? opts.daemonKey() : opts.daemonKey,
+        ...(proof ? { hostProof: proof } : {}),
         protocol: WIRE_PROTOCOL_VERSION,
         outboxEpoch: opts.outbox.epoch(),
       };

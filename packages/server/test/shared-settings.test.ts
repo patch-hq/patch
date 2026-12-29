@@ -635,6 +635,26 @@ describe('SharedSettingsService', () => {
     ]);
   });
 
+  it('under Always allow, a host too old to say which chat is asking is told to keep its agents to their own chats', () => {
+    const told: Record<string, boolean> = {};
+    const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
+      dataDir: dir,
+      keyStore: memoryKeyStore(dir),
+      sendToHost: (hostId, event) => {
+        if (event.type === 'settings.snapshot') told[hostId] = event.settings.agentsControlChats;
+      },
+      hostProtocol: (id) => Number(id),
+      onlineHostIds: () => ['20', '21', '22'],
+      broadcast: () => undefined,
+      keyCheckFetch: providerAnswers(200),
+    });
+    svc.update({ sensitiveActions: 'always' });
+    expect(told).toEqual({ '20': false, '21': false, '22': true });
+    expect(svc.current().agentsControlChats).toBe(true);
+  });
+
   it('a connecting host is sent the snapshot and asked for nothing: it holds no provider key', () => {
     online = [];
     const sent: string[] = [];

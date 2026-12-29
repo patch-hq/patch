@@ -577,12 +577,17 @@ export class Registry {
     return this.state.daemonKeys.find((d) => d.hostId === hostId) ?? null;
   }
 
+  /** A host has proved a key issued at `iat` (unix seconds) is its own and in use: every earlier one is dead. */
+  hostKeyInUse(hostId: string, iat: number): void {
+    const rec = this.getDaemonKey(hostId);
+    if (rec !== null && rec.issuedAt !== iat) this.setDaemonKey({ ...rec, issuedAt: iat });
+  }
+
   /**
-   * Was a host key minted (`iat`, unix seconds) before this host's current
-   * registration? Pairing a host again replaces its record but a daemonKey
-   * carries only the host's id and never expires, so without this an old key
-   * — one that was revoked, or stolen — would work again the moment the host
-   * re-registered under the same id.
+   * Was a host key minted (`iat`, unix seconds) before the one this host last
+   * registered with or proved it uses? A daemonKey carries only the host's id,
+   * so without this an old key — one that was revoked, or stolen — would work
+   * again the moment the host re-registered under the same id.
    */
   isDaemonKeySuperseded(hostId: string, iat: number): boolean {
     const rec = this.getDaemonKey(hostId);
