@@ -29,6 +29,7 @@ On iOS the Android-only native modules report absent and their features are off,
 - Image paste and share sheet (PatchPaste, PatchShare): UIPasteboard and a share extension.
 - Crash capture (PatchCrash).
 - Incoming Manager call UI: CallKit via react-native-callkeep, plus PushKit for waking the app.
+- **Before the first build:** the rule that an over-the-air update is never older than the app or than any update it has had (`patches/expo-updates@*.patch`) is written for Android only. `ios.yml` refuses to build until the same rule is in `LoaderSelectionPolicyFilterAware.swift`, since an older update stays validly signed.
 - Over-the-air updates work through expo-updates; the in-app APK installer does not apply, TestFlight replaces it.
 - Notification actions (Reply, Approve/Deny) via UNNotificationCategory.
 

@@ -36,8 +36,13 @@ describe('isPrivateAddress', () => {
     '::ffff:10.0.0.1',
     '::ffff:7f00:1',
     '64:ff9b::a9fe:a9fe',
+    '::127.0.0.1',
+    '::ffff:0:7f00:1',
+    'fec0::1',
+    '2001:0:7f00:1::1',
+    '2002:c0a8:101::1',
   ])('%s is private', (ip) => expect(isPrivateAddress(ip)).toBe(true));
-  it.each(['8.8.8.8', '203.0.113.7', '172.32.0.1', '2001:db8::1'])('%s is public', (ip) =>
+  it.each(['8.8.8.8', '203.0.113.7', '172.32.0.1', '2606:4700:4700::1111'])('%s is public', (ip) =>
     expect(isPrivateAddress(ip)).toBe(false),
   );
 });

@@ -11,6 +11,7 @@ import {
   signOutWarning,
 } from '@patch/client';
 import { DEVICE_KEYS, claimsOf, loadCredential, saveCredential } from './credential';
+import { setRoute, type ServerRoute } from '../config';
 import { base64UrlToBytes, getOrCreateDeviceKeypair } from './deviceKey';
 import { discardPendingTranscripts } from './transcriptCache';
 import { useUiStore } from '../stores/uiStore';
@@ -73,13 +74,15 @@ function accountThatSigned(jwt: string): string {
 }
 
 /**
- * Pair with `jwt`. Unless it is the account whose data is here, that account is left first: any
- * server can write that account's name, so the signature is what says it is.
+ * Pair with `jwt`, which the server at `route` gave. Unless it is the account whose data is here,
+ * that account is left first: any server can write that account's name, so the signature is what
+ * says it is.
  */
-export async function pairCredential(jwt: string): Promise<void> {
+export async function pairCredential(jwt: string, route: ServerRoute): Promise<void> {
   const account = accountThatSigned(jwt);
   if (isOtherAccount(account)) await leaveAccount();
   setOwner(account);
+  setRoute(route);
   saveCredential(jwt);
 }
 

@@ -57,6 +57,7 @@ function renderScanner(): ReturnType<typeof renderRN> {
   return r;
 }
 
+/** What the server issues to this phone's key. */
 let CREDENTIAL: string;
 const NONCE_URL = 'patch-pair://patch.example.dev?nonce=abc123';
 
@@ -182,6 +183,7 @@ describe('Pair — scan handling', () => {
         deviceId: 'android-app-scoped-id',
         label: 'Fairphone 4',
       }),
+      expect.objectContaining({ origin: 'https://patch.example.dev' }),
     );
     await vi.waitFor(() => expect(loadCredential()).toBe(CREDENTIAL));
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
@@ -331,17 +333,22 @@ describe('Pair — where the code says the server is', () => {
     });
   });
 
-  it('aims the pairing call itself at the new server, then puts the old aim back if it fails', async () => {
-    const { getRoute, getServerUrl } = await import('../src/config');
-    let during = '';
+  it('asks the new server itself, and stays with the one it had until that has answered', async () => {
+    const { getRoute, setRoute } = await import('../src/config');
+    const had = { kind: 'direct', url: 'https://patch.test' } as const;
+    setRoute(had);
+    let during: unknown;
     pairCompleteMock.mockImplementation(async () => {
-      during = getServerUrl();
+      during = getRoute();
       throw new Error('expired');
     });
     const r = renderScanner();
     await scan(r, 'patch-pair://other.example.com?nonce=n1');
-    expect(during).toBe('https://other.example.com');
-    expect(getRoute()).toEqual({ kind: 'direct', url: 'https://patch.test' });
+    expect(pairCompleteMock.mock.calls[0]?.[1]).toMatchObject({
+      origin: 'https://other.example.com',
+    });
+    expect(during).toEqual(had);
+    expect(getRoute()).toEqual(had);
     expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('expired');
   });
 
@@ -406,7 +413,10 @@ describe('Pair — pasting a code when there is no server yet', () => {
     await actAsync(async () => {
       findHost(r.root, byTestId('pair-code-submit')).props.onPress();
     });
-    expect(pairCompleteMock).toHaveBeenCalledWith(expect.objectContaining({ nonce: 'abc123' }));
+    expect(pairCompleteMock).toHaveBeenCalledWith(
+      expect.objectContaining({ nonce: 'abc123' }),
+      expect.objectContaining({ origin: 'https://patch.example.dev' }),
+    );
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
   });
 

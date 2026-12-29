@@ -20,13 +20,7 @@
 // host restart cannot silently promote unverified bytes to `installed`.
 
 import { createHash } from 'node:crypto';
-import {
-  PINS,
-  ReleaseRefused,
-  checkPinned,
-  compareVersions,
-  type PinnedDownload,
-} from '@patch/auth';
+import { PINS, ReleaseRefused, checkPinned, type PinnedDownload } from '@patch/auth';
 import { HOST_KOKORO_VOICES } from '@patch/wire/direct-call';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -504,15 +498,10 @@ export class ComponentManager {
     const server = serverUrl();
     const manifest = await fetchRelease({
       serverUrl: server,
+      version,
       fetchImpl: this.fetchImpl,
       ...(releasePublicKey ? { releasePublicKey } : {}),
     });
-    const age = compareVersions(manifest.version, version);
-    if (age === null || age < 0) {
-      throw new ReleaseRefused(
-        `release ${manifest.version} is older than this host's ${version}: refusing its ${spec.id} component`,
-      );
-    }
     const file = manifest.hosts.find((h) => h.target === target)?.voice;
     if (file === undefined) {
       throw new Error(`the published release has no ${spec.id} component for ${target}`);

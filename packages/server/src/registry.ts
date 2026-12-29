@@ -605,8 +605,8 @@ export class Registry {
    * Whether a live credential may bind `publicKey`. The key on record always
    * may. A surface with none takes one only from a fresh credential (or during
    * the upgrade's grace), so an old copy of a credential cannot make itself
-   * renewable with a key of its own. Hardware's never ran out to begin with, so
-   * it takes the first key shown, however long ago the device was set up.
+   * renewable with a key of its own. Hardware set up before the grace ended may
+   * still show its first key at any time: it may have been off since.
    */
   surfaceBindAllows(
     claims: { surfaceId: string; issuedAt: number },
@@ -617,10 +617,9 @@ export class Registry {
     if (!row) return false;
     const proved = this.getSurfaceCredentials(claims.surfaceId)?.devicePublicKey;
     if (proved !== undefined) return proved === publicKey;
+    const judgedAt = isDeviceSurfaceKind(row.surfaceKind) ? claims.issuedAt : nowSec;
     return (
-      isDeviceSurfaceKind(row.surfaceKind) ||
-      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS ||
-      nowSec < this.keyBindingGraceUntil
+      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || judgedAt < this.keyBindingGraceUntil
     );
   }
 

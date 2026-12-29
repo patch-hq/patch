@@ -1788,7 +1788,7 @@ helper text.
 
 On a signed-in surface (web, desktop, phone) the prompt is the app's own dialog
 (the shared `Modal` on web, `Dialog` on the phone), drawn from one flow in
-`@patch/client` (`useSignInStore`): the title `<device> wants to sign in` with
+`@patch/client` (`useSignInStore`): the title `<kind>: <device> wants to sign in` with
 Deny and Allow, Allow leading; a request from a country none of the account's
 devices are in is titled `Sign-in from <country>` in the danger colour, with
 Deny leading. Neither starts focused, so a key already on its way answers

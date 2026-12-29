@@ -10,7 +10,7 @@
 
 import { getRandomValues } from 'expo-crypto';
 import { RelayConnection, type RelayHttpResponse, type WebSocketCtor, utf8 } from '@patch/relay';
-import { RELAY_ORIGIN, getRoute } from '../config';
+import { RELAY_ORIGIN, getRoute, type ServerRoute } from '../config';
 
 const RELAY_WS_ORIGIN = RELAY_ORIGIN.replace(/^https:/, 'wss:');
 
@@ -78,7 +78,28 @@ function headerPairs(headers: unknown): Array<[string, string]> {
 
 const NO_BODY = new Set([101, 204, 205, 304]);
 
-async function relayFetch(input: unknown, init: RequestInit | undefined): Promise<Response> {
+/** The server a route leads to, whichever this device is paired to (`RequestOptions.to`). `close` when done with it. */
+export function serverAt(to: ServerRoute): {
+  origin: string;
+  fetch: typeof fetch;
+  close(): void;
+} {
+  if (to.kind === 'direct') {
+    return { origin: to.url, fetch: (...args) => fetch(...args), close: () => undefined };
+  }
+  const session = RelayConnection.to(to.relay, { WebSocket: NativeWebSocket as WebSocketCtor });
+  return {
+    origin: RELAY_ORIGIN,
+    fetch: (input, init) => relayFetch(session, input, init),
+    close: () => session.close(),
+  };
+}
+
+async function relayFetch(
+  session: RelayConnection,
+  input: unknown,
+  init: RequestInit | undefined,
+): Promise<Response> {
   if (init?.signal?.aborted) throw new DOMException('The request was aborted', 'AbortError');
   const request = typeof Request !== 'undefined' && input instanceof Request ? input : null;
   const url = request ? request.url : String(input);
@@ -92,7 +113,7 @@ async function relayFetch(input: unknown, init: RequestInit | undefined): Promis
   if (payload?.contentType !== undefined && !headers.some(([k]) => k === 'content-type')) {
     headers.push(['content-type', payload.contentType]);
   }
-  const res: RelayHttpResponse = await route().fetch(path, {
+  const res: RelayHttpResponse = await session.fetch(path, {
     method,
     headers,
     ...(payload ? { body: payload.bytes } : {}),
@@ -129,7 +150,7 @@ export function installRelayTransport(deps: { WebSocket?: WebSocketCtor } = {}):
   const Platform = globalThis.WebSocket as unknown as WebSocketCtor;
   NativeWebSocket = deps.WebSocket ?? Platform;
 
-  globalThis.fetch = ((input: unknown, init?: RequestInit) => {
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url =
       typeof input === 'string'
         ? input
@@ -137,7 +158,7 @@ export function installRelayTransport(deps: { WebSocket?: WebSocketCtor } = {}):
           ? input.href
           : ((input as { url?: string }).url ?? '');
     return url.startsWith(RELAY_ORIGIN)
-      ? relayFetch(input, init)
+      ? relayFetch(route(), input, init)
       : (nativeFetch as FetchLike)(input, init);
   }) as typeof fetch;
 

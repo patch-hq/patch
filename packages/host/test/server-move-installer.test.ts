@@ -10,6 +10,7 @@ describe('the server installer keeping the keys of a move', () => {
     const ran: Array<{ cmd: string; args: string[]; input?: string | undefined }> = [];
     const installer = createServerInstaller({
       base: () => 'http://old',
+      version: '1.1.10',
       exec: async (cmd, args, input) => void ran.push({ cmd, args, input }),
     });
     await installer.importKeys({
@@ -29,6 +30,7 @@ describe('the server installer keeping the keys of a move', () => {
   it('fails the move when the import fails', async () => {
     const installer = createServerInstaller({
       base: () => 'http://old',
+      version: '1.1.10',
       exec: async () => Promise.reject(new Error('does not decrypt')),
     });
     await expect(installer.importKeys({ home: '/h', dataDir: '/h/d', keys: {} })).rejects.toThrow(
@@ -37,7 +39,7 @@ describe('the server installer keeping the keys of a move', () => {
   });
 
   it('runs a real command with the keys on its stdin and reports its stderr when it fails', async () => {
-    const installer = createServerInstaller({ base: () => 'http://old' });
+    const installer = createServerInstaller({ base: () => 'http://old', version: '1.1.10' });
     // `current/patch-server` does not exist in a bare directory: the failure is the real spawn's.
     await expect(
       installer.importKeys({ home: '/nonexistent-home', dataDir: '/x', keys: {} }),
@@ -50,7 +52,7 @@ describe('the server installer keeping the keys of a move', () => {
     const launcher = join(home, 'current', 'patch-server');
     writeFileSync(launcher, `#!/bin/sh\ncat > "${home}/stdin"\necho "$@" > "${home}/args"\n`);
     chmodSync(launcher, 0o755);
-    const installer = createServerInstaller({ base: () => 'http://old' });
+    const installer = createServerInstaller({ base: () => 'http://old', version: '1.1.10' });
     await installer.importKeys({ home, dataDir: '/x', keys: { main: 'a2V5' } });
     expect(readFileSync(join(home, 'stdin'), 'utf8')).toBe('{"main":"a2V5"}');
     expect(readFileSync(join(home, 'args'), 'utf8').trim()).toBe('key import --data /x');
@@ -58,10 +60,10 @@ describe('the server installer keeping the keys of a move', () => {
 
   describe('the release it installs', () => {
     const tarball = Buffer.from('the server release');
-    const files = (signedAs: Buffer) => ({
+    const files = (signedAs: Buffer, version = '1.1.10') => ({
       'patch-server.tar.gz': tarball,
       ...signedRelease({
-        version: '1.1.10',
+        version,
         files: { 'patch-server.tar.gz': { bytes: signedAs.length, sha256: sha256(signedAs) } },
         hosts: [],
       }),
@@ -69,6 +71,7 @@ describe('the server installer keeping the keys of a move', () => {
     const prepare = (served: Record<string, Buffer>, ran: string[], asked: string[] = []) =>
       createServerInstaller({
         base: () => 'http://old',
+        version: '1.1.10',
         fetchImpl: serving(served, asked),
         releasePublicKey: TEST_KEY.publicKey,
         exec: async (cmd) => {
@@ -91,6 +94,14 @@ describe('the server installer keeping the keys of a move', () => {
       );
       expect(ran).toEqual([]);
       expect(asked).not.toContain('patch-server.tar.gz.sha256');
+    });
+
+    it('runs nothing from a signed release older than this host', async () => {
+      const ran: string[] = [];
+      await expect(prepare(files(tarball, '1.1.9'), ran)).rejects.toThrow(
+        /release 1\.1\.9 is older than this host's 1\.1\.10/,
+      );
+      expect(ran).toEqual([]);
     });
 
     it('runs nothing when the old server has no signed release', async () => {

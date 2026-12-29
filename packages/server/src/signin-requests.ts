@@ -62,6 +62,21 @@ export type RedeemResult =
       reason: 'unknown' | 'expired' | 'not_approved' | 'denied' | 'wrong_code' | 'locked';
     };
 
+const KIND_NAMES: Record<SurfaceKind, string> = {
+  terminal: 'Terminal',
+  web: 'Web app',
+  desktop: 'Desktop app',
+  mobile: 'Phone app',
+  'voice-app': 'Voice app',
+  'voice-device': 'Voice device',
+  screen: 'Screen',
+  tv: 'TV',
+};
+
+/** What a person is asked to let in: the kind its credential will be, then the name it gives itself. */
+export const askerName = (r: Pick<SignInRequest, 'surfaceKind' | 'label'>): string =>
+  `${KIND_NAMES[r.surfaceKind]}: ${r.label}`;
+
 const hashOf = (secret: string): string => createHash('sha256').update(secret).digest('base64url');
 /** Slow, so that trying every code outlasts the request; salted with the request's id. */
 const hashOfCode = (id: string, code: string): string =>

@@ -5,6 +5,9 @@ import { request, type ClientRequest } from 'node:http';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 
+/** The variable a forwarder is handed its server's id in: arguments can be read off a process list. */
+export const POOL_ID_ENV = 'PATCH_MCP_SERVER_ID';
+
 interface Message {
   id?: string | number;
   method?: string;

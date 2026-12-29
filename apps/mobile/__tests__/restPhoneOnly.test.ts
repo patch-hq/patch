@@ -2,7 +2,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { api } from '../src/api/rest';
-import { clearCredential } from '../src/lib/credential';
+import { clearCredential, saveCredential } from '../src/lib/credential';
 import { TEST_SERVER_URL as SERVER_URL } from './stubs/mmkv';
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -37,7 +37,7 @@ describe('phone-only endpoints', () => {
     expect(sent()).toMatchObject({ url: '/api/auth/push/register', method: 'DELETE' });
   });
 
-  it('completes pairing and reports a crash', async () => {
+  it('completes pairing with the new server alone, and reports a crash', async () => {
     const pair = {
       nonce: 'n',
       devicePublicKey: 'k',
@@ -45,8 +45,15 @@ describe('phone-only endpoints', () => {
       deviceId: 'd',
       label: 'Pixel',
     };
-    await api.pairComplete(pair);
-    expect(sent()).toEqual({ url: '/api/auth/pair/complete', method: 'POST', body: pair });
+    const server = { origin: 'https://new.example', fetch: vi.fn(async () => new Response('{}')) };
+    saveCredential('a.b.c');
+    await api.pairComplete(pair, server);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const [url, init] = server.fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://new.example/api/auth/pair/complete');
+    expect(JSON.parse(init.body as string)).toEqual(pair);
+    // Neither the credential of the server it had, nor a proof of it.
+    expect([...(init.headers as Headers).keys()]).toEqual(['content-type']);
     const crash = { source: 'global' as const, message: 'boom', occurredAt: 1 };
     await api.reportCrash(crash);
     expect(sent()).toEqual({ url: '/api/client-crashes', method: 'POST', body: crash });
