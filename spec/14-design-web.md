@@ -854,7 +854,9 @@ so a page cannot put words, or Send itself, under a press already on its way. An
 message (§ MCP Apps) goes through the same gate.
 
 On Send the surface posts the list to `POST …/artifact/:artifactId/action` with its own
-credential and tells the page the outcome. Each Send is one message at once, marked as coming
+credential and tells the page the outcome. No agent may, whatever the account's setting for
+sensitive actions: only the app the user pressed Send in can say that they did. The same goes
+for a Pad's Send and a View's marks and Send. Each Send is one message at once, marked as coming
 from the page; the page's latest state goes with it, told apart as set by the page's script
 and not shown to the user. A page open in a browser tab of its own has no surface, so
 `patch.acts` is false there.
@@ -869,7 +871,10 @@ bin and one button, Open in chat, which starts a chat in the folder the template
 from with the template passed in, whose agent asks what to do with it. Nothing about a
 template is edited by hand. Deleting one asks first and leaves the artifacts made from
 it. The agent has `patch_template_list`, `patch_template_use` (copies the page and data
-into the chat's folder, refusing to overwrite) and `patch_template_save`. The server
+into the chat's folder, refusing to overwrite) and `patch_template_save`. Only the chat
+whose agent saved a template, or an app a person drives, can replace it. No chat can replace
+one a person saved, or one saved before the server recorded who did: an agent keeps its
+change as a new template. A turn outside content started saves none. The server
 keeps a template as an artifact of no chat, under `_templates` in the artifacts folder,
 and draws each picture the first time it is asked for, again after a change, and at
 most every five minutes.

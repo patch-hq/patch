@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, statSync, writeFileSync, type Stats } from 'node:
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, resolve, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { ServerApiRpc } from '../accountsClient.js';
+import type { ServerApiCall, ServerApiRpc } from '../accountsClient.js';
 import { readArtifactData, type ArtifactDataFollower } from '../artifactData.js';
 import {
   artifactIdFor,
@@ -38,7 +38,7 @@ import {
 } from '@patch/wire/control';
 import { callerChat } from './caller.js';
 import { Refusal, askServer, errorMessage, linkFailure, refuse } from './errors.js';
-import { asks, open, type RouteKit } from './kit.js';
+import { asks, open, serverDecides, type RouteKit } from './kit.js';
 
 export interface ArtifactsDeps {
   daemon: Daemon;
@@ -191,12 +191,14 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   kit.route(
     app,
     artifactTemplate,
-    open(async ({ body, req }) => {
+    serverDecides(async ({ body, req, attempt }) => {
       const chatId = callerChat(req);
       const roots = fileRoots(chatId);
       const base = '/api/artifact-templates';
+      const ask = (call: ServerApiCall): Promise<unknown> =>
+        attempt((asking) => askServer(deps.serverApi, { ...call, chatId, ...asking }));
       if (body.op === 'list') {
-        const { templates } = (await askServer(deps.serverApi, { method: 'GET', path: base })) as {
+        const { templates } = (await ask({ method: 'GET', path: base })) as {
           templates: { templateId: string; name: string; used: number; updatedAt: number }[];
         };
         return {
@@ -216,7 +218,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
             data: body.data === undefined ? null : readArtifactData(roots, body.data).data,
           };
         });
-        const saved = (await askServer(deps.serverApi, {
+        const saved = (await ask({
           method: 'POST',
           path: base,
           body: {
@@ -238,7 +240,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
           throw refuse(409, 'file_exists', `${at} is already there; name another path`);
         }
       }
-      const t = (await askServer(deps.serverApi, { method: 'GET', path: at })) as {
+      const t = (await ask({ method: 'GET', path: at })) as {
         name: string;
         html: string;
         data: unknown;
@@ -249,7 +251,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         const json = `${JSON.stringify(t.data, null, 2)}\n`;
         writeFileSync(dataPathOf(target.realPath), json, { flag: 'wx' });
       }
-      await askServer(deps.serverApi, {
+      await ask({
         method: 'POST',
         path: `${at}/used`,
         body: { chatId, artifactId: artifactIdFor(chatId, target.relPath) },
