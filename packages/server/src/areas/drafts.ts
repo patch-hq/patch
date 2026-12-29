@@ -85,6 +85,7 @@ export function buildDraftsArea(
   const appUpdates = new AppUpdates({
     store: appItems,
     roster: core.store.roster,
+    now,
     logger: appLog,
   });
   registerAppItemRoutes(app, {
@@ -96,6 +97,7 @@ export function buildDraftsArea(
     updates: appUpdates,
     publicUrl: configuredPublicUrl,
     idGenerator,
+    now,
   });
   app.addHook('onReady', async () => appUpdates.start());
   app.addHook('onClose', async () => appUpdates.stop());
