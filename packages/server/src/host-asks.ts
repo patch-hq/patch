@@ -1,9 +1,7 @@
-// How the server asks a host something and waits for its answer. This is the only way to do it: a route calls
-// `asks.ask` and `asks.refusal` (see `peer-asks.ts` for what an ask guarantees) and keeps no map, timer or
-// listener of its own. A new question gets its pair in `@patch/wire` (`ANSWER_TO`).
-//
-// A host that re-attaches on a new socket is announced offline first (`HostLink.attach`), so what was asked
-// of the old socket settles as `offline` here and is never left to time out.
+// The only way for the server to ask a host something and wait for its answer: a route calls `ask`, then
+// `unwrap` for the refusal to send, and keeps no map, timer or listener of its own. A new question needs its
+// pair in `ANSWER_TO` (@patch/wire). `HostLink.attach` announces a host offline before it takes a new socket,
+// so asks sent on the old one settle as offline rather than timing out.
 
 import type { Logger } from 'pino';
 import { ANSWER_TO } from '@patch/wire';

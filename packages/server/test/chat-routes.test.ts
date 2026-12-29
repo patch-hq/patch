@@ -75,16 +75,19 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId, event): Promise<void> => {
-      origSend(surfaceId, event);
-      if (event.type === 'chat.spawn_request') {
-        await hostLink.emit({
-          type: 'chat.spawned',
-          hostId: event.hostId,
-          chatId: event.chatId,
-          folder: event.folder,
-        });
-      }
+    hostLink.send = (surfaceId, event) => {
+      const went = origSend(surfaceId, event);
+      void (async () => {
+        if (event.type === 'chat.spawn_request') {
+          await hostLink.emit({
+            type: 'chat.spawned',
+            hostId: event.hostId,
+            chatId: event.chatId,
+            folder: event.folder,
+          });
+        }
+      })();
+      return went;
     };
     let nextId = 0;
     const built = await makeApp({
@@ -214,28 +217,31 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId, event): Promise<void> => {
-      origSend(surfaceId, event);
-      if (event.type === 'patch.models.request') {
-        await hostLink.emit({
-          type: 'patch.models.response',
-          requestId: event.requestId,
-          hostId: 'd1',
-          models: [
-            { id: 'claude-opus-5', label: 'Opus' },
-            { id: 'openai/gpt-5', label: 'GPT' },
-          ],
-          errors: [],
-        });
-      }
-      if (event.type === 'chat.spawn_request') {
-        await hostLink.emit({
-          type: 'chat.spawned',
-          hostId: event.hostId,
-          chatId: event.chatId,
-          folder: event.folder,
-        });
-      }
+    hostLink.send = (surfaceId, event) => {
+      const went = origSend(surfaceId, event);
+      void (async () => {
+        if (event.type === 'patch.models.request') {
+          await hostLink.emit({
+            type: 'patch.models.response',
+            requestId: event.requestId,
+            hostId: 'd1',
+            models: [
+              { id: 'claude-opus-5', label: 'Opus' },
+              { id: 'openai/gpt-5', label: 'GPT' },
+            ],
+            errors: [],
+          });
+        }
+        if (event.type === 'chat.spawn_request') {
+          await hostLink.emit({
+            type: 'chat.spawned',
+            hostId: event.hostId,
+            chatId: event.chatId,
+            folder: event.folder,
+          });
+        }
+      })();
+      return went;
     };
     const built = await makeApp({ registry, hostLink });
     try {
@@ -1086,16 +1092,19 @@ describe('chat REST routes', () => {
     try {
       // When the server forwards the spawn, simulate the host rejecting it.
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = async (surfaceId, ev): Promise<void> => {
-        origSend(surfaceId, ev);
-        if (ev.type === 'chat.spawn_request') {
-          await hostLink.emit({
-            type: 'chat.error',
-            chatId: ev.chatId as string,
-            error: { code: 'folder_not_found', message: `no such folder: ${ev.folder}` },
-            seq: 0,
-          });
-        }
+      hostLink.send = (surfaceId, ev) => {
+        const went = origSend(surfaceId, ev);
+        void (async () => {
+          if (ev.type === 'chat.spawn_request') {
+            await hostLink.emit({
+              type: 'chat.error',
+              chatId: ev.chatId as string,
+              error: { code: 'folder_not_found', message: `no such folder: ${ev.folder}` },
+              seq: 0,
+            });
+          }
+        })();
+        return went;
       };
       const res = await built.app.inject({
         method: 'POST',
@@ -1132,19 +1141,22 @@ describe('chat REST routes', () => {
     try {
       let forwardedChatId: string | undefined;
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = async (surfaceId, ev): Promise<void> => {
-        origSend(surfaceId, ev);
-        if (ev.type === 'chat.spawn_request') {
-          forwardedChatId = ev.chatId;
-          // The reported repro: a spawn naming no model on a host that has
-          // never read a catalogue. The host refuses under the supplied id.
-          await hostLink.emit({
-            type: 'chat.error',
-            chatId: ev.chatId as string,
-            error: { code: 'no_model_catalogue', message: 'no last-used model on d1' },
-            seq: -1,
-          });
-        }
+      hostLink.send = (surfaceId, ev) => {
+        const went = origSend(surfaceId, ev);
+        void (async () => {
+          if (ev.type === 'chat.spawn_request') {
+            forwardedChatId = ev.chatId;
+            // The reported repro: a spawn naming no model on a host that has
+            // never read a catalogue. The host refuses under the supplied id.
+            await hostLink.emit({
+              type: 'chat.error',
+              chatId: ev.chatId as string,
+              error: { code: 'no_model_catalogue', message: 'no last-used model on d1' },
+              seq: -1,
+            });
+          }
+        })();
+        return went;
       };
       const res = await built.app.inject({
         method: 'POST',
@@ -1184,16 +1196,19 @@ describe('chat REST routes', () => {
     });
     try {
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = async (surfaceId, ev): Promise<void> => {
-        origSend(surfaceId, ev);
-        if (ev.type === 'chat.spawn_request') {
-          await hostLink.emit({
-            type: 'chat.spawned',
-            hostId: 'd1',
-            chatId: ev.chatId as string,
-            folder: ev.folder,
-          });
-        }
+      hostLink.send = (surfaceId, ev) => {
+        const went = origSend(surfaceId, ev);
+        void (async () => {
+          if (ev.type === 'chat.spawn_request') {
+            await hostLink.emit({
+              type: 'chat.spawned',
+              hostId: 'd1',
+              chatId: ev.chatId as string,
+              folder: ev.folder,
+            });
+          }
+        })();
+        return went;
       };
       const start = Date.now();
       const res = await built.app.inject({
@@ -2368,16 +2383,19 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId, event): Promise<void> => {
-      origSend(surfaceId, event);
-      if (event.type === 'chat.spawn_request') {
-        await hostLink.emit({
-          type: 'chat.spawned',
-          hostId: event.hostId,
-          chatId: event.chatId,
-          folder: event.folder,
-        });
-      }
+    hostLink.send = (surfaceId, event) => {
+      const went = origSend(surfaceId, event);
+      void (async () => {
+        if (event.type === 'chat.spawn_request') {
+          await hostLink.emit({
+            type: 'chat.spawned',
+            hostId: event.hostId,
+            chatId: event.chatId,
+            folder: event.folder,
+          });
+        }
+      })();
+      return went;
     };
     const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
@@ -2581,7 +2599,7 @@ describe('chat REST routes', () => {
       let asked: string[] | undefined;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           asked = event.taskIds;
           setImmediate(async () => {
@@ -2594,6 +2612,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const res = await built.app.inject({
         method: 'GET',
@@ -2623,7 +2643,7 @@ describe('chat REST routes', () => {
       await seedStatsChat(hostLink, 'c-bgnone');
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2634,6 +2654,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const res = await built.app.inject({
         method: 'GET',
@@ -2656,8 +2678,10 @@ describe('chat REST routes', () => {
       let hostHit = false;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') hostHit = true;
+
+        return went;
       };
       for (const url of [
         '/api/chats/c-bgempty/background-task-stats',
@@ -2687,8 +2711,10 @@ describe('chat REST routes', () => {
       let hostHit = false;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') hostHit = true;
+
+        return went;
       };
       // A malformed id would be dropped by the host's strict schema and the
       // caller would wait out the timeout for a misleading 504, so it is
@@ -2733,7 +2759,7 @@ describe('chat REST routes', () => {
       let code: 'chat_not_found' | 'no_process_table' | 'internal' = 'chat_not_found';
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2744,6 +2770,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       // A host with no usable process table is its own answer: nothing here can
       // be measured, which is not the same as nothing running (200 + []).
@@ -2798,7 +2826,7 @@ describe('chat REST routes', () => {
       });
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2809,6 +2837,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const res = await built.app.inject({
         method: 'GET',
@@ -2831,7 +2861,7 @@ describe('chat REST routes', () => {
       let seenHostId: string | undefined;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.skills.request') {
           seenFolder = event.folder;
           seenHostId = event.hostId;
@@ -2847,6 +2877,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const res = await built.app.inject({
         method: 'GET',
@@ -2886,7 +2918,7 @@ describe('chat REST routes', () => {
       let complete = true;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.skills.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2902,6 +2934,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const ask = () =>
         built.app.inject({
@@ -2936,7 +2970,7 @@ describe('chat REST routes', () => {
     try {
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.backends.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -2948,6 +2982,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const res = await built.app.inject({
         method: 'GET',
@@ -2978,7 +3014,7 @@ describe('chat REST routes', () => {
       let ok = false;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.models.request') {
           setImmediate(async () => {
             await hostLink.emit(
@@ -3009,6 +3045,8 @@ describe('chat REST routes', () => {
             );
           });
         }
+
+        return went;
       };
       const bad = await built.app.inject({
         method: 'GET',
@@ -3044,7 +3082,7 @@ describe('chat REST routes', () => {
     try {
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.models.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -3058,6 +3096,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const res = await built.app.inject({
         method: 'GET',
@@ -3108,7 +3148,7 @@ describe('chat REST routes', () => {
       let code: 'folder_not_found' | 'internal' = 'folder_not_found';
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         if (event.type === 'patch.skills.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -3119,6 +3159,8 @@ describe('chat REST routes', () => {
             });
           });
         }
+
+        return went;
       };
       const notFound = await built.app.inject({
         method: 'GET',
@@ -3682,16 +3724,19 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId, ev): Promise<void> => {
-      origSend(surfaceId, ev);
-      if (ev.type === 'chat.spawn_request') {
-        await hostLink.emit({
-          type: 'chat.spawned',
-          hostId: 'd1',
-          chatId: ev.chatId ?? 'x',
-          folder: ev.folder,
-        });
-      }
+    hostLink.send = (surfaceId, ev) => {
+      const went = origSend(surfaceId, ev);
+      void (async () => {
+        if (ev.type === 'chat.spawn_request') {
+          await hostLink.emit({
+            type: 'chat.spawned',
+            hostId: 'd1',
+            chatId: ev.chatId ?? 'x',
+            folder: ev.folder,
+          });
+        }
+      })();
+      return went;
     };
     // Bypass the local makeApp() helper (which always injects a test-friendly
     // spawnErrorWaitMs) and call buildAll directly so spawnErrorWaitMs is
@@ -3806,8 +3851,10 @@ describe('chat REST routes', () => {
         }
       };
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         intercept(event);
+
+        return went;
       };
       hostLink.sendTo = (hostId, surfaceId, event) => {
         origSendTo(hostId, surfaceId, event);
@@ -3868,8 +3915,10 @@ describe('chat REST routes', () => {
         }
       };
       hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
+        const went = origSend(surfaceId, event);
         intercept(event);
+
+        return went;
       };
       hostLink.sendTo = (hostId, surfaceId, event) => {
         origSendTo(hostId, surfaceId, event);

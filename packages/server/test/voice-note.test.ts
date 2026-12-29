@@ -802,10 +802,10 @@ describe('POST /api/voice/note', () => {
   it('host transcription failure defaults code/message to internal when `error` is omitted', async () => {
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.sendTo.bind(hostLink);
-    hostLink.sendTo = async (hostId, surfaceId, event) => {
-      origSend(hostId, surfaceId, event);
+    hostLink.sendTo = (hostId, surfaceId, event) => {
+      const went = origSend(hostId, surfaceId, event);
       if (event.type === 'patch.voice_note.transcribe_request') {
-        await hostLink.emit({
+        void hostLink.emit({
           type: 'patch.voice_note.transcribe_response',
           requestId: event.requestId,
           ok: true,
@@ -814,6 +814,7 @@ describe('POST /api/voice/note', () => {
           // `error` payload.
         });
       }
+      return went;
     };
     const { built } = await makeApp({ host: hostLink });
     try {

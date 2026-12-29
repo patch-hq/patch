@@ -105,10 +105,7 @@ export class ModelCatalogues {
       timeoutMs: ASK_TIMEOUT_MS,
       frame: (requestId) => ({ type: 'patch.models.request', requestId, hostId }),
     });
-    if (result.kind !== 'answer') {
-      this.o.logger.warn({ hostId }, 'host did not answer its model list');
-      return 'unanswered';
-    }
+    if (result.kind !== 'answer') return 'unanswered';
     const r = result.answer;
     if (r.models.length > MAX_MODELS) {
       this.o.logger.error({ hostId, models: r.models.length }, 'model list refused');

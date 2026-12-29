@@ -1,5 +1,4 @@
-// Which frame answers which request, for a request the server puts to a host and waits on by `requestId`.
-// A pair is added here when its caller moves onto the server's one owner of asking (`host-asks.ts`).
+// The frame a host answers each of the server's requests with, matched by `requestId`.
 
 import type { WireEvent } from './events.js';
 
