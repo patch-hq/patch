@@ -10,7 +10,8 @@ const SCRIPT = fileURLToPath(new URL('./publish-release.sh', import.meta.url));
 
 // GitHub's side: its releases and their files. A call whose arguments contain a listed failure
 // fails, once, with that failure's message; one marked `lost` does its work first. The `--jq`
-// filters are run by jq itself.
+// filters are run by jq itself. A published release's files cannot be changed, as with GitHub's
+// immutable releases.
 const GH = `#!/usr/bin/env node
 const fs = require('node:fs'), path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -27,8 +28,14 @@ const done = (answer = '') => {
   process.exit(failure ? 1 : 0);
 };
 state.calls.push(line);
+const sealed = (release) => {
+  if (release.draft) return;
+  process.stderr.write('a published release cannot be changed\\n');
+  process.exit(1);
+};
 if (args[1] === 'upload') {
   const release = state.releases.find((r) => r.tag_name === args[2]);
+  sealed(release);
   const files = args.slice(3, args.indexOf('--repo'));
   state.uploads.push(files.map((f) => path.basename(f)));
   for (const from of files) {
@@ -53,6 +60,7 @@ const [, first, second] = url.replace('repos/o/r/releases', '').split('/');
 const release = state.releases.find((r) => String(r.id) === first);
 let answer;
 if (args.includes('DELETE') && first === 'assets') {
+  sealed(state.releases.find((r) => r.assets.some((a) => String(a.id) === second)));
   for (const r of state.releases) r.assets = r.assets.filter((a) => String(a.id) !== second);
 } else if (args.includes('DELETE')) state.releases = state.releases.filter((r) => r !== release);
 else if (args.includes('POST')) {
@@ -72,8 +80,10 @@ const published = {
   assets: [],
 };
 
-/** Runs the steps given, each over its own files, against one GitHub. */
-function run(steps, { releases = [published], failures = [] } = {}) {
+const manifest = JSON.stringify({ version: '1.1.9', gitSha: '0123456789abcdef' });
+
+/** Runs the steps given for `version`, each over its own files, against one GitHub. */
+function run(steps, { version = '1.1.9', releases = [published], failures = [] } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'patch-publish-'));
   mkdirSync(join(cwd, 'bin'));
   writeFileSync(join(cwd, 'bin/gh'), GH);
@@ -87,20 +97,19 @@ function run(steps, { releases = [published], failures = [] } = {}) {
     const dir = join(cwd, `files${i}`);
     mkdirSync(dir);
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
-    return spawnSync('bash', [SCRIPT, step, '1.1.9', dir], {
+    return spawnSync('bash', [SCRIPT, step, version, dir], {
       cwd,
       encoding: 'utf8',
       env: {
         PATH: `${join(cwd, 'bin')}:${process.env.PATH}`,
         FAKE_GH: github,
         GITHUB_REPOSITORY: 'o/r',
-        GITHUB_SHA: '0123456789abcdef',
       },
     });
   });
   const state = JSON.parse(readFileSync(github, 'utf8'));
   rmSync(cwd, { recursive: true });
-  const made = state.releases.filter((r) => r.tag_name === 'dev-1.1.9');
+  const made = state.releases.filter((r) => r.tag_name === `dev-${version}`);
   assert.ok(made.length <= 1, 'one release for a version');
   const holds = Object.fromEntries((made[0]?.assets ?? []).map((a) => [a.name, a.text]));
   return { runs, state, release: made[0], holds };
@@ -112,7 +121,7 @@ const signed = {
   'patch-server.tar.gz': 'server',
   'desktop-latest.json': 'new',
   'Patch.apk': 'phone',
-  'release.json': 'manifest',
+  'release.json': manifest,
 };
 
 test('what is staged is a draft, and publishing uploads only what is missing or differs', () => {
@@ -146,13 +155,35 @@ test('a staged file that is not the signed one is never published', () => {
 test('staging removes drafts left by releases that failed, and nothing else', () => {
   const releases = [
     { ...published, id: 3, tag_name: 'dev-1.1.7', name: 'Staged 1.1.7', draft: true },
-    // The newest release while a Mac app is swapped into it.
-    { ...published, id: 2, draft: true },
+    // A Mac app's, which another workflow is filling.
+    { ...published, id: 2, tag_name: 'dev-1.1.8-mac', name: 'Staged 1.1.8-mac', draft: true },
     { ...published, id: 4, tag_name: 'dev-1.1.6', name: 'Staged 1.1.6', draft: false },
   ];
   const { runs, state } = run([['stage', early]], { releases });
   assert.equal(runs[0].status, 0, runs[0].stderr);
   assert.deepEqual(state.releases.map((r) => r.id).slice(1), [2, 4]);
+});
+
+test('a Mac app that lands later is a release of its own, and the one already out stays as it was', () => {
+  const assets = [{ id: 9, name: 'Patch.dmg', text: 'the app before' }];
+  const out = { ...published, tag_name: 'dev-1.1.9', name: 'Patch 1.1.9', assets };
+  const failed = { ...published, id: 3, name: 'Staged 1.1.7-mac', draft: true };
+  const beside = { ...published, id: 4, name: 'Staged 1.1.10', draft: true };
+  const { runs, state, release, holds } = run(
+    [
+      ['stage', signed],
+      ['publish', signed],
+    ],
+    { version: '1.1.8-mac', releases: [out, failed, beside] },
+  );
+  for (const { status, stderr } of runs) assert.equal(status, 0, stderr);
+  assert.deepEqual(holds, signed);
+  assert.deepEqual([release.draft, release.name], [false, 'Patch 1.1.9']);
+  assert.match(
+    release.body,
+    /^Development build 1\.1\.9 of 01234567, with the Mac app .* 1\.1\.8\.$/,
+  );
+  assert.deepEqual(state.releases.slice(1), [out, beside]);
 });
 
 test('either step picks up where GitHub interrupted it', () => {

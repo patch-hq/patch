@@ -406,7 +406,7 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   // Streamed to disk and hashed on the way: a release file is never held whole
   // in memory, and never kept unless it is the file the signed manifest names.
   // One already served that is that very file is linked, not fetched again: a release
-  // is published a second time when its Mac app lands, with everything else unchanged.
+  // is published again under another tag when its Mac app lands, with everything else unchanged.
   const download = async (name: string, to: string, have: string): Promise<void> => {
     if (existsSync(have) && (await sha256File(have)) === manifest.files[name]?.sha256) {
       await link(have, to);
