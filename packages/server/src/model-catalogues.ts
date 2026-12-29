@@ -101,7 +101,6 @@ export class ModelCatalogues {
 
   private async exchange(hostId: string, host: HostEntry, seq: number): Promise<ModelRead> {
     const result = await this.o.hostAsks.ask({
-      peerId: hostId,
       surfaceId: ASKER,
       timeoutMs: ASK_TIMEOUT_MS,
       frame: (requestId) => ({ type: 'patch.models.request', requestId, hostId }),
