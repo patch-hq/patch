@@ -903,6 +903,12 @@ signed out instead passes `profile: 'logged-out'`, which opens a throwaway,
 in-memory browser context with no `userDataDir` and so no cookies to carry —
 closing its tab leaves nothing on disk.
 
+Addresses. The browser is sent only to `http:` and `https:` pages and `about:blank`,
+whoever asks: the agent, a person typing in the live view, or a tab being reopened. Anything
+else (`file:`, `view-source:`, `chrome:`, `data:`) is refused naming the scheme, since a page
+the browser shows is one the agent can read. Chromium itself stops pages, links and redirects
+from leading to the host's files or the browser's own pages.
+
 Installation. Optional, the same Settings → Hosts pattern as the voice
 weight sets (§ Optional components above) — not installed, the
 `patch_browser_*` tools fail saying exactly how to install it, with no
