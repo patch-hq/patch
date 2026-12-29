@@ -31,12 +31,8 @@ import {
 
 export interface Env {
   CHANNEL: DurableObjectNamespace<Channel>;
-  /** One object per pairing-code slot (spec/10 § Surface linking). */
+  /** One object per pairing-code slot (spec/10 § Surface linking), and one per address counted. */
   SLOTS: DurableObjectNamespace<PairSlots>;
-  /** What one address may ask in a minute, at one Cloudflare location (wrangler.json). */
-  CONNECTS: RateLimit;
-  LOOKUPS: RateLimit;
-  CLAIMS: RateLimit;
   /** Devices allowed on one channel at once. */
   MAX_CLIENTS_PER_CHANNEL?: string;
   /** Largest message the relay forwards. */
@@ -77,13 +73,21 @@ function refuse(code: number, reason: string): Response {
 
 const addressOf = (req: Request): string => req.headers.get('cf-connecting-ip') ?? '';
 
+/** What one address may ask in a minute; connects are counted apart for each role. */
+const PER_MINUTE = { connect: 120, lookup: 60, claim: 30 };
+
 /**
- * One more request counted under `key`: the refusal when it is over `limit`, else
- * null. Asked before any Durable Object is, so a refused request reaches none.
+ * One more request of this kind from `key`: the refusal when it is over the limit,
+ * else null. Counted in an object of the key's own, under a name no slot has.
  */
-async function refused(limit: RateLimit, key: string): Promise<Response | null> {
-  const { success } = await limit.limit({ key });
-  return success ? null : Response.json({ error: 'slow down' }, { status: 429 });
+async function refused(
+  env: Env,
+  kind: keyof typeof PER_MINUTE,
+  key: string,
+): Promise<Response | null> {
+  const counter = env.SLOTS.get(env.SLOTS.idFromName(`${kind}|${key}`));
+  if (await counter.admit(PER_MINUTE[kind])) return null;
+  return Response.json({ error: 'slow down' }, { status: 429 });
 }
 
 export default {
@@ -106,7 +110,7 @@ export default {
       }
       const bad = badPairSlotClaim(claim, Date.now());
       if (bad) return Response.json({ error: bad }, { status: 400 });
-      const over = await refused(env.CLAIMS, countedAddress(addressOf(req), 48));
+      const over = await refused(env, 'claim', countedAddress(addressOf(req), 48));
       if (over) return over;
       return env.SLOTS.get(env.SLOTS.idFromName(claim.slot)).fetch(
         new Request('https://slot/claim', { method: 'PUT', body: text }),
@@ -116,7 +120,7 @@ export default {
     if (asked && req.method === 'GET') {
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return Response.json({ error: 'bad slot' }, { status: 400 });
-      const over = await refused(env.LOOKUPS, countedAddress(addressOf(req)));
+      const over = await refused(env, 'lookup', countedAddress(addressOf(req)));
       if (over) return over;
       return env.SLOTS.get(env.SLOTS.idFromName(slot)).fetch(new Request('https://slot/lookup'));
     }
@@ -129,7 +133,7 @@ export default {
     if (!CHANNEL_RE.test(channel) || (role !== 'server' && role !== 'client')) {
       return refuse(4400, 'bad request');
     }
-    const over = await refused(env.CONNECTS, `${role}|${countedAddress(addressOf(req))}`);
+    const over = await refused(env, 'connect', `${role}|${countedAddress(addressOf(req))}`);
     if (over) return over;
     return env.CHANNEL.get(env.CHANNEL.idFromName(channel)).fetch(req);
   },
@@ -392,8 +396,26 @@ export class Channel extends DurableObject<Env> {
  * The servers holding one pairing-code slot: channel → public key and expiry.
  * Only public facts live here (a claim is signed by the server's own key); the
  * secret half of a code and the pairing nonce never reach the relay.
+ *
+ * Under an address's name instead of a slot's, how much it has asked this minute.
+ * Either way the alarm is set for when everything the object holds is over.
  */
 export class PairSlots extends DurableObject<Env> {
+  /**
+   * Whether one more request fits within `max` this minute, counted if it does.
+   * Stored, because an idle object's memory is gone within seconds.
+   */
+  async admit(max: number): Promise<boolean> {
+    const now = Date.now();
+    const { kv } = this.ctx.storage;
+    const held = kv.get<{ count: number; endsAt: number }>('minute');
+    const minute = held && held.endsAt > now ? held : { count: 0, endsAt: now + 60_000 };
+    if (minute.count >= max) return false;
+    kv.put('minute', { ...minute, count: minute.count + 1 });
+    if (minute.count === 0) await this.ctx.storage.setAlarm(minute.endsAt);
+    return true;
+  }
+
   override async fetch(req: Request): Promise<Response> {
     const held = await this.live(Date.now());
     if (req.method === 'PUT') {
@@ -411,16 +433,11 @@ export class PairSlots extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    await this.live(Date.now());
+    await this.ctx.storage.deleteAll();
   }
 
   private async live(now: number): Promise<Map<string, HeldSlot>> {
     const stored = (await this.ctx.storage.get<[string, HeldSlot][]>('held')) ?? [];
-    const held = new Map(stored.filter(([, v]) => v.expiresAt > now));
-    if (held.size !== stored.length) {
-      if (held.size === 0) await this.ctx.storage.deleteAll();
-      else await this.ctx.storage.put('held', [...held]);
-    }
-    return held;
+    return new Map(stored.filter(([, v]) => v.expiresAt > now));
   }
 }
