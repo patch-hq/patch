@@ -134,6 +134,16 @@ describe('the sensitive card while the check is required', () => {
     expect(screen.getByTestId('sensitive-approve')).toBeEnabled();
   });
 
+  it('says why the server refused it', () => {
+    installDeviceChecker();
+    show();
+    act(() =>
+      useCheckStore.setState({ answering: { r1: { refused: 'This device cannot approve yet.' } } }),
+    );
+    expect(screen.getByTestId('check-note')).toHaveTextContent('This device cannot approve yet.');
+    expect(screen.getByTestId('sensitive-approve')).toBeEnabled();
+  });
+
   it('holds the answers while the check or the send is under way', () => {
     show();
     act(() => useCheckStore.setState({ answering: { r1: 'checking' } }));

@@ -14,8 +14,14 @@ export type CheckStop =
   | 'expired'
   | 'update';
 
+/** The server would not take the answer, and why. */
+export interface CheckRefused {
+  refused: string;
+}
+
 /** The words for a stop; `kind` is this device's check, a passkey being a browser's. */
-export function stopWords(stop: CheckStop, kind?: CheckKind): string {
+export function stopWords(stop: CheckStop | CheckRefused, kind?: CheckKind): string {
+  if (typeof stop === 'object') return stop.refused;
   switch (stop) {
     case 'cancelled':
       return 'Not approved: the check was cancelled';

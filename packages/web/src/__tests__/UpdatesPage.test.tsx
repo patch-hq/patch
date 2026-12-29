@@ -372,6 +372,7 @@ describe('UpdatesPage', () => {
       'https://patch.test/api/desktop/patch_0.1.400_amd64.deb',
     );
     expect(screen.getByTestId('shell-download-link')).toHaveTextContent('Download');
+    expect(screen.queryByText('Up to date')).toBeNull();
   });
 
   it('shows no download row when nothing is offered', async () => {
@@ -380,6 +381,7 @@ describe('UpdatesPage', () => {
     renderPage();
     await loaded();
     expect(screen.queryByTestId('shell-download')).toBeNull();
+    expect(screen.getByTestId('update-status')).toHaveTextContent('Up to date');
   });
 
   it('Check now checks the shell too', async () => {

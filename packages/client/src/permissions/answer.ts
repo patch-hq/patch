@@ -1,5 +1,5 @@
 import { changeNow } from '../changes/index.js';
-import { answerLane } from '../changes/kinds.js';
+import { answerId, answerLane } from '../changes/kinds.js';
 import { askToBeAllowed, proveAnswer, serverLacksCheck } from '../check/flow.js';
 import { setAnswering, useCheckStore } from '../check/store.js';
 import { useChatStore } from '../chat/store.js';
@@ -22,6 +22,8 @@ function send(
   reason: string | undefined,
   check: CheckProof | undefined,
 ): void {
+  // An approval refused or still on its way holds the lane, and what the person pressed last is their answer.
+  outbox.discard(answerLane(chatId, requestId), answerId(requestId, true));
   changeNow('chat.answer', {
     type: 'chat.permission_response',
     chatId,
@@ -43,12 +45,13 @@ function settle({ chatId, requestId, branchId }: AnsweredRequest, answer: Permis
 /** A checked answer stays open until the host has it: the server may refuse the proof, and the card then waits for another press. */
 function sendChecked(request: AnsweredRequest, answer: PermissionAnswer, check: CheckProof): void {
   const lane = answerLane(request.chatId, request.requestId);
-  if (outbox.get(lane, request.requestId)?.failure) outbox.discard(lane, request.requestId);
+  send(request, answer, undefined, check);
   setAnswering(request.requestId, 'sent');
   const stop = outbox.subscribe((change) => {
     if (change.type === 'failed' && change.entry.localId === request.requestId) {
       stop();
-      setAnswering(request.requestId, { refused: change.entry.failure?.message ?? '' });
+      const { message, detail } = change.entry.failure!;
+      setAnswering(request.requestId, { refused: detail ?? message });
     } else if (
       change.type === 'remove' &&
       change.localId === request.requestId &&
@@ -56,10 +59,10 @@ function sendChecked(request: AnsweredRequest, answer: PermissionAnswer, check: 
     ) {
       stop();
       setAnswering(request.requestId, null);
-      if (change.delivered) settle(request, answer);
+      // The host's echo says which answer it took, and settles a chat's own card; a side thread's it does not reach.
+      if (change.delivered && request.branchId !== undefined) settle(request, answer);
     }
   });
-  send(request, answer, undefined, check);
 }
 
 /**
@@ -73,6 +76,7 @@ export async function answerPermission(
 ): Promise<void> {
   const { requestId } = request;
   if (answer === 'deny' || request.what === undefined || serverLacksCheck()) {
+    setAnswering(requestId, null);
     send(request, answer, reason, undefined);
     settle(request, answer);
     return;
@@ -81,6 +85,8 @@ export async function answerPermission(
   setAnswering(requestId, 'checking');
   try {
     const checked = await proveAnswer(requestId, answer, request.what);
+    // Denied while the system's window was open: that is the answer.
+    if (useCheckStore.getState().answering[requestId] !== 'checking') return;
     if (!checked.ok) {
       setAnswering(requestId, checked.stop);
       if (checked.stop === 'unknown-device') {

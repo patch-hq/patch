@@ -164,6 +164,7 @@ export function UpdatesStatusRows(): JSX.Element {
   else if (anyFailed) status = 'Update failed';
   else if (updating || newer || hostsBehind) status = 'Updating…';
   else if (drift.length > 0) status = 'Needs attention';
+  const onlyDownloadLeft = status === 'Up to date' && shell?.downloadUrl != null;
 
   return (
     <>
@@ -193,7 +194,7 @@ export function UpdatesStatusRows(): JSX.Element {
           <span className="set-val set-val-available">{available}</span>
         </Row>
       ) : null}
-      {anyFailed || !offerUpdateAll ? (
+      {anyFailed || (!offerUpdateAll && !onlyDownloadLeft) ? (
         <Row title="Status" sub={statusSub} testid="version-status">
           <span className="set-val" data-testid="update-status">
             {status}

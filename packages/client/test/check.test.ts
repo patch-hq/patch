@@ -354,4 +354,55 @@ describe('answering a card', () => {
     const held = useCheckStore.getState().answering;
     expect([held['r1'], held['r2']].sort()).toEqual(['cancelled', 'sent']);
   });
+
+  const refuse = (message: string): void => {
+    const change = wire.sent.findLast((e) => e.type === 'change')!;
+    changeFrames.result({
+      type: 'change.result',
+      id: (change as { id: string }).id,
+      outcome: 'refused',
+      message,
+    });
+  };
+
+  it('keeps the card open with the server’s reason when the proof is refused, and a deny still goes', async () => {
+    await answerPermission(card('r1'), 'approve');
+    await vi.waitFor(() => expect(answers()).toHaveLength(1));
+    refuse('Not approved: the check did not hold.');
+    await vi.waitFor(() =>
+      expect(useCheckStore.getState().answering['r1']).toEqual({
+        refused: 'Not approved: the check did not hold.',
+      }),
+    );
+    await answerPermission(card('r1'), 'deny');
+    await vi.waitFor(() => expect(answers()).toHaveLength(2));
+    expect(answers()[1]).toMatchObject({ requestId: 'r1', approve: false });
+  });
+
+  it('sends a deny pressed while the approval is still on its way', async () => {
+    await answerPermission(card('r1'), 'approve');
+    await vi.waitFor(() => expect(answers()).toHaveLength(1));
+    await answerPermission(card('r1'), 'deny');
+    await vi.waitFor(() => expect(answers()).toHaveLength(2));
+    expect(answers()[1]).toMatchObject({ requestId: 'r1', approve: false });
+  });
+
+  it('sends only the deny pressed while the system’s window was still open', async () => {
+    let finish!: () => void;
+    prove.mockImplementationOnce(
+      (c: CheckChallenge) =>
+        new Promise((done) => {
+          finish = () => done({ id: c.id, kind: 'p256', signature: 'sig' });
+        }),
+    );
+    const approving = answerPermission(card('r1'), 'approve');
+    await vi.waitFor(() => expect(prove).toHaveBeenCalled());
+    await answerPermission(card('r1'), 'deny');
+    finish();
+    await approving;
+    await vi.waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({ approve: false });
+    expect(outbox.list().map((e) => e.localId)).toEqual(['r1/deny']);
+    expect(useCheckStore.getState().answering['r1']).toBeUndefined();
+  });
 });

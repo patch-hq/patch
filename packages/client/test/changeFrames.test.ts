@@ -247,6 +247,17 @@ describe('an answer to a permission card', () => {
     expect(held()).toHaveLength(0);
   });
 
+  it('a deny has an id of its own, and the echo ends it whether or not it was waited on', async () => {
+    await submitChange('chat.answer', { ...answer, approve: false });
+    await settle();
+    expect(wire.sent.map((e) => (e as { id?: string }).id)).toEqual(['r1/deny']);
+    changeFrames.result({ type: 'change.result', id: 'r1/deny', outcome: 'later' });
+    await settle();
+    answerEchoed('c1', 'r1');
+    await settle();
+    expect(held()).toHaveLength(0);
+  });
+
   it('pressed twice is one answer', async () => {
     await submitChange('chat.answer', answer);
     await submitChange('chat.answer', answer);

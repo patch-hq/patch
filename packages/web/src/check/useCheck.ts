@@ -3,6 +3,7 @@ import {
   deviceChecker,
   stopWords,
   useCheckStore,
+  type CheckRefused,
   type CheckStop,
   type CheckerStatus,
 } from '@patch/client';
@@ -22,7 +23,8 @@ export function useCannotApprove(): CheckStop | null {
   return null;
 }
 
-export const wordsFor = (stop: CheckStop): string => stopWords(stop, deviceChecker()?.kind);
+export const wordsFor = (stop: CheckStop | CheckRefused): string =>
+  stopWords(stop, deviceChecker()?.kind);
 
 /** What this device is called in "Confirm this … on another device". */
 export function deviceNoun(): string {

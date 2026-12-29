@@ -191,6 +191,15 @@ describe('a sensitive action’s device check (phone)', () => {
     expect(rowsHeld(root).every((f) => typeof f === 'function')).toBe(true);
   });
 
+  it('says why the server refused it, and lets it be pressed again', () => {
+    actSync(() => setAnswering('r1', { refused: 'Not approved: the check did not hold.' }));
+    const root = show();
+    expect(textOf(findHost(root, byTestId('sensitive-check')))).toBe(
+      'Not approved: the check did not hold.',
+    );
+    expect(rowsHeld(root).every((f) => typeof f === 'function')).toBe(true);
+  });
+
   it('says Android removed the key, on the card, with how to recover', () => {
     actSync(() => setAnswering('r1', 'invalidated'));
     expect(textOf(findHost(show(), byTestId('sensitive-check')))).toBe(
