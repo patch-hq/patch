@@ -44,7 +44,7 @@ import {
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import type { HostAsks } from '../host-asks.js';
-import type { RefusalWords } from '../peer-asks.js';
+import type { RefusalWords } from '../host-asks.js';
 import type { HostLink } from '../host-link.js';
 import { authed, surfaceAuthed } from '../http/authed.js';
 import { senderOf } from '../caller/caller.js';

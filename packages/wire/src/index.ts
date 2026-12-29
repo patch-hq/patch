@@ -328,6 +328,7 @@ export * from './job-describe.js';
 export * from './recurrence-describe.js';
 export * from './background-task.js';
 export * from './ask-pairs.js';
+export * from './peer-asks.js';
 export * from './goals.js';
 export * from './goal-editor.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14
