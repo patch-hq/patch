@@ -307,6 +307,69 @@ describe('a client reaching a server', () => {
   });
 });
 
+// Read from inside the relay, or set smaller than it is deployed with: the Node relay's alone.
+describe.skipIf(external)('what the relay holds for a socket that is not reading', () => {
+  const MiB = 1024 * 1024;
+  const frame = new Uint8Array(64 * 1024);
+
+  it('reads a device no faster than its server takes what it sends, and loses none of it', async () => {
+    await relay.close();
+    let taken = 0;
+    relay = await startRelay({
+      onFrame: (f) => (taken += f.from === 'client' ? f.bytes.length : 0),
+    });
+    base = relay.url;
+    const { id, tape: server } = await connectServer();
+    const device = open(`${base}/v1/connect?channel=${channelFor(id.publicKey)}&role=client`);
+    await device.text('ready');
+    server.ws.pause();
+    const sent = 64 * MiB;
+    for (let n = 0; n < sent; n += frame.length) device.ws.send(frame);
+    for (let was = -1; was !== taken; ) {
+      was = taken;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    // The backlog, and what the system's own buffers take.
+    expect(taken).toBeLessThan(32 * MiB);
+    server.ws.resume();
+    await server.until(
+      () => (server.binaries.length === sent / frame.length ? true : undefined),
+      20_000,
+    );
+  }, 40_000);
+
+  it('drops the one with the most waiting once it holds too much, and no other', async () => {
+    await relay.close();
+    relay = await startRelay({ maxWaitingBytes: 4 * MiB });
+    base = relay.url;
+    const { id, tape: server } = await connectServer();
+    const join = async (): Promise<Tape> => {
+      const tape = open(`${base}/v1/connect?channel=${channelFor(id.publicKey)}&role=client`);
+      await tape.text('ready');
+      return tape;
+    };
+    const stalled = await join();
+    const reading = await join();
+    const [first, second] = await server.until(() => {
+      const cids = server.texts.filter((t) => t['type'] === 'open').map((t) => t['cid'] as number);
+      return cids.length === 2 ? cids : undefined;
+    });
+    const to = (cid: number, bytes: Uint8Array): void => {
+      const framed = Buffer.alloc(4 + bytes.length);
+      framed.writeUInt32BE(cid, 0);
+      framed.set(bytes, 4);
+      server.ws.send(framed);
+    };
+    stalled.ws.pause();
+    for (let n = 0; n < 64 * MiB; n += frame.length) to(first!, frame);
+    expect((await server.text('close'))['cid']).toBe(first);
+    to(second!, Uint8Array.of(7));
+    await reading.until(() => (reading.binaries.length ? true : undefined));
+    expect(reading.closed).toBeNull();
+    stalled.ws.terminate();
+  }, 40_000);
+});
+
 describe('the endpoint', () => {
   it('answers /healthz', async () => {
     const res = await fetch(`${relay.httpUrl}/healthz`);

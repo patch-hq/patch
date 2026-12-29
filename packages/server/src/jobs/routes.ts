@@ -27,7 +27,7 @@ import { JobGateTestBody, WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
 import { isPerson } from '../caller/caller.js';
-import { lastShownTo, shownTo } from './outside-access.js';
+import { changedBy, lastShownTo, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
 import { JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
@@ -234,9 +234,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
         try {
-          const changed = book.patchAddress(req.params.id, parsed.data, {
-            person: isPerson(auth),
-          });
+          const changed = book.patchAddress(req.params.id, parsed.data, changedBy(auth));
           return reply.code(200).send(shownTo(changed, auth));
         } catch (err) {
           if (err instanceof JobValidationError) {
@@ -272,7 +270,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   app.post(
     '/api/jobs',
     rl,
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, auth) => {
       const parsed = JobCreateBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -285,7 +283,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       try {
         // The store is the single semantic gate (cron / JSONata) shared with the
         // host UDS surface — see jobs/validate.ts.
-        job = deps.jobs.create(parsed.data);
+        job = deps.jobs.create(parsed.data, changedBy(auth));
       } catch (err) {
         if (err instanceof JobValidationError) {
           return reply.code(400).send({
@@ -326,9 +324,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       }
       let job;
       try {
-        job = deps.jobs.patch(req.params.id, parsed.data, {
-          person: isPerson(auth),
-        });
+        job = deps.jobs.patch(req.params.id, parsed.data, changedBy(auth));
       } catch (err) {
         if (err instanceof JobValidationError) {
           return reply.code(400).send({

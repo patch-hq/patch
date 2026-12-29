@@ -2,6 +2,7 @@ import type { FastifyError, FastifyInstance } from 'fastify';
 import { AccountConflictError } from '../registry.js';
 import { FilterError } from '../jobs/filter.js';
 import { InvalidJobIdError } from '../jobs/logs.js';
+import { NeedsPersonError } from '../jobs/webhook/addresses.js';
 
 /**
  * Every error reply is `{ error }`. Routes map their own typed errors; this is
@@ -20,6 +21,10 @@ export function registerErrorEnvelope(app: FastifyInstance): void {
     }
     if (err instanceof FilterError) {
       reply.code(400).send({ error: 'filter_error', message: err.message });
+      return;
+    }
+    if (err instanceof NeedsPersonError) {
+      reply.code(403).send(err.body);
       return;
     }
     if (err instanceof InvalidJobIdError) {

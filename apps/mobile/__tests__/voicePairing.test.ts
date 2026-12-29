@@ -16,7 +16,8 @@ vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
 
 import { pairWithCode } from '../src/lib/pairing';
 import { helloFrame } from '../src/lib/hello';
-import { loadCredential, saveCredential } from '../src/lib/credential';
+import { getRoute } from '../src/config';
+import { loadCredential } from '../src/lib/credential';
 import { useUiStore } from '../src/stores/uiStore';
 import { credentialFor } from './helpers/accountCredential';
 
@@ -60,23 +61,25 @@ describe('pairing', () => {
     expect(hello.deviceId).toBe('voice:android-app-scoped-id');
   });
 
-  it('shows the new server nothing of the credential it had, and keeps it when the code fails', async () => {
-    saveCredential('old.server.credential');
-    let during: string | null = 'not asked';
-    pairComplete.mockImplementation(async () => {
-      during = loadCredential();
-      throw new Error('expired');
-    });
-    await expect(pairWithCode(code)).rejects.toThrow('expired');
-    expect(during).toBeNull();
-    expect(loadCredential()).toBe('old.server.credential');
-  });
-
   it('says when its connection could not be set up after pairing', async () => {
     const { bootstrap } = await import('../src/lib/bootstrap');
     vi.mocked(bootstrap).mockRejectedValueOnce(new Error('no route'));
     await pairWithCode(code);
     await vi.waitFor(() => expect(useUiStore.getState().errors.length).toBeGreaterThan(0));
+  });
+
+  it('stays with the server it had until the new one has answered, and when it refuses', async () => {
+    await pairWithCode(code);
+    const had = getRoute();
+    let during: unknown;
+    pairComplete.mockImplementationOnce(async () => {
+      during = getRoute();
+      throw new Error('expired');
+    });
+    const other = encodePairingUri({ nonce: 'n2', server: 'https://other.example' });
+    await expect(pairWithCode(other)).rejects.toThrow('expired');
+    expect([during, getRoute()]).toEqual([had, had]);
+    expect(loadCredential()).toBe(CREDENTIAL);
   });
 
   it('refuses what is not a pairing code', async () => {

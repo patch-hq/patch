@@ -27,7 +27,7 @@ export const DELIVERY_MEMORY_CAP = 10_000;
 
 export interface Delivery {
   key: string;
-  /** Epoch ms after which the check itself refuses this delivery as stale. */
+  /** The last epoch ms at which the check itself takes this delivery. */
   until: number;
 }
 
@@ -86,8 +86,8 @@ export class DeliveryMemory {
   remember(addressId: string, delivery: Delivery): 'new' | 'duplicate' | 'full' {
     const held = this.of(addressId);
     const now = this.nowMs();
-    if ((held.live.get(delivery.key) ?? 0) > now) return 'duplicate';
-    for (const [key, until] of held.live) if (until <= now) held.live.delete(key);
+    for (const [key, until] of held.live) if (until < now) held.live.delete(key);
+    if (held.live.has(delivery.key)) return 'duplicate';
     if (held.live.size >= DELIVERY_MEMORY_CAP) return 'full';
     held.live.set(delivery.key, delivery.until);
     if (held.lines >= 2 * held.live.size + 64) {

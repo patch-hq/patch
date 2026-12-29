@@ -1208,6 +1208,13 @@ export type JobPatchBody = z.infer<typeof JobPatchBody>;
  * Jobs DATA lives on the SERVER (persisted at `/data/jobs/*.json`); the
  * host is a thin RPC client.
  */
+/** Who is changing what reaches a job: anyone but a person drops its full access (spec/08 § Outside content). */
+export interface ChangedBy {
+  person: boolean;
+  /** Neither a person nor an agent a person was asked about: a terminal's or a local sign-in, which is a file. */
+  unasked?: boolean;
+}
+
 /**
  * Server-side (synchronous) jobs interface. Implemented by JobStore which
  * has an in-memory cache backed by `/data/jobs/*.json`.
@@ -1215,9 +1222,8 @@ export type JobPatchBody = z.infer<typeof JobPatchBody>;
 export interface JobsInterface {
   list(): Job[];
   get(id: string): Job | null;
-  create(body: JobCreateBody): Job;
-  /** `person`: a person on a surface made the change. Anyone else's edit of what runs drops the grant. */
-  patch(id: string, body: JobPatchBody, by?: { person: boolean }): Job;
+  create(body: JobCreateBody, by?: ChangedBy): Job;
+  patch(id: string, body: JobPatchBody, by?: ChangedBy): Job;
   delete(id: string): boolean;
   enable(id: string): Job;
   disable(id: string): Job;

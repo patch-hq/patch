@@ -124,12 +124,18 @@ describe('the record behind a credential', () => {
     const state = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
     rmSync(join(dir, KEY_BINDING_GRACE_FILE), { force: true });
     rmSync(join(dir, SURFACE_CREDENTIALS_FILE), { force: true });
-    state['surfaces'] = [{ surfaceId: 'web-0', surfaceKind: 'web', label: 'w', issuedAt: 1 }];
+    state['surfaces'] = [
+      { surfaceId: 'web-0', surfaceKind: 'web', label: 'w', issuedAt: 1 },
+      { surfaceId: 'tv-0', surfaceKind: 'tv', label: 't', issuedAt: 1 },
+    ];
     writeFileSync(file, JSON.stringify(state));
     const upgraded = Registry.load(dir);
-    expect(upgraded.surfaceBindAllows({ surfaceId: 'web-0', issuedAt: 1 }, 'k', nowSec())).toBe(
-      true,
-    );
+    const binds = (surfaceId: string, at: number) =>
+      upgraded.surfaceBindAllows({ surfaceId, issuedAt: 1 }, 'k', at);
+    expect(binds('web-0', nowSec())).toBe(true);
+    // A TV set up before may have been off for all of it.
+    const later = nowSec() + 365 * 86_400;
+    expect([binds('web-0', later), binds('tv-0', later)]).toEqual([false, true]);
   });
 
   it('2.7: an old credential cannot bind a key of its holder’s choosing', async () => {

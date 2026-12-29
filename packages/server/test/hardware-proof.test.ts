@@ -46,8 +46,11 @@ describe('the token of a screen or TV', () => {
     await rig.close();
   });
 
-  /** One set up in Settings a year ago, with the token it was shown. */
-  const setUp = async (surfaceKind: 'screen' | 'tv' | 'voice-device', now?: number) => {
+  /** One set up in Settings, an hour ago unless told, with the token it was shown. */
+  const setUp = async (
+    surfaceKind: 'screen' | 'tv' | 'voice-device',
+    now = nowSec() - 3600,
+  ): Promise<string> => {
     const surfaceId = `srf-${surfaceKind}`;
     rig.registry.upsertSurface({ surfaceId, surfaceKind, label: 'Kitchen', issuedAt: 1 });
     return mintSurfaceCredential({
@@ -55,7 +58,7 @@ describe('the token of a screen or TV', () => {
       surfaceId,
       surfaceKind,
       label: 'Kitchen',
-      now: now ?? nowSec() - 365 * 86_400,
+      now,
     });
   };
   const bind = (token: string, by: Key, proof?: string) => {
@@ -130,8 +133,14 @@ describe('the token of a screen or TV', () => {
     return Promise.race([greeted, closed]);
   };
 
+  it('cannot be made another device’s by a copy, long after it was set up', async () => {
+    const old = await setUp('tv', nowSec() - 2 * 86_400);
+    expect((await bind(old, thief, requestProof(thief, old))).statusCode).toBe(403);
+    expect(await dial(old, requestProof(tablet, old))).toBe('in');
+  });
+
   it.each(['screen', 'tv'] as const)(
-    'set up long ago on a %s works until its device shows a key, and a copy of it never again',
+    'set up on a %s works until its device shows a key, and a copy of it never again',
     async (kind) => {
       const old = await setUp(kind);
       expect(await dial(old)).toBe('in');

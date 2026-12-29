@@ -5,6 +5,7 @@
 // never rings.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AccountPreferences } from '@patch/wire';
 
 const startVoiceCall = vi.fn();
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall }));
@@ -93,8 +94,21 @@ describe('startIncomingRing', () => {
     expect(mod.ring).toHaveBeenCalledTimes(1);
   });
 
+  it('a call its host says to answer rings instead while this phone’s setting is off, and stops', async () => {
+    const { useVoiceStore } = await start();
+    useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true });
+    expect(startVoiceCall).not.toHaveBeenCalled();
+    expect(mod.ring).toHaveBeenCalledTimes(1);
+    useVoiceStore.getState().setIncoming(null);
+    expect(mod.endRing).toHaveBeenCalledWith('c1');
+  });
+
   it('a call answered on its own never rings: it opens in hands-free, once', async () => {
     const { useVoiceStore } = await start();
+    const { usePreferencesStore } = await import('@patch/client');
+    usePreferencesStore.setState({
+      preferences: { agentCallAutoAnswer: true } as AccountPreferences,
+    });
     useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true });
     useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true, receivedAt: 2 });
     expect(mod.ring).not.toHaveBeenCalled();

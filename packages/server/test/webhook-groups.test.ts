@@ -211,6 +211,31 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
       }
     });
 
+    it('is refused to a terminal as a new webhook too, on its own or on a job', async () => {
+      const { built, api } = await setup();
+      try {
+        const cron = { type: 'cron', expression: '0 9 * * *' };
+        const job = await api('POST', '/api/jobs', { name: 'J', trigger: cron, action: ACTION });
+        expect(job.status).toBeLessThan(300);
+        const id = built.jobs.list()[0]!.id;
+        const trigger = { type: 'webhook', check, handshake: notion };
+        const headers = await signedIn('terminal');
+        for (const [method, url, payload] of [
+          ['POST', '/api/addresses', { name: 'Notion', check, handshake: notion }],
+          ['POST', '/api/jobs', { name: 'K', trigger, action: ACTION }],
+          ['POST', '/api/jobs', { name: 'K', trigger, action: ACTION, ownerChatId: 'c1' }],
+          ['PATCH', `/api/jobs/${id}`, { trigger }],
+        ] as const) {
+          const res = await built.app.inject({ method, url, headers, payload });
+          expect([url, res.statusCode, res.json().error]).toEqual([url, 403, 'needs_person']);
+        }
+        expect(built.jobs.listAddresses()).toEqual([]);
+        expect(built.jobs.list()).toHaveLength(1);
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('shows a terminal no existing secret', async () => {
       const { built, makeAddress } = await setup();
       try {

@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { markWebhookText, type ChatSpawnRequestEvent, type JobSource } from '@patch/wire';
+import { wireFor, withWebhookMark } from '../src/jobs/build.js';
+import { defaultPromptText } from '../src/prompt-text.js';
 import { FireStore } from '../src/jobs/fire-store.js';
 import type { LiveFire } from '../src/jobs/fire.js';
 import { importWebhookOutbox, readLegacyFires } from '../src/jobs/legacy-import.js';
@@ -121,7 +124,7 @@ describe('legacy import', () => {
     );
   });
 
-  it('a webhook’s queued fire comes back marked as outside content, whether or not it said so', () => {
+  it('a webhook’s queued fire is sent marked, with its text inside the mark, whether or not it said so', () => {
     const dir = mkdtempSync(join(tmpdir(), 'legacy-'));
     const source = { kind: 'job', jobId: JOB, mark: 'kept' };
     put(dir, 'queued', 'fw.jsonl', pending('fw', { trigger: 'webhook' }));
@@ -133,13 +136,17 @@ describe('legacy import', () => {
     );
     put(dir, 'queued', 'fc.jsonl', pending('fc'));
     const fires = readLegacyFires(dir, logger, 1000).fires as LiveFire[];
-    const mark = (id: string) => {
-      const { delivery } = fires.find((f) => f.id === id)!;
-      return delivery.kind === 'chat' ? delivery.source.mark : undefined;
+    const sent = (id: string) => {
+      const fire = withWebhookMark(fires.find((f) => f.id === id)!, undefined);
+      const event = wireFor(fire, { chatKnown: false, promptText: defaultPromptText });
+      const { prompt, source } = event as ChatSpawnRequestEvent;
+      return { prompt, mark: (source as JobSource).mark };
     };
-    expect(mark('fw')).toMatch(/^[0-9a-f]{16}$/);
-    expect(mark('fm')).toBe('kept');
-    expect(mark('fc')).toBeUndefined();
+    const { prompt, mark } = sent('fw');
+    expect(mark).toMatch(/^[0-9a-f]{16}$/);
+    expect(prompt).toContain(markWebhookText('go', mark!));
+    expect(sent('fm').mark).toBe('kept');
+    expect(sent('fc').mark).toBeUndefined();
   });
 
   it('turns each old directory into fires and renames it', () => {

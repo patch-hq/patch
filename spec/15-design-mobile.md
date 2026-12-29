@@ -533,7 +533,7 @@ Mobile equivalent of the desktop overlay (`14-design-web.md` § Incoming call), 
 - Decline ends the ring on every device, and the calling agent is told (`09-notifications.md` § `patch_call`).
 - Two devices can answer the same ring. The host gives the call to the first, and the other stops connecting and shows it as a call on that device.
 - The ring stops when the call is answered on another device, declined anywhere, or rings out (30 s): the server sends the phones a silent `call_ended` push for it, and the phone also stops by itself shortly after 30 s, so a ring cannot outlive its call.
-- With Answer automatically in hands-free on, nothing rings: the call is answered on its own as `07-voice-app.md` § Agent-initiated voice describes.
+- With Answer automatically in hands-free on, both in the host's record of the call and in this phone's own copy of the settings, nothing rings: the call is answered on its own as `07-voice-app.md` § Agent-initiated voice describes.
 
 ### Ringing full screen
 
