@@ -24,12 +24,29 @@ cp packages/host/installer/curl-install.sh dist/host/install-host.sh
 pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
 pnpm --filter @patch/desktop dist
 
-sudo apt-get install -y --no-install-recommends xvfb >/dev/null
+# Xvfb, and a keyring for the app to keep its sign-in in.
+bash .github/actions/ci-setup/system-packages.sh
 image=$(ls packages/desktop/release/Patch-*-x86_64.AppImage)
 chmod +x "$image"
 # The runner has no FUSE and its kernel refuses Chromium's sandbox to
 # unprivileged users; neither applies to what is being checked here.
-APPIMAGE_EXTRACT_AND_RUN=1 PATCH_SMOKE_HOME="$RUNNER_TEMP/smoke-home" \
-  xvfb-run -a node packages/desktop/scripts/smoke-first-run.mjs "$image" --no-sandbox
+export APPIMAGE_EXTRACT_AND_RUN=1 PATCH_SMOKE_HOME="$RUNNER_TEMP/smoke-home"
+node packages/desktop/node_modules/electron/install.js
+
+# With a keyring the app starts, and an existing sign-in moves into it.
+dbus-run-session -- bash -euo pipefail -c '
+  printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+  store="--no-sandbox --password-store=gnome-libsecret"
+  xvfb-run -a node packages/desktop/scripts/smoke-first-run.mjs "$1" $store
+  for was in app cut older; do
+    xvfb-run -a packages/desktop/node_modules/.bin/electron $store \
+      packages/desktop/scripts/smoke-origin-carry.cjs "$was"
+  done
+' _ "$image"
+# With none it says so and goes no further. The message stays up until it is answered.
+said=$(XDG_CONFIG_HOME="$RUNNER_TEMP/no-keyring" timeout -k 5 30 \
+  xvfb-run -a "$image" --no-sandbox --password-store=basic 2>&1 || true)
+grep 'could not start: Patch keeps its sign-in in this computer’s keyring' <<<"$said" ||
+  { echo "with no keyring the app did not say so:" >&2; echo "$said" >&2; exit 1; }
 
 node scripts/check-app-size.mjs packages/desktop/release/linux-unpacked linux

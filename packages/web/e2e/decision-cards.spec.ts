@@ -233,6 +233,51 @@ test.describe('decision cards', () => {
     await expect(page.getByTestId('decision-fold')).toBeVisible();
   });
 
+  test('a new answer takes the place of one that did not go', async ({ page }) => {
+    await stub(page);
+    await load(page);
+    await open(page);
+    await page.getByTestId('decision-yes').click();
+    await expect.poll(async () => (await sent(page)).length).toBe(1);
+    await page.evaluate(() => {
+      const { __outbox } = window as unknown as {
+        __outbox: {
+          turns(): { chatId: string; localId: string }[];
+          refuse(chatId: string, localId: string, message: string): boolean;
+        };
+      };
+      const [turn] = __outbox.turns();
+      __outbox.refuse(turn!.chatId, turn!.localId, 'Not uploaded');
+    });
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect(page.getByTestId('decision-title')).toHaveText(
+      'Send the order email to the shop?',
+    );
+    await page.getByTestId('decision-no').click();
+    await expect
+      .poll(async () => (await sent(page)).map((t) => (t.answers as { picks: string[] }).picks))
+      .toEqual([[expect.any(String)]]);
+    expect(await sent(page)).toMatchObject([{ answers: { decisionId: 'd-yesno' } }]);
+  });
+
+  test('an answer a server is too old to take is kept as not sent, and the card is back', async ({
+    page,
+  }) => {
+    await stub(page);
+    await load(page);
+    await open(page);
+    await page.evaluate(() =>
+      (
+        window as unknown as { __presenceStore: { setState(s: object): void } }
+      ).__presenceStore.setState({ serverProtocol: 28 }),
+    );
+    await page.getByTestId('composer-input').fill('carefully');
+    await page.getByTestId('decision-yes').click();
+    await expect(page.getByText('Not sent: Patch server needs updating')).toBeVisible();
+    await expect(page.getByTestId('chat-stream')).toContainText('carefully');
+    await expect(page.getByTestId('decision-position')).toContainText('of 5');
+  });
+
   test('Esc in the composer does not fold the dock', async ({ page }) => {
     await stub(page);
     await load(page);

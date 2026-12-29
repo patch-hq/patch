@@ -8,6 +8,9 @@ export function decodeWithFfmpeg(audio: Buffer, sampleRate: number): Promise<Int
       [
         '-v',
         'error',
+        // A playlist is not followed: it can name this host's files and network.
+        '-protocol_whitelist',
+        'pipe',
         '-i',
         'pipe:0',
         '-f',

@@ -479,6 +479,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     this.call.flush();
   }
 
+  playClip<T>(play: () => Promise<T>): Promise<T> {
+    return this.call.approval.whileClipPlays(play).finally(() => this.permissionWaiting());
+  }
+
   // --- the rest of VoiceSessionLike ----------------------------------------------------
 
   engineCosting(): EngineCosting {

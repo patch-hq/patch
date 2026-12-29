@@ -5,13 +5,14 @@
 import React from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { MessageCircle } from 'lucide-react-native';
-import { searchNote, useLinkDown } from '@patch/client';
+import { searchNote, useLinkDown, useLoadView } from '@patch/client';
 import type { ChatSearchFilter, ChatSearchHit } from '@patch/wire';
 import { CHATS_SEARCHING, CHATS_SEARCH_INDEXING } from '../../lib/labels';
 import { EMPTY_STATES } from '../../lib/emptyStates';
 import { listBottomInset, space, typography, useTheme } from '../../lib/theme';
 import { useChatSearch } from '../../lib/useChatSearch';
 import { EmptyState } from '../EmptyState';
+import { NotLoaded } from '../NotLoaded';
 import { SearchChips } from './SearchChips';
 import { SearchHitRow } from './SearchHitRow';
 
@@ -30,7 +31,8 @@ export function SearchResults({
   onToggle: (filter: ChatSearchFilter) => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const { response, pending, error } = useChatSearch(query, exclude);
+  const { response, pending, error, retry } = useChatSearch(query, exclude);
+  const view = useLoadView({ hasValue: response !== null, pending, error });
   const held = searchNote(error, useLinkDown(), pending);
   const note = { ...typography.meta, paddingHorizontal: space.lg, paddingVertical: space.sm };
   return (
@@ -43,11 +45,12 @@ export function SearchResults({
           {CHATS_SEARCH_INDEXING}
         </Text>
       ) : null}
-      {held !== null && (held.failed || response === null) ? (
-        <Text
-          testID={held.failed ? 'chat-search-error' : 'chat-search-waiting'}
-          style={{ ...note, color: held.failed ? colors.red : colors.ink3 }}
-        >
+      {held?.failed || (held === null && view === 'slow') ? (
+        <View testID={held ? 'chat-search-error' : 'chat-search-slow'}>
+          <NotLoaded view={view} error={held?.text ?? null} onRetry={retry} />
+        </View>
+      ) : held !== null && response === null ? (
+        <Text testID="chat-search-waiting" style={{ ...note, color: colors.ink3 }}>
           {held.text}
         </Text>
       ) : response === null ? (

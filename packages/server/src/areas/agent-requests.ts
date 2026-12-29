@@ -1,7 +1,9 @@
 import type { AddressBook } from '../jobs/webhook/addresses.js';
 import type { HostFilesClient } from '../host-files-routes.js';
+import type { ArtifactLibrary } from '../artifact-library.js';
 import type { HooksInterface } from '../hooks/types.js';
 import type { JobsInterface } from '../jobs/types.js';
+import { hideSecrets } from '../jobs/webhook/redact.js';
 import type { RequestLog } from '../jobs/webhook/requests.js';
 import type { MemoryStore } from '../memories.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
@@ -23,14 +25,24 @@ export function openToAgents(
     jobs: JobsInterface & AddressBook;
     hooks: HooksInterface;
     memories: MemoryStore;
+    templates: Pick<ArtifactLibrary, 'template'>;
     requestLog: RequestLog;
     newChatDrafts: NewChatDraftStore;
     hostFiles: HostFilesClient;
     signInLabel: (id: string) => string | undefined;
   },
 ): void {
-  const { settings, jobs, hooks, memories, requestLog, newChatDrafts, hostFiles, signInLabel } =
-    kept;
+  const {
+    settings,
+    jobs,
+    hooks,
+    memories,
+    templates,
+    requestLog,
+    newChatDrafts,
+    hostFiles,
+    signInLabel,
+  } = kept;
   const webhook = (id: string): string | undefined => jobs.getAddress(id)?.name;
   core.internalCallers.judge = agentJudge(permissions, {
     chat: (id) => core.chatState.open(id),
@@ -41,8 +53,11 @@ export function openToAgents(
       const request = requestLog.get(id);
       return request ? (webhook(request.addressId) ?? request.addressId) : undefined;
     },
+    hideSecrets: (text) => hideSecrets(text, jobs.listAddresses()),
     hook: (id) => hooks.get(id)?.name,
+    claudeSettings: () => settings.current().claudeSettingsJson,
     memory: (id) => memories.get(id)?.name,
+    template: (id) => templates.template(id),
     device: (surfaceId) => core.registry.getSurface(surfaceId)?.label,
     signIn: signInLabel,
     account: settings.accountName,

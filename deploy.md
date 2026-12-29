@@ -49,8 +49,8 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
    notarises and checks the new one, waits for the release to be out, gives way
-   to any release about to publish, and puts the
-   app into the newest release (spec/11 § Release verification). One is built at a time
+   to any release about to publish, and publishes the newest release again with that app
+   in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
    being signed and checked. Its publishing job can also
    write to the repository. If it fails, the release stands and the app stays on the
@@ -112,7 +112,9 @@ Then approve the run: it waits for the `stable` environment's reviewer. The tag 
 made here because GitHub does not let a workflow tag a commit whose workflow files
 differ from main's. If the run fails, start it again; the tag stays.
 
-A build whose own Mac app has not landed yet is not promoted.
+The files are those of `dev-<version>-mac` when the build's own Mac app landed after it.
+A build whose own Mac app has not landed, or landed only after a newer build was released,
+is not promoted.
 
 When a stable release closes a security hole, set `OLDEST_RELEASE` in
 `packages/server/release/install-server.sh` to its version in the next PR. A first

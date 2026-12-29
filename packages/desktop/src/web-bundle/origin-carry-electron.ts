@@ -1,12 +1,14 @@
-// Reads and writes another origin's localStorage from the main process
-// (origin-carry.ts). A hidden window loads a blank page AS that origin — the
-// request for it is answered here, so no port needs to be free and the server
-// needs to be neither up nor reachable — and the page's own storage is read.
+// Takes the sign-in out of page storage and into the key store (origin-carry.ts).
+// A hidden window loads a blank page AS an origin — the request for it is answered
+// here, so no port needs to be free and the server needs to be neither up nor
+// reachable — and the page's own storage is read.
 
-import { BrowserWindow, net, protocol } from 'electron';
+import { BrowserWindow, net, protocol, session } from 'electron';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { keepSeed, newSeed } from '../device-key';
+import { writeWhole, type KeyStore } from '../key-store';
 import { APP_ORIGIN, CARRY_PATH } from './app-scheme';
-import { CARRIED_KEYS, pickCarry, type Carried } from './origin-carry';
+import { holdsDeviceKey, settle, type Stored } from './origin-carry';
 
 const BLANK = '<!doctype html><meta charset="utf-8"><title>patch</title>';
 
@@ -35,56 +37,58 @@ async function inOrigin<T>(origin: string, body: string): Promise<T> {
   }
 }
 
-const readKeys = (origin: string): Promise<Carried> =>
-  inOrigin<Array<[string, string | null]>>(
-    origin,
-    `${JSON.stringify(CARRIED_KEYS)}.map((k) => [k, localStorage.getItem(k)])`,
-  ).then((pairs) => Object.fromEntries(pairs.filter(([, v]) => v !== null)) as Carried);
+const readAll = (origin: string): Promise<Stored> =>
+  inOrigin<Stored>(origin, 'Object.fromEntries(Object.entries(localStorage))');
 
 /**
- * First launch on `patch://app`: when the app origin holds no device key yet,
- * copy the sign-in across from the origin the window last used. `candidates`
- * are the origins it could have been (the old loopback address, the server's
- * address). `portFile` is the old loopback port record; it is deleted once the
- * move is settled, so nothing reads it again.
+ * Make `keyFile` hold this app's device key: the one its page kept, or a new one
+ * where there was none. Page storage is left without the key or a credential.
+ *
+ * A value removed from page storage stays readable in its files; only clearing all
+ * of it rewrites them. So the rest is sealed in `heldFile`, everything is cleared,
+ * and the rest is put back. A launch cut short anywhere in that is finished by the
+ * next one.
+ *
+ * `candidates` are the server's addresses, which an older window's origin could
+ * have been; `portFile` records the loopback port another could have had.
  */
-export async function carrySignIn(opts: {
+export async function settleSignIn(opts: {
   candidates: string[];
   portFile: string;
+  keyFile: string;
+  heldFile: string;
+  keyStore: KeyStore;
   log: (message: string) => void;
 }): Promise<void> {
-  const { log } = opts;
-  const here = await readKeys(APP_ORIGIN);
-  if (here['patch.devicePrivateKey.v1'] === undefined) {
-    const found: Array<{ origin: string; values: Carried }> = [];
-    let unread = false;
-    const old = loopbackFrom(opts.portFile);
-    for (const origin of [...(old ? [old] : []), ...opts.candidates]) {
-      try {
-        found.push({ origin, values: await readKeys(origin) });
-      } catch (err) {
-        unread = true;
-        log(`could not read the sign-in held at ${origin}: ${(err as Error).message}`);
+  const { portFile, keyFile, heldFile, keyStore, log } = opts;
+  if (!existsSync(keyFile)) {
+    const app = await readAll(APP_ORIGIN);
+    const older: Stored[] = [];
+    if (!holdsDeviceKey(app)) {
+      for (const origin of [...loopbackFrom(portFile), ...opts.candidates]) {
+        older.push(await readAll(origin));
       }
     }
-    const pick = pickCarry(found);
-    if (pick === null) {
-      log('no earlier sign-in to carry to patch://app; the sign-in screen will show');
-    } else {
-      const set = Object.entries(pick.values).map(
-        ([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`,
-      );
-      await inOrigin(APP_ORIGIN, `${set.join('')}true`);
-      log(`carried the sign-in from ${pick.origin} to ${APP_ORIGIN}`);
-    }
-    // An origin that could not be read keeps the record, so the next launch tries again.
-    if (unread) return;
+    const { seed, keep } = settle(app, older);
+    writeWhole(heldFile, keyStore.seal(JSON.stringify(keep)));
+    keepSeed(keyFile, seed ?? newSeed(), keyStore);
+    log(seed ? 'moved the device key into the key store' : 'made a device key in the key store');
   }
-  rmSync(opts.portFile, { force: true });
+  if (existsSync(heldFile)) {
+    const held = keyStore.open(readFileSync(heldFile, 'utf8'), heldFile);
+    await session.defaultSession.clearStorageData({ storages: ['localstorage'] });
+    await inOrigin(
+      APP_ORIGIN,
+      `for (const [k, v] of Object.entries(${held})) localStorage.setItem(k, v); true`,
+    );
+    session.defaultSession.flushStorageData();
+    rmSync(heldFile);
+  }
+  rmSync(portFile, { force: true });
 }
 
-function loopbackFrom(portFile: string): string | null {
-  if (!existsSync(portFile)) return null;
+function loopbackFrom(portFile: string): string[] {
+  if (!existsSync(portFile)) return [];
   const port = Number(JSON.parse(readFileSync(portFile, 'utf8')).port);
-  return port > 0 ? `http://127.0.0.1:${port}` : null;
+  return port > 0 ? [`http://127.0.0.1:${port}`] : [];
 }

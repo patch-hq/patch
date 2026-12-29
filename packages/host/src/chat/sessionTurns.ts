@@ -350,7 +350,7 @@ export class SessionTurns {
     }
     const req = { ...shown.req, message };
     const built = await this.host.intake.sessionMessage(req);
-    if (!(await held.session.edit(localId, built, askedOf(req)))) {
+    if (!(await held.session.edit(localId, built, askedOf(req), req.restricted))) {
       this.refuse(chatId, localId, 'edit', 'delivered', forSurfaceId);
       return;
     }

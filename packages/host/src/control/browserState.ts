@@ -3,13 +3,16 @@
 
 import type { SensitiveUse } from '@patch/wire';
 import type { browserState, RouteParts } from '@patch/wire/control';
-import { readStateFile } from '../browser.js';
+import { readFileSync } from 'node:fs';
+import { parseState } from '../browser.js';
 import { placeOf } from '../browserHold.js';
 import { namesBySite, siteOf, Sites } from '../browserSites.js';
+import { pinFile, readPinned } from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import type { Work } from '../permission/work.js';
 import type { ControlCaller } from './caller.js';
 import { refuse } from './errors.js';
+import { handingOut, reading } from './handOut.js';
 
 type Body = RouteParts<typeof browserState>['body'];
 type Without<B> = B extends unknown ? Omit<B, 'tabId'> : never;
@@ -17,9 +20,10 @@ type Asked = Without<Body>;
 type Puts = Extract<Asked, { action: 'set' | 'load' }>;
 type Takes = Exclude<Asked, Puts>;
 
-/** What an agent's call is measured against: where the tab is, and the chat's own open sites. */
+/** What an agent's call is measured against: where the tab is, whether the user signs in there, and the chat's own open sites. */
 interface Chat {
   page: string;
+  signedIn: boolean;
   own: Sites;
   restricted: boolean;
 }
@@ -72,9 +76,18 @@ export async function stateWork(
   const onPage = <T>(local: unknown, call: () => Promise<T>): Promise<T> =>
     local && chat ? manager.heldTo(tabId, placeOf(chat.page), call) : call();
 
+  /** The state in a file, and what reading it needs: as `handingOut` says, for its sites get what it holds. */
+  const saved = (path: string) => {
+    if (caller.kind === 'host') return { uses: [], state: parseState(readFileSync(path), path) };
+    const { fileRoots, toShow } = handingOut(daemon);
+    const pinned = reading('state_file_not_found', () => pinFile(fileRoots(caller.chatId), path));
+    return { uses: toShow(pinned).uses, state: parseState(readPinned(pinned), path) };
+  };
+
   const put = (given: Puts): Work<object> => {
     const file = given.action === 'load' ? given.path : undefined;
-    const state = given.action === 'load' ? readStateFile(given.path) : given;
+    const { uses: reads, state } =
+      given.action === 'load' ? saved(given.path) : { uses: [], state: given };
     const local = given.action === 'set' ? given.localStorage : undefined;
     const all = {
       cookies: state.cookies ?? [],
@@ -93,7 +106,10 @@ export async function stateWork(
     const bySite = namesBySite(all);
     const names = [...bySite].map(([site, its]) => `${site}: ${its.join(', ')}`).join('\n');
     return {
-      uses: uses((own) => own.cover(all), [...bySite.keys()], { names, ...(file && { file }) }),
+      uses: [
+        ...reads,
+        ...uses((own) => own.cover(all), [...bySite.keys()], { names, ...(file && { file }) }),
+      ],
       value: { tabId, all, file },
       run: () => onPage(local, () => manager.stateSet(tabId, state)),
     };
@@ -133,9 +149,11 @@ export async function stateWork(
     };
     // What was left out is said, or an agent takes a short list for the whole profile.
     const covers = chat !== undefined && given.sites === undefined ? { covers: COVERS } : {};
+    // Using a sign-in is the browser's work and free; its values out of the browser are the sign-in itself.
+    const takesSignIns = given.action !== 'clear' && chat?.signedIn === true;
     return {
       uses: uses(
-        (own) => touched !== 'all' && touched.every((site) => own.hasOrigin(site)),
+        (own) => !takesSignIns && touched !== 'all' && touched.every((site) => own.hasOrigin(site)),
         touched,
         file === undefined ? {} : { file },
       ),

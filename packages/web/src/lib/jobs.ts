@@ -22,7 +22,8 @@ export interface JobsRead<T> {
   /** Why the latest refresh was refused, only while there is nothing to show. */
   error: Error | null;
   isLoading: boolean;
-  refetch(): Promise<void>;
+  /** Asks again, replacing an ask already out. */
+  retry(): Promise<void>;
 }
 
 type JobRow = { id: string };
@@ -96,6 +97,6 @@ export function useJobs<T extends JobRow = { id: string; name: string }>(
     data,
     error: value === undefined && refused !== null ? new Error(refused) : null,
     isLoading: value === undefined && refused === null,
-    refetch: copy.refresh,
+    retry: copy.retry,
   };
 }

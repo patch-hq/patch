@@ -1005,6 +1005,11 @@ export class VoiceSession implements VoiceSessionLike {
       });
   }
 
+  playClip<T>(play: () => Promise<T>): Promise<T> {
+    if (!this.approval) return play();
+    return this.approval.whileClipPlays(play).finally(() => this.permissionWaiting());
+  }
+
   /** Say a waiting approval as a question of its own, then listen, though the chat's turn is still open. */
   private async askApproval(approval: SpokenApproval): Promise<void> {
     // What the agent wrote before it asked is said first.

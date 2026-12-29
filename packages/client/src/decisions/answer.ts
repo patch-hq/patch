@@ -2,7 +2,6 @@
 
 import { useMemo } from 'react';
 import {
-  DECISION_ANSWERS_PROTOCOL,
   decisionAnswer,
   decisionTurnText,
   type DecisionAnswer,
@@ -13,8 +12,6 @@ import { phaseOf, type OutboxFile } from '@patch/outbox';
 import { useChatStore } from '../chat/store.js';
 import { useOutboxVersion, useQueueStats } from '../changes/hooks.js';
 import { outbox, sendTurn } from '../delivery/outbox.js';
-import { sendRefused } from '../lib/storageRefused.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { answerWords } from './answerWords.js';
 import { useDeckStore, type Deck } from './deck.js';
 
@@ -115,12 +112,6 @@ export async function sendDecisionAnswer(
 ): Promise<string | null> {
   const result = decisionAnswer(card, { ...typed, attached: files.length > 0 });
   if (!result.ok) throw new Error(result.problem);
-  // An older server would pass the words on as a plain message and leave the card open.
-  const server = usePresenceStore.getState().serverProtocol;
-  if (server !== null && server < DECISION_ANSWERS_PROTOCOL) {
-    sendRefused(new Error('Your Patch server is too old to take this answer. Update the server.'));
-    return null;
-  }
   const localId = await sendTurn({
     chatId,
     text: result.message,

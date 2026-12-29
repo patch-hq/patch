@@ -5,9 +5,9 @@
 
 import { isIP } from 'node:net';
 import type { SignInJudgement } from '@patch/wire';
+import { isPrivateAddress } from '@patch/wire/public-fetch';
 import type { Peer } from './edge/index.js';
 import type { GeoResult } from './ip-geo.js';
-import { isPrivateAddress } from './public-fetch.js';
 
 /** Countries remembered per address; a free lookup service must not be asked again for each request. */
 const COUNTRY_CACHE_LIMIT = 256;

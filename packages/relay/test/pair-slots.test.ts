@@ -185,11 +185,12 @@ describe('pairing-slot directory', () => {
     const ask = async (): Promise<number> =>
       (await fetch(`${relayHttpUrl(relay.url)}/v1/pair-slot/${randomSlot()}`)).status;
     const statuses: number[] = [];
-    // The Worker's count is approximate, so it is asked until it refuses.
     while (!statuses.includes(429) && statuses.length < 600)
       statuses.push(...(await Promise.all(Array.from({ length: 35 }, ask))));
     expect(statuses).toContain(429);
-    if (!external) expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(5);
+    // The Worker allows 60 a minute, and one new minute may begin while this runs.
+    const most = external ? 120 : 5;
+    expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(most);
   });
 
   it.skipIf(external)('forgets a slot when it expires', async () => {

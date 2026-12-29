@@ -1,9 +1,9 @@
-// Requests to an address a caller named (src/public-fetch.ts), and the MCP sign-in that makes them: nobody can use
+// Requests to an address a caller named (@patch/wire/public-fetch), and the MCP sign-in that makes them: nobody can use
 // the server to reach its own machine, its network or a metadata service.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { realMcpOAuthOps } from '../src/mcp-oauth.js';
-import { isPrivateAddress, publicFetch } from '../src/public-fetch.js';
+import { isPrivateAddress, publicFetch } from '@patch/wire/public-fetch';
 
 const names: Record<string, string[]> = {
   'mcp.example.com': ['93.184.216.34'],

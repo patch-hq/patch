@@ -35,7 +35,11 @@ jobs:
           persist-credentials: false
       - name: The development build, checked against its signature
         run: |
-          bash scripts/gh-retry.sh release download "dev-$VERSION" --dir assets --clobber
+          # With its own Mac app, when that landed after it.
+          tags=$(bash scripts/gh-retry.sh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName')
+          tag="dev-$VERSION"
+          ! grep -qxF "$tag-mac" <<<"$tags" || tag="$tag-mac"
+          bash scripts/gh-retry.sh release download "$tag" --dir assets --clobber
           bash scripts/check-release.sh assets "$VERSION"
       - name: Sign it as stable
         env:

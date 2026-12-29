@@ -23,7 +23,7 @@ import type {
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { McpOAuthCredential } from '@patch/wire';
-import { publicFetch } from './public-fetch.js';
+import { publicFetch } from '@patch/wire/public-fetch';
 
 /** A sign-in started and waiting for the person to come back from the browser. */
 export interface McpOAuthPending {

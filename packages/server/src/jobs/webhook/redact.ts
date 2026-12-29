@@ -85,6 +85,14 @@ interface Kept {
 
 type Holder = Pick<WebhookAddressView, 'secret' | 'previousSecret' | 'handshake'>;
 
+const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
+
+/** `text` with no secret of these webhooks, however it is written, in JSON that quotes it included. */
+export function hideSecrets(text: string, of: readonly Holder[]): string {
+  const secrets = of.flatMap((a) => [a.secret, a.previousSecret?.secret]);
+  return masker(secrets.flatMap((s) => (s ? [s, inJson(s)] : [])))(text);
+}
+
 /**
  * `record` with no secret of the address. A handshake that hands a secret over, taken or refused,
  * keeps no body at all.

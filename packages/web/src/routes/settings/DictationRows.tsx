@@ -26,7 +26,7 @@ import { shortcutLabel } from '../../lib/shortcuts.js';
 
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import { useDevices, type LinkedDevice } from './DevicesRows.js';
-import { Disclosure, Note, Pills, Row } from './ui.js';
+import { Disclosure, Pills, Row, SettingsWait } from './ui.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
 import {
   LOCAL_DICTATION_TASK,
@@ -143,7 +143,7 @@ export function DictationEnginesRows(): JSX.Element {
   };
   return (
     <>
-      {loading ? <Note>Loading…</Note> : null}
+      {loading ? <SettingsWait /> : null}
       {here !== undefined ? engineRow(here, 'This device') : null}
       {others.length > 0 ? (
         <Disclosure title="Other devices" summary={`${others.length}`} testid="dictation-others">

@@ -10,6 +10,7 @@ import {
   cardOf,
   chatsOf,
   cleanDetail,
+  everyTimeOf,
   type ActionId,
   type Names,
   type SensitiveUse,
@@ -44,6 +45,15 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'chat.change': { chat: 'c1', change: 'Rename', value: 'v' },
   'chat.voice': { chat: 'c1', what: 'Speak' },
   'chat.call': { fromChat: 'c1', toChat: 'c2', text: 't' },
+  'chat.template': {
+    template: 't',
+    chat: 'c1',
+    saved: '2026-01-01',
+    change: 'Replace it',
+    name: 'n',
+    page: '<p>p</p>',
+    data: '{}',
+  },
   'job.list': {},
   'job.read': { job: 'j', what: 'Its runs' },
   'job.change': { job: 'j', change: 'Disable', value: 'v' },
@@ -55,6 +65,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'job.outside-access': { job: 'j', full: true },
   'webhook.read': { webhook: 'w', what: 'w' },
   'webhook.change': { webhook: 'w', change: 'c', value: 'v' },
+  'webhook.handshake': { webhook: 'w' },
   'webhook.subscribe': { target: 'w', filter: 'f', description: 'd' },
   'webhook.secret': { webhook: 'w' },
   'computer.folders': { computer: 'h1', folder: '/f', op: 'add' },
@@ -87,7 +98,8 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.accounts': { backend: 'claude', change: 'c' },
   'account.keys': { key: 'k', change: 'c' },
   'account.settings': { changes: [{ path: 'timezone', value: 'UTC' }] },
-  'account.hooks': { hook: 'h', change: 'c', command: 'x' },
+  'account.hooks': { hook: 'h', change: 'c', command: 'x', runs: true },
+  'account.commands': { runs: ['c'] },
   'account.memory': { memory: 'm', change: 'c' },
   'account.server': { change: 'c' },
   'account.activity': {},
@@ -128,7 +140,7 @@ describe('the list of sensitive actions', () => {
     }
   });
 
-  it('builds a card from every sample, with the title fixed and no area allowance for a mint', () => {
+  it('builds a card from every sample, with the title fixed and no area allowance for what asks every time', () => {
     for (const id of ACTION_IDS) {
       const card = cardOf([{ action: id, subject: SAMPLES[id] }], names);
       expect(card).toMatchObject({
@@ -136,7 +148,7 @@ describe('the list of sensitive actions', () => {
         area: ACTIONS[id].area,
         title: ACTIONS[id].title,
       });
-      expect(card.canAlways).toBe(!ACTIONS[id].mints);
+      expect(card.canAlways).toBe(!everyTimeOf({ action: id, subject: SAMPLES[id] }));
       expect(
         cardOf([{ action: id, subject: SAMPLES[id] }], names, { everyTime: true }).canAlways,
       ).toBe(false);
@@ -165,6 +177,30 @@ describe('the list of sensitive actions', () => {
       'account.join-code',
       'account.pair-device',
     ]);
+  });
+
+  it('asks every time for a credential, and for what is left running or open', () => {
+    const asks = (action: ActionId, over: object = {}) =>
+      everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
+    expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
+      'account.commands',
+      'account.device-token',
+      'account.hooks',
+      'account.join-code',
+      'account.pair-device',
+      'job.outside-access',
+      'webhook.handshake',
+    ]);
+    // Taking either away leaves nothing new running.
+    expect(asks('account.hooks', { runs: false })).toBe(false);
+    expect(asks('job.outside-access', { full: false })).toBe(false);
+  });
+
+  it('offers no always for a request with any part that asks every time', () => {
+    const change = { action: 'webhook.change', subject: SAMPLES['webhook.change'] } as const;
+    const arm = { action: 'webhook.handshake', subject: { webhook: 'w' } } as const;
+    expect(cardOf([change], names).canAlways).toBe(true);
+    expect(cardOf([change, arm], names).canAlways).toBe(false);
   });
 
   it('says a chat by its title and a computer by its name, and falls back to the id', () => {

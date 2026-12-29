@@ -33,7 +33,7 @@ import { registerHostSettings } from './hostSettings.js';
 import { registerJobs } from './jobs.js';
 import { registerWebhooks } from './webhooks.js';
 import { createRouteKit, open, requireStances } from './kit.js';
-import { refuseSwitchedOff } from './toolRoutes.js';
+import { limitedTool, refuseSwitchedOff } from './toolRoutes.js';
 import { registerVoice } from './voice.js';
 
 export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> {
@@ -49,7 +49,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   installErrorHandlers(app);
   requireStances(app);
 
-  // 60 calls per minute per caller, applied to the mutating cross-chat tools.
+  // 60 calls per minute per chat, for each tool `limitedTool` names.
   const limiter = deps.rateLimiter ?? new RateLimiter({ windowMs: 60_000, max: 60 });
   const kit = createRouteKit({
     limiter,
@@ -102,8 +102,11 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   // Once the body is read: tools that share a route are told apart by what they send it.
   app.addHook('preValidation', async (req) => {
     if (req.controlCaller?.kind !== 'chat') return;
-    const off = deps.daemon.disabledTools(req.controlCaller.chatId);
+    const { chatId } = req.controlCaller;
+    const off = deps.daemon.disabledTools(chatId);
     if (off) refuseSwitchedOff(req, off);
+    const limited = limitedTool(req);
+    if (limited) kit.limit(`${limited}:${chatId}`);
   });
 
   registerChats(app, kit, deps);

@@ -19,6 +19,8 @@ export interface AcpRecord {
   image: boolean;
   /** The highest prompt request the host has seen answered and handled. */
   doneThrough: number;
+  /** The tools the user has allowed for as long as the process runs. */
+  allowed?: string[];
 }
 
 export const writeRecord = (dir: string, record: AcpRecord): void =>

@@ -17,7 +17,7 @@ import {
   routeKey,
 } from '../src/caller/authority.js';
 import { SURFACE_SCOPES, type Scope } from '../src/caller/caller.js';
-import { ROUTES } from '../src/caller/routes.js';
+import { ROUTES, type RouteAccess } from '../src/caller/routes.js';
 import { authed, called, hostAuthed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
 import { hostSnapshot } from './support/turn-facts.js';
@@ -205,7 +205,7 @@ describe('each kind of caller', () => {
       expect(refused.statusCode, route).toBe(403);
       expect(refused.json()).toEqual({
         error: NEEDS_PERSON_ERROR,
-        message: `${route} needs a person in the Patch app: a CLI sign-in cannot do this`,
+        message: `${route} needs a person in the Patch app: a CLI or local sign-in cannot do this`,
       });
     }
     // `patch surfaces revoke` and `patch hosts remove` still work.
@@ -213,15 +213,20 @@ describe('each kind of caller', () => {
     expect(revoked.statusCode).toBe(200);
   });
 
-  it("a local credential is a file too: an app's kind, but not taken as a person", async () => {
+  it("a local credential is a file too: an app's kind, but refused every route a person's word opens", async () => {
     const local = await rig.surface('web', 'local-checks');
     expect((await call(local, 'GET', '/api/chats')).statusCode).toBe(200);
-    for (const [method, url] of [
-      ['POST', '/api/hooks'],
-      ['PUT', '/api/jobs/j1/outside-access'],
-      ['POST', '/api/addresses/a1/arm-handshake'],
-    ] as const) {
-      expect((await call(local, method, url, {})).statusCode, url).toBe(403);
+    const persons = Object.entries<RouteAccess>(ROUTES).flatMap(([key, access]) => {
+      if (typeof access === 'string') return [];
+      const scopes: readonly Scope[] = 'agent' in access ? access.scopes : access;
+      return scopes.every((scope) => scope === 'mint' || scope === 'person') ? [key] : [];
+    });
+    expect(persons).toContain('POST /api/devices');
+    for (const key of persons) {
+      const [method, url] = key.split(' ') as [string, string];
+      const refused = await call(local, method, url, {});
+      expect(refused.statusCode, key).toBe(403);
+      expect(refused.json(), key).toMatchObject({ error: NEEDS_PERSON_ERROR });
     }
   });
 
@@ -384,6 +389,14 @@ describe('a host through its link', () => {
     expect(agent.status).toBe(403);
     expect(agent.body).toMatchObject({ error: 'never_for_agents' });
     expect((await rig.bridge('host-a', 'GET', path)).status).not.toBe(403);
+  });
+
+  it("does not reach the local administrator's routes, nor does an agent on it", async () => {
+    const path = '/api/auth/local/pair';
+    expect((await rig.bridge('host-a', 'POST', path, {})).status).toBe(401);
+    const agent = await rig.bridge('host-a', 'POST', path, {}, 'some-chat');
+    expect(agent.status).toBe(403);
+    expect(agent.body).toMatchObject({ error: 'never_for_agents' });
   });
 
   it('opens to a host every path its chat commands ask for, and not snooze', async () => {

@@ -21,10 +21,11 @@ it.skipIf(!external)(
         ws.on('error', reject);
       });
     const answers: number[] = [];
-    // The count is approximate, so the relay is asked until it refuses.
     while (!answers.includes(429) && answers.length < 600)
       answers.push(...(await Promise.all(Array.from({ length: 30 }, connect))));
     expect(answers).toContain(429);
+    // 120 a minute, and one new minute may begin while this runs.
+    expect(answers.filter((a) => a === 101).length).toBeLessThanOrEqual(240);
     for (const ws of held) ws.on('error', () => undefined).terminate();
   },
   60_000,

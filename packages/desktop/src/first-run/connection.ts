@@ -9,8 +9,9 @@
 // NO FALLBACK: a file that is there and wrong is an error that names it, not a
 // quiet return to the first run — which would strand whatever the file pointed at.
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import type { PairingRelay } from '@patch/wire';
+import { writeWhole, type KeyStore } from '../key-store.js';
 
 export type Connection =
   | { mode: 'local'; port: number }
@@ -47,25 +48,41 @@ function valid(c: unknown): c is Connection {
   return false;
 }
 
-export function readSaved(file: string): SavedConnection | null {
-  if (!existsSync(file)) return null;
-  let parsed: { connection?: unknown; credential?: unknown };
-  try {
-    parsed = JSON.parse(readFileSync(file, 'utf8')) as typeof parsed;
-  } catch (e) {
-    throw new Error(
-      `${file} is not readable (${(e as Error).message}). Delete it to set Patch up again.`,
-    );
-  }
-  if (!valid(parsed.connection) || !nonEmpty(parsed.credential)) {
-    throw new Error(`${file} does not describe a connection. Delete it to set Patch up again.`);
-  }
-  return { connection: parsed.connection, credential: parsed.credential };
+/** One remembered connection on disk: where the server is, in the clear, and the credential, sealed. */
+export interface SavedFile {
+  read(): SavedConnection | null;
+  write(saved: SavedConnection): void;
+  forget(): void;
 }
 
-export function writeSaved(file: string, saved: SavedConnection): void {
-  writeFileSync(file, JSON.stringify(saved, null, 2), { mode: 0o600 });
-  chmodSync(file, 0o600);
+export function savedFile(file: string, keyStore: KeyStore): SavedFile {
+  const write = ({ connection, credential }: SavedConnection): void =>
+    writeWhole(file, JSON.stringify({ connection, sealed: keyStore.seal(credential) }, null, 2));
+  return {
+    write,
+    forget: () => rmSync(file, { force: true }),
+    read() {
+      if (!existsSync(file)) return null;
+      let parsed: { connection?: unknown; sealed?: unknown; credential?: unknown };
+      try {
+        parsed = JSON.parse(readFileSync(file, 'utf8')) as typeof parsed;
+      } catch (e) {
+        throw new Error(
+          `${file} is not readable (${(e as Error).message}). Delete it to set Patch up again.`,
+        );
+      }
+      const { connection, sealed, credential } = parsed;
+      if (valid(connection)) {
+        if (nonEmpty(sealed)) return { connection, credential: keyStore.open(sealed, file) };
+        if (nonEmpty(credential)) {
+          // Written before credentials were sealed: the sealed file takes its place.
+          write({ connection, credential });
+          return { connection, credential };
+        }
+      }
+      throw new Error(`${file} does not describe a connection. Delete it to set Patch up again.`);
+    },
+  };
 }
 
 /** What the window talks to: this host for a local or bridged server, else the server itself. */

@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BundleStore, type BundleManifest } from './store';
 import { answerAppRequest, APP_ORIGIN, APP_URL, originOf } from './app-scheme';
-import { CARRIED_KEYS, pickCarry, type Carried } from './origin-carry';
+import { newSeed } from '../device-key';
+import { settle, type Stored } from './origin-carry';
 import { WebBundleSync, shouldApplyWhileIdle } from './sync';
 import { testSigner, type TestSigner } from '../test-release';
 
@@ -239,32 +240,35 @@ test('a missing index.html is a real fault, stated', async () => {
 
 const jwt = (iat: number): string =>
   `h.${Buffer.from(JSON.stringify({ surface_id: 's', iat })).toString('base64url')}.sig`;
-const signedIn = (iat: number, key = 'key'): Carried => ({
+const OLD_KEY = newSeed();
+const KEY = newSeed();
+const signedIn = (iat: number, key = KEY): Stored => ({
   'patch.credential.v1': jwt(iat),
   'patch.devicePrivateKey.v1': key,
   'patch.deviceId': 'device',
+  'patch.feedPos': '41',
 });
 
-test('the sign-in carried is the newest one, with the key it is bound to', () => {
-  const pick = pickCarry([
-    { origin: 'https://server.example', values: signedIn(100, 'old-key') },
-    { origin: 'http://127.0.0.1:5', values: signedIn(200, 'new-key') },
-  ]);
-  assert.equal(pick?.origin, 'http://127.0.0.1:5');
-  assert.equal(pick?.values['patch.devicePrivateKey.v1'], 'new-key');
+test('the app origin’s own key is kept, and everything it holds but the sign-in', () => {
+  const app = { ...signedIn(100), 'patch.draft': 'words' };
+  assert.deepEqual(settle(app, []), {
+    seed: KEY,
+    keep: { 'patch.deviceId': 'device', 'patch.feedPos': '41', 'patch.draft': 'words' },
+  });
 });
 
-test('an origin with no sign-in, or a credential without its key, carries nothing', () => {
-  assert.equal(pickCarry([{ origin: 'a', values: {} }]), null);
-  assert.equal(pickCarry([{ origin: 'a', values: { 'patch.credential.v1': jwt(5) } }]), null);
-  assert.equal(
-    pickCarry([{ origin: 'a', values: { ...signedIn(5), 'patch.credential.v1': 'x' } }]),
-    null,
-  );
+test('an app from before patch://app keeps the key of its newest sign-in, and no list it had seen', () => {
+  assert.deepEqual(settle({ layout: 'wide' }, [signedIn(100, OLD_KEY), signedIn(200)]), {
+    seed: KEY,
+    keep: { layout: 'wide', 'patch.deviceId': 'device' },
+  });
 });
 
-test('what describes a list this device has seen is never carried', () => {
-  for (const key of CARRIED_KEYS) assert.doesNotMatch(key, /feedPos|chat|drafts/i);
+test('with no sign-in, or a credential without its key, there is no key to keep', () => {
+  const { 'patch.devicePrivateKey.v1': _, ...keyless } = signedIn(5);
+  for (const older of [{}, keyless, { ...signedIn(5), 'patch.credential.v1': 'x' }]) {
+    assert.deepEqual(settle({}, [older]), { seed: null, keep: {} });
+  }
 });
 
 // --- keeping current ---------------------------------------------------------

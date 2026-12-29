@@ -12,15 +12,23 @@ import {
   type OutboxChange,
   type OutboxEntry,
   type OutboxTurn,
+  phaseOf,
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
-import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
+import {
+  DECISION_ANSWERS_PROTOCOL,
+  errorCopy,
+  isTransientChatError,
+  type AttachmentRef,
+  type WireEvent,
+} from '@patch/wire';
 import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { useChatStore } from '../chat/store.js';
 import { answerWords } from '../decisions/answerWords.js';
 import { deliveryPlatform, platform } from '../platform.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 
 /** Codes the server uses for "not now": the host or link is away or restarting, so the change is held, not refused. */
@@ -81,6 +89,14 @@ export const outbox = new Outbox({
       })
       .finally(() => uploadProgress.clear(entry.localId, file.key)),
   send: (event, entry) => {
+    // Checked as it leaves, however it was sent (a resend and a reconnect too): an older server would pass the words on
+    // as a plain message and leave the card open.
+    const server = usePresenceStore.getState().serverProtocol;
+    if (entry.answers && server !== null && server < DECISION_ANSWERS_PROTOCOL) {
+      const reason = 'Patch server needs updating';
+      outbox.refuse(entry.chatId, entry.localId, reason, 'It is too old to take this answer.');
+      throw new Error(reason);
+    }
     deliveryPlatform().send(event as WireEvent);
     if (entry.interrupt) {
       deliveryPlatform().send({
@@ -205,6 +221,15 @@ export function observeDelivery(event: WireEvent): void | false {
   return refused && event.seq === undefined ? false : undefined;
 }
 
+/** Answer `localId` is stored: it takes the place of this chat's earlier answers to the card that did not go, which it would wait behind for ever. */
+function replaceNotSent(chatId: string, localId: string, decisionId: string): void {
+  for (const e of outbox.turns()) {
+    if (e.chatId !== chatId || e.localId === localId || e.answers?.decisionId !== decisionId)
+      continue;
+    if (phaseOf(e) === 'notSent') outbox.discard(chatId, e.localId);
+  }
+}
+
 /** Store `turn` in the outbox, under `localId` when it is a retry still pending, which is sent again under its own id. Resolves with its localId, or null after saying why it could not be stored. */
 export async function sendTurn(
   turn: Omit<OutboxTurn, 'disabledTools'> & Partial<Pick<OutboxTurn, 'disabledTools'>>,
@@ -217,6 +242,7 @@ export async function sendTurn(
       localId,
     );
     storageWorked();
+    if (turn.answers) replaceNotSent(turn.chatId, id, turn.answers.decisionId);
     return id;
   } catch (err) {
     sendRefused(err);

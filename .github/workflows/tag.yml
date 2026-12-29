@@ -1,10 +1,11 @@
-# Tags each push to main dev-<version> the moment it lands. GitHub lets the
+# Tags each push to main dev-<version> the moment it lands, and dev-<version>-mac for the
+# release its Mac app is published in, if it gets one (mac-app.yml). GitHub lets the
 # workflow token create a ref only while the commit's workflow files match
 # main's, so this cannot wait for the release run, which can sit behind the one
-# before it while main's workflows change. release.yml publishes onto this tag.
+# before it while main's workflows change. Both publish onto these tags.
 #
 # Outside release.yml and mac-app.yml, the only job that can write to the repository: it
-# installs nothing and pushes one tag.
+# installs nothing and pushes these tags.
 
 name: tag
 
@@ -41,4 +42,6 @@ jobs:
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *tag-code
-      - run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"
+      - run: |
+          tag="refs/tags/dev-$(node scripts/version.mjs)"
+          git push --atomic origin "$GITHUB_SHA:$tag" "$GITHUB_SHA:$tag-mac"

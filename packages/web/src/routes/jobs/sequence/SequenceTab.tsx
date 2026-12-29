@@ -27,7 +27,7 @@ import { buildSequences } from '../model/sequences.js';
 export function SequenceTab({ head, tabId }: { head: string; tabId: string }): JSX.Element {
   const read = useJobsQuery();
   const { data } = read;
-  const { view, retry } = useQueryView(read);
+  const { view, retry } = useQueryView(read, read.retry);
   const [edit, setEdit] = useState(NO_EDIT);
   const { saving, save } = useSequenceSave(head, () => setEdit(NO_EDIT));
 

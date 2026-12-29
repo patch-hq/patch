@@ -4,7 +4,7 @@
 //   node scripts/mobile-surface-smoke.mjs --apk <path> --sha <gitSha> [--avd Pixel_7]
 //   node scripts/mobile-surface-smoke.mjs --voice-apk <path|url> --sha <version|gitSha> [--server <origin>] [--avd Pixel_7]
 //
-// PATCH_SMOKE_CREDENTIAL opens the pairing window; the app is paired with a code
+// PATCH_SMOKE_CREDENTIAL, a signed-in app's, opens the pairing window; the app is paired with a code
 // typed into its paste field, and that surface is revoked at the end. The
 // credential must be a surface of its own: one the emulator itself was once
 // signed in with is retired by the server when the emulator pairs again. The
@@ -16,8 +16,7 @@
 // Manager call and End — then it revokes the surface it paired, pass or fail.
 // For it `--sha` is whatever the Settings page stamps for the build under test
 // (the bundle version, e.g. 1.1.3724, or a git sha when the build stamps one).
-// It pairs another app, so PATCH_SMOKE_CREDENTIAL must then be a signed-in app's:
-// a terminal's, or one from `patch-server credential`, pairs only a first app.
+// A terminal's credential, or one from `patch-server credential`, opens no pairing window.
 //
 // Why this exists.
 //

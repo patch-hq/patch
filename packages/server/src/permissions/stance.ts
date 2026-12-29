@@ -3,8 +3,9 @@
 
 import type { FastifyRequest } from 'fastify';
 import type { ActionId, ChatSummary, HostFileOp, PermissionMode, SensitiveUse } from '@patch/wire';
+import type { Template } from '../artifact-library.js';
 import type { Refused } from '../caller/caller.js';
-import type { Asker, Request } from './permit.js';
+import type { Asker, Request, Uses } from './permit.js';
 
 /** The parts of a request a subject reads: the same parsed values its handler is given. */
 export interface AgentRequest {
@@ -27,8 +28,13 @@ export interface Lookups {
   webhookGroup(id: string): string | undefined;
   /** The webhook a logged request came to. */
   webhookOfRequest(id: string): string | undefined;
+  /** The text with every webhook's secret masked. */
+  hideSecrets(text: string): string;
   hook(id: string): string | undefined;
+  /** The Claude Code settings text every computer has now. */
+  claudeSettings(): string;
   memory(id: string): string | undefined;
+  template(id: string): Template | undefined;
   device(surfaceId: string): string | undefined;
   signIn(id: string): string | undefined;
   account(id: string): string | undefined;
@@ -58,6 +64,8 @@ export type Need = Pick<Request, 'lineage'> & {
   tells?: true;
   /** The fields of the body its uses account for. Whatever else the body holds is put on the card as sent. */
   shows?: readonly string[] | 'all';
+  /** The same for the query. */
+  showsQuery?: readonly string[] | 'all';
   /** The handler shows an agent only what it is shown unasked, which is what one on a host too old to ask gets. */
   narrows?: true;
   /** What the handler is given instead, when the request names what it acts on indirectly. */
@@ -94,7 +102,7 @@ export const parentsOnly =
 export const need = (
   action: ActionId,
   subject: unknown,
-  how: Pick<Need, 'shows' | 'lineage' | 'tells' | 'narrows'> = {},
+  how: Pick<Need, 'shows' | 'showsQuery' | 'lineage' | 'tells' | 'narrows'> = {},
 ): Need => ({ uses: [use(action, subject)], ...how });
 
 /** A field of the body, whatever the body turned out to be. */
@@ -136,8 +144,38 @@ const omit = (body: unknown, names: readonly string[]): unknown =>
 export const meaningOf = (body: unknown): unknown => omit(body, PLUMBING);
 
 /** What a body holds that the card does not already show. */
-export const unshown = (body: unknown, shows: Need['shows'] = []): string | undefined =>
+const unshown = (body: unknown, shows: Need['shows'] = []): string | undefined =>
   shows === 'all' ? undefined : wordsOf(omit(meaningOf(body), shows));
+
+/** What a query holds that the card does not already show. */
+const unshownQuery = (query: unknown, shows: Need['showsQuery'] = []): string | undefined =>
+  shows === 'all' ? undefined : wordsOf(omit(query, shows));
+
+/**
+ * What to ask, with whatever was sent that `need` does not declare put on the card. A read is of what its uses
+ * name, and its query only picks a part of that. Anything else may do more by it, so it is one more use.
+ * Undefined: nothing to ask.
+ */
+export function askingAll(
+  { uses, shows, showsQuery }: Need,
+  sent: { reads: boolean; method: string; path: string; body?: unknown; query?: unknown },
+  hideSecrets: (text: string) => string,
+): Pick<Request, 'uses' | 'part'> | undefined {
+  const { reads, method, path } = sent;
+  const rest = unshown(sent.body, shows);
+  const part = unshownQuery(sent.query, showsQuery);
+  const declared = rest === undefined && (reads || part === undefined);
+  const [first, ...more] = [
+    ...uses,
+    ...(declared ? [] : [use('account.interface', { method, path, body: rest })]),
+  ];
+  if (first === undefined) return undefined;
+  const all: Uses = [first, ...more];
+  return {
+    uses: all,
+    ...(reads && part !== undefined ? { part: hideSecrets(part) } : {}),
+  };
+}
 
 /** The body with the values of these fields left out of sight, wherever they are: a secret is hashed, never shown or kept. */
 export function without(body: unknown, secrets: readonly string[]): unknown {

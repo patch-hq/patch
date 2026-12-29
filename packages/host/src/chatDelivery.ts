@@ -17,7 +17,6 @@ export interface ChatDeliveryRequest {
   /** What the caller said. The server states who sent it. */
   message: string;
   localId: string;
-  voicePrefix?: string;
   /** A visible caller brings the recipient into view; hidden automation does not. */
   revealTarget: boolean;
   /** Armed on the recipient before the message. */
@@ -40,7 +39,6 @@ export function createChatDelivery(deps: {
         message: req.message,
         localId: req.localId,
         revealTarget: req.revealTarget,
-        ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
         ...(req.goal !== undefined ? { goal: req.goal } : {}),
         ...(req.confirmArchived ? { confirmArchived: true } : {}),
       },
@@ -52,7 +50,6 @@ export interface SendToRequest {
   callerChatId: string;
   chatId: string;
   message: string;
-  voicePrefix?: string;
   goal?: string;
   confirmArchived?: boolean;
   /** The caller's idempotency key; without one, an identical repeat inside the window is a duplicate. */
@@ -67,8 +64,7 @@ const SEND_TO_DEDUPE_MS = 30_000;
  * `patch_send_to`: the delivery plus what a retried tool call needs. A call without a
  * `localId` gets a fresh one, so a retry (client timeout, transport replay) would reach
  * the recipient again; this remembers what each caller just sent each target and
- * answers an identical repeat inside the window as a duplicate. `admit` runs once the
- * call is known not to be a duplicate and before anything is sent (the rate limit).
+ * answers an identical repeat inside the window as a duplicate.
  * Throws the server's or the owning host's refusal. One that says a person must be asked is a refusal
  * like any other here: nothing was sent, so the claim goes and the approved repeat takes it again.
  */
@@ -85,17 +81,16 @@ export function createSendTo(deps: { daemon: Pick<Daemon, 'chatState'>; deliver:
     for (const [k, u] of unsettled) if (now - u.at >= SEND_TO_DEDUPE_MS) unsettled.delete(k);
   };
 
-  return async (req: SendToRequest, asking: Asking, admit: () => void): Promise<SendToOutcome> => {
-    const { callerChatId, chatId, message, voicePrefix, goal } = req;
+  return async (req: SendToRequest, asking: Asking): Promise<SendToOutcome> => {
+    const { callerChatId, chatId, message, goal } = req;
     // Only a caller the user can already see brings its target into view: a hidden
     // automation returning a result must not surface every job in the sidebar. An
     // unknown or stale caller id still reveals.
     const revealTarget = daemon.chatState.get(callerChatId)?.hidden !== true;
-    const key = JSON.stringify([callerChatId, chatId, voicePrefix ?? '', message, goal ?? '']);
+    const key = JSON.stringify([callerChatId, chatId, message, goal ?? '']);
     prune(Date.now());
     const localId = req.localId ?? unsettled.get(key)?.localId ?? randomUUID();
     if (req.localId === undefined && recent.has(key)) return { duplicate: true };
-    admit();
     // Claimed before the awaits: the retry this guards against arrives while the first
     // call is in flight. Released on any failure so a retry after an error goes through.
     const claimed = req.localId === undefined;
@@ -108,7 +103,6 @@ export function createSendTo(deps: { daemon: Pick<Daemon, 'chatState'>; deliver:
           message,
           localId,
           revealTarget,
-          ...(voicePrefix !== undefined ? { voicePrefix } : {}),
           ...(goal !== undefined ? { goal } : {}),
           ...(req.confirmArchived ? { confirmArchived: true } : {}),
         },

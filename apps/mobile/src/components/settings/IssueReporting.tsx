@@ -7,33 +7,32 @@ import { Linking } from 'react-native';
 import { api } from '../../api/rest';
 import { agoLabel } from './hostSend';
 import { Row } from '../ui/Row';
-import { problemText } from '@patch/client';
-import { ErrorLine, RowValue, ToggleSwitch } from './ui';
+import { problemText, reworded, useScreenLoad } from '@patch/client';
+import { ErrorLine, LoadLine, RowValue, ToggleSwitch } from './ui';
 
 const SHOWN_ISSUES = 10;
 const REFRESH_MS = 15_000;
 
 export function IssueReporting(): React.ReactElement {
-  const [status, setStatus] = React.useState<IssueReportingStatus | null>(null);
+  const read = useScreenLoad<IssueReportingStatus>('issue-reporting', () =>
+    api.issueReporting().catch((e: unknown) => {
+      throw reworded(e, problemText(e));
+    }),
+  );
+  const { value, refresh, retry } = read;
+  // What a write answered, until the next read.
+  const [written, setWritten] = React.useState<IssueReportingStatus | null>(null);
+  React.useEffect(() => setWritten(null), [value]);
+  const status = written ?? value;
   const [error, setError] = React.useState<string | null>(null);
+  // A tick joins an ask still out, so a page left open with no connection holds one request, not one a tick.
   React.useEffect(() => {
-    let live = true;
-    const read = (): void => {
-      api.issueReporting().then(
-        (s) => live && setStatus(s),
-        (e: unknown) => live && setError(problemText(e)),
-      );
-    };
-    read();
-    const timer = setInterval(read, REFRESH_MS);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, []);
+    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
   const toggle = (next: boolean): void => {
     setError(null);
-    api.setIssueReporting(next).then(setStatus, (e: unknown) => setError(problemText(e)));
+    api.setIssueReporting(next).then(setWritten, (e: unknown) => setError(problemText(e)));
   };
   return (
     <>
@@ -45,12 +44,18 @@ export function IssueReporting(): React.ReactElement {
             testID="issue-reporting"
             label="File errors automatically"
             value={status?.enabled ?? false}
-            disabled={status === null}
+            disabled={status === undefined}
             onChange={toggle}
           />
         }
       >
-        {error ? <ErrorLine testID="issue-reporting-fetch-error" message={error} /> : null}
+        <LoadLine
+          view={read.view}
+          failed={read.error ?? ''}
+          onRetry={() => void retry()}
+          testID={read.view === 'failed' ? 'issue-reporting-fetch-error' : 'issue-reporting-load'}
+        />
+        {error ? <ErrorLine testID="issue-reporting-write-error" message={error} /> : null}
         {status?.enabled && !status.tokenConfigured ? (
           <ErrorLine
             testID="issue-reporting-no-token"

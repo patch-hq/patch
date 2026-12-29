@@ -4,7 +4,7 @@
 import type { SensitiveUse } from '@patch/wire';
 import { startUnder, type StartRequest } from '../chat/confinement.js';
 import type { Daemon } from '../chatRunner.js';
-import type { SpawnAction } from '@patch/wire/jobs';
+import { armsHandshake, type SpawnAction } from '@patch/wire/jobs';
 import type { Job, JobAction, JobCreateBody, JobPatchBody } from '../jobs-interface.js';
 import { refuse } from '../control/errors.js';
 import { reachesHostKeys } from '../keyGuard.js';
@@ -152,6 +152,12 @@ export function heldJob<B extends Body>(
           ...(name !== undefined ? { description: name } : {}),
         },
       });
+    }
+    const { addressName, handshake, secret } = trigger as Partial<
+      Extract<typeof trigger, { check: unknown }>
+    >;
+    if (armsHandshake({ handshake, secret })) {
+      needs.push({ action: 'webhook.handshake', subject: { webhook: addressName ?? name } });
     }
   }
   const held: B = {

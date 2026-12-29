@@ -10,6 +10,7 @@ import { resolveKeyGuard } from '../src/bootResolve.js';
 import { CODEX_KEY_GUARD_ENV, reachesHostKeys, type KeyGuard } from '../src/keyGuard.js';
 import { agentHooks } from '../src/providers/claude/options.js';
 import { hostKeyHooks } from '../src/providers/claude/permissions.js';
+import { AcpTranslator } from '../src/acpTranslate.js';
 import { answerPermission } from '../src/providers/acp/permission.js';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-keys-')));
@@ -240,25 +241,35 @@ describe('every provider asks', () => {
     expect(run({ command: 'ls' })).toMatchObject({ status: 0, stderr: '' });
   }, 30_000);
 
-  it('an ACP agent: a call it asks about is rejected, on bypass too', async () => {
-    const answer = (rawInput: object) =>
-      answerPermission({
+  it.each([
+    ['on bypass too', 'bypassPermissions', 'asked'],
+    ['one it gave the input of only when it announced it too', 'bypassPermissions', 'announced'],
+    ['one of a tool allowed for the session too', 'default', 'asked'],
+  ] as const)('an ACP agent: a call it asks about is rejected, %s', async (_what, mode, given) => {
+    const call = { toolCallId: 't', title: 'run', kind: 'execute' } as const;
+    const answer = (rawInput: object) => {
+      const translator = new AcpTranslator('turn');
+      if (given === 'announced')
+        translator.push({ sessionUpdate: 'tool_call', ...call, rawInput }, '1');
+      return answerPermission({
         req: {
           sessionId: 's',
-          toolCall: { toolCallId: 't', title: 'run', kind: 'execute', rawInput },
+          toolCall: given === 'announced' ? call : { ...call, rawInput },
           options: [
             { optionId: 'yes', kind: 'allow_once', name: 'Allow' },
             { optionId: 'no', kind: 'reject_once', name: 'Reject' },
           ],
         },
         label: 'Agent',
-        mode: 'bypassPermissions',
+        mode,
         cwd: work,
-        translator: undefined,
+        translator,
         push: () => {},
         ask: undefined,
         open: new Set(),
+        allowed: new Set([JSON.stringify(['run', 'execute'])]),
       });
+    };
     expect(await answer({ command: 'cat $PATCH_HOME/local.key' })).toEqual({
       outcome: { outcome: 'selected', optionId: 'no' },
     });

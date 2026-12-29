@@ -19,11 +19,12 @@ export interface StoredAttachment {
 
 /**
  * On-disk filename for a stored attachment: `<id>-<sanitized name>`. The id is a
- * server-minted ULID (unique + path-safe); the name is sanitized to a basename so
- * it can never traverse out of the attachments dir. Deterministic, so the path
- * can be reconstructed at send time.
+ * ULID the server minted, and one that is not a plain word is refused; the name is
+ * sanitized to a basename. So neither can lead out of the attachments dir.
+ * Deterministic, so the path can be reconstructed at send time.
  */
 export function attachmentFileName(id: string, name: string): string {
+  if (!/^[\w-]+$/.test(id)) throw new Error('not an attachment id');
   /* v8 ignore next -- String.split() always returns >=1 element, so .pop() is never undefined; the `?? name` fallback is unreachable defensive code. */
   const base = name.split(/[/\\]/).pop() ?? name;
   let safe = base.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '_') || 'file';

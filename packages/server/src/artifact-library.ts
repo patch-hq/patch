@@ -162,7 +162,7 @@ export class ArtifactLibrary {
 
   /** A new template, or a new version of `templateId`. */
   save(
-    from: Pick<TemplateMeta, 'chatId' | 'hostId' | 'folder' | 'owner'>,
+    { chatId, hostId, folder, owner }: Pick<TemplateMeta, 'chatId' | 'hostId' | 'folder' | 'owner'>,
     t: { name: string; html: string; data: unknown; templateId?: string | undefined },
   ): Template {
     const was = t.templateId === undefined ? undefined : this.template(t.templateId);
@@ -175,7 +175,10 @@ export class ArtifactLibrary {
     else write(this.file(id, 'data.json'), JSON.stringify({ rev: now, data: t.data }));
     const meta: TemplateMeta = {
       name: t.name,
-      ...from,
+      chatId,
+      hostId,
+      folder,
+      owner,
       createdAt: was?.createdAt ?? now,
       updatedAt: now,
     };

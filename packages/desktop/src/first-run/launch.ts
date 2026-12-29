@@ -8,7 +8,7 @@ import { RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { startBridge, type Bridge } from '@patch/relay/bridge';
 import { addBridgeKeyToFetch, newBridgeKey, publishBridgeKey } from '@patch/wire/bridge-key';
 import WebSocket from 'ws';
-import { originOf, readSaved, writeSaved, type SavedConnection } from './connection.js';
+import { originOf, type SavedConnection, type SavedFile } from './connection.js';
 import { describeFailure } from './failure.js';
 import { joinServer, joinWithCode, type Joined } from './join.js';
 import type { LocalServer } from './local-server.js';
@@ -56,8 +56,8 @@ export interface Launch {
 }
 
 export interface LaunchOptions {
-  /** Where the remembered connection lives. */
-  file: string;
+  /** The remembered connection. */
+  file: SavedFile;
   /** This user's `~/.patch`, where a relay bridge's key is published. */
   patchHome: string;
   ui: SetupUi;
@@ -133,7 +133,7 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
 }
 
 export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
-  const saved = readSaved(opts.file);
+  const saved = opts.file.read();
   if (saved !== null) return resume(saved, opts);
 
   // A code works once. When pairing succeeded and the host install after it
@@ -147,11 +147,11 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
       if (choice.kind === 'local') {
         // What an earlier attempt got as far as saving is carried into this one.
         const { saved: made, server } = await opts.startLocal(
-          readSaved(opts.file),
+          opts.file.read(),
           (m) => opts.ui.progress(m),
           choice.name,
         );
-        writeSaved(opts.file, made);
+        opts.file.write(made);
         return {
           origin: server.origin,
           credential: made.credential,
@@ -180,7 +180,7 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
           throw e;
         }
       }
-      writeSaved(opts.file, joined);
+      opts.file.write(joined);
       paired = null;
       return {
         ...launched,

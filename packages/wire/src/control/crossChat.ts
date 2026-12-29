@@ -7,7 +7,6 @@ export const SendToBody = z
   .object({
     chatId: z.string().min(1),
     message: z.string().min(1),
-    voicePrefix: z.string().optional(),
     goal: z.string().min(1).optional(),
     confirmArchived: z.boolean().optional(),
     localId: z.string().min(1).max(128).optional(),

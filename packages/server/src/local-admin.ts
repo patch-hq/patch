@@ -4,10 +4,9 @@
 // driving the web app headlessly — needs a surface credential without anyone
 // approving it from another device. The proof asked of them is what the server
 // itself needs to sign for the account: opening the sealed store, which takes
-// the data folder and this user's key store. The server asks for the secret on
-// three routes: `POST /api/auth/local/credential`; `POST /api/auth/account`, so
-// only the person who installed a server can make its account; and
-// `POST /api/auth/local/recover`, for that person when no app is left to them.
+// the data folder and this user's key store. The routes that ask for it are the
+// `'local'` ones in caller/routes.ts: making the account, pairing its first
+// app, recovery when no app is left, and issuing such a credential.
 
 import { randomBytes } from 'node:crypto';
 import type { SealedStore } from './sealed-store.js';

@@ -2,8 +2,10 @@
 // route pattern; the value is the scopes that open it (a caller needs any one),
 // or `'public'` for a route that takes no caller and checks the request itself:
 // a signed link, a webhook secret, a pairing code, a socket that authenticates
-// in its first frame, the local admin token, the diag token, static files,
-// health.
+// in its first frame, the diag token, static files, health.
+//
+// `'local'` is for the server's administrator, on the server's own machine with
+// its local-admin secret. The authority checks both, and no agent may ask.
 //
 // An entry ending in `/*` also covers every route registered beneath it (the
 // files of a static directory).
@@ -18,7 +20,7 @@
 // what the person is asked. A route that admits a host must say.
 
 import type { Scope } from './caller.js';
-import { asItself, field, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
+import { asItself, parentsOnly, tells, type AgentStance } from '../permissions/stance.js';
 import {
   approveSignIn,
   changeAccounts,
@@ -37,8 +39,10 @@ import {
   changeChat,
   changeChats,
   changeDelegate,
+  deleteTemplate,
   listChats,
   readChat,
+  saveTemplate,
   sendToChat,
   sendToThread,
   snoozeChat,
@@ -79,6 +83,7 @@ import {
   runJob,
 } from '../permissions/subjects/jobs.js';
 import {
+  armWebhook,
   changeWebhook,
   createGroup,
   createWebhook,
@@ -93,7 +98,7 @@ export interface AgentRoute {
   scopes: readonly Scope[];
   agent: AgentStance;
 }
-export type RouteAccess = readonly Exclude<Scope, 'host'>[] | AgentRoute | 'public';
+export type RouteAccess = readonly Exclude<Scope, 'host'>[] | AgentRoute | 'public' | 'local';
 
 const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   scopes,
@@ -107,7 +112,7 @@ export const ROUTES = {
   // Signing in, pairing and credentials
   'POST /api/auth/push/register': ['account'],
   'DELETE /api/auth/push/register': ['account'],
-  'POST /api/auth/account': 'public',
+  'POST /api/auth/account': 'local',
   'POST /api/auth/pair/start': agent(['mint'], pairDevice),
   'POST /api/auth/pair/complete': 'public',
   'POST /api/auth/renew': 'public',
@@ -118,8 +123,9 @@ export const ROUTES = {
   'GET /api/auth/signin/:id/state': 'public',
   'POST /api/auth/signin/:id/cancel': 'public',
   'POST /api/auth/signin/:id/redeem': 'public',
-  'POST /api/auth/local/credential': 'public',
-  'POST /api/auth/local/recover': 'public',
+  'POST /api/auth/local/credential': 'local',
+  'POST /api/auth/local/pair': 'local',
+  'POST /api/auth/local/recover': 'local',
   'GET /api/auth/signin/pending': ['account'],
   'POST /api/auth/signin/:id/approve': agent(['mint'], approveSignIn),
   'POST /api/auth/signin/:id/deny': ['account'],
@@ -290,15 +296,9 @@ export const ROUTES = {
   'GET /api/artifacts': ['account'],
   'GET /api/artifact-templates': agent(['account', 'host'], 'open'),
   'GET /api/artifact-templates/:id': agent(['account', 'host'], 'open'),
-  // Every chat may make a page from it, so saving one tells them something.
-  'POST /api/artifact-templates': agent(
-    ['account', 'host'],
-    tells(({ body, chatId }) =>
-      field(body, 'chatId') === chatId ? { uses: [], shows: 'all' } : 'never',
-    ),
-  ),
+  'POST /api/artifact-templates': agent(['account', 'host'], saveTemplate),
   'POST /api/artifact-templates/:id/used': agent(['host'], asItself),
-  'DELETE /api/artifact-templates/:id': ['account'],
+  'DELETE /api/artifact-templates/:id': agent(['account'], deleteTemplate),
   'GET /api/chats/:chatId/artifact/:artifactId/thumb': 'public',
   'GET /api/chats/:id/artifacts': agent(['account', 'host'], readChat('files')),
   'GET /api/chats/:id/artifacts/:artifactId': agent(['account'], readChat('files')),
@@ -523,10 +523,7 @@ export const ROUTES = {
   'POST /api/addresses': agent(['account'], createWebhook),
   'DELETE /api/addresses/:id': agent(['account'], changeWebhook('Delete it')),
   'POST /api/addresses/:id/rotate-secret': agent(['account'], changeWebhook('Make a new secret')),
-  'POST /api/addresses/:id/arm-handshake': agent(
-    ['person'],
-    changeWebhook('Accept its next handshake'),
-  ),
+  'POST /api/addresses/:id/arm-handshake': agent(['person'], armWebhook),
   'POST /api/addresses/:id/end-previous-secret': agent(
     ['account'],
     changeWebhook('Stop accepting its previous secret'),
@@ -557,12 +554,15 @@ export const ROUTES = {
   'DELETE /api/permissions/allowances/:chatId/:area': agent(['account'], 'never'),
   'GET /api/hooks': agent(['account', 'host'], askInterface),
   'GET /api/hooks/:id': agent(['account', 'host'], askInterface),
-  'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook'))),
-  'PATCH /api/hooks/:id': agent(['person'], tells(changeHook('Change it'))),
-  'DELETE /api/hooks/:id': agent(['person'], changeHook('Delete it')),
-  'POST /api/hooks/:id/enable': agent(['person'], changeHook('Turn it on')),
-  'POST /api/hooks/:id/disable': agent(['person'], changeHook('Turn it off')),
-  'POST /api/hooks/check': agent(['account'], changeHook('Try hooks on a message')),
+  'POST /api/hooks': agent(['person'], tells(changeHook('Create a hook', { runs: true }))),
+  'PATCH /api/hooks/:id': agent(['person'], tells(changeHook('Change it', { runs: true }))),
+  'DELETE /api/hooks/:id': agent(['person'], changeHook('Delete it', { runs: false })),
+  'POST /api/hooks/:id/enable': agent(['person'], changeHook('Turn it on', { runs: true })),
+  'POST /api/hooks/:id/disable': agent(['person'], changeHook('Turn it off', { runs: false })),
+  'POST /api/hooks/check': agent(
+    ['account'],
+    changeHook('Try hooks on a message', { runs: false }),
+  ),
   'GET /api/webhooks/:addressId': 'public',
   'POST /api/webhooks/:addressId': 'public',
 

@@ -151,7 +151,7 @@ Rotating an address's secret makes a new one and, if asked, keeps the old one va
 
 A `saveSecret` handshake sets the secret of an address that has none, so it is taken only for 15 minutes from when the address is created with that handshake, or from when it is re-armed. The address carries `handshakeUntil` (epoch ms) while it waits. The first secret offered inside the window is saved and ends the window; a second offer is then an ordinary request and fails the check. Whoever posts first sets the secret, so it does not count as a person's change: a job the address reaches loses its full access (§ Outside content) until a person gives it again. An offer outside the window is answered 401, kept as the address's last rejection and logged with the code `handshake-closed`. Setting a handshake on an existing address does not open the window, and setting or clearing the secret by hand ends it.
 
-`POST /api/addresses/:id/arm-handshake` drops the secret (and any previous secret) and opens the window again; it returns the address. It is for an app a person drives, or an agent a person approves (`10-auth.md` § Callers); a `terminal` credential is answered 403 `needs_person`, and a chat's webhook tools have no such operation. The address must have a `saveSecret` handshake (400 otherwise).
+`POST /api/addresses/:id/arm-handshake` drops the secret (and any previous secret) and opens the window again; it returns the address. It is for an app a person drives, or an agent a person approves (`10-auth.md` § Callers); a `terminal` credential is answered 403 `needs_person`, and a chat's webhook tools have no such operation. An agent is asked about every time, and so it is for making a webhook that waits for its secret. The address must have a `saveSecret` handshake (400 otherwise).
 
 #### Replay
 
@@ -208,7 +208,7 @@ A run started by webhook text (a webhook job, a chat watch or a subscription: a 
 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - On Claude Code, its tool calls may name nothing in the Patch home but its own attachments and folders (`10-auth.md` § The authority of a turn, with what that cannot see).
-- It asks a person before it uses the signed-in browser on a site, once for the turn, and `patch_browser_state` asks every time, for its own open sites too (`02-host.md` § Browser).
+- It asks a person before it uses the signed-in browser on a site, once for the turn, and `patch_browser_state` asks every time, for its own open sites too (`02-host.md` § Browser). A signed-out tab it opens is free, and reaches the public internet only.
 - It asks a person about every use of the computer's screen, mouse and keyboard, one call at a time, whatever that computer's screen mode (`02-host.md` § Screen control).
 - A tool a person switched on that reaches what is around them (wall screens and TVs, timers, the phone) is free in an ordinary turn. A restricted turn asks about each call, reads included, as it would for the same request over REST.
 - A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded (the folder's own only where it is trusted, `04-chats-and-folders.md` § Folder trust). Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
@@ -233,6 +233,7 @@ The restriction follows the work. A chat created restricted, or a restricted tur
 - `patch_send_to` and a voice call's send, held, queued or waking an archived chat; a goal sent with it, and that goal's later turns.
 - A goal or loop a person sets is theirs: the turn before it does not mark it.
 - Wakes and loops, background task deliveries, goals, the todo list, a subagent's follow-up and report, and a hook's resubmit. In a chat created restricted, every turn Patch starts.
+- A side branch's conclusion sent back to its parent: the turn that carries it is restricted, even when a person's message starts it (`04-chats-and-folders.md` § Send back).
 - A decision card: its answer starts restricted work, though a person gives it and whenever they do.
 - Webhook watches and subscriptions set up or changed: their deliveries are restricted even with full access given.
 - Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even with full access given. A script action or a gate runs a command with no turn to hold back, so a person is asked for such a job each time.

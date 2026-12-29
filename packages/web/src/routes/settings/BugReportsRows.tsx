@@ -10,7 +10,8 @@ import { api } from '../../api/rest.js';
 import { OpenableLink } from '../../components/OpenableLink.js';
 import { Toggle } from '../../components/Toggle.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { Disclosure, Group, Note, Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { Disclosure, Group, LoadNote, Note, Row } from './ui.js';
 import { errorCopy } from '@patch/wire';
 
 type Issue = NonNullable<Awaited<ReturnType<typeof api.issueReporting>>['issues']>[number];
@@ -42,11 +43,13 @@ function issueRow(issue: Issue): JSX.Element {
 export function IssueReportingGroups(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const { data: status } = useQuery({
+  const read = useQuery({
     queryKey: ['issue-reporting'],
     queryFn: () => api.issueReporting(),
     refetchInterval: 15_000,
   });
+  const { data: status, error } = read;
+  const load = useQueryView(read, ['issue-reporting']);
   const issues = status?.issues ?? [];
 
   async function toggle(next: boolean): Promise<void> {
@@ -59,6 +62,12 @@ export function IssueReportingGroups(): JSX.Element {
 
   return (
     <>
+      <LoadNote
+        view={load.view}
+        failed={error ? problemText(error) : ''}
+        onRetry={load.retry}
+        testid="issue-reporting-load"
+      />
       <Group>
         <Row
           title="File errors automatically"
