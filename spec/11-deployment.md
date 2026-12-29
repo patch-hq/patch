@@ -670,7 +670,20 @@ A published release is never changed. Each is filled as a draft and published on
 complete, by `scripts/publish-release.sh` (`promote.yml` publishes a stable one the same
 way, through `gh release create`). So of the dev releases of one version, the last
 published holds the newest of everything (`scripts/newest-release.sh`): it is what the
-next release carries its apps from and what the next Mac app is put into.
+next release carries its apps from, what the next Mac app is put into, and what the update
+proof updates from. A release that holds no build, such as `install-1`, is never taken for one.
+
+Three jobs publish builds, and no other: `sign` in `release.yml`, `publish` in `mac-app.yml`
+and the one in `promote.yml`. Each checks the signature and every file first, and the first
+two only once the commit's tests have passed.
+
+The runners that test a commit hold no key, but what they run decides whether it is released.
+Their system packages (Chromium's libraries and fonts, Xvfb, the keyring) are kept in GitHub's
+cache, which only a run on main can write for other branches to read. Nothing in the cache is
+believed. Ubuntu's signed index is kept with the packages, and before any is installed
+`.github/actions/ci-setup/kept-debs.sh` checks the index with the Ubuntu key on the runner
+image, each package list against the index and each package against the lists. If one does not
+match, the job fails and nothing is installed. Without a kept set, they are downloaded through apt.
 
 ## Desktop web bundle
 
