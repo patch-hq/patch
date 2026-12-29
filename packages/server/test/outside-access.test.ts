@@ -359,6 +359,7 @@ describe('what a stored grant is tied to', () => {
         'action',
         'archived',
         'autonomyPrompt',
+        'commandChatId',
         'concurrency',
         'createdAt',
         'disabledTools',
