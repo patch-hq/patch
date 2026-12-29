@@ -196,7 +196,7 @@ describe('asking a host', () => {
 describe('a streamed answer', () => {
   const speak = (
     asks: ReturnType<typeof setup>['asks'],
-    onFrame: (seq: number) => void,
+    onFrame: (seq: number) => boolean | void,
     extra = {},
   ) =>
     asks.ask({
@@ -226,7 +226,7 @@ describe('a streamed answer', () => {
   it("hands the asked host's declared frames over until the answer settles the ask", async () => {
     const { link, asks } = setup();
     const seen: number[] = [];
-    const pending = speak(asks, (n) => seen.push(n));
+    const pending = speak(asks, (n) => void seen.push(n));
     await link.emit(chunk('r1', 0), 'h2');
     await link.emit(chunk('r1', 1), 'd1');
     await link.emit(chunk('r1', 1), 'h2');
@@ -235,6 +235,43 @@ describe('a streamed answer', () => {
     expect(await pending).toMatchObject({ kind: 'answer' });
     expect(seen).toEqual([0, 1]);
     expect(asks.inFlight()).toBe(0);
+  });
+
+  it('settles with the frame the handler calls final as the answer', async () => {
+    const { link, asks } = setup();
+    const seen: number[] = [];
+    const pending = speak(asks, (n) => (seen.push(n), n === 1));
+    await link.emit(chunk('r1', 0), 'h2');
+    expect(asks.inFlight()).toBe(1);
+    await link.emit(chunk('r1', 1), 'h2');
+    expect(await pending).toMatchObject({
+      kind: 'answer',
+      peerId: 'h2',
+      answer: { type: 'patch.voice.direct_speak_chunk', seq: 1 },
+    });
+    await link.emit(chunk('r1', 2), 'h2');
+    expect(seen).toEqual([0, 1]);
+    expect(asks.inFlight()).toBe(0);
+  });
+
+  it('leaves nothing waiting or timed when the handler drops the ask', async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, asks, logger } = setup();
+      const abort = new AbortController();
+      const pending = speak(asks, () => abort.abort(new Error('too much')), {
+        signal: abort.signal,
+      });
+      const rejected = expect(pending).rejects.toThrow('too much');
+      await link.emit(chunk('r1', 0), 'h2');
+      await rejected;
+      expect(asks.inFlight()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(logger.warn).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('counts the time the host may stay silent from its last frame', async () => {
