@@ -677,3 +677,20 @@ test('the Mac job loads the Mac addons and leaves other platforms alone', () => 
 test('the Mac job fails when it finds no addon to load', () => {
   assert.notEqual(loadAddons({ 'linux.node': 'ELF 64-bit LSB shared object' }).status, 0);
 });
+
+test('every job that fetches pnpm tries again when the download drops', () => {
+  const files = readdirSync(new URL('../.github/workflows/', import.meta.url)).map(
+    (file) => `.github/workflows/${file}`,
+  );
+  let found = 0;
+  for (const file of [...files, '.github/actions/ci-setup/action.yml'])
+    for (const [line] of read(file).matchAll(/.*corepack enable.*/g)) {
+      found += 1;
+      assert.match(
+        line,
+        /corepack enable && \{ pnpm -v \|\| \{ sleep 5 && pnpm -v; \} \|\| /,
+        file,
+      );
+    }
+  assert.ok(found > 10);
+});

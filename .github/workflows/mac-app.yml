@@ -105,7 +105,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       # Where the desktop build picks the host up, laid out as build:host leaves it. The
       # unsigned one, as this app is itself: `sign` puts the signed one in its place.
@@ -300,7 +300,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

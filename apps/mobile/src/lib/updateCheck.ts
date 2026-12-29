@@ -23,7 +23,7 @@ import * as Updates from 'expo-updates';
 import { noAnswer } from '@patch/client';
 import { RELEASE_REPO } from '@patch/wire';
 import { apiUrl, getRoute } from '../config';
-import { apkSidecar, apkStem } from './appVariant';
+import { PATCH_VOICE, thisApp, type PublishedApp } from './appVariant';
 import { mobileBuildInfo } from './buildInfo';
 import { store } from './credential';
 import { updateSource, updateSourceProblem } from './updateSource';
@@ -42,8 +42,9 @@ export function recordUpdateCheck(nowIso: string): void {
   store().set(LAST_CHECKED_KEY, nowIso);
 }
 
-/** The APK the server publishes for this app, as the signed release describes it. */
+/** An APK the server publishes, as the signed release describes it. */
 export interface PublishedApk {
+  app: PublishedApp;
   version: string;
   /** Its file name in the release. */
   file: string;
@@ -57,7 +58,7 @@ export interface PublishedApk {
   release: ReleaseManifest;
 }
 
-/** This app's APK on the project's own release: of what the server says, only the tag is used. */
+/** An APK on the project's own release: of what the server says, only the tag is used. */
 function releaseApkUrl(tag: string | undefined, file: string): string {
   if (tag === undefined || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag)) {
     throw new Error('This server names no release to download a new build from');
@@ -79,7 +80,7 @@ async function fetchPublished(
 }
 
 /**
- * What APK the server publishes, and whether this phone needs it. An over-the-air
+ * What APK of `app` the server publishes, and whether this phone needs it. An over-the-air
  * update only reaches a phone on its own runtime, so nothing else can tell the
  * phone that a native change has shipped.
  *
@@ -87,8 +88,8 @@ async function fetchPublished(
  * signed release alone (spec/11 § Release verification). Null when the server
  * publishes no APK; any other failure throws.
  */
-export async function fetchPublishedApk(): Promise<PublishedApk | null> {
-  const described = await fetchPublished('download', apkSidecar().sidecar);
+export async function fetchPublishedApk(app = thisApp()): Promise<PublishedApk | null> {
+  const described = await fetchPublished('download', app.sidecar);
   if (!described) return null;
   const sidecar = (await described.json()) as { runtimeVersion: string; releaseTag?: string };
   const manifest = await fetchPublished('desktop', RELEASE_MANIFEST);
@@ -100,10 +101,11 @@ export async function fetchPublishedApk(): Promise<PublishedApk | null> {
     new Uint8Array(await manifest.arrayBuffer()),
     await signature.text(),
   );
-  const file = `${apkStem()}-${release.version}.apk`;
+  const file = `${app.stem}-${release.version}.apk`;
   // An unstamped development build has no version to compare, and is offered nothing.
   const newer = (compareVersions(release.version, mobileBuildInfo().version) ?? 0) > 0;
   return {
+    app,
     version: release.version,
     file,
     // Native code downloads it and has no relay connection.
@@ -114,6 +116,20 @@ export async function fetchPublishedApk(): Promise<PublishedApk | null> {
     needsInstall: newer && sidecar.runtimeVersion !== Updates.runtimeVersion,
     release,
   };
+}
+
+/**
+ * Patch Voice's APK, for the phone app to install beside itself. Both come from one release, so
+ * one older than this app is refused: with no copy installed, Android has none to compare it with.
+ */
+export async function fetchVoiceApk(): Promise<PublishedApk> {
+  const apk = await fetchPublishedApk(PATCH_VOICE);
+  if (!apk) throw new Error('This server has no Patch Voice to install');
+  const running = mobileBuildInfo().version;
+  if ((compareVersions(apk.version, running) ?? 0) < 0) {
+    throw new Error(`This server’s Patch Voice ${apk.version} is older than this app (${running})`);
+  }
+  return apk;
 }
 
 let updateQueue: Promise<unknown> = Promise.resolve();

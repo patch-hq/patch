@@ -12,7 +12,7 @@
 // one running here: `adb reverse tcp:<port> tcp:<port>` and http://localhost:<port>).
 //
 // `--voice-apk` adds (or, alone, is) the Patch Voice journey (spec/07 § Voice-only
-// app): install, first run, pair through `patch-voice://pair`, Chats, Settings, a
+// app): install, first run, pair by a typed code, Chats, Settings, a
 // Manager call and End — then it revokes the surface it paired, pass or fail.
 // For it `--sha` is whatever the Settings page stamps for the build under test
 // (the bundle version, e.g. 1.1.3724, or a git sha when the build stamps one).
@@ -470,14 +470,6 @@ export function whyCannotPair(credential) {
   if (['web', 'desktop', 'mobile'].includes(kind) && !String(id).startsWith('local-')) return null;
   const is = kind === undefined ? 'not a credential' : `a ${kind} credential (${id})`;
   return `PATCH_SMOKE_CREDENTIAL is ${is}: pairing Patch Voice takes a signed-in app's`;
-}
-
-/** `patch-voice://pair?code=<patch-pair:// code, URL-encoded>` — apps/mobile/src/lib/voiceLink.ts. */
-export function voicePairLink(pairingUri) {
-  if (!pairingUri.startsWith('patch-pair://') || !pairingUri.includes('nonce=')) {
-    throw new Error('not a pairing code: expected patch-pair://<host>?nonce=…');
-  }
-  return `patch-voice://pair?code=${encodeURIComponent(pairingUri)}`;
 }
 
 /**
@@ -1133,16 +1125,16 @@ export function serverOrigin(apk, server) {
 }
 
 /**
- * Pair the phone app the way a person without a camera does: Scan code, then the
+ * Pair the app the way a person without a camera does: its `scan` button, then the
  * paste field, which is on screen because the camera has not been allowed yet. A
  * released app takes no pairing link (spec/15 § Push notifications, Links).
  */
-async function pairByCode({ server, credential }) {
+async function pairByCode({ server, credential, scan = 'Scan code' }) {
   const press = async (label) => {
     const why = await tap(await screen(), label);
     if (why !== null) throw new Error(`could not pair: ${why}`);
   };
-  await press('Scan code');
+  await press(scan);
   await press('patch-pair://');
   const started = await api(server, credential, 'POST', '/api/auth/pair/start', {});
   const code = pairingUriFor(server, started.nonce);
@@ -1475,21 +1467,7 @@ async function driveVoice({ apkPath, sha, credential, server }) {
         'pairing',
         async () => {
           say('==> pairing');
-          const started = await api(server, credential, 'POST', '/api/auth/pair/start', {});
-          const link = voicePairLink(pairingUriFor(server, started.nonce));
-          adb(
-            'shell',
-            'am',
-            'start',
-            '-a',
-            'android.intent.action.VIEW',
-            '-d',
-            deviceArg(link),
-            PKG,
-          );
-          await sleep(10000);
-          // The app asks before a link pairs it (spec/07 § Voice-only app).
-          await press('Pair');
+          await pairByCode({ server, credential, scan: 'Scan a code' });
           const chats = need(await wait({ judge: judgeVoiceChats, timeoutMs: 90_000 }), 'Chats');
           say(`    Chats painted the Manager card and ${chats.rows} chat row(s)`);
           stillThere();

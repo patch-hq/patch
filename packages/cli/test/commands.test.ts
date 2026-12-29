@@ -433,7 +433,7 @@ test('bearerToken: a credential whose exp is this very second is expired, as the
     const payload = Buffer.from(JSON.stringify({ exp })).toString('base64url');
     writeFileSync(join(dir, 'credential.jwt'), `aGVhZA.${payload}.c2ln\n`, { mode: 0o600 });
     t.mock.method(Date, 'now', () => exp * 1000);
-    assert.throws(() => bearerToken(), CredentialExpiredError);
+    assert.throws(() => bearerToken('http://127.0.0.1'), CredentialExpiredError);
   } finally {
     if (prev === undefined) delete process.env['PATCH_HOME'];
     else process.env['PATCH_HOME'] = prev;

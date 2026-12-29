@@ -107,7 +107,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - id: version
         run: |
@@ -169,7 +169,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Build the host's JavaScript
         run: pnpm turbo build --filter=@patch/host... --output-logs=errors-only
@@ -226,7 +226,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Android SDK pieces the build needs
         run: |
@@ -499,7 +499,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Does this release change anything inside the Mac app?
         id: scope
@@ -682,7 +682,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Does this release change anything inside the Linux app?
         id: scope
@@ -759,7 +759,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Build the phone's workspace dependencies
         run: pnpm turbo build --filter='@patch/mobile^...' --output-logs=errors-only
@@ -837,7 +837,9 @@ jobs:
         with:
           node-version-file: .nvmrc
       - if: steps.changed.outputs.deploy == 'true'
-        run: corepack enable && pnpm install --frozen-lockfile
+        run: |
+          corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+          pnpm install --frozen-lockfile
       - if: steps.changed.outputs.deploy == 'true'
         run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
       - if: steps.changed.outputs.deploy == 'true'
@@ -911,7 +913,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable && pnpm install --frozen-lockfile
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+      - run: pnpm install --frozen-lockfile
       - run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
       - name: Check the live relay
         run: |

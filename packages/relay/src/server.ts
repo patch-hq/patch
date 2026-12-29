@@ -121,7 +121,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     }
     // A server claims a pairing-code slot, signed with its own key.
     if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
-      const refused = claimRefused(countedAddress(req.socket.remoteAddress ?? ''));
+      const refused = claimRefused(countedAddress(req.socket.remoteAddress ?? '', 48));
       if (refused) return json(res, 429, { error: refused });
       const chunks: Buffer[] = [];
       let size = 0;

@@ -75,13 +75,14 @@ function refuse(code: number, reason: string): Response {
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
 
+const addressOf = (req: Request): string => req.headers.get('cf-connecting-ip') ?? '';
+
 /**
- * One more request from this address: the refusal when it is over `limit`, else
+ * One more request counted under `key`: the refusal when it is over `limit`, else
  * null. Asked before any Durable Object is, so a refused request reaches none.
  */
-async function refused(req: Request, limit: RateLimit, role = ''): Promise<Response | null> {
-  const from = countedAddress(req.headers.get('cf-connecting-ip') ?? '');
-  const { success } = await limit.limit({ key: `${role}|${from}` });
+async function refused(limit: RateLimit, key: string): Promise<Response | null> {
+  const { success } = await limit.limit({ key });
   return success ? null : Response.json({ error: 'slow down' }, { status: 429 });
 }
 
@@ -105,7 +106,7 @@ export default {
       }
       const bad = badPairSlotClaim(claim, Date.now());
       if (bad) return Response.json({ error: bad }, { status: 400 });
-      const over = await refused(req, env.CLAIMS);
+      const over = await refused(env.CLAIMS, countedAddress(addressOf(req), 48));
       if (over) return over;
       return env.SLOTS.get(env.SLOTS.idFromName(claim.slot)).fetch(
         new Request('https://slot/claim', { method: 'PUT', body: text }),
@@ -115,7 +116,7 @@ export default {
     if (asked && req.method === 'GET') {
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return Response.json({ error: 'bad slot' }, { status: 400 });
-      const over = await refused(req, env.LOOKUPS);
+      const over = await refused(env.LOOKUPS, countedAddress(addressOf(req)));
       if (over) return over;
       return env.SLOTS.get(env.SLOTS.idFromName(slot)).fetch(new Request('https://slot/lookup'));
     }
@@ -128,7 +129,7 @@ export default {
     if (!CHANNEL_RE.test(channel) || (role !== 'server' && role !== 'client')) {
       return refuse(4400, 'bad request');
     }
-    const over = await refused(req, env.CONNECTS, role);
+    const over = await refused(env.CONNECTS, `${role}|${countedAddress(addressOf(req))}`);
     if (over) return over;
     return env.CHANNEL.get(env.CHANNEL.idFromName(channel)).fetch(req);
   },

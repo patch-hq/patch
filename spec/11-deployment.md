@@ -782,9 +782,9 @@ stable code.
   (`/api/desktop/release.json`, as for the desktop app). The file, just downloaded
   or already in the cache, must hash to what the manifest says before it is
   announced or installed; one that does not is deleted and the refusal shown.
-  The install is a `PackageInstaller` session pinned to the app's own package, so
-  no file can add another app to the phone. It is native, so it protects APKs of
-  runtime 0.3.28 and later.
+  The install is a `PackageInstaller` session pinned to the package of the app the
+  file was published as, so no file can add another app to the phone. The phone app
+  installs Patch Voice by the same rules, and refuses one older than itself.
 - Downloaded ahead of time. As soon as the app reads a published APK that needs
   installing (on launch, every half hour, on return to the foreground), it
   downloads it in the background into the cache (written as `.part`, renamed

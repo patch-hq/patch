@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       - name: Build what the app carries
         run: pnpm turbo build --filter=@patch/desktop... --filter=@patch/host... --filter=@patch/server... --filter=@patch/web --output-logs=errors-only

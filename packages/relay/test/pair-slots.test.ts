@@ -3,6 +3,7 @@
 // relay and, through packages/relay-worker/test/run.mjs, the Worker.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { countedAddress } from '../src/address.js';
 import { channelFor, generateServerIdentity, toBase64Url } from '../src/crypto.js';
 import {
   claimPairSlot,
@@ -38,6 +39,12 @@ it('drops a claimed address on the asking device, unless the relay it asked is t
   const found = await lookupPairSlot('wss://relay.example.test', 'ABC', answer);
   expect(found.direct).toEqual(listed.slice(0, 1));
   expect((await lookupPairSlot('ws://127.0.0.1:1', 'ABC', answer)).direct).toEqual(listed);
+});
+
+it('counts a whole IPv6 site as one claimant, whichever of its networks it claims from', () => {
+  expect(countedAddress('2001:db8:1:ffff::1', 48)).toBe(countedAddress('2001:db8:1:2::1', 48));
+  expect(countedAddress('2001:db8:2::1', 48)).not.toBe(countedAddress('2001:db8:1::1', 48));
+  expect(countedAddress('::ffff:203.0.113.9', 48)).toBe('203.0.113.9');
 });
 
 describe('pairing-slot directory', () => {
