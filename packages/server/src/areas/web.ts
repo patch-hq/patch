@@ -4,31 +4,10 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import helmetPlugin from '@fastify/helmet';
 import staticPlugin from '@fastify/static';
-import { APP_CSP } from '@patch/wire/app-csp';
+import { APP_CSP, PAGE_FRAME_CSP } from '@patch/wire/app-csp';
 import { SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
 import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import type { BuildOptions } from '../app.js';
-
-/**
- * The display page's own Content-Security-Policy. Pages an agent puts on a
- * screen run in a sandboxed frame (its own opaque origin, so it cannot reach
- * the display's token) that inherits this policy, so unlike the app it lets a
- * page run its own scripts and show images and fetch data from anywhere on https.
- */
-export const SCREEN_PAGE_CSP = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  'img-src * data: blob:',
-  'media-src * data: blob:',
-  'font-src * data:',
-  "connect-src 'self' ws: wss: https:",
-  "frame-src 'self'",
-  "base-uri 'self'",
-  "form-action 'none'",
-  "object-src 'none'",
-  "frame-ancestors 'self'",
-].join('; ');
 
 /**
  * The web folders of the other releases an install keeps (`versions/<release>/web`,
@@ -132,8 +111,8 @@ export async function buildWebArea(app: FastifyInstance, opts: BuildOptions): Pr
       setHeaders: (res, servedPath) => {
         if (servedPath.endsWith('.html')) {
           res.setHeader('cache-control', 'no-store');
-          if (servedPath.endsWith('screen.html')) {
-            res.setHeader('content-security-policy', SCREEN_PAGE_CSP);
+          if (basename(servedPath) === 'page-frame.html') {
+            res.setHeader('content-security-policy', PAGE_FRAME_CSP);
           }
         } else if (servedPath.includes('/assets/')) {
           res.setHeader('cache-control', 'public, max-age=31536000, immutable');

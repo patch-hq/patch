@@ -44,6 +44,11 @@ async function drawApp() {
   return { frame, from };
 }
 
+it('an MCP app’s frame cannot open a page by itself', async () => {
+  const { frame } = await drawApp();
+  expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+});
+
 // The app's frame chooses the text; nothing a person typed. It must leave this surface saying so.
 describe('a message an MCP app asks to send', () => {
   it('goes only when the person clicks Send, and as the app’s, never as a plain turn', async () => {

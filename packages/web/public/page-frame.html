@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- What an agent's page on a screen is drawn in (spec/16 § The page box): the display asks for this
+     file in a sandboxed frame, and sends it the page. The server gives it a policy of its own
+     (PAGE_FRAME_CSP), so the display itself keeps the app's. -->
+<meta charset="UTF-8" />
+<script>
+  addEventListener('message', (e) => {
+    if (e.source !== parent || typeof e.data !== 'string') return;
+    document.open();
+    document.write(e.data);
+    document.close();
+  });
+  parent.postMessage({ type: 'patch.screen.frame-ready' }, '*');
+</script>

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { fakeHost } from './support/hostFiles.js';
 
 // An ordinary approval's card (spec/14 § Main chat panel — Permission prompts) in a real browser: all the tool was
@@ -176,6 +176,20 @@ async function ask(
 }
 
 /** Every answer of the last card is whole, on screen with the tool's name, and can be pressed. */
+/** Nothing covers it. An approving answer waits, disabled, while its request has more to show. */
+const inReach = (answer: Locator): Promise<void> =>
+  expect
+    .poll(() =>
+      answer.evaluate((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        el.style.pointerEvents = 'auto';
+        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+        el.style.pointerEvents = '';
+        return hit !== null && el.contains(hit);
+      }),
+    )
+    .toBe(true);
+
 async function answersReachable(page: Page, count: number): Promise<void> {
   const card = page.getByTestId('permission').last();
   const answers = card.locator('.permission-buttons button');
@@ -183,7 +197,7 @@ async function answersReachable(page: Page, count: number): Promise<void> {
   await answers.last().scrollIntoViewIfNeeded();
   for (const answer of await answers.all()) {
     await expect(answer).toBeInViewport({ ratio: 1 });
-    await answer.click({ trial: true });
+    await inReach(answer);
   }
   await expect(card.locator('.permission-tool')).toBeInViewport({ ratio: 1 });
   expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -226,7 +240,9 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
       });
 
       test('five answers and a long argument still fit', async ({ page }) => {
-        await ask(page, [REQUESTS['fetch']!, REQUESTS['long-mcp']!], { mode: 'plan' });
+        const short = REQUESTS['fetch']!;
+        // Approve all is for the two short ones.
+        await ask(page, [short, short, REQUESTS['long-mcp']!], { mode: 'plan' });
         await answersReachable(page, 5);
         await shot(page, `request-five-${size}-${colorScheme}`);
       });
@@ -253,8 +269,7 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
         const card = page.getByTestId('permission');
         const answers = card.locator('.permission-buttons button');
         await expect(answers).toHaveCount(3);
-        // A click finds whatever covers the button.
-        for (const answer of await answers.all()) await answer.click({ trial: true });
+        for (const answer of await answers.all()) await inReach(answer);
         await shot(page, `request-open-dock-answers-${size}-${colorScheme}`);
         const more = card.getByRole('button', { name: /^Show more/ });
         const left = await more.textContent();

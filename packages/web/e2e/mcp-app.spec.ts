@@ -1,4 +1,3 @@
-import { CONTENT_SANDBOX } from '@patch/wire';
 import { test, expect } from '@playwright/test';
 
 // MCP Apps (SEP-1865) — a tool whose server declares a UI template is drawn as
@@ -47,7 +46,7 @@ test.describe('MCP Apps', () => {
 
     const frameEl = page.getByTestId('mcp-app-frame');
     await expect(frameEl).toBeVisible();
-    await expect(frameEl).toHaveAttribute('sandbox', CONTENT_SANDBOX);
+    await expect(frameEl).toHaveAttribute('sandbox', 'allow-scripts');
     expect(calls[0]).toMatchObject({
       chatId: 'chat_mcp_app',
       op: 'resource',

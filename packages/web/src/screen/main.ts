@@ -68,7 +68,7 @@ import { askServerVersion, reloadIfStale } from './liveUpdate.js';
 import { pairedToken, tokenInAddress } from './pairing.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { OneWayCall } from './oneWay.js';
-import { footColor, pageDocument, savedState } from './pageState.js';
+import { footColor, isFrameReady, pageDocument, savedState } from './pageState.js';
 import { startRecording } from '../lib/voiceRecorder.js';
 import { api } from '../api/rest.js';
 import { getActiveWs } from '../api/ws.js';
@@ -582,6 +582,11 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
   // Only a page's own frame may save, and only that page's state.
   const from = [...frames].find(([, f]) => f.contentWindow === e.source);
   if (!from) return;
+  if (isFrameReady(e.data)) {
+    const html = drawnHtml.get(from[1]) ?? '';
+    from[1].contentWindow!.postMessage(pageDocument(html, pageStates.get(from[0]) ?? null), '*');
+    return;
+  }
   try {
     const saved = savedState(e.data);
     if (saved === null) return;
@@ -616,7 +621,7 @@ function syncPages(active: ScreenPage | null): void {
     f.title = p.title;
     if (drawnHtml.get(f) !== p.html) {
       drawnHtml.set(f, p.html);
-      f.srcdoc = pageDocument(p.html, pageStates.get(p.id) ?? null);
+      f.src = 'page-frame.html';
     }
     f.hidden = p !== active;
   }
