@@ -18,7 +18,28 @@ inputs:
 runs:
   using: composite
   steps:
-    # First, and beside the steps after it: they take the longest and need none of them.
+    # The .deb files main's last run on this runner image downloaded. A mirror that passes the probe in
+    # system-packages.sh can still slow to a crawl on the fonts (5 minutes, twice on 2026-12-29). apt
+    # refreshes its index all the same, and takes a file from here only if its checksum is the index's.
+    - name: Where the .deb files go
+      id: debs
+      if: inputs.system-deps == 'true'
+      shell: bash
+      run: |
+        debs=/opt/ci-debs # not under the home folder, which apt's own user cannot enter
+        sudo install -d -o "$USER" "$debs"
+        sudo install -d -o _apt -m 700 "$debs/partial"
+        printf 'Dir::Cache::archives "%s";\nAPT::Keep-Downloaded-Packages "true";\n' "$debs" \
+          | sudo tee /etc/apt/apt.conf.d/98ci-debs >/dev/null
+        echo "key=ci-debs-$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: kept-debs
+      if: inputs.system-deps == 'true'
+      continue-on-error: true
+      with:
+        path: /opt/ci-debs/*.deb
+        key: ${{ steps.debs.outputs.key }}
+    # Beside the steps after it: they take the longest and need none of them.
     # "Install Chromium" waits for the status file and shows the log.
     - name: Start on the system packages
       if: inputs.system-deps == 'true'
@@ -75,6 +96,12 @@ runs:
         cat "$RUNNER_TEMP/system-packages.log"
         [ "$(cat "$status")" = 0 ] || { echo "::error::the system packages did not install"; exit 1; }
         attempts pnpm --filter @patch/web exec playwright install-deps chromium
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      if: inputs.system-deps == 'true' && github.ref == 'refs/heads/main' && steps.kept-debs.outputs.cache-hit != 'true'
+      continue-on-error: true
+      with:
+        path: /opt/ci-debs/*.deb
+        key: ${{ steps.debs.outputs.key }}
     # Some suites run against built output (the server serves the web build).
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
     # test.yml's workspace job builds this commit beside this one, and is usually done some
