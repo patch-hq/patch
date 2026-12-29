@@ -125,7 +125,6 @@ export function SignInApprovalPrompt(): JSX.Element | null {
       type="button"
       className={prompt.warning ? 'btn btn-lg btn-danger' : 'btn btn-lg'}
       data-testid="signin-deny"
-      autoFocus={prompt.warning}
       disabled={store.busy}
       onClick={() => void store.deny(signInApi, request.id)}
     >
@@ -137,7 +136,6 @@ export function SignInApprovalPrompt(): JSX.Element | null {
       type="button"
       className={prompt.warning ? 'btn btn-lg' : 'btn btn-lg btn-primary'}
       data-testid="signin-allow"
-      autoFocus={!prompt.warning}
       disabled={store.busy}
       onClick={() => void store.allow(signInApi, request)}
     >
