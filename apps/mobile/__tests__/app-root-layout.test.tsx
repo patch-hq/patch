@@ -78,6 +78,14 @@ vi.mock('../src/lib/voiceNote', () => ({ startVoiceNote: startVoiceNoteSpy }));
 // The real module is exercised by nativeShare.test.ts; here we only need
 // _layout's OWN wiring of "a pending share routes to /share" (below), which
 // is driven directly through shareStore rather than the native bridge.
+const voiceChat = vi.hoisted(() => ({ tap: (): void => undefined }));
+vi.mock('../src/lib/ready/homeWidgets', async (orig) => ({
+  ...(await orig<typeof import('../src/lib/ready/homeWidgets')>()),
+  onVoiceChatTap: (open: () => void) => {
+    voiceChat.tap = open;
+    return () => undefined;
+  },
+}));
 vi.mock('../src/lib/nativeShare', () => ({ initShareIntent: initShareIntentSpy }));
 
 import RootLayout, { PENDING_NAVIGATION_TIMEOUT_MS } from '../app/_layout';
@@ -253,6 +261,18 @@ describe('RootLayout — cold start (no navigator yet)', () => {
     expect(routerMock.navigate).toHaveBeenCalledTimes(1);
     update(r, <RootLayout />);
     expect(routerMock.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("the New chat widget's mic opens a new chat already calling, held until it can", async () => {
+    Platform.OS = 'android';
+    __setRootNavigationReady(false);
+    const r = renderRN(<RootLayout />);
+    await flush();
+    voiceChat.tap();
+    expect(routerMock.navigate).not.toHaveBeenCalled();
+    navigatorMounts(r);
+    expect(routerMock.navigate).toHaveBeenCalledWith('/new-chat?call=call');
+    Platform.OS = 'ios';
   });
 
   it('a cold-start patch:// chat link is held and delivered the same way', async () => {

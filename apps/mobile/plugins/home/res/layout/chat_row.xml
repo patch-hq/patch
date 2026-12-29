@@ -1,43 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/unread_row"
+    android:id="@+id/chat_row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
-    android:padding="12dp">
+    android:paddingVertical="9dp">
   <ImageView
-      android:id="@+id/unread_row_status"
+      android:id="@+id/chat_row_mark"
       android:layout_width="16dp"
       android:layout_height="16dp"
-      android:layout_marginTop="2dp"
-      android:importantForAccessibility="no"
-      android:src="@drawable/status_ring" />
+      android:layout_marginTop="3dp" />
   <LinearLayout
       android:layout_width="0dp"
       android:layout_height="wrap_content"
-      android:layout_marginHorizontal="10dp"
+      android:layout_marginHorizontal="12dp"
       android:layout_weight="1"
       android:orientation="vertical">
     <TextView
-        android:id="@+id/unread_row_title"
+        android:id="@+id/chat_row_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/home_ink"
-        android:textSize="14sp"
+        android:textSize="15sp"
         android:textStyle="bold" />
     <TextView
-        android:id="@+id/unread_row_preview"
+        android:id="@+id/chat_row_line"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
         android:textColor="@color/home_muted"
-        android:textSize="12sp" />
+        android:textSize="14sp" />
   </LinearLayout>
   <TextView
-      android:id="@+id/unread_row_when"
+      android:id="@+id/chat_row_when"
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
       android:textColor="@color/home_muted"

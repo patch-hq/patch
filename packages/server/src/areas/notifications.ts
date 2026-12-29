@@ -247,7 +247,7 @@ export function buildNotificationsArea(
     }
   });
 
-  registerNotificationLogRoutes(app, { registry, log: notificationLog });
+  registerNotificationLogRoutes(app, { registry, log: notificationLog, needsYou });
   const deviceLogs = registerDeviceLogRoutes(app, {
     logger: log.child({ component: 'device-log' }),
     registry,

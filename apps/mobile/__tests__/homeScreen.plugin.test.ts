@@ -18,15 +18,36 @@ describe('home screen: committed android/ mirrors plugins/home', () => {
       fs.readFileSync(path.join(template, file), 'utf8'),
     );
   });
-  it('the manifest declares both widgets, their list service and the shortcuts', () => {
-    const manifest = fs.readFileSync(path.join(main, 'AndroidManifest.xml'), 'utf8');
-    for (const part of [
-      'CallWidgetProvider',
-      'UnreadWidgetProvider',
-      'UnreadRowsService',
-      '@xml/shortcuts',
-    ]) {
-      expect(manifest).toContain(part);
-    }
+  const parts = [
+    'CallWidgetProvider',
+    'UnreadWidgetProvider',
+    'NewChatWidgetProvider',
+    'ChatsWidgetProvider',
+    'OneChatWidgetProvider',
+    'NotificationsWidgetProvider',
+    'PatchNotificationsService',
+    'ChatRowsService',
+    'NoticeRowsService',
+    'HomeActionService',
+    'HomeActionActivity',
+    'HomeReplyActivity',
+  ];
+  const manifest = fs.readFileSync(path.join(main, 'AndroidManifest.xml'), 'utf8');
+  const voice = fs.readFileSync(path.join(main, '../voice/AndroidManifest.xml'), 'utf8');
+  it.each(parts)('%s is declared, and left out of Patch Voice', (part) => {
+    expect(manifest).toContain(`android:name="dev.patchhq.app.${part}"`);
+    expect(voice).toContain(`android:name="dev.patchhq.app.${part}" tools:node="remove"`);
+  });
+  it('the launcher shortcuts are declared', () => {
+    expect(manifest).toContain('@xml/shortcuts');
+  });
+  it.each([
+    'PatchNotificationsService',
+    'HomeActionService',
+    'HomeActionActivity',
+    'HomeReplyActivity',
+  ])('no other app can start %s, which acts', (part) => {
+    const tag = new RegExp(`<\\w+ android:name="dev.patchhq.app.${part}"[^>]*>`).exec(manifest)![0];
+    expect(tag).toContain('android:exported="false"');
   });
 });

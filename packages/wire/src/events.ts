@@ -11366,6 +11366,14 @@ export const NotifyActions = z
   .strict();
 export type NotifyActions = z.infer<typeof NotifyActions>;
 
+/** What a chat that needs the user asks first (`GET /api/chats/asks`). `notice` goes back with an answer to it. */
+export interface WaitingAsk {
+  chatId: string;
+  line: string;
+  notice: string;
+  actions?: NotifyActions;
+}
+
 export const NotifyEvent = z
   .object({
     type: z.literal('notify'),

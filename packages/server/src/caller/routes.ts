@@ -593,6 +593,7 @@ export const ROUTES = {
 
   // Notifications and the Manager
   'GET /api/notifications': ['account'],
+  'GET /api/chats/asks': ['account'],
   'POST /api/notifications/read': ['account'],
   'POST /api/manager/finished/send-now': agent(['account', 'host'], askInterface),
   'GET /api/manager/finished': agent(['account', 'host'], ordinaryRead),
