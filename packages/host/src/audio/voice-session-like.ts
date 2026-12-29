@@ -86,6 +86,8 @@ export interface VoiceSessionLike {
    * one was settled: say what is waiting, once nobody is talking.
    */
   permissionWaiting(): void;
+  /** Plays a clip into the call by `play`, with no permission asked about, or answered, meanwhile. */
+  playClip<T>(play: () => Promise<T>): Promise<T>;
   /**
    * The user's words, from the hands-free gate: written in the chat, and true when
    * they only answered a permission and are used up. A session never behind the gate refuses.

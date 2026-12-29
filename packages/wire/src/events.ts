@@ -5159,7 +5159,7 @@ export const ChatInputEvent = z
           .strict(),
       ])
       .optional(),
-    /** Text the host puts in front of the message (an agent's `patch_send_to` carrying a voice hand-off). */
+    /** Text the host puts in front of the message (a voice hand-off it queued with the server itself). */
     voicePrefix: z.string().optional(),
     /** An agent's send that brings a hidden or snoozed chat back (`revealTarget`). */
     reveal: z.boolean().optional(),
@@ -7682,6 +7682,7 @@ export const PatchSendToEvent = z
     localId: z.string().min(1),
     /** What `patch.send_to.response` is matched by. */
     requestId: z.string().min(1),
+    /** Sent by older hosts, and dropped by the server. */
     voicePrefix: z.string().optional(),
     /**
      * Whether the host should bring the target chat back into the main list.

@@ -15,6 +15,7 @@ import { refuseSwitchedOff, TOOL_DOORS } from '../src/control/toolRoutes.js';
 import { buildPatchToolsServer } from '../src/mcp/assembly.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { RateLimiter } from '../src/rate-limit.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
 import { withSessions } from './support/sessions.js';
@@ -39,7 +40,10 @@ afterEach(async () => {
 const PERSON_KEY = 'a-person';
 
 /** A chat with `off` switched off, and a way to call the socket as it. */
-async function chatWithout(off: string[], opts: { subagent?: true; groupsOff?: ToolGroup[] } = {}) {
+async function chatWithout(
+  off: string[],
+  opts: { subagent?: true; groupsOff?: ToolGroup[]; rateLimiter?: RateLimiter } = {},
+) {
   const d = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-tool-routes-'))),
@@ -68,6 +72,7 @@ async function chatWithout(off: string[], opts: { subagent?: true; groupsOff?: T
       sendToViaServer: reach('send-to') as never,
       timers: reach('timers') as never,
       screens: reach('screens') as never,
+      ...(opts.rateLimiter ? { rateLimiter: opts.rateLimiter } : {}),
     }),
   );
   app = a;
@@ -124,6 +129,23 @@ describe('a switched-off tool', () => {
     expect(await t.post('/internal/spawn', { prompt: 'p' })).toEqual(REFUSED);
     expect(await t.post('/server-api', relayed('/api/chats'))).toEqual(REFUSED);
     expect(await t.post('/internal/notify', { message: 'm' })).toEqual(REFUSED);
+    // What a person would see or hear is the parent's to show them.
+    expect(await t.post('/internal/screens', { action: 'show' })).toEqual(REFUSED);
+    expect(await t.post('/internal/timers', { action: 'set', seconds: 5 })).toEqual(REFUSED);
+  });
+});
+
+describe('a tool’s rate limit', () => {
+  it('counts every way a chat makes the request, and nothing a person does', async () => {
+    const rateLimiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
+    const t = await chatWithout([], { rateLimiter });
+    const spawn = relayed('/api/chats');
+    expect((await t.post('/server-api', spawn))[0]).toBe(200);
+    expect((await t.post('/server-api', spawn))[0]).toBe(429);
+    expect((await t.post('/internal/spawn', { prompt: 'p' }))[0]).toBe(429);
+    expect((await t.post('/server-api', relayed('/api/chats/other/send-to')))[0]).toBe(200);
+    const person = { authorization: `Bearer ${PERSON_KEY}` };
+    for (let i = 0; i < 2; i++) expect((await t.post('/server-api', spawn, person))[0]).toBe(200);
   });
 });
 

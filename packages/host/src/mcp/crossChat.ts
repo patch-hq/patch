@@ -39,12 +39,6 @@ export function registerCrossChat(ctx: ToolCtx): void {
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         message: z.string().min(1),
-        voicePrefix: z
-          .string()
-          .optional()
-          .describe(
-            'Tag prepended to the delivered turn to mark it as spoken input. Leave unset for ordinary text.',
-          ),
         localId: z.string().min(1).max(128).optional(),
         confirmArchived: z
           .boolean()
@@ -59,14 +53,13 @@ export function registerCrossChat(ctx: ToolCtx): void {
           ),
       },
     },
-    async ({ chatId, message, voicePrefix, localId, goal, confirmArchived }) => {
+    async ({ chatId, message, localId, goal, confirmArchived }) => {
       return run(contract.sendTo, {
         body: definedOnly({
           chatId,
           message,
           confirmArchived,
           goal,
-          voicePrefix,
           localId,
         }),
       });

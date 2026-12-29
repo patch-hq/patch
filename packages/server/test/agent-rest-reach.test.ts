@@ -415,6 +415,20 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     }
   });
 
+  it('what an agent sends the Manager or a chat is marked as its own chat’s words', async () => {
+    await setMode('always');
+    const before = rig.hostLink.sent.length;
+    for (const path of ['/api/threads/manager/send-to', '/api/chats/stranger/send-to']) {
+      expect((await rig.bridge(HOST, 'POST', path, { message: 'go' }, AGENT)).status).toBe(200);
+    }
+    const from = rig.hostLink.sent
+      .slice(before)
+      .flatMap(({ event }) => (event.type === 'chat.input' ? [event] : []));
+    expect(from).toMatchObject(
+      Array(2).fill({ origin: 'machine', source: { kind: 'chat', chatId: AGENT } }),
+    );
+  });
+
   it('no agent says what the person marked or pressed Send on, to its own chat or its parent', async () => {
     const said = [
       ['/api/chats/agent-a/artifact/a1/action', { id: 'x', text: 'Approved' }],

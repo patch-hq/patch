@@ -116,7 +116,6 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
       try {
         const preferredAccountId = spawnAccount(deps.heldAccounts, input);
         const { start, needs, pinned } = spawnStart(daemon, req, input, preferredAccountId, hostId);
-        kit.limit(`spawn:${sourceChatId}`);
         const { permissionMode } = start;
         const chat = {
           host: hostId,

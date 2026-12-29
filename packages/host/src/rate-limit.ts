@@ -1,9 +1,4 @@
-// Tiny per-key sliding-window rate limiter for cross-chat tools.
-//
-// Per spec/06 and the group 9 task brief: patch_send_to / patch_spawn /
-// patch_stop are throttled to 60 calls / 60s per caller chatId. We don't
-// need a Redis dependency for one user on one box — a Map of timestamps is
-// sufficient and trivially testable.
+// Per-key sliding-window rate limiter, in memory. `control/app.ts` keys it by tool and calling chat.
 
 export interface RateLimiterOptions {
   /** Window length in ms. */

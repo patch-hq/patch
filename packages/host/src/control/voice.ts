@@ -17,10 +17,12 @@ import { freely } from '../permission/work.js';
 import { callerChat } from './caller.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { Refusal, linkFailure, refuse, relayFailure } from './errors.js';
+import { handingOut, reading } from './handOut.js';
 import { asks, open, serverDecides, switchedOn, type RouteKit } from './kit.js';
 import { ChatLookupError } from '../audio/chatLookup.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
-import { ClipSourceError, loadClip } from '../audio/clipSource.js';
+import { CLIP_FILE, decodeClip, fetchClip, isClipUrl } from '../audio/clipSource.js';
+import { pinFile, readPinned } from '../chatFiles.js';
 import { RemoteRelayError } from '../remote-relay.js';
 import type { ClipOutcome } from '../audio/server.js';
 
@@ -85,7 +87,7 @@ const alertAnswer = (state: SnoozeState) =>
 
 export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDeps): void {
   const { daemon, emitWire } = deps;
-  const { limit } = kit;
+  const { fileRoots, toShow } = handingOut(daemon);
 
   const chatOrRefuse = (chatId: string) => {
     const state = daemon.chatState.get(chatId);
@@ -102,7 +104,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       if (spoken !== undefined && priority !== 'urgent') {
         throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
       }
-      limit(`notify:${callerChatId}`);
       chatOrRefuse(callerChatId);
       // A notification takes its chat out of Archived only; Hidden is the user's call.
       daemon.lifecycle.unarchiveForNotify(callerChatId);
@@ -157,7 +158,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     report,
     open(async ({ body: { title, body }, req }) => {
       const callerChatId = callerChat(req);
-      limit(`report:${callerChatId}`);
       const state = chatOrRefuse(callerChatId);
       let ans;
       try {
@@ -205,7 +205,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     asks(async ({ body: { chatId, message }, req, attempt }) => {
       const callerChatId = callerChat(req);
       const targetChatId = chatId ?? callerChatId;
-      limit(`call:${callerChatId}`);
       if (targetChatId === callerChatId) chatOrRefuse(callerChatId);
       if (!deps.agentsCanCall()) {
         return freely(() => ({
@@ -272,28 +271,37 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(
     app,
     playCallAudio,
-    serverDecides(async ({ body: { chatId, source }, req, attempt }) => {
+    asks(({ body: { chatId, source }, req, attempt }) => {
       const callerChatId = callerChat(req);
-      limit(`play-audio:${callerChatId}`);
-      const pcm = await loadClip(source).catch((err: Error) => {
-        throw refuse(
-          400,
-          'audio_unreadable',
-          err instanceof ClipSourceError ? err.message : `could not read ${source}: ${err.message}`,
-        );
-      });
-      const outcome = await attempt((asking) =>
-        deps.playCallClip(chatId ?? callerChatId, pcm, callerChatId, asking),
-      ).catch((err: Error) => {
-        throw err instanceof Refusal ? err : refuse(409, 'audio_refused', err.message);
-      });
+      const file = isClipUrl(source)
+        ? undefined
+        : reading('audio_file_not_found', () =>
+            pinFile(fileRoots(callerChatId), source, CLIP_FILE),
+          );
+      const shown = file && toShow(file);
+      const load = async (): Promise<Int16Array> =>
+        decodeClip(file ? readPinned(file) : await fetchClip(source));
       return {
-        ok: true,
-        played: outcome === 'played',
-        ...(outcome === 'no_call' ? { note: 'No voice call is open on this chat.' } : {}),
-        ...(outcome === 'cut_off'
-          ? { note: 'The user spoke over the clip, or the call ended.' }
-          : {}),
+        uses: shown?.uses ?? [],
+        value: { chatId, source, file: shown?.file },
+        run: async () => {
+          const pcm = await load().catch((err: Error) => {
+            throw refuse(400, 'audio_unreadable', `could not play ${source}: ${err.message}`);
+          });
+          const outcome = await attempt((asking) =>
+            deps.playCallClip(chatId ?? callerChatId, pcm, callerChatId, asking),
+          ).catch((err: Error) => {
+            throw err instanceof Refusal ? err : refuse(409, 'audio_refused', err.message);
+          });
+          return {
+            ok: true,
+            played: outcome === 'played',
+            ...(outcome === 'no_call' ? { note: 'No voice call is open on this chat.' } : {}),
+            ...(outcome === 'cut_off'
+              ? { note: 'The user spoke over the clip, or the call ended.' }
+              : {}),
+          };
+        },
       };
     }),
   );

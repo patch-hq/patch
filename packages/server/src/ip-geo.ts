@@ -5,7 +5,7 @@
 // with `{ip}` in it; default ipwho.is; `off` turns lookups off). A lookup that
 // fails says so — the prompt shows the reason rather than guessing a country.
 
-import { isPrivateAddress } from './public-fetch.js';
+import { isPrivateAddress } from '@patch/wire/public-fetch';
 
 export type GeoResult = { country: string } | { country: null; note: string };
 

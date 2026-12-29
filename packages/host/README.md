@@ -325,9 +325,9 @@ without contacting the host — used by the docker compose smoke check.
 | `patch_job_enable`  | `POST /internal/jobs/:id/enable`           | Re-enable a paused job.                                     |
 | `patch_job_disable` | `POST /internal/jobs/:id/disable`          | Pause a job without deleting it.                            |
 
-**Rate limits.** `patch_send_to` / `patch_spawn` / `patch_stop` /
-`patch_notify` / `patch_call` are sliding-window rate-limited at 60 calls
-/ 60s per calling chat (read from its token). Read-only tools (`patch_peek`, `patch_history`,
+**Rate limits.** The tools in `LIMITED` (`control/toolRoutes.ts`) are
+sliding-window rate-limited at 60 calls / 60s per calling chat (read from
+its token), whichever of a tool's requests the chat makes. Read-only tools (`patch_peek`, `patch_history`,
 `patch_list_chats`, `patch_job_list`) are not rate-limited.
 
 `patch_call` additionally has a per-chat concurrency note (group 12 m4): a
