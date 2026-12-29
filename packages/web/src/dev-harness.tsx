@@ -82,6 +82,7 @@ import {
   requirePreferences,
   useBatchWatcher,
   useSignInStore,
+  useServerMoveStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -94,7 +95,6 @@ import { callSurface } from './lib/callSurface.js';
 import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
-import { useServerMoveStore } from '@patch/client';
 import {
   EXPERIMENTAL_FEATURES,
   applyMeetingNotesOp,
