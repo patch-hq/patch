@@ -9,7 +9,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { SignInContext } from '@patch/wire';
 import type { FastifyInstance } from 'fastify';
 import { buildAll } from '../src/app.js';
-import { Registry } from '../src/registry.js';
+import { Registry, TERMINALS_RECORDED_FILE } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { SignInRequestStore, SIGNIN_REQUEST_TTL_MS } from '../src/signin-requests.js';
 
@@ -270,7 +270,17 @@ describe('sign-in by approval', () => {
     for (const { kind: _kind, ...row } of rows) {
       first.registry.upsertSurface({ ...row, surfaceKind: 'web', issuedAt: 1 });
     }
+    // The data folder of a server that has not looked for them yet.
+    rmSync(join(dir, TERMINALS_RECORDED_FILE));
+    Registry.load(dir).upsertSurface({
+      surfaceId: 'later',
+      surfaceKind: 'web',
+      label: 'patch-cli',
+      issuedAt: 1,
+    });
     const registry = Registry.load(dir);
+    // A connection names itself, so a name given since makes no terminal of an app at a later start.
+    expect(registry.getSurface('later')?.surfaceKind).toBe('web');
     const { app } = await buildAll({
       logger: false,
       registry,

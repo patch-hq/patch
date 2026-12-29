@@ -68,6 +68,7 @@ import {
   type Device,
   type PadRecord,
 } from './store.js';
+import { isPerson, type AuthedCaller } from '../caller/caller.js';
 import { authed, refuseUnsigned } from '../http/authed.js';
 import { serveContent } from '../http/content.js';
 import { localOrigin } from '../http/local-origin.js';
@@ -326,11 +327,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
   }
 
   /** A Pad as its agent is told of it. The editor address only reads: what is posted through
-   * the other one reaches the chat as the user's turn, so only a signed-in surface has it. */
+   * the other one reaches the chat as the user's turn, so only an app a person drives has it. */
   const agentView = (pad: PadRecord): PadView => ({
     ...view(pad),
     frameUrl: `${linkBase(pad, 'read', windowEnd(EDITOR_TTL_MS))}/`,
   });
+  const viewFor = (caller: AuthedCaller, pad: PadRecord): PadView =>
+    isPerson(caller) ? view(pad) : agentView(pad);
 
   /** Replace (or add to) a Pad's files. `replace` removes what is not in `files`. */
   function writeFiles(id: string, files: FileInput[], replace: boolean): void {
@@ -589,8 +592,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
 
   app.get(
     '/api/pads',
-    authed(deps.registry, async () => {
-      return { pads: store.list().map(view) };
+    authed(deps.registry, async (_req, _reply, caller) => {
+      return { pads: store.list().map((pad) => viewFor(caller, pad)) };
     }),
   );
 
@@ -625,7 +628,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
   app.post(
     '/api/pads',
     big<{ Body: Record<string, any> }>(),
-    authed<{ Body: Record<string, any> }>(deps.registry, async (req, reply) => {
+    authed<{ Body: Record<string, any> }>(deps.registry, async (req, reply, caller) => {
       try {
         const b = req.body ?? {};
         if (!(await deps.roster.get(String(b['chatId'] ?? '')))) {
@@ -644,7 +647,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
             ) {
               throw new PadError(409, `a different pad already has the id "${chosen}"`);
             }
-            return view(held);
+            return viewFor(caller, held);
           }
         }
         const captured = Array.isArray(b['screens']) ? b['screens'] : [];
@@ -669,7 +672,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
           throw err;
         }
         refreshThumbs(pad.id);
-        return view(store.mustGet(pad.id));
+        return viewFor(caller, store.mustGet(pad.id));
       } catch (err) {
         return fail(reply, err);
       }
@@ -682,14 +685,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
     big<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(),
     authed<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(
       deps.registry,
-      async (req, reply) => {
+      async (req, reply, caller) => {
         try {
           store.mustGet(req.params.id);
           addCaptured(req.params.id, req.body?.screens ?? []);
           screensOf(req.params.id);
           store.touchFiles(req.params.id);
           refreshThumbs(req.params.id);
-          return view(store.mustGet(req.params.id));
+          return viewFor(caller, store.mustGet(req.params.id));
         } catch (err) {
           return fail(reply, err);
         }
@@ -699,9 +702,9 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
 
   app.get(
     '/api/pads/:id',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, caller) => {
       try {
-        return view(store.mustGet(req.params.id));
+        return viewFor(caller, store.mustGet(req.params.id));
       } catch (err) {
         return fail(reply, err);
       }
@@ -713,7 +716,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
     authed<{
       Params: { id: string };
       Body: { name?: string; device?: Device; share?: string; rotate?: boolean };
-    }>(deps.registry, async (req, reply) => {
+    }>(deps.registry, async (req, reply, caller) => {
       try {
         const pad = store.mustGet(req.params.id);
         if (typeof req.body?.name === 'string' && req.body.name.trim())
@@ -736,7 +739,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): vo
           }
         }
         store.save(pad);
-        return view(pad);
+        return viewFor(caller, pad);
       } catch (err) {
         return fail(reply, err);
       }

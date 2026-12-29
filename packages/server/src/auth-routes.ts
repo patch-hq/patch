@@ -119,6 +119,9 @@ const CLIENT_TYPE_TO_SURFACE_KIND: Record<string, SurfaceKind> = {
   'surface-voice-device': 'voice-device',
 };
 
+/** The apps a person drives. */
+const PERSONS_APPS: readonly SurfaceKind[] = ['web', 'desktop', 'mobile'];
+
 const ClientTypeSchema = z.enum([
   'surface-mobile',
   'surface-web',
@@ -167,7 +170,7 @@ function serverPublicUrl(): string {
 const PairStartBody = z
   .object({
     short: z.boolean().optional(),
-    /** The only client type the code may pair. Absent (any opener that does not know, and older apps): any. */
+    /** The only client type the code may pair. Absent (an opener that does not know, and older apps): an app a person drives, or Patch Voice. */
     clientType: ClientTypeSchema.optional(),
   })
   .strict();
@@ -526,12 +529,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   const NO_ACCOUNT = { error: 'this server has no account yet' };
 
-  /** Opens a pairing window, for one kind of app when `surfaceKind` is given, and says what the new device is shown. */
+  /** Opens a pairing window for these kinds of surface, and says what the new device is shown. */
   const openPairing = (
     { nonce, expiresAt }: ReturnType<typeof createPairingNonce>,
-    surfaceKind?: SurfaceKind,
+    surfaceKinds: readonly SurfaceKind[],
   ) => {
-    nonceStore.put({ nonce, expiresAt, ...(surfaceKind ? { surfaceKind } : {}) });
+    nonceStore.put({ nonce, expiresAt, surfaceKinds });
     deps.logger.info({ nonce: nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
     // The whole `patch-pair://` code, when the server knows how a new device
     // should reach it: its public address, else its relay. A surface that
@@ -607,7 +610,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       const { clientType } = asked.data;
       return reply.code(200).send({
-        ...openPairing(created, clientType && CLIENT_TYPE_TO_SURFACE_KIND[clientType]),
+        ...openPairing(
+          created,
+          clientType ? [CLIENT_TYPE_TO_SURFACE_KIND[clientType]!] : [...PERSONS_APPS, 'voice-app'],
+        ),
         ...(shortCode ? { code: shortCode } : {}),
       });
     }),
@@ -628,7 +634,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
             'Sign in on the new device, and approve it from an app that is already signed in.',
         });
       }
-      return reply.code(200).send(openPairing(createPairingNonce({ nowMs: now() })));
+      return reply.code(200).send(openPairing(createPairingNonce({ nowMs: now() }), PERSONS_APPS));
     },
   );
 
@@ -662,7 +668,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       deps.logger.warn(ended, 'every device and host put off the account from the server itself');
       return reply
         .code(200)
-        .send({ ...openPairing(createPairingNonce({ nowMs: now() })), ...ended });
+        .send({ ...openPairing(createPairingNonce({ nowMs: now() }), PERSONS_APPS), ...ended });
     },
   );
 

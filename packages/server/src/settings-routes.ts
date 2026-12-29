@@ -17,7 +17,6 @@ import {
   BedrockRegionPrefix,
   ProviderKeyId,
   SharedSettingsPatch,
-  voiceAppSettings,
 } from '@patch/wire';
 import {
   CHATGPT_VERIFICATION_URL,
@@ -39,13 +38,8 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import {
-  isHostSide,
-  isPerson,
-  isVoiceOnly,
-  readsForAgent,
-  type KnownCaller,
-} from './caller/caller.js';
+import { isHostSide, isPerson, readsForAgent, type KnownCaller } from './caller/caller.js';
+import { settingsSentTo } from './caller/sent.js';
 import { authed, called } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
@@ -184,13 +178,10 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       }
       const event = readsForAgent(caller) ? shared.heldView() : shared.changedEvent();
       const { type: _type, ...state } = event;
-      // A voice-only app is shown the settings a call reads and no more (spec/07 § What its credential can do).
-      if (isVoiceOnly(caller)) {
-        return reply
-          .code(200)
-          .send({ version: state.version, settings: voiceAppSettings(state.settings) });
-      }
-      return reply.code(200).send(state);
+      const cut = settingsSentTo(caller);
+      return reply
+        .code(200)
+        .send(cut ? { version: state.version, settings: cut(state.settings) } : state);
     });
 
   const backendOf = (req: FastifyRequest): BackendId => {

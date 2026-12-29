@@ -10,17 +10,12 @@
 // not. A page's `nextCursor` is valid only with the same `query`; another is a 400. Every route answers from
 // the database; no host is asked.
 import type { FastifyInstance } from 'fastify';
-import {
-  BulkRequest,
-  CHAT_QUERY_MAX_LIMIT,
-  ChatQueryRequest,
-  voiceAppChatRow,
-  type ChatSection,
-} from '@patch/wire';
+import { BulkRequest, CHAT_QUERY_MAX_LIMIT, ChatQueryRequest, type ChatSection } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 import type { Permissions } from './permissions/permit.js';
 import type { Registry } from './registry.js';
-import { senderOf, isVoiceOnly } from './caller/caller.js';
+import { senderOf } from './caller/caller.js';
+import { chatRowSentTo } from './caller/sent.js';
 import { authed, called } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';
 import { parseListParams } from './chat-list-params.js';
@@ -105,9 +100,11 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
       const { nextCursor } = page;
       // `nextOffset` is for clients that page by offset.
       const nextOffset = nextCursor === null ? null : skip + page.chats.length;
-      // A voice-only app is shown what its chat list draws and no more (spec/07 § What its credential can do).
-      const shown = isVoiceOnly(caller) ? chats.map(voiceAppChatRow) : chats.map(withMark);
-      return reply.code(200).send({ chats: shown, nextCursor, nextOffset });
+      const marked = chats.map(withMark);
+      const cut = chatRowSentTo(caller);
+      return reply
+        .code(200)
+        .send({ chats: cut ? marked.map(cut) : marked, nextCursor, nextOffset });
     }),
   );
 }

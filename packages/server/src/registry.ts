@@ -66,6 +66,8 @@ export const KEY_BINDING_GRACE_FILE = 'key-binding-grace';
 export const SURFACE_CREDENTIALS_FILE = 'surface-credentials.json';
 /** The surfaces that must prove their device key, by id. */
 export const PROVING_SURFACES_FILE = 'proving-surfaces.json';
+/** Present once `recordTerminals` has run. */
+export const TERMINALS_RECORDED_FILE = 'terminals-recorded';
 
 const SurfaceCredentials = z
   .object({
@@ -250,6 +252,7 @@ export class Registry {
     if (!existsSync(path)) {
       const r = new Registry(path, dataDir, structuredClone(EMPTY), secrets);
       r.flush();
+      r.recordTerminals();
       r.openSurfaceCredentials(Math.floor(Date.now() / 1000));
       return r;
     }
@@ -512,18 +515,21 @@ export class Registry {
   /**
    * A terminal that signed in by approval may be on record as a web app, from a server that did not
    * keep what was asking. It is known by its fixed name, or by its device id: its identity key,
-   * which no browser's or computer's id looks like.
+   * which no browser's or computer's id looks like. A connection says both of itself, so they are
+   * read once, at the first start of a server that keeps what was asking, and never again.
    */
   private recordTerminals(): void {
+    const done = join(this.dataDir, TERMINALS_RECORDED_FILE);
+    if (existsSync(done)) return;
     const mistaken = (s: SurfaceRecord): boolean =>
       s.surfaceKind === 'web' &&
       !isLocalSurfaceId(s.surfaceId) &&
       (s.label === 'patch-cli' || /^[\w-]{43}$/.test(s.deviceId ?? ''));
-    if (!this.state.surfaces.some(mistaken)) return;
     this.state.surfaces = this.state.surfaces.map((s) =>
       mistaken(s) ? { ...s, surfaceKind: 'terminal' } : s,
     );
     this.flush();
+    writeJsonDurable(done, true);
   }
 
   upsertSurface(input: {

@@ -85,7 +85,7 @@ export class SurfaceConnections {
   ) {}
 
   addConn(conn: ConnectedSurface): void {
-    const view = sentView(conn.surfaceKind);
+    const view = sentView(conn);
     if (view) this.holdTo(view, conn);
     let conns = this.bySurface.get(conn.surfaceId);
     if (!conns) {

@@ -1,13 +1,29 @@
-// What a wall screen is sent of the account (packages/server/src/caller/sent.ts): what its page draws, whichever way
-// an event comes to its socket, and never the account's settings, devices or drafts.
+// What a surface that is no person's app is sent of the account (packages/server/src/caller/sent.ts): a wall screen,
+// what its page draws, whichever way an event comes to its socket, and never the account's settings, devices or
+// drafts; and a screen, Patch Voice or a terminal, only what is listed for it of a computer's report.
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
-import { SettingsChangedEvent, WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
+import {
+  AuthOkEvent,
+  HostInfoEvent,
+  SettingsChangedEvent,
+  WIRE_PROTOCOL_VERSION,
+  type WireEvent,
+} from '@patch/wire';
+import type { MoveService } from '../src/server-move/service.js';
 import { callerRig } from './helpers/caller-rig.js';
 
 const SECRET = 'mcp-secret-value';
+const MOVE = {
+  moveId: 'm1',
+  state: 'copying',
+  targetHostId: 'd1',
+  targetName: 'move-target',
+  steps: [],
+  cancellable: true,
+};
 type Seen = { type: string } & Record<string, unknown>;
 
 let rig: Awaited<ReturnType<typeof callerRig>>;
@@ -16,7 +32,9 @@ let web: { authorization: string };
 const sockets: WebSocket[] = [];
 
 beforeEach(async () => {
-  rig = await callerRig();
+  rig = await callerRig({
+    moves: { attach() {}, hostConnected() {}, record: () => MOVE } as unknown as MoveService,
+  });
   screen = await rig.surface('screen');
   web = await rig.surface('web');
   const kept = await rig.app.inject({
@@ -128,4 +146,151 @@ it('is given the settings its page uses, and the default for every other, by soc
   const read = await rig.app.inject({ method: 'GET', url: '/api/settings', headers: screen });
   expect(read.json()).toMatchObject({ preferences: { callSoundVolume: 70 }, devices: [] });
   expect(JSON.stringify(wall.seen)).not.toContain(SECRET);
+});
+
+/** A computer's report, with a field that no list of what a surface is given knows. */
+const REPORT = {
+  type: 'host.host',
+  hostId: 'd1',
+  hostName: 'Studio',
+  platform: 'darwin',
+  arch: 'arm64',
+  hostVersion: '1.2.3',
+  updateAvailable: false,
+  permissionModeDefault: 'auto',
+  backends: [],
+  components: [],
+  voiceLocal: { whisper: true, parakeet: false, kokoro: false },
+  voiceCatalog: {},
+  voiceUsage: {
+    monthUsd: 0,
+    monthCalls: 0,
+    allUsd: 0,
+    allCalls: 0,
+    monthTokens: 0,
+    allTokens: 0,
+    monthSubscriptionTokens: 0,
+    allSubscriptionTokens: 0,
+    monthCredits: 0,
+    allCredits: 0,
+  },
+  autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+  questionExpiry: false,
+  questionExpirySeconds: 60,
+  harnessMemoryEnabled: true,
+  claudeMcp: [
+    {
+      name: 'crm',
+      origin: { file: 'settings' },
+      server: { command: 'crm-command', args: ['--key', 'in-args'], env: { K: 'in-env' } },
+      remoteUrl: 'https://mcp.test/?key=in-url',
+      on: true,
+    },
+  ],
+  mcpTools: {},
+  awsProfiles: [{ name: 'aws-profile' }],
+  chatFolders: { manager: '/home/private-folder' },
+  keepAwakeOnAc: false,
+  addedLater: 'a-new-field',
+} as unknown as WireEvent;
+const ACCOUNT = {
+  type: 'host.account',
+  hostId: 'd1',
+  backendId: 'codex',
+  connected: false,
+  accountEmail: 'owner@example.com',
+  login: { requestId: 'l1', status: 'pending', url: 'https://sign.in/', code: 'login-code' },
+} as WireEvent;
+const MCP_TARGET = ['crm-command', 'in-args', 'in-env', 'in-url'];
+const PRIVATE = [
+  ...MCP_TARGET,
+  'aws-profile',
+  'private-folder',
+  'a-new-field',
+  'owner@example.com',
+  'login-code',
+  'move-target',
+];
+
+it("tells a computer's private report to a person's app alone, in the greeting and as it changes", async () => {
+  rig.hostLink.addOnlineHost('d1');
+  await rig.host('d1');
+  await rig.hostLink.emit(REPORT, 'd1');
+  await rig.hostLink.emit(ACCOUNT, 'd1');
+  const told = {
+    web: await open(web),
+    screen: await open(screen),
+    voice: await open(await rig.surface('voice-app')),
+    terminal: await open(await rig.surface('terminal')),
+  };
+  rig.connections.sendToAll(REPORT);
+  rig.connections.sendToAll(ACCOUNT);
+  rig.connections.sendToAll({ type: 'signin.requested', request: { id: 'q1' } } as never);
+  rig.connections.sendToAll({ type: 'signin.resolved', id: 'q1', outcome: 'denied' } as never);
+  rig.connections.sendToAll({ type: 'host.offline', hostId: 'd1' });
+  for (const { types } of Object.values(told)) await expect.poll(types).toContain('host.offline');
+  const heard = (who: keyof typeof told, type?: string) =>
+    JSON.stringify(told[who].seen.filter((e) => type === undefined || e.type === type));
+
+  for (const type of ['auth.ok', 'host.host']) {
+    for (const word of MCP_TARGET) expect(heard('web', type), `${type} ${word}`).toContain(word);
+  }
+  for (const word of PRIVATE) {
+    expect(heard('web'), word).toContain(word);
+    expect(heard('screen'), word).not.toContain(word);
+    expect(heard('voice'), word).not.toContain(word);
+  }
+  // A terminal works the account, so it has the rest, with Claude Code's servers by name.
+  for (const word of MCP_TARGET) expect(heard('terminal'), word).not.toContain(word);
+  expect(heard('terminal')).toContain('aws-profile');
+  expect(heard('web')).toContain('signin.requested');
+  for (const who of ['screen', 'voice', 'terminal'] as const) {
+    expect(heard(who), who).not.toContain('"signin.');
+  }
+  // What is left is still an event an app reads, with what a call and the page draw.
+  for (const who of ['screen', 'voice'] as const) {
+    const of = (type: string) => told[who].seen.find((e) => e.type === type);
+    expect(HostInfoEvent.safeParse(of('host.host')).error, who).toBeUndefined();
+    expect(AuthOkEvent.safeParse(of('auth.ok')).error, who).toBeUndefined();
+    expect(of('host.host')).toMatchObject({ hostName: 'Studio', voiceLocal: { whisper: true } });
+  }
+});
+
+it('is sent no event, and no field of a chat, that nobody listed for it', async () => {
+  const wall = await open(screen);
+  wall.put({ type: 'chat.focus_change', chatId: 'shown' });
+  await expect
+    .poll(() => rig.hostLink.sent.some((s) => s.event.type === 'chat.focus_change'))
+    .toBe(true);
+  const row = { type: 'chat.state', chatId: 'shown', name: 'Shown' };
+  rig.connections.sendToAll({ type: 'chat.added_later', chatId: 'shown' } as never);
+  rig.connections.sendToAll({ ...row, reminder: 'private', addedLater: 1 } as never);
+  rig.connections.sendToAll({ type: 'host.offline', hostId: 'd1' });
+  await expect.poll(wall.types).toContain('host.offline');
+  expect(wall.types()).not.toContain('chat.added_later');
+  expect(wall.seen.filter((e) => e.type === 'chat.state').at(-1)).toEqual(row);
+
+  await rig.chatState.settled();
+  const rowFor = async (headers: { authorization: string }) =>
+    (await rig.app.inject({ method: 'GET', url: '/api/chats', headers })).json().chats[0];
+  expect(await rowFor(web)).toHaveProperty('reminder');
+  expect(await rowFor(screen)).not.toHaveProperty('reminder');
+  expect(await rowFor(screen)).toHaveProperty('folder', '/work');
+});
+
+it("a start put on a person's socket cannot say an agent or another chat made it", async () => {
+  rig.hostLink.addOnlineHost('d1');
+  await rig.host('d1');
+  const person = await open(web);
+  const start = { type: 'chat.spawn_request', hostId: 'd1', folder: '/work', prompt: 'go' };
+  person.put({
+    ...start,
+    source: { kind: 'chat', chatId: 'other', title: null },
+    parentChatId: 'other',
+    nextSeq: 90,
+    disabledTools: ['Bash'],
+  });
+  const sent = () => rig.hostLink.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
+  await expect.poll(sent).toBeDefined();
+  expect(sent()).toEqual({ ...start, chatId: expect.any(String) });
 });

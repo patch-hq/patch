@@ -257,7 +257,15 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       // The chat is filed under its task here; the host's schema does not know the field.
       // A task that has gone since the surface drew it is reported, and the chat still
       // starts (Unsorted) so what the user typed is not lost.
-      const { taskId, ...forHost } = event;
+      // Who started a chat, and what it starts without, are said only by the server and the host.
+      const {
+        taskId,
+        source: _source,
+        parentChatId: _parent,
+        nextSeq: _nextSeq,
+        disabledTools: _tools,
+        ...forHost
+      } = event;
       if (taskId !== undefined)
         applyTaskOp(deps.tasks, conn, { kind: 'chat.assign', chatId, taskId });
       conn.watchedChats.add(chatId);

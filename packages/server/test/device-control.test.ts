@@ -350,9 +350,18 @@ describe('voice device control on the server', () => {
       surfaceKind: 'web',
       label: 'browser',
     });
-    const { log } = connect(web);
-    await log.waitFor(() => log.closeCode !== null);
-    expect(log.closeCode).toBe(4401);
+    // The server's record says what a credential is for, whatever the credential does.
+    const saysDevice = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-web',
+      surfaceKind: 'voice-device',
+      label: 'browser',
+    });
+    for (const credential of [web, saysDevice]) {
+      const { log } = connect(credential);
+      await log.waitFor(() => log.closeCode !== null);
+      expect(log.closeCode).toBe(4401);
+    }
   });
 
   it('refuses a revoked device', async () => {

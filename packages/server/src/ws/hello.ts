@@ -175,7 +175,10 @@ export async function authenticate(
     if (hello.deviceId === undefined || hello.deviceName === undefined) {
       return tooOld('no device identity');
     }
-    const holder = deps.registry.recordDevice(claims.surface_id, hello.deviceId, hello.deviceName);
+    // One that has not shown its key may be a copy, whose name and id are not the device's.
+    const holder = unproved
+      ? undefined
+      : deps.registry.recordDevice(claims.surface_id, hello.deviceId, hello.deviceName);
     if (holder !== undefined) {
       log.warn(
         { surfaceId: claims.surface_id, holder },
