@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   X509Certificate,
   createHash,
@@ -17,10 +17,13 @@ import {
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkReleaseFile, verifyRelease } from '../packages/auth/dist/release.js';
+import { fileURLToPath } from 'node:url';
+import { checkReleaseFile, isStableRelease, verifyRelease } from '../packages/auth/dist/release.js';
+import { throwawaySigner } from './lib/release-fixture.mjs';
 import { replaceMacApp, signRelease, signStable } from './sign-release.mjs';
 
 const VERSION = '1.1.42';
+const CHECK = fileURLToPath(new URL('check-release.sh', import.meta.url));
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const rawPublic = (publicKey) => publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
 const sshString = (b) => {
@@ -337,6 +340,51 @@ test('a promoted release is signed as stable, and nothing else said of it change
   assert.equal(dev.channel, undefined);
   signStable(r.args);
   assert.deepEqual(verified(), { ...dev, channel: 'stable' });
+});
+
+test('once there is a stable key, only a release it signed is stable, and none is promoted without it', async () => {
+  const r = built();
+  await signRelease(r.args);
+  const { root } = r;
+  const signer = throwawaySigner(root);
+  const only = { dir: r.dir, releaseKeyPath: join(root, 'release.key') };
+  const repoRoot = join(root, 'repo');
+  const files = () => [read(r, 'release.json'), read(r, 'release.json.sig').toString()];
+  const isStable = () => {
+    const [manifest, signature] = files();
+    const release = verifyRelease(manifest, signature, signer.publicKey);
+    assert.equal(release.channel, 'stable');
+    return isStableRelease(release, manifest, signature, signer.stablePublicKey);
+  };
+  /** What check-release.sh says of the signatures; it stops later, at files this release lacks. */
+  const checked = () => {
+    const { stderr } = spawnSync('bash', [CHECK, r.dir, 'no-version'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    return /not signed as version no-version/.test(stderr);
+  };
+
+  // What anyone with the release key alone can make: the line, without the stable signature.
+  const pub = join(repoRoot, 'release/patch-stable.pub');
+  const pinned = readFileSync(pub);
+  rmSync(pub);
+  signStable({ ...only, repoRoot });
+  writeFileSync(pub, pinned);
+  assert.equal(isStable(), false);
+  assert.equal(checked(), false);
+  assert.throws(() => signStable({ ...only, repoRoot }), /PATCH_STABLE_SIGNING_KEY is not set/);
+  assert.throws(
+    () => signStable({ ...only, repoRoot, stableKeyPath: only.releaseKeyPath }),
+    /not the key in release\/patch-stable\.pub/,
+  );
+
+  signer.promote(r.dir);
+  assert.equal(isStable(), true);
+  assert.equal(checked(), true);
+  // An installed copy from before the stable key reads the first signature: the release key's.
+  const [, first] = /^(-----BEGIN[\s\S]*?END SSH SIGNATURE-----\n)/.exec(files()[1]);
+  assert.ok(verifyRelease(files()[0], first, signer.publicKey));
 });
 
 /** A Mac app of `version` in `dir`, complete for `release`. */

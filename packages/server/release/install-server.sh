@@ -179,11 +179,20 @@ fi
 # The project's release key (release/patch-release.pub). Whoever serves the
 # download is not trusted: only what this key signed is installed.
 RELEASE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFPXqZj6Mp10QzST600xNrZ+BvJtkQkVKrQsgnvy68b2"
+# The key a stable release is signed with too (release/patch-stable.pub); empty until there is one.
+STABLE_KEY=""
 
 WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
 
 fetch() { curl -fsSL "$1" -o "$2" || die "could not download $1"; }
+
+# Whether key $1 made the signature of release.json in file $2.
+signed_by() {
+  printf 'patch-release %s\n' "$1" > "${WORK}/allowed_signers"
+  ssh-keygen -Y verify -f "${WORK}/allowed_signers" -I patch-release -n patch-release \
+    -s "$2" < "${WORK}/release.json" >/dev/null
+}
 
 # Fetches release.json and its signature from $1 and stops unless the release
 # key signed it. Everything installed is then checked against that file.
@@ -192,10 +201,16 @@ verified_release() {
     || die "ssh-keygen from OpenSSH 8.1 or later is needed to check the release signature, and this box does not have it (install openssh-client)"
   fetch "$1/release.json" "${WORK}/release.json"
   fetch "$1/release.json.sig" "${WORK}/release.json.sig"
-  printf 'patch-release %s\n' "${RELEASE_KEY}" > "${WORK}/allowed_signers"
-  ssh-keygen -Y verify -f "${WORK}/allowed_signers" -I patch-release -n patch-release \
-    -s "${WORK}/release.json.sig" < "${WORK}/release.json" >/dev/null \
+  signed_by "${RELEASE_KEY}" "${WORK}/release.json.sig" \
     || die "release.json from $1 is not signed by the Patch release key; nothing was installed"
+}
+
+# Whether the verified release is a stable one: it says so, and the stable key signed it second.
+is_stable() {
+  grep -qxF '  "channel": "stable",' "${WORK}/release.json" || return 1
+  [ -n "${STABLE_KEY}" ] || return 0
+  awk '/BEGIN SSH SIGNATURE/ { n++ } n == 2' "${WORK}/release.json.sig" > "${WORK}/second.sig"
+  signed_by "${STABLE_KEY}" "${WORK}/second.sig"
 }
 
 # Field $3 of entry $2 in block $1 of the verified release.json, which holds
@@ -235,7 +250,7 @@ not_older_than() {
     || die "release ${VERSION} is older than $2 $1; nothing was installed"
 }
 if [ "${RELEASE_URL}" = "${DEFAULT_RELEASE_URL}" ]; then
-  grep -qxF '  "channel": "stable",' "${WORK}/release.json" \
+  is_stable \
     || die "the latest release, ${VERSION}, is not signed as stable; nothing was installed"
   not_older_than "${OLDEST_RELEASE}" "the oldest this script installs,"
 fi

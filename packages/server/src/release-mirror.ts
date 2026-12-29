@@ -28,6 +28,7 @@
 import {
   checkReleaseFile,
   compareVersions,
+  isStableRelease,
   RELEASE_MANIFEST,
   RELEASE_PUBLIC_KEY,
   RELEASE_SIGNATURE,
@@ -209,6 +210,8 @@ export interface MirrorOptions {
   running?: string;
   /** The key releases must be signed with; the project's by default. Replaced in tests. */
   publicKey?: string;
+  /** The key a stable release must be signed with too; the project's by default. Replaced in tests. */
+  stableKey?: string | null;
 }
 
 /**
@@ -353,10 +356,8 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   // either nothing signed as older than what this server runs or already serves. Its
   // own version is taken, so it can serve the hosts and apps that belong to it;
   // self-update.ts installs only a newer one.
-  if (stable && manifest.channel !== 'stable') {
-    throw new ReleaseRefused(
-      `release ${release.tag_name} is signed as a development build, not as stable: refusing it`,
-    );
+  if (stable && !isStableRelease(manifest, manifestBytes, signature, opts.stableKey)) {
+    throw new ReleaseRefused(`release ${release.tag_name} is not signed as stable: refusing it`);
   }
   for (const [have, what] of [
     [opts.running ?? VERSION, 'this server runs'],

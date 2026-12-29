@@ -186,11 +186,13 @@ export {
 
 export {
   RELEASE_PUBLIC_KEY,
+  STABLE_PUBLIC_KEY,
   RELEASE_MANIFEST,
   RELEASE_SIGNATURE,
   RELEASE_NAMESPACE,
   ReleaseRefused,
   verifyRelease,
+  isStableRelease,
   checkReleaseFile,
   checkPinned,
   checkReleaseIsNewer,

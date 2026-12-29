@@ -10,9 +10,11 @@
 //   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234
 //   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir>
 //   node scripts/sign-release.mjs <assets-dir> --stable
-//                                 (these two need the release key alone)
+//                                 (these two need no key but the release and stable ones)
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
+//   PATCH_STABLE_SIGNING_KEY     path to the key that signs stable releases as well (the same
+//                                form), once release/patch-stable.pub names one
 //   PATCH_UPDATE_SIGNING_KEY     path to the phone's update key (RSA, PEM), whose certificate
 //                                the app carries
 //   PATCH_ARTIFACT_SIGNING_KEY   path to the key hosts from before release.json verify
@@ -99,19 +101,23 @@ export function sshSign(message, privateKey) {
   return `-----BEGIN SSH SIGNATURE-----\n${lines}\n-----END SSH SIGNATURE-----\n`;
 }
 
-function releaseKey(path, repoRoot) {
-  if (!path) throw new Error('PATCH_RELEASE_SIGNING_KEY is not set: the release cannot be signed');
-  const key = createPrivateKey(readFileSync(path, 'utf8'));
-  const pinned = readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8');
+/** The signing key in the file at `path`, which must be the private half of release/`pub`. */
+function pinnedKey(name, path, pub, repoRoot) {
+  const pem = path ? readFileSync(path, 'utf8').trim() : '';
+  if (!pem) throw new Error(`${name} is not set: the release cannot be signed`);
+  const key = createPrivateKey(pem);
+  const pinned = readFileSync(join(repoRoot, 'release', pub), 'utf8');
   const mine = `ssh-ed25519 ${sshPublicKeyBlob(key).toString('base64')}`;
   if (mine !== pinned.trim().split(/\s+/).slice(0, 2).join(' ')) {
     throw new Error(
-      'PATCH_RELEASE_SIGNING_KEY is not the key in release/patch-release.pub: ' +
-        'every install would refuse a release signed with it',
+      `${name} is not the key in release/${pub}: every install would refuse a release signed with it`,
     );
   }
   return key;
 }
+
+const releaseKey = (path, repoRoot) =>
+  pinnedKey('PATCH_RELEASE_SIGNING_KEY', path, 'patch-release.pub', repoRoot);
 
 function artifactKey(path, expectedPublicKey) {
   if (!path)
@@ -214,11 +220,12 @@ function render(manifest) {
   );
 }
 
-function writeManifest(dir, manifest, key) {
+/** One signature per key, the release key's first: it is the one `ssh-keygen` reads. */
+function writeManifest(dir, manifest, ...keys) {
   const body = render(manifest);
   JSON.parse(body);
   writeFileSync(join(dir, MANIFEST), body);
-  writeFileSync(join(dir, SIGNATURE), sshSign(Buffer.from(body), key));
+  writeFileSync(join(dir, SIGNATURE), keys.map((key) => sshSign(Buffer.from(body), key)).join(''));
 }
 
 export async function signRelease({
@@ -320,11 +327,17 @@ export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = RE
   return { version: manifest.version, app: file };
 }
 
-/** Sign a release already signed as the stable one. Nothing else its manifest says changes. */
-export function signStable({ dir, releaseKeyPath, repoRoot = REPO_ROOT }) {
-  const key = releaseKey(releaseKeyPath, repoRoot);
+/**
+ * Sign a release already signed as the stable one, with the stable key too once there is one.
+ * Nothing else its manifest says changes.
+ */
+export function signStable({ dir, releaseKeyPath, stableKeyPath, repoRoot = REPO_ROOT }) {
+  const keys = [releaseKey(releaseKeyPath, repoRoot)];
+  const pub = 'patch-stable.pub';
+  if (existsSync(join(repoRoot, 'release', pub)))
+    keys.push(pinnedKey('PATCH_STABLE_SIGNING_KEY', stableKeyPath, pub, repoRoot));
   const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
-  writeManifest(dir, { ...manifest, channel: 'stable' }, key);
+  writeManifest(dir, { ...manifest, channel: 'stable' }, ...keys);
   return { version: manifest.version };
 }
 
@@ -340,7 +353,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       process.exit(0);
     }
     if (rest.includes('--stable')) {
-      const { version } = signStable({ dir, releaseKeyPath });
+      const { version } = signStable({
+        dir,
+        releaseKeyPath,
+        stableKeyPath: process.env.PATCH_STABLE_SIGNING_KEY,
+      });
       process.stdout.write(`sign-release: ${version} signed as stable\n`);
       process.exit(0);
     }
