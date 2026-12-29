@@ -287,6 +287,34 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  it('is not told as sent when nobody took the turn, so the surface keeps the recording', async () => {
+    const { built, hostLink } = await makeApp();
+    const send = hostLink.send.bind(hostLink);
+    let takes = false;
+    hostLink.send = (surfaceId, event) =>
+      event.type === 'chat.input' && !takes ? false : send(surfaceId, event);
+    const post = () => {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: 'note-7' });
+      return built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: body.headers,
+        payload: body.payload,
+      });
+    };
+    try {
+      const refused = await post();
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json().error).toBe('host_offline');
+      takes = true;
+      expect((await post()).statusCode).toBe(200);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      expect(inputs.map((s) => (s.event as { localId: string }).localId)).toEqual(['note-7']);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('an empty localId is no localId: the server mints one', async () => {
     const { built, hostLink } = await makeApp();
     try {
