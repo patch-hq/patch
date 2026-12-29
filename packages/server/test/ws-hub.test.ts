@@ -1847,7 +1847,7 @@ describe('WS hub host gate', () => {
   it('rejects a revoked host and emits auth.revoked', async () => {
     const { registry, user } = bootstrappedRegistry(65);
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
-    registry.revokeHost('daemon-1');
+    registry.removeHost('daemon-1');
 
     const h = await startRealServer(registry);
     try {

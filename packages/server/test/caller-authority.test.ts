@@ -303,7 +303,7 @@ describe('each kind of caller', () => {
 
   it('a host that was removed is nobody', async () => {
     const host = await rig.host('host-gone');
-    rig.registry.revokeHost('host-gone');
+    rig.registry.removeHost('host-gone');
     expect((await call(host, 'GET', '/api/hosts')).statusCode).toBe(401);
   });
 

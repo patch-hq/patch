@@ -762,16 +762,6 @@ export class Registry {
     return true;
   }
 
-  /** Returns false when there is no such host. */
-  revokeHost(hostId: string): boolean {
-    const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
-    const rec = this.state.daemonKeys[idx];
-    if (!rec) return false;
-    this.state.daemonKeys[idx] = { ...rec, revoked: true };
-    this.flush();
-    return true;
-  }
-
   isSurfaceRevoked(surfaceId: string): boolean {
     return this.getSurface(surfaceId)?.revoked === true;
   }

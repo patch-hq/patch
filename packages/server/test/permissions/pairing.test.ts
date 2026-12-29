@@ -2,6 +2,7 @@
 // one issued for the server's own machine, lets no other in. The machine's own pairs the first app (spec/10 § Surface linking).
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { generateUserKeypair, signHostRegistration } from '@patch/auth';
 import { personsApp } from '../../src/caller/caller.js';
 import { LOCAL_ADMIN_HEADER } from '../../src/local-admin.js';
 import { LOCAL_ADMIN_TOKEN, openServerSecrets } from '../../src/server-secrets.js';
@@ -44,31 +45,60 @@ describe('letting another app in', () => {
     expect((await pair(script)).statusCode).toBe(403);
   });
 
-  it('recovery, for whoever holds the local secret, ends every app and leaves the terminals', async () => {
+  it('recovery, for whoever holds the local secret, leaves nothing that opened the account before it', async () => {
     rig = await callerRig();
-    const apps = [
-      await rig.surface('mobile'),
-      await rig.surface('web'),
-      await rig.surface('voice-app'),
-    ];
-    const kept = [await rig.surface('terminal'), await local()];
+    const phone = await rig.surface('mobile');
+    const terminal = await rig.surface('terminal');
+    const held = [phone, terminal, await local(), await rig.host('host-a')];
+    const hardware = ['voice-app', 'screen', 'tv', 'voice-device'] as const;
+    for (const kind of hardware) await rig.surface(kind);
+
+    // Ways in that were opened and not used yet.
+    const nonce = (await pair(phone)).json().nonce;
+    const joinCode = (await post(phone, '/api/auth/daemon/pair/start')).json().nonce;
+    const asked = await post({}, '/api/auth/signin/request', {
+      clientType: 'surface-web',
+      deviceId: 'device-n',
+      label: 'Chrome',
+    });
+    const { id, secret: askedWith } = asked.json();
+    const { code } = (await post(phone, `/api/auth/signin/${id}/approve`)).json();
+    expect([nonce, joinCode, code]).toEqual(Array(3).fill(expect.any(String)));
+
     const me = async (headers: Headers) =>
       (await rig.app.inject({ url: '/api/auth/me', headers })).statusCode;
     const recover = (headers: Record<string, string>) => post(headers, '/api/auth/local/recover');
-    for (const headers of [{ [LOCAL_ADMIN_HEADER]: 'wrong' }, kept[0]!]) {
+    for (const headers of [{ [LOCAL_ADMIN_HEADER]: 'wrong' }, terminal]) {
       expect((await recover(headers)).statusCode).toBe(401);
     }
-    for (const headers of apps) expect(await me(headers)).toBe(200);
+    for (const headers of held) expect(await me(headers)).toBe(200);
 
     const secret = openServerSecrets(rig.dataDir).get(LOCAL_ADMIN_TOKEN)!;
     const done = await recover({ [LOCAL_ADMIN_HEADER]: secret });
     expect(done.statusCode, done.body).toBe(200);
-    expect(done.json()).toMatchObject({ signedOut: 3, nonce: expect.any(String) });
-    for (const headers of apps) expect(await me(headers)).toBe(401);
-    for (const headers of kept) expect(await me(headers)).toBe(200);
+    expect(done.json()).toMatchObject({ signedOut: 7, hostsRemoved: 1 });
+    for (const headers of held) expect(await me(headers)).toBe(401);
+    expect(rig.registry.listSurfaces().filter((s) => s.revoked !== true)).toEqual([]);
 
-    // One window, for one app: the machine still pairs no other.
-    expect((await pair(kept[1]!)).statusCode).toBe(403);
+    const { publicKey, privateKey } = generateUserKeypair();
+    const redeem = (pairing: string) =>
+      post({}, '/api/auth/pair/complete', {
+        nonce: pairing,
+        devicePublicKey: publicKey,
+        clientType: 'surface-mobile',
+        deviceId: 'device-1',
+      });
+    expect((await redeem(nonce)).statusCode).toBe(400);
+    const joining = { nonce: joinCode, hostId: 'host-b', label: 'B', publicKey };
+    const joined = await post({}, '/api/auth/daemon/register/complete', {
+      ...joining,
+      signature: signHostRegistration(joining, privateKey),
+    });
+    expect(joined.json()).toMatchObject({ code: 'nonce_unknown' });
+    const signedIn = await post({}, `/api/auth/signin/${id}/redeem`, { secret: askedWith, code });
+    expect(signedIn.json()).not.toHaveProperty('credential');
+    // Only the window recovery opened pairs anything.
+    expect((await redeem(done.json().nonce)).statusCode).toBe(200);
   });
 
   it('a sign-in is approved from an app, not from a terminal or a local credential', async () => {

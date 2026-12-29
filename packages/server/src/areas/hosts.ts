@@ -24,6 +24,8 @@ export interface HostsArea {
   folderRegistry: FolderRegistry;
   /** Reads files on a host, for checks the server makes on a host's behalf. */
   hostFiles: ReturnType<typeof registerHostFilesRoutes>;
+  /** Revoke a host and forget it everywhere. Says whether its link was open. */
+  removeHost: (hostId: string, by: string) => boolean;
 }
 
 /**
@@ -151,8 +153,7 @@ export function buildHostsArea(
     })),
   );
 
-  /** Revoke a host and forget it everywhere (removing it, or replacing it). */
-  const removeHostFromAccount = (hostId: string, by: string): void => {
+  const removeHost: HostsArea['removeHost'] = (hostId, by) => {
     registry.removeHost(hostId);
     const linkClosed = hub.disconnectHostNow(hostId, () => hostLink.forget(hostId));
     // What the server held for it will never be delivered.
@@ -163,6 +164,7 @@ export function buildHostsArea(
       { hostId, removedBy: by, linkClosed, surfacesTold: told },
       'host removed from the account',
     );
+    return linkClosed;
   };
 
   // The host's credential is revoked (its next hello is answered `auth.revoked`
@@ -175,7 +177,7 @@ export function buildHostsArea(
       if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
       const refusal = await removalRefusal(core, hostId);
       if (refusal) return reply.code(409).send({ error: 'manager_home', message: refusal, hostId });
-      removeHostFromAccount(hostId, auth.surfaceId);
+      removeHost(hostId, auth.surfaceId);
       return { ok: true, hosts: hub.hosts() };
     }),
   );
@@ -272,5 +274,5 @@ export function buildHostsArea(
     idGenerator,
   });
 
-  return { folderRegistry, hostFiles };
+  return { folderRegistry, hostFiles, removeHost };
 }

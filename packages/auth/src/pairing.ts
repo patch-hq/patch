@@ -166,6 +166,8 @@ export interface PairingNonceStore {
    * callers both reach `take`, but only one gets the record back.
    */
   take(nonce: string): PairingNonceRecord | undefined;
+  /** Forget every nonce, so none issued before now pairs anything. */
+  clear(): void;
 }
 
 export interface InMemoryPairingNonceStoreOptions {
@@ -217,6 +219,9 @@ export class InMemoryPairingNonceStore implements PairingNonceStore {
     if (record === undefined) return undefined;
     this.records.delete(nonce);
     return record;
+  }
+  clear(): void {
+    this.records.clear();
   }
   /** Remove all expired entries. `nowMs` is unix milliseconds. */
   prune(nowMs: number = Date.now()): void {
