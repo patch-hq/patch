@@ -1,5 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import {
+  connectionProofMessage,
+  deviceKeyProofMessage,
+  isProofForNow,
+  renewalProofMessage,
+  requestProofMessage,
+} from '@patch/wire';
 import { servePageSignIn } from './page-sign-in';
 
 type Call = (e: unknown, ...args: unknown[]) => unknown;
@@ -11,7 +18,7 @@ function served() {
     rules.add(rule);
     channels.set(name, fn as Call);
   };
-  const saved: string[] = [];
+  const saved: (string | null)[] = [];
   const told: string[] = [];
   const page = (name: string) => ({
     send: (channel: string, ...args: unknown[]) =>
@@ -24,6 +31,7 @@ function served() {
     {
       credential: 'first.jwt.x',
       deviceKey: { publicKey: 'pub', sign: (m) => `signed(${m})` },
+      maySign: isProofForNow,
       save: (c) => void saved.push(c),
       pages: () => [one, two],
     },
@@ -37,8 +45,31 @@ test('a page is given the credential and signatures, and nothing gives it the ke
   const s = served();
   assert.equal(s.call('patch:credential', s.one), 'first.jwt.x');
   assert.equal(s.call('patch:device-key', s.one), 'pub');
-  assert.equal(s.call('patch:device-key:sign', s.one, 'proof'), 'signed(proof)');
+  const now = Math.floor(Date.now() / 1000);
+  for (const proof of [
+    renewalProofMessage('first.jwt.x', now),
+    deviceKeyProofMessage('first.jwt.x', 'pub', now),
+    requestProofMessage('first.jwt.x', now),
+    connectionProofMessage('first.jwt.x', 'a-challenge_1'),
+  ]) {
+    assert.equal(s.call('patch:device-key:sign', s.one, proof), `signed(${proof})`);
+  }
   assert.deepEqual([...s.rules], ['app']);
+});
+
+test('script in a page cannot take away proofs for later, or a signature on anything else', () => {
+  const s = served();
+  const tomorrow = Math.floor(Date.now() / 1000) + 86_400;
+  for (const message of [
+    renewalProofMessage('first.jwt.x', tomorrow),
+    deviceKeyProofMessage('first.jwt.x', 'pub', tomorrow),
+    requestProofMessage('first.jwt.x', tomorrow),
+    connectionProofMessage('first.jwt.x', `${tomorrow}\nmore`),
+    'anything',
+    { toString: () => requestProofMessage('first.jwt.x', tomorrow - 86_400) },
+  ]) {
+    assert.equal(s.call('patch:device-key:sign', s.one, message), null);
+  }
 });
 
 test('one window’s new credential is remembered, and the others are told to ask for it', () => {
@@ -51,12 +82,12 @@ test('one window’s new credential is remembered, and the others are told to as
   assert.equal(s.saved.length, 1);
 });
 
-test('signing out leaves every window without a credential', () => {
+test('signing out leaves every window, and the next launch, without a credential', () => {
   const s = served();
   s.call('patch:credential:save', s.one, null);
   assert.equal(s.call('patch:credential', s.two), null);
   assert.deepEqual(s.told, ['two patch:credential:changed']);
-  assert.deepEqual(s.saved, []);
+  assert.deepEqual(s.saved, [null]);
 });
 
 test('what is not a credential is refused', () => {

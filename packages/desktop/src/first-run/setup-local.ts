@@ -80,7 +80,7 @@ export async function bringUpLocal(
       saved = { connection: { mode: 'local', port }, credential: made.json.credential };
       d.save(saved);
     }
-    if (!(await d.hostInstalled(server.origin, saved.credential))) {
+    if (saved.credential !== null && !(await d.hostInstalled(server.origin, saved.credential))) {
       d.progress('host');
       const started = await d.call(
         server.origin,

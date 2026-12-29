@@ -1,7 +1,7 @@
 // A second Patch that disturbs nobody: its own data folder, windows that never
 // show or take focus, and no OS notifications. Used by the synthetic meeting test
 // (scripts/meeting-e2e), which runs beside the app someone is using. Off unless
-// PATCH_USER_DATA_DIR is set; nothing here is a fallback for anything.
+// PATCH_USER_DATA_DIR is set, which the shipped app ignores (shipped-app.ts).
 
 export interface QuietInstance {
   /** Replaces Electron's userData folder, so nothing is shared with a running Patch. */

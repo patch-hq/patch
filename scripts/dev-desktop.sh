@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
-# dev-desktop.sh — run the INSTALLED /Applications/Patch.app against the LOCAL
-# dev stack, so every code change auto-syncs into the desktop app via Vite HMR.
-#
-# Why this works without rebuilding the .app: the desktop shell is a thin
-# Electron wrapper that just loads a URL (packages/desktop/src/main.ts). It
-# already honours the PATCH_DESKTOP_SERVER_URL env override AND preserves a `?credential=`
-# query on it (the dev-auth bypass, packages/web/src/lib/credential.ts). So we
-# launch the existing installed binary with PATCH_DESKTOP_SERVER_URL pointed at the
-# local vite dev server — no `pnpm dist`, no copy into /Applications. The .app
-# bundle never has to change for a UI edit; the UI it shows is whatever the
-# local server serves, hot-reloaded.
+# dev-desktop.sh — run the desktop app FROM SOURCE against the LOCAL dev stack, so
+# every code change auto-syncs into it via Vite HMR. The installed app takes no server
+# from its environment (spec/11 § Desktop app hardening); a run from source does, and
+# keeps its own data folder, so it runs beside the installed one.
 #
 # What "auto-sync" means after this:
 #   - Web / UI changes (the vast majority): live in the app on save via HMR.
@@ -19,20 +12,18 @@
 #   scripts/dev-desktop.sh                # boot/reuse the stack (+host), launch the app
 #   scripts/dev-desktop.sh --real         # host in real Claude mode (genuine completions)
 #   scripts/dev-desktop.sh --no-daemon    # shell only — no Manager/chats (rarely wanted)
-#   scripts/dev-desktop.sh --stop         # stop the dev stack (and quit the app)
+#   scripts/dev-desktop.sh --stop         # stop the dev stack and the app it started
 #
 # A host runs BY DEFAULT (mock backend): the Manager thread
 # are bootstrapped by the host, so without one the app shows no Manager.
 #
-# NO FALLBACKS: any failed step aborts loudly; a missing installed app is a hard
-# error (build+install it once with `pnpm --filter @patch/desktop dist`).
+# NO FALLBACKS: any failed step aborts loudly.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-APP_BIN="/Applications/Patch.app/Contents/MacOS/Patch"
 SERVER_PORT="${PATCH_SERVER_PORT:-3000}"
 WEB_PORT=5173
 # The default `.dev-data` registry predates this session's auth rework and is
@@ -43,19 +34,18 @@ DATA_DIR="${PATCH_DATA_DIR:-$ROOT/.dev-data-ui}"
 export PATCH_DATA_DIR="$DATA_DIR"
 URL_FILE="$DATA_DIR/.web-url.txt"
 
-quit_app() { osascript -e 'quit app "Patch"' >/dev/null 2>&1 || true; }
+APP_PID_FILE="$DATA_DIR/.desktop.pid"
+
+quit_app() {
+  [[ -f "$APP_PID_FILE" ]] || return 0
+  kill "$(cat "$APP_PID_FILE")" 2>/dev/null || true
+  rm -f "$APP_PID_FILE"
+}
 
 if [[ "${1:-}" == "--stop" ]]; then
   quit_app
   scripts/dev-web-auth.sh --stop
   exit 0
-fi
-
-if [[ ! -x "$APP_BIN" ]]; then
-  echo "ERROR: $APP_BIN not found." >&2
-  echo "       Build+install the desktop app once first:" >&2
-  echo "         pnpm --filter @patch/desktop dist" >&2
-  exit 1
 fi
 
 # A host is booted BY DEFAULT: the special threads (the Manager) are bootstrapped/replayed by the host on connect, so without one
@@ -105,11 +95,12 @@ if [[ -z "$APP_URL" ]]; then
   exit 1
 fi
 
-echo "==> pointing /Applications/Patch.app at: $APP_URL"
+echo "==> starting the desktop app from source at: $APP_URL"
 quit_app
-sleep 0.5
-
-# Launch the installed binary directly (Finder's `open` would NOT pass env).
-PATCH_DESKTOP_SERVER_URL="$APP_URL" nohup "$APP_BIN" >/tmp/patch-desktop-app.log 2>&1 &
+pnpm --filter @patch/desktop build
+ELECTRON="$(cd packages/desktop && node -p "require('electron')")"
+PATCH_DESKTOP_SERVER_URL="$APP_URL" nohup "$ELECTRON" packages/desktop/dist/main.js \
+  --user-data-dir="$DATA_DIR/desktop" >/tmp/patch-desktop-app.log 2>&1 &
+echo $! > "$APP_PID_FILE"
 echo "==> Patch desktop launched (pid $!). UI changes now hot-reload into the app."
 echo "    logs: /tmp/patch-desktop-app.log    stop: scripts/dev-desktop.sh --stop"
