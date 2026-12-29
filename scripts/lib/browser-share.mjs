@@ -15,6 +15,7 @@ export const LOAD_TARGETS = 'load-targets.spec.ts';
 // Seconds of work in the slowest files: the median of five releases on 29 December 2026. They
 // only balance the runners: a file that is new, or has changed, runs all the same.
 const SLOW = {
+  'permission-request.spec.ts': 238,
   'bad-link.spec.ts': 219,
   'sensitive-actions.spec.ts': 136,
   'dictation-bad-link.spec.ts': 107,
