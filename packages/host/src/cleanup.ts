@@ -1,8 +1,7 @@
 // Startup cleanup (`cleanupPeriodDays`, shared setting). Mirrors Claude Code's
-// own `cleanupPeriodDays`, but covers only what Patch owns: its chat logs and
-// the git worktrees its chats leave behind, wherever they live (.claude/worktrees,
-// /tmp, ~/wt ...). Worktrees are 1-12 GB each, so they use a much shorter idle
-// cutoff than chat logs.
+// own `cleanupPeriodDays`, but covers only the git worktrees Patch's chats leave
+// behind, wherever they live (.claude/worktrees, /tmp, ~/wt ...): 1-12 GB each.
+// Chats themselves are kept forever (spec/04).
 //
 // NO FALLBACK: a worktree is removed only when every check positively says it
 // is safe. A git error, an unreadable directory or an unexpected output means

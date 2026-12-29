@@ -9,6 +9,7 @@ import type { ChatInputEvent, ChatStateEvent, ReportedBackend } from '@patch/wir
 import type { HeldRefusalDeps } from '../held-refusal.js';
 import type { ChatMove } from '../chat-rehome.js';
 import type { Registry } from '../registry.js';
+import type { ServerQueue } from '../server-queue.js';
 import type { HostLink } from '../host-link.js';
 import type { ModelCatalogues } from '../model-catalogues.js';
 import type { Roster } from '../roster.js';
@@ -45,6 +46,8 @@ export interface ChatRoutesDeps {
   dropHeld: (chatId: string) => void;
   /** The messages the server holds for a chat, read without taking them. */
   heldMessages: (chatId: string) => readonly ChatInputEvent[];
+  /** Sends a message and says what became of it (`ServerQueue.outcomeOf`). */
+  outcomeOf: ServerQueue['outcomeOf'];
   /** Where a refused first message goes so it is not lost, and what the spawn that was refused asked for. */
   heldRefusal: HeldRefusalDeps;
   hostAsks: HostAsks;
