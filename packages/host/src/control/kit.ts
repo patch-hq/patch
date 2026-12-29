@@ -30,8 +30,8 @@ type Prepare<D extends RouteDef> = (
 interface ToolCall<D extends RouteDef> {
   /** What a restricted turn asks about, and any turn if it asks every time. Absent, the call as it was sent. */
   use?: SensitiveUse;
-  /** This call changes what a person set, so an ordinary turn asks too. */
-  always?: boolean;
+  /** This call reaches nothing beyond the calling chat, so a restricted turn makes it unasked too. */
+  own?: boolean;
   run: () => Answer<D>;
 }
 type PrepareTool<D extends RouteDef> = (
@@ -80,9 +80,9 @@ export const asks = <D extends RouteDef>(prepare: Prepare<D>): Stance<D> => ({
 
 /**
  * A read of Patch, or a tool a person switched on that reaches what is around them: a screen, a timer, this
- * computer. A turn of theirs is held to that switch, and asks only for a call that says `always` or about a use
- * that asks every time; a restricted turn asks the person about every call. `prepare` refuses what cannot run
- * before anyone is asked.
+ * computer. A turn of theirs is held to that switch, and asks only about a use that asks every time; a
+ * restricted turn asks the person about every call but one that says it is the chat's `own`. `prepare` refuses
+ * what cannot run before anyone is asked.
  */
 export const switchedOn = <D extends RouteDef>(prepare: PrepareTool<D>): Stance<D> => ({
   [STANCE]: true,
@@ -109,8 +109,8 @@ export function createRouteKit({ limiter, gate, restriction }: RouteKitDeps) {
   ): Promise<Work<RouteResult<D>>> => {
     const caller = callerOf(ctx.req);
     const restricted = caller.kind === 'chat' && restriction().restrictedNow(caller.chatId);
-    const { use, always, run } = await prepare(ctx, restricted);
-    const asked = restricted || always || (use !== undefined && everyTimeOf(use));
+    const { use, own, run } = await prepare(ctx, restricted);
+    const asked = (restricted && !own) || (use !== undefined && everyTimeOf(use));
     if (caller.kind === 'host' || !asked) return freely(run);
     const { method, url: path } = ctx.req;
     const asSent = { method, path, body: saidWords(ctx.body) };

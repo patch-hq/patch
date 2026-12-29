@@ -18,6 +18,7 @@ import type {
 } from './driver.js';
 import { ScreenDisabledError } from './errors.js';
 import { ScreenGate } from './gate.js';
+import { isPatchHotkey } from './hotkeys.js';
 import { ScreenReach } from './reach.js';
 import {
   realClock,
@@ -241,16 +242,19 @@ export class ScreenService {
 
   /**
    * Whether the call's input would reach the Patch app, which asks a person about this call alone. False where
-   * the call fails or asks for the screen first: input is judged again as it is sent.
+   * the call fails or asks for the screen first: input is judged again as it is sent. `keys` are what it presses,
+   * for the app's own shortcuts reach it whatever has the keyboard.
    */
-  async reachesPatch(chatId: string, aim: ScreenAim): Promise<boolean> {
+  async reachesPatch(chatId: string, aim: ScreenAim, keys: string[] = []): Promise<boolean> {
     if (this.mode() === 'disabled' || !this.deps.experimental()) return false;
     this.session.begin(chatId).end();
-    const reaches = await this.deps.driver.reachesPatch(
-      typeof aim === 'object' && 'pointer' in aim
-        ? { pointer: this.onScreen(chatId, aim.pointer) }
-        : aim,
-    );
+    const reaches =
+      keys.some(isPatchHotkey) ||
+      (await this.deps.driver.reachesPatch(
+        typeof aim === 'object' && 'pointer' in aim
+          ? { pointer: this.onScreen(chatId, aim.pointer) }
+          : aim,
+      ));
     if (!reaches) return false;
     // They may take a while to answer: the picture the call was aimed at outlives the session meanwhile.
     const shot = this.lastShot.get(chatId);

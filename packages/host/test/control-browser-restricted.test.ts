@@ -175,6 +175,21 @@ it('asks the same question for every call on a site in a turn, from a subagent t
   expect(new Set(t.digests).size).toBe(1);
 });
 
+it('lets a subagent look at a tab of the chat it works for, and asks before it acts there', async () => {
+  const t = await setup({ restricted: false, answer: 'deny' });
+  const helper = chatAuth(t.helper);
+  expect((await t.call('read', { tabId: 't' }, helper)).status).toBe(200);
+  for (const [route, body] of [
+    ['click', { tabId: 't', ref: 'x' }],
+    ['navigate', { tabId: 't', action: 'goto', url: `${A}/` }],
+    ['close', { tabId: 't' }],
+  ] as const) {
+    expect((await t.call(route, body, helper)).status, route).toBe(403);
+  }
+  expect(t.uses().map((uses) => uses.map((u) => u.action))).toEqual(Array(3).fill(['chat.change']));
+  expect(t.ran).toEqual(['read t']);
+});
+
 it('asks another for another turn, and one of its own for each call with no turn running', async () => {
   const t = await setup();
   await t.call('read', { tabId: 't' });

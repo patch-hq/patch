@@ -2,6 +2,7 @@
 
 import { sensitiveIn, throwIfSensitive, type Asking } from './permission/asking.js';
 import type { ApprovalGate } from './permission/gate.js';
+import { bedtimeUse } from './permission/uses.js';
 import { archiveCancelledNote, type ArchiveCancelled } from '@patch/wire';
 import { prompts } from './promptStore.js';
 import type { PlanCredits } from './audio/elevenlabs-usage.js';
@@ -230,7 +231,11 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     managerPrompt: () => prompts.text('agent.manager-prompt'),
     lookup,
     timers: serverAsk.timers,
-    screens: serverAsk.screens,
+    screens: (req) => {
+      const { use } = bedtimeUse(req);
+      const run = () => serverAsk.screens(req);
+      return gate.run(MANAGER_CHAT_ID, { uses: use ? [use] : [], value: req, run });
+    },
     archiveChat: async (chatId) => {
       // The server knows the owner, whichever host that is, and forwards.
       const ans = await gate.withApproval(MANAGER_CHAT_ID, async (asking) => {

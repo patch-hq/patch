@@ -176,7 +176,15 @@ const names = (state: { cookies: Array<{ name: string }> }) => state.cookies.map
 
 const BANK = 'https://bank.example';
 const MINE = 'https://app.mine.example';
+/** Where the test host has the account's server. */
+const PATCH = 'https://patch.test';
 const browserUse = (rest: object) => ({ action: 'computer.browser', ...rest });
+/** What asks every time, whatever was allowed in the chat. */
+const onPatch = (action: string) => ({
+  action: 'computer.screen',
+  change: `Use the agent browser: state ${action}`,
+  patch: true,
+});
 
 describe("a chat's own open sites", () => {
   it('are read once a person says yes, and the answer says what was left out', async () => {
@@ -219,6 +227,30 @@ describe("a chat's own open sites", () => {
   });
 });
 
+describe('the account’s own Patch', () => {
+  it.each([
+    ['get', {}],
+    ['set', { localStorage: { k: 'v' } }],
+    ['clear', { localStorage: true }],
+  ])('is asked about each time a tab on it is used to %s', async (action, body) => {
+    const t = await setup();
+    t.at.set('mine', `${PATCH}/settings`);
+    expect((await t.state({ action, ...body })).status).toBe(403);
+    expect(t.asked()).toContainEqual(onPatch(action));
+  });
+
+  it('is asked about each time it is named or written from another site’s tab', async () => {
+    const t = await setup();
+    for (const [action, body] of [
+      ['get', { sites: [PATCH] }],
+      ['set', { cookies: [cookie('a', 'patch.test')] }],
+    ] as const) {
+      expect((await t.state({ action, ...body })).status).toBe(403);
+      expect(t.asked().at(-1)).toEqual(onPatch(action));
+    }
+  });
+});
+
 describe('any other site', () => {
   it('is given when a person says yes, exactly as named', async () => {
     const t = await setup({ answer: 'approve' });
@@ -234,6 +266,7 @@ describe('any other site', () => {
     expect(t.asked()).toEqual([
       browserUse({ op: 'get', sites: [BANK] }),
       browserUse({ op: 'get', sites: 'all' }),
+      onPatch('get'),
       browserUse({ op: 'save', sites: [MINE, BANK], file: t.file }),
       browserUse({ op: 'clear', sites: [BANK] }),
     ]);

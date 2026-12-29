@@ -729,13 +729,12 @@ describe('voice device control on the server', () => {
   });
 
   it('entering the PIN on the TV is told to the server, which tells the TV the night', async () => {
-    await start({ managerChat: true, timezone: 'Europe/London' });
+    await start({ managerChat: true, timezone: 'Europe/London', nowMs: () => MIDNIGHT });
     const tv = await addTv('Lounge');
     await tv.log.waitFor(() => tv.log.frames.some((f) => f.type === 'tv_config'));
-    tv.ws.send(JSON.stringify({ type: 'tv_unlocked', night: '2026-12-01' }));
+    tv.ws.send(JSON.stringify({ type: 'tv_unlocked', night: TOMORROW }));
     await tv.log.waitFor(
-      () =>
-        tv.log.frames.filter((f) => f.type === 'tv_config').at(-1)?.unlockedNight === '2026-12-01',
+      () => tv.log.frames.filter((f) => f.type === 'tv_config').at(-1)?.unlockedNight === TOMORROW,
     );
     tv.ws.close();
   });

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_BEDTIME_END,
   PROTECTED_SETTING_PATHS,
   RETIRED_SETTING_PATHS,
   addressWords,
@@ -18,6 +19,16 @@ import {
   type Lookups,
   type Subject,
 } from '../stance.js';
+
+/** An `end` of null is the default end. */
+export const changeTvBedtime: Subject = ({ body }) => {
+  const end = field(body, 'end');
+  return need(
+    'account.tv-bedtime',
+    { start: field(body, 'start'), end: end === null ? DEFAULT_BEDTIME_END : end },
+    { shows: ['start', 'end'] },
+  );
+};
 
 export const pairDevice: Subject = () => need('account.pair-device', {});
 export const approveSignIn: Subject = ({ params }, look) =>

@@ -1,5 +1,5 @@
 import type { SensitiveUse } from '@patch/wire';
-import { armsHandshake } from '@patch/wire/jobs';
+import { webhookTriggerUses } from '@patch/wire/jobs';
 import {
   field,
   isRecord,
@@ -26,21 +26,8 @@ const SECRETS = ['secret'];
 const runsCommand = (body: unknown): boolean =>
   field(field(body, 'action'), 'type') === 'script' || (field(body, 'gate') ?? null) !== null;
 
-/** For a job written with the settings of a webhook of its own. */
-const armsItsWebhook = (body: unknown): SensitiveUse[] => {
-  const trigger = field(body, 'trigger');
-  const settings = {
-    handshake: field(trigger, 'handshake'),
-    secret: field(trigger, 'secret'),
-  } as Parameters<typeof armsHandshake>[0];
-  return armsHandshake(settings)
-    ? [
-        use('webhook.handshake', {
-          webhook: textField(trigger, 'addressName') ?? textField(body, 'name'),
-        }),
-      ]
-    : [];
-};
+const triggerUses = (body: unknown, look: Lookups): SensitiveUse[] =>
+  webhookTriggerUses(body ?? {}, (id) => named(look.webhook(id) ?? look.webhookGroup(id), id));
 
 /** What an agent writes to a job, with the tools a person switched off in its own chat kept off in the chats it starts. */
 const keepingToolsOff = async (
@@ -55,11 +42,13 @@ const keepingToolsOff = async (
   return { ...written, disabledTools: [...new Set([...own, ...off])] };
 };
 
-/** A job made over REST belongs to no chat, so it outlives the one that asked. */
+/** A job made over REST outlives the chat that asked, unless it is one of that chat's own subscriptions (`ownerChatId`). */
 export const createJob: Subject = async (req, look) => {
   const { body } = req;
   // An id in use is answered with the job that has it, which is another action: reading it.
   if (runsCommand(body) || field(body, 'id') !== undefined) return 'never';
+  // No agent acts as another chat.
+  if ((field(body, 'ownerChatId') ?? req.chatId) !== req.chatId) return 'never';
   const { name: _name, trigger, ...rest } = (body ?? {}) as Record<string, unknown>;
   const about = {
     name: textField(body, 'name'),
@@ -74,7 +63,7 @@ export const createJob: Subject = async (req, look) => {
       ...(field(field(body, 'action'), 'startHidden') === true
         ? [use('job.create-hidden', about)]
         : []),
-      ...armsItsWebhook(body),
+      ...triggerUses(body, look),
     ],
   };
 };
@@ -105,7 +94,7 @@ export const editJob: Subject = async (req, look) => {
         change: 'Change it',
         value: wordsOf(without(body, SECRETS)),
       }),
-      ...armsItsWebhook(body),
+      ...triggerUses(body, look),
     ],
     shows: 'all',
     body: await keepingToolsOff(body, req, look),

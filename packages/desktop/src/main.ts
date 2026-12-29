@@ -76,6 +76,7 @@ import {
   shipItLabel,
 } from './shipit';
 import { boundedStop } from './bounded';
+import { globalHotkeys } from './hotkeys';
 import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
 import { saveDownload } from './downloads-save';
@@ -193,10 +194,6 @@ let activeLaunch: { stop(): Promise<void>; mode?: 'local' | 'remote' | 'relay' }
 /** The setup window, kept on screen until the main window has drawn its first screen. */
 let handoverSetup: BrowserWindow | null = null;
 
-// Group 20 fix-7 (DX-11): the global hotkey is configurable via env.
-// Default `Control+Space` collides with macOS "Select previous input
-// source"; users can pick e.g. `Alt+Space` or `CommandOrControl+Shift+P`
-// without rebuilding.
 /** A second, isolated Patch for the synthetic meeting test; null in every normal run. */
 const QUIET = quietInstanceFromEnv(process.env);
 // The app's name comes from package.json (`@patch/desktop`), which showed in the
@@ -218,10 +215,8 @@ ignoreStreamEpipe(process.stdout);
 ignoreStreamEpipe(process.stderr);
 survivesNetworkErrors(process, (line) => console.error(line));
 
-const GLOBAL_HOTKEY = process.env['PATCH_GLOBAL_HOTKEY'] ?? 'Control+Space';
-// spec/14 ## Global hotkey: ⌃⇧Space → toggle a voice CALL with Manager
-// (distinct from ⌃Space, which is the press-and-hold voice NOTE). Configurable.
-const GLOBAL_CALL_HOTKEY = process.env['PATCH_GLOBAL_CALL_HOTKEY'] ?? 'Control+Shift+Space';
+// `Control+Space` collides with macOS "Select previous input source"; either can be another by env.
+const { note: GLOBAL_HOTKEY, call: GLOBAL_CALL_HOTKEY } = globalHotkeys(process.env);
 
 /**
  * Build a route URL under the SPA base path, preserving any query string

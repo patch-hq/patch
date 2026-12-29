@@ -1,6 +1,6 @@
 // The wording of what this host's own work needs, where more than one route says the same thing.
 
-import type { SensitiveUse } from '@patch/wire';
+import type { ScreenRequest, SensitiveUse } from '@patch/wire';
 import type { FastifyRequest } from 'fastify';
 import type { Daemon } from '../chatRunner.js';
 import { callerOf } from '../control/caller.js';
@@ -60,6 +60,14 @@ export const chatVoice = (chat: string, what: string): SensitiveUse => ({
   action: 'chat.voice',
   subject: { chat, what },
 });
+/** What a request to the screens and the TV needs of its own: a change to the TV's bedtime, by a tool or on a call. */
+export const bedtimeUse = ({
+  bedtimeStart: start,
+  bedtimeEnd: end,
+}: ScreenRequest): { use?: SensitiveUse } =>
+  start === undefined && end === undefined
+    ? {}
+    : { use: { action: 'account.tv-bedtime', subject: { start, end } } };
 export const diagnostics = (computer: string, what: string): SensitiveUse => ({
   action: 'computer.diagnostics',
   subject: { computer, what },

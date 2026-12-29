@@ -10,12 +10,10 @@ export interface Names {
 
 export interface ActionDef {
   area: Area;
-  /** Creating a credential: asks every time, and only an app that can make one approves it. */
-  mints: boolean;
   /**
    * Whether this use asks every time: it offers no "always", and ignores the setting's Always allow and a chat's.
    * For what goes on running, or stays open, after the agent that asked has gone, and for what would act in
-   * Patch itself.
+   * Patch itself. A request that mints asks every time by its route's scopes, whatever is said here.
    */
   everyTime(subject: never): boolean;
   /**
@@ -50,7 +48,6 @@ export const accountName = (names: Names, accountId: string): string =>
 
 interface Spec<S extends z.ZodTypeAny> {
   area: Area;
-  mints?: true;
   everyTime?: (subject: z.infer<S>) => boolean;
   lasts?: true;
   title: string;
@@ -62,8 +59,7 @@ interface Spec<S extends z.ZodTypeAny> {
 export function action<S extends z.ZodTypeAny>(spec: Spec<S>): ActionDef {
   return {
     area: spec.area,
-    mints: spec.mints === true,
-    everyTime: (spec.everyTime ?? (() => spec.mints === true)) as ActionDef['everyTime'],
+    everyTime: (spec.everyTime ?? (() => false)) as ActionDef['everyTime'],
     lasts: spec.lasts === true,
     title: spec.title,
     subject: spec.subject,

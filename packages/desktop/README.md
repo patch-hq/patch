@@ -19,7 +19,8 @@ Reference: `spec/05-surfaces.md` § Menu-bar surface, `spec/14-design-web.md`
   > previous input source". Override the Patch hotkey via the
   > `PATCH_GLOBAL_HOTKEY` env var (e.g. `Alt+Space`,
   > `CommandOrControl+Shift+P`) — see Electron `globalShortcut` accelerator
-  > syntax.
+  > syntax. Set it for the Patch host on the same computer too, which asks
+  > before an agent presses it.
 
 - **Native macOS notifications** via `electron`'s `Notification` API. Click
   the toast → focus the app and navigate to the originating chat.
