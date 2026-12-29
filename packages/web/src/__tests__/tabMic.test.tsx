@@ -4,7 +4,6 @@ import { PaneTree } from '../components/PaneTree.js';
 import { registerComposerMic } from '../lib/composerMic.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePadsStore } from '../stores/padsStore.js';
 import { chat, jobs, single } from './layoutFixtures.js';
 
 const unregister: (() => void)[] = [];
@@ -14,13 +13,12 @@ const register = (chatId: string, m: ReturnType<typeof mic>): void => {
 };
 
 beforeEach(() => {
-  usePadsStore.setState({ refresh: vi.fn(() => Promise.resolve()) } as never);
   useLayoutStore.getState().load(single([chat('a'), chat('b')]));
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
 });
 afterEach(() => {
   unregister.splice(0).forEach((u) => u());
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
 });
 
 const mount = () => render(<PaneTree ws={null} navSlot={false} />);
