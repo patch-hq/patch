@@ -14,7 +14,7 @@ import {
   mintVoiceToken,
   verifyVoiceToken,
 } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { COMMAND_CHAT_PROTOCOL, type WireEvent } from '@patch/wire';
 import { registerCallerAuthority } from '../src/caller/authority.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -509,6 +509,14 @@ describe('voice device control on the server', () => {
       expect(refused.ok).toBe(false);
       expect(refused.message).toContain('Experimental features → Screens and TV');
     }
+  });
+
+  it('moves no bedtime for a computer too old to ask the person before a chat does', async () => {
+    await start({ managerChat: true });
+    hostLink.protocol = COMMAND_CHAT_PROTOCOL - 1;
+    const ask = { action: 'tv_limits', bedtimeStart: '23:30' };
+    expect((await screensAsk(ask)).message).toMatch(/Update Patch on it/);
+    expect((await screensAsk({ action: 'list' })).message).not.toMatch(/Update Patch on it/);
   });
 
   it('a screen is told what it shows and every timer; a page shown by the host reaches it and its dismissal removes it', async () => {

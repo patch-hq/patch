@@ -173,10 +173,13 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
       let size = 0;
       req.on('data', (c: Buffer) => {
         size += c.length;
-        if (size <= 2048) chunks.push(c);
+        if (size <= 2048) return void chunks.push(c);
+        // Nothing more is read: the connection goes with the answer.
+        req.pause();
+        res.once('finish', () => req.destroy());
+        json(res, 413, { error: 'too large' });
       });
       req.on('end', () => {
-        if (size > 2048) return json(res, 413, { error: 'too large' });
         let claim: unknown;
         try {
           claim = JSON.parse(Buffer.concat(chunks).toString());

@@ -2,7 +2,7 @@
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
 
-import { isInboxEvent, SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import { isInboxEvent, COMMAND_CHAT_PROTOCOL, type WireEvent } from '@patch/wire';
 import type { HostInbox } from '../../src/host-inbox.js';
 import {
   fanOut,
@@ -50,7 +50,7 @@ export class InProcessHostLink implements HostLink {
   }
 
   /** Test helper: the protocol this link's hosts said in their hello. */
-  protocol = SENSITIVE_ACTIONS_PROTOCOL;
+  protocol = COMMAND_CHAT_PROTOCOL;
   /** Hosts a frame has come from: linked, whether or not the test said so. */
   private readonly heardFrom = new Set<string | null>();
 

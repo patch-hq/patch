@@ -38,6 +38,7 @@
 // is dropped.
 
 import { spawn } from 'node:child_process';
+import { timingSafeEqual } from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -105,6 +106,7 @@ async function readStdin(): Promise<string> {
 export async function runTurnRunner(dir: string): Promise<void> {
   const { hostKey, ...spec } = JSON.parse(await readStdin()) as RunnerStart;
   if (!hostKey) throw new Error('the runner was started without the key its host is known by');
+  const ours = Buffer.from(hostKey);
   const log = (msg: string): void => {
     process.stderr.write(`${new Date().toISOString()} turn-runner ${process.pid}: ${msg}\n`);
   };
@@ -231,7 +233,9 @@ export async function runTurnRunner(dir: string): Promise<void> {
           continue;
         }
         if (!clients.has(sock)) {
-          if (frame.t !== 'host' || frame.key !== hostKey) {
+          const key = Buffer.from(String(frame.key));
+          const same = key.length === ours.length && timingSafeEqual(key, ours);
+          if (frame.t !== 'host' || !same) {
             log('dropping a connection that is not from the host');
             sock.destroy();
             return;

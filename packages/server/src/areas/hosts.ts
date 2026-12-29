@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { authed, called } from '../http/authed.js';
 import { senderOf } from '../caller/caller.js';
+import { hostRowSentTo } from '../caller/sent.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
@@ -137,19 +138,22 @@ export function buildHostsArea(
   // `patch_list_hosts` for its own chats.
   app.get(
     '/api/hosts',
-    called(async () => ({
-      hosts: hub.hosts().map((h) => ({
-        hostId: h.hostId,
-        // A host that has never spoken has no self-description; its name is not invented.
-        hostName: h.host?.hostName ?? null,
-        online: h.online,
-        ...(h.host?.defaultModel !== undefined ? { defaultModel: h.host.defaultModel } : {}),
-        // Additive: what the host runs and whether the server accepts it, for the Manager's `patch_hosts`.
-        ...(h.host
-          ? { hostVersion: h.host.hostVersion, updateAvailable: h.host.updateAvailable }
-          : {}),
-        ...(h.host?.compat ? { compat: h.host.compat.state } : {}),
-      })),
+    called(async (_req, _reply, caller) => ({
+      hosts: hub
+        .hosts()
+        .map(hostRowSentTo(caller))
+        .map((h) => ({
+          hostId: h.hostId,
+          // A host that has never spoken has no self-description; its name is not invented.
+          hostName: h.host?.hostName ?? null,
+          online: h.online,
+          ...(h.host?.defaultModel !== undefined ? { defaultModel: h.host.defaultModel } : {}),
+          // Additive: what the host runs and whether the server accepts it, for the Manager's `patch_hosts`.
+          ...(h.host
+            ? { hostVersion: h.host.hostVersion, updateAvailable: h.host.updateAvailable }
+            : {}),
+          ...(h.host?.compat ? { compat: h.host.compat.state } : {}),
+        })),
     })),
   );
 

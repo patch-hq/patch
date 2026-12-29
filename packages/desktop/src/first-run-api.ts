@@ -59,6 +59,7 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
     hostInstalled(origin: string, credential: string): Promise<boolean>;
   }): Promise<{
     origin: string;
+    address: string;
     credential: string | null;
     mode: 'local' | 'remote' | 'relay';
     firstRun: boolean;

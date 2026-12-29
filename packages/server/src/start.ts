@@ -2,6 +2,7 @@
 // is configured — the tunnel that makes it reachable through it (spec/10 § Relay).
 
 import { randomBytes } from 'node:crypto';
+import { LOCAL_SOCKET } from '@patch/wire/local-server';
 import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -21,6 +22,7 @@ import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater, readRestartTarget } from './self-update.js';
 import { UpdateControl } from './update-control.js';
+import { listenLocally } from './local-socket.js';
 import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
@@ -77,8 +79,8 @@ async function listenWhere(target: Listener, config: ServerConfig): Promise<numb
   return port;
 }
 
-export function listenOn(app: FastifyInstance, config: ServerConfig): Promise<number> {
-  return listenWhere(
+export async function listenOn(app: FastifyInstance, config: ServerConfig): Promise<number> {
+  const port = await listenWhere(
     {
       listen: (options) => app.listen(options as FastifyListenOptions),
       address: () => app.server.address(),
@@ -86,6 +88,15 @@ export function listenOn(app: FastifyInstance, config: ServerConfig): Promise<nu
     },
     config,
   );
+  // After the port: a second server on this folder fails to take that, and so leaves the first its socket.
+  // A folder that can hold no socket (a path over about 100 characters) still has its server for everyone else.
+  await listenLocally(app, config.dataDir).catch((err: unknown) =>
+    app.log.error(
+      { err },
+      'no local socket: pair, credential and the desktop app cannot reach this server',
+    ),
+  );
+  return port;
 }
 
 /**
@@ -212,9 +223,12 @@ export async function startServer(
   // One switch for every part of Patch; the app wires it to account settings.
   const updateControl = new UpdateControl({ dataDir: config.dataDir });
   const { app, issueFiler, calls, checkVoiceFirmware } = await buildAll({
-    ...(config.socketPath && dirname(config.socketPath) === config.dataDir
-      ? { keepInDataDir: [basename(config.socketPath)] }
-      : {}),
+    keepInDataDir: [
+      LOCAL_SOCKET,
+      ...(config.socketPath && dirname(config.socketPath) === config.dataDir
+        ? [basename(config.socketPath)]
+        : []),
+    ],
     logger,
     dataDir: config.dataDir,
     edge: config.edge,

@@ -37,7 +37,7 @@ export function chatToken(secret: Buffer, chatId: string, epoch = 0, restricted 
   return `${PREFIX}${chatId}.${createHmac('sha256', secret).update(signed).digest('base64url')}`;
 }
 
-const sameText = (a: string, b: string): boolean =>
+export const sameText = (a: string, b: string): boolean =>
   timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 
 /** The caller a bearer proves, or undefined for one that proves nothing. */

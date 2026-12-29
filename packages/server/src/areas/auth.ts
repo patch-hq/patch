@@ -13,6 +13,7 @@ import { configuredPublicUrl } from '../public-url.js';
 import { signedTag } from '../release-channel.js';
 import { readServedRelease, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
+import type { Allowances } from '../permissions/allowances.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
@@ -34,6 +35,7 @@ export function buildAuthArea(
     notifications: NotificationsArea;
     jobs: ReturnType<typeof openJobStore>;
     hooks: HooksInterface;
+    allowances: Allowances;
     downloadsDir: string;
     rehome: (move: ChatMove) => Promise<void>;
   },
@@ -111,6 +113,7 @@ export function buildAuthArea(
         priority: 'urgent',
       }),
     removeHost: deps.removeHost,
+    endMove: () => opts.moves?.endForRecovery(),
     leftByRecovery: () => leftByRecovery(deps),
     ...(opts.administrator ? { administrator: opts.administrator } : {}),
     nowMs: now,

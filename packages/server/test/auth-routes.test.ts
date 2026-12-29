@@ -840,8 +840,8 @@ describe('auth REST routes', () => {
   it('POST /api/auth/account: a missing private key right after bootstrap rethrows as 500 (NO FALLBACK)', async () => {
     const device = generateUserKeypair(() => new Uint8Array(32).fill(105));
     const registry = Registry.load(dir);
-    const broken = overrideRegistry(registry, { getAccountPrivateKey: () => null });
-    const { app } = await makeApp(broken);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValue(null);
+    const { app } = await makeApp(registry);
     try {
       const res = await app.inject({
         method: 'POST',
@@ -908,8 +908,8 @@ describe('auth REST routes', () => {
     const registry = Registry.load(dir);
     bootstrap(registry, user);
     registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'mac', issuedAt: 1 });
-    const broken = overrideRegistry(registry, { getAccountPrivateKey: () => null });
-    const { app } = await makeApp(broken);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValue(null);
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',
@@ -1504,8 +1504,8 @@ describe('host registration REST routes: edge cases (current flow)', () => {
 
   it('register/complete: a missing private key rethrows as 500 (NO FALLBACK)', async () => {
     const { registry, jwt } = await bootstrapWithSurface(124);
-    const broken = overrideRegistry(registry, { getAccountPrivateKey: () => null });
-    const { app } = await makeApp(broken);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValue(null);
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',
@@ -1533,14 +1533,8 @@ describe('host registration REST routes: edge cases (current flow)', () => {
     // syntactically-nonempty but cryptographically-invalid key on the FIRST
     // call only (mintDaemonKey's loadUserIdentity() throws on the malformed
     // seed), then heals itself so the retry against the restored slot succeeds.
-    let calls = 0;
-    const flaky = overrideRegistry(registry, {
-      getAccountPrivateKey: () => {
-        calls += 1;
-        return calls === 1 ? 'AA' : registry.getAccountPrivateKey();
-      },
-    });
-    const { app } = await makeApp(flaky);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValueOnce('AA');
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',

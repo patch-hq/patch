@@ -85,7 +85,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   localAdmin?.(); // made as the server starts: the commands on this machine only read it
   const internalCallers = registerCallerAuthority(app, registry, localAdmin);
   registerChatIdCheck(app);
-  registerHealthz(app, localAdmin);
+  registerHealthz(app);
 
   // A data folder still in the old flat layout is moved over before anything opens a file.
   const accountDir = opts.dataDir

@@ -39,6 +39,7 @@ export function buildVoiceArea(
       return verifyVoiceToken({ publicKey: account.userPublicKey, token, nowMs: now() });
     },
     takeSpeech: devices.takeSpeech,
+    opened: (surfaceId, chatId) => core.connections.surfaceCalls.openSession(surfaceId, chatId),
   });
 
   registerVoiceTokenRoute(app, {
@@ -50,8 +51,6 @@ export function buildVoiceArea(
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
     hostProtocol: (hostId) => hostLink.protocolOf(hostId),
     recordSession: devices.audioSessions.record,
-    noteSession: (surfaceId, chatId) =>
-      core.connections.surfaceCalls.noteSession(surfaceId, chatId),
     nowMs: now,
   });
 

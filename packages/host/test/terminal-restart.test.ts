@@ -110,6 +110,22 @@ describe('PTY sessions across a host restart', { timeout: 30_000 }, () => {
     expect(existsSync(join(dir, 'planted'))).toBe(false);
   });
 
+  it('tells a connection without the key nothing, and leaves the host attached', async () => {
+    const out = sink();
+    const h = host(out);
+    open(h);
+    await ready(out);
+    const stranger = connect(join(runDir, readdirSync(runDir)[0]!, 'sock'));
+    let heard = '';
+    stranger.on('data', (d) => (heard += String(d))).on('error', () => undefined);
+    await new Promise<void>((r) => stranger.once('connect', () => r()));
+    await sleep(200);
+    type(h, 'echo still-$((3+4))\r');
+    await until(out, 'still-7');
+    expect(heard).toBe('');
+    stranger.destroy();
+  });
+
   it('keeps the same shell running: its state is still there and it still answers', async () => {
     const first = sink();
     const h1 = host(first);

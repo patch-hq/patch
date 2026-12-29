@@ -43,6 +43,8 @@ export interface SetupUi {
 export interface Launch {
   /** Where the window reaches the server. */
   origin: string;
+  /** Its lasting address; not `origin` for a server on this computer, which the window reaches by the app's own door. */
+  address: string;
   /** The app's credential on that server; null once signed out of it. */
   credential: string | null;
   /** Where Patch runs: this computer, or a server of the user's own. */
@@ -104,6 +106,7 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
     const { server } = await opts.startLocal(saved, () => undefined);
     return {
       origin: server.origin,
+      address: server.address,
       credential,
       mode: 'local',
       firstRun: false,
@@ -117,6 +120,7 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
     );
     return {
       origin: bridge.origin,
+      address: bridge.origin,
       credential,
       mode: 'relay',
       firstRun: false,
@@ -125,6 +129,7 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
   }
   return {
     origin: originOf(connection),
+    address: originOf(connection),
     credential,
     mode: 'remote',
     firstRun: false,
@@ -154,6 +159,7 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
         opts.file.write(made);
         return {
           origin: server.origin,
+          address: server.address,
           credential: made.credential,
           mode: 'local',
           firstRun: true,

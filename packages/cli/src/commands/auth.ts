@@ -5,6 +5,8 @@
 // six-digit code, and typing that code here redeems a new credential.
 
 import { Command } from 'commander';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { signInByApproval } from '../signin.js';
 import type { CommonOpts } from './_common.js';
@@ -13,6 +15,7 @@ import { credentialFilePath, identityFilePath, isThisMachine, loadConfig } from 
 import { ensureConfigDir, loadOrCreateIdentity, writeCredential } from '../auth.js';
 import { RestClient } from '../transport/rest.js';
 import { verifySurfaceCredential } from '@patch/auth';
+import { askLocalServer } from '@patch/wire/local-server';
 
 export function registerAuthCommands(program: Command): void {
   const auth = program.command('auth').description('Identity / pairing ops');
@@ -92,23 +95,29 @@ export function registerAuthCommands(program: Command): void {
             'A server’s account is made from the machine the server runs on. Run this there, with the server’s local secret: PATCH_LOCAL_SECRET="$(patch-server local-secret)" patch auth bootstrap',
           );
         }
-        // The secret never leaves the machine: it opens the server it belongs to for good.
         if (!isThisMachine(serverUrl)) {
           throw new Error(
             `${serverUrl} is not this machine. The account is made on the server's own machine, against its local address (--server http://127.0.0.1:<port>).`,
           );
         }
-        const rest = new RestClient({ serverUrl, bearer: null, localSecret });
-        const resp = await rest.post<{
+        // Over the server's own socket: what answers on its port may be another program (spec/10 § Local credentials).
+        const serverHome = process.env['PATCH_SERVER_HOME'] ?? join(homedir(), '.patch-server');
+        const dataDir = join(serverHome, 'data');
+        const { status, json: resp } = await askLocalServer<{
           account: { accountId: string; userPublicKey: string; createdAt: number };
           credential: string;
           surfaceId: string;
-        }>('/api/auth/account', {
-          clientType: 'surface-cli',
-          devicePublicKey: kp.publicKey,
-          deviceId: kp.publicKey,
-          label: opts.label,
+          error?: string;
+        }>(dataDir, '/api/auth/account', {
+          headers: { 'x-patch-local-admin': localSecret },
+          body: {
+            clientType: 'surface-cli',
+            devicePublicKey: kp.publicKey,
+            deviceId: kp.publicKey,
+            label: opts.label,
+          },
         });
+        if (status !== 200) throw new Error(`bootstrap: ${status} ${resp.error ?? ''}`.trimEnd());
         const jwt = resp.credential;
 
         // 3. Verify the credential the server gave us actually works, against
@@ -116,14 +125,12 @@ export function registerAuthCommands(program: Command): void {
         const claims = await verifySurfaceCredential(jwt, {
           userPublicKey: resp.account.userPublicKey,
         });
-        const verifyClient = new RestClient({ serverUrl, bearer: jwt });
-        try {
-          await verifyClient.get<unknown>('/api/auth/me');
-        } catch (e) {
+        const me = await askLocalServer(dataDir, '/api/auth/me', {
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+        if (me.status !== 200) {
           throw new Error(
-            'bootstrap: the server rejected the credential it just issued. ' +
-              'Aborting (NO FALLBACK). Underlying: ' +
-              (e as Error).message,
+            `bootstrap: the server rejected the credential it just issued (${me.status}).`,
           );
         }
 

@@ -75,6 +75,7 @@ const deviceIdentity = ipcRenderer.sendSync('patch:device-identity') as
 // The server this window's data comes from, when the page itself is served from this app's own
 // screens (spec/05 § Desktop web bundle): empty when the page is on the server's own address.
 const serverOrigin = ipcRenderer.sendSync('patch:server-origin') as string;
+const serverAddress = ipcRenderer.sendSync('patch:server-address') as string;
 
 const shellVersion = ipcRenderer.sendSync('patch:shell-version') as string;
 
@@ -105,7 +106,7 @@ function signIn() {
 contextBridge.exposeInMainWorld('patch', {
   deviceIdentity,
   shellVersion,
-  ...(serverOrigin ? { serverOrigin, signIn: signIn() } : {}),
+  ...(serverOrigin ? { serverOrigin, serverAddress, signIn: signIn() } : {}),
   // The server refused this page's screens as too old: fetch the server's, run them and reload.
   // Resolves 'applied' (the window is reloading) or 'current' (there is nothing newer to run).
   async updateWebBundle(): Promise<'applied' | 'current'> {

@@ -20,7 +20,7 @@
 
 import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
 import { APP_BUNDLE_ID, APP_NAME } from './app-id';
 import {
@@ -168,7 +168,13 @@ const machineName = (): string => loadFirstRun().machineName();
 
 /** The app as it ships: not a run from source, nor the copy with the inspector fuse on that tests drive. */
 const SHIPPED = app.isPackaged && inspector.url() === undefined;
-if (SHIPPED) settleEnv(process.env, process.platform, userInfo().shell);
+if (SHIPPED) {
+  settleEnv(process.env, process.platform, {
+    ...userInfo(),
+    tmpdir: () =>
+      execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim(),
+  });
+}
 
 // NO server address is built into the app (spec/05 § Desktop first run). A
 // shipped app learns which server it uses from the first run and remembers it;
@@ -177,16 +183,16 @@ const DEV_SERVER_URL = 'http://localhost:5173/app/';
 /** The SPA's base URL, once known. Set before any window is created. */
 let SERVER_URL = process.env['PATCH_DESKTOP_SERVER_URL'] ?? (app.isPackaged ? '' : DEV_SERVER_URL);
 /**
- * The server the app is connected to (its /app URL), when the window loads its screens from
- * this app's own copy rather than from that server (spec/05 § Desktop web bundle). Then
- * SERVER_URL is the app's own address, `patch://app/app/`.
+ * The server the app is connected to, when the window loads its screens from this app's own
+ * copy rather than from that server (spec/05 § Desktop web bundle): where the app reaches it, and
+ * its lasting address. Then SERVER_URL is the app's own address, `patch://app/app/`.
  */
-let UPSTREAM_URL = '';
+let upstream: { origin: string; address: string } | null = null;
 /** Downloads newer screens from the server; null when the app takes none (own server, dev run). */
 let webBundleSync: WebBundleSync | null = null;
 let webBundleStore: BundleStore | null = null;
 /** The server the app talks to, whatever address the window's page has. */
-const upstreamUrl = (): string => UPSTREAM_URL || SERVER_URL;
+const upstreamUrl = (): string => (upstream ? `${upstream.address}/app/` : SERVER_URL);
 /** The first page the main window loads, when that is not SERVER_URL. */
 let initialUrl: string | null = null;
 const ipc = createIpcRegistry(ipcMain);
@@ -2003,9 +2009,10 @@ function registerSystemIpc(): void {
   ipc.handle('patch:local-host:default-name', 'app', () => machineName());
   // The page states this computer's identity on every connect (spec/10 § Surface
   // linking). Synchronous: the preload needs it before the page's first frame.
-  // Which server the page talks to when its own address is the app's own (patch://app); the
-  // page shows it in pairing codes and install commands. Empty when the page is on the server itself.
-  ipc.sync('patch:server-origin', 'app', () => (UPSTREAM_URL ? new URL(UPSTREAM_URL).origin : ''));
+  // Which server the page talks to when its own address is the app's own (patch://app); pairing codes
+  // and install commands show its lasting address. Empty when the page is on the server itself.
+  ipc.sync('patch:server-origin', 'app', () => upstream?.origin ?? '');
+  ipc.sync('patch:server-address', 'app', () => upstream?.address ?? '');
   ipc.sync('patch:shell-version', 'app', () => app.getVersion());
   ipc.sync('patch:device-identity', 'app', () => {
     try {
@@ -2222,7 +2229,8 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     });
     activeLaunch = launched;
     const { origin } = new URL(launched.origin);
-    console.log(`[patch] start: ${launched.mode} server at ${origin}`);
+    const address = new URL(launched.address).origin;
+    console.log(`[patch] start: ${launched.mode} server at ${address}`);
     if (launched.mode === 'local') {
       // The server moved to another machine (spec/11 § Moving the server): the next launch
       // finds it through the relay and has this Mac's agent off.
@@ -2235,7 +2243,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       if (!launched.firstRun && launched.credential !== null)
         ensureLocalHost(launched.credential, origin);
     }
-    UPSTREAM_URL = `${launched.origin}/app/`;
+    upstream = { origin, address };
     // The window runs the screens this app carries, served from here; only data comes from the server.
     const shipped = join(process.resourcesPath, 'server', 'web');
     // Their listing is in the app's archive, which macOS holds to the app's signature.
@@ -2249,7 +2257,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     serveApp(webBundleStore, firstRun.appPolicy(origin));
     const keyFile = deviceKeyFile(userData);
     await settleSignIn({
-      candidates: [origin],
+      candidates: [address],
       portFile: join(userData, 'web-bundle', 'port.json'),
       keyFile,
       heldFile: pageStorageFile(userData),

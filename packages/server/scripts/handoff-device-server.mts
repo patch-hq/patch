@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
+import { listenLocally } from '../src/local-socket.js';
 import { pairNewSurface } from '../src/pair-admin.js';
 import { InProcessHostLink } from '../test/helpers/in-process-host-link.js';
 
@@ -27,8 +28,8 @@ process.env['PATCH_KEY_DIR'] = mkdtempSync(join(tmpdir(), 'patch-handoff-keys-')
 const hostLink = new InProcessHostLink();
 const built = await buildAll({ logger: { level: 'info' }, dataDir, hostLink });
 await built.app.listen({ port: Number(port), host: '127.0.0.1' });
+await listenLocally(built.app, dataDir);
 const { uri } = await pairNewSurface({
-  baseUrl: `http://127.0.0.1:${port}`,
   dataDir,
   publicUrl: `http://localhost:${port}`,
 });

@@ -282,6 +282,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     notifications,
     jobs,
     hooks: scheduling.hooks,
+    allowances: permissions.allowances,
     downloadsDir: downloads.dir,
     rehome,
   });

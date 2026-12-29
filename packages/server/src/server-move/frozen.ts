@@ -8,8 +8,8 @@ import type { FastifyInstance } from 'fastify';
 import { registerCallerAuthority } from '../caller/authority.js';
 import { registerHealthz } from '../healthz.js';
 import { createServer } from '../http/create-server.js';
+import { localAdminToken } from '../local-admin.js';
 import { Registry } from '../registry.js';
-import { LOCAL_ADMIN_TOKEN } from '../server-secrets.js';
 import { registerMoveRoutes } from './routes.js';
 import type { MoveService } from './service.js';
 
@@ -29,8 +29,17 @@ export async function buildFrozen(opts: {
     ...(opts.logger !== undefined ? { logger: opts.logger } : {}),
   });
   const registry = Registry.load(opts.dataDir, opts.secrets).freeze();
-  registerCallerAuthority(app, registry);
-  registerHealthz(app, () => opts.secrets.get(LOCAL_ADMIN_TOKEN));
+  registerCallerAuthority(app, registry, () => localAdminToken(opts.secrets));
+  registerHealthz(app);
+  for (const route of ['/api/auth/local/pair', '/api/auth/local/recover']) {
+    app.post(route, async (_req, reply) =>
+      reply.code(503).send({
+        error: 'moving',
+        message:
+          'This server is stopped for a move. Cancel it from its Move screen, or stop the server and run `patch-server move --reclaim`. Then run this again.',
+      }),
+    );
+  }
   registerMoveRoutes(app, { registry, moves: opts.moves });
   return app;
 }

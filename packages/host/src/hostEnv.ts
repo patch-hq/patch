@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import type { UserEnvState } from '@patch/wire';
 import type { Logger } from 'pino';
 import { writeFileAtomicSync } from './atomicWrite.js';
+import { sameText } from './control/caller.js';
 import { hostMark } from './localKey.js';
 
 export const USER_ENV_TIMEOUT_MS = 15_000;
@@ -163,7 +164,7 @@ export class HostEnv {
       if (typeof raw.path !== 'string' || raw.path === '' || typeof raw.resolvedAt !== 'number') {
         throw new Error('missing "path" or "resolvedAt"');
       }
-      if (raw.mark !== this.markOf(raw.path, raw.resolvedAt)) {
+      if (!sameText(String(raw.mark), this.markOf(raw.path, raw.resolvedAt))) {
         throw new Error('not written by this host');
       }
       return raw as Cached;

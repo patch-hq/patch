@@ -27,7 +27,7 @@ import {
   type SensitiveRefusal,
   type WireEvent,
 } from '@patch/wire';
-import type { HostLink } from './host-link.js';
+import { CANNOT_SAY_WHO_ASKS, saysWhichChat, type HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import type { ActivityReader } from './activity.js';
 import type { ChatState } from './chat-state.js';
@@ -317,6 +317,11 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           message:
             'Screens and TV are experimental: turn on Settings → Experimental features → Screens and TV first',
         });
+      } else if (
+        (event.bedtimeStart !== undefined || event.bedtimeEnd !== undefined) &&
+        !saysWhichChat(hostLink, caller)
+      ) {
+        reply({ ok: false, message: CANNOT_SAY_WHO_ASKS });
       } else if (event.action.startsWith('tv_')) {
         // The TV answers over the network, so this reply comes later.
         void (

@@ -32,8 +32,6 @@ export {
   type MintDaemonKeyOptions,
 } from './daemon-key.js';
 
-export { localServerProof } from './local-server.js';
-
 export {
   signHostRegistration,
   verifyHostRegistration,

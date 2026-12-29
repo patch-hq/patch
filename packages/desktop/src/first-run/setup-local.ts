@@ -93,7 +93,7 @@ export async function bringUpLocal(
           `The server gave no pairing code for this computer: ${started.json.error ?? `HTTP ${started.status}`}`,
         );
       }
-      const installed = await d.installHost(server.origin, started.json.nonce, name);
+      const installed = await d.installHost(server.address, started.json.nonce, name);
       if (!installed.ok) {
         throw hostInstallFailure(installed);
       }

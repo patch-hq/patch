@@ -2,8 +2,9 @@
 // administrator asks the RUNNING server for a pairing code. The first run also
 // makes the account, so a fresh install needs no other tool.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -12,6 +13,7 @@ import { generateUserKeypair } from '@patch/auth';
 import type { AdministratorsFolder } from '../src/administrator.js';
 import { buildAll } from '../src/app.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
+import { listenLocally } from '../src/local-socket.js';
 import { leftToReview, pairNewSurface, recoverPairing } from '../src/pair-admin.js';
 
 describe('pairNewSurface', () => {
@@ -32,6 +34,7 @@ describe('pairNewSurface', () => {
       administrator,
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
+    await listenLocally(app, dir);
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
     jobs = store;
     close = () => app.close();
@@ -43,7 +46,6 @@ describe('pairNewSurface', () => {
 
   it('on a fresh server makes the account and a code the new surface can redeem', async () => {
     const out = await pairNewSurface({
-      baseUrl: base,
       dataDir: dir,
       publicUrl: 'https://patch.example.com',
     });
@@ -80,7 +82,7 @@ describe('pairNewSurface', () => {
     });
 
   it('pairs no second app, and says how: from an app, or by --recover, which does', async () => {
-    const opts = { baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' };
+    const opts = { dataDir: dir, publicUrl: 'https://patch.example.com' };
     const first = await redeem((await pairNewSurface(opts)).nonce, 'device-1');
     const { credential } = (await first.json()) as { credential: string };
     const me = async () =>
@@ -107,33 +109,31 @@ describe('pairNewSurface', () => {
   });
 
   it('recovers nothing on a server with no account', async () => {
-    await expect(recoverPairing({ baseUrl: base, dataDir: dir, administrator })).rejects.toThrow(
-      /no account yet/,
-    );
+    await expect(recoverPairing({ dataDir: dir, administrator })).rejects.toThrow(/no account yet/);
   });
 
-  it('reaches a server listening on a Unix socket', async () => {
-    const sock = join(dir, 'pair.sock');
-    const dir2 = mkdtempSync(join(tmpdir(), 'patch-pair-sock-'));
-    const built = await buildAll({ logger: false, dataDir: dir2, internalToken: 'x'.repeat(32) });
-    await built.app.listen({ path: sock });
-    try {
-      const out = await pairNewSurface({
-        baseUrl: `unix:${sock}`,
-        dataDir: dir2,
-        publicUrl: 'https://patch.example.com',
-      });
-      expect(out.createdAccount).toBe(true);
-      expect(parsePairingUri(out.uri).server).toBe('https://patch.example.com');
-    } finally {
-      await built.app.close();
-      rmSync(dir2, { recursive: true, force: true });
-    }
+  it('says nothing to a program that takes the port of a server that stopped', async () => {
+    const { port } = new URL(base);
+    await close();
+    let asked = 0;
+    const squatter = createServer((_req, res) => {
+      asked += 1;
+      res.end('{}');
+    });
+    await new Promise<void>((r) => squatter.listen(Number(port), '127.0.0.1', r));
+    close = () => new Promise((r) => squatter.close(() => r()));
+    vi.stubEnv('PORT', port);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const opts = { dataDir: dir, publicUrl: 'https://patch.example.com' };
+    await expect(pairNewSurface(opts)).rejects.toThrow(/no Patch server is answering/);
+    await expect(recoverPairing({ ...opts, administrator })).rejects.toThrow(
+      /no Patch server is answering/,
+    );
+    expect(asked).toBe(0);
   });
 
   it('opens another code later, and leaves no credential in the data folder', async () => {
-    const pair = () =>
-      pairNewSurface({ baseUrl: base, dataDir: dir, publicUrl: 'https://patch.example.com' });
+    const pair = () => pairNewSurface({ dataDir: dir, publicUrl: 'https://patch.example.com' });
     await pair();
     // As an earlier release left it.
     writeFileSync(join(dir, 'admin.credential'), 'kept', { mode: 0o600 });
@@ -158,7 +158,6 @@ describe('pairNewSurface', () => {
     });
     expect(res.status).toBe(200);
     const out = await pairNewSurface({
-      baseUrl: base,
       dataDir: dir,
       publicUrl: 'https://patch.example.com',
     });
@@ -168,7 +167,6 @@ describe('pairNewSurface', () => {
 
   it('writes http origins as such so a scanner does not assume https', async () => {
     const out = await pairNewSurface({
-      baseUrl: base,
       dataDir: dir,
       publicUrl: 'http://192.168.1.20:3000',
     });

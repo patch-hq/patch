@@ -116,11 +116,11 @@ test('a secret left out of the arguments is read from stdin, and none there is a
   assert.match(warned, /can be read by other users/);
 });
 
-test('a redirect is an error, so the local-admin secret never follows one', async () => {
+test('a redirect is an error, so a sign-in never follows one', async () => {
   const reached: string[] = [];
   const servers = [307, 200].map((status) =>
     createServer((req, res) => {
-      reached.push(`${status} ${String(req.headers['x-patch-local-admin'])}`);
+      reached.push(`${status} ${String(req.headers.authorization)}`);
       res.writeHead(status, status === 307 ? { location: urlOf(servers[1]!) } : {}).end('{}');
     }),
   );
@@ -129,9 +129,9 @@ test('a redirect is an error, so the local-admin secret never follows one', asyn
   await Promise.all(servers.map((s) => new Promise<void>((r) => s.listen(0, '127.0.0.1', r))));
   try {
     const serverUrl = new URL(urlOf(servers[0]!)).origin;
-    const rest = new RestClient({ serverUrl, bearer: null, localSecret: 'sealed' });
-    await assert.rejects(rest.post('/api/auth/account', {}), { status: 307 });
-    assert.deepEqual(reached, ['307 sealed']);
+    const rest = new RestClient({ serverUrl, bearer: 'sealed' });
+    await assert.rejects(rest.post('/api/chats', {}), { status: 307 });
+    assert.deepEqual(reached, ['307 Bearer sealed']);
   } finally {
     for (const s of servers) s.close();
   }

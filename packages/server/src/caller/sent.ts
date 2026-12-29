@@ -219,3 +219,5 @@ export const settingsReadBy = (
 /** The cut of those a kind of surface is held to, and the same for a chat's row. */
 export const settingsSentTo = (caller: KnownCaller) => givenTo(caller)?.settings;
 export const chatRowSentTo = (caller: KnownCaller) => givenTo(caller)?.chatRow;
+export const hostRowSentTo = (caller: KnownCaller) => (row: AuthOkHost) =>
+  givenTo(caller) ? hostRow(row) : row;

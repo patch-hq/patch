@@ -45,7 +45,7 @@ function setup(hostOnline = true) {
   const calls = registerAudioRelayRoute(app as never, {
     logger: { warn() {}, info() {}, error() {} } as never,
     router,
-    verifyToken: async () => ({ sessionId: 'x' }),
+    verifyToken: async () => ({ sessionId: 'x', chatId: 'c1' }),
     hostLink: {
       isOnline: () => hostOnline,
       sendTo: () => {},

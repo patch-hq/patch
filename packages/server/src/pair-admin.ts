@@ -1,5 +1,5 @@
 // The server administrator's way to pair a first device (spec/11 § Pairing the
-// first device): ask the RUNNING server, over its loopback address, for a
+// first device): ask the RUNNING server, over its local socket, for a
 // pairing code. The first call also makes the account, so a freshly installed
 // server needs no other tool.
 //
@@ -7,20 +7,16 @@
 // secret (spec/10 § Local credentials).
 
 import { rmSync } from 'node:fs';
-import { request } from 'node:http';
 import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { encodePairingUri } from '@patch/wire';
+import { askLocalServer } from '@patch/wire/local-server';
 import { askAdministrator, type AdministratorsFolder } from './administrator.js';
 import type { LeftByRecovery } from './left-by-recovery.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from './local-admin.js';
 
 export interface PairAdminOptions {
-  /**
-   * The running server, as this host reaches it (`http://127.0.0.1:3970`), or
-   * `unix:/run/patch/server.sock` for a server listening on a Unix socket.
-   */
-  baseUrl: string;
+  /** The running server's data folder, where its local socket is. */
   dataDir: string;
   /**
    * Where the new device will reach the server (`https://patch.example.com`).
@@ -58,64 +54,30 @@ const LABEL = 'server-admin';
 const NO_APP_LEFT =
   'If you have no app left to use, run this again with --recover: it takes every device and computer off the account, then pairs one app.';
 
-async function call<T>(
-  baseUrl: string,
-  path: string,
-  body: unknown,
-  auth: Record<string, string>,
-): Promise<{ status: number; json: T }> {
-  const headers = { 'content-type': 'application/json', ...auth };
-  if (baseUrl.startsWith('unix:')) {
-    const socketPath = baseUrl.slice('unix:'.length);
-    return new Promise((resolve, reject) => {
-      const req = request({ socketPath, path, method: 'POST', headers }, (res) => {
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', (c: string) => (text += c));
-        res.on('end', () => {
-          try {
-            resolve({ status: res.statusCode ?? 0, json: JSON.parse(text) as T });
-          } catch (err) {
-            reject(err);
-          }
-        });
-      });
-      req.on('error', reject);
-      req.end(JSON.stringify(body));
-    });
-  }
-  const res = await fetch(`${baseUrl}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, json: (await res.json()) as T };
-}
-
 /** Makes the account, unless there is one. Its first sign-in is ended: the administrator keeps none. */
-async function makeAccount(baseUrl: string, secret: Record<string, string>): Promise<boolean> {
+async function makeAccount(dataDir: string, headers: Record<string, string>): Promise<boolean> {
   const { publicKey } = generateUserKeypair();
-  const made = await call<{ credential?: string; surfaceId?: string }>(
-    baseUrl,
+  const made = await askLocalServer<{ credential?: string; surfaceId?: string }>(
+    dataDir,
     '/api/auth/account',
     {
-      clientType: 'surface-cli',
-      deviceId: `${LABEL}:${publicKey}`,
-      devicePublicKey: publicKey,
-      label: LABEL,
+      body: {
+        clientType: 'surface-cli',
+        deviceId: `${LABEL}:${publicKey}`,
+        devicePublicKey: publicKey,
+        label: LABEL,
+      },
+      headers,
     },
-    secret,
   );
   if (made.status === 409) return false;
   if (made.status !== 200) {
     throw new Error(`making the account failed: ${made.status} ${JSON.stringify(made.json)}`);
   }
-  const ended = await call<unknown>(
-    baseUrl,
-    '/api/auth/revoke',
-    { id: made.json.surfaceId },
-    { authorization: `Bearer ${made.json.credential}` },
-  );
+  const ended = await askLocalServer<unknown>(dataDir, '/api/auth/revoke', {
+    body: { id: made.json.surfaceId },
+    headers: { authorization: `Bearer ${made.json.credential}` },
+  });
   if (ended.status !== 200) {
     throw new Error(
       `ending its first sign-in failed: ${ended.status} ${JSON.stringify(ended.json)}`,
@@ -127,10 +89,11 @@ async function makeAccount(baseUrl: string, secret: Record<string, string>): Pro
 export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminResult> {
   // Where earlier releases kept the administrator's credential.
   rmSync(join(opts.dataDir, 'admin.credential'), { force: true });
-  const secret = { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) };
-  const open = () => call<Opened>(opts.baseUrl, '/api/auth/local/pair', {}, secret);
+  const headers = { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) };
+  const open = () =>
+    askLocalServer<Opened>(opts.dataDir, '/api/auth/local/pair', { body: {}, headers });
   let started = await open();
-  const createdAccount = started.status === 409 && (await makeAccount(opts.baseUrl, secret));
+  const createdAccount = started.status === 409 && (await makeAccount(opts.dataDir, headers));
   if (createdAccount) started = await open();
   if (started.json.error === 'needs_app') {
     throw new Error(`${started.json.message} ${NO_APP_LEFT}`);
@@ -145,11 +108,13 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
 export async function recoverPairing(
   opts: PairAdminOptions & { administrator?: AdministratorsFolder },
 ): Promise<PairAdminResult & Recovered> {
-  const started = await call<Opened & Recovered>(
-    opts.baseUrl,
+  const started = await askLocalServer<Opened & Recovered>(
+    opts.dataDir,
     '/api/auth/local/recover',
-    { code: askAdministrator(opts.administrator) },
-    { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
+    {
+      body: { code: askAdministrator(opts.administrator) },
+      headers: { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
+    },
   );
   return {
     ...codeFrom(started, opts.publicUrl),

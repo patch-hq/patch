@@ -76,8 +76,6 @@ export interface HealthzResponse {
   loopLag: LoopLagSummary;
   /** A host's `/healthz` only: why it is not dialling its server, when it refuses the address it was given. */
   serverRefused?: string;
-  /** A server's only, when asked with a `challenge`: `localServerProof` of it (`@patch/auth`). */
-  proof?: string;
 }
 
 // ---------------------------------------------------------------------------
