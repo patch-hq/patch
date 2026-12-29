@@ -45,9 +45,7 @@ describe('the device key', () => {
     expect(await devicePublicKey()).toBe(PUBLIC);
     expect(verifies(await signWithDeviceKey('proof'), PUBLIC)).toBe(true);
 
-    expect(JSON.stringify({ ...localStorage })).not.toContain(b64(seed));
-    // Not empty: a desktop shell would carry an old sign-in over this one.
-    expect(localStorage.getItem(PLACE)).toBe('indexeddb');
+    expect(localStorage.getItem(PLACE)).toBeNull();
     const [key] = (await readable()) as { privateKey: CryptoKey }[];
     expect(key!.privateKey.extractable).toBe(false);
     await expect(webcrypto.subtle.exportKey('pkcs8', key!.privateKey)).rejects.toThrow();
@@ -72,7 +70,7 @@ describe('the device key', () => {
 
   it.each([
     ['on plain http', () => vi.stubGlobal('crypto', { getRandomValues: () => seed })],
-    ['in a desktop shell that has yet to move to its own origin', () => vi.stubGlobal('patch', {})],
+    ['in the desktop app, whose shell has to read it', () => vi.stubGlobal('patch', {})],
     [
       'in a browser without Ed25519',
       () =>
