@@ -338,10 +338,7 @@ jobs:
           PATCH_REAL_DESKTOP=1 PATCH_TEST_DESKTOP_BINARY="$APP/Contents/MacOS/Patch" \
             node --test packages/desktop/scripts/single-instance.test.cjs
       - name: Size budget
-        # Installed ~950 MB once (the host carried twice, every platform's native
-        # modules). The budget is a ceiling above the measured size; lower it when
-        # the app shrinks, never raise it to get a release through.
-        run: node scripts/check-app-size.mjs "$RUNNER_TEMP/app/Patch.app" 640
+        run: node scripts/check-app-size.mjs "$RUNNER_TEMP/app/Patch.app" mac
       - name: The disk image opens as the install window
         run: |
           set -euo pipefail
