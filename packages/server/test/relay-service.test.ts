@@ -3,14 +3,15 @@
 // pairing code carries.
 
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import WebSocket from 'ws';
 import { RelayClient } from '@patch/relay';
 import { createRelayServer as createRelay, type RelayServerHandle } from '@patch/relay/server';
+import type * as Auth from '@patch/auth';
 import { generateUserKeypair } from '@patch/auth';
 import {
   decode,
@@ -24,6 +25,27 @@ import { RELAY_PRE_SIGN_IN_BYTES } from '../src/edge/index.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
 import { RelayService } from '../src/relay-service.js';
 import { RELAY_KEY, openServerSecrets } from '../src/server-secrets.js';
+import { publishHostBuild, releaseSigner, type ReleaseSigner } from './helpers/signed-release.js';
+
+// A server trusts one signer, the project. Here that is the one this test signs with.
+const trusted = vi.hoisted(() => ({ publicKey: '' }));
+vi.mock('@patch/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof Auth>();
+  return {
+    ...actual,
+    verifyRelease: (manifest: Uint8Array, signature: string) =>
+      actual.verifyRelease(manifest, signature, trusted.publicKey),
+  };
+});
+
+let signerDir: string;
+let signer: ReleaseSigner;
+beforeAll(() => {
+  signerDir = mkdtempSync(join(tmpdir(), 'patch-relay-signer-'));
+  signer = releaseSigner(signerDir);
+  trusted.publicKey = signer.publicKey;
+});
+afterAll(() => rmSync(signerDir, { recursive: true, force: true }));
 
 let dir: string;
 let downloads: string;
@@ -50,14 +72,7 @@ beforeEach(async () => {
   // A published host build, which a join command is only given for. Outside the
   // data folder, which holds nothing but the account layout.
   downloads = mkdtempSync(join(tmpdir(), 'patch-relay-downloads-'));
-  writeFileSync(
-    join(downloads, 'host-latest.json'),
-    JSON.stringify({ version: '1.2.3', artifacts: [] }),
-  );
-  writeFileSync(
-    join(downloads, 'release-mirror.json'),
-    JSON.stringify({ tag: 'dev-1.2.3', version: '1.2.3', mirroredAt: '2026-12-01T00:00:00Z' }),
-  );
+  await publishHostBuild(downloads, signer);
   process.env['PATCH_DOWNLOADS_DIR'] = downloads;
   relay = await createRelay({ port: 0, host: '127.0.0.1' });
   service = new RelayService({
