@@ -43,16 +43,19 @@ describe('media links', () => {
     };
 
     const hostLink = new InProcessHostLink();
-    const send = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId: string, event: WireEvent): boolean => {
-      const sent = send(surfaceId, event);
+    const sendTo = hostLink.sendTo.bind(hostLink);
+    hostLink.sendTo = (hostId: string, surfaceId: string, event: WireEvent): boolean => {
+      const sent = sendTo(hostId, surfaceId, event);
       if (event.type === 'patch.attachment.store_request') {
-        void hostLink.emit({
-          type: 'patch.attachment.store_response',
-          requestId: event.requestId,
-          ok: true,
-          path: `/tmp/${event.id}`,
-        });
+        void hostLink.emit(
+          {
+            type: 'patch.attachment.store_response',
+            requestId: event.requestId,
+            ok: true,
+            path: `/tmp/${event.id}`,
+          },
+          hostId,
+        );
       }
       return sent;
     };
