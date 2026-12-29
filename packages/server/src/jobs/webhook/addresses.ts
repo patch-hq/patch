@@ -7,20 +7,10 @@
 
 import { needsPerson } from '@patch/wire';
 import type { ChangedBy, OutsideAccess } from '@patch/wire/jobs';
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
+import { writeJsonDurable } from '../../account-data.js';
 import type { Job, JobTriggerInput } from '../types.js';
 import type { Subscription, SubscriptionStore } from './subscriptions.js';
 import { heldBy, type AddressSecrets } from './address-secrets.js';
@@ -103,16 +93,28 @@ export class AddressStore {
         );
       }
     }
+    if (secrets.problem !== undefined)
+      logger.error({ problem: secrets.problem }, 'address secrets');
     for (const file of this.cache.values()) {
       const until = this.windows.get(file.id);
+      // Earlier releases kept the secrets in this file. One found there is the newest, and moves out now.
+      const plain = heldBy(file);
       const address = {
-        ...secrets.join(file),
+        ...file,
+        ...(plain ?? secrets.get(file.id)),
         ...(until !== undefined ? { handshakeUntil: until } : {}),
       };
       this.cache.set(address.id, address);
+      if (!plain) continue;
+      try {
+        this.write(address);
+      } catch (err) {
+        logger.error(
+          { id: file.id, err: (err as Error).message },
+          'address: its secret stays in plain in its file',
+        );
+      }
     }
-    if (secrets.problem !== undefined)
-      logger.error({ problem: secrets.problem }, 'address secrets');
   }
 
   /** Why this address's secret cannot be had, when it needs one and the locked ones are unreadable. */
@@ -264,22 +266,13 @@ export class AddressStore {
     return true;
   }
 
+  /** The secrets are locked first, so a stop in between loses none that the file held. */
   private write(address: WebhookAddress): void {
     assertValidAddressId(address.id);
-    const path = join(this.dir, `${address.id}.json`);
-    const tmp = `${path}.tmp-${process.pid}-${this.nowMs()}`;
     this.secrets.set(address.id, heldBy(address));
-    const { handshakeUntil, ...held } = address;
+    const { handshakeUntil, secret: _secret, previousSecret: _previous, ...file } = address;
     this.windows.set(address.id, handshakeUntil);
-    const file = JSON.stringify(held, null, 2);
-    writeFileSync(tmp, file, { encoding: 'utf8', mode: 0o600 });
-    const fd = openSync(tmp, 'r+');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tmp, path);
+    writeJsonDurable(join(this.dir, `${address.id}.json`), file);
   }
 }
 

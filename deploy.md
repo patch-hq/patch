@@ -266,7 +266,7 @@ systemctl --user restart patch-server
 ## Going back past the sealed secrets release
 
 The release that added the sealed secrets store (`data/server-secrets.json`,
-protocol 21) keeps every plain secret file beside the sealed one, so the release
+protocol 21) keeps the server's own plain secret files beside the sealed one, so the release
 before it can be put back by hand on the same data. The order matters: the server
 first, then each computer.
 
@@ -276,6 +276,9 @@ What the older release does not know about:
   restricted, when the server goes forward again.
 - A restricted subscription WOULD run with no restriction. Delete them first (below).
 - New settings are ignored.
+- Webhook secrets. Releases before dev-1.1.4308 look for them in plain, where they
+  no longer are: those webhooks refuse every request until each secret is entered
+  again.
 
 On the server (for a system service, as root: put `sudo` before `patch-server`
 and use `/var/lib/patch-server` and `systemctl` without `--user`):
