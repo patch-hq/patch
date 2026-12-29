@@ -287,6 +287,46 @@ describe('SideThreadsPanel', () => {
     expect(screen.getByTestId('stp-draft-composer')).toHaveValue('why?');
   });
 
+  it('stays at the newest message, leaves a reader who scrolled up alone, and shows what was just sent', async () => {
+    const thread = {
+      branchId: 'c1-b1',
+      parentBranchId: 'c1-b0',
+      forkFromSeq: 4,
+      label: 'side 1',
+      createdAt: 1,
+      sideThread: true,
+    };
+    const say = (...said: string[]): void => {
+      vi.mocked(api.getChatHistory).mockResolvedValue({
+        events: said.map((content, i) => ({ seq: 10 + i, role: 'assistant', content })),
+      });
+      act(() => seedBranches('c1', [thread]));
+    };
+    say('one');
+    openExistingSideThread('c1', 'c1-b1');
+    renderPanel('c1');
+    await screen.findByText('one');
+    // jsdom lays nothing out: a tall transcript in a short panel.
+    const stream = screen.getByTestId('stp-stream-c1-b1');
+    Object.defineProperty(stream, 'scrollHeight', { configurable: true, value: 2000 });
+    Object.defineProperty(stream, 'clientHeight', { configurable: true, value: 500 });
+
+    say('one', 'two');
+    await screen.findByText('two');
+    expect(stream.scrollTop).toBe(2000);
+
+    stream.scrollTop = 100;
+    fireEvent.scroll(stream);
+    say('one', 'two', 'three');
+    await screen.findByText('three');
+    expect(stream.scrollTop).toBe(100);
+
+    fireEvent.change(screen.getByTestId('stp-composer-c1-b1'), { target: { value: 'mine' } });
+    fireEvent.click(screen.getByTestId('stp-send-c1-b1'));
+    await screen.findByTestId('stp-unsent');
+    expect(stream.scrollTop).toBe(2000);
+  });
+
   it('"Send back to chat" is disabled once sentBack is true', async () => {
     seedBranches('c1', [
       {
