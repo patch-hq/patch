@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../src/http/create-server.js';
 import {
-  peerIsHere,
   peerOf,
   RELAY_DEVICE_HEADER,
   RELAY_MARKER,
@@ -25,7 +24,7 @@ describe('peerOf', () => {
   it('ignores forged forwarding headers from a loopback peer when no proxy is trusted', () => {
     const peer = peerOf('127.0.0.1', FORGED, 'none');
     expect(peer).toEqual({ address: '127.0.0.1', kind: 'proxy' });
-    expect(peerIsHere(peer)).toBe(false);
+    expect(peer.here).toBeUndefined();
   });
 
   it('believes only the header the setting names, and only its last hop', () => {
@@ -58,17 +57,24 @@ describe('peerOf', () => {
       address: 'relay',
       kind: 'relay',
     });
-    expect(peerIsHere(peerOf('127.0.0.1', headers, 'none'))).toBe(false);
+    expect(peerOf('127.0.0.1', headers, 'none').here).toBeUndefined();
   });
 
   it('a marker that is not this process’s is not the relay', () => {
     const forged = { [RELAY_MARKER.name]: 'x'.repeat(RELAY_MARKER.value.length) };
-    expect(peerOf('127.0.0.1', forged, 'none')).toEqual({ address: '127.0.0.1', kind: 'direct' });
+    expect(peerOf('127.0.0.1', forged, 'none')).toEqual({
+      address: '127.0.0.1',
+      kind: 'direct',
+      here: true,
+    });
   });
 
-  it('a loopback peer with no proxy in between is here', () => {
-    expect(peerIsHere(peerOf('127.0.0.1', {}, 'x-forwarded-for'))).toBe(true);
-    expect(peerIsHere(peerOf(undefined, {}, 'none'))).toBe(false);
+  it('a peer on this machine with no proxy in between is here, at whichever of its addresses', () => {
+    expect(peerOf('127.0.0.1', {}, 'x-forwarded-for').here).toBe(true);
+    expect(peerOf(undefined, {}, 'none').here).toBe(true);
+    expect(peerOf('203.0.113.5', {}, 'none', '203.0.113.5').here).toBe(true);
+    expect(peerOf('203.0.113.5', {}, 'none', '203.0.113.6').here).toBeUndefined();
+    expect(peerOf('203.0.113.5', FORGED, 'none', '203.0.113.5').here).toBeUndefined();
   });
 });
 

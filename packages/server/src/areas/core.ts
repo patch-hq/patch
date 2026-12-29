@@ -24,6 +24,7 @@ import { lookupIp } from '../ip-geo.js';
 import { registerCallerAuthority } from '../caller/authority.js';
 import type { InternalCallers } from '../caller/caller.js';
 import { registerChatIdCheck } from '../chat-id.js';
+import { localAdminToken } from '../local-admin.js';
 import type { SealedStore } from '../sealed-store.js';
 import { openServerSecrets } from '../server-secrets.js';
 import { openStore, type Store } from '../store.js';
@@ -79,7 +80,11 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const registry = opts.registry ?? Registry.load(serverDir, secrets);
 
   // Before any route is registered: it admits or refuses every request, and checks each route is in its table.
-  const internalCallers = registerCallerAuthority(app, registry);
+  const internalCallers = registerCallerAuthority(
+    app,
+    registry,
+    opts.dataDir ? localAdminToken(secrets) : undefined,
+  );
   registerChatIdCheck(app);
 
   // A data folder still in the old flat layout is moved over before anything opens a file.

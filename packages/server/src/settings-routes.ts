@@ -10,7 +10,6 @@
 import { realMcpOAuthOps, type McpOAuthOps, type McpOAuthPending } from './mcp-oauth.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { peerIsHere } from './edge/index.js';
 import { z } from 'zod';
 import {
   AccountStrategy,
@@ -318,8 +317,9 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       const who = parsedBody.data;
       sweep();
       const signInId = randomUUID();
-      // Anywhere but this machine, `localhost` in the person's browser is not this server.
-      if (!peerIsHere(req.peer)) {
+      // Anywhere but this machine, `localhost` in the person's browser is not this server. No browser
+      // dials the Unix socket, so what arrives by it is a proxy.
+      if (!req.peer.here || req.peer.address === 'unix') {
         const started = startClaudeSignIn();
         signIns.set(signInId, { verifier: started.verifier, state: started.state, at: now() });
         return reply.code(200).send({ signInId, url: started.url, mode: 'code' });

@@ -7,7 +7,6 @@ import type { ChatMove } from '../chat-rehome.js';
 import { removalRefusal } from '../host-addressing.js';
 import { registerAuthRoutes, type AuthRoutesHandle } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
-import { localAdminToken } from '../local-admin.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { signedTag } from '../release-channel.js';
 import { readServedRelease, releaseCheckProblem } from '../release-mirror.js';
@@ -51,7 +50,6 @@ export function buildAuthArea(
       if (await core.chatState.open(SPECIAL_THREAD_IDS.manager)) return;
       await deps.rehome({ chatId: SPECIAL_THREAD_IDS.manager, toHostId: hostId });
     },
-    ...(opts.dataDir ? { localAdminToken: localAdminToken(core.secrets) } : {}),
     presence,
     speechEngines: devices.speechEngines,
     ...(opts.relay ? { relay: opts.relay } : {}),
