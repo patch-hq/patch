@@ -104,6 +104,7 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   },
   'computer.diagnostics': { computer: 'h1', what: 'w' },
   'computer.clean': { computer: 'h1' },
+  'computer.session-history': { computer: 'h1', scope: 'archived' },
   'account.accounts': { backend: 'claude', change: 'c' },
   'account.keys': { key: 'k', change: 'c' },
   'account.settings': { changes: [{ path: 'timezone', value: 'UTC' }] },

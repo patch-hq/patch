@@ -42,6 +42,7 @@ import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { ReportProblem } from './ReportProblemSection';
 import { ScreensSection } from './devices/Screens';
 import { ServerInfoRows, ServerMoveRow } from './ServerSection';
+import { SessionHistory } from './SessionHistoryRows';
 import { TvSection } from './devices/Tv';
 import { TtsElevenLabsModel, TtsVoice } from './SpokenSpeech';
 import {
@@ -85,6 +86,7 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'notifications-os-blocked': NotificationsBlocked,
   'background-account-select': BackgroundAccount,
   'small-job-models-input': SmallJobModels,
+  'session-history': SessionHistory,
   'sensitive-allowances': Allowances,
   'read-aloud-voice': ReadAloudVoice,
   'read-aloud-rate': ReadAloudSpeed,

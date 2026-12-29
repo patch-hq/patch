@@ -26,7 +26,7 @@ import {
   type PromptEntry,
   type WireEvent,
 } from '@patch/wire';
-import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
+import { DEFAULT_MANAGER_PROMPT, SESSION_HISTORY_PROTOCOL } from '@patch/wire';
 import {
   SettingsError,
   SharedSettingsService,
@@ -672,6 +672,31 @@ describe('SharedSettingsService', () => {
     svc.update({ sensitiveActions: 'always' }, { person: true });
     expect(told).toEqual({ '20': false, '21': false, '22': true });
     expect(svc.current().agentsControlChats).toBe(true);
+  });
+
+  it('a host below the session-history protocol is sent no archivedSessionHistoryDays, which it would refuse', () => {
+    const told: Record<string, boolean> = {};
+    const svc: SharedSettingsService = new SharedSettingsService({
+      hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
+      dataDir: dir,
+      keyStore: memoryKeyStore(dir),
+      sendToHost: (hostId, event) => {
+        if (event.type === 'settings.snapshot') {
+          told[hostId] = 'archivedSessionHistoryDays' in event.settings;
+        }
+      },
+      hostProtocol: (id) => Number(id),
+      onlineHostIds: () => [String(SESSION_HISTORY_PROTOCOL - 1), String(SESSION_HISTORY_PROTOCOL)],
+      broadcast: () => undefined,
+      keyCheckFetch: providerAnswers(200),
+    });
+    svc.update({ archivedSessionHistoryDays: 30 }, { person: true });
+    expect(told).toEqual({
+      [SESSION_HISTORY_PROTOCOL - 1]: false,
+      [SESSION_HISTORY_PROTOCOL]: true,
+    });
+    expect(svc.current().archivedSessionHistoryDays).toBe(30);
   });
 
   it('a connecting host is sent the snapshot and asked for nothing: it holds no provider key', () => {

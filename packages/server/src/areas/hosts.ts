@@ -7,6 +7,7 @@ import { senderOf } from '../caller/caller.js';
 import { hostRowSentTo } from '../caller/sent.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
+import { registerSessionHistoryRoutes } from '../session-history-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
 import { registerHostFilesRoutes } from '../host-files-routes.js';
 import { removalRefusal } from '../host-addressing.js';
@@ -248,6 +249,13 @@ export function buildHostsArea(
   const hostFiles = registerHostFilesRoutes(app, {
     refuseAway,
     logger: log.child({ component: 'host-files-routes' }),
+    registry,
+    hostLink,
+    idGenerator,
+  });
+  registerSessionHistoryRoutes(app, {
+    refuseAway,
+    logger: log.child({ component: 'session-history-routes' }),
     registry,
     hostLink,
     idGenerator,

@@ -41,6 +41,7 @@ import { ClaudeSettingsEditor, ProviderOwnSettings } from './ProviderSettingsGro
 import { ReportProblemGroups } from './ReportProblemGroups.js';
 import { ConnectionRows } from './ConnectionRows.js';
 import { ServerInfoRows, ServerMoveRow } from './ServerRows.js';
+import { SessionHistoryRow } from './SessionHistoryRows.js';
 import { ProviderKeysRows } from './ServicesRows.js';
 import { ShortcutsGroups } from './ShortcutsGroups.js';
 import { SpeakersRows } from './SpeakersRows.js';
@@ -86,6 +87,7 @@ export const CUSTOM_ROWS = {
 
   'background-account-select': BackgroundAccountRow,
   'small-job-models-input': SmallJobModelsRow,
+  'session-history': SessionHistoryRow,
   'group-sort-select': GroupSortRow,
   'sensitive-allowances': { group: AllowancesGroup },
 

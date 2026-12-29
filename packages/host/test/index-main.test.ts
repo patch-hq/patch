@@ -2191,6 +2191,78 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
+  // spec/02 § Session history: the same startup step as the old-chat cleanup clears the provider data of chats
+  // archived for `archivedSessionHistoryDays`, whether or not the chat cleanup itself is on.
+  describe('startup clear of archived chats’ session history', () => {
+    const DAY_MS = 24 * 3_600_000;
+    async function withArchivedChat(archivedDaysAgo: number, archivedSessionHistoryDays: number) {
+      const boot = await bootMain();
+      try {
+        await boot.fakeServer.waitForAuthed();
+        const chatId = await boot.ready.daemon.spawner.spawn({
+          folder: makeFolder(),
+          model: 'claude-opus-5',
+        });
+        const state = boot.ready.daemon.chatState.loaded(chatId)!;
+        Object.assign(state, {
+          status: 'archived',
+          archivedAt: Date.now() - archivedDaysAgo * DAY_MS,
+        });
+        const transcripts = join(boot.home, 'chats', chatId, 'claude', 'projects', '-work');
+        mkdirSync(transcripts, { recursive: true });
+        writeFileSync(join(transcripts, 's.jsonl'), 'x'.repeat(100));
+        boot.fakeServer.send({
+          type: 'settings.snapshot',
+          hostId: 'd1',
+          version: 46,
+          settings: {
+            ...DEFAULT_SHARED_SETTINGS,
+            cleanupPeriodDays: 0,
+            archivedSessionHistoryDays,
+          },
+          secrets: { claude: [], codex: [], providerKeys: {} },
+        } as WireEvent);
+        return { boot, transcripts };
+      } catch (err) {
+        await boot.cleanup();
+        throw err;
+      }
+    }
+
+    it('clears a chat archived longer than the setting, leaving Patch’s record', async () => {
+      const { boot, transcripts } = await withArchivedChat(10, 5);
+      try {
+        await waitFor(() => !existsSync(transcripts));
+        expect(readdirSync(join(boot.home, 'chats')).length).toBe(1);
+      } finally {
+        await boot.cleanup();
+      }
+    }, 30_000);
+
+    it('leaves a chat archived for less than the setting', async () => {
+      const { boot, transcripts } = await withArchivedChat(1, 5);
+      try {
+        // The snapshot's other parts apply in the same step; wait for one of them, then look.
+        await waitFor(() => existsSync(join(boot.home, 'host.json')));
+        await new Promise((r) => setTimeout(r, 300));
+        expect(existsSync(transcripts)).toBe(true);
+      } finally {
+        await boot.cleanup();
+      }
+    }, 30_000);
+
+    it('clears nothing when the setting is 0 (forever)', async () => {
+      const { boot, transcripts } = await withArchivedChat(3000, 0);
+      try {
+        await waitFor(() => existsSync(join(boot.home, 'host.json')));
+        await new Promise((r) => setTimeout(r, 300));
+        expect(existsSync(transcripts)).toBe(true);
+      } finally {
+        await boot.cleanup();
+      }
+    }, 30_000);
+  });
+
   it('does not start a speech engine whose key is missing, says so, and applies the rest', async () => {
     const boot = await bootMain({}, { hostJson: { speechBackend: undefined } });
     try {
