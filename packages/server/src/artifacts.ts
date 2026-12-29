@@ -10,11 +10,8 @@
 //   2. `GET /api/chats/:chatId/artifact/:artifactId` — serves the stored page.
 //      Who may open it is `artifact-links.ts`'s call; `serveContent` sandboxes
 //      it into an opaque origin.
-//   3. Per-artifact key-value storage. An opaque origin makes `localStorage`
-//      throw, so the served page gets a shim (`http/content-shim.ts`) that replaces
-//      `localStorage` with a synchronous in-page map, hydrated from the state
-//      the server inlines at serve time and written back through
-//      `PUT .../storage` (same query the page was opened with).
+//   3. Per-artifact key-value storage (`artifact-storage.ts`), which stands in for the page's
+//      `localStorage`.
 //   4. A page's live side (`artifact-live.ts`): `GET .../live` tells an open page what
 //      changed, `POST .../ui` keeps its state, and `POST .../action` takes what was done on it
 //      from the surface that shows it, never from the page.
@@ -24,7 +21,6 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  renameSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -38,6 +34,7 @@ import {
   artifactPath,
   artifactTabPath,
   createArtifactLinks,
+  refusalCode,
   type LinkQuery,
 } from './artifact-links.js';
 import type { ArtifactLibrary } from './artifact-library.js';
@@ -52,8 +49,10 @@ import {
   type ArtifactLive,
   type LiveEvent,
 } from './artifact-live.js';
+import { readArtifactStorage, registerArtifactStorageRoutes } from './artifact-storage.js';
 import { serveContent, type Content } from './http/content.js';
 import { injectIntoHead, liveShim, storageShim } from './http/content-shim.js';
+import { pageCors } from './http/page-cors.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { createMediaLinks } from './media-links.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
@@ -89,9 +88,6 @@ export interface ArtifactRoutesDeps {
   voiceTrustedDevices: () => readonly string[];
 }
 
-/** Ceiling on one artifact's stored key-value state (serialised JSON). */
-const MAX_STORAGE_BYTES = 512 * 1024;
-
 /** Keeps a quiet stream open through a proxy, and is when a link that has ended since is noticed. */
 const LIVE_BEAT_MS = 25_000;
 
@@ -108,24 +104,6 @@ addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artif
 if(window.navigation){nav();navigation.addEventListener('navigatesuccess',nav)}
 })();</script>`;
 
-function refusalCode(refused: 'unauthenticated' | 'expired' | 'revoked'): string {
-  return refused === 'unauthenticated' ? refused : `link_${refused}`;
-}
-
-const storageFileIn = (dir: string, chatId: string, artifactId: string): string =>
-  join(dir, chatId, `${artifactId}.storage.json`);
-
-/** What a page has saved, `{}` when nothing. A malformed store is a loud failure, not an empty
- * page: serving `{}` would let the next write overwrite the user's saved state. */
-export function readArtifactStorage(
-  dir: string,
-  chatId: string,
-  artifactId: string,
-): Record<string, string> {
-  const f = storageFileIn(dir, chatId, artifactId);
-  return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Record<string, string>) : {};
-}
-
 /** Whether the server holds a page or file under this id. */
 export const artifactPublished = (dir: string, chatId: string, artifactId: string): boolean =>
   existsSync(join(dir, chatId, `${artifactId}.html`)) ||
@@ -134,22 +112,13 @@ export const artifactPublished = (dir: string, chatId: string, artifactId: strin
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
   const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);
 
-  const storageFile = (chatId: string, artifactId: string): string =>
-    storageFileIn(deps.artifactsDir, chatId, artifactId);
-  const readStorage = (chatId: string, artifactId: string): Record<string, string> =>
-    readArtifactStorage(deps.artifactsDir, chatId, artifactId);
-
-  const artifactExists = (chatId: string, artifactId: string): boolean =>
-    artifactPublished(deps.artifactsDir, chatId, artifactId);
+  const published = (chatId: string, artifactId: string): boolean =>
+    ID_RE.test(artifactId) && artifactPublished(deps.artifactsDir, chatId, artifactId);
   createMediaLinks(deps.linkSecret).registerRoutes(app, links);
   registerLibraryRoutes(app, { ...deps, links });
   const forOwner = (caller: Caller): boolean =>
     !('surfaceId' in caller) || speaksForOwner(caller, deps.voiceTrustedDevices());
-  links.registerRoutes(
-    app,
-    (chatId, artifactId) => ID_RE.test(artifactId) && artifactExists(chatId, artifactId),
-    forOwner,
-  );
+  links.registerRoutes(app, published, forOwner);
 
   const unsub = deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
     if (event.type !== 'patch.artifact.publish_request') return;
@@ -311,7 +280,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     const writes = access.scope !== 'read';
     const shim =
       storageShim({
-        state: readStorage(chatId, artifactId),
+        state: readArtifactStorage(deps.artifactsDir, chatId, artifactId),
         url: writes ? `${artifactPath(chatId, artifactId)}/storage` : null,
       }) +
       liveShim({
@@ -328,74 +297,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     });
   });
 
-  // The page runs in an opaque origin, so its fetches are cross-origin: answer
-  // the (unauthenticated-by-origin, signed-by-query) calls with open CORS.
-  const storageCors = (reply: { header: (k: string, v: string) => unknown }): void => {
-    reply.header('access-control-allow-origin', '*');
-    reply.header('access-control-allow-methods', 'GET, PUT, POST, OPTIONS');
-    reply.header('access-control-allow-headers', 'content-type');
-  };
-  const storagePath = '/api/chats/:chatId/artifact/:artifactId/storage';
-  type StorageReq = FastifyRequest<{
-    Params: { chatId: string; artifactId: string };
-    Querystring: LinkQuery;
-  }>;
-  app.options(storagePath, { logLevel: 'warn' }, async (_req, reply) => {
-    storageCors(reply);
-    return reply.code(204).send();
-  });
-  app.get(storagePath, { logLevel: 'warn' }, async (req: StorageReq, reply) => {
-    storageCors(reply);
-    const { chatId, artifactId } = req.params;
-    if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
-      return reply.code(404).send({ error: 'artifact not found' });
-    }
-    const access = links.access(req, chatId, artifactId);
-    if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
-    return reply.code(200).send(readStorage(chatId, artifactId));
-  });
-  // Body is the whole key-value map as JSON. `text/plain` keeps the page's
-  // PUT free of a preflight; Fastify gets it as a string.
-  app.addContentTypeParser('text/plain', { parseAs: 'string' }, (_req, body, done) => {
-    done(null, body);
-  });
-  app.put(
-    storagePath,
-    { logLevel: 'warn', bodyLimit: MAX_STORAGE_BYTES + 1024 },
-    async (req: StorageReq, reply) => {
-      storageCors(reply);
-      const { chatId, artifactId } = req.params;
-      if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
-        return reply.code(404).send({ error: 'artifact not found' });
-      }
-      const access = links.access(req, chatId, artifactId);
-      if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
-      if (access.scope === 'read') return reply.code(403).send({ error: 'link_read_only' });
-      const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        return reply.code(400).send({ error: 'body must be a JSON object of strings' });
-      }
-      if (
-        typeof parsed !== 'object' ||
-        parsed === null ||
-        Array.isArray(parsed) ||
-        !Object.values(parsed).every((v) => typeof v === 'string')
-      ) {
-        return reply.code(400).send({ error: 'body must be a JSON object of strings' });
-      }
-      if (Buffer.byteLength(raw, 'utf8') > MAX_STORAGE_BYTES) {
-        return reply.code(413).send({ error: 'artifact storage too large' });
-      }
-      const file = storageFile(chatId, artifactId);
-      writeFileSync(`${file}.tmp`, raw, 'utf8');
-      renameSync(`${file}.tmp`, file);
-      deps.live.tell(chatId, artifactId, 'saved');
-      return reply.code(204).send();
-    },
-  );
+  registerArtifactStorageRoutes(app, { ...deps, links, published });
 
   const livePath = '/api/chats/:chatId/artifact/:artifactId/live';
   type LiveReq = FastifyRequest<{
@@ -403,9 +305,9 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     Querystring: LinkQuery & { rev?: string };
   }>;
   app.get(livePath, { logLevel: 'warn' }, async (req: LiveReq, reply) => {
-    storageCors(reply);
+    pageCors(reply);
     const { chatId, artifactId } = req.params;
-    if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+    if (!published(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
     const access = links.access(req, chatId, artifactId);
@@ -445,7 +347,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     { bodyLimit: MAX_ACTION_BYTES },
     async (req, reply) => {
       const { chatId, artifactId } = req.params;
-      if (!ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+      if (!published(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const parsed = PageAction.safeParse(req.body);

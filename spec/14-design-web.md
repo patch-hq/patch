@@ -775,12 +775,15 @@ Storage. The opaque origin makes `localStorage` throw, so the server injects a
 shim at the top of every served HTML artifact that replaces `localStorage` with
 a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
-written back (debounced, and on `pagehide`) with `PUT
+written back (debounced, and on `pagehide`) with `POST
 /api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
-was opened with. Saving needs a bearer or a link with save
+was opened with. A save holds only the keys that page changed, null for one it
+removed, and the server merges them into the state, so one device's save never
+undoes another's. `PUT` replaces the whole state; pages opened before saves were
+merged still send it. Saving needs a bearer or a link with save
 scope; a page opened by a link that only reads (a share link, or the one a
 surface shows it with) is served a shim that
-keeps its state for the visit and never calls the server, and a `PUT` with such
+keeps its state for the visit and never calls the server, and a save with such
 a link is a 403 `link_read_only`. State is per artifact (shared by every link
 to it), a JSON object of strings capped at 512 KB; a failed save is logged to
 the console and fires a `storage-error` event on `window`, never swallowed.
