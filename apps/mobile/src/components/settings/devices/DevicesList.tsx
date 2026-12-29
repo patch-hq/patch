@@ -1,7 +1,13 @@
 // The devices linked to this account, each other one revocable (`POST /api/auth/revoke`), and Link a
 // device, which mints a pairing QR another phone scans (`POST /api/auth/pair/start`).
 
-import { useCheckStore, usePreferencesStore, useScreenLoad } from '@patch/client';
+import {
+  refreshCheckState,
+  serverChecks,
+  useCheckStore,
+  usePreferencesStore,
+  useScreenLoad,
+} from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View, useColorScheme } from 'react-native';
@@ -52,6 +58,10 @@ function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
 
 /** Whether chats may read the app version installed on each device (`patch surfaces list`). */
 export function DevicesList(): React.ReactElement {
+  // The list names who approves; another device being allowed does not reach this one on its own.
+  React.useEffect(() => {
+    if (serverChecks()) refreshCheckState().catch((e: Error) => reportFailure('permission', e));
+  }, []);
   return (
     <>
       <WithSettings testID="devices">
