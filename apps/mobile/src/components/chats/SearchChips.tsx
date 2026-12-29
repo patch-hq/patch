@@ -11,7 +11,7 @@ import {
   type ChatSearchResponse,
   type SortOrder,
 } from '@patch/wire';
-import { fonts, radii, space, useTheme } from '../../lib/theme';
+import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
 
 const GROUPS: { filter: ChatSearchFilter; label: string }[] = [
   { filter: 'active', label: 'Active' },
@@ -65,8 +65,8 @@ export function SearchChips({
           >
             <Text
               style={{
-                fontSize: 14,
-                fontFamily: on ? fonts.bodyBold : fonts.body,
+                ...typography.secondary,
+                ...(on ? { fontFamily: fonts.bodyBold } : {}),
                 color: on ? colors.leafSoft : colors.ink3,
               }}
             >
@@ -93,9 +93,7 @@ export function SearchChips({
           backgroundColor: colors.paperRaised,
         }}
       >
-        <Text style={{ fontSize: 14, fontFamily: fonts.body, color: colors.ink2 }}>
-          {sortLabel(sort)}
-        </Text>
+        <Text style={{ ...typography.secondary, color: colors.ink2 }}>{sortLabel(sort)}</Text>
         <ChevronDown size={14} color={colors.ink2} />
       </Pressable>
     </View>
