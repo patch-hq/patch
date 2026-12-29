@@ -10,7 +10,10 @@ import type { ChatPart } from './context.js';
 /** The whole definition of "restricted": a stricter level is a change here. */
 export function restriction(mode: SdkPermissionMode): {
   permissionMode: SdkPermissionMode;
-  /** Whether a chat created by such a run loads what its folder supplies to run or allow things. */
+  /**
+   * Whether a chat created by such a run loads what its folder supplies to run or allow things. What the run
+   * changes of that in a folder is loaded by no other either, until a person trusts it (`folderConfig.ts`).
+   */
   repoConfig: false;
 } {
   return { permissionMode: mode === 'bypassPermissions' ? 'auto' : mode, repoConfig: false };

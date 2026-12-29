@@ -17,6 +17,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { expandHome } from './expandHome.js';
+import { FolderConfigHolds } from './folderConfig.js';
 import type { SdkBackend, SdkRunOptions } from './sdkBackend.js';
 import { worktreeListSync } from './safeGit.js';
 
@@ -30,6 +31,7 @@ export class FolderTrust {
   /** Worktrees git has confirmed, by their `.git` file as it then was, with their repository; asked once, not per state frame. */
   private readonly confirmed = new Map<string, string>();
   private readonly listeners: (() => void)[] = [];
+  private readonly holds: FolderConfigHolds;
 
   /** The list on disk could not be read; it is set aside before anything is written over it. */
   private damaged = false;
@@ -43,6 +45,9 @@ export class FolderTrust {
     this.path = join(patchHome, 'trusted-folders.json');
     this.scratch = join(patchHome, 'threads');
     this.listed = new Set();
+    this.holds = new FolderConfigHolds(join(patchHome, 'folder-config-holds.json'), logger, () =>
+      this.changed(),
+    );
     // lstat, so a link to nothing is a list that cannot be read rather than no list.
     if (lstatSync(this.path, { throwIfNoEntry: false }) === undefined) {
       this.listed = new Set(inUse().map(realOrResolved));
@@ -62,13 +67,19 @@ export class FolderTrust {
 
   isTrusted(folder: string): boolean {
     const real = realIfPresent(folder);
-    return real !== undefined && this.grants(real);
+    return real !== undefined && this.grants(real) && !this.holds.held(upward(real));
   }
 
-  /** Whether taking the folder itself off the list would leave it untrusted. */
+  /** Restricted work starts in `folder`, or is found running there; call what is returned once it has ended. */
+  outsideWork(folder: string): () => void {
+    return this.holds.begin([realOrResolved(folder), ...this.listed].flatMap(upward));
+  }
+
+  /** Whether the folder is trusted, and taking it off the list would end that. */
   canUntrust(folder: string): boolean {
     const real = realIfPresent(folder);
-    return real !== undefined && this.listed.has(real) && !this.grants(real, real);
+    if (real === undefined || !this.listed.has(real) || this.grants(real, real)) return false;
+    return this.isTrusted(folder);
   }
 
   /** Whether the real path is trusted, by the list as it would be without `without`. */
@@ -109,6 +120,7 @@ export class FolderTrust {
       if (added) this.listed.delete(real);
       throw err;
     }
+    this.holds.accept(upward(real));
     this.changed();
   }
 
@@ -175,7 +187,10 @@ export class FolderTrust {
   }
 }
 
-/** Every run and process, chat or one-off, is told what its folder lets it load. */
+/**
+ * Every run and process, chat or one-off, is told what its folder lets it load, and a restricted process is
+ * watched for what it leaves in the folders others load from.
+ */
 export function withFolderTrust(backend: SdkBackend, trust: FolderTrust): SdkBackend {
   const told = (opts: SdkRunOptions): SdkRunOptions => {
     const settingSources = opts.settingSources ?? trust.settingSources(opts.cwd);
@@ -183,7 +198,23 @@ export function withFolderTrust(backend: SdkBackend, trust: FolderTrust): SdkBac
   };
   return {
     run: (opts) => backend.run(told(opts)),
-    openChatSession: (opts) => backend.openChatSession(told(opts)),
+    async openChatSession(opts) {
+      if (opts.patchHomeOnly === undefined) return backend.openChatSession(told(opts));
+      const ended = trust.outsideWork(opts.cwd);
+      try {
+        const session = await backend.openChatSession(told(opts));
+        const subscribe = session.onEvent.bind(session);
+        session.onEvent = (handler) =>
+          subscribe((event) => {
+            if (event.type === 'exited') ended();
+            return handler(event);
+          });
+        return session;
+      } catch (err) {
+        ended();
+        throw err;
+      }
+    },
   };
 }
 

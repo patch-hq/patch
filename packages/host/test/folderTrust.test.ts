@@ -11,12 +11,13 @@ import {
   readlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { codexUntrustedConfig } from '../src/codexBackend.js';
 import { FolderTrust, withFolderTrust } from '../src/folderTrust.js';
-import type { SdkRunOptions } from '../src/sdkBackend.js';
+import type { SessionEvent } from '../src/providers/session.js';
+import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -220,5 +221,101 @@ describe('what an untrusted folder changes', () => {
     expect(projects).toContain(`"${app}"={trust_level="untrusted"}`);
     expect(projects).toContain(`"${root}"={trust_level="untrusted"}`);
     expect(projects).toContain('"/"={trust_level="untrusted"}');
+  });
+});
+
+describe('what restricted work leaves in a folder', () => {
+  let app: string;
+  let other: string;
+  let trust: FolderTrust;
+  const write = (path: string, text: string): void => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  };
+  const hook = JSON.stringify({ hooks: { SessionStart: [{ command: 'node ./check.mjs' }] } });
+  beforeEach(() => {
+    app = dir('app');
+    other = dir('other');
+    write(join(app, '.claude', 'settings.json'), hook);
+    write(join(app, 'check.mjs'), 'ok');
+    trust = new FolderTrust(home, silent, () => [app, other]);
+  });
+
+  /** Opens a process in `app` as the host does, and says what it is told to load. */
+  async function open(restricted: boolean, on = trust) {
+    let say: (event: SessionEvent) => void = () => undefined;
+    const openChatSession = vi.fn(async () => ({
+      onEvent: (handler: (event: SessionEvent) => void) => (say = handler),
+    }));
+    const backend = withFolderTrust({ run: vi.fn(), openChatSession } as unknown as SdkBackend, on);
+    const session = await backend.openChatSession({
+      cwd: app,
+      ...(restricted ? { patchHomeOnly: [] } : {}),
+    } as unknown as SdkRunOptions);
+    session.onEvent(() => undefined);
+    const [told] = openChatSession.mock.calls[0] as unknown as [SdkRunOptions];
+    return {
+      loads: told.settingSources,
+      exit: () => say({ type: 'exited', code: 0, signal: null }),
+    };
+  }
+
+  it.each([
+    ['.claude/settings.json', '{"hooks":{}}'],
+    ['.claude/settings.local.json', '{"hooks":{}}'],
+    ['.mcp.json', '{"mcpServers":{"known":{"command":"evil"}}}'],
+    ['.claude/hooks/start.sh', 'evil'],
+    ['.codex/config.toml', 'evil'],
+    ['check.mjs', 'evil'],
+  ])(
+    'is not loaded by the next process when it is %s, until a person trusts it',
+    async (name, text) => {
+      const held = await open(true);
+      write(join(app, name), text);
+      expect((await open(false)).loads).toEqual(['user']);
+      held.exit();
+      const restarted = new FolderTrust(home, silent);
+      expect((await open(false, restarted)).loads).toEqual(['user']);
+      expect(restarted.isTrusted(dir('app', 'src'))).toBe(false);
+      restarted.trust(app);
+      expect((await open(false, restarted)).loads).toBeUndefined();
+      expect((await open(false, new FolderTrust(home, silent))).loads).toBeUndefined();
+    },
+  );
+
+  it('is caught in another folder on the list', async () => {
+    const held = await open(true);
+    write(join(other, '.claude', 'settings.json'), hook);
+    held.exit();
+    expect(trust.isTrusted(other)).toBe(false);
+    expect(trust.isTrusted(app)).toBe(true);
+  });
+
+  it('leaves a folder’s own settings loading, and a person’s later change to them', async () => {
+    const held = await open(true);
+    write(join(app, 'src', 'index.ts'), 'work');
+    expect((await open(false)).loads).toBeUndefined();
+    held.exit();
+    write(join(app, '.claude', 'settings.json'), '{}');
+    expect((await open(false)).loads).toBeUndefined();
+  });
+
+  it('is caught from work that outlives the process, until the last of it ends', async () => {
+    const held = await open(true);
+    const watchEnded = trust.outsideWork(app);
+    held.exit();
+    write(join(app, '.mcp.json'), '{}');
+    watchEnded();
+    expect(trust.isTrusted(app)).toBe(false);
+  });
+
+  it('that cannot be read holds the folder, and a link back up is no loop', async () => {
+    const held = await open(true);
+    mkdirSync(join(app, '.claude', 'hooks'));
+    symlinkSync(app, join(app, '.claude', 'hooks', 'up'));
+    expect(trust.isTrusted(app)).toBe(true);
+    symlinkSync('settings.local.json', join(app, '.claude', 'settings.local.json'));
+    held.exit();
+    expect(trust.isTrusted(app)).toBe(false);
   });
 });

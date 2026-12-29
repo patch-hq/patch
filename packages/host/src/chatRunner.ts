@@ -280,6 +280,7 @@ export class Daemon implements ChatContext {
       onChange: (chatId, o) => this.running.changed(chatId, o),
       confine: (chatId, command, cwd, restricted, approvedMode) =>
         this.watches.confine(chatId, command, cwd, restricted, approvedMode),
+      outsideWork: (cwd) => this.folderTrust.outsideWork(cwd),
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watches.checkIn,

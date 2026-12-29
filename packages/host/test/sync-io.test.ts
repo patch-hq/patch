@@ -75,7 +75,8 @@ describe('memory sync reports a folder it already found in step without reading 
     expect(memoryReads).toBe(FILES);
     expect(sent.filter((e) => e.type === 'host.memory_up')).toHaveLength(0);
 
-    // A file edited here is read and sent.
+    // A file its process edited is read and sent.
+    sync.called(dir, { tool_input: { file_path: join(dir, 'note_3.md') }, cwd: folder });
     writeFileSync(join(dir, 'note_3.md'), 'changed locally and a different size\n');
     sync.collect(dir);
     expect(sent.filter((e) => e.type === 'host.memory_up')).toHaveLength(1);

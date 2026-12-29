@@ -18,7 +18,7 @@ import type {
   SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
 
-import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
+import { AnswerTool, SdkRunOptions, ToolCall } from '../../sdkBackend.js';
 import { REPO_PLUGIN } from '../../chat/repoConfig.js';
 import { claudeSettingsFiles } from '../../watchConfinement.js';
 
@@ -209,6 +209,17 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
   };
 }
 
+const toldOfCalls = (called: (call: ToolCall) => void): HookCallbackMatcher[] => [
+  {
+    hooks: [
+      async (input) => {
+        called(input as unknown as ToolCall);
+        return {};
+      },
+    ],
+  },
+];
+
 /**
  * The SDK `hooks` option for an agent process: `reload` at each tool boundary, so a skill changed
  * mid-turn is seen by the next step; the refusals of the host's keys and of detaching; and the MCP supervisor's when there is one.
@@ -220,6 +231,7 @@ export function agentHooks(
   settingsFiles: () => string[],
   confineReadsTo?: string,
   patchHomeOnly?: SdkRunOptions['patchHomeOnly'],
+  called?: (call: ToolCall) => void,
 ): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
   return {
@@ -229,6 +241,7 @@ export function agentHooks(
         ...detachRefusalHooks(),
         ...watchAskHooks(currentMode, settingsFiles),
         ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
+        ...(called !== undefined ? toldOfCalls(called) : []),
         ...(supervised?.PreToolUse ?? []),
       ],
       PostToolBatch: [
@@ -413,6 +426,7 @@ export async function claudeQueryOptions(
       () => claudeSettingsFiles(opts.cwd, opts.configDir),
       opts.confineReadsTo,
       opts.patchHomeOnly,
+      opts.memory?.called,
     ),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),
