@@ -19,6 +19,7 @@
 // that; `agent(scopes, stance)` says something else: `'open'`, `'never'`, or
 // what the person is asked. A route that admits a host, or only a person, must say.
 
+import type { CheckWhen } from '../check/guard.js';
 import type { Scope } from './caller.js';
 import {
   asItself,
@@ -113,6 +114,8 @@ export const STATED = ['host', 'person'] as const;
 export interface AgentRoute {
   scopes: readonly Scope[];
   agent: AgentStance;
+  /** A person's app calling this needs its device's check, when the check is required (`check/gate.ts`). */
+  check?: CheckWhen;
 }
 export type RouteAccess =
   | readonly Exclude<Scope, (typeof STATED)[number]>[]
@@ -123,6 +126,12 @@ export type RouteAccess =
 const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   scopes,
   agent: stance,
+});
+
+/** The route, which a person's app calls only with its device's check (spec/10 § Device check). */
+const checked = (route: AgentRoute, when: CheckWhen = 'always'): AgentRoute => ({
+  ...route,
+  check: when,
 });
 
 /** The person speaking or answering, which only the app they do it in can say: a mark, a Send, a voice note. */
@@ -136,7 +145,7 @@ export const ROUTES = {
   'POST /api/auth/push/register': asItsOwnSurface(['account']),
   'DELETE /api/auth/push/register': asItsOwnSurface(['account']),
   'POST /api/auth/account': 'local',
-  'POST /api/auth/pair/start': agent(['mint'], pairDevice),
+  'POST /api/auth/pair/start': checked(agent(['mint'], pairDevice)),
   'POST /api/auth/pair/complete': 'public',
   'POST /api/auth/renew': 'public',
   'POST /api/auth/device-key': asItsOwnSurface(['account', 'voice', 'screen', 'device']),
@@ -150,7 +159,7 @@ export const ROUTES = {
   'POST /api/auth/local/pair': 'local',
   'POST /api/auth/local/recover': 'local',
   'GET /api/auth/signin/pending': agent(['person'], seeSignIns),
-  'POST /api/auth/signin/:id/approve': agent(['mint'], approveSignIn),
+  'POST /api/auth/signin/:id/approve': checked(agent(['mint'], approveSignIn)),
   'POST /api/auth/signin/:id/deny': agent(['person'], refuseSignIn),
   'POST /api/auth/revoke': agent(['account', 'voice', 'screen'], revoke),
   'GET /api/auth/me': agent(['account', 'voice', 'screen', 'host'], askInterface),
@@ -346,7 +355,7 @@ export const ROUTES = {
   'PUT /api/tv/bedtime': agent(['account'], changeTvBedtime),
   'PUT /api/tv/pin': agent(['person'], 'never'),
   'GET /device/control': 'public',
-  'POST /api/devices': agent(['mint'], deviceToken),
+  'POST /api/devices': checked(agent(['mint'], deviceToken)),
   'POST /api/devices/:id/diag': agent(['account'], diagnoseDevice),
   'POST /api/devices/log-pull': agent(['account', 'host'], readDeviceLog),
   'POST /api/devices/log-upload/:requestId': asItsOwnSurface(['account', 'voice', 'screen']),
@@ -442,12 +451,21 @@ export const ROUTES = {
   'POST /api/server-move/abort': agent(['host'], 'never'),
 
   // Settings, accounts and provider keys
+  'GET /api/check/state': saidByThePerson,
+  'POST /api/check/challenge': saidByThePerson,
+  'POST /api/check/requests': saidByThePerson,
+  'POST /api/check/requests/:id/allow': checked(saidByThePerson),
+  'POST /api/check/requests/:id/deny': saidByThePerson,
+  'POST /api/check/reset': 'local',
   'GET /api/memories': agent(['account', 'host'], askInterface),
   'GET /api/memories/:id': agent(['account', 'host'], askInterface),
   'PUT /api/memories/:id': agent(['account'], tells(changeMemory('Rewrite it'))),
   'DELETE /api/memories/:id': agent(['account'], changeMemory('Delete it')),
   'GET /api/settings/shared': agent(['account', 'voice', 'host'], ordinaryRead),
-  'PATCH /api/settings/shared': agent(['account'], tells(changeSettings)),
+  'PATCH /api/settings/shared': checked(
+    agent(['account'], tells(changeSettings)),
+    'sensitive-actions',
+  ),
   'GET /api/accounts/:backendId': agent(['account'], changeAccounts('List the accounts')),
   'POST /api/accounts/:backendId': agent(['account'], changeAccounts('Add an account')),
   // A sign-in's id is known only from a start a person allowed, so following or stopping it asks nothing more.
@@ -524,7 +542,7 @@ export const ROUTES = {
   'DELETE /api/mcp-token': agent(['account'], changeKey('Remove the token')),
   'GET /api/web-bot-auth': ['account'],
   'GET /api/settings': ['account', 'voice', 'screen'],
-  'PATCH /api/settings': agent(['account'], tells(changeSettings)),
+  'PATCH /api/settings': checked(agent(['account'], tells(changeSettings)), 'sensitive-actions'),
   'GET /api/relay': ['account'],
 
   // Jobs, webhooks and hooks

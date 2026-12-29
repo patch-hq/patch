@@ -310,7 +310,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         ? undefined
         : 'later';
     }),
-    'chat.permission_response': async ({ notice, ...event }, conn, log) => {
+    'chat.permission_response': async ({ notice, check, ...event }, conn, log) => {
       if (notice !== undefined && event.chatId !== undefined && event.decision !== 'deny') {
         const row = await deps.chatState.open(event.chatId);
         const requests = await pendingRequests(deps.records, event.chatId, row);
@@ -319,7 +319,11 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
           return 'stale';
         }
       }
-      const answered = deps.sensitiveAnswers(event, conn);
+      const answered = await deps.sensitiveAnswers(
+        { ...event, ...(check ? { check } : {}) },
+        conn,
+        notice !== undefined,
+      );
       if (answered !== 'pass') {
         if (event.chatId !== undefined) {
           sendControlError(conn, 'forbidden', answered.refused, event.chatId);

@@ -22,6 +22,8 @@ import { buildManagerArea } from './areas/manager.js';
 import { buildMoveArea } from './areas/move.js';
 import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
+import { buildCheckArea } from './areas/check.js';
+import { registerCheckRoutes } from './check/routes.js';
 import { buildPermissionsArea } from './areas/permissions.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
@@ -222,7 +224,16 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
 
   const core = await buildCoreArea(app, opts);
   const settings = buildSettingsArea(app, opts, core);
-  const permissions = buildPermissionsArea(app, core, settings);
+  const check = buildCheckArea(app, core, settings);
+  const permissions = buildPermissionsArea(app, core, settings, check.gate);
+  registerCheckRoutes(app, {
+    ...check,
+    registry: core.registry,
+    connections: core.connections,
+    answerSubject: permissions.answerSubject,
+    now: core.now,
+    ...(opts.administrator ? { administrator: opts.administrator } : {}),
+  });
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
   const activity = buildActivityArea(app, core, permissions);

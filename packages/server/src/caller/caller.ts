@@ -12,6 +12,7 @@ import {
   type DeviceSurfaceKind,
   type SurfaceKind,
 } from '@patch/auth';
+import type { CheckGuard } from '../check/guard.js';
 import { isLocalSurfaceId } from '../local-admin.js';
 import type { Asker } from '../permissions/permit.js';
 import type { Registry } from '../registry.js';
@@ -249,6 +250,8 @@ export function senderOf(caller: KnownCaller): string {
 export class InternalCallers {
   /** Decides what an agent asks for (`permissions/agent-requests.ts`). Only this class makes an agent's caller, so it is set here. */
   judge?: AgentJudge;
+  /** Holds a person's app to its device's check on the routes marked for it (`check/guard.ts`). */
+  check?: CheckGuard;
   private readonly tickets = new Map<string, Caller>();
 
   /** Runs `request` with an Authorization value that resolves to `caller`. */
