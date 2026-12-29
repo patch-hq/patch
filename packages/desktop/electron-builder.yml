@@ -138,7 +138,7 @@ linux:
   category: Development
   executableName: patch
   artifactName: Patch-${version}-x86_64.${ext}
-  maintainer: Patch <noreply@patchhq.dev>
+  maintainer: Patch <hello@patchhq.dev>
 deb:
   artifactName: Patch-${version}-amd64.${ext}
   # Not `patch`, which is Debian's own package for GNU patch.
