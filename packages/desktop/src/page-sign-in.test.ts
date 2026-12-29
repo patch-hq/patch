@@ -11,7 +11,7 @@ import { servePageSignIn } from './page-sign-in';
 
 type Call = (e: unknown, ...args: unknown[]) => unknown;
 
-function served() {
+function served(maySign: (message: string) => boolean = isProofForNow) {
   const channels = new Map<string, Call>();
   const rules = new Set<string>();
   const add = (name: string, rule: string, fn: unknown): void => {
@@ -31,7 +31,7 @@ function served() {
     {
       credential: 'first.jwt.x',
       deviceKey: { publicKey: 'pub', sign: (m) => `signed(${m})` },
-      maySign: isProofForNow,
+      maySign,
       save: (c) => void saved.push(c),
       pages: () => [one, two],
     },
@@ -70,6 +70,36 @@ test('script in a page cannot take away proofs for later, or a signature on anyt
   ]) {
     assert.equal(s.call('patch:device-key:sign', s.one, message), null);
   }
+});
+
+test('a page cannot get a device check signature from the sign-in path', () => {
+  const real =
+    'patch-check 1\naccount a\ndevice d\nchallenge c n\nexpires 1\nfor answer\nsubject x';
+  const now = Math.floor(Date.now() / 1000);
+  const tries = [
+    real,
+    'patch-check 1\n',
+    'patch-check',
+    `patch-check 1\n${now}`,
+    `patch-connection\nfirst.jwt.x\nc\n${real}`,
+    `patch-request\n${real}\n${now}`,
+    `patch-request\nfirst.jwt.x\n${now}\npatch-check 1\n`,
+  ];
+  // The shapes the sign-in accepts are fixed lines that cannot begin with a check message...
+  const s = served();
+  for (const message of tries) {
+    assert.equal(isProofForNow(message), false, message);
+    assert.equal(s.call('patch:device-key:sign', s.one, message), null);
+  }
+  // ...and even a sign-in path that accepted anything still refuses one.
+  const open = served(() => true);
+  for (const message of tries.slice(0, 4)) {
+    assert.equal(open.call('patch:device-key:sign', open.one, message), null);
+  }
+  assert.equal(
+    open.call('patch:device-key:sign', open.one, 'patch-renew\nx\n1'),
+    'signed(patch-renew\nx\n1)',
+  );
 });
 
 test('one window’s new credential is remembered, and the others are told to ask for it', () => {

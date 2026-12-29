@@ -15,7 +15,9 @@
 #   verify    a stranger's first run of the result, with no secret
 #   released  beside `verify`, waits for the commit's own release to be published. That
 #             happens only once its tests passed, so an app whose tests failed goes no
-#             further. Once `verify` is done, gives way to a release about to publish
+#             further
+#   stage     beside `verify`, uploads the app and the newest release to a draft. Holds a
+#             write token and no key, and installs nothing
 #   publish   puts the app into a copy of the newest release, signs that copy's manifest
 #             and publishes it whole, onto the tag dev-<the app's version>-mac. Holds the
 #             release key and a write token, and installs nothing
@@ -317,6 +319,11 @@ jobs:
           # server's Node) loads must carry the same Team ID: load each one to prove it.
           NODE="$APP/Contents/Resources/node/bin/node"
           codesign --verify --strict "$NODE"
+          # The device check's helper must be signed with the app's own Team ID, or the app
+          # cannot run it under hardened runtime.
+          CHECK="$APP/Contents/Resources/bin/patch-check"
+          codesign --verify --strict "$CHECK"
+          [ "$(codesign -dv "$CHECK" 2>&1 | sed -n 's/^TeamIdentifier=//p')" = "$(codesign -dv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')" ]
           # The server's modules carry other platforms' addons too, which no Mac loads.
           loaded=0
           while IFS= read -r -d '' addon; do
@@ -462,33 +469,52 @@ jobs:
             fi
             sleep 15
           done
-      # Publishing the app takes over two minutes and holds the lock a release publishes under,
-      # which a release wants from about ten minutes after it starts. So once the app is checked it
-      # goes at once if there is time, and otherwise when that release has had its turn.
-      - name: Give way to a release about to publish
-        if: steps.release.outputs.published == 'true'
+
+  # Uploads the signed app, and the release it goes into, to a draft while `verify` runs, so that
+  # `publish` has little left to send and holds the lock for well under a minute. Like release.yml's
+  # `stage` it holds no key and installs nothing, and `publish` trusts nothing in the draft.
+  stage:
+    needs: [sign, released]
+    if: needs.released.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &stage-code
+          ref: ${{ github.sha }} # as in `publish`
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/newest-release.sh
+            /scripts/publish-release.sh
+            /scripts/gh-retry.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *stage-code
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.sign.outputs.app }}
+          merge-multiple: true
+          path: app
+      - name: Upload the newest release with this app to a draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/actions"
-          while :; do
-            checked=$(bash scripts/gh-retry.sh api "$api/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs | any(.name == "verify" and .status == "completed")')
-            if [ "$checked" = true ]; then
-              # One under way reads as queued while any of its jobs waits for a machine. The next
-              # one, which waits for it to finish, reads as pending.
-              run=$(bash scripts/gh-retry.sh api "$api/workflows/release.yml/runs?branch=main&event=push&per_page=20" --jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued")] | last.id // empty')
-              [ -n "$run" ] || break
-              # Its `sign` job is listed once everything it waits for is done.
-              wait=$(bash scripts/gh-retry.sh api "$api/runs/$run/jobs?per_page=100" --jq '.jobs | all(.name != "sign") and any(now - (.created_at | fromdate) > 420)')
-              [ "$wait" = true ] || break
-              echo "release run $run is about to publish"
-            fi
-            sleep 15
-          done
+          newest=$(bash scripts/newest-release.sh)
+          bash scripts/gh-retry.sh release download "${newest% *}" --repo "$GITHUB_REPOSITORY" --dir assets --clobber
+          rm -f assets/Patch-*-mac.zip assets/Patch-*-mac.zip.blockmap assets/Patch-*.dmg
+          cp app/* assets/
+          bash scripts/publish-release.sh stage "$(jq -re .version app/desktop-latest.json)-mac" assets
 
   publish:
-    needs: [sign, verify, released]
+    needs: [sign, verify, released, stage]
     if: needs.released.outputs.published == 'true'
     environment:
       name: release
@@ -577,5 +603,4 @@ jobs:
             echo "::error::dev-$app is on $tagged, not on $SHA" >&2
             exit 1
           fi
-          bash scripts/publish-release.sh stage "$app" assets
           bash scripts/publish-release.sh publish "$app" assets

@@ -146,6 +146,7 @@ export const STABLE_ALIAS_ASSETS = new Set([
   'Patch-mac-arm64.zip',
   'Patch-mac-arm64.dmg',
   'Patch-linux-x86_64.AppImage',
+  'Patch-linux-amd64.deb',
   'Patch-android.apk',
 ]);
 const SERVER_RELEASE = /^(patch-server\.tar\.gz(\.sha256)?|install\.sh)$/;
@@ -211,7 +212,7 @@ export interface MirrorOptions {
   /** The key releases must be signed with; the project's by default. Replaced in tests. */
   publicKey?: string;
   /** The key a stable release must be signed with too; the project's by default. Replaced in tests. */
-  stableKey?: string | null;
+  stableKey?: string;
 }
 
 /**

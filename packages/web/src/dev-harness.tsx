@@ -54,6 +54,7 @@ import { useDictationSessionStore } from './stores/dictationSessionStore.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
+import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { OfflineLine } from './components/OfflineLine.js';
@@ -4956,6 +4957,7 @@ function Harness(): JSX.Element {
   const withChrome = (
     <>
       <OfflineLine chatId={chatId} />
+      <HostNotRespondingBanner />
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />

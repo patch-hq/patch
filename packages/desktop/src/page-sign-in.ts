@@ -22,7 +22,9 @@ export function servePageSignIn(
   ipc.sync('patch:credential', 'app', () => credential);
   ipc.sync('patch:device-key', 'app', () => held.deviceKey.publicKey);
   ipc.sync('patch:device-key:sign', 'app', (_e, message) => {
-    if (typeof message === 'string' && held.maySign(message)) return held.deviceKey.sign(message);
+    // The device check signs with this key too, after the system's own window (check.ts).
+    if (typeof message === 'string' && !message.startsWith('patch-check') && held.maySign(message))
+      return held.deviceKey.sign(message);
     console.error('[patch] a page asked for a signature on what is not a proof for now');
     return null;
   });

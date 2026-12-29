@@ -17,7 +17,7 @@ import type { RefuseAway } from '../host-away-refusal.js';
 import type { RecordStore } from '../record-store.js';
 import type { ComposerDraftStore } from '../composer-drafts.js';
 import type { DraftAttachmentStore } from '../draft-attachments.js';
-import { hostCalls } from './host-call.js';
+import type { HostAsks } from '../host-asks.js';
 import { registerSpawnRoutes } from './spawn.js';
 import { registerDetailRoutes } from './detail.js';
 import type { ArtifactLive } from '../artifact-live.js';
@@ -47,6 +47,7 @@ export interface ChatRoutesDeps {
   heldMessages: (chatId: string) => readonly ChatInputEvent[];
   /** Where a refused first message goes so it is not lost, and what the spawn that was refused asked for. */
   heldRefusal: HeldRefusalDeps;
+  hostAsks: HostAsks;
   /** Where artifacts (and their archived-state) live. */
   artifactsDir: string;
   /** The data of open pages, and what is done on them. */
@@ -67,12 +68,11 @@ export interface ChatRoutesDeps {
 }
 
 export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
-  const calls = hostCalls(deps.hostLink, deps.idGenerator);
   registerSpawnRoutes(app, deps);
   registerDetailRoutes(app, deps);
   registerArtifactRoutes(app, deps);
-  registerRunningRoutes(app, deps, calls);
-  registerCatalogRoutes(app, deps, calls);
+  registerRunningRoutes(app, deps);
+  registerCatalogRoutes(app, deps);
   registerRelayRoutes(app, deps);
   registerActionRoutes(app, deps);
 }

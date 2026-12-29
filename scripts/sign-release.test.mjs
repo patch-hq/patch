@@ -375,6 +375,10 @@ test('only a release the stable key signed is stable', async () => {
   signer.promote(r.dir);
   assert.equal(isStable(), true);
   assert.equal(checked(), true);
+  // The key a server asks for when it is given none is the project's, which did not sign this.
+  const [manifest, signature] = files();
+  const release = verifyRelease(manifest, signature, signer.publicKey);
+  assert.equal(isStableRelease(release, manifest, signature), false);
   // An installed copy from before the stable key reads the first signature: the release key's.
   const [, first] = /^(-----BEGIN[\s\S]*?END SSH SIGNATURE-----\n)/.exec(files()[1]);
   assert.ok(verifyRelease(files()[0], first, signer.publicKey));

@@ -47,6 +47,11 @@ export interface UpdaterState {
   lastErrorKind: 'check' | 'install' | null;
   /** Version offered by the feed, when newer than current. */
   availableVersion: string | null;
+  /**
+   * Where the offered version is downloaded by hand, for an app that does not install updates
+   * itself (the .deb): the server's own copy. null when the app updates itself, or nothing is offered.
+   */
+  downloadUrl: string | null;
   /** True once Squirrel has staged the update, so quitting installs it. */
   downloaded: boolean;
   /**
@@ -134,6 +139,13 @@ export function parsePersisted(raw: string): PersistedUpdaterState {
   }
 }
 
+/** Said of an app installed from the .deb, which is never replaced by Patch itself. */
+export const DEB_REASON =
+  'installed from the .deb, which Patch does not update itself — download the new .deb to update';
+
+/** The .deb of `version`, as the release and a server's downloads folder name it. */
+export const debName = (version: string): string => `Patch-${version}-amd64.deb`;
+
 /**
  * Reasons the updater cannot work, checked in the order a user would hit them.
  * Returns null when it should function.
@@ -164,6 +176,8 @@ export function diagnoseUpdater(env: {
   platform: NodeJS.Platform;
   /** Linux: the path of the AppImage this app runs from (`$APPIMAGE`), if any. */
   appImage?: string | undefined;
+  /** What electron-builder packed this app as (`resources/package-type`): `deb` for the .deb. */
+  packageType?: string | undefined;
 }): string | null {
   if (!env.isPackaged) {
     return 'running from source (pnpm dev) — only a packaged build can self-update';
@@ -179,6 +193,7 @@ export function diagnoseUpdater(env: {
     return `version is ${env.version}, which can never compare as older than a release — rebuild with a real version`;
   }
   if (env.platform === 'linux') {
+    if (!env.appImage && env.packageType === 'deb') return DEB_REASON;
     if (!env.appImage) {
       return (
         'this app was not started from its AppImage (no $APPIMAGE), so there is no file ' +
@@ -223,7 +238,7 @@ export function shouldPollFeed(env: { hasUpdateConfig: boolean; feedUrl: string 
 export type UpdaterEvent =
   | { type: 'check-started' }
   | { type: 'up-to-date'; at: string }
-  | { type: 'available'; version: string; at: string }
+  | { type: 'available'; version: string; at: string; downloadUrl?: string }
   | { type: 'downloaded'; version: string; at: string }
   | { type: 'error'; kind: 'check' | 'install'; message: string; at: string }
   | { type: 'page-stale'; since: string | null }
@@ -250,6 +265,7 @@ function step(state: UpdaterState, event: UpdaterEvent): UpdaterState {
         lastError: null,
         lastErrorKind: null,
         availableVersion: null,
+        downloadUrl: null,
         downloaded: false,
       };
     case 'available': {
@@ -263,6 +279,7 @@ function step(state: UpdaterState, event: UpdaterEvent): UpdaterState {
         lastError: null,
         lastErrorKind: null,
         availableVersion: event.version,
+        downloadUrl: event.downloadUrl ?? null,
         downloaded: staged,
         // First sighting starts the clock; later sightings do NOT restart it.
         staleSince: state.staleSince ?? event.at,
@@ -387,6 +404,7 @@ export function initialUpdaterState(args: {
     lastError: persisted.lastError,
     lastErrorKind: persisted.lastResult === 'error' ? 'check' : null,
     availableVersion: persisted.availableVersion,
+    downloadUrl: null,
     downloaded: false, // a downloaded update does not survive a relaunch decision.
     checking: false,
     // A relaunch is not an install: the shell that comes back is the same

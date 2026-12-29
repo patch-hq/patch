@@ -49,12 +49,12 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    address in a run of its own (`relay-check.yml`), which no release waits for.
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
-   notarises and checks the new one, waits for the release to be out, gives way
-   to a release about to publish, and publishes the newest release again with that app
-   in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
+   notarises and checks the new one, waits for the release to be out, and publishes the
+   newest release again with that app in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
-   being signed and checked. Its publishing job can also
-   write to the repository. If it fails, the release stands and the app stays on the
+   being signed and checked. While it is checked, a job that holds no key uploads the
+   large files to a draft release, as a release's own does. That job and the publishing one
+   can write to the repository. If it fails, the release stands and the app stays on the
    last build: `gh run rerun <run> --failed`, or the next merge that touches the app.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with
@@ -146,7 +146,13 @@ A release is stable because its signed manifest says so. The release key signs e
 build of `main`, so on its own it does not say that anyone chose this one. A second key
 does: `promote.yml` alone reads it, from the `stable` environment, and a promoted
 release carries both signatures. A server on the stable channel and the server's
-install script then refuse a release that lacks the second. To start using one:
+install script refuse a release that lacks the second. The first release signed with both
+is 1.1.4816, and servers pin the key from the first stable release after it.
+
+Do not lose the private half or change the key alone: a server that pins it refuses every
+stable release signed with another, and has to be updated by hand with a new install
+script. The key was put in use in this order, so that nothing asked for a signature before
+releases carried it:
 
 1. Make it, and keep the private half in the password manager:
 
@@ -159,13 +165,23 @@ install script then refuse a release that lacks the second. To start using one:
    keys from then on, and fail without the secret. Promote a build.
 3. Merge a PR that sets the same public key as `STABLE_PUBLIC_KEY` in
    `packages/auth/src/release.ts` and `STABLE_KEY` in
-   `packages/server/release/install-server.sh`. Servers ask for it from the first
-   release that contains this. Installed servers from before it read the first signature
-   and still update.
+   `packages/server/release/install-server.sh`. Installed servers from before this read
+   the first signature and still update.
 
 Never store it as a repository secret: any branch's workflow could read it.
 
 ### First installs
+
+A new server's command names `packages/server/release/get-server.sh` on the release `install-1`,
+published once:
+
+```sh
+gh release create install-1 packages/server/release/get-server.sh -R patch-hq/patch \
+  --target main --latest=false --title "Server installer" --notes "Starts a new Patch server."
+```
+
+It cannot be changed afterwards. If either signer ever is, publish the new script as `install-2`
+and change the command where it is given: README.md, the website and the desktop app's setup.
 
 When a stable release closes a security hole, set `OLDEST_RELEASE` in
 `packages/server/release/install-server.sh` to its version in the next PR. A first

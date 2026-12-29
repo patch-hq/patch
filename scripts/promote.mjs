@@ -30,6 +30,8 @@ export const STABLE_ALIASES = [
   { alias: 'Patch-android.apk', from: /^patch-[\d.]+\.apk$/, required: true },
   // The server installer already has a fixed name; it must be there.
   { alias: 'install.sh', from: /^install\.sh$/, required: true },
+  // The .deb is newer than the AppImage; a release built before it has none.
+  { alias: 'Patch-linux-amd64.deb', from: /^Patch-[\d.]+-amd64\.deb$/, required: false },
   // The disk image is newer than the zip; a release built before it has none.
   { alias: 'Patch-mac-arm64.dmg', from: /^Patch-[\d.]+-arm64\.dmg$/, required: false },
 ];

@@ -714,7 +714,10 @@
                   <li data-os="linux">
                     <span class="p-name">Linux</span>
                     <span class="p-meta">x86_64<span data-size="Patch-linux-x86_64.AppImage"></span></span>
-                    <a class="p-link" href="https://github.com/patch-hq/patch/releases/latest/download/Patch-linux-x86_64.AppImage">.AppImage</a>
+                    <span class="p-links">
+                      <a class="p-link" href="https://github.com/patch-hq/patch/releases/latest/download/Patch-linux-x86_64.AppImage">.AppImage</a>
+                      <a class="p-link p-link-quiet" href="https://github.com/patch-hq/patch/releases/latest/download/Patch-linux-amd64.deb">.deb</a>
+                    </span>
                   </li>
                 </ul>
               </div>
@@ -739,7 +742,7 @@
           <h3 class="server-title">Linux / server</h3>
           <p>One command on a Linux box with systemd installs the server with HTTPS and prints a code to pair. Then sign in from the desktop app or a browser.</p>
           <div class="cmd">
-            <code id="install-cmd">curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh</code>
+            <code id="install-cmd">curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh</code>
             <button class="copy" type="button" data-copy="install-cmd">Copy</button>
           </div>
           <p class="choice-meta">Needs ports 80 and 443.</p>

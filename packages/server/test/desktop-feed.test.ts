@@ -142,6 +142,7 @@ describe('desktop feed', () => {
   it('serves the Linux feed and the AppImage it names', async () => {
     writeFileSync(join(downloadsDir, 'latest-linux.yml'), 'version: 0.1.9\n');
     writeFileSync(join(downloadsDir, 'Patch-0.1.9-x86_64.AppImage'), 'ELF');
+    writeFileSync(join(downloadsDir, 'Patch-0.1.9-amd64.deb'), '!<arch>');
     const registry = Registry.load(dir);
     const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
     try {
@@ -155,6 +156,10 @@ describe('desktop feed', () => {
       });
       expect(image.statusCode).toBe(206);
       expect(image.body).toBe('EL');
+      // The .deb is not in the feed, but a person who installed it is sent to download it here.
+      const deb = await app.inject({ method: 'GET', url: '/api/desktop/Patch-0.1.9-amd64.deb' });
+      expect(deb.statusCode).toBe(200);
+      expect(deb.body).toBe('!<arch>');
     } finally {
       await app.close();
     }

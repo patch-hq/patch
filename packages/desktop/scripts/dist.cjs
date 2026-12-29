@@ -14,7 +14,7 @@
 
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { appendFileSync, existsSync, readFileSync } = require('node:fs');
+const { appendFileSync, cpSync, existsSync, readFileSync, rmSync } = require('node:fs');
 const { assertSupportedElectron, assertHardened } = require('./electron-policy.cjs');
 
 const DESKTOP_DIR = path.resolve(__dirname, '..');
@@ -34,6 +34,37 @@ if (PLATFORM !== 'darwin' && PLATFORM !== 'linux') {
 }
 
 const DMG_ONLY = process.argv.includes('--dmg-only');
+
+/**
+ * The .deb, which installs the polkit policy the device check needs (spec/10 § Device check).
+ * Its own run, on a copy of the unpacked app and into its own folder: in the AppImage's run
+ * electron-builder writes `package-type` into the unpacked app and lists the .deb in
+ * latest-linux.yml, which every AppImage reads to update. Here neither the AppImage nor that
+ * feed is touched. It must be built on Linux: fpm on a Mac makes an empty package.
+ */
+function buildDeb(release) {
+  const out = path.join(release, 'deb');
+  const app = path.join(out, 'app');
+  rmSync(out, { recursive: true, force: true });
+  cpSync(path.join(release, 'linux-unpacked'), app, { recursive: true, verbatimSymlinks: true });
+  execFileSync(
+    path.join(DESKTOP_DIR, 'node_modules', '.bin', 'electron-builder'),
+    [
+      '--linux',
+      'deb',
+      '--x64',
+      '--prepackaged',
+      app,
+      '--config',
+      'electron-builder.yml',
+      `-c.extraMetadata.version=${version}`,
+      `-c.directories.output=${path.relative(DESKTOP_DIR, out)}`,
+      '--publish',
+      'never',
+    ],
+    { cwd: DESKTOP_DIR, stdio: 'inherit', env: process.env },
+  );
+}
 
 async function main() {
   // Refuse an unsupported Electron before spending the build on it.
@@ -90,6 +121,8 @@ async function main() {
       ? path.join(release, 'mac-arm64', 'Patch.app')
       : path.join(release, 'linux-unpacked', 'patch'),
   );
+
+  if (PLATFORM === 'linux' && !process.argv.includes('--dir')) buildDeb(release);
 
   // electron-updater reads this against the Darwin version (macOS 13 is Darwin 22):
   // without it a Mac on macOS 12 would replace its working app with one that cannot start.

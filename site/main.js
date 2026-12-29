@@ -10,6 +10,8 @@
     'Patch-mac-arm64.dmg': 'Open the disk image and drag Patch to Applications.',
     'Patch-mac-arm64.zip': 'Open the zip and drag Patch to Applications.',
     'Patch-linux-x86_64.AppImage': 'Make the AppImage executable, then open it.',
+    'Patch-linux-amd64.deb':
+      'Install it with sudo apt install ./Patch-linux-amd64.deb, then open Patch. It does not update itself.',
     'Patch-android.apk': 'Open the downloaded file to install Patch.',
   };
   var UNAVAILABLE = {

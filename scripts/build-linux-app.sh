@@ -24,6 +24,8 @@ cp packages/host/installer/curl-install.sh dist/host/install-host.sh
 pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
 pnpm --filter @patch/desktop dist
 
+bash scripts/check-deb.sh "$(ls packages/desktop/release/deb/Patch-*-amd64.deb)"
+
 # Xvfb, and a keyring for the app to keep its sign-in in.
 bash .github/actions/ci-setup/system-packages.sh
 image=$(ls packages/desktop/release/Patch-*-x86_64.AppImage)

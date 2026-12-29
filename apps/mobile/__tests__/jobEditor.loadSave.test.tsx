@@ -356,16 +356,44 @@ describe('JobEditor — skills-fetch effect', () => {
     expect(api.skills).not.toHaveBeenCalled();
   });
 
-  it('a failed skills fetch degrades to an empty list', async () => {
+  it('a failed skills fetch says so and a retry that answers clears it', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.skills).mockRejectedValue(new Error('boom'));
+    vi.mocked(api.skills).mockRejectedValueOnce(new Error('daemon_timeout'));
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
-    // Nothing to pick from but None.
+    expect(hasText(r.root, 'Couldn’t load skills')).toBe(true);
+    expect(hasText(r.root, 'No skills in this folder')).toBe(false);
+
+    const answer = deferred<{ skills: string[] }>();
+    vi.mocked(api.skills).mockReturnValue(answer.promise);
+    actSync(() => findHost(r.root, byTestId('job-skill-retry')).props.onPress());
+    expect(hasText(r.root, 'Retrying…')).toBe(true);
+    await actAsync(async () => {
+      answer.resolve({ skills: ['plant'] });
+      await flush();
+    });
+    expect(findAllHost(r.root, byTestId('job-skill-error')).length).toBe(0);
     openPicker(r, 'job-skill');
-    expect(hasText(r.root, 'None')).toBe(true);
-    expect(findAllHost(r.root, byTestId('job-skill-option-default')).length).toBe(1);
+    expect(hasText(r.root, 'plant')).toBe(true);
+  });
+
+  it('says there are no skills only when the host answers with none', async () => {
+    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
+    const answer = deferred<{ skills: string[] }>();
+    vi.mocked(api.skills).mockReturnValue(answer.promise);
+    __setLocalSearchParams({});
+    const r = renderRN(<JobEditor />);
+    await flush();
+    openPicker(r, 'job-skill');
+    expect(hasText(r.root, 'No skills in this folder')).toBe(false);
+    expect(findAllHost(r.root, byTestId('job-skill-note')).length).toBe(1);
+    await actAsync(async () => {
+      answer.resolve({ skills: [] });
+      await flush();
+    });
+    expect(hasText(r.root, 'No skills in this folder')).toBe(true);
+    expect(findAllHost(r.root, byTestId('job-skill-error')).length).toBe(0);
   });
 
   it('unmounting before skills() resolves skips the stale setAvailableSkills (no crash)', async () => {
