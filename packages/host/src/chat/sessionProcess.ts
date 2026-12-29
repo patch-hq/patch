@@ -9,6 +9,7 @@ import { chatDirOf } from '../meta.js';
 import type { SdkRunOptions } from '../sdkBackend.js';
 import type { LedgerEntry } from '../session/ledger.js';
 import { CONTROL_CONTRACT, type SessionSpec } from '../session/spec.js';
+import type { TurnOnDisk } from '../turnDir.js';
 import type { StartedProcess } from '../session/ChatSession.js';
 import { CapabilityUnsupportedError } from './errors.js';
 import type { ChatContext, ChatOpts } from './context.js';
@@ -34,6 +35,9 @@ export interface ProcessBranch {
   /** What its runner's directory is named. */
   dirName: string;
 }
+
+/** The process a previous host left, as its directory records it. */
+export type Survivor = Pick<TurnOnDisk, 'controlContract' | 'restricted'> & { localId: string };
 
 /** What a branch's process is started with, and what a message needs of the one running. */
 export function wantedSpec(
@@ -68,7 +72,7 @@ export function wantedSpec(
 
 /**
  * Get the credential and start the branch's process, for a first message that may fork, or take over the
- * runner a previous host left (`survivor`, as its directory records it).
+ * runner a previous host left (`survivor`).
  */
 export async function startProcess(
   host: ProcessHost,
@@ -77,7 +81,7 @@ export async function startProcess(
   first: { uuid: string; fork: LedgerEntry['turn']['fork']; restricted: boolean },
   abort: AbortController,
   accountId: string | undefined,
-  survivor?: { localId: string; controlContract: number },
+  survivor?: Survivor,
 ): Promise<
   StartedProcess & {
     newSessionId: string | undefined;
@@ -156,6 +160,8 @@ export async function startProcess(
       ...wantedSpec(host, chatId, branch.track, undefined, undefined, first.restricted),
       resumeSessionId: minted ?? resumeId,
       controlContract: survivor?.controlContract ?? CONTROL_CONTRACT,
+      // One only thought to be restricted, with no record of it, is fit for no message.
+      restricted: restricted && survivor !== undefined ? survivor.restricted : restricted,
     },
     live: {
       ...(state.model !== undefined ? { model: state.model } : {}),
