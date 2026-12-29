@@ -10,7 +10,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { generateUserKeypair, loadUserIdentity, type UserKeypair } from '@patch/auth';
-import { configHomeDir, credentialFilePath, identityFilePath } from './config.js';
+import {
+  configHomeDir,
+  credentialFilePath,
+  credentialServerPath,
+  identityFilePath,
+} from './config.js';
 
 export class MissingIdentityError extends Error {
   constructor() {
@@ -49,6 +54,17 @@ export class CredentialExpiredError extends Error {
   }
 }
 
+/** The credential belongs to another server, which alone may be shown it. */
+export class CredentialServerError extends Error {
+  constructor(issuedBy: string, asked: string) {
+    super(
+      `this terminal is signed in to ${issuedBy}, not ${asked}, so its credential was not sent. ` +
+        'If the address is right, run `patch auth login`',
+    );
+    this.name = 'CredentialServerError';
+  }
+}
+
 export function ensureConfigDir(): void {
   const dir = configHomeDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -61,21 +77,17 @@ export function readIdentity(): UserKeypair {
   return loadUserIdentity(raw);
 }
 
-export function writeIdentity(kp: UserKeypair): void {
-  ensureConfigDir();
-  const path = identityFilePath();
-  writeFileSync(path, kp.privateKey + '\n', { mode: 0o600 });
-  chmodSync(path, 0o600);
-}
-
 export function readCredential(): string {
   const path = credentialFilePath();
   if (!existsSync(path)) throw new MissingCredentialError();
   return readFileSync(path, 'utf8').trim();
 }
 
-export function writeCredential(jwt: string): void {
+/** Keep the credential the server at `serverUrl` issued. */
+export function writeCredential(jwt: string, serverUrl: string): void {
   ensureConfigDir();
+  // First, so a write cut short leaves the old credential refused rather than sent to the new server.
+  writeFileSync(credentialServerPath(), new URL(serverUrl).origin + '\n', { mode: 0o600 });
   const path = credentialFilePath();
   writeFileSync(path, jwt + '\n', { mode: 0o600 });
   chmodSync(path, 0o600);
@@ -101,10 +113,18 @@ export function cliDevice(): { deviceId: string; deviceName: string } {
   return { deviceId: loadOrCreateIdentity().publicKey, deviceName: 'patch-cli' };
 }
 
-/** Authoritative bearer token for HTTP/WS. NO FALLBACK — missing = throw. */
-export function bearerToken(): string {
+/**
+ * Authoritative bearer token for HTTP/WS calls to `serverUrl`. NO FALLBACK — missing = throw.
+ * A credential kept without a record of its server goes to any address, until the next sign-in.
+ */
+export function bearerToken(serverUrl: string): string {
   const path = credentialFilePath();
   if (!existsSync(path)) throw new CredentialMissingError();
+  if (existsSync(credentialServerPath())) {
+    const issuedBy = readFileSync(credentialServerPath(), 'utf8').trim();
+    const asked = new URL(serverUrl).origin;
+    if (issuedBy !== asked) throw new CredentialServerError(issuedBy, asked);
+  }
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8').trim();

@@ -27,6 +27,7 @@ import {
   serveRelease,
   signedRelease,
 } from './helpers/signedRelease';
+import { thisApp } from '../src/lib/appVariant';
 import type { PublishedApk } from '../src/lib/updateCheck';
 
 vi.mock('@patch/auth/release', async () =>
@@ -38,6 +39,7 @@ const APK = 'the real apk';
 const SIGNED = signedRelease('1.2.3', { 'patch-1.2.3.apk': APK });
 
 const NEEDS_INSTALL: PublishedApk = {
+  app: thisApp(),
   version: '1.2.3',
   file: 'patch-1.2.3.apk',
   url: 'https://patch.test/api/download/patch-1.2.3.apk',
@@ -68,6 +70,7 @@ describe('installApk', () => {
       { url: NEEDS_INSTALL.url, fileUri: 'file:///cache/patch-1.2.3.apk.part' },
     ]);
     expect(installer.installs).toEqual(['file:///cache/patch-1.2.3.apk']);
+    expect(installer.installedAs).toEqual(['dev.patchhq.app']);
     expect(phases).toEqual(['downloading', 'downloading', 'downloading', 'installing', 'idle']);
   });
 

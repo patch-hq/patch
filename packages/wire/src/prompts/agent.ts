@@ -302,6 +302,17 @@ Classifier response: {reason}`,
     default: `Not run: "{action}" needs the person's approval, and this computer's Patch is too old to ask for it. Tell the person to update this computer. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
   }),
   denial({
+    id: 'denial.sensitive-file-host-too-old',
+    title: 'Refused: the computer cannot say which file a request reaches',
+    default: `Not run: that computer's Patch is too old to check which file this reaches, so nobody was asked. Tell the person to update that computer. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.`,
+  }),
+  denial({
+    id: 'denial.sensitive-file-moved',
+    title: 'Refused: the path no longer leads to the approved file',
+    slots: [{ name: 'path', meaning: 'the path the person approved', required: true }],
+    default: `Not run: {path} no longer leads to the file the person approved. Do not retry blind. Check where it leads now, and ask again if you still need it.`,
+  }),
+  denial({
     id: 'denial.sensitive-never',
     title: 'Refused: no agent may do this',
     default: `Refused: no agent may do this. That covers changing the Sensitive actions setting or the chats always allowed, answering an approval and acting as another chat. A job's command, and in a restricted chat anything another chat will read, may be sent with your patch tools but not with a request to the server. Nothing a person approves changes that. Do not retry.`,

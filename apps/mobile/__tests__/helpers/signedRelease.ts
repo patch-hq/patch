@@ -89,12 +89,15 @@ export function serveRelease(
 /** Stands in for PatchApkInstaller: hashes what the download put on disk, and records installs. */
 export function fakeApkInstaller(): {
   installs: string[];
+  /** The package each install was pinned to. */
+  installedAs: string[];
   /** What the server sends when the APK is downloaded. */
   served: { bytes: string };
   failWith: { error: Error | null };
 } {
   const fake = {
     installs: [] as string[],
+    installedAs: [] as string[],
     served: { bytes: 'the real apk' },
     failWith: { error: null as Error | null },
   };
@@ -104,9 +107,10 @@ export function fakeApkInstaller(): {
       if (!(await FileSystem.getInfoAsync(uri)).exists) throw new Error(`no such file: ${uri}`);
       return sha256Hex(fake.served.bytes);
     },
-    install: async (uri: string) => {
+    install: async (uri: string, id: string) => {
       if (fake.failWith.error) throw fake.failWith.error;
       fake.installs.push(uri);
+      fake.installedAs.push(id);
     },
   };
   return fake;

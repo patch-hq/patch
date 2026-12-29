@@ -680,6 +680,7 @@ export class SessionTurns {
           turns.side ? branchId : undefined,
           entry.turn.fork,
           turns.newSessionId,
+          isRestrictedEntry(entry),
         ),
       inLog: (localId) => host.chatLog.localIds(chatId).has(localId),
       now: () => host.now(),

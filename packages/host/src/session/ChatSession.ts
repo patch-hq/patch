@@ -387,6 +387,9 @@ export class ChatSession {
       }
       // Started with something the next message needs different: it waits for a settle and a new process.
       await this.closeWhenIdle('settings');
+      // A person's "now" cuts the turn short rather than wait for it.
+      if (this.status === 'busy' && this.deps.ledger.in('accepted')[0]?.mode === 'now')
+        await this.interrupt();
       if (this.current !== undefined) await this.untilExited();
     }
     if (this.deps.ledger.in('accepted').length === 0) return;

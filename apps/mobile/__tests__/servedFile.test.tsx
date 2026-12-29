@@ -136,15 +136,32 @@ describe('the artifact viewer', () => {
     });
   });
 
-  it('shows the local copy and offers no browser on a relayed route', async () => {
+  /** The WebView showing what the server answers with on a relayed route. */
+  async function relayed(type: string, body: string, page: boolean) {
     setRoute(RELAY);
+    fetchMock.mockResolvedValue(new Response(body, { headers: { 'content-type': type } }));
     const r = renderRN(<ArtifactViewerHost chatId="c1" />);
-    await actAsync(async () => openArtifactViewer(URL_ON_RELAY, 'Bus times'));
+    await actAsync(async () => openArtifactViewer(URL_ON_RELAY, 'Bus times', undefined, page));
     await actAsync(flush);
-    expect(findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri).toMatch(
-      /^file:\/\/\/cache\/served-/,
-    );
     expect(queryHost(r.root, byTestId('artifact-viewer-open-browser'))).toBeNull();
+    return findHost(r.root, byTestId('artifact-viewer-webview')).props;
+  }
+
+  it.each([true, false])(
+    'gives a relayed HTML page no file address and no file access (page: %s)',
+    async (page) => {
+      const html = '<script>localStorage.getItem("another page’s")</script>';
+      const view = await relayed('text/html; charset=utf-8', html, page);
+      expect(view.source).toEqual({ html });
+      expect(view.allowFileAccess).toBe(false);
+      expect(view.originWhitelist).toEqual([]);
+    },
+  );
+
+  it('runs no script in any other relayed file, which is shown from its local copy', async () => {
+    const view = await relayed('image/svg+xml', '<svg><script/></svg>', false);
+    expect(view.source.uri).toMatch(/^file:\/\/\/cache\/served-/);
+    expect(view.javaScriptEnabled).toBe(false);
   });
 
   it('says so when the file cannot be fetched', async () => {

@@ -683,12 +683,11 @@ describe('chat voice glue', () => {
     expect(retargeted).toHaveLength(1);
   });
 
-  it('switch chat on a voice device: free, but needs leave for an unrelated chat once outside content is behind the voice', async () => {
+  it('switch chat on a voice device: free, but needs leave for any chat once outside content is behind the voice', async () => {
     let restricted = false;
     const gate = testGate('deny');
     const { daemon, folder, glue, listing, retargeted } = setup({
       gate,
-      related: () => false,
       isRestricted: () => restricted,
     });
     const chatA = await daemon.spawner.spawn({ folder });

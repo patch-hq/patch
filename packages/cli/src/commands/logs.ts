@@ -7,7 +7,7 @@
 import { Command } from 'commander';
 import { deviceLog } from '@patch/wire/control';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, fail, getTransport, parseLimit, run } from './_common.js';
+import { emitJson, emitText, getTransport, parseLimit, run } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { loadConfig } from '../config.js';
 import { bearerToken, cliDevice } from '../auth.js';
@@ -33,7 +33,7 @@ export function registerLogsCommands(program: Command): void {
             return;
           }
           const config = loadConfig();
-          const url = wsUrl(opts.server ?? config.serverUrl);
+          const server = opts.server ?? config.serverUrl;
           const limit =
             opts.limit !== undefined ? parseLimit(opts.limit) : Number.POSITIVE_INFINITY;
           // A machine with a host is the host's: the events come relayed over its
@@ -47,20 +47,9 @@ export function registerLogsCommands(program: Command): void {
             await tailThroughHost(opts, config.hostSocket, config.hostBearer, limit);
             return;
           }
-          let bearer: string | null = null;
-          try {
-            bearer = bearerToken();
-          } catch {
-            fail(
-              opts,
-              new Error(
-                'not authenticated: no host on this host and no credential — run `patch auth login`',
-              ),
-            );
-          }
           const ws = new PatchWsClient({
-            url,
-            bearer,
+            url: wsUrl(server),
+            bearer: bearerToken(server),
             clientType: 'surface-cli',
             clientVersion: '0.0.0',
             ...cliDevice(),

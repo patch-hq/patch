@@ -25,6 +25,25 @@ class SetupTest {
     @Test fun aFirstSetupOverAnUnencryptedAddressSaysSo() =
         assertEquals(SetupStep.Confirm("http://192.168.1.20:8787", true), setupStep(null, null, "http://192.168.1.20:8787", "t1"))
 
+    @Test fun theTokenIsNeverSentUnencryptedAcrossTheInternet() {
+        val servers = listOf(
+            "http://patch.example", "http://203.0.113.7:8787", "http://172.32.0.1", "http://100.128.0.1",
+            "http://10.0.0.1.evil.example", "http://[2001:db8::1]",
+        )
+        for (server in servers) assertTrue(server, setupStep(null, null, server, "t1") is SetupStep.Refuse)
+    }
+
+    @Test fun anAddressOnTheHomeNetworkIsStillAllowed() {
+        val servers = listOf(
+            "http://10.0.0.5", "http://172.16.0.1:8787", "http://100.100.1.2", "http://nas:8787",
+            "http://patch.local", "http://[fd00::1]:8787",
+        )
+        for (server in servers) assertEquals(SetupStep.Confirm(server, true), setupStep(null, null, server, "t1"))
+    }
+
+    @Test fun aTvAlreadySetUpOnAnyAddressKeepsIt() =
+        assertEquals(SetupStep.Unchanged, setupStep("http://patch.example", "t1", "http://patch.example", "t1"))
+
     @Test fun whatIsNotAnAddressIsRefused() {
         assertTrue(onSetUpTv("patch.example") is SetupStep.Refuse)
         assertTrue(onSetUpTv("file:///sdcard/x") is SetupStep.Refuse)

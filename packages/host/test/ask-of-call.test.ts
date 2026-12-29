@@ -30,13 +30,25 @@ describe('what an agent asks of a call', () => {
     'goes straight to the server for an unrelated chat, a call here or not: $kind',
     async (action) => {
       const t = setup(true);
-      const asking = { approvalId: 'a1', restricted: true as const };
+      const asking = { approvalId: 'a1' };
       await t.ask('me', 'stranger', action, asking);
       expect(t.viaServer).toHaveBeenCalledOnce();
       expect(t.viaServer).toHaveBeenCalledWith(
         { sourceChatId: 'me', targetChatId: 'stranger', action },
         asking,
       );
+      expect(t.here.endCall).not.toHaveBeenCalled();
+      expect(t.here.interruptOpenCall).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['me', 'child'])(
+    'goes to the server for %s too under a restricted turn',
+    async (chat) => {
+      const t = setup(true);
+      const asking = { restricted: true as const };
+      for (const action of [SAY, END]) await t.ask('me', chat, action, asking);
+      expect(t.viaServer.mock.calls.map(([, sent]) => sent)).toEqual([asking, asking]);
       expect(t.here.endCall).not.toHaveBeenCalled();
       expect(t.here.interruptOpenCall).not.toHaveBeenCalled();
     },

@@ -151,7 +151,7 @@ import {
 } from './notificationActions';
 import { BundleStore } from './web-bundle/store';
 import { registerAppScheme, serveApp } from './web-bundle/app-protocol';
-import { APP_ORIGIN, APP_URL } from './web-bundle/app-scheme';
+import { APP_URL } from './web-bundle/app-scheme';
 import { createIpcRegistry } from './ipc-registry';
 import { carrySignIn } from './web-bundle/origin-carry-electron';
 import { WebBundleSync } from './web-bundle/sync';
@@ -176,8 +176,10 @@ let webBundleSync: WebBundleSync | null = null;
 let webBundleStore: BundleStore | null = null;
 /** The server the app talks to, whatever address the window's page has. */
 const upstreamUrl = (): string => UPSTREAM_URL || SERVER_URL;
-/** The first page the main window loads: SERVER_URL plus the credential in its fragment. */
+/** The first page the main window loads, when that is not SERVER_URL. */
 let initialUrl: string | null = null;
+/** This launch's credential, until the page has taken it (`patch:credential:take`). */
+let handedCredential: string | null = null;
 const ipc = createIpcRegistry(ipcMain);
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
 let activeLaunch: { stop(): Promise<void>; mode?: 'local' | 'remote' | 'relay' } | null = null;
@@ -579,7 +581,7 @@ export function createMainWindow(): BrowserWindow {
   }
   ipc.admit(win.webContents, 'app', SERVER_URL);
   void win.loadURL(initialUrl ?? SERVER_URL);
-  initialUrl = null; // the credential fragment is handed over once; later loads need none
+  initialUrl = null;
   attachLoadRetry(win, SERVER_URL);
 
   // Cmd+W hides; Cmd+Q quits. Tray + hotkey stay alive while hidden.
@@ -1583,6 +1585,11 @@ function registerIpc(): void {
     const targetId = (payload as { targetId?: unknown }).targetId;
     if (agentBrowser && typeof targetId === 'string') agentBrowser.hide(targetId);
   });
+  ipc.handle('patch:credential:take', 'app', () => {
+    const credential = handedCredential;
+    handedCredential = null;
+    return credential;
+  });
   ipc.on('patch:credential', 'app', (_e, credential: unknown) => {
     if (typeof credential !== 'string' || !/^[A-Za-z0-9._-]+$/.test(credential)) {
       throw new Error('patch:credential expects a credential');
@@ -2145,8 +2152,8 @@ function webBundleHooks(
 
 /**
  * Work out which server this app talks to (spec/05 § Desktop first run): the
- * remembered one, or the answer to the first-run question. Sets SERVER_URL and
- * the credential-carrying first page, or quits if the question is closed
+ * remembered one, or the answer to the first-run question. Sets SERVER_URL, the
+ * first page and the credential it takes, or quits if the question is closed
  * unanswered. A developer run (`pnpm dev`, or PATCH_DESKTOP_SERVER_URL) skips all of it.
  */
 async function resolveServer(): Promise<'ready' | 'stop'> {
@@ -2218,7 +2225,8 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       },
     });
     activeLaunch = launched;
-    console.log(`[patch] start: ${launched.mode} server at ${new URL(launched.appUrl).origin}`);
+    const { origin } = new URL(launched.origin);
+    console.log(`[patch] start: ${launched.mode} server at ${origin}`);
     if (launched.mode === 'local') {
       // The server moved to another machine (spec/11 § Moving the server): the next launch
       // finds it through the relay and has this Mac's agent off.
@@ -2228,41 +2236,30 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       });
       // A first run has only just installed and started the host; restarting it
       // while it connects would be the very hang this exists to cure.
-      if (!launched.firstRun) {
-        const url = new URL(launched.appUrl);
-        const credential = new URLSearchParams(url.hash.slice(1)).get('credential');
-        if (credential === null) throw new Error('The local server launch carried no credential.');
-        ensureLocalHost(credential, url.origin);
-      }
+      if (!launched.firstRun) ensureLocalHost(launched.credential, origin);
     }
-    // A first run goes on to the welcome steps: AI sign-in, defaults, phone.
-    const firstPage = launched.firstRun
-      ? firstRun.welcomeUrl(launched.appUrl, launched.mode)
-      : launched.appUrl;
-    const base = new URL(launched.appUrl);
-    base.hash = '';
-    UPSTREAM_URL = base.toString();
+    UPSTREAM_URL = `${launched.origin}/app/`;
     // The window runs the screens this app carries, served from here; only data comes from the server.
     const shipped = join(process.resourcesPath, 'server', 'web');
     webBundleStore = new BundleStore(join(userData, 'web-bundle'), shipped);
     webBundleStore.active(); // missing screens are a fault: stop here, say so
-    serveApp(webBundleStore, firstRun.appPolicy(base.origin));
+    serveApp(webBundleStore, firstRun.appPolicy(origin));
     await carrySignIn({
-      candidates: [base.origin],
+      candidates: [origin],
       portFile: join(userData, 'web-bundle', 'port.json'),
       log: (m) => console.log(`[patch] ${m}`),
     });
-    // The page is the app's own; only the fragment's credential and the path come from the launch.
-    const own = (url: string): string => {
-      const u = new URL(url);
-      return `${APP_ORIGIN}${u.pathname}${u.search}${u.hash}`;
-    };
-    initialUrl = own(firstPage);
-    SERVER_URL = own(base.toString());
+    SERVER_URL = APP_URL;
+    handedCredential = launched.credential;
+    // A first run goes on to the welcome steps: AI sign-in, defaults, phone. `local`: this computer
+    // runs the server and a host. `joined`: it joined an existing Patch and runs a host.
+    if (launched.firstRun) {
+      initialUrl = routeUrl(`welcome?machine=${launched.mode === 'local' ? 'local' : 'joined'}`);
+    }
     // A server this app runs is the release it carries: nothing newer to take from it.
-    if (launched.mode !== 'local') webBundleSync = new WebBundleSync(webBundleStore, base.origin);
+    if (launched.mode !== 'local') webBundleSync = new WebBundleSync(webBundleStore, origin);
     console.log(`[patch] screens: ${webBundleStore.active().version} loaded from ${APP_URL}`);
-    void showServerVersionInAbout(base.origin);
+    void showServerVersionInAbout(origin);
   } catch (err) {
     // A remembered connection that cannot be brought up, or a damaged file: say
     // so and stop. Carrying on with no server would be a window with nothing in it.

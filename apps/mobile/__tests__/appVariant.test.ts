@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Application from 'expo-application';
 import {
-  apkSidecar,
-  apkStem,
   appName,
   clientType,
   deviceIdFor,
   homeRoute,
   isVoiceApp,
   onCallScreen,
+  thisApp,
   unpairedRoute,
 } from '../src/lib/appVariant';
 import { isVoiceRoute, voiceRouteRedirect } from '../src/voice/routes';
@@ -29,8 +28,8 @@ describe('app variant', () => {
     expect(deviceIdFor('abc')).toBe('abc');
     expect(homeRoute()).toBe('/(tabs)/chats');
     expect(unpairedRoute()).toBe('/pair');
-    expect(apkSidecar().sidecar).toBe('android-latest.json');
-    expect(apkStem()).toBe('patch');
+    expect(thisApp()).toMatchObject({ sidecar: 'android-latest.json', stem: 'patch' });
+    expect(thisApp().id).toBe(Application.applicationId);
     expect(onCallScreen('/chats/c1', 'c1')).toBe(true);
   });
 
@@ -42,11 +41,8 @@ describe('app variant', () => {
     expect(deviceIdFor('abc')).toBe('voice:abc');
     expect(homeRoute()).toBe('/voice');
     expect(unpairedRoute()).toBe('/voice/first-run');
-    expect(apkSidecar()).toEqual({
-      sidecar: 'android-voice-latest.json',
-      alias: 'patch-voice.apk',
-    });
-    expect(apkStem()).toBe('patch-voice');
+    expect(thisApp()).toMatchObject({ sidecar: 'android-voice-latest.json', stem: 'patch-voice' });
+    expect(thisApp().id).toBe(Application.applicationId);
     expect(onCallScreen('/voice/call', 'c1')).toBe(true);
     expect(onCallScreen('/voice', 'c1')).toBe(false);
   });

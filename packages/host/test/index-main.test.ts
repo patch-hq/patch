@@ -742,7 +742,7 @@ async function bootMain(
 
   // The token the host gives the chat's agent now: a chat deleted and restored has a new one.
   const chatAuth = (chatId: string) => ({
-    authorization: `Bearer ${ready.daemon.chatTokenFor(chatId)!}`,
+    authorization: `Bearer ${ready.daemon.chatTokenFor(chatId, false)!}`,
   });
 
   return {

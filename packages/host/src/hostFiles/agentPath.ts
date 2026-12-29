@@ -7,7 +7,7 @@ import type { HostFileOp, PatchHostFilesRequestEvent } from '@patch/wire';
 import { expandHome } from '../expandHome.js';
 import { reachesHostKeys } from '../keyGuard.js';
 import { prompts } from '../promptStore.js';
-import { changedOnDisk, fsError, HostFileError, requireCanonical } from './errors.js';
+import { fsError, HostFileError, requireCanonical } from './errors.js';
 
 interface Deps {
   home?: string;
@@ -62,9 +62,12 @@ export async function resolveForAgent(
   };
 }
 
+const moved = (path: string): HostFileError =>
+  new HostFileError('conflict', prompts.render('denial.sensitive-file-moved', { path }));
+
 /** Refuses a request whose paths are not where they really lead, as when a link took a file's place after a person allowed it. */
 export async function atRealPath(asked: Asked, deps: Deps): Promise<void> {
   const now = await resolveForAgent(asked, deps);
-  if (now.path !== asked.path) throw changedOnDisk(asked.path ?? now.path);
-  if (now.to !== asked.to) throw changedOnDisk(asked.to ?? now.to!);
+  if (now.path !== asked.path) throw moved(asked.path ?? now.path);
+  if (now.to !== asked.to) throw moved(asked.to ?? now.to!);
 }

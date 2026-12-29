@@ -49,6 +49,17 @@ export interface SessionDeps {
   /** A person took over from `chatId`: its approval is spent. */
   tookOver: (chatId: string) => void;
   stopped: StoppedChats;
+  /** Throws while a card waits that the call's input could answer in the person's place. */
+  mayInput: (kind: CallKind) => void;
+}
+
+/** What a call is. */
+export interface CallKind {
+  label: string;
+  /** It only reads: it may go first after a person hands back. */
+  reads: boolean;
+  /** A person allowed this one call and no other, for a restricted turn (spec/08 § Outside content). */
+  once: boolean;
 }
 
 /** Chats a person stopped: their calls fail until a person next writes to them. Outlives a host restart. */
@@ -202,7 +213,7 @@ export class ScreenSession {
    */
   async run<T>(
     call: ScreenCall,
-    kind: { label: string; reads: boolean },
+    kind: CallKind,
     admit: Admit,
     work: (guard: InputGuard) => Promise<T>,
   ): Promise<T> {
@@ -217,10 +228,14 @@ export class ScreenSession {
         call.signal.throwIfAborted();
         if (h.takeovers !== seq) throw new ScreenUserDrivingError();
       };
+      const mayInput = (): void => {
+        live();
+        this.deps.mayInput(kind);
+      };
       const guard: InputGuard = {
-        step: async () => live(),
+        step: async () => mayInput(),
         input: async (post) => {
-          live();
+          mayInput();
           return post();
         },
         release: (post) => post(),
@@ -239,8 +254,9 @@ export class ScreenSession {
     } finally {
       h.calls -= 1;
       h.lastFinished = this.deps.clock.now();
-      // A call that failed before the agent had the screen leaves nothing open behind it.
-      if (h.calls === 0 && !h.shown && !h.arming && h.driver === 'agent') this.end(h);
+      // A call allowed once, or that failed before the agent had the screen, leaves nothing open behind it.
+      const over = kind.once || !h.shown;
+      if (h.calls === 0 && over && !h.arming && h.driver === 'agent') this.end(h);
       else this.scheduleIdle(h);
     }
   }

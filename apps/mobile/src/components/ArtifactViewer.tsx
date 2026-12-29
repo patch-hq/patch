@@ -31,7 +31,13 @@ import { space, typography, useTheme } from '../lib/theme';
 import { pageAskIn, pageLink, useLoadView, usePageAsks } from '@patch/client';
 import { NotLoaded } from './NotLoaded';
 import { errorCopy } from '@patch/wire';
-import { absoluteUrl, isRelayed, servedUrl, useLocalUri, usePageUri } from '../lib/servedFile';
+import {
+  absoluteUrl,
+  isRelayed,
+  servedUrl,
+  usePageSource,
+  type PageSource,
+} from '../lib/servedFile';
 import { useUiStore } from '../stores/uiStore';
 import { artifactAddress, useArtifactViewerStore } from '../stores/artifactViewerStore';
 import { Spinner } from './ui/Spinner';
@@ -80,9 +86,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
   const artifact = useArtifactViewerStore((s) => s.artifact);
   const close = useArtifactViewerStore((s) => s.close);
   const rev = useArtifactViewerStore((s) => s.rev);
-  const page = usePageUri(artifact?.page ? artifact.url : null, rev);
-  const file = useLocalUri(artifact && !artifact.page ? artifact.url : null, rev);
-  const { uri: shown, error } = artifact?.page ? page : file;
+  const { source, error } = usePageSource(artifact?.url ?? null, artifact?.page === true, rev);
   const webView = useRef<React.ComponentRef<typeof WebView>>(null);
   const { ask, ...asks } = usePageAsks(artifact?.page ? artifact.url : null, (e) =>
     useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
@@ -186,7 +190,7 @@ export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.React
         <PageAskBar {...asks} />
         <ArtifactBody
           key={`${artifact.url}#${rev}`}
-          shown={shown}
+          source={source}
           error={error}
           rev={rev}
           webView={webView}
@@ -215,13 +219,13 @@ const ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i;
 
 /** The page area: spinner while fetching or loading, a message if either fails. */
 function ArtifactBody({
-  shown,
+  source,
   error,
   rev,
   webView,
   onMessage,
 }: {
-  shown: string | null;
+  source: PageSource | null;
   error: string | null;
   rev: number;
   webView: React.Ref<React.ComponentRef<typeof WebView>>;
@@ -230,7 +234,7 @@ function ArtifactBody({
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const message = error ?? loadError;
   const view = useLoadView({
-    hasValue: !!shown && loadError === null,
+    hasValue: !!source && loadError === null,
     pending: message === null,
     error: message === null ? null : `Could not load this file: ${message}`,
   });
@@ -246,18 +250,22 @@ function ArtifactBody({
       </View>
     );
   }
-  if (!shown) return <Loading />;
+  if (!source) return <Loading />;
+  const uri = 'uri' in source ? source.uri : null;
+  // A copy in this app's cache (servedFile.ts), beside every other file the app was served.
+  const isCopy = uri?.startsWith('file:') === true;
   return (
     <WebView
       key={rev}
       ref={webView}
       onMessage={onMessage}
       testID="artifact-viewer-webview"
-      source={{ uri: shown }}
+      source={source}
       // Only the page itself loads in here: a link to anywhere else goes to the OS.
-      originWhitelist={[ORIGIN.exec(shown)![0]]}
-      // On a relayed route the page is a copy in this app's cache (servedFile.ts).
-      allowFileAccess={isRelayed()}
+      originWhitelist={uri === null ? [] : [ORIGIN.exec(uri)![0]]}
+      // Nothing that may read files may run script (an SVG can carry one).
+      allowFileAccess={isCopy}
+      javaScriptEnabled={!isCopy}
       scalesPageToFit
       injectedJavaScriptBeforeContentLoaded={PINCH_ZOOM_JS}
       injectedJavaScript={PINCH_ZOOM_JS}

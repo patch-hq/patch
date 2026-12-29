@@ -20,6 +20,7 @@ import {
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { buildAll } from '../src/app.js';
+import { RELAY_PRE_SIGN_IN_BYTES } from '../src/edge/index.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
 import { RelayService } from '../src/relay-service.js';
 import { RELAY_KEY, openServerSecrets } from '../src/server-secrets.js';
@@ -238,6 +239,18 @@ describe('a device with only a pairing code', () => {
     expect(machine.closed).toBe(false);
     for (const s of strangers) s.close();
     machine.close();
+  });
+
+  it('cannot make the server hold a large message before it signs in', async () => {
+    const stranger = await device();
+    const sock = stranger.openSocket('/ws');
+    let refusal = '';
+    sock.onerror = (e) => (refusal = e.message);
+    await until(() => sock.readyState === 1);
+    sock.send(new Uint8Array(RELAY_PRE_SIGN_IN_BYTES + 1024 * 1024));
+    await until(() => refusal !== '');
+    expect(refusal).toContain(`more than ${RELAY_PRE_SIGN_IN_BYTES} bytes are waiting`);
+    stranger.close();
   });
 
   it('is turned away from the API when it holds no credential — the tunnel adds no access', async () => {

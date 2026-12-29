@@ -251,6 +251,7 @@ describe('a restricted turn that is over', () => {
     await answered(t, () => send(t, 'outside', { restricted: true }));
     await t.say({ type: 'busy' });
     await t.speak({ type: 'assistant', content: 'a background task finished' });
+    const before = t.closed();
     const n = t.sent.length;
     const mine = send(t, 'mine');
     await vi.waitFor(() =>
@@ -261,7 +262,9 @@ describe('a restricted turn that is over', () => {
 
     await t.speak({ type: 'result' });
     await t.say({ type: 'idle' });
-    expect(t.sent.slice(n).map((m) => m.localId)).toEqual(['mine']);
+    // It goes to a process of its own: the one before was started for restricted turns.
+    await vi.waitFor(() => expect(t.sent.slice(n).map((m) => m.localId)).toEqual(['mine']));
+    expect(t.closed()).toBe(before + 1);
     expect(t.daemon.permissionMode.restrictedNow(t.chatId)).toBe(false);
     const { uuid } = t.sent[n]!;
     await t.say({ type: 'started', uuid });

@@ -10,7 +10,7 @@ import {
   loadCredential,
   isWellFormedCredential,
   maybeAcceptDevCredential,
-  acceptHandedCredential,
+  takeHandedCredential,
 } from '../lib/credential.js';
 
 function b64url(o: unknown): string {
@@ -156,11 +156,11 @@ describe('maybeAcceptDevCredential', () => {
   });
 });
 
-describe('acceptHandedCredential (the desktop shell hands over its credential, spec/05 § Desktop first run)', () => {
+describe('takeHandedCredential (the desktop shell hands over its credential, spec/05 § Desktop first run)', () => {
   const originalHref = window.location.href;
   const token = jwt({ surface_id: 'desk-1' });
-  const withShell = (): void => {
-    (window as unknown as { patch?: unknown }).patch = {};
+  const inShell = (handed: string | null): void => {
+    (window as unknown as { patch?: unknown }).patch = { takeCredential: async () => handed };
   };
 
   afterEach(() => {
@@ -169,40 +169,21 @@ describe('acceptHandedCredential (the desktop shell hands over its credential, s
     window.history.replaceState({}, '', originalHref);
   });
 
-  it('inside the shell: keeps the credential in the fragment and removes it from the address', () => {
-    withShell();
-    window.history.replaceState({}, '', `/app/?x=1#credential=${token}`);
-    expect(acceptHandedCredential()).toBe(token);
-    expect(loadCredential()).toBeNull();
-    expect(window.location.hash).toBe('');
-    expect(window.location.pathname + window.location.search).toBe('/app/?x=1');
+  it('gives what the shell hands over, and nothing in a browser', async () => {
+    expect(await takeHandedCredential()).toBeNull();
+    inShell(token);
+    expect(await takeHandedCredential()).toBe(token);
   });
 
-  it('in a browser: ignores it — a link must not be able to sign a visitor in as someone else', () => {
-    window.history.replaceState({}, '', `/app/#credential=${token}`);
-    expect(acceptHandedCredential()).toBeNull();
-    expect(loadCredential()).toBeNull();
-    expect(window.location.hash).toBe(`#credential=${token}`);
+  it('never takes one from the address, which any link can set', async () => {
+    inShell(null);
+    window.history.replaceState({}, '', `/app/?#credential=${token}`);
+    expect(await takeHandedCredential()).toBeNull();
   });
 
-  it('inside the shell with no fragment: nothing happens', () => {
-    withShell();
-    window.history.replaceState({}, '', '/app/');
-    expect(acceptHandedCredential()).toBeNull();
-  });
-
-  it('refuses a fragment that is not a credential, loudly', () => {
-    withShell();
-    window.history.replaceState({}, '', '/app/#credential=abc.def');
-    expect(() => acceptHandedCredential()).toThrow(/not a credential/);
-    expect(loadCredential()).toBeNull();
-  });
-
-  it('ignores any other fragment', () => {
-    withShell();
-    window.history.replaceState({}, '', '/app/#other=1');
-    expect(acceptHandedCredential()).toBeNull();
-    expect(window.location.hash).toBe('#other=1');
+  it('refuses a handover that is not a credential, loudly', async () => {
+    inShell('abc.def');
+    await expect(takeHandedCredential()).rejects.toThrow(/not a credential/);
   });
 
   it('tells the desktop shell when it stores a credential, so a relaunch hands over this one', () => {

@@ -82,7 +82,7 @@ export async function launchTui(opts: LaunchOptions): Promise<void> {
   const config = loadConfig();
   let bearer: string | null = null;
   try {
-    bearer = bearerToken();
+    bearer = bearerToken(config.serverUrl);
   } catch (e) {
     // no/expired/corrupt creds — TUI will surface this in the status strip
     // when ws fails to connect. We log to stderr so the user sees it.

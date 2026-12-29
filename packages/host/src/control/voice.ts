@@ -17,7 +17,7 @@ import { freely } from '../permission/work.js';
 import { callerChat } from './caller.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { Refusal, linkFailure, refuse, relayFailure } from './errors.js';
-import { asks, open, serverDecides, type RouteKit } from './kit.js';
+import { asks, open, serverDecides, switchedOn, type RouteKit } from './kit.js';
 import { ChatLookupError } from '../audio/chatLookup.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
 import { ClipSourceError, loadClip } from '../audio/clipSource.js';
@@ -130,7 +130,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(
     app,
     phone,
-    open(({ body: { command }, req }) => {
+    switchedOn(({ body: { command }, req }) => {
       if (!deps.experimentalPhoneControl()) {
         throw refuse(
           403,
@@ -140,8 +140,12 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       }
       const callerChatId = callerChat(req);
       chatOrRefuse(callerChatId);
-      emitWire({ type: 'phone.control', chatId: callerChatId, command });
-      return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
+      return {
+        run: () => {
+          emitWire({ type: 'phone.control', chatId: callerChatId, command });
+          return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
+        },
+      };
     }),
   );
 

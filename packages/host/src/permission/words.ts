@@ -1,8 +1,7 @@
-// What a card shows of a request that can carry a secret. The card stays in the chat's transcript, so a value
-// that is, or is named like, a secret is left out and only its name shown. The hash of what was approved
-// covers the value, so what runs is still exactly what was asked for.
+// What a card shows of a request that can carry a secret. The card stays in the chat's transcript, so a secret
+// is left out and only its name shown, but never what decides what runs. The hash of what was approved covers
+// the value, so what runs is still exactly what was asked for.
 
-import { basename } from 'node:path';
 import type { ClaudeMcpTarget } from '@patch/wire';
 
 const HIDDEN = '(value hidden)';
@@ -10,10 +9,13 @@ const HIDDEN = '(value hidden)';
 const SECRET_NAME =
   /secret|token|passw|passphrase|credential|authorization|cookie|(api|private|access)[-_]?key/i;
 /** Fields that map names to values any of which may be a secret. */
-const NAMED_VALUES = new Set(['env', 'headers', 'localStorage']);
+const NAMED_VALUES = new Set(['headers', 'localStorage']);
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const withoutPassword = (address: string): string =>
+  address.replace(/^([^/]*\/\/)[^/\\?#]*@/, `$1${HIDDEN}@`);
 
 /** An address without its password and with its query's names alone. Anything else is returned as it is. */
 export function urlWords(said: string): string {
@@ -24,13 +26,13 @@ export function urlWords(said: string): string {
   const [bare] = address.split('?', 1) as [string];
   const names = [...new Set(searchParams.keys())].map((name) => `${name}=${HIDDEN}`);
   return [
-    bare.replace(/^([^/]*\/\/)[^/]*@/, `$1${HIDDEN}@`),
+    withoutPassword(bare),
     names.length > 0 ? `?${names.join('&')}` : '',
     fragment !== undefined ? `#${fragment.includes('=') ? HIDDEN : fragment}` : '',
   ].join('');
 }
 
-/** A request as JSON. */
+/** A request as JSON. A command in it is shown whole. */
 export const saidWords = (said: unknown): string =>
   JSON.stringify(
     said,
@@ -38,7 +40,7 @@ export const saidWords = (said: unknown): string =>
       if (NAMED_VALUES.has(key) && isRecord(v)) {
         return Object.fromEntries(Object.keys(v).map((name) => [name, HIDDEN]));
       }
-      if (typeof v !== 'string') return v;
+      if (typeof v !== 'string' || key === 'command') return v;
       // A cookie or a stored item: `{ name, value }`.
       const isNamedValue = key === 'value' && isRecord(this) && typeof this['name'] === 'string';
       return isNamedValue || SECRET_NAME.test(key) ? HIDDEN : urlWords(v);
@@ -46,37 +48,34 @@ export const saidWords = (said: unknown): string =>
     2,
   );
 
-const HEADER_FLAGS = new Set(['--header', '-H']);
-/** To these, `-e` sets a variable. To an interpreter it is code to run, which the person must see. */
-const TAKES_ENV_AS_E = new Set(['docker', 'podman']);
+const NAMED_AS_SECRET =
+  /(^key|secret|token|password|passwd|passphrase|(api|private|access|secret)[-_]?key|credential|authorization|cookie)s?$/i;
+/** Letters and digits with nothing in them a shell, a path or an option would need, or a JWT. */
+const OPAQUE = /^(?=.*\d)(?=.*[a-z])[\w+=~-]{16,}$|^eyJ[\w-]+\.[\w-]+\.[\w-]*$/i;
 
-/** One argument of a command, given the flag it belongs to. */
-function valueWords(flag: string, value: string, command: string): string {
-  const named = (separator: string): string => {
-    const at = value.indexOf(separator);
-    return at < 0 ? value : `${value.slice(0, at).trim()} ${HIDDEN}`;
-  };
-  if (HEADER_FLAGS.has(flag)) return named(':');
-  if (flag === '--env' || (flag === '-e' && TAKES_ENV_AS_E.has(basename(command)))) {
-    return named('=');
-  }
-  if (flag.startsWith('-') && SECRET_NAME.test(flag)) return HIDDEN;
-  const assigned = /^([\w.-]+)=/.exec(value);
-  return assigned && SECRET_NAME.test(assigned[1]!) ? named('=') : urlWords(value);
-}
+/** Hidden only when both its name and its form say it is a secret: in doubt a person sees it. */
+const isSecret = (name: string, value: string): boolean =>
+  NAMED_AS_SECRET.test(name) && OPAQUE.test(value);
 
-/** What a saved MCP server runs, as a person reads it before allowing it. */
+/** One word as a shell takes it, so that where each argument ends is plain. */
+const quoted = (word: string): string =>
+  /^[\w@%+=:,./~-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+
+/** What a saved MCP server runs, as a person reads it before allowing it: everything that decides that. */
 export function mcpServerWords(server: ClaudeMcpTarget): { command: string; environment?: string } {
-  if ('url' in server) return { command: urlWords(server.url) };
-  const { command, args, env } = server;
-  const shown = args.map((arg, i) => {
-    const joined = /^(--[\w-]+)=(.*)$/s.exec(arg);
-    if (joined) return `${joined[1]}=${valueWords(joined[1]!, joined[2]!, command)}`;
-    return arg.startsWith('-') ? arg : valueWords(args[i - 1] ?? '', arg, command);
+  if ('url' in server) {
+    const command = withoutPassword(server.url).replace(
+      /([?&])([^=&#]+)=([^&#]*)/g,
+      (said: string, before: string, name: string, value: string) =>
+        isSecret(name, value) ? `${before}${name}=${HIDDEN}` : said,
+    );
+    return { command };
+  }
+  const command = [server.command, ...server.args].map(quoted).join(' ');
+  const environment = Object.entries(server.env).map(([name, value]) => {
+    // A command that names the variable may run what is in it.
+    const hidden = isSecret(name, value) && !command.includes(name);
+    return `${quoted(name)}=${hidden ? HIDDEN : quoted(value)}`;
   });
-  const environment = Object.keys(env).map((name) => `${name} ${HIDDEN}`);
-  return {
-    command: [command, ...shown].join(' '),
-    ...(environment.length > 0 ? { environment: environment.join('\n') } : {}),
-  };
+  return { command, ...(environment.length > 0 ? { environment: environment.join('\n') } : {}) };
 }

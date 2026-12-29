@@ -99,9 +99,9 @@ export const COMPUTER_ACTIONS = {
   }),
   'computer.screen': action({
     area: 'computers',
-    title: "Change what agents may do on a computer's screen",
+    title: "Control a computer's screen",
     subject: strict({ ...on, change: str }),
-    details: (s, n) => [...onComputer(s, n), ...text('Change', s.change)],
+    details: (s, n) => [...onComputer(s, n), ...text('Action', s.change)],
   }),
   'computer.browser-site': action({
     area: 'computers',

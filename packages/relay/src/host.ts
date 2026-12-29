@@ -67,8 +67,13 @@ export interface TunnelLimits {
   streamsPerDevice: number;
   /** The largest request body, and the largest socket message, a device may send. */
   bodyBytes: number;
-  /** Bytes from one device, across its streams, that have arrived and the target has not yet taken. */
+  /**
+   * Bytes from one device, across its streams, that have arrived and the target has not yet
+   * taken. A device with more than this of its answers unsent may open no more streams.
+   */
   deviceBufferedBytes: number;
+  /** The same for a device that has not signed in. Only with `deviceHeader`, as `signInMs`. */
+  preSignInBufferedBytes: number;
   /** How long an unfinished request body or socket message may go without another byte. */
   streamIdleMs: number;
 }
@@ -81,6 +86,7 @@ export const TUNNEL_LIMITS: TunnelLimits = {
   streamsPerDevice: 64,
   bodyBytes: 80 * MiB,
   deviceBufferedBytes: 80 * MiB,
+  preSignInBufferedBytes: 4 * MiB,
   streamIdleMs: 60_000,
 };
 
@@ -155,11 +161,16 @@ interface ClientState {
   id: string;
   /** The target has checked this device's credential. */
   proven: boolean;
+  /** Bytes it may have waiting, each way: more once it is proven. */
+  mayBuffer: number;
+  /** Bytes for this device that the connection to the relay has not taken yet. */
+  unsent: number;
   /** Runs out on a device that has not completed the handshake, then on one that has not signed in. */
   deadline: Timer;
 }
 
-type Say = (type: MsgType, payload?: Uint8Array) => void;
+/** Resolves when the connection to the relay has taken the message, or is gone. */
+type Say = (type: MsgType, payload?: Uint8Array) => Promise<void>;
 
 /** Bytes a device has sent that the target has not taken yet. */
 function buffered(client: ClientState): number {
@@ -337,7 +348,7 @@ export class RelayHost {
         const cid = msg.cid;
         if (typeof cid !== 'number') return;
         this.dropClient(cid);
-        const { devices, handshakeMs } = this.limits;
+        const { devices, handshakeMs, preSignInBufferedBytes, deviceBufferedBytes } = this.limits;
         if (this.clients.size >= devices && !this.evictUnproven()) {
           this.closeDevice(cid, `the server already has ${devices} devices connected`);
           return;
@@ -347,6 +358,8 @@ export class RelayHost {
           streams: new Map(),
           id: toBase64Url(randomBytes(16)),
           proven: false,
+          mayBuffer: this.opts.deviceHeader ? preSignInBufferedBytes : deviceBufferedBytes,
+          unsent: 0,
           deadline: this.deadline(cid, handshakeMs, `no handshake within ${handshakeMs} ms`),
         });
         // The relay refuses a device past its own cap before this host hears of
@@ -396,20 +409,24 @@ export class RelayHost {
     }
   }
 
-  private reply(
+  private async reply(
     cid: number,
     client: ClientState,
     type: MsgType,
     stream: number,
     payload?: Uint8Array,
-  ): void {
+  ): Promise<void> {
+    const ws = this.ws;
     if (
       !client.session ||
-      this.ws?.readyState !== NodeWebSocket.OPEN ||
+      ws?.readyState !== NodeWebSocket.OPEN ||
       this.clients.get(cid) !== client
     )
       return;
-    this.ws.send(withCid(cid, client.session.seal(encodeMessage(type, stream, payload))));
+    const frame = withCid(cid, client.session.seal(encodeMessage(type, stream, payload)));
+    client.unsent += frame.length;
+    await new Promise<void>((taken) => ws.send(frame, () => taken()));
+    client.unsent -= frame.length;
   }
 
   /**
@@ -449,6 +466,10 @@ export class RelayHost {
         refuse(`too many open streams: a device may hold ${limits.streamsPerDevice} at once`);
         return null;
       }
+      if (client.unsent > client.mayBuffer) {
+        refuse(`more than ${client.mayBuffer} bytes of this device’s answers are still unsent`);
+        return null;
+      }
       const stream: Stream = { abort: new AbortController() };
       client.streams.set(id, stream);
       return stream;
@@ -472,9 +493,9 @@ export class RelayHost {
       delete stream.request;
     };
     const room = (bytes: number): boolean => {
-      if (buffered(client) + bytes <= limits.deviceBufferedBytes) return true;
+      if (buffered(client) + bytes <= client.mayBuffer) return true;
       refuse(
-        `the server is not taking this device’s data as fast as it arrives: more than ${limits.deviceBufferedBytes} bytes are waiting`,
+        `the server is not taking this device’s data as fast as it arrives: more than ${client.mayBuffer} bytes are waiting`,
       );
       return false;
     };
@@ -626,8 +647,9 @@ export class RelayHost {
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
+          // The target is read no faster than the relay takes the answer.
           for (let at = 0; at < value.length; at += MAX_CHUNK)
-            say(Msg.ResBody, value.subarray(at, at + MAX_CHUNK));
+            await say(Msg.ResBody, value.subarray(at, at + MAX_CHUNK));
         }
       }
       say(Msg.ResEnd);
@@ -656,6 +678,7 @@ export class RelayHost {
     for (const c of this.clients.values()) {
       if (c.id !== deviceId) continue;
       c.proven = true;
+      c.mayBuffer = this.limits.deviceBufferedBytes;
       clearTimeout(c.deadline);
     }
   }

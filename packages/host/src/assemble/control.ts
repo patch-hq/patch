@@ -88,7 +88,7 @@ export async function assembleControl(d: ControlDeps) {
     daemon,
     gate: d.gate,
     localKey,
-    chatTokenFor: (chatId) => daemon.chatTokenFor(chatId),
+    chatTokenFor: (chatId, restricted) => daemon.chatTokenFor(chatId, restricted),
     serverRefusal: d.serverRefusal,
     jobs,
     webhooks,

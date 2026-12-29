@@ -91,25 +91,25 @@ jobs:
       actions: read
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &build-code
           ref: ${{ inputs.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *build-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
       # Where the desktop build picks the host up, laid out as build:host leaves it. The
       # unsigned one, as this app is itself: `sign` puts the signed one in its place.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mac-unsigned
           path: dist/host
@@ -154,7 +154,7 @@ jobs:
               pnpm --filter @patch/desktop e2e:first-run; } || status=$?
             echo "$status" > "$RUNNER_TEMP/first-run.status"
           ) > "$RUNNER_TEMP/first-run.log" 2>&1 &
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac-app-unsigned
           if-no-files-found: error
@@ -170,7 +170,7 @@ jobs:
           done
           cat "$RUNNER_TEMP/first-run.log"
           [ "$(cat "$RUNNER_TEMP/first-run.status")" = 0 ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: mac-app-first-run-screens
@@ -213,6 +213,8 @@ jobs:
       contents: read
       actions: read
     timeout-minutes: 45
+    outputs:
+      app: ${{ steps.app.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
@@ -270,6 +272,7 @@ jobs:
           APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8" \
             node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --host="$RUNNER_TEMP/host" --out="$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: app
         with:
           name: mac-app
           if-no-files-found: error
@@ -283,23 +286,23 @@ jobs:
       contents: read
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
         with: &verify-code
           ref: ${{ inputs.sha }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *verify-code
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - run: corepack enable
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mac-app
           path: ${{ runner.temp }}/out
@@ -389,7 +392,7 @@ jobs:
           mkdir -p "$HOME/Applications"
           mv /Applications/Patch.app "$HOME/Applications/Patch.app"
           node packages/desktop/scripts/smoke-app-location.mjs login-item "$HOME/Applications/Patch.app" /Applications/Patch.app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: mac-first-run
@@ -403,7 +406,7 @@ jobs:
           ZIP=$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)
           mkdir -p "$RUNNER_TEMP/blockmap"
           "$TOOL" blockmap --input "$ZIP" --output "$RUNNER_TEMP/blockmap/$(basename "$ZIP").blockmap"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac-app-blockmap
           if-no-files-found: error
@@ -419,7 +422,7 @@ jobs:
     outputs:
       published: ${{ steps.release.outputs.published }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
         continue-on-error: true
@@ -427,7 +430,7 @@ jobs:
           ref: ${{ inputs.sha }}
           fetch-depth: 0 # the patch component of the version is the commit count
           filter: blob:none
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.code.outcome == 'failure'
         timeout-minutes: 2
         with: *released-code
@@ -466,7 +469,7 @@ jobs:
           done
 
   publish:
-    needs: [released]
+    needs: [sign, released]
     if: needs.released.outputs.published == 'true'
     environment:
       name: release
@@ -500,9 +503,20 @@ jobs:
         with: *publish-code
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: mac-app{,-blockmap}
+          # What `sign` uploaded. `verify` runs dependency code, and could upload another
+          # artifact under the same name.
+          artifact-ids: ${{ needs.sign.outputs.app }}
           merge-multiple: true
           path: app
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-app-blockmap
+          path: blockmap
+      - name: Add the block map
+        run: |
+          set -euo pipefail
+          zip=$(cd app && ls Patch-*-arm64-mac.zip)
+          cp "blockmap/$zip.blockmap" app/
       - name: The newest release, checked against its signature
         env:
           GH_TOKEN: ${{ github.token }}

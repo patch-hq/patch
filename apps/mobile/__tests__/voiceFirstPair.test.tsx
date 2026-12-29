@@ -14,7 +14,10 @@ const api = vi.hoisted(() => ({
   me: vi.fn(),
 }));
 mockClientApi(api);
-vi.mock('../src/lib/deviceKey', () => ({ getOrCreateDeviceKeypair: () => ({ publicKey: 'pk' }) }));
+vi.mock('../src/lib/deviceKey', async (orig) => ({
+  ...(await orig<object>()),
+  getOrCreateDeviceKeypair: () => ({ publicKey: 'pk' }),
+}));
 vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
 const ws = vi.hoisted(() => ({ connect: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws, resetWs: vi.fn() }));
@@ -22,6 +25,7 @@ vi.mock('../src/api/ws', () => ({ getWs: () => ws, resetWs: vi.fn() }));
 import { pairWithCode } from '../src/lib/pairing';
 import { VoiceChats } from '../src/voice/VoiceChats';
 import { useChatStore } from '@patch/client';
+import { credentialFor } from './helpers/accountCredential';
 
 const listRow = (chatId: string, lastUpdated: number) => ({
   chatId,
@@ -39,7 +43,7 @@ describe('first pairing in Patch Voice', () => {
     (Application as unknown as { __setApplicationId(id: string): void }).__setApplicationId(
       'dev.patchhq.voice',
     );
-    api.pairComplete.mockResolvedValue({ credential: 'jwt', accountId: 'a', surfaceId: 's' });
+    api.pairComplete.mockResolvedValue({ credential: credentialFor('A') });
     api.listChats.mockResolvedValue({
       chats: [listRow('a', 1), listRow('b', 2), listRow(SPECIAL_THREAD_IDS.manager, 3)],
     });

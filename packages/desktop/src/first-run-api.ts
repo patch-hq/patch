@@ -55,7 +55,8 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
     ): Promise<{ ok: boolean; exitCode: number | null; output: string }>;
     hostInstalled(origin: string, credential: string): Promise<boolean>;
   }): Promise<{
-    appUrl: string;
+    origin: string;
+    credential: string;
     mode: 'local' | 'remote' | 'relay';
     firstRun: boolean;
     installedHost?: true;
@@ -67,7 +68,6 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   machineName(): string;
   /** Adds those headers to every request the session makes. */
   keyBridgeRequests(session: Session, patchHome: string): void;
-  welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;
   forgetConnection(userData: string): void;
   /** Remember the credential the page now holds, so a relaunch hands over that one. */
   updateCredential(userData: string, credential: string): void;

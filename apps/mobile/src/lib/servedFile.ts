@@ -5,6 +5,8 @@
 // the link on it. On a relayed route (spec/10 § Relay) there is no such
 // URL — the server is only reachable through the tunnel `fetch` carries — so the
 // file is fetched through it into the cache and the local file is what is shown.
+// An HTML page is never made a local file, which could reach the others: it is
+// held as its text.
 
 import React from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -17,7 +19,10 @@ export function isRelayed(): boolean {
   return getRoute()?.kind === 'relay';
 }
 
-const copies = new Map<string, Promise<string>>();
+/** What a WebView is given to show: an address, or an HTML page's own text. */
+export type PageSource = { uri: string } | { html: string };
+
+const copies = new Map<string, Promise<PageSource>>();
 
 export function standardBase64(bytes: Uint8Array): string {
   const url = toBase64Url(bytes);
@@ -58,16 +63,26 @@ function cacheName(url: string): string {
  * copy already fetched needs no link, so it opens with no connection.
  * NO FALLBACK: a failed link or fetch rejects with the server's own answer.
  */
-export function localUriFor(address: string): Promise<string> {
+export async function localUriFor(address: string): Promise<string> {
   // A file already on the phone (a picked image not yet sent) needs no copy.
-  if (/^(file|content|data):/.test(address)) return Promise.resolve(address);
+  if (/^(file|content|data):/.test(address)) return address;
   if (!isRelayed()) return servedUrl(address);
+  const copy = await copyOf(address);
+  if ('html' in copy) throw new Error(`${fileKey(address)} is a page, not a file`);
+  return copy.uri;
+}
+
+/** The copy of `address` fetched through the tunnel, made once. */
+function copyOf(address: string): Promise<PageSource> {
   const key = fileKey(address);
   const existing = copies.get(key);
   if (existing) return existing;
-  const made = (async (): Promise<string> => {
+  const made = (async (): Promise<PageSource> => {
     const res = await fetch(await servedUrl(address));
     if (!res.ok) throw new Error(`${key} returned HTTP ${res.status}`);
+    if (/^text\/html\b/i.test(res.headers.get('content-type') ?? '')) {
+      return { html: await res.text() };
+    }
     const path = `${FileSystem.cacheDirectory}${cacheName(key)}`;
     await FileSystem.writeAsStringAsync(
       path,
@@ -76,7 +91,7 @@ export function localUriFor(address: string): Promise<string> {
         encoding: FileSystem.EncodingType.Base64,
       },
     );
-    return path;
+    return { uri: path };
   })();
   copies.set(key, made);
   made.catch(() => copies.delete(key));
@@ -93,55 +108,60 @@ export function __resetServedFiles(): void {
   copies.clear();
 }
 
-interface Shown {
-  uri: string | null;
+interface Loaded<T> {
+  value: T | null;
   error: string | null;
 }
 
 /** What `load` resolves to for `key`, as state; nothing while `key` is null. */
-function useLoaded(key: string | null, load: () => Promise<string>): Shown {
-  const [state, setState] = React.useState<Shown & { for: string | null }>({
+function useLoaded<T>(key: string | null, load: () => Promise<T>): Loaded<T> {
+  const [state, setState] = React.useState<Loaded<T> & { for: string | null }>({
     for: null,
-    uri: null,
+    value: null,
     error: null,
   });
   React.useEffect(() => {
     if (key === null) return;
     let live = true;
     load().then(
-      (uri) => live && setState({ for: key, uri, error: null }),
-      (e: Error) => live && setState({ for: key, uri: null, error: e.message }),
+      (value) => live && setState({ for: key, value, error: null }),
+      (e: Error) => live && setState({ for: key, value: null, error: e.message }),
     );
     return () => {
       live = false;
       // Opened again later, it is loaded again: a link held from last time may have stopped.
-      setState({ for: null, uri: null, error: null });
+      setState({ for: null, value: null, error: null });
     };
     // `load` is a new function each render; `key` names what it loads.
   }, [key]);
-  return state.for === key ? { uri: state.uri, error: state.error } : { uri: null, error: null };
+  return state.for === key ? state : { value: null, error: null };
 }
 
 /** `localUriFor` as state: null until it is ready, `error` if it failed. */
-export function useLocalUri(address: string | null, rev = 0): Shown {
+export function useLocalUri(address: string | null): { uri: string | null; error: string | null } {
   const relayed = isRelayed();
   const link = useMediaLink(relayed ? null : address);
-  const copy = useLoaded(relayed && address !== null ? `${rev}#${address}` : null, () =>
-    localUriFor(address!),
-  );
-  if (relayed) return copy;
+  const copy = useLoaded(relayed ? address : null, () => localUriFor(address!));
+  if (relayed) return { uri: copy.value, error: copy.error };
   return { uri: link.url === null ? null : absoluteUrl(link.url), error: link.error };
 }
 
 /**
- * `useLocalUri` for an artifact's HTML page: on a direct route its link may also
- * save the page's state. A copy on a relayed route has no server to save to.
+ * What the viewer shows for `address`. On a direct route the link of an HTML `page`
+ * may also save the page's state; a copy on a relayed route has no server to save to.
  */
-export function usePageUri(address: string | null, rev = 0): Shown {
-  const linked = !isRelayed() && address !== null && address.startsWith('/');
-  const page = useLoaded(linked ? `${rev}#${address}` : null, async () =>
-    apiUrl(await pageLink(address!)),
+export function usePageSource(
+  address: string | null,
+  page: boolean,
+  rev: number,
+): { source: PageSource | null; error: string | null } {
+  const { value, error } = useLoaded(
+    address === null ? null : `${rev}#${page}#${address}`,
+    async (): Promise<PageSource> => {
+      if (isRelayed()) return copyOf(address!);
+      const linked = page && address!.startsWith('/');
+      return { uri: linked ? apiUrl(await pageLink(address!)) : await servedUrl(address!) };
+    },
   );
-  const other = useLocalUri(linked ? null : address, rev);
-  return linked ? page : other;
+  return { source: value, error };
 }

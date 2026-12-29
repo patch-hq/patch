@@ -7,8 +7,9 @@ import { createHash } from 'node:crypto';
  * chat with a per-chat token; 1 held the host's local key and named its chat in each request.
  * 3 speaks the same and starts the agent with the hook that keeps it from the host's keys, so a process
  * started before that is replaced at its chat's next message.
+ * 4 speaks the same, and what a restricted turn starts holds a token that says so.
  */
-export const CONTROL_CONTRACT = 3;
+export const CONTROL_CONTRACT = 4;
 
 export interface SessionSpec {
   cwd: string;
@@ -22,6 +23,8 @@ export interface SessionSpec {
   effort: string | undefined;
   /** The agent a provider that hosts several runs the chat on. */
   agent?: string | undefined;
+  /** It runs restricted turns: its token says so, for it and whatever it leaves running. */
+  restricted: boolean;
   /** The control-socket contract the process's tools server was started speaking. */
   controlContract: number;
 }
@@ -38,6 +41,7 @@ export function specHash(spec: SessionSpec): string {
     spec.settingSources === undefined ? null : [...spec.settingSources].sort(),
     spec.effort ?? null,
     spec.agent ?? null,
+    spec.restricted,
     spec.controlContract,
   ]);
   return createHash('sha256').update(canonical).digest('hex');

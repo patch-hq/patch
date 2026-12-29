@@ -1,0 +1,420 @@
+// What a restricted turn reaches through this host's tools (spec/08 § Outside content): the screen, what a person
+// has around them, and the calls of whatever it left running.
+
+import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import pino from 'pino';
+import { patchToolId, type ScreenMode, type SensitiveCard } from '@patch/wire';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Daemon } from '../src/chatRunner.js';
+import { buildControl } from '../src/control/app.js';
+import { MemoryJobsStore } from '../src/jobs-interface.js';
+import { createMetaStore } from '../src/meta.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import type { ScreenDriver } from '../src/screen/driver.js';
+import type { SdkRunOptions } from '../src/sdkBackend.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
+import { testGate } from './helpers/gate.js';
+import { withSessions } from './support/sessions.js';
+
+let app: FastifyInstance | undefined;
+let daemon: Daemon | undefined;
+afterEach(async () => {
+  await app?.close();
+  daemon?.shutdown();
+});
+
+interface Setup {
+  mode?: ScreenMode;
+  person?: 'approve' | 'deny';
+}
+
+async function setup({ mode = 'enabled', person = 'approve' }: Setup = {}) {
+  const did: string[] = [];
+  const typing = { before: (): void => undefined };
+  const input = (what: string) => async () => void did.push(what);
+  const driver: ScreenDriver = {
+    probe: async () => ({
+      reach: 'full',
+      apps: [{ name: 'Notes', pid: 1, windows: 1, front: true }],
+    }),
+    open: async () => void did.push('open'),
+    look: async () => ({
+      app: 'Notes',
+      elements: [{ ref: 'r1', role: 'button', name: 'Send', depth: 0 }],
+      truncated: false,
+    }),
+    act: async (ref) => {
+      did.push(`act ${ref}`);
+      return { ref, role: 'button', depth: 0 };
+    },
+    screenshot: async () => ({
+      png: Buffer.from('png'),
+      width: 800,
+      height: 500,
+      screenWidth: 800,
+      screenHeight: 500,
+    }),
+    pointer: async (req, guard) => guard.input(input(req.action)),
+    keys: async (keys, guard) => {
+      for (const key of keys) await guard.input(input(key));
+    },
+    type: async (text, guard) => {
+      for (const char of text) {
+        typing.before();
+        await guard.input(input(char));
+      }
+    },
+    personLastSeenAt: async () => 0,
+    showSession: async () => undefined,
+    onPerson: () => undefined,
+    openPermissionSettings: async () => undefined,
+    requestPermission: async () => undefined,
+    forget: () => undefined,
+    close: () => undefined,
+  };
+  const started: SdkRunOptions[] = [];
+  const backend = withSessions(createMockSdkBackend());
+  const openChatSession = backend.openChatSession.bind(backend);
+  backend.openChatSession = (opts) => {
+    started.push(opts);
+    return openChatSession(opts);
+  };
+  let id = 0;
+  const d = (daemon = new Daemon({
+    hostId: 'd1',
+    metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-restricted-home-'))),
+    sdkBackend: backend,
+    ...withAvailability(fakeAccountService()),
+    emit: () => undefined,
+    logger: pino({ level: 'silent' }),
+    generateChatId: () => `chat-${++id}`,
+    chatToken: testChatToken,
+    screen: { driver, mode: () => mode, setMode: () => undefined, experimental: () => true },
+  }));
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-restricted-')));
+  const chatId = await d.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
+  const gate = testGate(person);
+  const sent: string[] = [];
+  const heldTo: boolean[] = [];
+  app = await buildControl(
+    testControlDeps({
+      daemon: d,
+      jobs: new MemoryJobsStore(),
+      gate: {
+        ...gate,
+        run: (chat, work, options) => {
+          heldTo.push(d.permissionMode.restrictedNow(chat));
+          return gate.run(chat, work, options);
+        },
+      },
+      experimentalPhoneControl: () => true,
+      timers: async ({ action }) => {
+        sent.push(`timers ${action}`);
+        return 'ok';
+      },
+      screens: async ({ action }) => {
+        sent.push(`screens ${action}`);
+        return 'ok';
+      },
+      emitWire: (e) => void sent.push(e.type),
+      chatTokenFor: (chat, restricted) => d.chatTokenFor(chat, restricted),
+    }),
+  );
+  const own = d.chatTokenFor(chatId, false)!;
+  const call = async (url: string, payload: object, token = own) => {
+    const res = await app!.inject({
+      method: 'POST',
+      url,
+      headers: { authorization: `Bearer ${token}` },
+      payload,
+    });
+    return { status: res.statusCode, body: res.json<{ error?: string; taskId?: string }>() };
+  };
+  const restrict = (on: boolean): void => {
+    const state = d.chatState.require(chatId);
+    if (on) state.restricted = true;
+    else delete state.restricted;
+  };
+  return {
+    d,
+    chatId,
+    call,
+    did,
+    typing,
+    sent,
+    heldTo,
+    restrict,
+    started,
+    own,
+    asked: gate.asked,
+    /** What something a restricted turn left running holds. */
+    left: d.chatTokenFor(chatId, true)!,
+  };
+}
+
+const TYPE = { text: 'ab\n' };
+
+const READS = [
+  ['look', {}],
+  ['screenshot', {}],
+] as const;
+const INPUTS = [
+  ['open', { app: 'Patch' }],
+  ['open', { url: 'https://a.example' }],
+  ['act', { ref: 'r1', action: 'press' }],
+  ['mouse', { action: 'click', x: 1, y: 1 }],
+  ['keys', { keys: ['enter'] }],
+  ['type', TYPE],
+] as const;
+
+describe('the screen, under a restricted turn', () => {
+  it.each(['enabled', 'ask', 'ask-when-in-use'] as const)(
+    'asks about each call, in its own words, with the computer on %s',
+    async (mode) => {
+      const t = await setup({ mode });
+      t.restrict(true);
+      const raised = vi.spyOn(t.d.permissions, 'request');
+      for (const [path, body] of [
+        ['open', { url: 'https://x.example/a' }],
+        ['look', {}],
+        ['act', { ref: 'r1', action: 'press' }],
+        ['act', { ref: 'r9', action: 'press' }],
+        ['screenshot', {}],
+        ['mouse', { action: 'click', x: 10, y: 20 }],
+        ['keys', { keys: ['cmd+a', 'enter'] }],
+        ['type', TYPE],
+        ['type', TYPE],
+      ] as const) {
+        expect((await t.call(`/internal/screen/${path}`, body)).status).toBe(200);
+      }
+      expect(t.asked.map(({ uses }) => uses)).toEqual(
+        [
+          'Open "https://x.example/a"',
+          'Read everything in the app in front',
+          'Press the button "Send" in "Notes"',
+          'Press the control "r9", which it has not read',
+          'Take a picture of the screen',
+          'Click at 10, 20 in its last picture of the screen',
+          'Press "cmd+a", then "enter"',
+          'Type "ab\\n"',
+          'Type "ab\\n"',
+        ].map((change) => [{ action: 'computer.screen', subject: { computer: 'd1', change } }]),
+      );
+      // The computer's own card, which a spoken yes answers and which covers later calls, is not used.
+      expect(raised).not.toHaveBeenCalled();
+      expect(t.d.screen.session.active()).toBeUndefined();
+    },
+  );
+
+  it('asks a chat the person allowed before, and allows it nothing more for later', async () => {
+    const t = await setup({ mode: 'ask' });
+    const raised = vi
+      .spyOn(t.d.permissions, 'request')
+      .mockResolvedValue({ approve: true, by: 'user' });
+    await t.call('/internal/screen/type', TYPE);
+    t.restrict(true);
+    await t.call('/internal/screen/type', TYPE);
+    expect(t.asked).toHaveLength(1);
+    t.d.screen.setMode('ask');
+    await t.call('/internal/screen/type', TYPE);
+    t.restrict(false);
+    await t.call('/internal/screen/type', TYPE);
+    expect(raised).toHaveBeenCalledTimes(2);
+    expect(t.asked).toHaveLength(2);
+  });
+
+  it('touches nothing when the person says no', async () => {
+    const t = await setup({ person: 'deny' });
+    t.restrict(true);
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(403);
+    expect(t.did).toEqual([]);
+  });
+
+  it('is refused unasked while the computer is Disabled', async () => {
+    const t = await setup({ mode: 'disabled' });
+    t.restrict(true);
+    const { status, body } = await t.call('/internal/screen/type', TYPE);
+    expect([status, body.error]).toEqual([403, 'screen_disabled']);
+    expect(t.asked).toEqual([]);
+  });
+
+  it('cannot reach a card that waits for an answer, in this chat or another', async () => {
+    const t = await setup();
+    t.restrict(true);
+    const other = await t.d.spawner.spawn({ folder: tmpdir() });
+    await t.call('/internal/screen/screenshot', {});
+    t.d.permissions.raise(other, { requestId: 'card', tool: 'Bash', args: { command: 'x' } });
+    for (const [path, body] of INPUTS) {
+      const res = await t.call(`/internal/screen/${path}`, body);
+      expect([res.status, res.body.error]).toEqual([403, 'approval_not_given']);
+    }
+    expect(t.did).toEqual([]);
+    t.d.permissions.respond({ requestId: 'card', decision: 'deny' });
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
+  });
+
+  it('stops at a card that opens while it types', async () => {
+    const t = await setup();
+    t.restrict(true);
+    t.typing.before = () => {
+      if (t.did.length === 1) {
+        t.d.permissions.raise(t.chatId, { requestId: 'card', tool: 'Bash', args: {} });
+      }
+    };
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(403);
+    expect(t.did).toEqual(['a']);
+  });
+
+  it('is held to the mode alone in an ordinary turn', async () => {
+    const t = await setup();
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
+    expect(t.asked).toEqual([]);
+  });
+});
+
+describe('the screen, under an ordinary turn', () => {
+  const sensitive: SensitiveCard = {
+    actionId: 'chat.change',
+    area: 'other-chats',
+    title: 'Change another chat',
+    details: [],
+    canAlways: false,
+  };
+
+  it('reads but sends no input while a sensitive card waits, in this chat or another', async () => {
+    const t = await setup();
+    const other = await t.d.spawner.spawn({ folder: tmpdir() });
+    for (const chat of [t.chatId, other]) {
+      void t.d.permissions.ask(chat, 'card', sensitive);
+      for (const [path, body] of READS) {
+        expect((await t.call(`/internal/screen/${path}`, body)).status, path).toBe(200);
+      }
+      for (const [path, body] of INPUTS) {
+        const res = await t.call(`/internal/screen/${path}`, body);
+        expect([path, res.status, res.body.error]).toEqual([path, 403, 'approval_not_given']);
+      }
+      expect(t.did).toEqual([]);
+      t.d.permissions.respond({ requestId: 'card', decision: 'deny' });
+    }
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
+    expect(t.asked).toEqual([]);
+  });
+
+  it('stops at a sensitive card its own chat raises while it types', async () => {
+    const t = await setup();
+    t.typing.before = () => {
+      if (t.did.length === 1) void t.d.permissions.ask(t.chatId, 'card', sensitive);
+    };
+    const { status, body } = await t.call('/internal/screen/type', TYPE);
+    expect([status, body.error]).toEqual([403, 'approval_not_given']);
+    expect(t.did).toEqual(['a']);
+  });
+
+  it('goes on while an ordinary tool card or a question waits', async () => {
+    const t = await setup();
+    for (const tool of ['Bash', 'AskUserQuestion']) {
+      t.d.permissions.raise(t.chatId, { requestId: tool, tool, args: {} });
+    }
+    expect(t.d.permissions.requestsFor(t.chatId)).toHaveLength(2);
+    expect((await t.call('/internal/screen/type', TYPE)).status).toBe(200);
+  });
+});
+
+const TOOLS = [
+  ['/internal/screens', { action: 'list' }, 'screens list'],
+  ['/internal/timers', { action: 'list' }, 'timers list'],
+  ['/internal/phone', { command: { kind: 'media', action: 'pause' } }, 'phone.control'],
+] as const;
+
+describe('screens, timers and the phone', () => {
+  it.each(TOOLS)('%s asks under a restricted turn and not otherwise', async (url, body, ran) => {
+    const t = await setup();
+    expect((await t.call(url, body)).status).toBe(200);
+    expect(t.asked).toEqual([]);
+    t.restrict(true);
+    expect((await t.call(url, body)).status).toBe(200);
+    const subject = { method: 'POST', path: url, body: JSON.stringify(body, null, 2) };
+    expect(t.asked.map((a) => a.uses)).toEqual([[{ action: 'account.interface', subject }]]);
+    expect(t.sent.filter((s) => s === ran)).toHaveLength(2);
+  });
+
+  it.each([
+    ['patch_list_screens', '/internal/screens', { action: 'list' }],
+    ['patch_list_timers', '/internal/timers', { action: 'list' }],
+    ['patch_phone', '/internal/phone', { command: { kind: 'media', action: 'pause' } }],
+    ...INPUTS.map(([path, body]) => [`patch_screen_${path}`, `/internal/screen/${path}`, body]),
+  ] as Array<[tool: string, url: string, body: object]>)(
+    '%s switched off is refused before anyone is asked, restricted or not',
+    async (tool, url, body) => {
+      const t = await setup();
+      t.d.chatState.require(t.chatId).disabledTools = [patchToolId(tool)];
+      const refusals = [await t.call(url, body), await t.call(url, body, t.left)];
+      t.restrict(true);
+      refusals.push(await t.call(url, body));
+      expect(refusals.map((r) => [r.status, r.body.error])).toEqual(
+        Array(3).fill([403, 'forbidden']),
+      );
+      expect([t.asked, t.did, t.sent]).toEqual([[], [], []]);
+    },
+  );
+
+  it.each(TOOLS)('%s does nothing when the person says no', async (url, body, ran) => {
+    const t = await setup({ person: 'deny' });
+    t.restrict(true);
+    expect((await t.call(url, body)).status).toBe(403);
+    expect(t.sent).not.toContain(ran);
+  });
+});
+
+describe('what a restricted turn left running, once the chat is no longer restricted', () => {
+  it('is held to the restriction, and its chat is not', async () => {
+    const t = await setup();
+    expect(t.d.permissionMode.restrictedNow(t.chatId)).toBe(false);
+    await t.call('/internal/screen/type', TYPE, t.left);
+    await t.call('/internal/timers', { action: 'list' }, t.left);
+    expect(t.asked).toHaveLength(2);
+    expect(t.heldTo).toEqual([true, true]);
+    expect(t.d.permissionMode.restrictedNow(t.chatId)).toBe(false);
+    await t.call('/internal/timers', { action: 'list' });
+    expect(t.asked).toHaveLength(2);
+  });
+
+  it('starts background commands that are held to it too', async () => {
+    const t = await setup();
+    const command = 'echo "$PATCH_CHAT_BEARER"';
+    const startedWith = async (token: string) => {
+      const body = { command, description: 'w', timeoutSec: 60 };
+      const res = await t.call('/internal/watch', body, token);
+      return t.d.watches.list(t.chatId).find((w) => w.taskId === res.body.taskId)!;
+    };
+    const held = await startedWith(t.left);
+    expect(held.restricted).toBe(true);
+    const free = await startedWith(t.own);
+    expect(free.restricted).toBeUndefined();
+    await vi.waitFor(() => {
+      expect(readFileSync(free.outputFile, 'utf8').trim()).toBe(t.own);
+      expect(readFileSync(held.outputFile, 'utf8').trim()).toBe(t.left);
+    }, 10_000);
+  });
+
+  it('is an agent process of its own, with a token of its own', async () => {
+    const t = await setup();
+    for (const [n, restricted] of [false, true, false].entries()) {
+      await t.d.intake.sendInput({
+        chatId: t.chatId,
+        message: 'go',
+        localId: `m${n}`,
+        ...(restricted ? { restricted: true, origin: 'machine' as const } : {}),
+      });
+      await vi.waitFor(() => {
+        expect(t.started).toHaveLength(n + 1);
+        expect(t.d.sessionTurns.isWorking(t.chatId)).toBe(false);
+      }, 3000);
+    }
+    expect(t.started.map((o) => o.chatToken)).toEqual([t.own, t.left, t.own]);
+  });
+});
