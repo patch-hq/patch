@@ -107,6 +107,10 @@ const SAMPLES: Record<ActionId, Record<string, unknown>> = {
   'account.join-code': {},
   'account.device-token': { label: 'l' },
   'account.remove-device': { device: 'd' },
+  'account.waiting-sign-ins': {},
+  'account.refuse-sign-in': { device: 'd' },
+  'account.bug-reporting': { on: true },
+  'account.bug-report': { title: 't', report: 'r', also: 'a' },
   'account.interface': { method: 'POST', path: '/api/x', body: '{}' },
 };
 
@@ -179,15 +183,19 @@ describe('the list of sensitive actions', () => {
     ]);
   });
 
-  it('asks every time for a credential, and for what is left running or open', () => {
+  it('asks every time for a credential, for what is left running or open, and for what a person does in their app', () => {
     const asks = (action: ActionId, over: object = {}) =>
       everyTimeOf({ action, subject: { ...SAMPLES[action], ...over } });
     expect(ACTION_IDS.filter((id) => asks(id)).sort()).toEqual([
+      'account.bug-report',
+      'account.bug-reporting',
       'account.commands',
       'account.device-token',
       'account.hooks',
       'account.join-code',
       'account.pair-device',
+      'account.refuse-sign-in',
+      'account.waiting-sign-ins',
       'job.outside-access',
       'webhook.handshake',
     ]);

@@ -17,6 +17,20 @@ import {
 export const pairDevice: Subject = () => need('account.pair-device', {});
 export const approveSignIn: Subject = ({ params }, look) =>
   need('account.pair-device', { device: look.signIn(params['id']!) ?? params['id'] });
+export const seeSignIns: Subject = () => need('account.waiting-sign-ins', {});
+/** Two that wait may share a label. */
+export const refuseSignIn: Subject = ({ params }, look) =>
+  need('account.refuse-sign-in', { device: named(look.signIn(params['id']!), params['id']!) });
+export const switchBugReports: Subject = ({ body }) =>
+  need('account.bug-reporting', { on: field(body, 'enabled') }, { shows: ['enabled'] });
+export const reportBug: Subject = ({ body }) => {
+  const { title, description, ...also } = isRecord(body) ? body : {};
+  return need(
+    'account.bug-report',
+    { title, report: description, also: Object.keys(also).length > 0 ? wordsOf(also) : undefined },
+    { shows: 'all' },
+  );
+};
 export const joinCode: Subject = () => need('account.join-code', {});
 export const deviceToken: Subject = ({ body }) =>
   need(

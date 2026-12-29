@@ -410,6 +410,7 @@ describe('an agent’s REST calls, held to the account setting by the server', (
         ['/api/chats/stranger/send-to', { message: 'go' }],
         ['/api/threads/manager/send-to', { message: 'go' }],
         ['/api/calls/command', { op: 'start', chatId: 'stranger' }],
+        [`/api/chats/${AGENT}/attachment`, {}],
         [`/api/chats/${AGENT}/goal`, { goals: null }],
         [`/api/chats/${AGENT}/todos`, { todos: [] }],
         [`/api/chats/${AGENT}/reminder`, { reminder: 'go' }],
@@ -473,19 +474,44 @@ describe('an agent’s REST calls, held to the account setting by the server', (
     expect(origins).toEqual(changes.flatMap(() => ['machine', undefined]));
   });
 
-  it('what only a person does is no agent’s, whatever the setting', async () => {
+  it('what a person does in their app asks every time, under Always allow too, and says what it is', async () => {
+    const waiting = await rig.app.inject({
+      method: 'POST',
+      url: '/api/auth/signin/request',
+      payload: { clientType: 'surface-web', deviceId: 'device-n', label: 'Chrome on Ubuntu' },
+    });
+    const { id } = waiting.json() as { id: string };
+    const report = { title: 'Send is dead', description: 'Tapping it does nothing', route: 'chat' };
+    const asks = [
+      ['GET', '/api/auth/signin/pending', undefined, []],
+      ['POST', `/api/auth/signin/${id}/deny`, {}, ['Chrome on Ubuntu']],
+      ['PUT', '/api/issue-reporting', { enabled: true }, ['Switch them on']],
+      ['PUT', '/api/issue-reporting', { enabled: false }, ['Switch them off']],
+      ['POST', '/api/issue-reports', report, Object.values(report)],
+    ] as const;
     for (const mode of ['ask', 'always'] as const) {
       await setMode(mode);
-      for (const [method, path, body] of [
-        ['GET', '/api/auth/signin/pending', undefined],
-        ['POST', '/api/auth/signin/s1/deny', {}],
-        ['POST', '/api/voice/note', {}],
-        ['PUT', '/api/issue-reporting', { enabled: true }],
-        ['POST', '/api/issue-reports', { text: 'go' }],
-      ] as const) {
+      for (const [method, path, body, says] of asks) {
         const res = await rig.bridge(HOST, method, path, body, AGENT);
-        expect(res.body, `${mode} ${method} ${path}`).toMatchObject({ error: 'never_for_agents' });
+        const { card } = ApprovalRequired.parse(res.body);
+        expect(card.canAlways, `${mode} ${path}`).toBe(false);
+        const shown = card.details.map((d) => d.value).join('\n');
+        for (const words of says) expect(shown, `${mode} ${path}`).toContain(words);
+        await cancel(res.body);
       }
+    }
+    await setMode('off');
+    for (const [method, path, body] of asks) {
+      const res = await rig.bridge(HOST, method, path, body, AGENT);
+      expect(res.body, path).toMatchObject({ error: 'sensitive_off' });
+    }
+  });
+
+  it('no agent sends a voice note, which is the person speaking', async () => {
+    for (const mode of ['ask', 'always'] as const) {
+      await setMode(mode);
+      const res = await rig.bridge(HOST, 'POST', '/api/voice/note', {}, AGENT);
+      expect(res.body, mode).toMatchObject({ error: 'never_for_agents' });
     }
   });
 

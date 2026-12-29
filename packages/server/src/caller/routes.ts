@@ -38,7 +38,11 @@ import {
   deviceToken,
   joinCode,
   pairDevice,
+  refuseSignIn,
+  reportBug,
   revoke,
+  seeSignIns,
+  switchBugReports,
 } from '../permissions/subjects/account.js';
 import {
   askInterface,
@@ -118,7 +122,7 @@ const agent = (scopes: readonly Scope[], stance: AgentStance): AgentRoute => ({
   agent: stance,
 });
 
-/** What only a person does, in the app they do it in: an answer, a Send, a report of theirs. */
+/** The person speaking or answering, which only the app they do it in can say: a mark, a Send, a voice note. */
 const saidByThePerson = agent(['person'], 'never');
 
 /** What an app or a device does as itself: its push token, its key, its log, its own call. No agent is one. */
@@ -142,9 +146,9 @@ export const ROUTES = {
   'POST /api/auth/local/credential': 'local',
   'POST /api/auth/local/pair': 'local',
   'POST /api/auth/local/recover': 'local',
-  'GET /api/auth/signin/pending': saidByThePerson,
+  'GET /api/auth/signin/pending': agent(['person'], seeSignIns),
   'POST /api/auth/signin/:id/approve': agent(['mint'], approveSignIn),
-  'POST /api/auth/signin/:id/deny': saidByThePerson,
+  'POST /api/auth/signin/:id/deny': agent(['person'], refuseSignIn),
   'POST /api/auth/revoke': agent(['account', 'voice', 'screen'], revoke),
   'GET /api/auth/me': agent(['account', 'voice', 'screen', 'host'], askInterface),
   'PUT /api/auth/folders': ['account'],
@@ -158,7 +162,7 @@ export const ROUTES = {
   // Chats
   'POST /api/chats/:chatId/attachment': agent(
     ['account'],
-    tells(changeChat('Add a file to its next message')),
+    tells(parentsOnly(changeChat('Add a file to its next message'))),
   ),
   'GET /api/chats/:chatId/attachment/:id': 'public',
   'DELETE /api/chats/:chatId/attachment/:id': agent(
@@ -598,8 +602,8 @@ export const ROUTES = {
   'POST /internal/diag/permission-request': 'public',
   'POST /internal/diag/voice-inject': 'public',
   'GET /api/issue-reporting': ['account'],
-  'PUT /api/issue-reporting': saidByThePerson,
-  'POST /api/issue-reports': saidByThePerson,
+  'PUT /api/issue-reporting': agent(['person'], switchBugReports),
+  'POST /api/issue-reports': agent(['person'], reportBug),
   'POST /api/client-crashes': ['account', 'voice', 'screen'],
   'GET /api/client-crashes': ['account'],
   'GET /api/problem-report': ['account'],

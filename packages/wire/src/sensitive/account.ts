@@ -88,6 +88,38 @@ export const ACCOUNT_ACTIONS = {
     subject: strict({ device: str }),
     details: (s) => text('Device', s.device),
   }),
+  'account.waiting-sign-ins': action({
+    area: 'account',
+    everyTime: () => true,
+    title: 'See which devices are waiting to sign in',
+    subject: strict({}),
+    details: () => [],
+  }),
+  'account.refuse-sign-in': action({
+    area: 'account',
+    everyTime: () => true,
+    title: 'Turn away a device waiting to sign in',
+    subject: strict({ device: str }),
+    details: (s) => text('Device', s.device),
+  }),
+  'account.bug-reporting': action({
+    area: 'account',
+    everyTime: () => true,
+    title: 'Switch automatic bug reports on or off',
+    subject: strict({ on: z.boolean() }),
+    details: (s) => text('Change', s.on ? 'Switch them on' : 'Switch them off'),
+  }),
+  'account.bug-report': action({
+    area: 'account',
+    everyTime: () => true,
+    title: 'File a bug report on GitHub',
+    subject: strict({ title: str, report: optStr, also: optStr }),
+    details: (s) => [
+      ...quote('Title', s.title),
+      ...quote('Report', s.report),
+      ...quote('Also says', s.also),
+    ],
+  }),
   'account.interface': action({
     area: 'account',
     title: 'Use a part of Patch made for a person',
