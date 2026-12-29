@@ -783,8 +783,8 @@ An open, visible page that may save is told over its event stream (Live data) wh
 another device has changed the state, and reloads, unless the user is typing in it; a value the page
 changes by itself before it is touched does not count, or two open copies would
 reload each other for ever. `patch_artifact_list` gives the agent each page's
-state as `saved` (16,000 characters at most), which is how it reads what the
-user has ticked.
+state as `saved` (16,000 characters at most), marked as written by the page's own
+script, which is how it reads what has been ticked.
 
 Sharing. An artifact needs sign-in by default. A surface shows a picture, video,
 file or frame by a read link it asks for (`POST /api/media/links`,
@@ -794,8 +794,11 @@ the app gets the bare address: the `patch_artifact` tool hands the agent
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
-returns: a `?link=` (`01-server.md` § Links) with save scope that lasts seven
-days: it reads the page and keeps the page's state, and cannot act for the user.
+returns: a `?link=` (`01-server.md` § Links) with save scope that lasts a day: it reads
+the page and keeps the page's state, and cannot act for the user. The page can read its
+own link, which is why it is short; a page open as it runs out asks for the next, from the
+surface that shows it (`patch:artifact-relink`) or, in a tab of its own, by loading the bare
+address again.
 The page is served only for a well-formed chat id (`01-server.md` § Responsibilities)
 and moves only to that artifact's own address, so a link cannot choose where the
 credential is sent. Without a credential, its Open Patch link goes to the artifact's tab in the
@@ -836,10 +839,9 @@ have yet to be taken. A page that does not listen for `data` reloads
 when it changes. While it is in view a page holds one event stream (`GET
 …/artifact/:artifactId/live`), and on coming back is given what it missed.
 
-Page actions. What the user does in a page reaches its chat in two ways.
-`patch.state(value)` (`ui/update-model-context` of the MCP Apps standard, posted to
-`…/artifact/:artifactId/ui` by the page's link) replaces what the agent will next be told
-of the page and wakes nobody. `patch.act(name, detail)` wakes the agent when the page
+Page actions. What the user does in a page reaches its chat when they send it.
+`patch.state(value)` keeps the page's state (an object, 10,000 characters at most) with its
+`localStorage` and sends nothing. `patch.act(name, detail)` wakes the agent when the page
 declares that name with `wake: true`, in a JSON script with the id `patch-actions`; one
 declared without it sends nothing, and an undeclared one throws. The page decides what
 wakes its agent, so ticking ten ingredients can wake nobody.
@@ -857,8 +859,9 @@ On Send the surface posts the list to `POST …/artifact/:artifactId/action` wit
 credential and tells the page the outcome. No agent may, whatever the account's setting for
 sensitive actions: only the app the user pressed Send in can say that they did. The same goes
 for a Pad's Send and a View's marks and Send. Each Send is one message at once, marked as coming
-from the page; the page's latest state goes with it, told apart as set by the page's script
-and not shown to the user. A page open in a browser tab of its own has no surface, so
+from the page. When the page's state has changed since its last action, the action's text ends
+with it (`Page state: {…}`), so the user reads it on the bar before it goes. Nothing a page's
+script made reaches the agent any other way: a message typed in the chat carries none of it. A page open in a browser tab of its own has no surface, so
 `patch.acts` is false there.
 
 The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
@@ -963,7 +966,7 @@ Starting a Pad. Two ways, both ending with the Pad added as a tab of its chat's 
 - An agent creates one with `patch_pad_create` (`06-threads-manager-speakers.md`); a card appears in its chat.
 - New Pad. A name; Based on Blank or an app, then which of that app's real screens to start from; Desktop or Phone; the owning chat; Create. For Patch the screens are Patch's own pages (New chat, Jobs, Settings, Pads), each photographed live at the chosen device's size when Create is pressed. For any app, earlier captures are offered as pictures to pick. Blank starts with one empty screen.
 
-The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with the folder's current contents: Tom's pending changes stay, an open editor reloads, and screens the agent adds are announced. `patch_pad_reply` answers the oldest open batch and marks its changes done. `patch_pad_collect` is Send done by the agent: Tom's changes stay pending until a Send, and he should not have to open the Pad to press it when the agent can see changes are waiting, so the agent takes them itself and the same [Pad] message arrives in the chat. Either way the batch reaches the agent labelled as from the Pad, changes and notes made there, not as something typed in the chat (`04-chats-and-folders.md` § Messages not from the person). With nothing pending it sends nothing and says so. It does not wait for an earlier batch to be answered, any more than Send does: the new batch queues behind it and each gets its own reply. The pictures' addresses come from the server's public URL, since there is no browser request to take one from; a server with none configured refuses the collect rather than send pictures without an address. Only the owning chat may update, reply or collect.
+The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with the folder's current contents: Tom's pending changes stay, an open editor reloads, and screens the agent adds are announced. `patch_pad_reply` answers the oldest open batch and marks its changes done. `patch_pad_collect` takes the pending changes without a Send: he should not have to open the Pad to press it when the agent can see changes are waiting. The [Pad] message that arrives then says the agent collected them and he has not confirmed them, because the design's own script can record a change too; only his Send, made from the list of changes, says he sent them. A message he types in the chat brings no pending changes with it. Either way the batch reaches the agent labelled as from the Pad, changes and notes made there, not as something typed in the chat (`04-chats-and-folders.md` § Messages not from the person). With nothing pending it sends nothing and says so. It does not wait for an earlier batch to be answered, any more than Send does: the new batch queues behind it and each gets its own reply. The pictures' addresses come from the server's public URL, since there is no browser request to take one from; a server with none configured refuses the collect rather than send pictures without an address. Only the owning chat may update, reply or collect.
 
 Pad cards. Creating, updating or replying stamps a card into the owning chat (a `chat.artifact` whose id is `pad-<padId>`): a picture of the first screen, its name and screen count, its badge, and Open. Updating the same Pad refreshes the one card.
 
@@ -973,7 +976,7 @@ Offline. The editor opens and keeps the edits it holds; a Pad's design does not 
 
 Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A share is the Pad's address with a link that may only read, lasting thirty days, shown with Copy and New link. It opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design is served as it is to its owner: sandboxed into an opaque origin, with the same frame half, which here only reports links, pinches and whether the page scrolls. Sharing again while a share is live keeps its link; once it has expired the Pad reads as not shared, and sharing makes a new one. New link and Only me move the Pad's revocation counter, shared or not, which ends every link to the Pad made before, the editor's included (the surface loads the new one). Setting it needs a surface bearer. A share that had an `/api/shared/<token>/` or `/api/shared/<id>/` address keeps it as a redirect to its link, for thirty days from the server update that gave shares an expiry.
 
-Screen capture. The photograph of a screen other than the one on show is taken by loading that route in an off-screen frame of the app with a throwaway layout that persists nothing and marks nothing read, which is why the app may be framed by its own origin.
+Screen capture. "Capture this screen" (⌘⇧K; a shake on the phone) files the screen for the chat that is open, or was last. `patch_capture_screen` gives a chat the newest one filed for it or for a chat in its lineage (`10-auth.md` § Callers), and no other. The photograph of a screen other than the one on show is taken by loading that route in an off-screen frame of the app with a throwaway layout that persists nothing and marks nothing read, which is why the app may be framed by its own origin.
 
 ## Views
 

@@ -145,6 +145,31 @@
       "sha256": "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653"
     }
   },
+  "claude": {
+    "version": "2.1.352",
+    "targets": {
+      "darwin-arm64": {
+        "url": "https://downloads.claude.ai/claude-code-releases/2.1.352/darwin-arm64/claude",
+        "bytes": 332306800,
+        "sha256": "366bea1a9845844a54b928f99fb746a1c1924c3eaceac684b9f601e7a65d5148"
+      },
+      "darwin-x64": {
+        "url": "https://downloads.claude.ai/claude-code-releases/2.1.352/darwin-x64/claude",
+        "bytes": 311676112,
+        "sha256": "172c1ec0299008064dc4247800cdfa93099a24d820832b159ca30295f8e4bdc0"
+      },
+      "linux-x64": {
+        "url": "https://downloads.claude.ai/claude-code-releases/2.1.352/linux-x64/claude",
+        "bytes": 319918768,
+        "sha256": "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa"
+      },
+      "linux-arm64": {
+        "url": "https://downloads.claude.ai/claude-code-releases/2.1.352/linux-arm64/claude",
+        "bytes": 343139912,
+        "sha256": "c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588"
+      }
+    }
+  },
   "codex": {
     "version": "0.154.0",
     "packages": {

@@ -54,7 +54,7 @@
     "typescript": "^5.7.2"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.14"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm exec lint-staged",

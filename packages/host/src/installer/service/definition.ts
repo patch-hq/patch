@@ -32,19 +32,16 @@ export function launchdPlistPath(home: string): string {
   return join(home, 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`);
 }
 
-export function systemdSecretsPath(home: string): string {
-  return join(home, '.patch', 'daemon-secrets.env');
-}
-
-/** systemd EnvironmentFile syntax: KEY="value", with \ and " escaped. */
-export function systemdSecretsFile(secrets: Record<string, string>): string {
-  return Object.entries(secrets)
-    .map(([k, v]) => `${k}="${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"\n`)
-    .join('');
-}
-
 export function systemdUnitPath(home: string): string {
   return join(home, '.config', 'systemd', 'user', SYSTEMD_UNIT);
+}
+
+/**
+ * What the service runs. Without the flag, any process of this user can signal the host and
+ * run code inside it through Node's debugger.
+ */
+export function serviceCommand(def: ServiceDefinition): string[] {
+  return [def.nodePath, '--disable-sigusr1', def.programPath];
 }
 
 function xmlEscape(s: string): string {
@@ -61,8 +58,11 @@ function xmlEscape(s: string): string {
  * process, it comes back; `launchctl bootout` still stops it). Deliberately NO `WorkingDirectory`.
  */
 export function launchdPlist(def: ServiceDefinition, systemHost = false): string {
-  const envEntries = Object.entries({ ...def.env, ...def.secretEnv })
+  const envEntries = Object.entries(def.env)
     .map(([k, v]) => `      <key>${xmlEscape(k)}</key><string>${xmlEscape(v)}</string>`)
+    .join('\n');
+  const args = serviceCommand(def)
+    .map((arg) => `    <string>${xmlEscape(arg)}</string>`)
     .join('\n');
   const logDir = join(def.home, '.patch', 'logs');
   // A system job runs as root unless it is told whose job it is. The host
@@ -78,8 +78,7 @@ export function launchdPlist(def: ServiceDefinition, systemHost = false): string
   <key>Label</key><string>${SERVICE_LABEL}</string>
 ${asUser}  <key>ProgramArguments</key>
   <array>
-    <string>${xmlEscape(def.nodePath)}</string>
-    <string>${xmlEscape(def.programPath)}</string>
+${args}
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -109,10 +108,6 @@ export function systemdUnit(def: ServiceDefinition): string {
     )
     .join('\n');
   const logPath = join(def.home, '.patch', 'logs', 'daemon.log');
-  const secrets =
-    def.secretEnv !== undefined && Object.keys(def.secretEnv).length > 0
-      ? `EnvironmentFile=${systemdSecretsPath(def.home)}\n`
-      : '';
   return `[Unit]
 Description=Patch daemon
 Documentation=https://github.com/patch-hq/patch
@@ -120,9 +115,9 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${def.nodePath} ${def.programPath}
+ExecStart=${serviceCommand(def).join(' ')}
 ${env}
-${secrets}Restart=always
+Restart=always
 RestartSec=5
 OOMPolicy=continue
 KillMode=process

@@ -84,7 +84,7 @@ it('the previous release’s update runs this installer to completion and comple
   // The old host's success test.
   expect(basename(readlinkSync(join(patchHome, 'current')))).toBe('2.0.0');
   // The settings it carried are still the host's; the secret an older release stored is dropped.
-  expect(defs[0]?.secretEnv).not.toHaveProperty('PATCH_INTERNAL_TOKEN');
+  expect(defs[0]?.env).not.toHaveProperty('PATCH_INTERNAL_TOKEN');
   expect(readFileSync(join(patchHome, 'machine.json'), 'utf8')).not.toContain('tok');
   expect(defs[0]?.env['PATCH_SERVER_URL']).toBe('https://s');
 });

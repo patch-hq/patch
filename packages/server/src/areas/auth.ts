@@ -10,7 +10,8 @@ import { authed } from '../http/authed.js';
 import { InboundHostLink } from '../host-link.js';
 import { localAdminToken } from '../local-admin.js';
 import { configuredPublicUrl } from '../public-url.js';
-import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
+import { signedTag } from '../release-channel.js';
+import { readServedRelease, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
@@ -75,8 +76,12 @@ export function buildAuthArea(
         const v = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }).version;
         return typeof v === 'string' && v.length > 0 ? v : null;
       },
-      // The release those files were mirrored from: its tag names where a relay-only command's installer is published.
-      releaseTag: () => readMirrorState(downloadsDir)?.tag ?? null,
+      // Both facts are read from the signed manifest, not from what GitHub calls the release.
+      installer: async () => {
+        const release = await readServedRelease(downloadsDir);
+        const sha256 = release?.files['install-host.sh']?.sha256;
+        return release && sha256 ? { tag: signedTag(release), sha256 } : null;
+      },
       releaseProblem: () => releaseCheckProblem(),
     },
     hostLink,

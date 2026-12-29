@@ -22,7 +22,7 @@ describe('CaptureStore', () => {
     store.add(body, 1000);
     writeFileSync(join(dir, '.DS_Store'), 'x');
     const added = store.add(body, 2000);
-    expect(store.latest().meta.id).toBe(added.id);
+    expect(store.list()[0]!.id).toBe(added.id);
   });
 
   it('a capture is in place whole or not at all', () => {
@@ -32,9 +32,9 @@ describe('CaptureStore', () => {
     // What a capture cut off between making its folder and writing meta.json leaves.
     mkdirSync(join(dir, 'cap_cutoff'));
     writeFileSync(join(dir, 'cap_cutoff', 'page.html'), '<p>half</p>');
-    expect(store.latest().meta.id).toBe(first.id);
+    expect(store.list()[0]!.id).toBe(first.id);
     const second = store.add(body, 2000);
-    expect(store.latest().meta.id).toBe(second.id);
+    expect(store.list()[0]!.id).toBe(second.id);
     expect(readdirSync(dir).filter((n) => n.startsWith('.staging-'))).toEqual([]);
   });
 });

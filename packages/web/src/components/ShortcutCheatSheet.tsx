@@ -65,7 +65,7 @@ export function ShortcutCheatSheet(): JSX.Element | null {
         <h4>Claude Code won't install</h4>
         <ul>
           <li>Use Retry install on the provider card, or restart Patch to try again.</li>
-          <li>The installer needs a network connection that can reach claude.ai.</li>
+          <li>The installer needs a network connection that can reach downloads.claude.ai.</li>
           <li>
             To install by hand, run <code>curl -fsSL https://claude.ai/install.sh | bash</code> in a
             terminal, then restart Patch.

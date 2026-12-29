@@ -130,6 +130,10 @@ export function pageAskIn(
   };
 }
 
+/** Whether a message from the page's own frame asks for a new link: the one it was opened by is running out. */
+export const asksForLink = (message: unknown): boolean =>
+  (message as { type?: unknown } | null)?.type === 'patch:artifact-relink';
+
 /** Sends to the chat and page of an artifact's address, as one message. */
 export function sendPageAsks(address: string, asks: readonly PageAsk[]): Promise<unknown> {
   const of = artifactOf(address);

@@ -1,0 +1,117 @@
+// Requests to an address a caller named (src/public-fetch.ts), and the MCP sign-in that makes them: nobody can use
+// the server to reach its own machine, its network or a metadata service.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { realMcpOAuthOps } from '../src/mcp-oauth.js';
+import { isPrivateAddress, publicFetch } from '../src/public-fetch.js';
+
+const names: Record<string, string[]> = {
+  'mcp.example.com': ['93.184.216.34'],
+  'inside.example.com': ['93.184.216.34', '10.0.0.7'],
+};
+vi.mock('node:dns/promises', () => ({
+  lookup: async (host: string) => (names[host] ?? [host]).map((address) => ({ address })),
+}));
+
+const requests = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal('fetch', requests));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  requests.mockReset();
+});
+const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
+
+describe('isPrivateAddress', () => {
+  it.each([
+    '127.0.0.1',
+    '10.1.2.3',
+    '192.168.0.5',
+    '172.20.0.1',
+    '100.101.1.1',
+    '169.254.169.254',
+    '0.0.0.0',
+    '::1',
+    'fe90::1',
+    'fd00::1',
+    '::ffff:10.0.0.1',
+    '::ffff:7f00:1',
+    '64:ff9b::a9fe:a9fe',
+  ])('%s is private', (ip) => expect(isPrivateAddress(ip)).toBe(true));
+  it.each(['8.8.8.8', '203.0.113.7', '172.32.0.1', '2001:db8::1'])('%s is public', (ip) =>
+    expect(isPrivateAddress(ip)).toBe(false),
+  );
+});
+
+describe('publicFetch', () => {
+  it.each([
+    'https://127.0.0.1/',
+    'https://[::1]/',
+    'https://169.254.169.254/latest/meta-data',
+    'https://inside.example.com/',
+    'http://mcp.example.com/',
+  ])('sends nothing to %s', async (url) => {
+    await expect(publicFetch(url)).rejects.toThrow(/private network|not an https address/);
+    expect(requests).not.toHaveBeenCalled();
+  });
+
+  it('follows a redirect only to another address it would fetch', async () => {
+    requests.mockResolvedValueOnce(redirect('/moved')).mockResolvedValueOnce(new Response('ok'));
+    expect(await (await publicFetch('https://mcp.example.com/a')).text()).toBe('ok');
+    expect(String(requests.mock.calls[1]![0])).toBe('https://mcp.example.com/moved');
+
+    requests.mockReset().mockResolvedValueOnce(redirect('https://169.254.169.254/'));
+    await expect(publicFetch('https://mcp.example.com/a')).rejects.toThrow(/private network/);
+    expect(requests).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up on a redirect loop, and never sends a body on to where it was redirected', async () => {
+    requests.mockImplementation(async () => redirect('/again'));
+    await expect(publicFetch('https://mcp.example.com/a')).rejects.toThrow(/more than 5/);
+    requests.mockClear();
+    await expect(
+      publicFetch('https://mcp.example.com/token', { method: 'POST', body: 'code' }),
+    ).rejects.toThrow(/POST with a redirect/);
+    expect(requests).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('signing in to an MCP server', () => {
+  const begin = (url: string) => realMcpOAuthOps.begin(url, 'https://patch.example/cb', 's');
+
+  it('does not fetch from a private address, and says why', async () => {
+    await expect(begin('https://127.0.0.1:8443/mcp')).rejects.toThrow(/private network/);
+    expect(requests).not.toHaveBeenCalled();
+  });
+
+  it('does not post to a private address the server’s own metadata names', async () => {
+    requests.mockImplementation(async (url) =>
+      String(url).includes('oauth-protected-resource')
+        ? new Response(null, { status: 404 })
+        : Response.json({
+            issuer: 'https://mcp.example.com',
+            authorization_endpoint: 'https://mcp.example.com/authorize',
+            token_endpoint: 'https://mcp.example.com/token',
+            registration_endpoint: 'https://10.0.0.7/admin',
+            response_types_supported: ['code'],
+            code_challenge_methods_supported: ['S256'],
+          }),
+    );
+    await expect(begin('https://mcp.example.com/mcp')).rejects.toThrow(
+      /10\.0\.0\.7.*private network/,
+    );
+    expect(
+      requests.mock.calls.every(([url]) => String(url).startsWith('https://mcp.example.com/')),
+    ).toBe(true);
+  });
+
+  it('does not renew against a private address', async () => {
+    const held = {
+      authorizationServerUrl: 'https://10.0.0.7',
+      clientId: 'c',
+      accessToken: 'a',
+      refreshToken: 'r',
+    };
+    await expect(realMcpOAuthOps.renew(held)).rejects.toThrow(/private network/);
+    expect(requests).not.toHaveBeenCalled();
+  });
+});

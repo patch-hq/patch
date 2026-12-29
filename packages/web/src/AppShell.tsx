@@ -175,6 +175,11 @@ export function AppShell(): JSX.Element {
   // (spec/14 § New chat drafts).
   useDiscardUnsentNewChats();
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
+  // A screen that is no chat's (Settings) is captured for the chat last open.
+  const lastChat = useRef(focusedChat);
+  useEffect(() => {
+    if (focusedChat !== null) lastChat.current = focusedChat;
+  }, [focusedChat]);
   useStatusIndicators();
   useLeaveWhenArchivedElsewhere();
   const pushError = useUiStore((s) => s.pushError);
@@ -524,7 +529,7 @@ export function AppShell(): JSX.Element {
       },
       onCaptureScreen: () => {
         const ui = useUiStore.getState();
-        captureScreenForAgents(window.location.pathname)
+        captureScreenForAgents(window.location.pathname, lastChat.current)
           .then(() => ui.pushOk('Screen captured'))
           .catch((err: unknown) =>
             ui.pushError(errorCopy.failed('screenshot'), { detail: err as Error }),

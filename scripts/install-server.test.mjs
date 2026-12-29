@@ -44,7 +44,7 @@ const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest(
  * A signed release under `root`: the server tarball, and a Node build that is this
  * machine's own Node, pinned by `nodeSha256` (its real digest unless one is given).
  */
-async function fakeRelease(root, { release = '0.1.1', nodeSha256 } = {}) {
+async function fakeRelease(root, { release = '0.1.1', nodeSha256, stable = false } = {}) {
   const signer = throwawaySigner(root);
   const assets = join(root, 'assets');
   const dir = join(root, 'build', `patch-server-${release}`);
@@ -103,6 +103,7 @@ async function fakeRelease(root, { release = '0.1.1', nodeSha256 } = {}) {
     version: release,
     thirdParty: { 'node-linux-x64': pin, 'node-linux-arm64': pin },
   });
+  if (stable) signer.promote(assets);
   return { assets, url: `file://${tarball}`, script: trusting(SCRIPT, root, signer.publicKey) };
 }
 
@@ -286,23 +287,32 @@ test(
   },
 );
 
-test(
-  'a development build published as the latest release is not installed',
-  { skip: NOT_LINUX },
-  async () => {
-    const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
-    const release = await fakeRelease(root);
-    const script = readFileSync(release.script, 'utf8');
-    writeFileSync(
-      release.script,
-      script.replace(/^DEFAULT_RELEASE_URL=.*$/m, `DEFAULT_RELEASE_URL="${release.url}"`),
-    );
-    const r = install(root, release);
-    assert.notEqual(r.status, 0);
-    assert.match(r.stderr, /0\.1\.1, is not signed as stable; nothing was installed/);
-    assert.ok(!existsSync(join(root, 'home/current')));
-  },
-);
+for (const [what, stable, refusal] of [
+  ['a development build', false, /0\.1\.1, is not signed as stable; nothing was installed/],
+  [
+    'a stable release older than any the script installs',
+    true,
+    /0\.1\.1 is older than the oldest this script installs, \d+\.\d+\.\d+; nothing was installed/,
+  ],
+]) {
+  test(
+    `${what} published as the latest release is not installed`,
+    { skip: NOT_LINUX },
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
+      const release = await fakeRelease(root, { stable });
+      const script = readFileSync(release.script, 'utf8');
+      writeFileSync(
+        release.script,
+        script.replace(/^DEFAULT_RELEASE_URL=.*$/m, `DEFAULT_RELEASE_URL="${release.url}"`),
+      );
+      const r = install(root, release);
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, refusal);
+      assert.ok(!existsSync(join(root, 'home/current')));
+    },
+  );
+}
 
 test('without ssh-keygen nothing is fetched or installed', { skip: NOT_LINUX }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'patch-install-'));
@@ -322,7 +332,7 @@ function pathWithOldNode(root) {
 }
 
 test(
-  'a box without Node 22.13 gets the Node build the release pins',
+  'a box without Node 22.14 gets the Node build the release pins',
   { skip: NOT_LINUX },
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'patch-install-'));

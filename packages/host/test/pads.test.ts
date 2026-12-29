@@ -60,6 +60,8 @@ const post = (
   payload: Record<string, unknown>,
 ) => app.inject({ method: 'POST', url: '/internal/pad', headers: chatAuth(caller), payload });
 
+const rootsOf = (folder: string) => ({ folder, extraRoots: [], barred: () => false });
+
 describe('bundleDir', () => {
   it('reads every file under the folder, skipping dotfiles and node_modules', () => {
     const folder = mkdtempSync(join(tmpdir(), 'pad-bundle-'));
@@ -69,7 +71,7 @@ describe('bundleDir', () => {
     writeFileSync(join(folder, 'care', 'img', 'a.png'), 'png');
     writeFileSync(join(folder, 'care', '.secret'), 'x');
     writeFileSync(join(folder, 'care', 'node_modules', 'x.js'), 'x');
-    const files = bundleDir(folder, 'care');
+    const files = bundleDir(rootsOf(folder), 'care');
     expect(files.map((f) => f.path).sort()).toEqual(['img/a.png', 'index.html']);
     expect(
       Buffer.from(files.find((f) => f.path === 'index.html')!.base64, 'base64').toString(),
@@ -78,13 +80,13 @@ describe('bundleDir', () => {
   it('refuses absolute, escaping, missing and empty folders', () => {
     const folder = mkdtempSync(join(tmpdir(), 'pad-bundle-'));
     mkdirSync(join(folder, 'empty'));
-    expect(() => bundleDir(folder, '/etc')).toThrow(PadInputError);
-    expect(() => bundleDir(folder, '../x')).toThrow(/inside the chat folder/);
-    expect(() => bundleDir(folder, 'nope')).toThrow(/no such folder/);
-    expect(() => bundleDir(folder, 'empty')).toThrow(/no files/);
+    expect(() => bundleDir(rootsOf(folder), '/etc')).toThrow(PadInputError);
+    expect(() => bundleDir(rootsOf(folder), '../x')).toThrow(/inside the chat folder/);
+    expect(() => bundleDir(rootsOf(folder), 'nope')).toThrow(/no such folder/);
+    expect(() => bundleDir(rootsOf(folder), 'empty')).toThrow(/no files/);
     mkdirSync(join(folder, 'loose'));
     writeFileSync(join(folder, 'loose', 'a.html'), 'x');
-    expect(() => bundleDir(folder, 'loose')).toThrow('no index.html or pad.json in loose');
+    expect(() => bundleDir(rootsOf(folder), 'loose')).toThrow('no index.html or pad.json in loose');
   });
 });
 

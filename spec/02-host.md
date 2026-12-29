@@ -565,11 +565,11 @@ version and configuration the user gets in their terminal:
 
 1. Present: use it. The resolved path and version go to surfaces and appear in
    Settings → Hosts.
-2. Absent: install it via the provider's own installer once the user has picked
+2. Absent: install the build this release pins (`11-deployment.md` § Release verification) once the user has picked
    that provider (`host.backend_install`, `03-wire-protocol.md` § Host events),
    never before, reporting progress to surfaces over the same channel as
-   § Optional components. Claude Code's
-   native installer needs only a shell and curl and installs to the user's own
+   § Optional components. Claude Code
+   goes where its own installer puts it, the user's
    `~/.local/bin`, where the host then finds it and keeps it updated.
 3. Present and signed out: the adapter reports the account as signed out, and
    every surface offers sign-in (`10-auth.md`).
@@ -1064,8 +1064,11 @@ copy and paste are the browser's own — rather than a picture of it.
 
 - The bridge. Electron has no browser-wide DevTools endpoint that is not an
   open, unauthenticated port, so the app serves one: a loopback WebSocket whose
-  path holds a 32-byte random token, written with the app's path and pid to
-  `~/.patch/agent-browser.json` (mode 600). The host connects Playwright to it
+  path holds a 32-byte random token, written with the app's pid to
+  `~/.patch/agent-browser.json` (mode 600). No platform keeps a file from one
+  program of a user and not another, so any process running as this user can read
+  the token and drive the signed-in profile, or write an address of its own there
+  for the host to connect to. The host connects Playwright to it
   (`connectOverCDP`) and drives tabs with the same code as anywhere else, so
   every `patch_browser_*` tool, the live view and hand-off work unchanged.
   Page sessions are relayed to each tab's own debugger; the browser-level
@@ -1086,8 +1089,11 @@ copy and paste are the browser's own — rather than a picture of it.
   its to show. The user working a shown tab while the agent is not acting
   takes it over, as in the live view.
 - Starting. The host decides at its first browser launch: the endpoint file exists (the app
-  has run here) means the app's browser. Not running, the host starts it in
-  the background (`open -g -j` on a Mac) and waits up to 30 s. NO FALLBACK:
+  has run here) means the app's browser. Not running, on a Mac the
+  system finds and starts it in the background by its bundle id
+  (`open -g -j -b`), and the host waits up to 30 s; nothing in the endpoint file
+  is ever run. Linux keeps no record of an AppImage, so there the call fails
+  asking for the app to be opened. NO FALLBACK:
   an app that does not come up fails the browser call
   (`app_browser_unavailable`, 503) rather than reverting to a separate Chromium.
   The host's disconnecting closes what it opened; the app keeps running.

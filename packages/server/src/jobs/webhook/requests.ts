@@ -30,6 +30,7 @@ import {
   type WebhookRequestPage,
   type WebhookRequestQuery,
 } from '@patch/wire/jobs';
+import { writeAtomic } from '../../shared-settings/index.js';
 import { evaluateFilter, filterContext, filterSyntaxError } from '../filter.js';
 import { ADDRESS_ID_REGEX } from './addresses.js';
 
@@ -300,6 +301,18 @@ export class RequestLog {
   removeAddress(addressId: string): void {
     if (!ADDRESS_ID_REGEX.test(addressId)) return;
     rmSync(join(this.dir, addressId), { recursive: true, force: true });
+  }
+
+  /** Write every request of an address again as `change` makes it. */
+  rewrite(addressId: string, change: (r: WebhookRequest) => WebhookRequest): void {
+    const dir = join(this.dir, addressId);
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      if (!DAY_FILE.test(name)) continue;
+      const path = join(dir, name);
+      const lines = this.readFile(path).map((r) => `${JSON.stringify(change(r))}\n`);
+      writeAtomic(path, lines.join(''));
+    }
   }
 
   /** Remove what is older than the retention. Returns how many lines went. */

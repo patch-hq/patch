@@ -226,7 +226,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
       }
     });
 
-    it('keeps the handed-over secret and a valid signature from a terminal, on read', async () => {
+    it('shows the handed-over secret to no one, web or terminal, on read', async () => {
       const { built, api, send } = await setup();
       try {
         const made = await api('POST', '/api/addresses', {
@@ -250,7 +250,7 @@ describe('webhook groups, log, rotation, subscriptions and what a chat asks for'
             (await get(`/api/addresses/${id}/requests`)).body
           );
         };
-        expect(await read('web')).toContain('first-secret');
+        expect(await read('web')).not.toContain('first-secret');
         expect(await read('terminal')).not.toContain('first-secret');
       } finally {
         await built.app.close();

@@ -5,7 +5,7 @@
   "description": "Patch server — Fastify relay, registry, presence, WebSocket hub.",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.14"
   },
   "main": "./dist/index.js",
   "scripts": {

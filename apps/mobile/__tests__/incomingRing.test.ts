@@ -84,9 +84,9 @@ describe('startIncomingRing', () => {
   });
 
   it('a call answered on its own never rings: it opens in hands-free, once', async () => {
-    const { useVoiceStore, ring } = await start();
+    const { useVoiceStore } = await start();
     useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true });
-    ring.answerOnItsOwn(call);
+    useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true, receivedAt: 2 });
     expect(mod.ring).not.toHaveBeenCalled();
     expect(startVoiceCall).toHaveBeenCalledTimes(1);
     expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'hands-free', {

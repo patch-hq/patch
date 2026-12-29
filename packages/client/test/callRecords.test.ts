@@ -2,8 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
 import type { CallStore } from '@patch/wire/call-controller';
+import type { CallRequest } from '@patch/wire/call-command';
 import { heldBy, type CallRecord } from '@patch/wire/call-model';
 import { createCallRecordSlice, createCallSurface, usePresenceStore } from '../src/index.js';
+import { changeFrames } from '../src/changes/frames.js';
 import { wire } from './memory.js';
 
 const ME = 'me';
@@ -97,4 +99,27 @@ it('gives a surface its place among the calls, asking the host through the share
   await vi.waitFor(() =>
     expect(wire.sent).toMatchObject([{ type: 'call.command', op: 'end', callId: 'call' }]),
   );
+});
+
+it('stops waiting on a call the server refuses to put it on', async () => {
+  usePresenceStore.setState({ connection: 'connected' });
+  changeFrames.takesChanges(true);
+  const s = store();
+  const surface = createCallSurface({
+    surfaceId: () => ME,
+    surfaceKind: () => 'mobile',
+    store: () => s.getState(),
+  });
+  const refuse = async (request: CallRequest): Promise<void> => {
+    wire.sent.length = 0;
+    surface.request(request);
+    await vi.waitFor(() => expect(wire.sent).toHaveLength(1));
+    const { id } = wire.sent[0] as { id: string };
+    changeFrames.result({ type: 'change.result', id, outcome: 'refused', message: 'over' });
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  await refuse({ op: 'end', callId: 'forged' });
+  expect(s.getState().waiting).toBe(true);
+  await refuse({ op: 'accept', callId: 'forged' });
+  expect(s.getState().waiting).toBe(false);
 });

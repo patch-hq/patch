@@ -19,8 +19,6 @@ export interface ArtifactsArea {
   library: ArtifactLibrary;
   /** The data of open pages, and what is done on them. */
   live: ArtifactLive;
-  /** Sends what waits on a chat's Pads and pages; called when the user messages that chat. */
-  sendPending: (chatId: string) => Promise<void>;
 }
 
 /**
@@ -37,7 +35,6 @@ export function buildArtifactsArea(
   const { log, registry, accountDir, idGenerator, hostLink } = core;
   const artifactsDir = artifactsDirOf(accountDir);
   const linkSecret = loadLinkSecret(core.secrets);
-  const liveLog = log.child({ component: 'artifact-live' });
   /** A message about a page, from Patch, into the chat that made it. */
   const tell = async (
     chatId: string,
@@ -58,21 +55,14 @@ export function buildArtifactsArea(
   const live = new ArtifactLive({
     artifactsDir,
     // A Send repeated because its answer was lost is the same message.
-    deliver: (chatId, artifactId, given) =>
-      tell(
-        chatId,
-        artifactId,
-        (p) => pageMessage(p, given),
-        given.action && `page:${artifactId}:${given.action.id}`,
-      ),
+    deliver: (chatId, artifactId, action) =>
+      tell(chatId, artifactId, (p) => pageMessage(p, action), `page:${artifactId}:${action.id}`),
     tellBroken: (chatId, artifactId, why) =>
       tell(
         chatId,
         artifactId,
         (p) => `[Page] "${p.title}" (${p.path}) still shows its last good data: ${why}`,
       ),
-    onError: (err, chatId, artifactId) =>
-      liveLog.error({ err, chatId, artifactId }, 'could not hand on the state of the page'),
   });
   const library = new ArtifactLibrary(artifactsDir, core.store.records, core.store.roster);
   app.addHook('onClose', async () => library.stop());
@@ -87,7 +77,7 @@ export function buildArtifactsArea(
   });
   const captures = new CaptureStore(join(accountDir, 'captures'));
   registerCaptureRoutes(app, { store: captures });
-  const pads = registerPadRoutes(app, {
+  registerPadRoutes(app, {
     captures,
     logger: log.child({ component: 'pads' }),
     hostLink,
@@ -106,13 +96,5 @@ export function buildArtifactsArea(
     viewsDir: process.env['PATCH_VIEWS_DIR'] ?? join(accountDir, 'views'),
     enabled: () => settings.current().experimentalViews,
   });
-  return {
-    artifactsDir,
-    library,
-    live,
-    sendPending: async (chatId) => {
-      await pads.sendPendingFor(chatId);
-      await live.sendWaiting(chatId);
-    },
-  };
+  return { artifactsDir, library, live };
 }

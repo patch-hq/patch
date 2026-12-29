@@ -106,4 +106,4 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=5s \
 
 # Debian's tini package installs to /usr/bin/tini (not /sbin/tini as on alpine).
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["node", "dist/index.js"]
+CMD ["node", "--disable-sigusr1", "dist/index.js"]

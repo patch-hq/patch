@@ -16,7 +16,6 @@ function send(opts: {
   const sendToSurface = vi.fn();
   const deps = {
     hostLink: { send: hostSend, hostId: () => 'h1' },
-    onUserInput: vi.fn(async () => {}),
     serverQueue: { enqueue: opts.enqueue ?? (() => false), ack },
     connections: { sendToSurface },
     voiceTrustedDevices: () => [],
@@ -39,7 +38,6 @@ function send(opts: {
     ack,
     hostSend,
     sendToSurface,
-    onUserInput: deps.onUserInput as ReturnType<typeof vi.fn>,
   };
 }
 
@@ -57,9 +55,8 @@ describe('confirming a message', () => {
   });
 
   it('does not acknowledge one the host link did not take', () => {
-    const { ack, onUserInput } = send({ hostSend: () => false });
+    const { ack } = send({ hostSend: () => false });
     expect(ack).not.toHaveBeenCalled();
-    expect(onUserInput).not.toHaveBeenCalled();
   });
 
   it('refuses by name one the inbox could not write, and acknowledges nothing', () => {

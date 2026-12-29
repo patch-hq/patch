@@ -42,33 +42,37 @@ Object.defineProperty(window,'sessionStorage',{value:make({},function(){}),confi
 })();</script>`;
 }
 
+/** The user reads the page's state before it is sent, so it is kept to what can be read. */
+const MAX_STATE_CHARS = 10_000;
+
 /** What a page is given of its live side. */
 export interface LiveSide {
   rev: number;
   data: unknown;
-  /** The page's own address, which its `live` stream and `actions` hang off. */
+  /** The page's own address, which its `live` stream hangs off. */
   base: string;
-  /** Whether what is done here may reach the chat: false for whoever only holds a share link. */
+  /** Whether what is done here is kept and may be sent: false for whoever only holds a share link. */
   acts: boolean;
 }
 
 /**
  * The script block that puts `window.patch` on a page (spec/14 § Artifacts — Live data):
  * `patch.data`, `patch.on('data' | 'saved' | 'sent', fn)`, `patch.state(object)` for the page's
- * state, which wakes nobody, and `patch.act(name, detail)` for an action. The page declares its
- * actions in `<script type="application/json" id="patch-actions">{"Step done": {"wake": true}}`;
- * one that does not wake is only a note that the state moved, so the state is all that is sent.
+ * state, kept with its `localStorage`, and `patch.act(name, detail)` for an action. The page
+ * declares its actions in `<script type="application/json" id="patch-actions">{"Step done": {"wake": true}}`;
+ * one that does not wake sends nothing.
  * On a screen it tells the display the colour at its foot, which the app carries on behind the system's navigation bar.
  * It holds one event stream while the page is in view (a browser allows few per server); each time that opens the page is given
- * whatever changed meanwhile. The page's state is held until the server has it; an action is put to the app showing
- * the page, which sends it when the user presses Send.
+ * whatever changed meanwhile. An action is put to the app showing the page, with the page's state when that has
+ * changed since the last one: the app shows the user that text and sends it when they press Send.
+ * A page still open as its link runs out asks for a new one.
  */
 export function liveShim(side: LiveSide): string {
   const json = JSON.stringify(side).replace(/</g, '\\u003c');
   return `<script>(function(){
-var side=${json},q=location.search,on={data:[],saved:[],sent:[]},queue=[],posting=false,again=null,wait=1000,es=null,dial=null,seen=false,asked={};
+var side=${json},q=location.search,on={data:[],saved:[],sent:[]},es=null,dial=null,seen=false,asked={},shown=null,ends=parseInt((new URLSearchParams(q).get('link')||'').split('.')[1],36);
 function surface(){var n=window.ReactNativeWebView;return n?function(m){n.postMessage(JSON.stringify(m))}:parent!==window?function(m){parent.postMessage(m,'*')}:null}
-function waiting(){return queue.length+Object.keys(asked).length}
+function waiting(){return Object.keys(asked).length}
 function acts(){return side.acts&&!!surface()}
 if(window.name==='patch-screen'){document.documentElement.dataset.patch='screen';
 var foot=function(){var n=document.elementFromPoint(innerWidth/2,innerHeight-2),c;for(;n;n=n.parentElement){if(n.getBoundingClientRect().width<innerWidth*.9)continue;c=getComputedStyle(n).backgroundColor;if(/^rgb\\(/.test(c)){parent.postMessage({type:'patch-foot',color:c},'*');return}}};
@@ -77,13 +81,12 @@ function tell(k,v){on[k].forEach(function(f){try{f(v)}catch(e){setTimeout(functi
 function typing(){var a=document.activeElement;return !!a&&(a.isContentEditable||a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|range)$/.test(a.type)))}
 function reload(){if(typing())setTimeout(reload,1000);else location.reload()}
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),function(x){return x.toString(16).padStart(2,'0')}).join('')}
-function send(last){if(posting&&!last||!queue.length)return;clearTimeout(again);again=null;posting=true;var one=queue[0];
-fetch(side.base+'/ui'+q,{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify(one.body),keepalive:!!last}).then(function(r){if(r.ok)return;return r.text().then(function(t){var e=new Error('HTTP '+r.status+' '+t);e.refused=r.status>=400&&r.status<500&&r.status!==429;throw e})}).then(function(){queue=queue.filter(function(a){return a!==one});one.done();wait=1000},function(e){if(e.refused){queue=queue.filter(function(a){return a!==one});one.fail(e)}else{console.warn('artifact state not kept yet',e);again=setTimeout(send,wait);wait=Math.min(wait*2,30000)}}).then(function(){posting=false;tell('sent',waiting());if(!again)send()})}
-function keep(state){if(!side.acts)return Promise.reject(new Error('This link can only read the page.'));
-queue=queue.filter(function(a,i){if(i===0&&posting)return true;a.done();return false});
-var p=new Promise(function(done,fail){queue.push({done:done,fail:fail,body:{jsonrpc:'2.0',id:id(),method:'ui/update-model-context',params:{structuredContent:state}}})});p.catch(function(e){console.error('artifact state refused',e)});tell('sent',waiting());send();return p}
-function ask(text){if(!acts())return Promise.reject(new Error('Open this page in Patch to send this.'));var i=id();
-var p=new Promise(function(done,fail){asked[i]={done:done,fail:fail}});p.catch(function(e){console.error('artifact action not sent',e)});surface()({type:'patch:artifact-action',id:i,at:new Date().toISOString(),text:text});tell('sent',waiting());return p}
+function keep(state){var s=JSON.stringify(state),no=!side.acts?'This link can only read the page.':!state||typeof state!=='object'?'The state must be an object.':s.length>${MAX_STATE_CHARS}?'The state is over ${MAX_STATE_CHARS} characters.':null;
+if(no!==null){console.error('artifact state refused',no);return Promise.reject(new Error(no))}
+localStorage.setItem('patch:state',s);return Promise.resolve()}
+function ask(text){if(!acts())return Promise.reject(new Error('Open this page in Patch to send this.'));var i=id(),s=localStorage.getItem('patch:state');
+if(s===shown)s=null;if(s!==null){shown=s;text+='\\nPage state: '+s}
+var p=new Promise(function(done,fail){asked[i]={done:done,fail:function(e){if(s!==null)shown=null;fail(e)}}});p.catch(function(e){console.error('artifact action not sent',e)});surface()({type:'patch:artifact-action',id:i,at:new Date().toISOString(),text:text});tell('sent',waiting());return p}
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-action-answer'||!asked[d.id]||(e.source!==parent&&e.source!==window))return;var a=asked[d.id];delete asked[d.id];if(d.ok)a.done();else a.fail(new Error(d.error));tell('sent',waiting())});
 function declared(name){var s=document.getElementById('patch-actions');if(!s)throw new Error('patch.act: the page declares no actions (a JSON script with id "patch-actions")');var a=JSON.parse(s.textContent);if(!Object.prototype.hasOwnProperty.call(a,name))throw new Error('patch.act: "'+name+'" is not declared in patch-actions');return a[name]}
 var patch={get data(){return side.data},get acts(){return acts()},get waiting(){return waiting()},
@@ -98,9 +101,10 @@ es.addEventListener('data',function(e){var d=JSON.parse(e.data);if(d.rev===side.
 es.addEventListener('saved',function(){window.dispatchEvent(new CustomEvent('patch-look'))});
 es.onerror=function(){close();dial=setTimeout(open,3000)}}
 function close(){clearTimeout(dial);if(es)es.close();es=null}
-document.addEventListener('visibilitychange',function(){if(document.hidden)close();else open()});
-addEventListener('online',function(){send();close();open()});
-addEventListener('pagehide',function(){send(true)});
+function renew(){if(!side.acts||document.hidden||!navigator.onLine||typing()||!(ends-Date.now()<60000))return;ends=Date.now()+90000;if(surface())surface()({type:'patch:artifact-relink'});else location.replace(side.base)}
+document.addEventListener('visibilitychange',function(){if(document.hidden)close();else{open();renew()}});
+setInterval(renew,30000);
+addEventListener('online',function(){close();open()});
 addEventListener('pageshow',open);
 new IntersectionObserver(function(l){seen=l[l.length-1].isIntersecting;if(seen)open();else close()}).observe(document.documentElement);
 })();</script>`;
