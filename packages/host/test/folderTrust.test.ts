@@ -363,6 +363,19 @@ describe('what restricted work leaves in a folder', () => {
     expect(trust.isTrusted(app)).toBe(false);
   });
 
+  it('holds every folder until a person trusts it again, once the note of it cannot be read', async () => {
+    const held = await open(true);
+    write(join(app, '.claude', 'settings.json'), '{"hooks":{}}');
+    held.exit();
+    writeFileSync(join(home, 'folder-config-holds.json'), '{"half');
+    const restarted = new FolderTrust(home, silent);
+    expect([app, other].map((folder) => restarted.isTrusted(folder))).toEqual([false, false]);
+    restarted.trust(app);
+    (await open(true, restarted)).exit();
+    const again = new FolderTrust(home, silent);
+    expect([app, other].map((folder) => again.isTrusted(folder))).toEqual([true, false]);
+  });
+
   it('is caught in another folder on the list', async () => {
     const held = await open(true);
     write(join(other, '.claude', 'settings.json'), hook);

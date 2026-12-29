@@ -527,7 +527,9 @@ was last sent in memory and asks the agent again when it changes.
   is kept in its own asking mode for this, since its auto-edit mode would ask Patch
   nothing. Otherwise the user is asked. The agent is only ever given its allow-once
   option, so it asks about every call, and each is checked for the host's keys
-  (`10-auth.md` § The authority of a turn). Patch keeps "Allow all <tool> this
+  (`10-auth.md` § The authority of a turn). The request carries the tool's name after
+  the agent's (`Gemini CLI: Edit`), so no name an agent words is one Patch or an app
+  treats as its own. Patch keeps "Allow all <tool> this
   session" itself, for that tool by its name and kind, beside the agent process: a
   host restart keeps it and it ends with the process. An agent that offers no
   allow-once option has the call refused, under bypass too, and the chat says so. A stop is `session/cancel`; an agent that has not finished 15 seconds

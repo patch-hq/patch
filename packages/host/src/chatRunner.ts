@@ -43,7 +43,7 @@ import { prompts } from './promptStore.js';
 import { ChatPanels } from './chat/panels.js';
 import { ChatPermissions } from './chat/permissions.js';
 import { restrictedPatchHome } from './chat/restriction.js';
-import { reachesHostKeys } from './keyGuard.js';
+import { reaches } from './keyGuard.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
 import { ChatSnooze } from './chat/snooze.js';
 import { GoalRunner } from './chat/goalRunner.js';
@@ -926,7 +926,7 @@ export class Daemon implements ChatContext {
     return {
       folder,
       extraRoots: configDir ? [configDir] : [],
-      barred: (path, op) => reachesHostKeys(op, { path }, guard),
+      barred: (path, op) => reaches({ [op === 'write' ? 'changes' : 'opens']: [path] }, guard),
     };
   }
 

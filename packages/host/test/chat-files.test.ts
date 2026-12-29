@@ -159,6 +159,16 @@ describe('a file judged and read', () => {
     expect(() => placeForNewFile(roots(), 'out/new/a.html')).toThrow(/must resolve inside/);
     expect(existsSync(join(elsewhere, 'new'))).toBe(false);
   });
+
+  it('places no new file where no chat may write', () => {
+    const asked: string[] = [];
+    const barred = (path: string, op: 'read' | 'write') => {
+      asked.push(`${op} ${path}`);
+      return true;
+    };
+    expect(() => placeForNewFile({ ...roots(), barred }, 'new/a.html')).toThrow();
+    expect(asked).toEqual([`write ${join(folder, 'new', 'a.html')}`]);
+  });
 });
 
 /** Each tool, given a file whose name ends the way it needs. */

@@ -7,7 +7,7 @@ import type { Daemon } from '../chatRunner.js';
 import { webhookTriggerUses, type SpawnAction } from '@patch/wire/jobs';
 import type { Job, JobAction, JobCreateBody, JobPatchBody } from '../jobs-interface.js';
 import { refuse } from '../control/errors.js';
-import { reachesHostKeys } from '../keyGuard.js';
+import { reaches } from '../keyGuard.js';
 import { patchHomeOf } from '../meta.js';
 import { prompts } from '../promptStore.js';
 import type { PinnedFolder } from './folder.js';
@@ -108,7 +108,7 @@ export function heldJob<B extends Body>(
     asked: C,
   ): C => {
     const guard = { patchHome: patchHomeOf(daemon.metaStore), cwd: asked.folder };
-    if (reachesHostKeys('patch_job', { command: asked.command }, guard)) {
+    if (reaches({ commands: [asked.command] }, guard)) {
       throw refuse(403, 'host_keys', prompts.text('denial.host-keys'));
     }
     const { folder } = start(asked, { kind: 'job', folder: asked.folder, prompt: asked.command });

@@ -405,6 +405,17 @@ describe('CodexSession approvals', () => {
     expect(server.responded).toEqual([{ id: 7, result: { decision: 'accept' } }]);
   });
 
+  it('declines its own change when the person put another in its place', async () => {
+    const { server, session, kinds } = open({
+      onPermissionRequest: async () => ({ approve: true, updatedInput: { new_string: 'mine' } }),
+    });
+    session.send(message('a'));
+    await until(() => kinds().includes('started:a'), 'a started');
+    server.ask(8, 'item/fileChange/requestApproval', { itemId: 'f1' });
+    await until(() => server.responded.length === 1, 'answered');
+    expect(server.responded).toEqual([{ id: 8, result: { decision: 'decline' } }]);
+  });
+
   it('refuses a request it does not know', async () => {
     const { server, session, kinds } = open();
     session.send(message('a'));

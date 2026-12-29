@@ -202,13 +202,18 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         return { ok: true, templateId: saved.templateId, name: saved.name };
       }
       const at = `${base}/${encodeURIComponent(body.templateId)}`;
-      const target = reading('artifact_not_found', () =>
-        placeForNewFile(roots, htmlPath(body.path)),
+      const page = htmlPath(body.path);
+      const [target, data] = reading(
+        'artifact_not_found',
+        () =>
+          [
+            placeForNewFile(roots, page),
+            placeForNewFile(roots, page.replace(/\.html?$/i, '.json')),
+          ] as const,
       );
-      const dataPathOf = (page: string) => page.replace(/\.html?$/i, '.json');
-      for (const at of [target.absPath, dataPathOf(target.absPath)]) {
-        if (lstatSync(at, { throwIfNoEntry: false })) {
-          throw refuse(409, 'file_exists', `${at} is already there; name another path`);
+      for (const { absPath } of [target, data]) {
+        if (lstatSync(absPath, { throwIfNoEntry: false })) {
+          throw refuse(409, 'file_exists', `${absPath} is already there; name another path`);
         }
       }
       const t = (await ask({ method: 'GET', path: at })) as {
@@ -220,7 +225,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
       writeFileSync(target.realPath, t.html, { flag: 'wx' });
       if (t.data !== null) {
         const json = `${JSON.stringify(t.data, null, 2)}\n`;
-        writeFileSync(dataPathOf(target.realPath), json, { flag: 'wx' });
+        writeFileSync(data.realPath, json, { flag: 'wx' });
       }
       await ask({
         method: 'POST',
@@ -231,7 +236,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         ok: true,
         name: t.name,
         path: target.absPath,
-        ...(t.data !== null ? { data: dataPathOf(target.absPath) } : {}),
+        ...(t.data !== null ? { data: data.absPath } : {}),
       };
     }),
   );

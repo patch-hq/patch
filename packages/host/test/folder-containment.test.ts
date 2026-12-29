@@ -3,6 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
@@ -64,6 +65,10 @@ describe('dot-dot prefixed names inside the chat folder', () => {
     expect(readFileSync(join(roots.folder, 'captures', 'c1', 'page.html'), 'utf8')).toBe('new');
     expect(readFileSync(join(base, 'mine.txt'), 'utf8')).toBe('mine');
     expect(() => save('c2')).toThrow(/inside the chat folder/);
+    const barred = { ...roots, barred: () => true };
+    const files = [{ path: 'new.html', base64: 'bmV3' }];
+    expect(() => saveCapture(barred, { meta: { id: 'c3' }, files })).toThrow();
+    expect(existsSync(join(roots.folder, 'captures', 'c3'))).toBe(false);
     expect(readdirSync(join(base, 'outside'))).toEqual([]);
   });
 });
