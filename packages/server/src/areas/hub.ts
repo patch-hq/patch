@@ -18,7 +18,6 @@ import { ringEndedPush } from '../notifications/ring-ended-push.js';
 import type { WsHub } from '../ws-hub.js';
 import { createWsHub } from '../ws/index.js';
 import type { ActivityArea } from './activity.js';
-import type { ArtifactsArea } from './artifacts.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 import type { DownloadsArea } from './downloads.js';
@@ -51,21 +50,10 @@ export function buildHubArea(
     notifications: NotificationsArea;
     downloads: DownloadsArea;
     web: WebArea;
-    artifacts: ArtifactsArea;
     permissions: PermissionsArea;
   },
 ): HubArea {
-  const {
-    settings,
-    drafts,
-    devices,
-    activity,
-    notifications,
-    downloads,
-    web,
-    artifacts,
-    permissions,
-  } = deps;
+  const { settings, drafts, devices, activity, notifications, downloads, web, permissions } = deps;
   // spec/09 § `patch_call`: a ring that ended stops ringing on phones that rang from a push.
   const ringEnded = ringEndedPush({
     phones: () => {
