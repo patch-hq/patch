@@ -49,12 +49,12 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    address in a run of its own (`relay-check.yml`), which no release waits for.
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
-   notarises and checks the new one, waits for the release to be out, gives way
-   to a release about to publish, and publishes the newest release again with that app
-   in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
+   notarises and checks the new one, waits for the release to be out, and publishes the
+   newest release again with that app in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
    and only the newest waiting is kept; the next build starts while the last app is
-   being signed and checked. Its publishing job can also
-   write to the repository. If it fails, the release stands and the app stays on the
+   being signed and checked. While it is checked, a job that holds no key uploads the
+   large files to a draft release, as a release's own does. That job and the publishing one
+   can write to the repository. If it fails, the release stands and the app stays on the
    last build: `gh run rerun <run> --failed`, or the next merge that touches the app.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with
