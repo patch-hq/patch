@@ -26,7 +26,7 @@ import {
   type SurfaceKind,
 } from '@patch/auth';
 import { AccountConflictError, type Registry } from './registry.js';
-import { RELEASE_REPO } from './release-channel.js';
+import { publicJoinCommand, relayJoinCommand, type ReleaseInstaller } from './host-join-command.js';
 import { presenceForReaders, type PresenceTracker } from './presence.js';
 import type { SpeechEngineStore } from './speech-engines.js';
 import {
@@ -388,8 +388,8 @@ export interface AuthRoutesDeps {
   joinHost?: {
     publicUrl(): string;
     hostVersion(): string | null;
-    /** The release tag the served host build was mirrored from (where its installer is published). */
-    releaseTag(): string | null;
+    /** Where the served host build's release publishes its installer; null when no signed release names one. */
+    installer(): Promise<ReleaseInstaller | null>;
     /** Why the server could not check for releases, when its last check failed. */
     releaseProblem(): string | null;
   };
@@ -1472,8 +1472,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // The relay-only command names the release the server itself serves host
       // builds from, whatever its channel: dev and stable are treated alike.
-      const tag = publicUrl ? null : (deps.joinHost?.releaseTag() ?? null);
-      if (!publicUrl && tag === null) {
+      const installer = publicUrl ? null : ((await deps.joinHost?.installer()) ?? null);
+      if (!publicUrl && installer === null) {
         return reply.code(409).send({
           error: 'release_unknown',
           message: 'this server does not know which release it serves host builds from',
@@ -1484,20 +1484,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       hostRegisterStore.putPending(created.nonce, expiresAt, now());
       joinProgress.open(created.nonce, expiresAt);
       deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'host join code issued');
-      const command = publicUrl
-        ? `curl -fsSL ${publicUrl}/api/daemon/install.sh | PATCH_JOIN_CODE='${created.nonce}' sh`
-        : `curl -fsSL https://github.com/${RELEASE_REPO}/releases/download/${tag}/install-host.sh | PATCH_JOIN_CODE='${encodePairingUri(
-            {
-              nonce: created.nonce,
-              relay: (deps.relay as { info(): PairingRelay }).info(),
-              release: tag as string,
-            },
-          )}' sh`;
       return reply.code(200).send({
         code: created.nonce,
         expiresAt,
-        via: publicUrl ? 'public' : 'relay',
-        command,
+        via: installer ? 'relay' : 'public',
+        command: installer
+          ? relayJoinCommand(
+              installer,
+              created.nonce,
+              (deps.relay as { info(): PairingRelay }).info(),
+            )
+          : publicJoinCommand(publicUrl, created.nonce),
       });
     }),
   );
