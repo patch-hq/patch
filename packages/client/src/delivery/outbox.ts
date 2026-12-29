@@ -19,6 +19,7 @@ import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
 import { sendRefused, storageWorked } from '../lib/storageRefused.js';
 import { useChatStore } from '../chat/store.js';
+import { answerWords } from '../decisions/answerWords.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 
@@ -234,16 +235,20 @@ const filesOf = (refs: readonly AttachmentRef[] = []) =>
 
 /**
  * Send a message the chat refused after the server took it, as a new message: its id is one the host has not seen, since
- * it would discard the refused one's as a duplicate. The refused message leaves the transcript once the new one is stored.
+ * it would discard the refused one's as a duplicate. An answer whose card is no longer open goes as an ordinary message.
+ * The refused message leaves the transcript once the new one is stored.
  */
 export async function sendRefusedAgain(chatId: string, localId: string): Promise<void> {
-  const refused = useChatStore.getState().timelines[chatId]?.find((e) => e.localId === localId);
+  const { timelines, chats } = useChatStore.getState();
+  const refused = timelines[chatId]?.find((e) => e.localId === localId);
   if (!refused?.refused) return;
+  const { answers, content = '' } = refused;
+  const open = chats[chatId]?.decisions?.some((d) => d.id === answers?.decisionId) === true;
   const sent = await sendTurn({
     chatId,
-    text: refused.content ?? '',
     files: filesOf(refused.attachments),
-    ...(refused.answers ? { answers: refused.answers } : {}),
+    text: answers && !open ? answerWords(answers, content) : content,
+    ...(answers && open ? { answers } : {}),
   });
   if (sent !== null) useChatStore.getState().removeLocalMessage(chatId, localId);
 }
