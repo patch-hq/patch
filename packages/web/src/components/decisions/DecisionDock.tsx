@@ -4,13 +4,21 @@
 
 import type { JSX, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MoreHorizontal, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ListX,
+  MoreHorizontal,
+  X,
+} from 'lucide-react';
 import { decisionAnswer, type DecisionAction, type DecisionView } from '@patch/wire';
 import { useComposerDraftStore, useDeckStore } from '@patch/client';
 import { ContextMenu, useContextMenu } from '../ContextMenu.js';
 import { DecisionAnswers, type AnswerActions } from './DecisionAnswers.js';
 import { DecisionBody, useDraftText } from './DecisionBody.js';
-import { acceptingOffer, settleCard } from './decisionActions.js';
+import { acceptingOffer, dismissAll, settleCard } from './decisionActions.js';
 import { useDeckView, type Answerer } from './deckView.js';
 import { useDecisionKeys } from './useDecisionKeys.js';
 
@@ -180,6 +188,17 @@ function OpenCard({
             danger: true,
             run: () => settle({ action: 'dismiss' }),
           },
+          ...(shown.length > 1
+            ? [
+                {
+                  id: 'dismiss-all',
+                  label: 'Dismiss all',
+                  icon: <ListX size={14} aria-hidden />,
+                  danger: true,
+                  run: () => void dismissAll(chatId, shown),
+                },
+              ]
+            : []),
         ]}
       />
     </div>

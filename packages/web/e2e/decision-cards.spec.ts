@@ -189,12 +189,29 @@ test.describe('decision cards', () => {
     await load(page);
     await open(page);
     await page.getByTestId('decision-more').click();
-    await page.getByText(/^Dismiss/).click();
+    await page.getByText(/^Dismiss \(/).click();
     await expect.poll(() => settled.length).toBe(1);
     expect(settled[0]).toMatchObject({
       url: expect.stringContaining('/api/chats/chat_decisions/decisions/d-yesno'),
       body: { action: 'dismiss' },
     });
+    expect(await sent(page)).toEqual([]);
+  });
+
+  test('Dismiss all, from the menu, asks first and then settles every card', async ({ page }) => {
+    const { settled } = await stub(page);
+    await load(page);
+    await open(page);
+    await page.getByTestId('decision-more').click();
+    await page.getByText('Dismiss all', { exact: true }).click();
+    await expect(page.getByTestId('confirm-modal')).toContainText('Dismiss all 5?');
+    await page.getByTestId('confirm-cancel').click();
+    expect(settled).toHaveLength(0);
+    await page.getByTestId('decision-more').click();
+    await page.getByText('Dismiss all', { exact: true }).click();
+    await page.getByTestId('confirm-ok').click();
+    await expect.poll(() => settled.length).toBe(5);
+    for (const s of settled) expect(s).toMatchObject({ body: { action: 'dismiss' } });
     expect(await sent(page)).toEqual([]);
   });
 
