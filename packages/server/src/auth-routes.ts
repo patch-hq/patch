@@ -378,8 +378,6 @@ export interface AuthRoutesDeps {
   disconnectSurface?: (surfaceId: string) => void;
   /** Revoke a host and forget it everywhere (`areas/hosts.ts`). Says whether its link was open. */
   removeHost: (hostId: string, by: string) => boolean;
-  /** Make the local-admin secret anew (`local-admin.ts`). */
-  replaceLocalAdmin: () => void;
   /** Where the machine's administrator vouches for a recovery (tests, which are not run by root). */
   administrator?: AdministratorsFolder;
   /**
@@ -657,8 +655,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       nonceStore.clear();
       hostRegisterStore.clear();
       signInStore.clear();
-      deps.registry.replaceAccountKey();
-      deps.replaceLocalAdmin();
+      deps.registry.replaceKeys();
       for (const { surfaceId } of surfaces) signOut(surfaceId);
       for (const hostId of hostIds) deps.removeHost(hostId, 'recovery');
       const ended = { signedOut: surfaces.length, hostsRemoved: hostIds.length };

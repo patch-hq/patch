@@ -129,14 +129,14 @@ describe('the sealed secrets', () => {
   const check = () => releaseProblem(env());
 
   it('can be opened: nothing is written', async () => {
-    openSealedStore(dataDir, storeFor).set('relay-key', 'k');
+    openSealedStore(dataDir, storeFor).set({ 'relay-key': 'k' });
     const before = snapshot(dataDir);
     expect(await check()).toBeNull();
     expect(snapshot(dataDir)).toEqual(before);
   });
 
   it('whose key is gone stops the install', async () => {
-    openSealedStore(dataDir, storeFor).set('relay-key', 'k');
+    openSealedStore(dataDir, storeFor).set({ 'relay-key': 'k' });
     forgetKey(join(dataDir, sealedKeyName(dataDir)!));
     expect(await check()).toMatch(/key store does not hold/);
   });
