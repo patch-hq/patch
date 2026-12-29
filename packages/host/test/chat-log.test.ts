@@ -451,6 +451,21 @@ describe('ChatLog', () => {
     expect(back).toEqual(results);
   });
 
+  it('reads no file for a result a tool shaped as a blob reference that is not a digest', () => {
+    const home = tmp('chatlog-blob-planted-');
+    const log = makeLog(home);
+    writeFileSync(join(home, 'private.json'), '"private"');
+    writeFileSync(join(home, 'private.json.meta'), JSON.stringify({ mime: 'image/png' }));
+    // Out of `blobs/sha256/<first two characters>`, back to the home.
+    const $blob = '../../private.json';
+    for (const planted of [
+      { $blob, bytes: 1, preview: '' },
+      { type: 'image', source: { type: 'blob', $blob, bytes: 1 } },
+    ]) {
+      expect(log.rehydrate(planted)).toEqual(planted);
+    }
+  });
+
   it("never splits an emoji at the end of a blob's preview", () => {
     const home = tmp('chatlog-blob-preview-');
     const log = makeLog(home);

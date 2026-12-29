@@ -303,7 +303,6 @@ async function startHost(
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
-    approvalSecret: chatTokenSecret,
   });
   const hostEnv = new HostEnv({
     patchHome: config.patchHome,

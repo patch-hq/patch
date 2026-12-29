@@ -26,7 +26,7 @@ import {
   CHAT_LOG_VERSION,
   LogRecord,
   type BlobImageSource,
-  type BlobRef,
+  BlobRef,
   type LogRecordBody,
   type LoggedEvent,
   type NativeRef,
@@ -991,9 +991,10 @@ export class ChatLog {
         source?: { type?: unknown; $blob?: unknown; media_type?: unknown };
       };
       if (b.type !== 'image' || b.source?.type !== 'blob') return block;
-      const sha = b.source.$blob;
-      if (typeof sha !== 'string') return block;
-      const stored = this.readBlobBytes(sha);
+      // A tool can write a block of this shape too: only a digest names a blob.
+      const sha = BlobRef.shape.$blob.safeParse(b.source.$blob);
+      if (!sha.success) return block;
+      const stored = this.readBlobBytes(sha.data);
       if (stored === null) return block;
       changed = true;
       return {
@@ -1327,12 +1328,7 @@ function parseRecord(line: string): LogRecord | null {
 }
 
 export function isBlobRef(v: unknown): v is BlobRef {
-  return (
-    typeof v === 'object' &&
-    v !== null &&
-    typeof (v as { $blob?: unknown }).$blob === 'string' &&
-    typeof (v as { bytes?: unknown }).bytes === 'number'
-  );
+  return BlobRef.safeParse(v).success;
 }
 
 function hasInlineImage(result: unknown): boolean {

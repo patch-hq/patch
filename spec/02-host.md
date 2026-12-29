@@ -337,7 +337,9 @@ but that path.
 - The shared MCP servers (`run/mcp.sock`). Each enabled stdio MCP server runs once
   per host, folder and environment, and a chat's agent reaches it by starting a
   small forwarder (`mcp-pool-proxy`) as an ordinary stdio server, since no agent
-  dials a socket itself. A restart of the host is invisible to a running chat.
+  dials a socket itself. The forwarder holds an id for its server in its environment,
+  made with a secret of the host's, and the socket serves nothing without one, so a
+  chat reaches only the servers it was given. A restart of the host is invisible to a running chat.
 
 A path too long for a socket address, or a file there that is not a socket, stops
 the listener with an error; it never moves to a port.
@@ -1040,7 +1042,7 @@ out. The list of tabs shows a signed-in tab's site without its title. A throwawa
 it opens is free, and so is closing any tab, but that tab reaches the public internet
 only: its browser context goes out through a proxy in the host (`publicProxy.ts`), which
 looks each name up, refuses a private, loopback or link-local address, and connects to
-the address it checked. A throwaway tab opened without that limit is the user's place like
+the address it checked. WebRTC, which would send past a proxy, is held to it too. A throwaway tab opened without that limit is the user's place like
 a signed-in one, and asks. `patch_browser_state` asks apart, once a call.
 
 Debugging. `patch_browser_eval` runs JavaScript in the page or an iframe.

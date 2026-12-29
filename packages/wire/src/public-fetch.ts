@@ -19,13 +19,13 @@ for (const [net, prefix] of [
   ['224.0.0.0', 3],
 ] as const)
   NOT_PUBLIC.addSubnet(net, prefix, 'ipv4');
+// The public IPv6 internet is 2000::/3; the last two carry an IPv4 address of anyone's choosing (Teredo, 6to4).
 for (const [net, prefix] of [
-  ['::', 127],
-  ['64:ff9b::', 96],
-  ['64:ff9b:1::', 48],
-  ['fc00::', 7],
-  ['fe80::', 10],
-  ['ff00::', 8],
+  ['::', 3],
+  ['4000::', 2],
+  ['8000::', 1],
+  ['2001::', 32],
+  ['2002::', 16],
 ] as const)
   NOT_PUBLIC.addSubnet(net, prefix, 'ipv6');
 

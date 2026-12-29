@@ -444,7 +444,8 @@ between versions. A release therefore costs each host one drop, not two:
 - A host without it staged (offline, failed download) updates on reconnect: when the server's verdict is `too_old` (`03-wire-protocol.md` § Version verdict) and the host build the channel publishes is the server's own version, the server sends `host.update`. A host inside the supported range updates itself when idle, but never past the server: an unattended update installs only a build no newer than the version in the server's greeting (and waits while that is unknown), so a newer published build is taken through the staged path when the server restarts into it, or by the next check once the server runs it. A manual Update goes straight through. A host ahead of the server, or too old with no matching build published, is not sent anything and the server logs it at info. With auto-update on no surface shows a version gap; see `03-wire-protocol.md` § Version verdict.
 - An update a chat was allowed is still allowed after the host restarts, with
   automatic updates off too. The request is on the update record, a plain file, with a
-  proof made with a secret of the host's; without the proof it installs nothing.
+  proof the host also keeps in a file agents are kept out of; without the proof it
+  installs nothing. The proof is deleted as the update begins, so it serves once.
 - The swap does not wait for running turns: every turn and other piece of
   host work survives a host restart (`02-host.md` § Host restarts).
 - A release never cuts a voice call. The server does not install its own update
@@ -540,7 +541,8 @@ makes the same check (`verifyRelease`; the install scripts with
   also takes the same version, as a repair, and takes GitHub's latest release only
   if it is signed as stable). A first install has no running version: a host joining
   through a relay takes only the version its join code names, and the server's script
-  takes GitHub's latest release only from `OLDEST_RELEASE` on;
+  takes GitHub's latest release only from `OLDEST_RELEASE` on. A host taking a server
+  over installs no server release older than itself;
 - each file it installs hashes to what the signed manifest says.
 
 The Android TV app does not make it: its install session is pinned to its own
