@@ -62,9 +62,9 @@ export function displaySchemeAt(now: Date): 'light' | 'dark' {
  */
 export const SCREEN_CALL_KEY_GLOBAL = 'patchScreenCallKey';
 
-/** The script the app runs in the page's own frame, before the page's, to hand it the key. */
-export function screenCallKeyScript(key: string): string {
-  return `window.${SCREEN_CALL_KEY_GLOBAL} = ${JSON.stringify(key)}; window.${SCREEN_FOOT_GLOBAL} = true; true;`;
+/** The script the app runs in the main frame, before the page's own: it hands the key to the page at `page` and no other. */
+export function screenCallKeyScript(key: string, page: string): string {
+  return `if (location.origin + location.pathname === ${JSON.stringify(page)}) { window.${SCREEN_CALL_KEY_GLOBAL} = ${JSON.stringify(key)}; window.${SCREEN_FOOT_GLOBAL} = true; } true;`;
 }
 
 /** App → page: a press on the call notification's buttons. */

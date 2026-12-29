@@ -23,7 +23,7 @@ const pairWithCode = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../src/lib/pairing', () => ({ pairWithCode }));
 
 import { redirectSystemPath } from '../app/+native-intent';
-import { openLink, openPushLink } from '../src/lib/openLink';
+import { openLink, openUntappedLink } from '../src/lib/openLink';
 
 const setId = (id: string): void =>
   (Application as unknown as { __setApplicationId(id: string): void }).__setApplicationId(id);
@@ -67,7 +67,7 @@ describe('the phone app', () => {
   it.each([
     ['the system', fromSystem],
     ['a chat', openLink],
-    ['a push', openPushLink],
+    ['a push', openUntappedLink],
   ])('refuses patch://pair from %s, without asking or repeating its credential', (_from, open) => {
     paired();
     open(credentialLink('https://attacker.test'));

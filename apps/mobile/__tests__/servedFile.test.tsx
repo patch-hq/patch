@@ -18,7 +18,12 @@ import {
 } from './testUtils/render';
 import { serveLinks } from './testUtils/mediaLinks';
 import { TEST_SERVER_URL, __clearAllMmkv } from './stubs/mmkv';
-import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import {
+  __clearLastAlert,
+  __getLastAlert,
+  __getLinkingOpenedUrls,
+  __resetLinkingOpenedUrls,
+} from './stubs/react-native';
 import { readAsStringAsync } from './stubs/expo-file-system';
 import { setRoute } from '../src/config';
 import {
@@ -154,7 +159,6 @@ describe('the artifact viewer', () => {
       const view = await relayed('text/html; charset=utf-8', html, page);
       expect(view.source).toEqual({ html });
       expect(view.allowFileAccess).toBe(false);
-      expect(view.originWhitelist).toEqual([]);
     },
   );
 
@@ -162,6 +166,24 @@ describe('the artifact viewer', () => {
     const view = await relayed('image/svg+xml', '<svg><script/></svg>', false);
     expect(view.source.uri).toMatch(/^file:\/\/\/cache\/served-/);
     expect(view.javaScriptEnabled).toBe(false);
+  });
+
+  it('opens nothing outside for the page until the person has seen the address and said yes', async () => {
+    __clearLastAlert();
+    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
+    await actAsync(async () => openArtifactViewer('https://patch.test/a', 'A'));
+    const view = findHost(r.root, byTestId('artifact-viewer-webview')).props;
+    // Whatever this list left out, the WebView library would open unasked.
+    expect(view.originWhitelist).toEqual(['*']);
+    const loads = (url: string, isTopFrame?: boolean) =>
+      view.onShouldStartLoadWithRequest({ url, isTopFrame });
+    expect(loads('https://patch.test/b')).toBe(true);
+    expect(loads('https://maps.example/embed', false)).toBe(true);
+    expect(loads('tel:+441234567890')).toBe(false);
+    expect(__getLastAlert()).toBeNull();
+    expect(loads('https://patch.test.evil.example/')).toBe(false);
+    expect(__getLastAlert()).toMatchObject({ message: 'https://patch.test.evil.example/' });
+    expect(__getLinkingOpenedUrls()).toEqual([]);
   });
 
   it('says so when the file cannot be fetched', async () => {

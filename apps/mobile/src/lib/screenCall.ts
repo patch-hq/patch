@@ -66,9 +66,9 @@ export class ScreenCallHolder {
     private readonly key: string,
   ) {}
 
-  /** Run in the page's own frame, before the page's scripts: it hands the page the key. */
-  get keyScript(): string {
-    return screenCallKeyScript(this.key);
+  /** Run in the main frame, before the page's scripts: it hands the display page at `page` the key. */
+  keyScript(page: string): string {
+    return screenCallKeyScript(this.key, page);
   }
 
   /** A message from the page: its call, or the colour at its foot. */

@@ -76,6 +76,16 @@ describe('a session the server refuses', () => {
     expect(outbox.list()).toHaveLength(1);
   });
 
+  it('is not resumed with a credential the account signed for another device', async () => {
+    await leaveSomethingUnsent();
+    mobileCredentialPlatform.refused('expired', { neverLinked: false });
+    await expect(pairCredential(credentialFor('A', 'A', 'a-wall-screen'))).rejects.toThrow(
+      /not made for this phone/,
+    );
+    expect(loadCredential()).toBeNull();
+    expect(outbox.list()).toHaveLength(1);
+  });
+
   it('gives a different account nothing of the first, and sends nothing of it', async () => {
     await leaveSomethingUnsent();
     mobileCredentialPlatform.refused('expired', { neverLinked: false });

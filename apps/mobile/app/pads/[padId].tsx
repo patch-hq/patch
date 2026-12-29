@@ -39,6 +39,7 @@ import {
 } from '@patch/client';
 import { NotLoaded } from '../../src/components/NotLoaded';
 import { hasOpenedPad, markPadOpened } from '../../src/lib/padOpened';
+import { heldTo } from '../../src/lib/heldWebView';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
@@ -54,9 +55,10 @@ export const PAD_POLL_MS = 5000;
  * window, so what the editor says to its surface arrives at its own window:
  * this passes those messages to the app. Every frame in a WebView can reach the
  * app's message channel, the design's included, so each message carries a key
- * only this script holds.
+ * only this script holds, and it does nothing outside `pages`.
  */
-export const padBridge = (key: string): string => `(function(){
+export const padBridge = (key: string, pages: string): string => `(function(){
+if(location.href.indexOf(${JSON.stringify(pages)})!==0)return;
 var key=${JSON.stringify(key)};
 window.addEventListener('message',function(e){
   if(e.source!==window||!e.data)return;
@@ -280,12 +282,10 @@ export default function PadScreen(): React.ReactElement {
           testID="pad-webview"
           ref={webView}
           source={{ uri }}
-          injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey)}
+          injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey, padPages(uri))}
           injectedJavaScriptBeforeContentLoadedForMainFrameOnly
           onMessage={onEditorMessage}
-          // Whatever is the main page here is given the bridge's key, so only the server's Pad pages may be.
-          originWhitelist={[/^https?:\/\/[^/]+/.exec(uri)![0]]}
-          onShouldStartLoadWithRequest={(r) => r.url.startsWith(padPages(uri))}
+          {...heldTo(padPages(uri))}
           javaScriptEnabled
           domStorageEnabled
           // A link in a screen asks for a new window; it opens in the browser, not in here.

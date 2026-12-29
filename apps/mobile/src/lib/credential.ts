@@ -30,6 +30,13 @@ export function loadCredential(): string | null {
   return v && v.length > 0 ? v : null;
 }
 
+/** Take the credential out: no request carries it until it is saved again. */
+export function takeCredential(): string | null {
+  const jwt = loadCredential();
+  store().remove(STORAGE_KEY);
+  return jwt;
+}
+
 export function saveCredential(jwt: string): void {
   if (!jwt || jwt.length === 0) {
     throw new Error('saveCredential: refusing to persist empty credential');
@@ -92,6 +99,8 @@ export interface SurfaceClaims {
   surfaceId: string;
   surfaceKind: string;
   label: string;
+  /** The device key the credential is bound to. */
+  devicePublicKey?: string;
 }
 
 /**
@@ -120,6 +129,7 @@ export function claimsOf(jwt: string): SurfaceClaims | null {
       surface_id?: unknown;
       surface_kind?: unknown;
       label?: unknown;
+      surface_pubkey?: unknown;
     };
     if (typeof json.surface_id !== 'string' || typeof json.sub !== 'string') return null;
     return {
@@ -127,6 +137,7 @@ export function claimsOf(jwt: string): SurfaceClaims | null {
       surfaceId: json.surface_id,
       surfaceKind: typeof json.surface_kind === 'string' ? json.surface_kind : 'mobile',
       label: typeof json.label === 'string' ? json.label : '',
+      ...(typeof json.surface_pubkey === 'string' ? { devicePublicKey: json.surface_pubkey } : {}),
     };
   } catch {
     return null;
