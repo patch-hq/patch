@@ -35,6 +35,24 @@ interface Account {
   push(frame: object): void;
 }
 
+/** What the server says on every (re)connect; after a release it names the new build. */
+const greeting = (webBundleHash?: string): object => ({
+  type: 'auth.ok',
+  accountId: 'a',
+  surfaceId: 'scr1',
+  hosts: [],
+  protocol: WIRE_PROTOCOL_VERSION,
+  webBundleHash,
+});
+const NEXT_BUILD = 'assets/index-NEXT.js';
+
+/** How many times the page has loaded, from now on. */
+function countLoads(page: Page): () => number {
+  let loads = 0;
+  page.on('load', () => (loads += 1));
+  return () => loads;
+}
+
 const chatOf = (chatId: string, name: string, state: string, over: object = {}): object => ({
   chatId,
   name,
@@ -71,15 +89,7 @@ async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Acc
       const f = JSON.parse(String(m)) as Record<string, unknown>;
       account.sent.push(f);
       if (f.type === 'hello') {
-        ws.send(
-          JSON.stringify({
-            type: 'auth.ok',
-            accountId: 'a',
-            surfaceId: 'scr1',
-            hosts: [],
-            protocol: WIRE_PROTOCOL_VERSION,
-          }),
-        );
+        ws.send(JSON.stringify(greeting()));
       }
       // The Manager's host answers a call command with the call's record, which is what
       // the screen then dials.
@@ -194,6 +204,28 @@ test('says hello as the screen it was set up as, and shows the clock when nothin
   await expect(page.locator('.i-a .time')).toHaveText(/^\d\d:\d\d$/);
   await expect(page.locator('.i-a .day')).toBeVisible();
   await expect(page.locator('.tabs')).toBeHidden();
+});
+
+test('reloads itself, once, when the server serves a newer build than the page came from', async ({
+  page,
+}) => {
+  const s = await open(page);
+  const served = (await (await page.request.get('/app/version.json')).json()) as { bundle: string };
+  // The name the server takes from the app's own page.
+  expect(await (await page.request.get('/app/index.html')).text()).toContain(
+    `src="/app/${served.bundle}"`,
+  );
+  const loads = countLoads(page);
+  s.account.push(greeting(served.bundle));
+  await page.waitForTimeout(1000);
+  expect(loads()).toBe(0);
+  s.account.push(greeting(NEXT_BUILD));
+  await expect.poll(loads).toBe(1);
+  // A server that still names another build does not set the screen reloading for ever.
+  await expect.poll(() => s.account.sent.filter((f) => f.type === 'hello').length).toBe(2);
+  s.account.push(greeting(NEXT_BUILD));
+  await page.waitForTimeout(1000);
+  expect(loads()).toBe(1);
 });
 
 test('opens its control socket with a proof of its key, and a token that ran out is renewed, not dropped', async ({
@@ -582,6 +614,19 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
     'x-patch-device-proof': '1.signed',
   });
   expect(sockets).toEqual([]);
+
+  // A release restarts the server, so the app says it is connected again.
+  const loads = countLoads(page);
+  const connected = (): Promise<void> =>
+    page.evaluate(() =>
+      (window as unknown as { patchStatus: (t: string) => void }).patchStatus(''),
+    );
+  await connected();
+  await page.waitForTimeout(1000);
+  expect(loads()).toBe(0);
+  await page.route('**/app/version.json', (r) => r.fulfill({ json: { bundle: NEXT_BUILD } }));
+  await connected();
+  await expect.poll(loads).toBe(1);
 });
 
 // --- the tablet design: chats, a chat, day and night, both ways up -----------
@@ -841,8 +886,14 @@ test.describe('dictation', () => {
     await page.getByRole('button', { name: 'Open' }).click();
     await page.getByRole('button', { name: 'Dictate' }).click();
     await expect(page.locator('.dict .tp')).toContainText('Listening');
+    // A release that lands meanwhile waits for the dictation to be over.
+    const loads = countLoads(page);
+    s.account.push(greeting(NEXT_BUILD));
+    await page.waitForTimeout(1000);
+    expect(loads()).toBe(0);
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.locator('.dict')).toHaveCount(0);
+    await expect.poll(loads).toBe(1);
     expect(s.account.sent.some((f) => f.type === 'chat.input')).toBe(false);
   });
 
