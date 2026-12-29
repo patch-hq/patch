@@ -57,7 +57,7 @@ test('every job that reads a secret names an environment only main may use', () 
     'ios.yml testflight': 'ios',
     'mac-app.yml sign': 'release',
     'mac-app.yml publish': 'release',
-    'promote.yml promote': 'stable',
+    'promote.yml sign': 'stable',
     'release.yml mac-sign': 'release',
     'release.yml relay': 'relay',
     'release.yml sign': 'release',
@@ -84,7 +84,7 @@ test('a job that holds a key or a write token puts no value into its shell but t
       for (const [run] of job.matchAll(/^( +)(?:- )?run: .*(?:\n(?:\1 .*)?)*/gm))
         assert.doesNotMatch(run, /\$\{\{/, `${file} ${name}`);
     }
-  for (const name of ['sign', 'publish', 'promote', 'tag']) assert.ok(checked.includes(name), name);
+  for (const name of ['sign', 'publish', 'tag']) assert.ok(checked.includes(name), name);
 });
 
 test('the relay is built with no secret, and deployed by a job that installs nothing', () => {
@@ -548,19 +548,164 @@ test('a release is published onto its own tag, never creating one', () => {
   assert.ok(publishes > publish.indexOf('"$tagged" != "$GITHUB_SHA"'));
 });
 
-test('a build is signed as stable only once checked, by a job that installs nothing', () => {
-  const { promote } = jobsOf(read('.github/workflows/promote.yml'));
-  assert.match(promote, /\n    if: .*github\.ref == 'refs\/heads\/main'\n/);
-  assert.doesNotMatch(promote, /pnpm|npm |corepack|setup-node/);
-  assert.deepEqual(promote.match(/(?:bash|node) scripts\/[\w-]+\.\w+|gh release create/g), [
-    'bash scripts/gh-retry.sh',
-    'bash scripts/gh-retry.sh',
-    'bash scripts/check-release.sh',
-    'node scripts/sign-release.mjs',
-    'bash scripts/check-release.sh',
-    'node scripts/promote.mjs',
-    'gh release create',
-  ]);
+const promotion = jobsOf(read('.github/workflows/promote.yml'));
+/** The script of a job's step, found by the step's name. */
+const scriptOf = (job, name) =>
+  job
+    .split(`- name: ${name}\n`)[1]
+    .split(/\n {6}- /)[0]
+    .split(/\n {8}run: \|\n/)[1]
+    .replace(/^ {10}/gm, '');
+
+test('the job that holds the stable key runs nothing from the repository, and can do nothing else', () => {
+  const { check, sign, publish } = promotion;
+  assert.deepEqual(Object.keys(promotion), ['check', 'sign', 'publish']);
+  assert.doesNotMatch(sign, /\buses:|scripts\/|\bnode |\bgit |\bcurl |github\.token/);
+  assert.match(sign, /\n    permissions: \{\}\n/);
+  assert.equal(sign.match(/\n {6}- /g).length, 1);
+  assert.deepEqual([needsOf(sign), needsOf(publish)], [['check'], ['check', 'sign']]);
+  for (const job of [check, publish]) {
+    assert.doesNotMatch(job, /\bsecrets\b|environment:|pnpm|npm |corepack|setup-node/);
+  }
+  assert.doesNotMatch(check, /contents: write/);
+  const released = publish.indexOf('gh release create');
+  assert.ok(released > publish.indexOf('check-release.sh assets "$VERSION"'));
+});
+
+// macOS's own ssh-add cannot read the form the keys are kept in; the runner's can.
+test(
+  "a stable release carries the release key's signature and then the stable key's, and neither key is written down",
+  { skip: process.platform === 'darwin' },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-stable-'));
+    const pair = [0, 1].map(() => generateKeyPairSync('ed25519').privateKey);
+    const [RELEASE_KEY, STABLE_KEY] = pair.map((k) => k.export({ format: 'pem', type: 'pkcs8' }));
+    const manifest = '{\n  "version": "1.1.1"\n}\n';
+    const { status, stderr } = spawnSync(
+      'bash',
+      ['-c', scriptOf(promotion.sign, 'Sign it as stable')],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          TMPDIR: dir,
+          GITHUB_OUTPUT: join(dir, 'out'),
+          MANIFEST: Buffer.from(manifest).toString('base64'),
+          RELEASE_KEY,
+          STABLE_KEY,
+        },
+      },
+    );
+    assert.equal(status, 0, stderr);
+    const [, signature] = /^signature=(.*)\n$/.exec(readFileSync(join(dir, 'out'), 'utf8'));
+    const written = readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'));
+    rmSync(dir, { recursive: true });
+    assert.equal(
+      Buffer.from(signature, 'base64').toString(),
+      pair.map((key) => sshSign(Buffer.from(manifest), key)).join(''),
+    );
+    assert.ok(written.includes(manifest));
+    for (const text of written) assert.doesNotMatch(text, /PRIVATE KEY/);
+  },
+);
+
+test("a build is offered for approval only when its v tag is on the build's own commit", () => {
+  const built = 'a'.repeat(40);
+  const offered = (tagged) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-offered-'));
+    mkdirSync(join(dir, 'scripts'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'assets/release.json'), JSON.stringify({ gitSha: built }));
+    writeFileSync(
+      join(dir, 'scripts/gh-retry.sh'),
+      `case "$1 $2" in "release list") echo dev-1.1.1 ;; api*tags/v1.1.1) echo ${tagged} ;; esac\n`,
+    );
+    writeFileSync(join(dir, 'scripts/check-release.sh'), '');
+    writeFileSync(join(dir, 'scripts/promote.mjs'), "process.stdout.write('stable')\n");
+    const { status } = spawnSync(
+      'bash',
+      ['-c', scriptOf(promotion.check, 'The development build, checked against its signature')],
+      {
+        cwd: dir,
+        env: {
+          PATH: process.env.PATH,
+          VERSION: '1.1.1',
+          GITHUB_REPOSITORY: 'o/r',
+          GITHUB_OUTPUT: join(dir, 'out'),
+        },
+      },
+    );
+    const out = status === 0 ? readFileSync(join(dir, 'out'), 'utf8') : null;
+    rmSync(dir, { recursive: true });
+    return out;
+  };
+  assert.equal(offered(built), 'tag=dev-1.1.1\nmanifest=c3RhYmxl\n');
+  assert.equal(offered('b'.repeat(40)), null);
+});
+
+test('settings on GitHub that would give away a key fail the check, and one that cannot be read is named', () => {
+  const kept = {
+    'environments/release/deployment-branch-policies': {
+      branch_policies: [{ type: 'branch', name: 'main' }],
+    },
+    'environments/stable': {
+      can_admins_bypass: false,
+      protection_rules: [{ type: 'required_reviewers' }],
+    },
+    'rules/branches/main': [
+      {
+        type: 'required_status_checks',
+        parameters: { required_status_checks: [{ context: 'tests', integration_id: 15368 }] },
+      },
+    ],
+    releases: [
+      { draft: true, published_at: null, immutable: false },
+      { draft: false, published_at: '2026-12-10T00:00:00Z', immutable: false },
+      { draft: false, published_at: '2026-12-29T00:00:00Z', immutable: true },
+    ],
+    'actions/secrets': { secrets: [] },
+    'actions/organization-secrets': { secrets: [] },
+  };
+  for (const name of ['relay', 'ios', 'stable'])
+    kept[`environments/${name}/deployment-branch-policies`] =
+      kept['environments/release/deployment-branch-policies'];
+  const check = (changed) => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-settings-'));
+    for (const [path, answer] of Object.entries({ ...kept, ...changed }))
+      if (answer) writeFileSync(join(dir, path.replaceAll('/', '_')), JSON.stringify(answer));
+    writeFileSync(
+      join(dir, 'gh'),
+      '#!/bin/bash\npath=${2#repos/o/r/}; path=${path%%\\?*}; file="$ANSWERS/${path//\\//_}"\n' +
+        '[ -e "$file" ] || { echo "gh: no (HTTP 403)" >&2; exit 1; }\njq -r "$4" "$file"\n',
+    );
+    chmodSync(join(dir, 'gh'), 0o755);
+    const script = new URL('check-github.sh', import.meta.url).pathname;
+    const { status, stdout, stderr } = spawnSync('bash', [script], {
+      encoding: 'utf8',
+      env: { PATH: `${dir}:${process.env.PATH}`, ANSWERS: dir, GITHUB_REPOSITORY: 'o/r' },
+    });
+    rmSync(dir, { recursive: true });
+    return [status, stdout + stderr];
+  };
+  assert.deepEqual(check({}), [0, '']);
+  const any = { branch_policies: [{ type: 'branch', name: '*' }] };
+  for (const [path, answer] of [
+    ['environments/release/deployment-branch-policies', any],
+    ['environments/stable', { ...kept['environments/stable'], protection_rules: [] }],
+    ['environments/stable', { ...kept['environments/stable'], can_admins_bypass: true }],
+    ['rules/branches/main', []],
+    ['releases', [{ draft: false, immutable: false }]],
+    ['actions/secrets', { secrets: [{ name: 'PATCH_STABLE_SIGNING_KEY' }] }],
+  ])
+    assert.equal(check({ [path]: answer })[0], 1, path);
+  const [status, said] = check({ 'actions/secrets': null });
+  assert.equal(status, 0);
+  assert.match(said, /not checked, this sign-in may not list them: secrets/);
+  // One that ought to be readable is never passed over.
+  assert.notEqual(check({ 'rules/branches/main': null })[0], 0);
 });
 
 const workflowFiles = readdirSync(new URL('../.github/workflows/', import.meta.url));

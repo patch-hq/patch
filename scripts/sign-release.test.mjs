@@ -19,8 +19,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkReleaseFile, isStableRelease, verifyRelease } from '../packages/auth/dist/release.js';
-import { throwawaySigner } from './lib/release-fixture.mjs';
-import { replaceMacApp, signRelease, signStable } from './sign-release.mjs';
+import { promote, throwawaySigner } from './lib/release-fixture.mjs';
+import { stableManifest } from './promote.mjs';
+import { replaceMacApp, signRelease } from './sign-release.mjs';
 
 const VERSION = '1.1.42';
 const CHECK = fileURLToPath(new URL('check-release.sh', import.meta.url));
@@ -327,27 +328,23 @@ test('a version that is not a release version is refused', async () => {
   await refuses(r, { ...r.args, gitSha: '' }, /no commit given/);
 });
 
-test('a promoted release is signed as stable, and nothing else said of it changes', async () => {
+test('a promoted release is called stable, and nothing else said of it changes', async () => {
   const r = built();
   await signRelease(r.args);
-  const verified = () =>
-    verifyRelease(
-      read(r, 'release.json'),
-      read(r, 'release.json.sig').toString(),
-      r.keys.releasePublic,
-    );
-  const dev = verified();
-  assert.equal(dev.channel, undefined);
-  signStable(r.args);
-  assert.deepEqual(verified(), { ...dev, channel: 'stable' });
+  const dev = read(r, 'release.json').toString();
+  const stable = stableManifest(dev);
+  assert.deepEqual(JSON.parse(stable), { ...JSON.parse(dev), channel: 'stable' });
+  // The whole line, as check-release.sh and the server's install script look for it.
+  assert.ok(stable.split('\n').includes('  "channel": "stable",'));
+  assert.throws(() => stableManifest(stable), /not a development build/);
+  assert.throws(() => stableManifest('{}'), /not a development build/);
 });
 
-test('once there is a stable key, only a release it signed is stable, and none is promoted without it', async () => {
+test('only a release the stable key signed is stable', async () => {
   const r = built();
   await signRelease(r.args);
   const { root } = r;
   const signer = throwawaySigner(root);
-  const only = { dir: r.dir, releaseKeyPath: join(root, 'release.key') };
   const repoRoot = join(root, 'repo');
   const files = () => [read(r, 'release.json'), read(r, 'release.json.sig').toString()];
   const isStable = () => {
@@ -366,18 +363,14 @@ test('once there is a stable key, only a release it signed is stable, and none i
   };
 
   // What anyone with the release key alone can make: the line, without the stable signature.
-  const pub = join(repoRoot, 'release/patch-stable.pub');
-  const pinned = readFileSync(pub);
-  rmSync(pub);
-  signStable({ ...only, repoRoot });
-  writeFileSync(pub, pinned);
-  assert.equal(isStable(), false);
-  assert.equal(checked(), false);
-  assert.throws(() => signStable({ ...only, repoRoot }), /PATCH_STABLE_SIGNING_KEY is not set/);
-  assert.throws(
-    () => signStable({ ...only, repoRoot, stableKeyPath: only.releaseKeyPath }),
-    /not the key in release\/patch-stable\.pub/,
-  );
+  const dev = read(r, 'release.json');
+  const releaseKeyPath = join(root, 'release.key');
+  for (const keys of [[releaseKeyPath], [releaseKeyPath, releaseKeyPath]]) {
+    promote(r.dir, ...keys);
+    assert.equal(isStable(), false);
+    assert.equal(checked(), false);
+    writeFileSync(join(r.dir, 'release.json'), dev);
+  }
 
   signer.promote(r.dir);
   assert.equal(isStable(), true);

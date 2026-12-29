@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Checks that a development build can be stable, and adds the website's downloads to it.
 //
-//   node scripts/promote.mjs <assets-dir> <version>
+//   node scripts/promote.mjs manifest <assets-dir> <version>   prints the manifest to sign
+//   node scripts/promote.mjs downloads <assets-dir>            adds the fixed-name copies
 //
-// Run by promote.yml over the release's files, once they are checked and signed as stable.
+// Run by promote.yml over the release's checked files: before the approval, and once signed.
 //
 // A stable release carries each download under a name that never changes too
 // (`stableAliases`), so the website can link to
@@ -15,6 +16,7 @@
 
 import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { isMain } from './lib/is-main.mjs';
 
 /**
@@ -57,11 +59,26 @@ export function checkMacApp(version, feed) {
   }
 }
 
+/** A development build's release.json, called stable; nothing else it says changes. */
+export function stableManifest(body) {
+  const stable = body.replace(/^ {2}"version": .*\n/m, '$&  "channel": "stable",\n');
+  const { channel, ...rest } = JSON.parse(stable);
+  if (channel !== 'stable' || !isDeepStrictEqual(rest, JSON.parse(body)))
+    throw new Error('release.json is not a development build as sign-release.mjs writes one');
+  return stable;
+}
+
 if (isMain(import.meta.url)) {
-  const [dir, version] = process.argv.slice(2);
-  checkMacApp(version, JSON.parse(readFileSync(join(dir, 'desktop-latest.json'), 'utf8')));
-  for (const { from, to } of stableAliases(readdirSync(dir))) {
-    if (from !== to) copyFileSync(join(dir, from), join(dir, to));
-    console.log(`promote: ${to} ← ${from}`);
-  }
+  const [step, dir, version] = process.argv.slice(2);
+  const read = (name) => readFileSync(join(dir, name), 'utf8');
+  const copies = stableAliases(readdirSync(dir));
+  if (step === 'manifest') {
+    checkMacApp(version, JSON.parse(read('desktop-latest.json')));
+    process.stdout.write(stableManifest(read('release.json')));
+  } else if (step === 'downloads') {
+    for (const { from, to } of copies) {
+      if (from !== to) copyFileSync(join(dir, from), join(dir, to));
+      console.log(`promote: ${to} ← ${from}`);
+    }
+  } else throw new Error(`unknown step: ${step}`);
 }

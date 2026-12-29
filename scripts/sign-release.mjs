@@ -1,20 +1,16 @@
 #!/usr/bin/env node
 // Signs a built release (spec/11 § Release verification). Run by the `sign` job of
-// release.yml over the folder of files about to be published, by the `publish` job of
-// mac-app.yml to put a Mac app into a release already signed, and by promote.yml to
-// sign one as stable; by nothing else.
+// release.yml over the folder of files about to be published, and by the `publish` job of
+// mac-app.yml to put a Mac app into a release already signed; by nothing else.
 //
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
 //
 //   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234
 //   node scripts/sign-release.mjs <assets-dir> --mac-app <app-dir>
-//   node scripts/sign-release.mjs <assets-dir> --stable
-//                                 (these two need no key but the release and stable ones)
+//                                 (needs no key but the release one)
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
-//   PATCH_STABLE_SIGNING_KEY     path to the key that signs stable releases as well (the same
-//                                form), once release/patch-stable.pub names one
 //   PATCH_UPDATE_SIGNING_KEY     path to the phone's update key (RSA, PEM), whose certificate
 //                                the app carries
 //   PATCH_ARTIFACT_SIGNING_KEY   path to the key hosts from before release.json verify
@@ -101,23 +97,21 @@ export function sshSign(message, privateKey) {
   return `-----BEGIN SSH SIGNATURE-----\n${lines}\n-----END SSH SIGNATURE-----\n`;
 }
 
-/** The signing key in the file at `path`, which must be the private half of release/`pub`. */
-function pinnedKey(name, path, pub, repoRoot) {
+/** The release key in the file at `path`, the private half of release/patch-release.pub. */
+function releaseKey(path, repoRoot) {
   const pem = path ? readFileSync(path, 'utf8').trim() : '';
-  if (!pem) throw new Error(`${name} is not set: the release cannot be signed`);
+  if (!pem) throw new Error('PATCH_RELEASE_SIGNING_KEY is not set: the release cannot be signed');
   const key = createPrivateKey(pem);
-  const pinned = readFileSync(join(repoRoot, 'release', pub), 'utf8');
+  const pinned = readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8');
   const mine = `ssh-ed25519 ${sshPublicKeyBlob(key).toString('base64')}`;
   if (mine !== pinned.trim().split(/\s+/).slice(0, 2).join(' ')) {
     throw new Error(
-      `${name} is not the key in release/${pub}: every install would refuse a release signed with it`,
+      'PATCH_RELEASE_SIGNING_KEY is not the key in release/patch-release.pub: ' +
+        'every install would refuse a release signed with it',
     );
   }
   return key;
 }
-
-const releaseKey = (path, repoRoot) =>
-  pinnedKey('PATCH_RELEASE_SIGNING_KEY', path, 'patch-release.pub', repoRoot);
 
 function artifactKey(path, expectedPublicKey) {
   if (!path)
@@ -210,7 +204,6 @@ function render(manifest) {
   return (
     '{\n' +
     `  "version": ${JSON.stringify(manifest.version)},\n` +
-    (manifest.channel ? `  "channel": ${JSON.stringify(manifest.channel)},\n` : '') +
     `  "gitSha": ${JSON.stringify(manifest.gitSha)},\n` +
     `  "builtAt": ${JSON.stringify(manifest.builtAt)},\n` +
     `  "files": ${block(Object.entries(manifest.files))},\n` +
@@ -220,12 +213,11 @@ function render(manifest) {
   );
 }
 
-/** One signature per key, the release key's first: it is the one `ssh-keygen` reads. */
-function writeManifest(dir, manifest, ...keys) {
+function writeManifest(dir, manifest, key) {
   const body = render(manifest);
   JSON.parse(body);
   writeFileSync(join(dir, MANIFEST), body);
-  writeFileSync(join(dir, SIGNATURE), keys.map((key) => sshSign(Buffer.from(body), key)).join(''));
+  writeFileSync(join(dir, SIGNATURE), sshSign(Buffer.from(body), key));
 }
 
 export async function signRelease({
@@ -327,20 +319,6 @@ export async function replaceMacApp({ dir, appDir, releaseKeyPath, repoRoot = RE
   return { version: manifest.version, app: file };
 }
 
-/**
- * Sign a release already signed as the stable one, with the stable key too once there is one.
- * Nothing else its manifest says changes.
- */
-export function signStable({ dir, releaseKeyPath, stableKeyPath, repoRoot = REPO_ROOT }) {
-  const keys = [releaseKey(releaseKeyPath, repoRoot)];
-  const pub = 'patch-stable.pub';
-  if (existsSync(join(repoRoot, 'release', pub)))
-    keys.push(pinnedKey('PATCH_STABLE_SIGNING_KEY', stableKeyPath, pub, repoRoot));
-  const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'));
-  writeManifest(dir, { ...manifest, channel: 'stable' }, ...keys);
-  return { version: manifest.version };
-}
-
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, ...rest] = process.argv.slice(2);
   const arg = (flag) => (rest.includes(flag) ? rest[rest.indexOf(flag) + 1] : undefined);
@@ -350,15 +328,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (appDir) {
       const done = await replaceMacApp({ dir, appDir, releaseKeyPath });
       process.stdout.write(`sign-release: ${done.version} signed again with ${done.app}\n`);
-      process.exit(0);
-    }
-    if (rest.includes('--stable')) {
-      const { version } = signStable({
-        dir,
-        releaseKeyPath,
-        stableKeyPath: process.env.PATCH_STABLE_SIGNING_KEY,
-      });
-      process.stdout.write(`sign-release: ${version} signed as stable\n`);
       process.exit(0);
     }
     const done = await signRelease({

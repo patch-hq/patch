@@ -12,7 +12,7 @@ const SCRIPT = fileURLToPath(new URL('./publish-release.sh', import.meta.url));
 // fails, once, with that failure's message; one marked `lost` does its work first. The `--jq`
 // filters are run by jq itself. A published release's files cannot be changed, as with GitHub's
 // immutable releases. An upload that `stalls` is ended by `timeout`, and leaves a file with no
-// checksum.
+// checksum. A list is given five to a page.
 const GH = `#!/usr/bin/env node
 const fs = require('node:fs'), path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -72,7 +72,10 @@ else if (args.includes('POST')) {
   answer = { id: state.next++, assets: [], ...fields };
   state.releases.unshift(answer);
 } else if (args.includes('PATCH')) answer = Object.assign(release, fields);
-else answer = second === 'assets' ? release.assets : state.releases;
+else {
+  answer = second === 'assets' ? release.assets : state.releases;
+  if (!args.includes('--paginate')) answer = answer.slice(0, 5);
+}
 const filter = args[args.indexOf('--jq') + 1];
 done(answer && execFileSync('jq', ['-r', filter], { input: JSON.stringify(answer) }));
 `;
@@ -157,6 +160,16 @@ test('a staged file that is not the signed one is never published', () => {
     ['publish', signed],
   ]);
   assert.equal(runs[1].status, 0, runs[1].stderr);
+  assert.deepEqual(holds, signed);
+});
+
+test('a file past the first page of a draft is held to the signed release like the rest', () => {
+  const many = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`a${i}.txt`, 'a']));
+  const { runs, holds } = run([
+    ['stage', { ...many, 'z.sh': 'not in the release' }],
+    ['publish', signed],
+  ]);
+  for (const { status, stderr } of runs) assert.equal(status, 0, stderr);
   assert.deepEqual(holds, signed);
 });
 

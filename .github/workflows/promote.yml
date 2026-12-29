@@ -1,7 +1,11 @@
 # Marks a development build stable: its files published again as v<version>, with
 # release.json signed as stable (deploy.md § Channels, spec/11 § Release verification).
-# The `stable` environment holds the release key and, alone, the stable key; it admits only
-# main, and asks its reviewer before each run.
+#
+# `check` settles everything that can be known beforehand and shows it on the run's page.
+# `sign` then waits for the `stable` environment's reviewer. It alone reads the stable key,
+# and it runs nothing from the repository: the runner's own OpenSSH signs the bytes `check`
+# showed, given each key through a pipe and never a file. `publish` holds no key.
+# The environment says which ref's copy of this file may read the keys.
 
 name: promote
 run-name: promote ${{ inputs.version }}
@@ -17,46 +21,122 @@ on:
 permissions:
   contents: read
 
+env:
+  VERSION: ${{ inputs.version }}
+
 jobs:
-  promote:
-    if: github.repository == 'patch-hq/patch' && github.ref == 'refs/heads/main'
-    environment:
-      name: stable
-      deployment: false
+  check:
+    if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.build.outputs.tag }}
+      manifest: ${{ steps.build.outputs.manifest }}
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: The settings on GitHub that keep the keys
+        run: bash scripts/check-github.sh
       - name: The development build, checked against its signature
+        id: build
         run: |
+          set -euo pipefail
           # With its own Mac app, when that landed after it.
           tags=$(bash scripts/gh-retry.sh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName')
           tag="dev-$VERSION"
           ! grep -qxF "$tag-mac" <<<"$tags" || tag="$tag-mac"
           bash scripts/gh-retry.sh release download "$tag" --dir assets --clobber
           bash scripts/check-release.sh assets "$VERSION"
+          built=$(jq -re .gitSha assets/release.json)
+          tagged=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --jq .object.sha)
+          if [ "$tagged" != "$built" ]; then
+            echo "::error::v$VERSION is on $tagged, but the build is of $built" >&2
+            exit 1
+          fi
+          node scripts/promote.mjs manifest assets "$VERSION" > stable.json
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "manifest=$(base64 < stable.json | tr -d '\n')" >> "$GITHUB_OUTPUT"
+      - name: Show what the approval is for
+        run: |
+          set -euo pipefail
+          last=$(bash scripts/gh-retry.sh run list --workflow promote.yml --status success --limit 1 --json headSha --jq '.[].headSha')
+          {
+            echo "## Approving signs Patch $VERSION as stable"
+            jq -r '"\nCommit \(.gitSha), built \(.builtAt), \(.files | length) files."' stable.json
+            printf '\nThe manifest to sign has sha256 `%s`.\n' "$(sha256sum stable.json | cut -d' ' -f1)"
+            printf '\n### What changed in how it is promoted, since the last promotion\n\n'
+            if [ -z "$last" ]; then
+              echo "No promotion has finished before this one."
+            else
+              git fetch -q --depth 1 origin "$last"
+              changes=$(git diff "$last" HEAD -- .github/workflows/promote.yml release scripts/promote.mjs \
+                scripts/check-release.sh scripts/check-github.sh scripts/gh-retry.sh scripts/lib/is-main.mjs)
+              # Indented, not fenced: a line of the change could close a fence.
+              sed 's/^/    /' <<<"${changes:-Nothing.}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sign:
+    needs: [check]
+    environment:
+      name: stable
+      deployment: false
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
+    steps:
       - name: Sign it as stable
+        id: sign
         env:
+          MANIFEST: ${{ needs.check.outputs.manifest }}
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
           STABLE_KEY: ${{ secrets.PATCH_STABLE_SIGNING_KEY }}
         run: |
-          umask 077
-          keys=$(mktemp -d)
-          trap 'rm -rf "$keys"' EXIT
-          printf '%s\n' "$RELEASE_KEY" > "$keys/release"
-          printf '%s\n' "$STABLE_KEY" > "$keys/stable"
-          unset RELEASE_KEY STABLE_KEY
-          PATCH_RELEASE_SIGNING_KEY="$keys/release" PATCH_STABLE_SIGNING_KEY="$keys/stable" \
-            node scripts/sign-release.mjs assets --stable
-      - name: Verify the signatures and every file against the committed keys
-        run: bash scripts/check-release.sh assets "$VERSION"
+          set -euo pipefail
+          # In this shell alone, not in the environment of what it starts.
+          declare +x RELEASE_KEY STABLE_KEY
+          cd "$(mktemp -d)"
+          base64 -d <<<"$MANIFEST" > release.json
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k' EXIT
+          # The release key's first: it is the one `ssh-keygen` reads.
+          for key in "$RELEASE_KEY" "$STABLE_KEY"; do
+            printf '%s\n' "$key" | ssh-add -q -
+            ssh-add -L > signer.pub
+            ssh-keygen -q -Y sign -f signer.pub -n patch-release < release.json >> release.json.sig
+            ssh-add -q -D
+          done
+          echo "signature=$(base64 < release.json.sig | tr -d '\n')" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [check, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The same files, checked against the signatures and the committed keys
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          MANIFEST: ${{ needs.check.outputs.manifest }}
+          SIGNATURE: ${{ needs.sign.outputs.signature }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh-retry.sh release download "$TAG" --dir assets --clobber
+          base64 -d <<<"$MANIFEST" > assets/release.json
+          base64 -d <<<"$SIGNATURE" > assets/release.json.sig
+          bash scripts/check-release.sh assets "$VERSION"
       - name: Add the website's downloads
-        run: node scripts/promote.mjs assets "$VERSION"
+        run: node scripts/promote.mjs downloads assets
       - name: Publish it onto its tag
         run: gh release create "v$VERSION" assets/* --verify-tag --title "Patch $VERSION" --generate-notes --latest

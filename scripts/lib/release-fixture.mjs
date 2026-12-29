@@ -5,7 +5,8 @@ import { createPublicKey, generateKeyPairSync, randomBytes, createPrivateKey } f
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename, join } from 'node:path';
-import { signRelease, signStable } from '../sign-release.mjs';
+import { stableManifest } from '../promote.mjs';
+import { signRelease, sshSign } from '../sign-release.mjs';
 
 const KEY_LITERAL = /^RELEASE_KEY="(ssh-ed25519 [A-Za-z0-9+/=]+)"$/m;
 const STABLE_KEY_LITERAL = /^STABLE_KEY="(.*)"$/m;
@@ -28,6 +29,15 @@ const sshString = (b) => {
 };
 const rawPublic = (key) =>
   createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32);
+
+/** Makes the signed release in `dir` a stable one, as promote.yml does, with the keys at `paths`. */
+export function promote(dir, ...paths) {
+  const manifest = join(dir, 'release.json');
+  const body = stableManifest(readFileSync(manifest, 'utf8'));
+  const signatures = paths.map((path) => sshSign(body, createPrivateKey(readFileSync(path))));
+  writeFileSync(manifest, body);
+  writeFileSync(`${manifest}.sig`, signatures.join(''));
+}
 
 /** A release key, a stable key and a legacy artifact key that exist only under `root`. */
 export function throwawaySigner(root) {
@@ -74,7 +84,7 @@ export function throwawaySigner(root) {
       });
     },
     /** Signs the release in `dir` again, as stable. */
-    promote: (dir) => signStable({ dir, releaseKeyPath, stableKeyPath: stable.path, repoRoot }),
+    promote: (dir) => promote(dir, releaseKeyPath, stable.path),
   };
 }
 
