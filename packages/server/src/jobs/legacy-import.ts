@@ -14,7 +14,6 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { FireDir } from './fire-dir.js';
-import { newMark } from './fire-prompt.js';
 import { nameOf } from './fire-store.js';
 import type { Delivery, Fire, LiveFire } from './fire.js';
 import type { RunTrigger } from './outcomes.js';
@@ -94,11 +93,8 @@ function pending(e: OldPending, state: 'queued' | 'waiting_host'): LiveFire {
           chatId: e.chatId,
           localId: e.localId,
           message: ev.type === 'chat.input' ? ev.message : (ev.prompt ?? ''),
-          source: {
-            // A record older than the mark carries a webhook's text without saying so.
-            ...(e.trigger === 'webhook' ? { mark: newMark() } : {}),
-            ...((ev.source ?? { kind: 'job', jobId: e.jobId }) as JobSource),
-          },
+          // A webhook's text with no mark gets one, and is put inside it, as it is sent (`withWebhookMark`).
+          source: (ev.source ?? { kind: 'job', jobId: e.jobId }) as JobSource,
           ...(ev.type === 'chat.spawn_request'
             ? {
                 create: {

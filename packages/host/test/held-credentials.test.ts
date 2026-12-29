@@ -271,6 +271,7 @@ describe('the account’s MCP servers on a host', () => {
       stateFile,
       socketPath: localSocketPath(home, 'mcp'),
       proxy: { command: 'unused', args: [] },
+      secret: Buffer.from('the secret of this host'),
     });
     await pool.listen();
     expect(readFileSync(stateFile, 'utf8')).not.toContain('stored-secret');

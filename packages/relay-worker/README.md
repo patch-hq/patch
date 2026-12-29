@@ -15,8 +15,9 @@ except the alarm. How often one address may connect, look up a slot or claim one
 is one count wherever the requests arrive. Over it, the answer is 429 and nothing is
 written. Cloudflare's own rate-limiting binding is not used: it counts loosely and
 apart at each location, and let 600 connects through in nine seconds. The limits hold
-one address, not many: a refused request still uses the plan's allowance of Worker and
-Durable Object requests, which only a rate-limiting rule on the zone stops.
+one address, not many. An instance of the Worker remembers who is over a limit until their
+minute ends and refuses them without asking the Durable Object again, so a refusal mostly
+costs one Worker request, which only a rate-limiting rule on the zone stops.
 
 | Command                                     | What                                                           |
 | ------------------------------------------- | -------------------------------------------------------------- |

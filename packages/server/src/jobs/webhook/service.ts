@@ -11,6 +11,7 @@ import {
   KEEP_OLD_FOR_MS,
   replayOf,
   webhookPreset,
+  type ChangedBy,
   type KeepOldFor,
   type WebhookAddressCreate,
   type WebhookAddressView,
@@ -26,7 +27,7 @@ import {
 } from '@patch/wire/jobs';
 import type { JobsInterface } from '../types.js';
 import { JobValidationError } from '../validate.js';
-import type { AddressBook, ChangedBy } from './addresses.js';
+import type { AddressBook } from './addresses.js';
 import type { Subscription } from './subscriptions.js';
 import { RequestQueryError, type RequestLog } from './requests.js';
 

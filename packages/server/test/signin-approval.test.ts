@@ -151,7 +151,7 @@ describe('sign-in by approval', () => {
       const reqRes = await app.inject({
         method: 'POST',
         url: '/api/auth/signin/request',
-        payload: { clientType: 'surface-web', deviceId: 'device-18', label: 'Chrome on Mac' },
+        payload: { clientType: 'surface-web', deviceId: 'device-18', label: 'patch-cli' },
       });
       expect(reqRes.statusCode).toBe(200);
       const { id, secret } = reqRes.json() as { id: string; secret: string };
@@ -162,7 +162,8 @@ describe('sign-in by approval', () => {
         headers: auth,
       });
       expect((pending.json() as { requests: { id: string; label: string }[] }).requests).toEqual([
-        expect.objectContaining({ id, label: 'Chrome on Mac' }),
+        // An app is asked about as one, whatever it calls itself.
+        expect.objectContaining({ id, label: 'Web app: patch-cli' }),
       ]);
 
       const state1 = await app.inject({

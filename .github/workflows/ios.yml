@@ -32,6 +32,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+      # An older update stays validly signed, so an app without this rule can be put back on one (docs/ios.md).
+      - name: updates have a floor on iOS
+        run: grep -q '^+++ b/ios/.*/LoaderSelectionPolicyFilterAware.swift' patches/expo-updates@*.patch
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc

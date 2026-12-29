@@ -64,6 +64,8 @@ export interface RequestOptions {
   body?: unknown;
   /** Sent as well as the credential. */
   headers?: Record<string, string>;
+  /** Asked of this server and not the paired one: it is sent no credential. */
+  to?: { origin: string; fetch: typeof fetch };
   /** Sent as multipart/form-data. */
   form?: { fields?: Record<string, string>; parts: UploadPart[] };
   signal?: AbortSignal | undefined;
@@ -278,7 +280,9 @@ function attemptWatched<T>(
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
   const headers = new Headers(init.headers);
-  const credential = credentialPlatform().load();
+  // The address and the credential are read together, so one server's never goes to another.
+  const url = init.to ? `${init.to.origin}${path}` : platform().serverUrl(path);
+  const credential = init.to ? null : credentialPlatform().load();
   if (credential) {
     headers.set('authorization', `Bearer ${credential}`);
     const proving = requestProof(credential);
@@ -298,10 +302,10 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
     ? restPlatform().streamFetch
     : init.onProgress && restPlatform().reportsUploads()
       ? progressFetch(init.onProgress)
-      : fetch;
+      : (init.to?.fetch ?? fetch);
   let res: Response;
   try {
-    res = await send(platform().serverUrl(path), {
+    res = await send(url, {
       method: init.method ?? 'GET',
       headers,
       body,

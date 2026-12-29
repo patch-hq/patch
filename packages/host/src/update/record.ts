@@ -54,7 +54,7 @@ export interface UpdateRecord {
   asked?: {
     chatIds: string[];
     at: number;
-    /** That a person allowed it (service.ts `proofOf`); without it nothing is installed. */ proof?: string;
+    /** That a person allowed it (service.ts `approval`); without it nothing is installed. */ proof?: string;
   };
   /** How the post-activation tasks of the last update went. */
   tasks?: Record<string, { ok: boolean; message?: string; at: number }>;

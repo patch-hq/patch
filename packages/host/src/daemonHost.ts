@@ -94,6 +94,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
           sharedMcp: new SharedMcpPool({
             socketPath: localSocketPath(config.patchHome, 'mcp'),
             proxy: resolveChild('mcp-pool-proxy'),
+            secret: d.chatTokenSecret,
             stateFile: join(config.patchHome, 'shared-mcp.json'),
             // Told once per run of failures, like a refused credential (`harness.ts`).
             onFailed: (_name, message) =>

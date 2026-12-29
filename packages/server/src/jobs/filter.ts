@@ -29,7 +29,7 @@ export class FilterError extends Error {
 
 /** How long one evaluation may run. An ordinary filter takes well under a millisecond. */
 export const FILTER_EVALUATION_MS = 500;
-/** How many evaluations may wait for the process; one past this is refused. */
+/** How many evaluations of one filter may wait for the process; one past this is refused. */
 export const FILTER_MAX_WAITING = 1000;
 /**
  * The root object every trigger type's filter is evaluated against (spec/08
@@ -74,7 +74,11 @@ interface Evaluation extends FilterRequest {
   reject: (err: FilterError) => void;
 }
 
-const waiting: Evaluation[] = [];
+/**
+ * What waits, by filter. The filters take turns, so one that a sender's payload makes slow holds
+ * the others up by one evaluation each and fills no line but its own.
+ */
+const waiting = new Map<string, Evaluation[]>();
 let evaluator: ChildProcess | null = null;
 let ready = false;
 let running: { evaluation: Evaluation; deadline: NodeJS.Timeout } | null = null;
@@ -85,29 +89,41 @@ export function evaluateFilter(
 ): Promise<boolean> {
   if (expr === null || expr === undefined || expr.trim() === '') return Promise.resolve(true);
   return new Promise<boolean>((resolve, reject) => {
-    if (waiting.length >= FILTER_MAX_WAITING) {
+    const line = waiting.get(expr) ?? [];
+    if (line.length >= FILTER_MAX_WAITING) {
       reject(
         new FilterError(
-          `too many filters are waiting to be evaluated (${FILTER_MAX_WAITING}), so this one was not`,
+          `too many events are waiting for this filter (${FILTER_MAX_WAITING}), so this one was not evaluated`,
         ),
       );
       return;
     }
-    waiting.push({ expr, data: payload, resolve, reject });
+    line.push({ expr, data: payload, resolve, reject });
+    waiting.set(expr, line);
     next();
   });
+}
+
+/** The next evaluation. Its filter goes to the back of the turns. */
+function take(): Evaluation | undefined {
+  const [turn] = waiting;
+  if (turn === undefined) return undefined;
+  const [expr, line] = turn;
+  waiting.delete(expr);
+  if (line.length > 1) waiting.set(expr, line);
+  return line.shift();
 }
 
 /** Hand the process its next evaluation, starting one if there is none. */
 function next(): void {
   if (running !== null) return;
   if (evaluator === null) {
-    if (waiting.length > 0) start();
+    if (waiting.size > 0) start();
     return;
   }
   if (!ready) return;
   const current = evaluator;
-  const evaluation = waiting.shift();
+  const evaluation = take();
   // An idle evaluator does not keep the server running; one with work does.
   if (evaluation === undefined) {
     current.unref();
@@ -190,7 +206,9 @@ function start(): void {
       settle(new FilterError(reason, cause));
       return;
     }
-    for (const evaluation of waiting.splice(0)) {
+    const refused = [...waiting.values()].flat();
+    waiting.clear();
+    for (const evaluation of refused) {
       evaluation.reject(new FilterError(`the filter evaluator could not start: ${reason}`, cause));
     }
   };

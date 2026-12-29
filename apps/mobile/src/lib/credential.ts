@@ -30,13 +30,6 @@ export function loadCredential(): string | null {
   return v && v.length > 0 ? v : null;
 }
 
-/** Take the credential out: no request carries it until it is saved again. */
-export function takeCredential(): string | null {
-  const jwt = loadCredential();
-  store().remove(STORAGE_KEY);
-  return jwt;
-}
-
 export function saveCredential(jwt: string): void {
   if (!jwt || jwt.length === 0) {
     throw new Error('saveCredential: refusing to persist empty credential');

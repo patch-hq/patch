@@ -22,6 +22,8 @@ const LABEL = 'io.github.patch-hq.server';
 export interface InstallerOptions {
   /** The old server's HTTP address as this host reaches it. */
   base: () => string;
+  /** This host's version: a server older than it is not installed. */
+  version: string;
   platform?: NodeJS.Platform;
   uid?: number;
   fetchImpl?: typeof fetch;
@@ -80,6 +82,7 @@ export function createServerInstaller(o: InstallerOptions): ServerInstaller {
     async prepare({ home }) {
       const manifest = await fetchRelease({
         serverUrl: o.base(),
+        version: o.version,
         fetchImpl,
         ...(o.releasePublicKey ? { releasePublicKey: o.releasePublicKey } : {}),
       });

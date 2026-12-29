@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -21,6 +22,7 @@ import {
 } from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT } from '../../src/installer/exitCodes.js';
+import { reachesHostKeys } from '../../src/keyGuard.js';
 import type { InstallerExit } from '../../src/update/apply.js';
 import { fetchBuild } from '../../src/update/fetch.js';
 import { afterFailure } from '../../src/update/policy.js';
@@ -86,7 +88,6 @@ function service(
     announce: () => undefined,
     logger: quietLogger,
     lifecycle: { own: () => undefined } as never,
-    approvalSecret: Buffer.from('the secret of this host'),
     fetchImpl: build
       ? release(dir, build)
       : serving(signedRelease({ version: '1.0.0', files: {}, hosts: [] })),
@@ -657,6 +658,37 @@ describe('an update a chat was allowed', () => {
     svc.callsEnded();
     await new Promise((r) => setTimeout(r, 50));
     expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('put back on the record once it has run, as a copy of it would be, installs nothing', async () => {
+    let calls = 1;
+    const before = await hostOn('1.0.0', {
+      activeCalls: () => calls,
+      autoUpdateHosts: () => false,
+      installer: selfcheck,
+    });
+    await before.svc.updateFor('c1');
+    const { asked } = rec();
+    expect(asked?.proof).toBeTruthy();
+    calls = 0;
+    before.svc.callsEnded();
+    await vi.waitFor(() => expect(before.svc.owes('c1')).toBe(false));
+
+    writeFileSync(updateRecordPath(home), JSON.stringify({ v: 1, attempts: 0, asked }));
+    const after = await hostOn('1.0.0', { autoUpdateHosts: () => false });
+    expect(after.ran).not.toHaveBeenCalled();
+  });
+
+  it('is proved by a file no agent of a chat may write', async () => {
+    await service({ activeCalls: () => 1 }).svc.updateFor('c1');
+    const { proof } = rec().asked!;
+    const holding = readdirSync(home, { withFileTypes: true })
+      .filter((f) => f.isFile() && readFileSync(join(home, f.name), 'utf8') === proof)
+      .map((f) => join(home, f.name));
+    expect(holding).toHaveLength(1);
+    expect(reachesHostKeys('Write', { file_path: holding[0] }, { patchHome: home, cwd: dir })).toBe(
+      true,
+    );
   });
 
   it('held, then failing, is told why', async () => {

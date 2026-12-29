@@ -1,7 +1,7 @@
 // Who may give outside content full access, and what a host is told about it (spec/08 § Outside content).
 
 import type { WireEvent } from '@patch/wire';
-import type { WebhookAddressView, WebhookLast } from '@patch/wire/jobs';
+import type { ChangedBy, WebhookAddressView, WebhookLast } from '@patch/wire/jobs';
 import { isPerson, type AuthedCaller } from '../caller/caller.js';
 import { withoutSecrets } from './webhook/redact.js';
 
@@ -36,6 +36,12 @@ export function needsRestrictingHost(event: WireEvent): boolean {
 /** Whether the turn this starts, as it is sent, is one outside content started. */
 export const startsRestricted = (event: WireEvent): boolean =>
   carriesRestriction(event) || needsRestrictingHost(event);
+
+/** A caller as the one changing a job or a webhook. An agent's call counts as asked once its card was allowed. */
+export const changedBy = (auth: AuthedCaller): ChangedBy => ({
+  person: isPerson(auth),
+  unasked: !isPerson(auth) && auth.kind !== 'allowed-agent',
+});
 
 /** A webhook as this caller may see it: its existing secrets are a person's only, since holding one sends as the sender. */
 export function shownTo(address: WebhookAddressView, auth: AuthedCaller): WebhookAddressView {
