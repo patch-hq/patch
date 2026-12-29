@@ -11,6 +11,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { encodePairingUri } from '@patch/wire';
+import { askAdministrator, type AdministratorsFolder } from './administrator.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from './local-admin.js';
 
 export interface PairAdminOptions {
@@ -135,12 +136,17 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
   return { ...codeFrom(started, opts.publicUrl), createdAccount };
 }
 
-/** Takes every device and computer off the account, then opens a pairing window: for a person who can use none of their apps. */
-export async function recoverPairing(opts: PairAdminOptions): Promise<PairAdminResult & Recovered> {
+/**
+ * Takes every device and computer off the account, then opens a pairing window: for a person who can use
+ * none of their apps. The machine's administrator vouches for it, which the server's own user cannot.
+ */
+export async function recoverPairing(
+  opts: PairAdminOptions & { administrator?: AdministratorsFolder },
+): Promise<PairAdminResult & Recovered> {
   const started = await call<Opened & Recovered>(
     opts.baseUrl,
     '/api/auth/local/recover',
-    {},
+    { code: askAdministrator(opts.administrator) },
     { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
   );
   return {

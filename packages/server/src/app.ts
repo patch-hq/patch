@@ -32,6 +32,7 @@ import { buildWebArea } from './areas/web.js';
 import type { UpdateControl } from './update-control.js';
 import type { HostAwayTimers } from './host-away.js';
 import type { Registry } from './registry.js';
+import type { AdministratorsFolder } from './administrator.js';
 import type { SealedStore } from './sealed-store.js';
 import type { PresenceTracker } from './presence.js';
 import type { HostLink } from './host-link.js';
@@ -103,6 +104,8 @@ export interface BuildOptions {
   relay?: RelayService;
   /** The server's part in a move to another machine (`server-move/`); absent in tests that have none. */
   moves?: MoveService;
+  /** Where the machine's administrator vouches for a recovery; tests, not run by root, give a folder of their own. */
+  administrator?: AdministratorsFolder;
   /** Holds pairing-code slots for a public address with no relay (tests supply their own; otherwise the relay's slot directory is used). */
   directSlots?: { claim(slot: string, expiresAt: number): Promise<void> };
   /** Override clock for tests. */

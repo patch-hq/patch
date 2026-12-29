@@ -229,6 +229,9 @@ export class Registry {
   private credentials = new Map<string, SurfaceCredentials>();
   /** The surfaces whose app has proved its device key on a socket, and so always must. */
   private proving: ReadonlySet<string> = new Set();
+  /** Told of a surface the first time it proves its key: a socket of its opened before then may be a copy's. */
+  onHeldToKey?: (surfaceId: string) => void;
+  private frozen = false;
 
   private constructor(
     path: string,
@@ -357,18 +360,36 @@ export class Registry {
     if (this.state.account) {
       throw new AccountConflictError();
     }
-    const keypair = opts.keypair ?? generateUserKeypair();
-    const nowMs = opts.nowMs ?? Date.now();
-    const record: StoredAccountRecord = {
-      accountId: keypair.publicKey,
-      userPublicKey: keypair.publicKey,
-      createdAt: nowMs,
-    };
-    this.secrets.set(ACCOUNT_SIGNING_KEY, keypair.privateKey);
-    this.accountPrivateKey = keypair.privateKey;
+    const { publicKey, privateKey } = opts.keypair ?? generateUserKeypair();
+    const createdAt = opts.nowMs ?? Date.now();
+    const record = { accountId: publicKey, userPublicKey: publicKey, createdAt };
+    this.useAccountKey(record, privateKey);
+    return { ...record };
+  }
+
+  /**
+   * Sign for the account with a new key: nothing the old one signed, or signs from now on, is accepted.
+   * The account keeps its id. An older build's plain copy of the key follows, or it would not start on this folder.
+   */
+  replaceAccountKey(): void {
+    const { account } = this.state;
+    if (!account) throw new Error('there is no account whose key could be replaced');
+    const { publicKey, privateKey } = generateUserKeypair();
+    this.useAccountKey(
+      {
+        ...account,
+        userPublicKey: publicKey,
+        ...(account.userPrivateKey === undefined ? {} : { userPrivateKey: privateKey }),
+      },
+      privateKey,
+    );
+  }
+
+  private useAccountKey(record: StoredAccountRecord, privateKey: string): void {
+    this.secrets.set(ACCOUNT_SIGNING_KEY, privateKey);
+    this.accountPrivateKey = privateKey;
     this.state.account = record;
     this.flush();
-    return { accountId: record.accountId, userPublicKey: record.userPublicKey, createdAt: nowMs };
   }
 
   // --- surfaces ---
@@ -612,8 +633,17 @@ export class Registry {
 
   /** This surface signed with `publicKey` as it connected or called: it is held to that until it pairs again. */
   recordProvenKey(surfaceId: string, publicKey: string): void {
+    if (this.frozen) return;
     this.recordSurfaceKey(surfaceId, publicKey);
-    if (!this.proving.has(surfaceId)) this.setProving([...this.proving, surfaceId]);
+    if (this.proving.has(surfaceId)) return;
+    this.setProving([...this.proving, surfaceId]);
+    this.onHeldToKey?.(surfaceId);
+  }
+
+  /** The folder is being copied to another machine: a call answered meanwhile writes nothing to it. */
+  freeze(): this {
+    this.frozen = true;
+    return this;
   }
 
   /** Whether this surface's rights need proof of its key: it has given it before. */

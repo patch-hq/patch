@@ -28,7 +28,7 @@ export async function buildFrozen(opts: {
   const { app } = await createServer({
     ...(opts.logger !== undefined ? { logger: opts.logger } : {}),
   });
-  const registry = Registry.load(opts.dataDir, opts.secrets);
+  const registry = Registry.load(opts.dataDir, opts.secrets).freeze();
   registerCallerAuthority(app, registry);
   app.get('/api/healthz', { logLevel: 'warn' }, async () => ({
     ok: true as const,

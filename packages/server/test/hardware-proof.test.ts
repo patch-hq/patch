@@ -136,7 +136,11 @@ describe('the token of a screen or TV', () => {
       const old = await setUp(kind);
       expect(await dial(old)).toBe('in');
       expect((await timers(old)).statusCode).toBe(200);
+      const open = sockets.at(-1) as WebSocket;
+      const ended = new Promise((resolve) => open.on('close', (_code, why) => resolve(`${why}`)));
       const fresh = await bound(old);
+      // Whoever opened a connection before the key was shown is asked for it, and not told it was removed.
+      expect(await ended).toBe('auth error');
 
       for (const token of [old, fresh]) {
         for (const proof of [undefined, requestProof(thief, token)]) {

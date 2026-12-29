@@ -3,7 +3,7 @@
 // data and commits. A running server and a frozen one register the same routes:
 // what each can answer is what its service says.
 
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   SERVER_MOVE_CHUNK_BYTES,
   SERVER_MOVE_MANIFEST_PAGE,
@@ -11,9 +11,13 @@ import {
   ServerMoveStartRequest,
 } from '@patch/wire';
 import { z } from 'zod';
+import { hostProves } from '../caller/device-proof.js';
 import { authed, hostAuthed } from '../http/authed.js';
 import type { Registry } from '../registry.js';
 import { MoveRefused, type MoveService } from './service.js';
+
+const UNPROVED =
+  'This host has not shown that it holds the key it was added with. Update Patch on it, or add it again.';
 
 const MoveId = z.object({ moveId: z.string().min(1) }).strict();
 const Commit = z.object({ moveId: z.string().min(1), rootHash: z.string().length(64) }).strict();
@@ -51,6 +55,15 @@ export function registerMoveRoutes(
         throw err;
       }
     };
+  /** What stops the server and hands over its data and keys: the target signs each call. */
+  const fromTarget = (
+    handler: (req: FastifyRequest, reply: FastifyReply, hostId: string) => unknown,
+  ) =>
+    hostAuthed(registry, async (req, reply, hostId) =>
+      hostProves(registry, hostId, req)
+        ? handler(req, reply, hostId)
+        : reply.code(403).send({ error: 'needs_host_proof', message: UNPROVED }),
+    );
   const bad = (reply: FastifyReply, error: z.ZodError): FastifyReply =>
     reply.code(400).send({ error: 'bad_request', message: error.issues[0]?.message });
 
@@ -88,7 +101,7 @@ export function registerMoveRoutes(
 
   app.post(
     '/api/server-move/freeze',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const body = MoveId.safeParse(req.body);
       if (!body.success) return bad(reply, body.error);
       return answering(reply, () => {
@@ -99,7 +112,7 @@ export function registerMoveRoutes(
   );
   app.get(
     '/api/server-move/manifest',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const q = Page.safeParse(req.query);
       if (!q.success) return bad(reply, q.error);
       return answering(reply, () =>
@@ -109,7 +122,7 @@ export function registerMoveRoutes(
   );
   app.get(
     '/api/server-move/keys',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const q = MoveId.safeParse(req.query);
       if (!q.success) return bad(reply, q.error);
       return answering(reply, () => moves.keys(q.data.moveId, hostId))();
@@ -117,7 +130,7 @@ export function registerMoveRoutes(
   );
   app.get(
     '/api/server-move/file',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const q = Chunk.safeParse(req.query);
       if (!q.success) return bad(reply, q.error);
       return answering(reply, async () =>
@@ -131,7 +144,7 @@ export function registerMoveRoutes(
   );
   app.post(
     '/api/server-move/progress',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const body = ServerMoveProgressReport.safeParse(req.body);
       if (!body.success) return bad(reply, body.error);
       return answering(reply, () => {
@@ -142,7 +155,7 @@ export function registerMoveRoutes(
   );
   app.post(
     '/api/server-move/commit',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const body = Commit.safeParse(req.body);
       if (!body.success) return bad(reply, body.error);
       return answering(reply, () => moves.commit(body.data.moveId, hostId, body.data.rootHash))();
@@ -150,7 +163,7 @@ export function registerMoveRoutes(
   );
   app.post(
     '/api/server-move/release',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const body = MoveId.safeParse(req.body);
       if (!body.success) return bad(reply, body.error);
       return answering(reply, () => {

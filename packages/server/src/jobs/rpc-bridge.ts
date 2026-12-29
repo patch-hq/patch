@@ -15,16 +15,15 @@
 // produce `not_found`; everything else is `internal` (logged with stack).
 
 import type { Logger } from 'pino';
-import { SENSITIVE_ACTIONS_PROTOCOL, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import {
   JOB_ID_REGEX,
   JobCreateBody,
   JobGateTestBody,
   JobPatchBody,
-  type Job,
   type JobManualRun,
 } from '@patch/wire/jobs';
-import type { HostLink } from '../host-link.js';
+import { CANNOT_SAY_WHO_ASKS, saysWhoAsks, type HostLink } from '../host-link.js';
 import type { JobDispatcher } from './dispatcher.js';
 import type { JobLogs } from './logs.js';
 import { JobValidationError } from './validate.js';
@@ -63,17 +62,8 @@ export function attachJobsRpcBridge(opts: AttachOptions): () => void {
   return unsub;
 }
 
-/** A script or a gate runs a command with no turn to clamp, so a restricted turn may not write one. */
-const RUNS_A_COMMAND =
-  'a restricted chat cannot create or change a job that runs a command (a script or a gate); ask a person to do it';
-
 /** An id is a device's, to send a create again: one in use is answered with its job, which a chat may have to ask to read. */
 const HostJobCreateBody = JobCreateBody.omit({ id: true });
-
-function runsCommand(...parts: Array<{ action?: Job['action']; gate?: Job['gate'] | null }>) {
-  const job = Object.assign({}, ...parts) as { action?: Job['action']; gate?: unknown };
-  return job.action?.type === 'script' || (job.gate !== undefined && job.gate !== null);
-}
 
 async function handle(
   event: Extract<WireEvent, { type: 'patch.jobs.request' | 'patch.jobs.run.request' }>,
@@ -86,8 +76,7 @@ async function handle(
   const refuse = (code: ReplyError['code'], message: string): void =>
     send({ requestId: event.requestId, ok: false, error: { code, message } });
 
-  // A host that can ask a person about it has. An older one only says that the chat is restricted.
-  const refusesCommand = (link.protocolOf(fromHostId) ?? 0) < SENSITIVE_ACTIONS_PROTOCOL;
+  if (!saysWhoAsks(link, fromHostId)) return refuse('invalid_input', CANNOT_SAY_WHO_ASKS);
   const changeStored = async (run: (jobId: string) => unknown) => {
     if (!event.jobId) return refuse('invalid_input', 'missing jobId');
     const jobId = event.jobId;
@@ -127,19 +116,12 @@ async function handle(
       case 'create': {
         const parsed = HostJobCreateBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
-        if (refusesCommand && parsed.data.restricted && runsCommand(parsed.data)) {
-          return refuse('invalid_input', RUNS_A_COMMAND);
-        }
         return reply(await jobs.create(parsed.data));
       }
       case 'patch': {
         if (!event.jobId) return refuse('invalid_input', 'missing jobId');
         const parsed = JobPatchBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
-        const stored = refusesCommand && parsed.data.restricted && (await jobs.get(event.jobId));
-        if (stored && runsCommand(stored, parsed.data)) {
-          return refuse('invalid_input', RUNS_A_COMMAND);
-        }
         return await changeStored((id) => jobs.patch(id, parsed.data));
       }
       case 'delete':

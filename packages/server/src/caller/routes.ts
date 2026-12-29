@@ -406,7 +406,7 @@ export const ROUTES = {
   'GET /api/server-move/preflight': ['account'],
   'GET /api/server-move': ['account'],
   'POST /api/server-move': agent(['mint'], changeServer('Move it to another computer')),
-  'POST /api/server-move/cancel': agent(['account'], changeServer('Cancel its move')),
+  'POST /api/server-move/cancel': agent(['mint'], changeServer('Cancel its move')),
   'POST /api/server-move/confirm': agent(['mint'], changeServer('Confirm its move')),
   'POST /api/server-move/freeze': agent(['host'], 'never'),
   'GET /api/server-move/manifest': agent(['host'], 'never'),

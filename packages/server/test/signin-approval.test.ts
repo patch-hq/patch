@@ -424,22 +424,27 @@ describe('sign-in by approval', () => {
 describe('SignInRequestStore', () => {
   it('expires requests and caps how many wait', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000).request;
-    expect(store.stateFor(r.id, r.secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
+    const { request: r, secret } = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000);
+    expect(store.stateFor(r.id, secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
     expect(store.approve(r.id, 1000 + SIGNIN_REQUEST_TTL_MS)).toBeUndefined();
     const later = 1000 + SIGNIN_REQUEST_TTL_MS + 5000;
     for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, 'web', CTX, 'direct|a', later);
     expect(() => store.create('z', 'devz', 'web', CTX, 'direct|a', later)).toThrow(/too many/);
   });
 
-  it('a new request from a device cancels its earlier pending ones', () => {
+  it('a new request from a device cancels its earlier pending ones, and nobody else’s', () => {
     const store = new SignInRequestStore();
-    const a = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000).request;
+    const { request: a, secret } = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000);
     const b = store.create('x', 'other', 'web', CTX, 'direct|a', 1000).request;
+    // A stranger who names the device ends nothing of its.
+    expect(store.create('x', 'dev', 'web', CTX, 'direct|b', 1500).superseded).toEqual([]);
+    expect(store.stateFor(a.id, secret, 1500)).toBe('pending');
     const c = store.create('x', 'dev', 'web', CTX, 'direct|a', 2000);
     expect(c.superseded).toEqual([a.id]);
-    expect(store.stateFor(a.id, a.secret, 2000)).toBe('denied');
-    expect(store.pending(2000).map((r) => r.id)).toEqual([b.id, c.request.id]);
+    expect(store.stateFor(a.id, secret, 2000)).toBe('denied');
+    expect(store.pending(2000).map((r) => r.id)).toEqual(
+      expect.arrayContaining([b.id, c.request.id]),
+    );
   });
   it("pending lists how the address relates to the account's devices", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-signin-ctx-'));
@@ -497,11 +502,11 @@ describe('SignInRequestStore', () => {
 
   it('an approved request can be denied, and its code then stops working', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000).request;
-    store.approve(r.id, 1000);
+    const { request: r, secret } = store.create('x', 'dev', 'web', CTX, 'direct|a', 1000);
+    const { code } = store.approve(r.id, 1000)!;
     expect(store.deny(r.id, 1000)?.state).toBe('denied');
-    expect(store.stateFor(r.id, r.secret, 1000)).toBe('denied');
-    expect(store.redeem(r.id, r.secret, r.code, 1000)).toEqual({ ok: false, reason: 'denied' });
+    expect(store.stateFor(r.id, secret, 1000)).toBe('denied');
+    expect(store.redeem(r.id, secret, code, 1000)).toEqual({ ok: false, reason: 'denied' });
     expect(store.deny(r.id, 1000)).toBeUndefined();
   });
 });

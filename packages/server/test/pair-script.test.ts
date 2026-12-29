@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { parsePairingUri } from '@patch/wire';
 import { generateUserKeypair } from '@patch/auth';
+import type { AdministratorsFolder } from '../src/administrator.js';
 import { buildAll } from '../src/app.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
 import { pairNewSurface, recoverPairing } from '../src/pair-admin.js';
@@ -16,11 +17,19 @@ import { pairNewSurface, recoverPairing } from '../src/pair-admin.js';
 describe('pairNewSurface', () => {
   let dir: string;
   let base: string;
+  let administrator: AdministratorsFolder;
   let close: () => Promise<void>;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pair-'));
-    const { app } = await buildAll({ logger: false, dataDir: dir, internalToken: 'x'.repeat(32) });
+    // This test's user stands in for root, and its folder for the one only root writes to.
+    administrator = { dir, uid: process.getuid!() };
+    const { app } = await buildAll({
+      logger: false,
+      dataDir: dir,
+      internalToken: 'x'.repeat(32),
+      administrator,
+    });
     await app.listen({ port: 0, host: '127.0.0.1' });
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
     close = () => app.close();
@@ -80,14 +89,16 @@ describe('pairNewSurface', () => {
     );
     expect(await me()).toBe(200);
 
-    const out = await recoverPairing(opts);
+    const out = await recoverPairing({ ...opts, administrator });
     expect(out).toMatchObject({ signedOut: 1, hostsRemoved: 0 });
     expect(await me()).toBe(401);
     expect((await redeem(parsePairingUri(out.uri).nonce, 'device-2')).status).toBe(200);
   });
 
   it('recovers nothing on a server with no account', async () => {
-    await expect(recoverPairing({ baseUrl: base, dataDir: dir })).rejects.toThrow(/no account yet/);
+    await expect(recoverPairing({ baseUrl: base, dataDir: dir, administrator })).rejects.toThrow(
+      /no account yet/,
+    );
   });
 
   it('reaches a server listening on a Unix socket', async () => {

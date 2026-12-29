@@ -88,6 +88,16 @@ describe('POST /api/auth/renew', () => {
     expect(claims.surface_pubkey).toBe(device.publicKey);
   });
 
+  it('gives a request sent again later the credential it gave the first time', async () => {
+    const at = Math.floor(Date.now() / 1000) - 200;
+    const first = (await post(proof(credential, at))).json() as { credential: string };
+    const { iat } = await verifySurfaceCredential(first.credential, {
+      userPublicKey: account.publicKey,
+    });
+    expect(iat).toBe(at);
+    expect((await post(proof(credential, at))).json()).toEqual(first);
+  });
+
   it('refuses a revoked surface', async () => {
     registry.revokeSurface('phone-1');
     const res = await post(proof(credential));

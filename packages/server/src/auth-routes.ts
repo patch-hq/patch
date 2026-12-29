@@ -46,6 +46,7 @@ import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire'
 import { ShortCodeStore } from './short-codes.js';
 import { PairSlotFullError } from '@patch/relay';
 import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index.js';
+import { administratorVouches, type AdministratorsFolder } from './administrator.js';
 import { localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
@@ -128,13 +129,15 @@ const ClientTypeSchema = z.enum([
  * Android id, the desktop app's OS machine id, a browser's stored id.
  */
 const DeviceIdSchema = z.string().min(1).max(128);
+/** What a device calls itself, in the list and in the prompt that lets it in. */
+const LabelSchema = z.string().min(1).max(80);
 
 const AccountBootstrapBody = z
   .object({
     clientType: ClientTypeSchema,
     devicePublicKey: z.string().min(1),
     deviceId: DeviceIdSchema,
-    label: z.string().min(1).optional(),
+    label: LabelSchema.optional(),
   })
   .strict();
 
@@ -170,7 +173,7 @@ const PairCompleteBody = z
     devicePublicKey: z.string().min(1),
     clientType: ClientTypeSchema,
     deviceId: DeviceIdSchema,
-    label: z.string().min(1).optional(),
+    label: LabelSchema.optional(),
   })
   .strict();
 
@@ -181,7 +184,7 @@ const SignInRequestBody = z
   .object({
     clientType: ClientTypeSchema,
     deviceId: DeviceIdSchema,
-    label: z.string().min(1).max(80).optional(),
+    label: LabelSchema.optional(),
   })
   .strict();
 
@@ -191,6 +194,9 @@ const SignInRedeemBody = z
     code: z.string().min(1).max(12),
   })
   .strict();
+
+/** The code whose file the machine's administrator made (`administrator.ts`). */
+const RecoverBody = z.object({ code: z.string().min(32).max(128) }).strict();
 
 const SignInCancelBody = z.object({ secret: z.string().min(1) }).strict();
 
@@ -367,6 +373,10 @@ export interface AuthRoutesDeps {
   disconnectSurface?: (surfaceId: string) => void;
   /** Revoke a host and forget it everywhere (`areas/hosts.ts`). Says whether its link was open. */
   removeHost: (hostId: string, by: string) => boolean;
+  /** Make the local-admin secret anew (`local-admin.ts`). */
+  replaceLocalAdmin: () => void;
+  /** Where the machine's administrator vouches for a recovery (tests, which are not run by root). */
+  administrator?: AdministratorsFolder;
   /**
    * This server's reachability through a relay (`relay-service.ts`), when it has
    * one. With no public URL, a pairing code names the relay instead.
@@ -621,18 +631,29 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   // ---- POST /api/auth/local/recover ----
   // For a person who can use none of their apps, from the server's own machine
-  // (spec/10 § Local credentials). Whoever holds the account is put off it, with
-  // every way in that was opened and not yet used, and one app is paired.
+  // (spec/10 § Local credentials), where its administrator has vouched for them.
+  // Whoever holds the account is put off it, with every way in that was opened
+  // and not yet used and the keys that could make another, and one app is paired.
   app.post(
     '/api/auth/local/recover',
     { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
-    async (_req, reply) => {
+    async (req, reply) => {
       if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
+      const body = RecoverBody.safeParse(req.body);
+      if (!body.success || !administratorVouches(body.data.code, deps.administrator)) {
+        return reply.code(403).send({
+          error: 'needs_administrator',
+          message:
+            "Recovery needs this machine's administrator. Run `patch-server pair --recover` here.",
+        });
+      }
       const surfaces = deps.registry.listSurfaces().filter((s) => s.revoked !== true);
       const hostIds = deps.registry.registeredHostIds();
       nonceStore.clear();
       hostRegisterStore.clear();
       signInStore.clear();
+      deps.registry.replaceAccountKey();
+      deps.replaceLocalAdmin();
       for (const { surfaceId } of surfaces) signOut(surfaceId);
       for (const hostId of hostIds) deps.removeHost(hostId, 'recovery');
       const ended = { signedOut: surfaces.length, hostsRemoved: hostIds.length };
@@ -936,9 +957,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         ...(await deps.networks.judge(req.peer)),
       };
       let created;
+      let secret: string;
       let superseded: string[];
       try {
-        ({ request: created, superseded } = signInStore.create(
+        ({
+          request: created,
+          secret,
+          superseded,
+        } = signInStore.create(
           label,
           parsed.data.deviceId,
           CLIENT_TYPE_TO_SURFACE_KIND[parsed.data.clientType]!,
@@ -980,7 +1006,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       return reply.code(200).send({
         id: created.id,
-        secret: created.secret,
+        secret,
         expiresAt: created.expiresAt,
       });
     },

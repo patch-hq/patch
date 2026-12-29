@@ -33,6 +33,7 @@ import {
   encode,
   hostIdNamesSender,
   isInboxEvent,
+  SENSITIVE_ACTIONS_PROTOCOL,
   sentBy,
   START_TOOLS_OFF_PROTOCOL,
   WIRE_PROTOCOL_VERSION,
@@ -72,6 +73,16 @@ export type HostEventGate = (
   event: WireEvent,
   fromHostId: string | null,
 ) => WireEvent | Promise<WireEvent>;
+
+/**
+ * Whether this host says who is behind what it asks: its person, or an agent. An older one asks for both in the
+ * same words, so nothing is done on its word that an agent would need a person for.
+ */
+export const saysWhoAsks = (link: Pick<HostLink, 'protocolOf'>, hostId: string): boolean =>
+  (link.protocolOf(hostId) ?? 0) >= SENSITIVE_ACTIONS_PROTOCOL;
+
+export const CANNOT_SAY_WHO_ASKS =
+  'this computer runs a version of Patch that cannot say whether a person or an agent is asking. Update Patch on it, then try again';
 
 export interface HostLink {
   /**
