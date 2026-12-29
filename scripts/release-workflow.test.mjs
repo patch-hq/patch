@@ -370,7 +370,7 @@ test("release.yml starts the Mac app's run from main only, and waits for none of
 });
 
 test('no workflow a release waits for can hang on a stalled checkout', () => {
-  for (const name of ['release', 'tag', 'test', 'update-proof', 'mac-app']) {
+  for (const name of ['release', 'tag', 'test', 'update-proof', 'mac-app', 'relay-check']) {
     const text = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
     assert.match(
       text,
@@ -398,6 +398,18 @@ test('no workflow a release waits for can hang on a stalled checkout', () => {
       assert.equal(/\n {8}with:/.test(second), /\n {8}with:/.test(first));
     }
   }
+});
+
+test('the live relay is tried after every deploy, and no release waits for it', () => {
+  assert.deepEqual(needsOf(jobs['relay-check']), ['relay']);
+  assert.match(
+    jobs['relay-check'],
+    /gh workflow run relay-check\.yml .*--ref main -f "sha=\$GITHUB_SHA"/,
+  );
+  assert.doesNotMatch(jobs['relay-check'], /run\.mjs|sleep/);
+  const text = read('.github/workflows/relay-check.yml');
+  assert.match(text, /test\/run\.mjs wss:\/\/relay\.patchhq\.dev/);
+  assert.match(text, /cancel-in-progress: false/);
 });
 
 test('the relay is deployed when it changed since the last release, and only then', () => {
