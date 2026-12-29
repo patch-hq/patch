@@ -33,7 +33,7 @@ const SHELL = { type: 'patch.terminal.open', hostId: 'h1', sessionId: 't1' };
 const KEYS = { type: 'patch.terminal.input', sessionId: 't1', data: 'id\n' };
 const ANSWER = { type: 'chat.permission_response', chatId: 'c1', requestId: 'r1', approve: true };
 const RENAME = { type: 'host.rename', hostId: 'h1', hostName: 'Mine' };
-const TYPED = { type: 'chat.input', chatId: 'c1', message: 'hi' };
+const TYPED = { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'l1' };
 
 describe('what each kind of surface may put on the socket', () => {
   it.each([
