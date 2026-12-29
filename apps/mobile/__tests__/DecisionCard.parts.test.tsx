@@ -2,6 +2,7 @@
 // drawn as a decision record in the transcript.
 
 import React from 'react';
+import { Alert } from 'react-native';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -296,6 +297,32 @@ describe('to-do card', () => {
     press(r, 'decision-dismiss');
     await flushMicrotasks();
     expect(api.settleDecision).toHaveBeenLastCalledWith('c1', 't', { action: 'dismiss' });
+  });
+
+  it('Dismiss all is not offered for a single card', () => {
+    seedOpen(todo());
+    const r = renderRN(<Dock />);
+    press(r, 'decision-more');
+    expect(queryHost(r.root, byTestId('decision-dismiss-all'))).toBeNull();
+  });
+
+  it('Dismiss all asks, then dismisses the cards it counted that are still open', async () => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    seedOpen(card({ id: 'a' }), card({ id: 'b' }), card({ id: 'c' }));
+    const r = renderRN(<Dock />);
+    press(r, 'decision-more');
+    press(r, 'decision-dismiss-all');
+    const [title, , buttons] = alert.mock.calls[0]!;
+    expect(title).toBe('Dismiss all 3?');
+    expect(api.settleDecision).not.toHaveBeenCalled();
+    act(() => seedOpen(card({ id: 'b' }), card({ id: 'c' }), card({ id: 'd' })));
+    act(() => buttons!.find((b) => b.text === 'Dismiss all')!.onPress!());
+    await flushMicrotasks();
+    expect(vi.mocked(api.settleDecision).mock.calls).toEqual([
+      ['c1', 'b', { action: 'dismiss' }],
+      ['c1', 'c', { action: 'dismiss' }],
+    ]);
+    alert.mockRestore();
   });
 });
 

@@ -3,14 +3,21 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, X } from 'lucide-react-native';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ListX,
+  MoreHorizontal,
+  X,
+} from 'lucide-react-native';
 import type { DecisionView } from '@patch/wire';
 import { useDeckStore } from '@patch/client';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { AnchoredMenu } from '../../AnchoredMenu';
 import { CardIcon } from '../../InboxCardHead';
 import { usePopover } from '../../ui/Popover';
-import { settleCard } from './settle';
+import { dismissAll, settleCard } from './settle';
 
 export function DecisionHead({
   chatId,
@@ -73,8 +80,23 @@ export function DecisionHead({
             destructive: true,
             testID: 'decision-dismiss',
           },
+          ...(shown.length > 1
+            ? [
+                {
+                  id: 'dismiss-all',
+                  label: 'Dismiss all',
+                  icon: ListX,
+                  destructive: true,
+                  testID: 'decision-dismiss-all',
+                },
+              ]
+            : []),
         ]}
-        onSelect={() => void settleCard(chatId, card.id, { action: 'dismiss' })}
+        onSelect={(id) =>
+          id === 'dismiss-all'
+            ? dismissAll(chatId, shown)
+            : void settleCard(chatId, card.id, { action: 'dismiss' })
+        }
       />
       <CardIcon
         testID="decision-fold"
