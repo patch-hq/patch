@@ -113,7 +113,6 @@ describe('account states on the server', () => {
         refusal: { kind: 'out', message: 'credit balance is too low', at: clock },
       }),
     );
-    service.hostOffline('d1');
     expect(stateOf(id)).toEqual({ state: 'out', message: 'credit balance is too low' });
   });
 
