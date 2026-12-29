@@ -7,6 +7,7 @@ export type CheckStop =
   | 'unknown-device'
   | 'unreadable'
   | 'cannot-check'
+  | 'no-lock'
   | 'no-policy'
   | 'locked'
   | 'expired'
@@ -27,8 +28,10 @@ export function stopWords(stop: CheckStop, kind?: CheckKind): string {
       return 'The check cannot be read on the server';
     case 'cannot-check':
       return `This ${kind === 'webauthn' ? 'browser' : 'device'} can't check it's you. Approve on another device.`;
-    case 'no-policy':
+    case 'no-lock':
       return 'Set a screen lock on this device to approve here';
+    case 'no-policy':
+      return 'Install Patch from its .deb package to approve here';
     case 'locked':
       return 'Unlock this device, then approve again';
     case 'update':

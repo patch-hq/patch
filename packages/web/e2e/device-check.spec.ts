@@ -221,6 +221,34 @@ test('a second browser asks, is allowed from the first, and then approves', asyn
   await b.close();
 });
 
+test('cancelling the wait withdraws the ask, so the other browser’s dialog closes', async ({
+  browser,
+}) => {
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  const pa = await a.newPage();
+  const pb = await b.newPage();
+  await authenticator(a, pa);
+  await authenticator(b, pb);
+  await server.attach(a, pa, 'web-1');
+  await server.attach(b, pb, 'web-2');
+  await open(pa);
+  await open(pb);
+  await ask(pa);
+  await pa.getByTestId('sensitive-approve').click();
+  await expect.poll(() => answersSent(pa)).toHaveLength(1);
+  await server.verify('web-1', (await answersSent(pa))[0]!['check'] as Record<string, unknown>);
+  await ask(pb);
+  await pb.getByTestId('sensitive-approve').click();
+  await expect(pa.getByTestId('check-allow-prompt')).toBeVisible();
+  await pb.getByTestId('check-waiting-cancel').click();
+  await expect(pb.getByTestId('check-waiting')).toHaveCount(0);
+  await expect(pa.getByTestId('check-allow-prompt')).toHaveCount(0);
+  expect(server.devices.has('web-2')).toBe(false);
+  await a.close();
+  await b.close();
+});
+
 test('an address that is an IP cannot check: it says so and only Deny works', async ({
   page,
   context,

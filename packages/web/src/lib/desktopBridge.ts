@@ -49,7 +49,7 @@ export interface PatchDesktopBridge {
   /** The desktop app's own device check (spec/10 § Device check). Absent from an app that has none. */
   check?: {
     kind: 'p256' | 'ed25519';
-    status(): Promise<'ready' | 'locked' | 'unsupported' | 'no-policy'>;
+    status(): Promise<'ready' | 'locked' | 'unsupported' | 'no-lock' | 'no-policy'>;
     sign(
       message: string,
       what: string,

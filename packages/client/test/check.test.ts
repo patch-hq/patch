@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHECK_HEADER, CHECK_PROTOCOL, type CheckChallenge, type CheckState } from '@patch/wire';
+import {
+  CHALLENGE_LIFE_MS,
+  CHECK_HEADER,
+  CHECK_PROTOCOL,
+  type CheckChallenge,
+  type CheckState,
+} from '@patch/wire';
 import {
   answerPermission,
   changeFrames,
@@ -9,6 +15,7 @@ import {
   deviceRequested,
   deviceResolved,
   proveAnswer,
+  withdrawAsk,
   request,
   setDeviceChecker,
   useCheckStore,
@@ -116,13 +123,36 @@ describe('proving an answer', () => {
     expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'cancelled' });
   });
 
-  it('does not send a proof made after its challenge ran out', async () => {
+  it.each([
+    ['five minutes fast', -5 * 60_000],
+    ['five minutes slow', 5 * 60_000],
+  ])('is not judged against the server’s clock: a device %s still proves', async (_name, skew) => {
     fetchMock.mockImplementation(async (url: string) =>
       new URL(url).pathname === '/api/check/state'
         ? json(server.state)
-        : json({ required: true, ...challenge('old', Date.now() - 1) }),
+        : json({ required: true, ...challenge('skew', Date.now() + skew) }),
     );
+    expect(await proveAnswer('r1', 'approve', 'x')).toMatchObject({ ok: true });
+  });
+
+  it('does not send a proof made more than a challenge lives after it arrived', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    prove.mockImplementationOnce(async (c: CheckChallenge) => {
+      vi.setSystemTime(Date.now() + CHALLENGE_LIFE_MS);
+      return { id: c.id, kind: 'p256' as const, signature: 's' };
+    });
     expect(await proveAnswer('r1', 'approve', 'x')).toEqual({ ok: false, stop: 'expired' });
+    vi.useRealTimers();
+  });
+
+  it('waits for the greeting that names the server, and asks nothing of one that is older', async () => {
+    usePresenceStore.setState({ serverProtocol: null });
+    const proving = proveAnswer('r1', 'approve', 'x');
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+    usePresenceStore.getState().setServerProtocol(CHECK_PROTOCOL - 1);
+    expect(await proving).toEqual({ ok: true });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('is told by an app that cannot check to update, without a prompt', async () => {
@@ -134,6 +164,7 @@ describe('proving an answer', () => {
   it.each([
     ['locked', 'locked'],
     ['unsupported', 'cannot-check'],
+    ['no-lock', 'no-lock'],
     ['no-policy', 'no-policy'],
   ] as const)('stops before any challenge when the device is %s', async (s, stop) => {
     status = s;
@@ -246,15 +277,31 @@ describe('a checked call', () => {
       expect(useCheckStore.getState().join).toEqual({
         phase: 'waiting',
         id: 'q1',
-        expiresAt: expect.any(Number),
       }),
     );
   });
 });
 
 describe('asking to be allowed', () => {
+  it('can be withdrawn: the request is denied by this device, and no word comes back as a denial', async () => {
+    useCheckStore.setState({ join: { phase: 'waiting', id: 'q1' } });
+    await withdrawAsk();
+    expect(useCheckStore.getState().join).toBeNull();
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(new URL(String(url)).pathname).toBe('/api/check/requests/q1/deny');
+    expect(init.method).toBe('POST');
+    deviceResolved('q1', 'denied');
+    expect(useCheckStore.getState().notice).toBeNull();
+  });
+
+  it('is withdrawn when the request is already gone', async () => {
+    useCheckStore.setState({ join: { phase: 'waiting', id: 'q1' } });
+    fetchMock.mockResolvedValueOnce(json({ error: 'not_found', message: 'x' }, 404));
+    await expect(withdrawAsk()).resolves.toBeUndefined();
+  });
+
   it('shows what became of the ask, and the others see a request come and go', () => {
-    useCheckStore.setState({ join: { phase: 'waiting', id: 'q1', expiresAt: 1 } });
+    useCheckStore.setState({ join: { phase: 'waiting', id: 'q1' } });
     deviceRequested({ id: 'q2', label: 'Pixel', kind: 'p256', expiresAt: 5 });
     expect(useCheckStore.getState().requests.map((r) => r.id)).toEqual(['q2']);
     deviceResolved('q2', 'denied');

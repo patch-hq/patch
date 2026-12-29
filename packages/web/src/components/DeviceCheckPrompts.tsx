@@ -3,7 +3,9 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { allowDevice, denyDevice, stopAskingToBeAllowed, useCheckStore } from '@patch/client';
+import { allowDevice, denyDevice, withdrawAsk, useCheckStore } from '@patch/client';
+import { errorCopy } from '@patch/wire';
+import { useUiStore } from '../stores/uiStore.js';
 import { deviceNoun } from '../check/useCheck.js';
 import { Modal } from './Modal.js';
 
@@ -27,7 +29,11 @@ export function DeviceCheckPrompts(): JSX.Element | null {
             type="button"
             className="btn btn-lg"
             data-testid="check-waiting-cancel"
-            onClick={stopAskingToBeAllowed}
+            onClick={() =>
+              void withdrawAsk().catch((e: unknown) =>
+                useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e as Error }),
+              )
+            }
           >
             Cancel
           </button>

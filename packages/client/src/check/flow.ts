@@ -3,12 +3,14 @@
 
 import {
   CHECK_HEADER,
+  CHALLENGE_LIFE_MS,
   CHECK_PROTOCOL,
   type CheckChallenge,
   type CheckProof,
   type CheckState,
   type CheckedDecision,
 } from '@patch/wire';
+import { ApiError } from '../rest/request.js';
 import { api } from '../rest/endpoints/index.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { deviceChecker, deviceLabel, type DeviceChecker } from './checker.js';
@@ -21,11 +23,24 @@ export type Checked = { ok: true; proof?: CheckProof } | { ok: false; stop: Chec
 const stop = (s: CheckStop): Checked => ({ ok: false, stop: s });
 const now = (): number => Date.now();
 
-/** Whether the server asks for any of this: one below the check's protocol is sent a plain answer. */
-export const serverChecks = (): boolean => {
+/** Whether the server is known to be below the check's protocol, which is sent a plain answer. False while the greeting has not come. */
+export const serverLacksCheck = (): boolean => {
   const protocol = usePresenceStore.getState().serverProtocol;
-  return protocol === null || protocol >= CHECK_PROTOCOL;
+  return protocol !== null && protocol < CHECK_PROTOCOL;
 };
+
+/** The server's protocol, waiting for the greeting that says it: an older server has no check routes to ask. */
+function protocolKnown(): Promise<number> {
+  const known = usePresenceStore.getState().serverProtocol;
+  if (known !== null) return Promise.resolve(known);
+  return new Promise((resolve) => {
+    const stop = usePresenceStore.subscribe((s) => {
+      if (s.serverProtocol === null) return;
+      stop();
+      resolve(s.serverProtocol);
+    });
+  });
+}
 
 export async function refreshCheckState(): Promise<CheckState> {
   const server = await api.checkState();
@@ -41,6 +56,7 @@ async function ready(state: CheckState): Promise<DeviceChecker | CheckStop> {
   const status = await checker.status();
   if (status === 'locked') return 'locked';
   if (status === 'unsupported') return 'cannot-check';
+  if (status === 'no-lock') return 'no-lock';
   if (status === 'no-policy') return 'no-policy';
   return checker;
 }
@@ -51,9 +67,10 @@ async function prove(
   what: string,
   setUp: boolean,
 ): Promise<Checked> {
+  const arrived = now();
   const proof = await checker.prove(challenge, what, setUp);
   if (proof === 'cancelled') return stop('cancelled');
-  if (now() >= challenge.expiresAt) return stop('expired');
+  if (now() - arrived >= CHALLENGE_LIFE_MS) return stop('expired');
   return { ok: true, proof };
 }
 
@@ -63,7 +80,7 @@ export async function proveAnswer(
   decision: CheckedDecision,
   what: string,
 ): Promise<Checked> {
-  if (!serverChecks()) return { ok: true };
+  if ((await protocolKnown()) < CHECK_PROTOCOL) return { ok: true };
   const state = await refreshCheckState();
   if (!state.required) return { ok: true };
   const checker = await ready(state);
@@ -106,7 +123,7 @@ export async function askToBeAllowed(): Promise<CheckStop | 'asked'> {
     if (!proved.ok) return proved.stop;
     const asked = await api.checkAsk({ label, proof: proved.proof! });
     useCheckStore.setState({
-      join: { phase: 'waiting', id: asked.id, expiresAt: asked.expiresAt },
+      join: { phase: 'waiting', id: asked.id },
     });
     return 'asked';
   } finally {
@@ -114,8 +131,17 @@ export async function askToBeAllowed(): Promise<CheckStop | 'asked'> {
   }
 }
 
-/** Stop waiting here. The request lapses on the server by itself. */
-export const stopAskingToBeAllowed = (): void => useCheckStore.setState({ join: null });
+/** Withdraw this device's ask: it denies its own request, so the other devices' dialogs close too. A request already gone is withdrawn. */
+export async function withdrawAsk(): Promise<void> {
+  const { join } = useCheckStore.getState();
+  if (join?.phase !== 'waiting') return;
+  useCheckStore.setState({ join: null });
+  try {
+    await api.checkDeny(join.id);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404)) throw e;
+  }
+}
 
 export const allowDevice = (id: string) => api.checkAllow(id);
 export const denyDevice = (id: string) => api.checkDeny(id);

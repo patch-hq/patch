@@ -18,7 +18,7 @@ export function useCannotApprove(): CheckStop | null {
   if (!required) return null;
   if (!checker) return 'update';
   if (status === 'unsupported') return 'cannot-check';
-  if (status === 'no-policy') return 'no-policy';
+  if (status === 'no-lock' || status === 'no-policy') return status;
   return null;
 }
 

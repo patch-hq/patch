@@ -124,6 +124,8 @@ describe('the sensitive card while the check is required', () => {
     ['expired', 'Not approved: the check took too long'],
     ['unreadable', 'The check cannot be read on the server'],
     ['locked', 'Unlock this device, then approve again'],
+    ['no-lock', 'Set a screen lock on this device to approve here'],
+    ['no-policy', 'Install Patch from its .deb package to approve here'],
   ])('says %s and leaves every answer on offer', (stop, words) => {
     installDeviceChecker();
     show();

@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 
-export const CHALLENGE_LIFE_MS = 60_000;
+import { CHALLENGE_LIFE_MS } from '@patch/wire';
+
+export { CHALLENGE_LIFE_MS };
 export const MAX_CHALLENGES_PER_SURFACE = 5;
 
 export interface Issued {

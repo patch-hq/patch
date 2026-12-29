@@ -6,7 +6,7 @@ import type { CheckStop } from './words.js';
 export type Answering = 'checking' | 'sent' | CheckStop;
 
 /** This device's own ask to be allowed to approve. */
-export type Join = { phase: 'checking' } | { phase: 'waiting'; id: string; expiresAt: number };
+export type Join = { phase: 'checking' } | { phase: 'waiting'; id: string };
 
 interface CheckStoreState {
   server: CheckState | null;

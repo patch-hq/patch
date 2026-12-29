@@ -7,6 +7,9 @@ import { z } from 'zod';
 export const CHECK_PROTOCOL = 33;
 
 /** The header a checked REST call carries its proof in: the proof as JSON, base64url. */
+/** How long a challenge lives on the server. An app measures this from when the challenge arrived, never against `expiresAt`, which is the server's clock. */
+export const CHALLENGE_LIFE_MS = 60_000;
+
 export const CHECK_HEADER = 'x-patch-check';
 
 export const CHECK_KINDS = ['p256', 'ed25519', 'webauthn'] as const;
