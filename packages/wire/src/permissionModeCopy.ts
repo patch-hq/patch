@@ -32,7 +32,7 @@ export const PERMISSION_MODE_COPY: Record<PermissionMode, PermissionModeCopy> = 
   default: {
     label: 'Ask first',
     hint: 'Asks before changing files or running commands',
-    notes: { codex: 'Edits inside the project, asks before leaving it' },
+    notes: { codex: 'Edits and runs commands in the project unasked' },
     warns: false,
   },
   acceptEdits: {

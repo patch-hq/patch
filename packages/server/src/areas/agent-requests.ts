@@ -62,12 +62,10 @@ export function openToAgents(
     signIn: signInLabel,
     account: settings.accountName,
     draft: (id) => newChatDrafts.list().find((d) => d.id === id),
-    newChatMode: (model) => {
+    newChat: (named) => {
       const { permissionModeDefault, defaultModel } = settings.current();
-      return newChatMode(
-        permissionModeDefault,
-        model ?? defaultModel ?? DEFAULT_SETTINGS.defaultModel,
-      );
+      const model = named ?? defaultModel ?? DEFAULT_SETTINGS.defaultModel;
+      return { model, usualMode: newChatMode(permissionModeDefault, model) };
     },
     file: async ({ from, hostId, op, path, to }) => {
       const { hostLink } = core;

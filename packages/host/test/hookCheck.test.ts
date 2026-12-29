@@ -221,7 +221,7 @@ describe('handleHookCheck — prompt', () => {
     expect(opts?.inferenceProfile).toBe('classifier');
     expect(opts?.model).toBe('claude-haiku-4-5-20251001');
     expect(opts?.accountId).toBe('acc-1');
-    expect(opts?.permissionMode).toBe('bypassPermissions');
+    expect(opts?.permissionMode).toBeUndefined();
   });
 
   it("hands the message's images to the model and says so in the query", async () => {

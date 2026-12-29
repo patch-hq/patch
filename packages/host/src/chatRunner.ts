@@ -1037,11 +1037,16 @@ export class Daemon implements ChatContext {
     return this.accounts.ranOn.get(chatId);
   }
 
+  /** The model a new chat runs on: the one named, else the account's default. */
+  newChatModel(named?: string): string | undefined {
+    return named ?? this.opts.defaultModel?.();
+  }
+
   async backendCredential(model?: string, preferredAccountId?: string): Promise<OAuthCheckResult> {
     // A chat that names an account is checked against that account: one with
     // `auto` off runs for the chat locked to it whatever the order holds.
     return await this.opts.accountService.resolveCredential(
-      model ?? this.opts.defaultModel?.(),
+      this.newChatModel(model),
       preferredAccountId !== undefined
         ? { chatId: 'pending-spawn', preferredAccountId, check: true }
         : undefined,

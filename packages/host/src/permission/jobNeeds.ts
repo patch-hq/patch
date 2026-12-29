@@ -55,7 +55,7 @@ function restOf(body: Body): string | undefined {
 }
 
 export function heldJob<B extends Body>(
-  daemon: Pick<Daemon, 'chatState' | 'hostId' | 'metaStore' | 'permissionMode'>,
+  daemon: Pick<Daemon, 'chatState' | 'hostId' | 'metaStore' | 'permissionMode' | 'newChatModel'>,
   chatId: string,
   body: B,
   /** The job's name when the body does not change it. */
@@ -121,7 +121,7 @@ export function heldJob<B extends Body>(
       permissionMode: asked.permissionMode,
       prompt: told(asked),
       goal: goalWords(asked.goals),
-      model: asked.model,
+      model: daemon.newChatModel(asked.model),
       preferredAccountId: asked.preferredAccountId,
     });
     if (asked.startHidden) {

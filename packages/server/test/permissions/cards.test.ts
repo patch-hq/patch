@@ -120,8 +120,12 @@ describe('a card shows everything the request does', () => {
     const wider = await cardOf('POST', '/api/chats', own);
     expect(wider.lines).toContain('Mode: auto');
     expect(wider.lines).toContain('This chat: default');
-    // The provider cannot run the account's choice, so the chat would start in Ask first, which is its own.
-    expect(await started({ ...own, model: 'openai/gpt-5' })).toContainEqual(startedIn('default'));
+    // The provider cannot run the account's choice, so the chat would start in Ask first: its own mode's
+    // name, but there it runs commands in the folder unasked.
+    const codex = await cardOf('POST', '/api/chats', { ...own, model: 'openai/gpt-5' });
+    expect(codex.lines).toContain('This chat: default');
+    expect(codex.lines).toContain('Mode: default');
+    expect(codex.lines).toContain('On ChatGPT: Edits and runs commands in the project unasked');
     expect(await started({ ...own, permissionMode: 'plan' })).toContainEqual(startedIn('plan'));
     await choose('default');
     expect(await started(own)).toContainEqual(startedIn('default'));
