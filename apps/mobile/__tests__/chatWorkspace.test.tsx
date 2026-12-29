@@ -83,6 +83,32 @@ describe('a chat with files open', () => {
     expect(textOf(findHost(r.root, byTestId('tab-first')))).toContain('Fix the bus');
   });
 
+  it('holding a file tab offers Close tab, which closes that one and stays where it is', async () => {
+    const r = renderRN(<ChatDetailScreen />);
+    await flush();
+    open('/p/a.ts');
+    open('/p/b.ts');
+    const [, a, b] = tabIds();
+    const closeByHolding = (id: string): void => {
+      actSync(() => findHost(r.root, byTestId(`tab-${id}`)).props.onLongPress());
+      actSync(() => findHost(r.root, byTestId('tab-menu-close')).props.onPress());
+    };
+    closeByHolding(a!);
+    expect(tabIds()).toEqual([FIRST_TAB, b]);
+    expect(useTabsStore.getState().workspaces[0]!.activeId).toBe(b);
+    actSync(() => useTabsStore.getState().activate(CHAT, FIRST_TAB));
+    closeByHolding(b!);
+    expect(openFiles(CHAT)).toEqual([]);
+    expect(queryHost(r.root, byTestId('tab-row'))).toBeNull();
+  });
+
+  it('holding the chat’s own tab does nothing', async () => {
+    const r = renderRN(<ChatDetailScreen />);
+    await flush();
+    open('/p/a.ts');
+    expect(findHost(r.root, byTestId('tab-first')).props.onLongPress).toBeUndefined();
+  });
+
   it('keeps the chat mounted behind a file, and not being read', async () => {
     const r = renderRN(<ChatDetailScreen />);
     await flush();

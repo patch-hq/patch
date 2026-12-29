@@ -8,6 +8,13 @@ export function chatLink(chatId: string, cardId?: string): string {
   return cardId === undefined ? link : `${link}?card=${encodeURIComponent(cardId)}`;
 }
 
+/** The link to a chat for use outside Patch: its page on `server`, or its app address where no server address is known. */
+export function sharedChatLink(chatId: string, server: string | null): string {
+  return server === null
+    ? chatLink(chatId)
+    : new URL(`/app/chats/${encodeURIComponent(chatId)}`, server).href;
+}
+
 /**
  * Whether a link an agent wrote may open at all: a web page (which an installed app may answer for)
  * or a place in Patch. Any other scheme hands the agent's text to whatever app claims it.

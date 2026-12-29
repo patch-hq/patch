@@ -1,7 +1,8 @@
-import { beforeEach, describe, it, expect } from 'vitest';
+import type { PairingRelay } from '@patch/wire';
+import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { redirectSystemPath } from '../app/+native-intent';
 import { clearRoute, setRoute } from '../src/config';
-import { chatLinkRoute, routeLink } from '../src/lib/linkRouter';
+import { chatLinkRoute, copiedChatLink, routeLink } from '../src/lib/linkRouter';
 import { useUiStore } from '../src/stores/uiStore';
 
 const screen = (route: string) => ({ kind: 'screen', route });
@@ -129,6 +130,21 @@ describe('a link from the system', () => {
     expect(redirectSystemPath({ path, initial: true })).toBe('/');
     expect(errors()).toEqual(['Couldn’t open page']);
     expect(redirectSystemPath({ path, initial: false })).toBeNull();
+  });
+});
+
+describe('copiedChatLink', () => {
+  afterEach(clearRoute);
+
+  it('is the page on the server, and opens the chat here', () => {
+    setRoute({ kind: 'direct', url: 'https://patch.example' });
+    expect(copiedChatLink('a1')).toBe('https://patch.example/app/chats/a1');
+    expect(chatLinkRoute(copiedChatLink('a1'))).toBe('/chats/a1');
+  });
+
+  it('is the app address through a relay, which hides the server address', () => {
+    setRoute({ kind: 'relay', relay: { url: 'wss://relay.example' } as PairingRelay });
+    expect(copiedChatLink('a1')).toBe('patch://chats/a1');
   });
 });
 

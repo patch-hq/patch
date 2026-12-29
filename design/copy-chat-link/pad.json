@@ -1,0 +1,28 @@
+{
+  "screens": [
+    {
+      "id": "desktop-menu",
+      "name": "Desktop: menu",
+      "path": "desktop-menu.html",
+      "width": 1280
+    },
+    {
+      "id": "desktop-copied",
+      "name": "Desktop: copied",
+      "path": "desktop-copied.html",
+      "width": 1280
+    },
+    {
+      "id": "phone-menu",
+      "name": "Phone: menu",
+      "path": "phone-menu.html",
+      "width": 412
+    },
+    {
+      "id": "phone-copied",
+      "name": "Phone: copied",
+      "path": "phone-copied.html",
+      "width": 412
+    }
+  ]
+}
