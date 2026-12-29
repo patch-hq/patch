@@ -43,7 +43,6 @@ export type FieldKey =
   | 'hours'
   | 'queueKey'
   | 'concurrency'
-  | 'timeout'
   | 'queueing'
   | 'loop'
   | 'goals'
@@ -80,7 +79,6 @@ const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['window', 'window'],
   ['queueing.key', 'queueKey'],
   ['concurrency', 'concurrency'],
-  ['timeoutMinutes', 'timeout'],
   ['queueing', 'queueing'],
   ['action.hostId', 'folder'],
   ['action.folder', 'folder'],

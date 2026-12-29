@@ -274,6 +274,15 @@ export class FireStore {
     return this.sentAs.take(key, 1)[0]?.[0];
   }
 
+  /** The fires holding a slot with a chat or script on this host. */
+  slotsOnHost(hostId: string): string[] {
+    return this.slots
+      .keys()
+      .flatMap((key) => this.slots.take(key))
+      .filter(([, item]) => item.hostId === hostId)
+      .map(([id]) => id);
+  }
+
   /** The running fires the last process left on this host, and those of no host, handed over once. */
   takeRestoredOn(hostId: string): string[] {
     const out: string[] = [];

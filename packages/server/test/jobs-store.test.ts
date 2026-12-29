@@ -222,6 +222,32 @@ describe('JobStore', () => {
     }
   });
 
+  it('loads a job saved with the retired time limit, without the limit', async () => {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(dir, 'jobs'), { recursive: true });
+    const job = {
+      id: 'j_old_limit',
+      name: 'old',
+      enabled: true,
+      trigger: { type: 'cron', expression: '*/5 * * * *' },
+      filter: null,
+      action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'hi' },
+      concurrency: 1,
+      timeoutMinutes: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    writeFileSync(join(dir, 'jobs', 'j_old_limit.json'), JSON.stringify(job), 'utf8');
+    const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
+    try {
+      const loaded = store.get('j_old_limit');
+      expect(loaded?.concurrency).toBe(1);
+      expect(loaded).not.toHaveProperty('timeoutMinutes');
+    } finally {
+      await store.close();
+    }
+  });
+
   it('skips a load-time file whose JSON is simply malformed (not just schema-invalid)', async () => {
     const { mkdirSync } = await import('node:fs');
     mkdirSync(join(dir, 'jobs'), { recursive: true });
