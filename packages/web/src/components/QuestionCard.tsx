@@ -20,7 +20,7 @@
 // itself would lose answers the user had already given.
 
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   NO_PICKS,
   QUESTION_OTHER_LABEL,
