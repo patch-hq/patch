@@ -16,6 +16,7 @@ import {
   type VideoSharpness,
 } from '@patch/wire/audio';
 import { requireKnown, requireKnownTtsBackend } from '@patch/wire';
+import { synthesizeWhole } from '../ttsClip.js';
 import { VoiceComponentMissingError } from '../voiceComponent.js';
 import { chatModel } from './cascade-model.js';
 import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
@@ -341,6 +342,7 @@ function buildHosted(
       logger: log,
       sendAudio: io.sendAudio,
       sendBinary: io.sendHosted,
+      readOut: async (text: string) => io.clips.play(await synthesizeWhole(deps.tts, text)),
       ...agentDeps(),
       onFatal: hooks.onFatal,
       onSessionEnded: hooks.onSessionEnded,

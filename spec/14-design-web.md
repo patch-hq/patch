@@ -842,7 +842,8 @@ Live data. A page can draw a data file the agent edits, kept apart from the page
 `patch_artifact({ path, data })` names a `.json` file (an object or an array, 1 MB
 at most). The host follows the file, across restarts, and sends each change to the
 server (`PUT /api/chats/:id/artifacts/:artifactId/data`). A file that stays unreadable
-for five seconds is told to the chat once, and the page keeps what it had. Every page
+for five seconds is told to the chat once, as Patch's message and not the user's, and only
+by the host, never by an agent; the page keeps what it had. Every page
 the server serves has a `patch` object: `patch.data`; `patch.on('data' | 'saved' |
 'sent', f)`; `patch.acts`, whether this link may act; `patch.waiting`, how many actions
 have yet to be taken. A page that does not listen for `data` reloads

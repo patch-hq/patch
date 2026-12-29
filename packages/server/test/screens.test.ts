@@ -97,6 +97,8 @@ describe('ScreenService', () => {
     const told = ask(again, { action: 'list' }).message;
     expect(told).toContain('{"turkey":"in"}');
     expect(told).toContain("not the user's word");
+    expect(again.saveState('k1', id, '{\n"turkey":\n"out"}')).toBe(true);
+    expect(ask(again, { action: 'list' }).message).toContain('{ "turkey": "out"}');
     expect(told).not.toContain('the user has set');
     ask(again, { action: 'remove' });
     expect(open().state('k1').states).toEqual({});

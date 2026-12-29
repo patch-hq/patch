@@ -1,4 +1,9 @@
-import { isWiderMode, PermissionMode, type SensitiveUse } from '@patch/wire';
+import {
+  isReservedSpecialThread,
+  isWiderMode,
+  PermissionMode,
+  type SensitiveUse,
+} from '@patch/wire';
 import type { Template } from '../../artifact-library.js';
 import type { Request, Uses } from '../permit.js';
 import {
@@ -102,6 +107,12 @@ export const changeChats: Subject = async (req, look) => {
   };
 };
 
+/** That a page's data file cannot be read goes to the chat as Patch's own words, so only the host says it. */
+export const changeArtifactData: Subject = (req, look) =>
+  field(req.body, 'broken') === undefined
+    ? changeChat("Change an artifact's data")(req, look)
+    : 'never';
+
 /** A call named by its own id may be any chat's, whatever chat is named beside it, so it is never taken as the caller's. */
 export const useCall: Subject = (req, look) => {
   // These put the call on the device that sends them, and an agent is none: it rings with `patch_call`.
@@ -151,7 +162,11 @@ export const startChat: Subject = async ({ body, chatId, hostId }, look) => {
   const hidden = field(body, 'hidden') === true;
   if (hidden) uses.push(use('start.hidden', start));
   if (continued !== undefined) {
-    uses.push(use('chat.change', { chat: continued, change: 'Carry it on in the new chat' }));
+    // The Manager keeps its id, so no chat is started: it moves, and the prompt is a message to it.
+    const change = isReservedSpecialThread(continued)
+      ? 'Move it to this computer and folder, and send it this prompt'
+      : 'Carry it on in the new chat';
+    uses.push(use('chat.change', { chat: continued, change }));
   }
   const parent = textField(body, 'parentChatId');
   if (parent !== undefined && parent !== chatId) {

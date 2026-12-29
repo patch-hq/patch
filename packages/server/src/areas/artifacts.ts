@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { oneLine } from '@patch/wire';
 import { artifactsDirOf } from '../account-data.js';
 import { loadLinkSecret } from '../artifact-links.js';
 import { ArtifactLibrary } from '../artifact-library.js';
@@ -40,15 +41,17 @@ export function buildArtifactsArea(
     chatId: string,
     artifactId: string,
     message: (page: { title: string; path: string }) => string,
-    localId = idGenerator(),
+    /** The user's Send; absent when Patch says it. */
+    sendId?: string,
   ): Promise<boolean> => {
     const page = (await latestArtifacts(core.store.records, chatId)).get(artifactId);
     if (!page) throw new Error(`no published page ${artifactId} in chat ${chatId}`);
     return hostLink.send('artifact-bridge', {
       type: 'chat.input',
       chatId,
-      message: message(page),
-      localId,
+      message: message({ title: oneLine(page.title), path: oneLine(page.path) }),
+      localId: sendId ?? idGenerator(),
+      ...(sendId === undefined ? { origin: 'machine' } : {}),
       source: { kind: 'view', viewId: artifactId, name: page.title },
     });
   };
@@ -61,7 +64,7 @@ export function buildArtifactsArea(
       tell(
         chatId,
         artifactId,
-        (p) => `[Page] "${p.title}" (${p.path}) still shows its last good data: ${why}`,
+        (p) => `[Page] "${p.title}" (${p.path}) still shows its last good data: ${oneLine(why)}`,
       ),
   });
   const library = new ArtifactLibrary(artifactsDir, core.store.records, core.store.roster);

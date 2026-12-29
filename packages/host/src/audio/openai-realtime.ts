@@ -44,6 +44,7 @@ import {
 import type { CallCarry, DeclaredTool } from './voiceAgentCall.js';
 import type { CallDeps, EngineAdapter, ReplyFor } from './engineAdapter.js';
 import { pcmFromBase64, VoiceCall } from './voiceCall.js';
+import { either, type Said } from './whoseReply.js';
 
 function realtimeUrl(model: string): string {
   return `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
@@ -110,12 +111,9 @@ export function upsample16kTo24k(pcm: Int16Array): Int16Array {
 
 /** A response.create, and what the reply was asked for by. */
 interface ResponseRequest extends ReplyFor {
-  spoken: boolean;
+  spoken: Said;
   msg: Record<string, unknown>;
 }
-
-/** A reply asked for by the user's words. */
-const HEARD = { spoken: true };
 
 class OpenAIRealtimeAdapter implements EngineAdapter {
   readonly label = 'openai-realtime';
@@ -153,7 +151,9 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   /** The request the reply now going answers; none when the server's own turn detection started it. */
   private reply?: ResponseRequest | undefined;
   /** Whether the reply now going is the user's: OpenAI says when each one begins and ends. */
-  private spoken = true;
+  private spoken: Said = false;
+  /** Whether the last sound taken for speech had words in it. */
+  private lastSound: Said = false;
 
   constructor(
     private readonly host: VoiceCall,
@@ -340,14 +340,15 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
           ev.audio_end_ms ?? 0,
           () => this.updateSession(),
           () => {
-            if (this.speakers.gate && !this.host.closed) this.askForReply(HEARD);
+            if (this.speakers.gate && !this.host.closed)
+              this.askForReply({ spoken: this.lastSound });
           },
         );
         return;
       }
       case 'input_audio_buffer.speech_started':
         this.speakers.speechStarted(ev.audio_start_ms ?? 0);
-        this.host.userSpeaking();
+        this.lastSound = this.host.userSpeaking();
         // The server has already cancelled its reply (interrupt_response).
         if (this.host.replyAudible) this.bargeIn();
         return;
@@ -471,7 +472,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
         this.responseQueue.push({ msg, spoken, asked });
         return;
       }
-      waiting.spoken ||= spoken;
+      waiting.spoken = either(waiting.spoken, spoken);
       // One reply answers both speakers, so it may do what the lesser of the two may.
       if (waiting.asked && asked) waiting.asked = lowerStamp(waiting.asked, asked);
       return;
@@ -483,8 +484,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     this.responseInFlight = true;
     this.unconfirmed = request;
     this.reply = request;
-    if (request.spoken) this.host.whose.heard();
-    else this.host.whose.given();
+    this.host.whose.heard(request.spoken);
     this.sendJson(request.msg);
   }
 
@@ -669,7 +669,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   async injectTranscript(text: string): Promise<void> {
     if (!this.host.live) return;
     this.sendJson(userText(text));
-    this.askForReply(HEARD);
+    this.askForReply({ spoken: true });
   }
 
   /** An out-of-band reply that reads `text` out and is not kept as conversation. */

@@ -545,6 +545,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
     });
     const { deps, events, last } = makeDeps({ link });
     const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
+    ws.serverSend(transcript('do x'));
     ws.serverSend(toolCall(PASS_TO_AGENT_TOOL_NAME, { request: 'x' }));
     await vi.waitFor(() => expect(ws.ofType('client_tool_result')).toHaveLength(1));
     expect(String(ws.ofType('client_tool_result')[0]!['result'])).toContain(
@@ -558,6 +559,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
   test('an unknown tool is answered as an error and reported', async () => {
     const { deps, events, last } = makeDeps();
     const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
+    ws.serverSend(transcript('do the mystery thing'));
     ws.serverSend(toolCall('mystery', {}));
     await vi.waitFor(() =>
       expect(ws.ofType('client_tool_result')[0]).toMatchObject({ is_error: true }),

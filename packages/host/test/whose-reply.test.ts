@@ -46,10 +46,14 @@ interface Provider {
   passed: unknown[];
   /** How many pushes have reached the provider. */
   given(): number;
+  /** Whether the last text it was given is kept out of its conversation, for a provider that can. */
+  outOfBand?(): boolean;
   /** It is replying already, so it does not take the reply it was asked for. */
   refusesReply?(): void;
   speechStarts(): void;
   words(): void;
+  /** What the sound turned out to be: nothing anyone said. */
+  noWords(): void;
   replyStarts(): void;
   replyEnds(cut: boolean): void;
   toolCall(id: string): void;
@@ -84,13 +88,13 @@ function base() {
     ready();
     await vi.waitFor(() => expect(call.getState()).toBe('listening'), { interval: 1 });
   };
-  return { deps, events, passed, say, given, up };
+  return { deps, events, passed, say, given, up, ws };
 }
 const HAND_OFF = { request: 'x' };
 
 const PROVIDERS: Record<string, () => Promise<Provider>> = {
   'OpenAI Realtime': async () => {
-    const { deps, passed, say, given, up } = base();
+    const { deps, passed, say, given, up, ws } = base();
     const call = openOpenAIRealtime(init, { ...deps, model: 'm' });
     await up(call, () => say({ type: 'session.updated' }));
     let item = 0;
@@ -98,6 +102,7 @@ const PROVIDERS: Record<string, () => Promise<Provider>> = {
       call,
       passed,
       given,
+      outOfBand: () => JSON.parse(ws.sent.at(-1)!).response.conversation === 'none',
       refusesReply: () =>
         say({ type: 'error', error: { code: 'conversation_already_has_active_response' } }),
       speechStarts: () => say({ type: 'input_audio_buffer.speech_started', item_id: `u${++item}` }),
@@ -109,6 +114,12 @@ const PROVIDERS: Record<string, () => Promise<Provider>> = {
           transcript: 'do it',
         });
       },
+      noWords: () =>
+        say({
+          type: 'conversation.item.input_audio_transcription.completed',
+          item_id: `u${item}`,
+          transcript: '',
+        }),
       replyStarts: () => {
         say({ type: 'response.created' });
         say({ type: 'response.output_audio.delta', delta: AUDIO });
@@ -146,6 +157,7 @@ const PROVIDERS: Record<string, () => Promise<Provider>> = {
       call,
       passed,
       given: () => events.filter((e) => e.type === 'audio.direct_say').length,
+      outOfBand: () => events.some((e) => e.type === 'audio.direct_say' && e.verbatim),
       speechStarts: () => {
         item += 1;
         state('transcribing');
@@ -157,6 +169,15 @@ const PROVIDERS: Record<string, () => Promise<Provider>> = {
           role: 'user',
           itemId: `u${item}`,
           text: 'do it',
+          final: true,
+        }),
+      noWords: () =>
+        call.onDirectFrame({
+          type: 'audio.direct_transcript',
+          sessionId: 's',
+          role: 'user',
+          itemId: `u${item}`,
+          text: '',
           final: true,
         }),
       replyStarts: () => state('speaking'),
@@ -184,6 +205,7 @@ const PROVIDERS: Record<string, () => Promise<Provider>> = {
       // It says nothing of speech before its words, but for one that interrupts it.
       speechStarts: () => undefined,
       words: () => say({ serverContent: { inputTranscription: { text: 'do it' } } }),
+      noWords: () => say({ serverContent: { inputTranscription: { text: '<noise>' } } }),
       replyStarts: () =>
         say({ serverContent: { modelTurn: { parts: [{ inlineData: { data: AUDIO } }] } } }),
       replyEnds: (cut) => {
@@ -224,6 +246,8 @@ const PROVIDERS: Record<string, () => Promise<Provider>> = {
       speechStarts: () => say({ type: 'vad_score', vad_score_event: { vad_score: 1 } }),
       words: () =>
         say({ type: 'user_transcript', user_transcription_event: { user_transcript: 'do it' } }),
+      noWords: () =>
+        say({ type: 'user_transcript', user_transcription_event: { user_transcript: '...' } }),
       replyStarts: () => say({ type: 'audio', audio_event: { audio_base_64: AUDIO, event_id: 1 } }),
       replyEnds: (cut) =>
         say(
@@ -343,6 +367,45 @@ describe.each(Object.entries(PROVIDERS))('%s', (_name, open) => {
     expect([...new Set(wrong)]).toEqual([]);
     expect(Math.min(passed, refused)).toBeGreaterThan(20);
   }, 60_000);
+
+  test.each(['after the reply to it', 'over the reply to it'])(
+    'pushed text cannot act on a noise %s; the person’s own words after it do',
+    async (when) => {
+      const p = await open();
+      const settled = () => new Promise((r) => setTimeout(r, 20));
+      p.call.pushMessage(PUSH, { handoffSettled: true });
+      p.replyStarts();
+      const over = when === 'over the reply to it';
+      if (!over) p.replyEnds(false);
+      p.speechStarts();
+      if (over) p.replyEnds(true);
+      p.replyStarts();
+      p.toolCall('before it is known to be noise');
+      await settled();
+      p.noWords();
+      p.toolCall('after');
+      await settled();
+      expect(p.passed).toEqual([]);
+      p.replyEnds(false);
+      p.speechStarts();
+      p.words();
+      p.replyStarts();
+      p.toolCall('asked for');
+      await vi.waitFor(() => expect(p.passed).toHaveLength(1));
+      await p.call.close('test');
+    },
+  );
+
+  test('a line an agent has said into the call is not put to the voice as a turn', async () => {
+    const p = await open();
+    const said: string[] = [];
+    p.call.deps.readOut = async (text) => said.push(text) > 0;
+    await p.call.speak(PUSH);
+    // OpenAI reads it out in a reply of its own, kept out of the conversation.
+    if (!p.outOfBand) expect([said, p.given()]).toEqual([[PUSH], 0]);
+    else expect([said, p.outOfBand()]).toEqual([[], true]);
+    await p.call.close('test');
+  });
 });
 
 describe('what each provider can tell', () => {
@@ -352,6 +415,7 @@ describe('what each provider can tell', () => {
     p.speechStarts();
     p.replyStarts();
     p.toolCall('c1');
+    p.words();
     await vi.waitFor(() => expect(p.passed).toHaveLength(1));
     p.refusesReply!();
     p.replyEnds(false);

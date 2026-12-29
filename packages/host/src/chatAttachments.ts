@@ -1,6 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AttachmentKind, AttachmentRef, ChatMessageEvent, WireEvent } from '@patch/wire';
+import {
+  oneLine,
+  type AttachmentKind,
+  type AttachmentRef,
+  type ChatMessageEvent,
+  type WireEvent,
+} from '@patch/wire';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { attachmentsDirFor } from './chatMove.js';
 
@@ -48,7 +54,7 @@ export const ATTACHMENT_BLOCK_HEADER = '[Attachments]';
 
 /** One line whatever the name holds: a line break in it would end the block and start text that reads as the user's. */
 export function attachmentLine(kind: AttachmentKind, path: string, name: string): string {
-  return `- ${kind}: ${path} (${name.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, '_')})`;
+  return `- ${kind}: ${path} (${oneLine(name, '_')})`;
 }
 
 /**

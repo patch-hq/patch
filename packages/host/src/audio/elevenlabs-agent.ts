@@ -305,7 +305,6 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
 
   // `user_message` is a turn the agent answers; `contextual_update` would inform it silently.
   speakAbout(text: string): void {
-    this.host.whose.given();
     this.sendJson({ type: 'user_message', text });
   }
 
@@ -555,11 +554,6 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
     if (!this.host.live) return;
     this.suppressReply = false;
     this.sendJson({ type: 'user_message', text });
-  }
-
-  /** ElevenLabs Agents have no say-this-verbatim message; refuse loudly rather than paraphrase. */
-  async speak(): Promise<void> {
-    this.host.failure.report('speak() is not supported on the ElevenLabs Agents backend');
   }
 
   private onWsClose(code: number, reason: Buffer | string): void {

@@ -183,6 +183,7 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
           });
         }
       }
+      const source = await askingSource(deps, auth);
       if (continuedFrom !== undefined && isReservedSpecialThread(continuedFrom)) {
         // A chat with a fixed id keeps it: the draft's host and folder are where it lives from now on.
         await deps.rehome({
@@ -190,6 +191,7 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
           toHostId: hostId,
           folder,
           ...(parsed.data.prompt ? { message: parsed.data.prompt } : {}),
+          source,
         });
         return reply.code(202).send({ chatId: continuedFrom, folder, status: 'pending' });
       }
@@ -207,8 +209,6 @@ export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         const off = (await deps.roster.get(auth.chatId))?.disabledTools ?? [];
         toolsOff = [...new Set([...toolsOff, ...off])];
       }
-
-      const source = await askingSource(deps, auth);
 
       const model = parsed.data.model ?? (await availableDefault(hostId));
       const chatId = parsed.data.chatId ?? deps.idGenerator();

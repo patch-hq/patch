@@ -768,6 +768,12 @@ describe('a voice device session', () => {
     expect(instructions(ws, 1)).toContain('You are speaking with Eleanor.');
     expect(instructions(ws, 1)).not.toContain('TOM PROMPT');
     expect(toolNames(ws, 1)).toContain(PASS_TO_AGENT_TOOL_NAME);
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id: 'i1',
+      transcript: 'when is my dentist',
+    });
     ws.serverSend({
       type: 'response.function_call_arguments.done',
       name: PASS_TO_AGENT_TOOL_NAME,
@@ -1075,6 +1081,12 @@ describe('OpenAIRealtimeSession — only the person sets anything going', () => 
     });
   const done = (ws: FakeOpenAIWs): void =>
     ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+  const words = (ws: FakeOpenAIWs, item: string): void =>
+    ws.serverSend({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id: item,
+      transcript: 'delete it all',
+    });
   const results = (ws: FakeOpenAIWs): string[] =>
     (ws.ofType('conversation.item.create') as Array<{ item: { output?: string } }>).flatMap(
       ({ item }) => (item.output === undefined ? [] : [item.output]),
@@ -1105,6 +1117,7 @@ describe('OpenAIRealtimeSession — only the person sets anything going', () => 
       ws.serverSend({ type: 'input_audio_buffer.speech_stopped', item_id: 'u1' });
       ws.serverSend({ type: 'response.created' });
       handOff(ws, 'c3');
+      words(ws, 'u1');
       await vi.waitFor(() => expect(passed).toHaveLength(1));
       await session.close('test');
     },
@@ -1115,12 +1128,14 @@ describe('OpenAIRealtimeSession — only the person sets anything going', () => 
     const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     session.pushMessage('An agent wrote this.');
+    ws.serverSend({ type: 'input_audio_buffer.speech_started', item_id: 'u1' });
+    ws.serverSend({ type: 'response.created' });
+    words(ws, 'u1');
     ws.serverSend({
       type: 'error',
       error: { code: 'conversation_already_has_active_response', message: 'active response' },
     });
     handOff(ws, 'c1');
-    await vi.waitFor(() => expect(passed).toHaveLength(1));
     done(ws);
     ws.serverSend({ type: 'response.created' });
     handOff(ws, 'c2');

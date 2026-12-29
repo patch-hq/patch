@@ -167,7 +167,6 @@ class OpenAIDirectAdapter implements EngineAdapter {
   }
 
   speakAbout(text: string): void {
-    this.host.whose.given();
     this.say(text, false);
   }
 
@@ -210,7 +209,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
       else this.host.call.approval.drop();
     }
     this.host.noteState(next);
-    if (next === 'transcribing') this.host.userSpeaking();
+    if (next === 'transcribing') void this.host.userSpeaking();
     else if (next === 'listening') this.host.whose.ended();
     else this.host.whose.began();
     this.readOut();
@@ -291,7 +290,6 @@ class OpenAIDirectAdapter implements EngineAdapter {
 
   private readOut(): void {
     if (this.toRead.length === 0 || !this.isIdle()) return;
-    this.host.whose.given();
     this.say(this.toRead.shift()!, true);
   }
 

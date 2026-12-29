@@ -46,6 +46,7 @@ import {
 } from '../permissions/subjects/account.js';
 import {
   askInterface,
+  changeArtifactData,
   changeChat,
   changeChats,
   changeDelegate,
@@ -335,7 +336,7 @@ export const ROUTES = {
   'GET /api/chats/:chatId/artifact/:artifactId/live': 'public',
   'PUT /api/chats/:id/artifacts/:artifactId/data': agent(
     ['account', 'host'],
-    tells(changeChat("Change an artifact's data")),
+    tells(changeArtifactData),
   ),
 
   // Voice, timers and hardware
