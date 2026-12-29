@@ -11,6 +11,9 @@ inputs:
   system-deps:
     description: install Chromium, Xvfb and the keyring
     default: 'true'
+  phone:
+    description: install the phone app's dependencies
+    default: 'true'
 
 runs:
   using: composite
@@ -41,7 +44,7 @@ runs:
         sudo swapon /mnt/ci-extra.swap
     - run: corepack enable
       shell: bash
-    - run: pnpm install --frozen-lockfile
+    - run: pnpm install --frozen-lockfile ${{ inputs.phone != 'true' && '--filter=!@patch/mobile' || '' }}
       shell: bash
     - uses: ./.github/actions/chromium-sandbox
       if: inputs.system-deps == 'true'

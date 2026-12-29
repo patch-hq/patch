@@ -148,6 +148,14 @@ test('a browser run and a PR that reaches everything are together the whole gate
   );
 });
 
+test('only the runners that test the phone app, or check every package, install its dependencies', () => {
+  const s = allSlices(['@patch/host', '@patch/web', '@patch/server', '@patch/mobile']);
+  assert.deepEqual(
+    s.filter((x) => x.phone).map((x) => x.name),
+    ['unit rest', 'checks'],
+  );
+});
+
 test('main covers every verify layer, the browser layer in shards', () => {
   const s = allSlices(['@patch/host', '@patch/web', '@patch/wire']);
   const layers = new Set(s.flatMap((x) => x.layers.split(',')));
