@@ -137,7 +137,7 @@ export type DeviceAsks = ReturnType<typeof createDeviceAsks>;
 export interface DeviceControlDeps {
   logger: Logger;
   /** Hears every answer a device gives and every device that leaves. */
-  asks: Pick<DeviceAsks, 'frame' | 'gone'>;
+  asks: Pick<DeviceAsks, 'asks' | 'frame' | 'gone'>;
   registry: Registry;
   chatState: Pick<ChatState, 'open'>;
   mintVoice: MintVoice;
@@ -378,13 +378,19 @@ export function registerDeviceControlRoute(
     return true;
   };
 
+  const voiceSocket = (deviceId: string): Socket | undefined => {
+    const e = live.get(deviceId);
+    return e && e.presence.kind === 'voice-device' && e.socket.readyState === WebSocket.OPEN
+      ? e.socket
+      : undefined;
+  };
   const diag = new DeviceDiag({
+    asks: deps.asks.asks,
+    connected: (deviceId) => voiceSocket(deviceId) !== undefined,
     send: (deviceId, frame) => {
-      const e = live.get(deviceId);
-      if (!e || e.presence.kind !== 'voice-device' || e.socket.readyState !== WebSocket.OPEN) {
-        return false;
-      }
-      send(e.socket, frame);
+      const socket = voiceSocket(deviceId);
+      if (!socket) return false;
+      send(socket, frame);
       return true;
     },
   });
@@ -562,7 +568,7 @@ export function registerDeviceControlRoute(
                 }
                 return;
               case 'diag_result':
-                if (kind !== 'voice-device' || !diag.result(deviceId, frame)) {
+                if (!deps.asks.frame(frame, deviceId)) {
                   send(socket, { type: 'error', message: `no diag request ${frame.requestId}` });
                 }
                 return;
