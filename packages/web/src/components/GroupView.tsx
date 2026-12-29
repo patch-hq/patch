@@ -2,11 +2,12 @@
 // group and workspace only, so an edit in one group re-renders that group alone.
 import { memo, useEffect, useLayoutEffect, useRef, type JSX } from 'react';
 import { activeTab } from '../model/select.js';
-import { shownPanes } from '../model/splits.js';
+import { shownPanes, shownTabs } from '../model/splits.js';
 import { findGroup } from '../model/tree.js';
 import type { Pane, Tab } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { MIN_PANE_WIDTH_PX } from '../lib/responsiveShell.js';
 import { RemoteCallBanner } from './RemoteCallBanner.js';
 import { DropZones } from './DropZones.js';
 import { SplitView } from './SplitView.js';
@@ -24,13 +25,7 @@ function PaneView({ tab, focused }: { tab: Tab; focused: boolean }): JSX.Element
     if (focused) el.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [focused]);
   return (
-    <div
-      ref={el}
-      className="pane-view"
-      data-testid={`pane-${tab.id}`}
-      data-tab={tab.id}
-      data-focused={focused}
-    >
+    <div ref={el} className="pane-view" data-testid={`pane-${tab.id}`} data-tab={tab.id}>
       {/* spec/07 § A call can move between devices: a chat tab draws the call
           strip under its own header (ChatRoute / NewChatRoute); every other page
           gets it here, at the top of the content under the tab row. Only the
@@ -59,10 +54,11 @@ export const GroupView = memo(function GroupView({
     if (!el) return;
     const focus = (e: Event): void => {
       const layout = useLayoutStore.getState();
-      const { workspaceId } = findGroup(layout.root, groupId)!;
+      const shown = layout.workspaces[findGroup(layout.root, groupId)!.workspaceId]!;
       const pane = (e.target as Element).closest<HTMLElement>('.pane-view')?.dataset['tab'];
-      if (pane !== undefined && pane !== layout.workspaces[workspaceId]!.activeId)
-        layout.setActive(groupId, pane);
+      // A pane the layout has already left can still be in the page: its focus is not a choice.
+      const side = shownTabs(shown).find((t) => t.id === pane);
+      if (side && side.id !== shown.activeId) layout.setActive(groupId, side.id);
       else if (layout.focusedGroupId !== groupId) layout.focusGroup(groupId);
     };
     el.addEventListener('pointerdown', focus, true);
@@ -92,6 +88,8 @@ export const GroupView = memo(function GroupView({
         <SplitView<Pane>
           node={zen ? { type: 'pane', id: active.id } : shownPanes(workspace)}
           leaf={pane}
+          across={() => 1}
+          columnWidth={MIN_PANE_WIDTH_PX}
           onResize={(splitId, index, delta) =>
             useLayoutStore.getState().resizePanes(workspace.id, splitId, index, delta)
           }

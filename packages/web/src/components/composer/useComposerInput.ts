@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { joinThread, splitThread } from '../../lib/composerQuotes.js';
 import { focusIsClaimed } from '../../lib/focusClaim.js';
+import { focusedTab } from '../../model/select.js';
+import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 import { useComposerAttachments } from './useComposerAttachments.js';
 import { useDictation, type DictationSeams } from './useDictation.js';
@@ -254,8 +256,9 @@ export function useComposerInput({
     if (autoFocusedRef.current) return;
     if (focusIsClaimed()) return;
     // A composer that mounts late in a pane the user has since left must not pull focus back.
-    const pane = inputRef.current?.closest('.pane-view');
-    if (pane && pane.getAttribute('data-focused') !== 'true') return;
+    // Asked of the layout, which knows before the page is redrawn.
+    const pane = inputRef.current?.closest<HTMLElement>('.pane-view');
+    if (pane && pane.dataset['tab'] !== focusedTab(useLayoutStore.getState()).id) return;
     inputRef.current?.focus();
     autoFocusedRef.current = true;
   }, [autoFocus, offline]);

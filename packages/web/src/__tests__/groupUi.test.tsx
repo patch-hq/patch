@@ -284,6 +284,17 @@ describe('a split group', () => {
     expect(store().history.entries).toHaveLength(steps + 3);
   });
 
+  it('focus landing in a pane the layout has already left does not bring its tab back', () => {
+    two();
+    mount();
+    const leaving = screen.getByTestId('pane-w1-t0');
+    act(() => {
+      store().setActive('g1', 'w1-t1');
+      fireEvent.focusIn(leaving);
+    });
+    expect(focusedRef(store())).toEqual(chat('b'));
+  });
+
   it('closing the first tab leaves the other side, so it says Close tab', () => {
     joined();
     expect(screen.getByTestId('tab-close-w1-t0').getAttribute('aria-label')).toBe('Close tab');

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   groupsOf,
   normalise,
+  columnsOf,
   removeLeaf,
   resize,
   splitLeaf,
@@ -57,6 +58,14 @@ describe('splitLeaf', () => {
     expect(ids(out)).toEqual(['a', 'c', 'b']);
     expect((out as Split).children[0]!.node).toMatchObject({ type: 'split', dir: 'column' });
     assertInvariants(out);
+  });
+});
+
+describe('columnsOf', () => {
+  it('adds up a row and takes the widest of a column', () => {
+    const across = (g: { id: string }): number => (g.id === 'wide' ? 2 : 1);
+    const column = split('c', 'column', group('b'), group('wide'));
+    expect(columnsOf(split('r', 'row', group('a'), column), across)).toBe(3);
   });
 });
 

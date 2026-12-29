@@ -29,6 +29,9 @@ import { useUiStore } from '../stores/uiStore.js';
 /** A group narrower than this is not squeezed further: its row scrolls sideways. */
 export const MIN_GROUP_WIDTH_PX = 360;
 
+/** The same for one side of a split: a group's width less its border and the line between sides. */
+export const MIN_PANE_WIDTH_PX = MIN_GROUP_WIDTH_PX - 3;
+
 /** Below this width the sidebar auto-collapses (spec/14 ## Layout → Narrow widths). */
 export const SIDEBAR_AUTO_COLLAPSE_WIDTH = 768;
 

@@ -23,6 +23,13 @@ export const findLeaf = <L extends Leaf>(node: Node<L>, id: string): L | undefin
 
 export const findGroup = (node: Node, id: string): Group | undefined => findLeaf(node, id);
 
+/** How many leaves stand side by side at the tree's widest, counting each leaf as `across` says. */
+export function columnsOf<L extends Leaf>(node: Node<L>, across: (leaf: L) => number): number {
+  if (node.type !== 'split') return across(node);
+  const columns = node.children.map((c) => columnsOf(c.node, across));
+  return node.dir === 'row' ? columns.reduce((n, c) => n + c, 0) : Math.max(...columns);
+}
+
 /** The leaf to the right of `id` within its row split, if any. */
 export function rightNeighbour<L extends Leaf>(node: Node<L>, id: string): L | undefined {
   if (node.type !== 'split') return undefined;
