@@ -39,6 +39,8 @@ import {
   SharedSettingsPatch,
   PatchFoldersBrowseRequestEvent,
   PatchFoldersBrowseResponseEvent,
+  PatchSessionHistoryRequestEvent,
+  PatchSessionHistoryResponseEvent,
   PatchListChatsResponseEvent,
   PatchModelsResponseEvent,
   PatchSpawnEvent,
@@ -103,6 +105,21 @@ describe('a frame that names no host is rejected, not defaulted', () => {
           ok: true,
           dir: '/work',
           entries: [],
+        },
+      ],
+      [
+        'patch.session_history.request',
+        PatchSessionHistoryRequestEvent,
+        { type: 'patch.session_history.request', requestId: 's1', op: 'sizes' },
+      ],
+      [
+        'patch.session_history.response',
+        PatchSessionHistoryResponseEvent,
+        {
+          type: 'patch.session_history.response',
+          requestId: 's1',
+          ok: true,
+          sizes: { active: 1, archived: 2, errored: 3, unreadable: 0 },
         },
       ],
       // One host's registry must not overwrite another's in a surface's picker.
@@ -599,6 +616,7 @@ describe('the host-addressed surface set is enumerable, so the gate can be compl
         'host.update',
         'host.voice_catalog_refresh',
         'patch.folders.browse.request',
+        'patch.session_history.request',
         'patch.host_files.request',
         'patch.host_files.open',
         'patch.host_search.request',

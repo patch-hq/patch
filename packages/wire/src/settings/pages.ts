@@ -129,7 +129,10 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'small-job-models-input',
         ],
       },
-      { title: 'Cleanup', entries: ['cleanup-period-days'] },
+      {
+        title: 'Cleanup',
+        entries: ['cleanup-period-days', 'archived-session-history-days', 'session-history'],
+      },
       { title: 'Sidebar', entries: ['group-sort-select'] },
       { title: 'Snooze wake times', entries: ['snooze-morning-hour', 'snooze-evening-hour'] },
     ],

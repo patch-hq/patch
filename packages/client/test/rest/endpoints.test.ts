@@ -100,6 +100,8 @@ describe('the options an endpoint takes', () => {
     await api.serverMoveStart('h', false);
     await api.browseFolders('h');
     await api.browseFolders('h', '/d');
+    await api.sessionHistorySizes('h');
+    await api.clearSessionHistory('h', 'archived');
     await api.hostFilesList('h');
     await api.hostFilesList('h', '/p');
     await api.webhookRequests({ group: 'g' }, { filter: 'f', since: 3 });

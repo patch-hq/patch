@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ALWAYS_ALLOW_HINT,
-  DEFAULT_SHARED_SETTINGS,
-  type SharedSettings,
-} from '../../src/index.js';
+import { ALWAYS_ALLOW_HINT, DEFAULT_SHARED_SETTINGS, SharedSettings } from '../../src/index.js';
 import {
   SETTINGS,
   appliesTo,
@@ -96,6 +92,43 @@ describe('reading and writing paths', () => {
   it('reads an absent key at its default', () => {
     const entry = SETTINGS['direct-vad-threshold'];
     expect(entry.kind === 'number' && entry.default).toBe(0.7);
+  });
+});
+
+describe('archived-session-history-days', () => {
+  const entry = SETTINGS['archived-session-history-days'] as NumberEntry;
+
+  it('is Forever (0) by default and accepts 1 to 3650 days', () => {
+    expect(entry.default).toBe(0);
+    expect(entry.off).toEqual({ value: 0, label: 'Forever' });
+    expect(validateNumber(entry, '0')).toEqual({ ok: true, value: 0 });
+    expect(validateNumber(entry, '1')).toEqual({ ok: true, value: 1 });
+    expect(validateNumber(entry, '3650')).toEqual({ ok: true, value: 3650 });
+    expect(validateNumber(entry, '3651').ok).toBe(false);
+    expect(validateNumber(entry, '-1').ok).toBe(false);
+    expect(describeValue(entry, with_({ archivedSessionHistoryDays: 0 }))).toBe('Forever');
+  });
+
+  it('sits in the Cleanup group beside the session-history row', () => {
+    expect(
+      entriesOf('chats', 'web', base)
+        .find((sec) => sec.title === 'Cleanup')
+        ?.entries.map((e) => e.id),
+    ).toEqual(['cleanup-period-days', 'archived-session-history-days', 'session-history']);
+  });
+
+  it('is part of the shared settings, off by default, and bounded', () => {
+    expect(DEFAULT_SHARED_SETTINGS.archivedSessionHistoryDays).toBe(0);
+    const base = { ...DEFAULT_SHARED_SETTINGS };
+    expect(SharedSettings.safeParse({ ...base, archivedSessionHistoryDays: 3651 }).success).toBe(
+      false,
+    );
+    expect(SharedSettings.safeParse({ ...base, archivedSessionHistoryDays: 1.5 }).success).toBe(
+      false,
+    );
+    expect(SharedSettings.safeParse({ ...base, archivedSessionHistoryDays: 30 }).success).toBe(
+      true,
+    );
   });
 });
 

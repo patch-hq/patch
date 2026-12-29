@@ -24,7 +24,12 @@ import {
   prepareClaudeSession,
   soundsLikeLostSession,
 } from './claudeAdapter.js';
-import { chatClaudeDir, restrictedClaudeConfig } from './claudeSessionStore.js';
+import {
+  chatClaudeDir,
+  claudeSessionDataBytes,
+  clearClaudeSessionData,
+  restrictedClaudeConfig,
+} from './claudeSessionStore.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import { toolsPromptForCodex } from './toolsPrompt.js';
 
@@ -79,6 +84,10 @@ export interface HarnessTraits {
   readonly prepareSession: (ctx: SessionContext) => Promise<void>;
   /** The private config dir the provider runs under for a chat, if it keeps one. */
   readonly configDir: (chatDir: string) => string | undefined;
+  /** Bytes of per-chat session data the provider keeps under the chat's dir; 0 when it keeps none there. */
+  readonly sessionDataBytes: (chatDir: string) => Promise<number>;
+  /** Removes that data and returns the bytes freed. Never touches the provider's settings or credentials. */
+  readonly clearSessionData: (chatDir: string) => Promise<number>;
   /** The one it runs a restricted process under instead, made afresh for each. */
   readonly restrictedConfig?: typeof restrictedClaudeConfig;
   /**
@@ -133,6 +142,8 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     turnRetrySafe: () => true,
     prepareSession: prepareClaudeSession,
     configDir: chatClaudeDir,
+    sessionDataBytes: claudeSessionDataBytes,
+    clearSessionData: clearClaudeSessionData,
     restrictedConfig: restrictedClaudeConfig,
     defaultSessionProbe: (root) =>
       createClaudeSessionProbe(root !== undefined ? { claudeProjectsRoot: root } : {}),
@@ -175,6 +186,9 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     // Codex keeps its threads in its own store; nothing to prepare.
     prepareSession: async () => {},
     configDir: () => undefined,
+    // It keeps its sessions in its own store, not under the chat's dir.
+    sessionDataBytes: async () => 0,
+    clearSessionData: async () => 0,
     defaultSessionProbe: () => agentHeldSession,
     sessionLost: soundsLikeLostSession,
     sessionLostCode: 'claude_session_invalid',
@@ -208,6 +222,9 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     turnRetrySafe: (err) => err instanceof AcpLimitError && err.retrySafe,
     prepareSession: async () => {},
     configDir: () => undefined,
+    // It keeps its sessions in its own store, not under the chat's dir.
+    sessionDataBytes: async () => 0,
+    clearSessionData: async () => 0,
     defaultSessionProbe: () => agentHeldSession,
     sessionLost: soundsLikeLostSession,
     sessionLostCode: 'claude_session_invalid',

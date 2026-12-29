@@ -134,3 +134,4 @@ export * from './recordings/log.js';
 export * from './recordings/liveLeg.js';
 export * from './recordings/unreadReads.js';
 export * from './tabs/index.js';
+export * from './lib/sessionHistory.js';
