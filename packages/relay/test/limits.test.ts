@@ -44,6 +44,10 @@ let socketHeaders: IncomingHttpHeaders[];
 let unread: number;
 /** Body bytes the target has read. */
 let received: number;
+/** A download far larger than the kernel takes in for sockets nobody reads. */
+const LARGE = 192 * 1024 * 1024;
+/** Bytes of it the target has given out. */
+let handedOut: number;
 
 // These tests push megabytes through real encryption and real sockets; on a
 // busy machine that takes seconds, and only a deadline in the code under test
@@ -77,6 +81,7 @@ beforeEach(async () => {
   socketHeaders = [];
   unread = 0;
   received = 0;
+  handedOut = 0;
   relay = await startRelay();
   target = createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://x').pathname;
@@ -88,6 +93,15 @@ beforeEach(async () => {
       res.writeHead(401).end('no');
     } else if (pathname === '/unread') {
       unread++;
+    } else if (pathname === '/large') {
+      const more = (): void => {
+        while (handedOut < LARGE) {
+          handedOut += MAX_CHUNK;
+          if (!res.write(new Uint8Array(MAX_CHUNK))) return void res.once('drain', more);
+        }
+        res.end();
+      };
+      more();
     } else {
       let bytes = 0;
       req.on('data', (c: Buffer) => {
@@ -463,6 +477,50 @@ describe('what a device can make the tunnel hold', () => {
     expect(new TextDecoder().decode(res.body)).toBe('1000');
     other.close();
     device.close();
+  });
+
+  it('reads an answer no faster than the relay takes it, and opens no more streams meanwhile', async () => {
+    // A relay with one device, whose requests it passes on before it stops reading the answers.
+    const stalled = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    const handshake = clientHandshake(identity.publicKey);
+    let request = (_stream: number, _path: string): void => undefined;
+    stalled.on('connection', (ws) => {
+      const pass = (bytes: Uint8Array): void =>
+        ws.send(Buffer.concat([Buffer.of(0, 0, 0, 1), bytes]));
+      ws.send(JSON.stringify({ type: 'challenge', nonce: 'n' }));
+      ws.once('message', () => {
+        ws.send(JSON.stringify({ type: 'ready' }));
+        ws.send(JSON.stringify({ type: 'open', cid: 1 }));
+        pass(handshake.hello);
+        ws.once('message', (reply: Buffer) => {
+          const session = handshake.finish(new Uint8Array(reply.subarray(4)));
+          request = (stream, path) => {
+            const head = json({ method: 'GET', path, headers: {} });
+            pass(session.seal(encodeMessage(Msg.ReqHead, stream, head)));
+            pass(session.seal(encodeMessage(Msg.ReqEnd, stream)));
+          };
+          ws.pause();
+          request(1, '/large');
+        });
+      });
+    });
+    await new Promise<void>((r) => stalled.once('listening', r));
+    const relayUrl = `ws://127.0.0.1:${(stalled.address() as AddressInfo).port}`;
+    try {
+      await startHost({ relayUrl, limits: { deviceBufferedBytes: 16 * 1024 } });
+      await until(() => handedOut > 0);
+      for (let before = -1; before !== handedOut; ) {
+        before = handedOut;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      expect(handedOut).toBeLessThan(LARGE / 2);
+      request(3, '/unread');
+      await new Promise((r) => setTimeout(r, 300));
+      expect(unread).toBe(0);
+    } finally {
+      for (const ws of stalled.clients) ws.terminate();
+      stalled.close();
+    }
   });
 
   it('passes a body to the target as it arrives, and brings back an answer that comes before its end', async () => {
