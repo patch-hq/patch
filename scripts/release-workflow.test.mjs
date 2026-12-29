@@ -145,11 +145,13 @@ test('the Mac app is published only once checked, and only after its own commit 
   assert.deepEqual(needsOf(macJobs.publish), ['sign', 'released']);
   assert.deepEqual(needsOf(macJobs.released), ['verify']);
   assert.match(macJobs.publish, /\n    if: needs\.released\.outputs\.published == 'true'\n/);
-  // The release is checked as it is to be before any of it goes up (swap-mac-app.test.mjs).
+  // The release is checked as it is to be before any of it goes up, onto the app's own tag.
   const steps = [
     '--mac-app app',
-    'check-release.sh assets "${TAG#dev-}"',
-    'swap-mac-app.sh "$TAG"',
+    'check-release.sh assets "$VERSION"',
+    '[ "$tagged" != "$SHA" ]',
+    'publish-release.sh stage "$app" assets',
+    'publish-release.sh publish "$app" assets',
   ];
   const at = steps.map((x) => macJobs.publish.indexOf(x));
   assert.ok(at[0] > 0);
@@ -157,6 +159,15 @@ test('the Mac app is published only once checked, and only after its own commit 
     at,
     at.toSorted((a, b) => a - b),
   );
+});
+
+test('no workflow changes a release itself: publish-release.sh fills drafts, and nothing else does', () => {
+  for (const name of ['release.yml', 'mac-app.yml', 'promote.yml'])
+    assert.doesNotMatch(
+      read(`.github/workflows/${name}`),
+      /release (?:upload|edit|delete)|gh api .*-X|--method/,
+      name,
+    );
 });
 
 test('the job that checks the Mac app adds its block map to what is published, and nothing else', () => {
@@ -398,8 +409,10 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
     new Set(tag.match(/uses: .*/g)),
     new Set(['uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4']),
   );
-  assert.deepEqual(tag.match(/\brun: .*/g), [
-    'run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
+  assert.equal(tag.match(/\brun: /g).length, 1);
+  assert.deepEqual(tag.split('- run: |\n')[1].trim().split(/\n +/), [
+    'tag="refs/tags/dev-$(node scripts/version.mjs)"',
+    'git push --atomic origin "$GITHUB_SHA:$tag" "$GITHUB_SHA:$tag-mac"',
   ]);
 });
 
@@ -448,6 +461,7 @@ test('a build is signed as stable only once checked, by a job that installs noth
   assert.doesNotMatch(promote, /pnpm|npm |corepack|setup-node/);
   assert.deepEqual(promote.match(/(?:bash|node) scripts\/[\w-]+\.\w+|gh release create/g), [
     'bash scripts/gh-retry.sh',
+    'bash scripts/gh-retry.sh',
     'bash scripts/check-release.sh',
     'node scripts/sign-release.mjs',
     'bash scripts/check-release.sh',
@@ -469,7 +483,7 @@ const carryApps = ({ tamper, built = 'false' } = {}) => {
   const [prev, assets, bin] = ['prev', 'assets', 'bin'].map((name) => join(root, name));
   for (const dir of [prev, assets, bin, join(root, 'scripts'), join(root, 'release')])
     mkdirSync(dir);
-  for (const name of ['carry-apps.sh', 'check-release.sh', 'gh-retry.sh'])
+  for (const name of ['carry-apps.sh', 'check-release.sh', 'gh-retry.sh', 'newest-release.sh'])
     copyFileSync(new URL(name, import.meta.url), join(root, 'scripts', name));
 
   const zip = 'Patch-1.1.1-arm64-mac.zip';
@@ -506,7 +520,7 @@ const carryApps = ({ tamper, built = 'false' } = {}) => {
     join(bin, 'gh'),
     `#!/bin/bash
 case "$2" in
-  list) echo dev-1.1.1 ;;
+  list) echo dev-1.1.0-mac 1.1.1 ;;
   view) ls "$PREV" ;;
   download) while [ $# -gt 0 ]; do [ "$1" = --pattern ] && cp "$PREV/$2" .; shift; done; true ;;
 esac

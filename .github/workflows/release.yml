@@ -508,8 +508,8 @@ jobs:
         run: |
           set -euo pipefail
           # The release this run follows (runs are serialised: see `concurrency`).
-          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          PREV=$("$GITHUB_WORKSPACE/scripts/newest-release.sh")
+          PREV=${PREV% *}
           BASE=""
           # Read first, test after: a failed read must fail this step, not read as "no app".
           ASSETS=""
@@ -690,8 +690,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
-            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          PREV=$("$GITHUB_WORKSPACE/scripts/newest-release.sh")
+          PREV=${PREV% *}
           BASE=""
           ASSETS=""
           if [ -n "$PREV" ]; then
@@ -957,6 +957,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/carry-apps.sh
+            /scripts/newest-release.sh
             /scripts/check-release.sh
             /scripts/publish-release.sh
             /scripts/gh-retry.sh
@@ -1030,6 +1031,7 @@ jobs:
           sparse-checkout: |
             /scripts/sign-release.mjs
             /scripts/carry-apps.sh
+            /scripts/newest-release.sh
             /scripts/check-release.sh
             /scripts/publish-release.sh
             /scripts/gh-retry.sh
