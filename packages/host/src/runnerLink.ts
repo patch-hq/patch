@@ -23,12 +23,13 @@ export class RunnerLink {
   private constructor(private readonly handlers: RunnerLinkHandlers) {}
 
   /**
-   * Connect to a runner and attach from `offset`. The runner creates its socket
+   * Connect to a runner, known to it by `key`, and attach from `offset`. The runner creates its socket
    * a moment after it starts, so a missing or refused socket is retried until
    * `waitMs`; `waitMs: 0` tries once (adopting a runner that should be there).
    */
   static async attach(
     dir: string,
+    key: string,
     offset: number,
     handlers: RunnerLinkHandlers,
     waitMs: number,
@@ -44,7 +45,8 @@ export class RunnerLink {
         await new Promise((r) => setTimeout(r, 20));
       }
     }
-    link.write(`A ${offset}\n`);
+    // A runner from before keys passes over a line it does not know.
+    link.write(`H ${key}\nA ${offset}\n`);
     return link;
   }
 

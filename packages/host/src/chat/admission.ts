@@ -27,7 +27,7 @@ export class Admission {
    */
   answerQuestions(req: SendInputOptions): number | undefined {
     const { host } = this;
-    if (req.own === true) return undefined;
+    if (req.own === true || req.answersCard === true) return undefined;
     const { chatId } = req;
     if (host.delegates.isDelegate(chatId)) return undefined;
     const activeBranchId = host.events.branchIdFor(chatId);
@@ -113,7 +113,8 @@ export class Admission {
     }
   }
 
-  private ack(chatId: string, localId: string): void {
+  /** The message is written down: the server is told, and whoever waits for it to be accepted. */
+  ack(chatId: string, localId: string): void {
     this.host.events.emit({ type: 'chat.input_ack', chatId, localId });
     this.acceptWaiters.get(this.key(chatId, localId))?.();
   }

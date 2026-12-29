@@ -1,8 +1,9 @@
-// Real-surface voice-call test for the INSTALLED Electron app.
+// Real-surface voice-call test for the Electron app run from source: the packaged one
+// refuses a debugging port (spec/11 § Desktop app hardening).
 //
-// Prereq — relaunch Patch with a debug port and Chromium's fake microphone:
-//   osascript -e 'quit app "Patch"'
-//   open -a Patch --args --remote-debugging-port=9222 \
+// Prereq — start it with a debug port and Chromium's fake microphone, and pair it once:
+//   PATCH_DESKTOP_SERVER_URL=<server>/app/ PATCH_USER_DATA_DIR=<a folder kept for this> \
+//     pnpm --filter @patch/desktop dev --remote-debugging-port=9222 \
 //     --use-fake-device-for-media-stream --use-fake-ui-for-media-stream \
 //     --use-file-for-fake-audio-capture=<repo>/scripts/fixtures/probe-fakemic-16k.wav
 //
@@ -11,8 +12,8 @@
 // Attaches over CDP, patches AudioContext.createBufferSource IN THE APP'S OWN
 // RENDERER to count reply PCM actually scheduled to the speaker, navigates to
 // the target chat, clicks the real Call button, and passes only when ≥1s of
-// reply audio is scheduled. This is the app the user uses, its own session,
-// credential, capture and playback code.
+// reply audio is scheduled. These are the shell and screens the user runs, with
+// their own capture and playback code.
 import { createRequire } from 'node:module';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -82,6 +82,14 @@ export const voiceApi = {
       throw (e instanceof ApiError && engineErrorOf(e.body)) || e;
     }
   },
+  /** A direct call has ended, with what its engines were sent. The host counts one report once, so it may be sent again. */
+  directCallEnded: (body: object, signal?: AbortSignal) =>
+    request<{ ok: true }>('/api/voice/direct/end', {
+      method: 'POST',
+      repeatable: true,
+      body,
+      ...(signal ? { signal } : {}),
+    }),
   /** The reply's audio as newline-delimited JSON lines, as they arrive. `signal` hangs up. */
   voiceDirectStream: async function* (
     path: string,
@@ -92,13 +100,6 @@ export const voiceApi = {
     if (!res.body) throw new Error('this device cannot read a streamed answer');
     yield* ndjsonLines(res.body);
   },
-  /** A call command with no socket open (spec/15 § Incoming call): a decline sent from the background. */
-  callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
-    request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
-      method: 'POST',
-      repeatable: true,
-      body: req,
-    }),
   /** Read aloud: the chat's host speaks `text` and the WAV clip comes back. */
   ttsClip: async (chatId: string, text: string): Promise<ArrayBuffer> =>
     (

@@ -1,3 +1,4 @@
+import type { SandboxProvisioner } from '../sandbox.js';
 import type { InstallerIo } from '../types.js';
 
 export interface PostContext {
@@ -10,9 +11,9 @@ export interface PostContext {
   installDir: string;
   /** The runtime the `patch` launcher runs. */
   stableNode: string;
-  /** Task ids not to run (the first install provisions the sandbox before it starts, and stops if it cannot). */
+  /** Task ids not to run (the first install provisions the agent's sandbox before it starts, and stops if it cannot). */
   skip?: readonly string[];
-  provisionSandbox?: (platform: NodeJS.Platform, io: { out(line: string): void }) => Promise<void>;
+  provisionSandbox?: SandboxProvisioner;
 }
 
 export interface PostTask {

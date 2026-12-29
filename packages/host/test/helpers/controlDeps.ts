@@ -1,5 +1,6 @@
 import { chatToken } from '../../src/control/caller.js';
 import type { ControlDeps } from '../../src/control/deps.js';
+import { testGate } from './gate.js';
 import { loopbackServer } from './loopbackServer.js';
 
 const notWired = (name: string): never => {
@@ -19,7 +20,8 @@ const obj = <T>(name: string): T =>
 const CHAT_TOKEN_SECRET = Buffer.alloc(32, 7);
 
 /** The token the test host gives `chatId`: what its tools server and its in-chat CLI present. */
-export const testChatToken = (chatId: string): string => chatToken(CHAT_TOKEN_SECRET, chatId);
+export const testChatToken = (chatId: string, epoch = 0, restricted = false): string =>
+  chatToken(CHAT_TOKEN_SECRET, chatId, epoch, restricted);
 
 /** The headers of a control call made as `chatId`. */
 export const chatAuth = (chatId: string) => ({
@@ -28,8 +30,9 @@ export const chatAuth = (chatId: string) => ({
 
 const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   localKey: 'test-local-key',
-  chatTokenSecret: CHAT_TOKEN_SECRET,
+  chatTokenFor: (chatId, restricted) => testChatToken(chatId, 0, restricted),
   daemon: obj('daemon'),
+  gate: testGate(),
   // Sinks and settings whose neutral value is what a test always meant by leaving them out.
   emitWire: () => undefined,
   spawnViaServer: fn('spawnViaServer'),
@@ -59,6 +62,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   screens: fn('screens'),
   experimentalPhoneControl: () => false,
   agentsCanCall: () => true,
+  serverOrigin: () => 'https://patch.test',
   interruptOpenCall: async () => false,
   endOpenCall: fn('endOpenCall'),
   playCallClip: fn('playCallClip'),

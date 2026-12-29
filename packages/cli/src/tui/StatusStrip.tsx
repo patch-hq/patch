@@ -3,6 +3,7 @@
 
 import React from 'react';
 import { Box, Text } from 'ink';
+import { markHidden } from '@patch/wire';
 import type { ConnectionState } from '../transport/ws.js';
 
 export interface StatusStripProps {
@@ -21,7 +22,7 @@ const STATE_GLYPHS: Record<ConnectionState, string> = {
 };
 
 export function StatusStrip(props: StatusStripProps): React.JSX.Element {
-  const folder = props.folder ?? '(no folder)';
+  const folder = markHidden(props.folder ?? '(no folder)');
   const chat = props.chatId ? props.chatId.slice(0, 8) : '(no chat)';
   const conn = props.phoneActive ? '🟡 phone active' : STATE_GLYPHS[props.state];
   return (

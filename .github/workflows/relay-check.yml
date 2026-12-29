@@ -1,0 +1,71 @@
+# Tries the live relay after a release has deployed it. release.yml starts this and does not
+# wait: the relay is live by then, and a failure here is one to fix, not one to hold up the
+# next release, which may carry the fix.
+#
+# It holds no secret. A run that fails is red under its own name in the Actions list.
+
+name: relay check
+run-name: relay check ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full commit whose relay is live
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# One at a time, as each tries the relay's limits on connects from one address.
+concurrency:
+  group: relay-check
+  cancel-in-progress: false
+
+# As in release.yml.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
+jobs:
+  # /healthz has to answer every time, not once, and the relay's behaviour tests
+  # run against the live address.
+  relay-check:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &relay-check-code
+          ref: ${{ inputs.sha }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *relay-check-code
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo build --filter=@patch/relay --output-logs=errors-only
+      - name: Check the live relay
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            curl -fsS --max-time 10 https://relay.patchhq.dev/healthz
+            echo
+            sleep 3
+          done
+          # A fresh deploy can answer 500 while Cloudflare rolls its Durable Objects
+          # over (run 51222563394: the same suite passed minutes later). Three tries,
+          # a minute apart; a relay that is really broken still fails all three.
+          for attempt in 1 2 3; do
+            if node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev; then exit 0; fi
+            echo "live relay suite failed (attempt $attempt of 3)"
+            [ "$attempt" -lt 3 ] && sleep 60
+          done
+          exit 1

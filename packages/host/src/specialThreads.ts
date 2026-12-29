@@ -150,7 +150,7 @@ export function ensureSpecialThread(
       todos: [],
       decisions: [],
       lastFiredTodo: null,
-      todosEditedBySurface: false,
+      todosEditedBy: null,
       hiddenNotice: null,
       skillsRun: new Set(),
       goalNotice: null,

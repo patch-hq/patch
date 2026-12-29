@@ -41,7 +41,7 @@ import {
   type RouteInput,
 } from '@patch/wire/control';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, run } from './_common.js';
+import { confirmed, emitJson, emitText, getTransport, run, secretFrom } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { usageLine } from './accountUsageLines.js';
 import { CLI_SETTINGS, type CliEntry } from './settingKeys.js';
@@ -83,16 +83,6 @@ export function acpAccountLines(list: readonly AcpAccountView[] | undefined): st
     (a) =>
       `  ${a.agentId}: ${a.label}${a.last4 ? ` · ends ${a.last4}` : ''}${a.state ? `  [${a.state.state}${'message' in a.state ? `: ${a.state.message}` : ''}]` : ''}  ${a.id}`,
   );
-}
-
-/** A key from `--api-key`, else read from stdin so it stays out of the shell history. */
-async function apiKeyFrom(flag: string | undefined): Promise<string> {
-  if (flag !== undefined) return flag;
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
-  const key = (await rl.question('API key: ')).trim();
-  rl.close();
-  if (key === '') throw new Error('no API key given');
-  return key;
 }
 
 interface ChatGPTSignInStarted {
@@ -550,8 +540,8 @@ export function registerSettingsCommands(program: Command): void {
   accounts
     .command('add <backend>')
     .description('Add a Claude account from a token, or a ChatGPT API key')
-    .option('--token <t>', 'a `claude setup-token` token (claude)')
-    .option('--api-key <k>', 'an OpenAI API key (codex)')
+    .option('--token <t>', 'a `claude setup-token` token (claude); omit it to type or pipe it in')
+    .option('--api-key <k>', 'an OpenAI API key (codex); omit it to type or pipe it in')
     .option('--label <l>', 'a name for it')
     .option('--json', 'JSON output')
     .action(
@@ -562,8 +552,9 @@ export function registerSettingsCommands(program: Command): void {
         await run(opts, async () => {
           const id = backendOf(backend);
           const body = {
-            ...(opts.token ? { token: opts.token } : {}),
-            ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+            ...(opts.apiKey || (id === 'codex' && !opts.token)
+              ? { apiKey: await secretFrom(opts.apiKey, 'API key') }
+              : { token: await secretFrom(opts.token, 'token') }),
             ...(opts.label ? { label: opts.label } : {}),
           };
           const state = await server(opts).post<SharedState>(`/api/accounts/${id}`, body);
@@ -693,14 +684,14 @@ export function registerSettingsCommands(program: Command): void {
   accounts
     .command('connect <backend> <accountId>')
     .description("Replace an account's token")
-    .requiredOption('--token <t>', 'the new token')
+    .option('--token <t>', 'the new token; omit it to type or pipe it in')
     .option('--json', 'JSON output')
-    .action(async (backend: string, accountId: string, opts: CommonOpts & { token: string }) => {
+    .action(async (backend: string, accountId: string, opts: CommonOpts & { token?: string }) => {
       await run(opts, async () => {
         emitJson(
           await server(opts).patch<unknown>(
             `/api/accounts/${backendOf(backend)}/${encodeURIComponent(accountId)}`,
-            { token: opts.token },
+            { token: await secretFrom(opts.token, 'token') },
           ),
         );
       });
@@ -709,9 +700,11 @@ export function registerSettingsCommands(program: Command): void {
   accounts
     .command('disconnect <backend> <accountId>')
     .description('Take an account out of every host’s sequence (it stays listed)')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (backend: string, accountId: string, opts: CommonOpts) => {
+    .action(async (backend: string, accountId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Take ${accountId} out of use on every host?`);
         emitJson(
           await server(opts).post<unknown>(
             `/api/accounts/${backendOf(backend)}/${encodeURIComponent(accountId)}/disconnect`,
@@ -723,9 +716,11 @@ export function registerSettingsCommands(program: Command): void {
   accounts
     .command('remove <backend> <accountId>')
     .description('Remove an account from every host')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (backend: string, accountId: string, opts: CommonOpts) => {
+    .action(async (backend: string, accountId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Remove ${accountId} from every host?`);
         emitJson(
           await server(opts).delete<unknown>(
             `/api/accounts/${backendOf(backend)}/${encodeURIComponent(accountId)}`,
@@ -793,7 +788,7 @@ export function registerSettingsCommands(program: Command): void {
         await run(opts, async () => {
           const state = await acpSignIn(server(opts), {
             agentId,
-            apiKey: await apiKeyFrom(opts.apiKey),
+            apiKey: await secretFrom(opts.apiKey, 'API key'),
             ...(opts.account ? { accountId: opts.account } : {}),
             ...(opts.label ? { label: opts.label } : {}),
           });
@@ -841,9 +836,11 @@ export function registerSettingsCommands(program: Command): void {
   acp
     .command('remove <agentId> <accountId>')
     .description('Remove an ACP account from every host')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (agentId: string, accountId: string, opts: CommonOpts) => {
+    .action(async (agentId: string, accountId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Remove ${accountId} from every host?`);
         const state = await server(opts).delete<SharedState>(
           `/api/accounts/acp/${encodeURIComponent(agentId)}/${encodeURIComponent(accountId)}`,
         );
@@ -874,14 +871,14 @@ export function registerSettingsCommands(program: Command): void {
     });
 
   keys
-    .command('set <keyId> <value>')
-    .description('Set the account key: every host uses it')
+    .command('set <keyId> [value]')
+    .description('Set the account key, used by every host; omit the value to type or pipe it in')
     .option('--json', 'JSON output')
-    .action(async (keyId: string, value: string, opts: CommonOpts) => {
+    .action(async (keyId: string, value: string | undefined, opts: CommonOpts) => {
       await run(opts, async () => {
         const res = await server(opts).put<unknown>(
           `/api/providers/keys/${encodeURIComponent(keyId)}`,
-          { value },
+          { value: await secretFrom(value, 'key') },
         );
         if (opts.json) emitJson(res);
         else emitText(`${keyId}: set`);
@@ -891,9 +888,11 @@ export function registerSettingsCommands(program: Command): void {
   keys
     .command('revoke <keyId>')
     .description('Delete a key from every host')
+    .option('--yes', 'do it without asking')
     .option('--json', 'JSON output')
-    .action(async (keyId: string, opts: CommonOpts) => {
+    .action(async (keyId: string, opts: CommonOpts & { yes?: boolean }) => {
       await run(opts, async () => {
+        await confirmed(opts, () => `Delete the ${keyId} key from every host?`);
         const res = await server(opts).delete<unknown>(
           `/api/providers/keys/${encodeURIComponent(keyId)}`,
         );

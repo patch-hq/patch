@@ -1,6 +1,6 @@
 // The server's address, for codes and commands that must name it (spec/05 § Desktop web bundle).
 import { afterEach, describe, expect, it } from 'vitest';
-import { serverOrigin } from '../lib/serverOrigin.js';
+import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
 
 afterEach(() => {
   delete (window as unknown as { patch?: unknown }).patch;
@@ -14,6 +14,15 @@ describe('serverOrigin', () => {
   it("is the server the shell names when the page is served from the app's own screens", () => {
     (window as unknown as { patch: unknown }).patch = { serverOrigin: 'https://patch.example.com' };
     expect(serverOrigin()).toBe('https://patch.example.com');
+  });
+
+  it("shows a server on this computer by its lasting address, and calls it by the app's door", () => {
+    (window as unknown as { patch: unknown }).patch = {
+      serverOrigin: 'http://127.0.0.1:52001',
+      serverAddress: 'http://127.0.0.1:21001',
+    };
+    expect(serverOrigin()).toBe('http://127.0.0.1:21001');
+    expect(serverUrl('/api/chats')).toBe('http://127.0.0.1:52001/api/chats');
   });
 
   it("is the page's own origin on a shell that still loads the page from the server", () => {

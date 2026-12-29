@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { McpOAuthCredential } from '@patch/wire';
 import { buildAll } from '../src/app.js';
+import { PLAIN_PAGE_CSP } from '../src/http/page-policy.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { McpOAuthOps } from '../src/mcp-oauth.js';
@@ -101,6 +102,8 @@ describe('MCP OAuth sign-in routes', () => {
       );
       expect(back.statusCode).toBe(200);
       expect(back.body).toContain('Signed in');
+      // On the app's origin, and it can show words the other server chose.
+      expect(back.headers).toMatchObject({ 'content-security-policy': PLAIN_PAGE_CSP });
 
       expect((await call('GET', `/api/mcp-oauth/status/${signInId}`)).json()).toEqual({
         status: 'done',

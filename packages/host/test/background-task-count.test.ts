@@ -67,11 +67,13 @@ describe('chat.state carries the running patch_watch count', () => {
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     events.length = 0;
 
-    daemon.watches.start('chat-1', {
-      command: 'sleep 5',
-      description: 'a slow build',
-      timeoutSec: 600,
-    });
+    await daemon.watches
+      .prepare('chat-1', {
+        command: 'sleep 5',
+        description: 'a slow build',
+        timeoutSec: 600,
+      })
+      .run();
     const after = states(events).at(-1);
     expect(after?.backgroundTasks).toBe(1);
 
@@ -85,11 +87,13 @@ describe('chat.state carries the running patch_watch count', () => {
       { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
-    const rec = daemon.watches.start('chat-1', {
-      command: 'sleep 5',
-      description: 'a slow build',
-      timeoutSec: 600,
-    });
+    const rec = await daemon.watches
+      .prepare('chat-1', {
+        command: 'sleep 5',
+        description: 'a slow build',
+        timeoutSec: 600,
+      })
+      .run();
     expect(daemon.watches.list('chat-1').find((r) => r.taskId === rec.taskId)?.status).toBe(
       'running',
     );
@@ -107,11 +111,13 @@ describe('chat.state carries the running patch_watch count', () => {
       { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
-    const rec = daemon.watches.start('chat-1', {
-      command: 'sleep 5',
-      description: 'a slow build',
-      timeoutSec: 600,
-    });
+    const rec = await daemon.watches
+      .prepare('chat-1', {
+        command: 'sleep 5',
+        description: 'a slow build',
+        timeoutSec: 600,
+      })
+      .run();
     daemon.watches.stop('chat-1', rec.taskId);
     expect(daemon.watches.stop('chat-1', rec.taskId)).toBe(false);
   });
@@ -129,9 +135,15 @@ describe('chat.state carries the running patch_watch count', () => {
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build B' });
 
-    daemon.watches.start('chat-1', { command: 'sleep 5', description: 'a', timeoutSec: 600 });
-    daemon.watches.start('chat-2', { command: 'sleep 5', description: 'b1', timeoutSec: 600 });
-    daemon.watches.start('chat-2', { command: 'sleep 5', description: 'b2', timeoutSec: 600 });
+    await daemon.watches
+      .prepare('chat-1', { command: 'sleep 5', description: 'a', timeoutSec: 600 })
+      .run();
+    await daemon.watches
+      .prepare('chat-2', { command: 'sleep 5', description: 'b1', timeoutSec: 600 })
+      .run();
+    await daemon.watches
+      .prepare('chat-2', { command: 'sleep 5', description: 'b2', timeoutSec: 600 })
+      .run();
 
     const chat1State = [...states(events)].reverse().find((s) => s.chatId === 'chat-1');
     const chat2State = [...states(events)].reverse().find((s) => s.chatId === 'chat-2');
@@ -154,11 +166,13 @@ describe('chat.state carries the running patch_watch count', () => {
         .filter((e): e is ChatRunningEvent => e.type === 'chat.running' && e.chatId === 'chat-1')
         .at(-1);
 
-    const rec = daemon.watches.start('chat-1', {
-      command: 'sleep 5',
-      description: 'a slow build',
-      timeoutSec: 600,
-    });
+    const rec = await daemon.watches
+      .prepare('chat-1', {
+        command: 'sleep 5',
+        description: 'a slow build',
+        timeoutSec: 600,
+      })
+      .run();
     expect(lastList()?.items).toEqual([
       expect.objectContaining({
         kind: 'watch',

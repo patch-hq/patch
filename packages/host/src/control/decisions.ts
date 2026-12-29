@@ -13,11 +13,19 @@ import {
   type FeatureOffer,
 } from '@patch/wire';
 import { decide, decisions, offerFeature } from '@patch/wire/control';
-import { artifactIdFor, readViewFile, type PublishArtifact } from '../artifacts.js';
+import {
+  artifactIdFor,
+  pinView,
+  readView,
+  type PinnedView,
+  type PublishArtifact,
+  type ViewFileContent,
+} from '../artifacts.js';
+import { ownFile } from '../chatFiles.js';
 import type { Daemon } from '../chatRunner.js';
 import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { open, type RouteKit } from './kit.js';
 
 export interface DecisionsDeps {
   daemon: Daemon;
@@ -30,7 +38,6 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif
 
 export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: DecisionsDeps): void {
   const { daemon, publishArtifact } = deps;
-  const { limit } = kit;
 
   /** Whether an offerable feature is on already, from the settings this host holds. */
   const featureOn = (feature: FeatureOffer): boolean => {
@@ -46,126 +53,138 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
     return state;
   };
 
-  kit.route(app, decide, async ({ body: { cards }, req }) => {
-    const callerChatId = callerChat(req);
-    limit(`decide:${callerChatId}`);
-    const state = chatOrRefuse(callerChatId);
+  kit.route(
+    app,
+    decide,
+    open(async ({ body: { cards }, req }) => {
+      const callerChatId = callerChat(req);
+      const state = chatOrRefuse(callerChatId);
 
-    // A path ref opens a file in the chat's folder, so it must name one that is there.
-    const root = resolve(state.folder);
-    cards.forEach((card, c) => {
-      for (const ref of card.refs ?? []) {
-        if (ref.path === undefined) continue;
-        const target = resolve(join(root, ref.path));
-        if (target !== root && !target.startsWith(root + sep)) {
-          throw refuse(
-            400,
-            'invalid_input',
-            `card ${c + 1}: ref ${ref.path} is outside the chat folder`,
-          );
+      // A path ref opens a file in the chat's folder, so it must name one that is there.
+      const root = resolve(state.folder);
+      cards.forEach((card, c) => {
+        for (const ref of card.refs ?? []) {
+          if (ref.path === undefined) continue;
+          const target = resolve(join(root, ref.path));
+          if (target !== root && !target.startsWith(root + sep)) {
+            throw refuse(
+              400,
+              'invalid_input',
+              `card ${c + 1}: ref ${ref.path} is outside the chat folder`,
+            );
+          }
+          try {
+            statSync(target);
+          } catch {
+            throw refuse(400, 'invalid_input', `card ${c + 1}: ref ${ref.path} does not exist`);
+          }
         }
-        try {
-          statSync(target);
-        } catch {
-          throw refuse(400, 'invalid_input', `card ${c + 1}: ref ${ref.path} does not exist`);
+      });
+
+      const read = cards.map((card, c) =>
+        (card.images ?? []).map((path) => {
+          let file: PinnedView & ViewFileContent;
+          try {
+            const roots = { ...daemon.chatFileRoots(callerChatId)!, extraRoots: [] };
+            const pinned = ownFile(roots, pinView(roots, path));
+            file = { ...pinned, ...readView(pinned) };
+          } catch (err) {
+            throw refuse(
+              400,
+              'invalid_input',
+              `card ${c + 1}: image ${path}: ${(err as Error).message}`,
+            );
+          }
+          if (file.kind !== 'image' || !file.raw || !IMAGE_TYPES.has(file.raw.contentType)) {
+            throw refuse(
+              400,
+              'invalid_input',
+              `card ${c + 1}: ${path} is not a png, jpeg, webp or gif`,
+            );
+          }
+          return file;
+        }),
+      );
+
+      const published: DecisionImage[][] = [];
+      for (const files of read) {
+        const images: DecisionImage[] = [];
+        for (const file of files) {
+          const name = basename(file.relPath);
+          try {
+            const { url } = await publishArtifact({
+              chatId: callerChatId,
+              // Keyed on the content, so a file rewritten in place gets a new URL and older cards keep theirs.
+              artifactId: artifactIdFor(
+                callerChatId,
+                `decision\u0000${file.relPath}\u0000${createHash('sha256').update(file.raw!.base64).digest('hex')}`,
+              ),
+              title: name,
+              path: file.relPath,
+              raw: file.raw!,
+            });
+            images.push({ url, name });
+          } catch (err) {
+            throw refuse(502, 'decision_image_publish_failed', err);
+          }
         }
+        published.push(images);
       }
-    });
 
-    const read = cards.map((card, c) =>
-      (card.images ?? []).map((path) => {
-        let file: ReturnType<typeof readViewFile>;
-        try {
-          file = readViewFile(state.folder, path, []);
-        } catch (err) {
-          throw refuse(
-            400,
-            'invalid_input',
-            `card ${c + 1}: image ${path}: ${(err as Error).message}`,
-          );
-        }
-        if (file.kind !== 'image' || !file.raw || !IMAGE_TYPES.has(file.raw.contentType)) {
-          throw refuse(
-            400,
-            'invalid_input',
-            `card ${c + 1}: ${path} is not a png, jpeg, webp or gif`,
-          );
-        }
-        return file;
-      }),
-    );
+      const ids = daemon.decisions.post(
+        callerChatId,
+        cards.map((card, i) => ({ card, images: published[i]! })),
+      );
+      app.log.info({ chatId: callerChatId, ids }, 'patch_decide: cards posted');
+      return { ok: true, ids };
+    }),
+  );
 
-    const published: DecisionImage[][] = [];
-    for (const files of read) {
-      const images: DecisionImage[] = [];
-      for (const file of files) {
-        const name = basename(file.relPath);
-        try {
-          const { url } = await publishArtifact({
-            chatId: callerChatId,
-            // Keyed on the content, so a file rewritten in place gets a new URL and older cards keep theirs.
-            artifactId: artifactIdFor(
-              callerChatId,
-              `decision\u0000${file.relPath}\u0000${createHash('sha256').update(file.raw!.base64).digest('hex')}`,
-            ),
-            title: name,
-            path: file.relPath,
-            raw: file.raw!,
-          });
-          images.push({ url, name });
-        } catch (err) {
-          throw refuse(502, 'decision_image_publish_failed', err);
-        }
-      }
-      published.push(images);
-    }
-
-    const ids = daemon.decisions.post(
-      callerChatId,
-      cards.map((card, i) => ({ card, images: published[i]! })),
-    );
-    app.log.info({ chatId: callerChatId, ids }, 'patch_decide: cards posted');
-    return { ok: true, ids };
-  });
-
-  kit.route(app, offerFeature, ({ body: { feature, reason }, req }) => {
-    const callerChatId = callerChat(req);
-    limit(`offer:${callerChatId}`);
-    chatOrRefuse(callerChatId);
-    if (featureOn(feature)) return { ok: true, alreadyOn: true };
-    const [id] = daemon.decisions.post(callerChatId, [
-      {
-        card: {
-          kind: 'yesno',
-          title: FEATURE_OFFERS[feature].title,
-          context: reason,
-          labels: OFFER_LABELS,
+  kit.route(
+    app,
+    offerFeature,
+    open(({ body: { feature, reason }, req }) => {
+      const callerChatId = callerChat(req);
+      chatOrRefuse(callerChatId);
+      if (featureOn(feature)) return { ok: true, alreadyOn: true };
+      const [id] = daemon.decisions.post(callerChatId, [
+        {
+          card: {
+            kind: 'yesno',
+            title: FEATURE_OFFERS[feature].title,
+            context: reason,
+            labels: OFFER_LABELS,
+          },
+          images: [],
+          offer: feature,
         },
-        images: [],
-        offer: feature,
-      },
-    ]);
-    app.log.info({ chatId: callerChatId, feature, id }, 'patch_offer_feature: offer posted');
-    return { ok: true, id };
-  });
+      ]);
+      app.log.info({ chatId: callerChatId, feature, id }, 'patch_offer_feature: offer posted');
+      return { ok: true, id };
+    }),
+  );
 
-  kit.route(app, decisions, async ({ body: { withdraw }, req }) => {
-    const callerChatId = callerChat(req);
-    chatOrRefuse(callerChatId);
-    const notOpen = withdraw?.length ? daemon.decisions.withdraw(callerChatId, withdraw) : [];
-    const list = daemon.decisions
-      .list(callerChatId)
-      .slice(0, 50)
-      .map((d) => ({
-        id: d.id,
-        kind: d.kind as DecisionKind,
-        title: d.title,
-        status: d.status,
-        createdAt: new Date(d.createdAt).toISOString(),
-        ...(d.settledAt !== undefined ? { settledAt: new Date(d.settledAt).toISOString() } : {}),
-        ...(d.answer !== undefined ? { answer: d.answer } : {}),
-        ...(d.items ? { items: d.items } : {}),
-      }));
-    return { decisions: list, ...(notOpen.length > 0 ? { notOpen } : {}) };
-  });
+  kit.route(
+    app,
+    decisions,
+    open(async ({ body: { withdraw }, req }) => {
+      const callerChatId = callerChat(req);
+      chatOrRefuse(callerChatId);
+      const notOpen = withdraw?.length ? daemon.decisions.withdraw(callerChatId, withdraw) : [];
+      const list = daemon.decisions
+        .list(callerChatId)
+        .slice(0, 50)
+        .map((d) => ({
+          id: d.id,
+          kind: d.kind as DecisionKind,
+          title: d.title,
+          status: d.status,
+          createdAt: new Date(d.createdAt).toISOString(),
+          ...(d.settledAt !== undefined ? { settledAt: new Date(d.settledAt).toISOString() } : {}),
+          ...(d.answer !== undefined ? { answer: d.answer } : {}),
+          ...(d.items ? { items: d.items } : {}),
+        }));
+      return { decisions: list, ...(notOpen.length > 0 ? { notOpen } : {}) };
+    }),
+  );
 }

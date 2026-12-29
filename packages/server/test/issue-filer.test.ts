@@ -193,17 +193,24 @@ describe('IssueFiler', () => {
       return json({ number: 9, html_url: 'https://github.com/o/r/issues/9' }, 201);
     });
     const filer = make(f as unknown as typeof fetch);
-    const url = await filer.fileManual({
-      kind: 'manual',
+    const report = {
+      kind: 'manual' as const,
       message: 'Send button dead',
       description: 'tap does nothing, mail me at a@b.co',
       route: 'chat',
-    });
+    };
+    const url = await filer.fileManual(report);
     expect(url).toBe('https://github.com/o/r/issues/9');
     const body = JSON.parse(sent) as { body: string; labels: string[] };
     expect(body.labels).toContain('user-reported');
     expect(body.body).toContain('Send button dead'.slice(0, 4));
     expect(body.body).not.toContain('a@b.co');
+    expect(body.body).toContain('Report a bug button');
+    await filer.fileManual({ ...report, byAgent: true });
+    const agents = JSON.parse(sent) as typeof body;
+    expect(agents.labels).toEqual(['bug', 'agent-reported']);
+    expect(agents.body).toContain('Written by an agent');
+    expect(agents.body).not.toContain('Report a bug button');
   });
 });
 

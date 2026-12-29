@@ -10,22 +10,21 @@
 // not. A page's `nextCursor` is valid only with the same `query`; another is a 400. Every route answers from
 // the database; no host is asked.
 import type { FastifyInstance } from 'fastify';
-import {
-  BulkRequest,
-  CHAT_QUERY_MAX_LIMIT,
-  ChatQueryRequest,
-  voiceAppChatRow,
-  type ChatSection,
-} from '@patch/wire';
+import { BulkRequest, CHAT_QUERY_MAX_LIMIT, ChatQueryRequest, type ChatSection } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
+import type { Permissions } from './permissions/permit.js';
 import type { Registry } from './registry.js';
-import { isVoiceOnly } from './caller/caller.js';
+import { senderOf } from './caller/caller.js';
+import { chatRowSentTo } from './caller/sent.js';
 import { authed, called } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';
 import { parseListParams } from './chat-list-params.js';
 import { QUERY_DEPTH, runQuery } from './chat-query-run.js';
 
-export type ChatQueryRoutesDeps = BulkDeps & { registry: Registry };
+export type ChatQueryRoutesDeps = BulkDeps & {
+  registry: Registry;
+  permissions: Pick<Permissions, 'sees'>;
+};
 
 /** The sections a collapsed sidebar row carries a number for. */
 const COUNTED_SECTIONS = [
@@ -59,7 +58,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const outcome = await runBulk(deps, auth.surfaceId, parsed.data);
+      const outcome = await runBulk(deps, senderOf(auth), parsed.data);
       return reply.code(outcome.status).send(outcome.body);
     }),
   );
@@ -95,12 +94,17 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
         ...(cursor !== undefined ? { cursor } : {}),
       });
       if ('error' in page) return reply.code(400).send({ error: page.error });
-      const { chats, nextCursor } = page;
+      // An agent on a host too old to ask is shown the chats it reaches unasked, so its page may be short.
+      const sees = caller.kind === 'agent' ? await deps.permissions.sees(caller) : () => true;
+      const chats = page.chats.filter(sees);
+      const { nextCursor } = page;
       // `nextOffset` is for clients that page by offset.
-      const nextOffset = nextCursor === null ? null : skip + chats.length;
-      // A voice-only app is shown what its chat list draws and no more (spec/07 § What its credential can do).
-      const shown = isVoiceOnly(caller) ? chats.map(voiceAppChatRow) : chats.map(withMark);
-      return reply.code(200).send({ chats: shown, nextCursor, nextOffset });
+      const nextOffset = nextCursor === null ? null : skip + page.chats.length;
+      const marked = chats.map(withMark);
+      const cut = chatRowSentTo(caller);
+      return reply
+        .code(200)
+        .send({ chats: cut ? marked.map(cut) : marked, nextCursor, nextOffset });
     }),
   );
 }

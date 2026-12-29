@@ -167,6 +167,8 @@ function directCandidate(server: string): Candidate {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(body),
+            // Anyone can list an address, and a redirect would send this on to any host and path.
+            redirect: 'error',
           });
           return { status: res.status, answer: (await res.json()) as unknown };
         } catch (e) {
@@ -248,8 +250,9 @@ export async function joinWithCode(
   );
   const relayUrl = opts.relayUrl.replace(/\/+$/, '');
   const candidates = [
-    ...[...new Set(direct.map((d) => d.server))].map(directCandidate),
+    // First: asking these sends nothing from here to an address someone else listed.
     ...servers.map((s) => relayCandidate({ url: relayUrl, ...s }, opts.bridgePort ?? freePort)),
+    ...[...new Set(direct.map((d) => d.server))].map(directCandidate),
   ].slice(0, MAX_CANDIDATES);
   if (candidates.length === 0) {
     throw new SetupFailure(

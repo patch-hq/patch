@@ -5,7 +5,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Patch — thin coordination layer over Claude Code (monorepo root)",
-  "packageManager": "pnpm@10.29.3",
+  "packageManager": "pnpm@10.29.3+sha512.498e1fb4cca5aa06c1dcf2611e6fafc50972ffe7189998c409e90de74566444298ffe43e6cd2acdc775ba1aa7cc5e092a8b7054c811ba8c5770f84693d33d2dc",
   "scripts": {
     "build": "turbo run build",
     "typecheck": "turbo run typecheck && node scripts/typecheck-tests.mjs",
@@ -18,7 +18,7 @@
     "test:integration": "pnpm --filter @patch/web test:integration",
     "mock-check": "node scripts/mock-check.mjs",
     "test:scripts": "node --import ./scripts/test-isolation/register.mjs --test scripts/*.test.mjs",
-    "// smoke:android": "The SURFACE layer (spec/19-testing.md). Drives the shipped APK on a headless emulator through every tab and the whole new-chat flow, asserting each destination painted and that logcat reports no render loop, crash or ANR. Needs a paired surface JWT: PATCH_SMOKE_CREDENTIAL=$(cat ~/.patch/credential.jwt) pnpm smoke:android --apk <path> --sha <gitSha> --avd Pixel_7. Add --voice-apk <path|url> --server <origin> for the Patch Voice journey (pairs, walks Chats, Settings and a Manager call, then revokes what it paired).",
+    "// smoke:android": "The SURFACE layer (spec/19-testing.md). Drives the shipped APK on a headless emulator through every tab and the whole new-chat flow, asserting each destination painted and that logcat reports no render loop, crash or ANR. Needs a surface credential: PATCH_SMOKE_CREDENTIAL=<jwt> pnpm smoke:android --apk <path> --sha <gitSha> --avd Pixel_7. Add --voice-apk <path|url> --server <origin> for the Patch Voice journey, whose credential must be a signed-in app's, since only an app pairs another (pairs, walks Chats, Settings and a Manager call, then revokes what it paired).",
     "smoke:android": "node scripts/mobile-surface-smoke.mjs",
     "// verify": "THE gate (spec/19-testing.md § Verification) — every test layer that runs unattended, in one command. `pnpm test` stays the fast inner loop; this is what has to be green to release, and the release workflow runs it first.",
     "verify": "node scripts/verify.mjs",
@@ -54,7 +54,7 @@
     "typescript": "^5.7.2"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.14"
   },
   "simple-git-hooks": {
     "pre-commit": "pnpm exec lint-staged",

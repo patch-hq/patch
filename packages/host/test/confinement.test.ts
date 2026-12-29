@@ -2,13 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  PERMISSION_MODES_BY_CONFINEMENT,
-  StartRefused,
-  mayReach,
-  startUnder,
-  type StartingChat,
-} from '../src/chat/confinement.js';
+import { startUnder, type Start, type StartingChat } from '../src/chat/confinement.js';
 import { FolderNotFoundError } from '../src/chat/errors.js';
 import type { SdkPermissionMode } from '../src/chatState.js';
 
@@ -24,226 +18,208 @@ symlinkSync(beneath, join(root, 'way-in'));
 const chat = (over: Partial<StartingChat> = {}): StartingChat => ({
   chatId: 'parent',
   folder: own,
+  model: undefined,
   permissionMode: 'acceptEdits',
   disabledTools: undefined,
   ...over,
 });
 
-const refusal = (run: () => unknown): StartRefused => {
-  try {
-    run();
-  } catch (err) {
-    if (err instanceof StartRefused) return err;
-    throw err;
-  }
-  throw new Error('nothing was refused');
-};
+const actions = ({ needs }: Start): string[] => needs.map((n) => n.action);
 
 describe('startUnder: permission mode', () => {
-  it('orders every mode Patch offers, most confined first', () => {
-    expect(PERMISSION_MODES_BY_CONFINEMENT).toEqual([
-      'plan',
-      'default',
-      'acceptEdits',
-      'auto',
-      'bypassPermissions',
-    ]);
-  });
-
   it("takes the starting chat's mode when the request names none", () => {
-    expect(startUnder('patch_spawn', chat(), {}, false).permissionMode).toBe('acceptEdits');
+    expect(startUnder(chat(), { kind: 'chat' })).toMatchObject({
+      permissionMode: 'acceptEdits',
+      needs: [],
+    });
   });
 
   it.each(['plan', 'default', 'acceptEdits'] as SdkPermissionMode[])(
-    'grants %s, no wider than the starting chat',
-    (mode) => {
-      expect(
-        startUnder('patch_spawn', chat(), { permissionMode: mode }, false).permissionMode,
-      ).toBe(mode);
+    'starts in %s, no wider than the starting chat, unasked',
+    (permissionMode) => {
+      expect(startUnder(chat(), { kind: 'chat', permissionMode })).toMatchObject({
+        permissionMode,
+        needs: [],
+      });
     },
   );
 
   it.each(['auto', 'bypassPermissions'] as SdkPermissionMode[])(
-    'refuses %s, wider than the starting chat, whatever the switch says',
+    'needs leave for %s, wider than the starting chat, naming both modes and the work',
     (mode) => {
-      const err = refusal(() => startUnder('patch_spawn', chat(), { permissionMode: mode }, true));
-      expect(err).toMatchObject({ status: 403, code: 'start_exceeds_parent' });
-      expect(err.message).toContain('patch_spawn');
-      expect(err.message).toContain(`'${mode}'`);
+      const start = startUnder(chat(), { kind: 'chat', permissionMode: mode, prompt: 'go' });
+      expect(start.permissionMode).toBe(mode);
+      expect(start.needs).toEqual([
+        {
+          action: 'start.wider-mode',
+          subject: { kind: 'chat', folder: own, prompt: 'go', ownMode: 'acceptEdits', mode },
+        },
+      ]);
     },
   );
 
+  const CLAUDE = 'claude-opus-5-5';
+  const CODEX = 'openai/gpt-5.5';
+  const GEMINI = 'acp/gemini/default';
+  it.each([
+    // Codex runs commands and edits in the folder unasked in its asking modes; an ACP agent picks what it asks.
+    [CLAUDE, 'default', CODEX, true],
+    [CLAUDE, 'acceptEdits', CODEX, true],
+    [CLAUDE, 'acceptEdits', GEMINI, true],
+    [CODEX, 'default', GEMINI, true],
+    [CLAUDE, 'plan', CODEX, false],
+    [CLAUDE, 'auto', CODEX, false],
+    [CLAUDE, 'bypassPermissions', CODEX, false],
+    [CODEX, 'acceptEdits', CODEX, false],
+    [CODEX, 'acceptEdits', CLAUDE, false],
+  ] as const)('%s in %s starts %s in the same mode; needs leave: %s', (from, mode, to, asks) => {
+    const start = startUnder(chat({ model: from, permissionMode: mode }), {
+      kind: 'subagent',
+      model: to,
+    });
+    expect(start.permissionMode).toBe(mode);
+    expect(actions(start)).toEqual(asks ? ['start.wider-mode'] : []);
+  });
+
   it('fails on a starting chat that carries no mode', () => {
-    expect(() => startUnder('patch_agent', chat({ permissionMode: undefined }), {}, false)).toThrow(
+    expect(() => startUnder(chat({ permissionMode: undefined }), { kind: 'subagent' })).toThrow(
       'carries no permission mode',
     );
   });
 });
 
-describe('startUnder: a watch', () => {
-  it('is refused to a chat in plan mode, which runs no command', () => {
-    const refused = refusal(() =>
-      startUnder('patch_watch', chat({ permissionMode: 'plan' }), {}, true),
-    );
-    expect(refused).toMatchObject({ status: 403, code: 'start_exceeds_parent' });
-    expect(refused.message).toContain("'plan'");
-  });
-
-  it.each(['default', 'acceptEdits', 'auto', 'bypassPermissions'] as SdkPermissionMode[])(
-    'starts for a chat in %s',
-    (permissionMode) => {
-      expect(startUnder('patch_watch', chat({ permissionMode }), {}, false).folder).toBe(own);
+describe('startUnder: a command', () => {
+  it.each(['watch', 'job'] as const)(
+    'as a %s is wider than plan mode, which runs none unasked',
+    (kind) => {
+      const start = startUnder(chat({ permissionMode: 'plan' }), { kind, prompt: 'make' });
+      expect(start.permissionMode).toBe('default');
+      expect(start.needs).toMatchObject([
+        {
+          action: 'start.wider-mode',
+          subject: { ownMode: 'plan', mode: 'default', prompt: 'make' },
+        },
+      ]);
     },
   );
 
-  it.each(['patch_spawn', 'patch_agent'] as const)('%s still starts from plan', (action) => {
-    expect(startUnder(action, chat({ permissionMode: 'plan' }), {}, false).permissionMode).toBe(
-      'plan',
-    );
+  it.each(['default', 'acceptEdits', 'auto', 'bypassPermissions'] as SdkPermissionMode[])(
+    'starts unasked for a chat in %s',
+    (permissionMode) => {
+      expect(startUnder(chat({ permissionMode }), { kind: 'watch' }).needs).toEqual([]);
+    },
+  );
+
+  it.each(['chat', 'subagent'] as const)('a %s still starts from plan', (kind) => {
+    expect(startUnder(chat({ permissionMode: 'plan' }), { kind })).toMatchObject({
+      permissionMode: 'plan',
+      needs: [],
+    });
   });
 });
 
 describe('startUnder: folder', () => {
-  const folderOf = (folder: string | undefined, allowed = false): string =>
-    startUnder('patch_watch', chat(), { folder }, allowed).folder;
+  const inFolder = (folder: string | undefined): Start =>
+    startUnder(chat(), { kind: 'watch', folder });
 
-  it("is the starting chat's folder when the request names none", () => {
-    expect(folderOf(undefined)).toBe(own);
+  it.each([
+    ["the starting chat's when the request names none", undefined, own],
+    ['the folder itself', own, own],
+    ['one beneath it', beneath, beneath],
+    ["a relative one, read from the starting chat's", 'deep/er', beneath],
+    ['a symlink that lands beneath, as the folder it lands on', join(root, 'way-in'), beneath],
+  ])('is free in %s', (_, asked, folder) => {
+    expect(inFolder(asked)).toMatchObject({ folder, pinned: { path: folder }, needs: [] });
   });
 
-  it('grants the folder itself and one beneath it', () => {
-    expect(folderOf(own)).toBe(own);
-    expect(folderOf(beneath)).toBe(beneath);
+  it.each([
+    ['a sibling that only shares a prefix', sibling],
+    ['a relative path out', '../b2'],
+    ['a `..` path out', join(beneath, '..', '..', '..', 'b2')],
+    ['a symlink out', join(own, 'way-out')],
+  ])('needs leave for %s, naming the real folder', (_, asked) => {
+    const start = inFolder(asked);
+    expect(start.folder).toBe(sibling);
+    expect(start.needs).toEqual([
+      { action: 'start.outside-folder', subject: { kind: 'watch', folder: sibling } },
+    ]);
   });
 
-  it("reads a relative folder from the starting chat's", () => {
-    expect(folderOf('deep/er')).toBe(beneath);
-    expect(refusal(() => folderOf('..')).code).toBe('agents_control_chats_off');
-  });
-
-  it('grants a symlink that lands beneath, as the folder it lands on', () => {
-    expect(folderOf(join(root, 'way-in'))).toBe(beneath);
-  });
-
-  it('refuses a sibling that only shares a prefix', () => {
-    expect(refusal(() => folderOf(sibling)).code).toBe('agents_control_chats_off');
-  });
-
-  it('refuses a `..` path and a symlink that leave the folder', () => {
-    expect(refusal(() => folderOf(join(beneath, '..', '..', '..', 'b2'))).code).toBe(
-      'agents_control_chats_off',
-    );
-    expect(refusal(() => folderOf(join(own, 'way-out'))).code).toBe('agents_control_chats_off');
-  });
-
-  it('names the action and the setting a person turns on', () => {
-    const err = refusal(() => folderOf(sibling));
-    expect(err.status).toBe(403);
-    expect(err.message).toContain('patch_watch');
-    expect(err.message).toContain('needs a person to turn on Settings → Agent');
-  });
-
-  it('grants a folder outside once the switch is on', () => {
-    expect(folderOf(sibling, true)).toBe(sibling);
-    expect(folderOf(join(own, 'way-out'), true)).toBe(sibling);
-  });
-
-  it('says a missing folder is missing, switch or no switch', () => {
-    expect(() => folderOf(join(own, 'nowhere'))).toThrow(FolderNotFoundError);
-    expect(() => folderOf(join(root, 'nowhere'), true)).toThrow(FolderNotFoundError);
+  it('says a missing folder is missing', () => {
+    expect(() => inFolder(join(own, 'nowhere'))).toThrow(FolderNotFoundError);
+    expect(() => inFolder(join(root, 'nowhere'))).toThrow(FolderNotFoundError);
   });
 });
 
 describe('startUnder: another computer', () => {
-  it("passes the folder as named and leaves the switch to the server, still under the chat's mode", () => {
-    const request = { folder: '/somewhere/else', onAnotherHost: true };
-    expect(startUnder('patch_spawn', chat(), request, false)).toEqual({
+  it('needs leave, and passes the folder as named: only that computer can look at it', () => {
+    const start = startUnder(chat(), { kind: 'chat', folder: '/somewhere/else', computer: 'd2' });
+    expect(start).toEqual({
       permissionMode: 'acceptEdits',
       folder: '/somewhere/else',
       disallowedTools: [],
+      needs: [
+        {
+          action: 'start.other-computer',
+          subject: { kind: 'chat', folder: '/somewhere/else', computer: 'd2' },
+        },
+      ],
     });
-    expect(
-      refusal(() => startUnder('patch_spawn', chat(), { ...request, permissionMode: 'auto' }, true))
-        .code,
-    ).toBe('start_exceeds_parent');
   });
 
   it('fails without a folder', () => {
-    expect(() => startUnder('patch_spawn', chat(), { onAnotherHost: true }, true)).toThrow(
-      'names its folder',
-    );
+    expect(() => startUnder(chat(), { kind: 'chat', computer: 'd2' })).toThrow('names its folder');
   });
 });
 
 describe('startUnder: switched-off tools', () => {
   it('is empty when nothing is switched off', () => {
-    expect(startUnder('patch_agent', chat(), {}, false).disallowedTools).toEqual([]);
+    expect(startUnder(chat(), { kind: 'subagent' }).disallowedTools).toEqual([]);
   });
 
-  it("joins the chat's own, what was withheld from it, and what the request adds, once each", () => {
-    const parent = chat({
-      disabledTools: ['Bash', 'mcp__patch__patch_notify'],
-      subagent: { parentChatId: 'grandparent', label: 'a', disallowedTools: ['WebFetch', 'Bash'] },
-    });
+  it("joins the chat's own and what the request adds, once each", () => {
+    const parent = chat({ disabledTools: ['Bash', 'WebFetch'] });
     expect(
-      startUnder('patch_agent', parent, { disallowedTools: ['Edit', 'WebFetch'] }, false)
+      startUnder(parent, { kind: 'subagent', disallowedTools: ['Edit', 'WebFetch'] })
         .disallowedTools,
-    ).toEqual(['Bash', 'mcp__patch__patch_notify', 'WebFetch', 'Edit']);
+    ).toEqual(['Bash', 'WebFetch', 'Edit']);
   });
 });
 
-describe('startUnder: hidden', () => {
-  it('refuses a hidden start, whatever the switch says', () => {
-    const err = refusal(() => startUnder('patch_spawn', chat(), { hidden: true }, true));
-    expect(err).toMatchObject({ status: 403, code: 'start_exceeds_parent' });
-    expect(err.message).toContain('patch_spawn');
+describe('startUnder: hidden, a sub-agent, and several at once', () => {
+  it('needs leave to start a hidden chat', () => {
+    expect(actions(startUnder(chat(), { kind: 'chat', hidden: true }))).toEqual(['start.hidden']);
+    expect(actions(startUnder(chat(), { kind: 'chat', hidden: false }))).toEqual([]);
   });
 
-  it('grants a start that is not hidden', () => {
-    expect(startUnder('patch_spawn', chat(), { hidden: false }, false).folder).toBe(own);
-  });
-});
-
-describe('mayReach', () => {
-  const chats = new Map(
-    [
-      { chatId: 'parent' },
-      { chatId: 'me', spawnedByChatId: 'parent' },
-      { chatId: 'child', spawnedByChatId: 'me' },
-      { chatId: 'sub', subagent: { parentChatId: 'me', label: 's' } },
-      { chatId: 'grandchild', spawnedByChatId: 'child' },
-      { chatId: 'stranger' },
-    ].map((c) => [c.chatId, c]),
-  );
-  const reach = (from: string, to: string, switchOn = false): boolean =>
-    mayReach(from, to, chats, switchOn);
-
-  it('reaches itself, what it started and what started it, one step each way', () => {
-    for (const to of ['me', 'parent', 'child', 'sub']) expect(reach('me', to)).toBe(true);
-    expect(reach('sub', 'me')).toBe(true);
+  it('a sub-agent needs leave to start a chat or a sub-agent, and none for a watch', () => {
+    const sub = chat({ subagent: { parentChatId: 'grandparent', label: 'a' } });
+    expect(startUnder(sub, { kind: 'chat', name: 'n' }).needs).toEqual([
+      { action: 'start.chat', subject: { kind: 'chat', folder: own, name: 'n' } },
+    ]);
+    expect(actions(startUnder(sub, { kind: 'subagent' }))).toEqual(['start.chat']);
+    expect(actions(startUnder(sub, { kind: 'watch' }))).toEqual([]);
   });
 
-  it('reaches no other chat: a stranger, a sibling, a grandchild, or one this host does not hold', () => {
-    for (const [from, to] of [
-      ['me', 'stranger'],
-      ['child', 'sub'],
-      ['me', 'grandchild'],
-      ['parent', 'child'],
-      ['me', 'elsewhere'],
-      ['elsewhere', 'me'],
-    ] as const) {
-      expect(reach(from, to)).toBe(false);
-    }
+  it('says which model and account a start names, on every card it needs', () => {
+    const { needs } = startUnder(chat(), {
+      kind: 'chat',
+      folder: sibling,
+      hidden: true,
+      model: 'm',
+      preferredAccountId: 'a1',
+    });
+    expect(needs.map((n) => n.action)).toEqual(['start.outside-folder', 'start.hidden']);
+    for (const { subject } of needs) expect(subject).toMatchObject({ model: 'm', account: 'a1' });
   });
 
-  it('reaches any chat once the switch is on', () => {
-    expect(reach('me', 'stranger', true)).toBe(true);
-    expect(reach('me', 'elsewhere', true)).toBe(true);
-  });
-
-  it('reads the two chats named and no others', () => {
-    const read: string[] = [];
-    mayReach('me', 'stranger', { get: (id) => (read.push(id), chats.get(id)) }, false);
-    expect(read.sort()).toEqual(['me', 'stranger']);
+  it('states everything one request needs, for one card', () => {
+    const start = startUnder(chat(), {
+      kind: 'chat',
+      folder: sibling,
+      permissionMode: 'bypassPermissions',
+      hidden: true,
+    });
+    expect(actions(start)).toEqual(['start.outside-folder', 'start.wider-mode', 'start.hidden']);
   });
 });

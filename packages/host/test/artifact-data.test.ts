@@ -1,7 +1,7 @@
 // spec/14 § Artifacts — Live data: the host follows the JSON file a page was published with.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ArtifactDataFollower, readArtifactData } from '../src/artifactData.js';
@@ -12,7 +12,7 @@ describe('ArtifactDataFollower', () => {
   let open: ArtifactDataFollower[] = [];
   const serverApi = vi.fn();
   const error = vi.fn();
-  const roots = () => ({ folder: dir, extraRoots: [] });
+  const roots = () => ({ folder: dir, extraRoots: [], barred: () => false });
   const page = () => ({ chatId: 'c1', artifactId: 'a1', absPath: file });
   const sent = () =>
     serverApi.mock.calls.map(([c]) => (c as { body: { data: unknown } }).body.data);
@@ -21,6 +21,7 @@ describe('ArtifactDataFollower', () => {
       file: join(dir, 'kept.json'),
       rootsOf: roots,
       serverApi,
+      changing: () => undefined,
       logger: { error },
       pollMs: 20,
       retryMs: 60,
@@ -85,7 +86,9 @@ describe('ArtifactDataFollower', () => {
     write('{"n":');
     const bodies = () => serverApi.mock.calls.map(([c]) => (c as { body: object }).body);
     await vi.waitFor(() =>
-      expect(bodies().at(-1)).toEqual({ broken: expect.stringMatching(/not valid JSON/) }),
+      expect(bodies().at(-1)).toEqual({
+        broken: expect.stringMatching(/\.json is not valid JSON$/),
+      }),
     );
     await new Promise((r) => setTimeout(r, 150));
     expect(bodies()).toHaveLength(2);
@@ -94,7 +97,12 @@ describe('ArtifactDataFollower', () => {
   });
 
   it('refuses a file outside the chat, of another kind, or that holds no object', () => {
-    expect(() => readArtifactData(roots(), '../x.json')).toThrow(/must resolve inside/);
+    const outside = `${dir}-beside.json`;
+    writeFileSync(outside, '{}');
+    expect(() => readArtifactData(roots(), outside)).toThrow(/must resolve inside/);
+    symlinkSync(outside, join(dir, 'link.json'));
+    expect(() => readArtifactData(roots(), 'link.json')).toThrow(/must resolve inside/);
+    rmSync(outside);
     writeFileSync(join(dir, 'a.txt'), '{}');
     expect(() => readArtifactData(roots(), 'a.txt')).toThrow(/\.json/);
     write('3');

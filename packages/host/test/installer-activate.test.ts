@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SandboxProvisionError } from '@patch/wire/user-namespaces';
 import { EXIT, InstallerError } from '../src/installer/exitCodes.js';
 import { runInstaller } from '../src/installer/main.js';
 import { ServiceRegistrationError, type ServiceOps } from '../src/installer/service/index.js';
@@ -59,6 +60,7 @@ function run(
     selfCheck?: InstallerContext['selfCheck'];
     env?: NodeJS.ProcessEnv;
     argv?: string[];
+    provisionSandbox?: InstallerContext['provisionSandbox'];
   } = {},
 ) {
   const steps: string[] = [];
@@ -88,7 +90,7 @@ function run(
     arch: 'x64',
     uid: 501,
     serviceOps: ops,
-    provisionSandbox: async () => undefined,
+    provisionSandbox: over.provisionSandbox ?? (async () => undefined),
     runStatePollMs: 1,
     selfCheck:
       over.selfCheck ??
@@ -219,6 +221,19 @@ describe('the steps after the update has taken', () => {
     const tasks = readRecord(patchHome, () => undefined).tasks ?? {};
     expect(Object.values(tasks).every((t) => t.ok)).toBe(true);
     expect(existsSync(join(home, '.claude', 'skills', 'patch-cli', 'SKILL.md'))).toBe(true);
+  });
+
+  it('an update provisions both sandboxes, and one it cannot is reported with its commands', async () => {
+    const { res, err } = await run({
+      provisionSandbox: async (which) => {
+        if (which === 'browser') throw new SandboxProvisionError('userns', ['sudo grant-it'], 'no');
+      },
+    });
+    expect(res.code).toBe(EXIT.ok);
+    expect(err).toContain('sudo grant-it');
+    const tasks = readRecord(patchHome, () => undefined).tasks ?? {};
+    expect(tasks['sandbox']?.ok).toBe(true);
+    expect(tasks['browser-sandbox']?.ok).toBe(false);
   });
 
   it('--post-only runs them alone: no check, no unit, no restart', async () => {

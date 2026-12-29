@@ -14,6 +14,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { chatToken } from '../src/control/caller.js';
+import { testGate } from './helpers/gate.js';
 import { testControlDeps, testChatToken, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
@@ -474,7 +475,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   // (omitted) — this test flips every one of those `!== undefined` spreads to
   // its TRUE side in one pass, so each tool's mcp.ts wrapper gets both branch
   // arms covered.
-  it('every optional tool argument, set: limit/fromSeq/archived/voicePrefix/localId/name/prompt/at/notAfter/filter/at/notAfter', async () => {
+  it('every optional tool argument, set: limit/fromSeq/archived/localId/name/prompt/at/notAfter/filter/at/notAfter', async () => {
     const peeked = (await client.callTool({
       name: 'patch_peek',
       arguments: { chatId: 'caller-1', limit: 5 },
@@ -495,7 +496,6 @@ describe('patch-tools MCP server — full client round-trip', () => {
       arguments: {
         chatId: namedChatId,
         message: 'hi',
-        voicePrefix: '[voice] ',
         localId: 'send-to-loc-1',
       },
     })) as { content: { text: string }[] };
@@ -676,12 +676,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
         jobs,
         getActivity: async (
           callerChatId,
-          since,
-          until,
-          messagesCursor,
-          limit,
-          includeSessions,
-          sessionsCursor,
+          { since, until, messagesCursor, limit, includeSessions, sessionsCursor },
         ) => {
           calls.push({ callerChatId, since, until, messagesCursor, limit });
           sessionCalls.push({ includeSessions, sessionsCursor });
@@ -1008,6 +1003,7 @@ describe('screen tools — full MCP round-trip through the shared screens reques
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
+        gate: testGate('approve'),
         jobs: new MemoryJobsStore(),
         screens: async (req) => {
           asked.push(req);

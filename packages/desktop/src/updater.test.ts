@@ -13,7 +13,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { testSigner, type TestSigner } from './test-release';
 import {
+  APP_DESCRIPTION,
   downloadVerifiedUpdate,
+  fetchReleaseFile,
+  type Fetch,
   fetchRelease,
   diagnoseUpdater,
   conciseReason,
@@ -746,6 +749,18 @@ test('a failed check while a build is being fetched leaves the banner quiet', ()
 // --- the app's own update: installed only when the signed release vouches for it ----
 
 const ZIP = 'Patch-1.1.50-arm64-mac.zip';
+/** The files of a release that carries this app. */
+const carrying = (version: string, file = ZIP): Record<string, string> => ({
+  [ZIP]: 'the app',
+  [APP_DESCRIPTION]: JSON.stringify({ version, file }),
+});
+const buffers = (files: Record<string, string>): Record<string, Buffer> =>
+  Object.fromEntries(Object.entries(files).map(([name, body]) => [name, Buffer.from(body)]));
+/** What a server gives of release 1.1.60 when the app it carries is `version`. */
+const release = async (signer: TestSigner, version: string, file = ZIP) => ({
+  ...buffers(carrying(version, file)),
+  ...(await signer.sign('1.1.60', carrying(version, file))),
+});
 
 /** One attempt to update the app running `running` from a server answering with `served`. */
 async function attempt(
@@ -756,12 +771,13 @@ async function attempt(
 ) {
   const file = join(mkdtempSync(join(tmpdir(), 'patch-update-')), ZIP);
   let downloads = 0;
+  const get: Fetch = async (url) => {
+    const body = served[new URL(url).pathname.replace('/api/desktop/', '')];
+    return body ? new Response(body) : new Response('no', { status: 404 });
+  };
   const outcome = downloadVerifiedUpdate({
-    release: () =>
-      fetchRelease('https://patch.example', signer.verifier, async (url) => {
-        const body = served[new URL(url).pathname.replace('/api/desktop/', '')];
-        return body ? new Response(body) : new Response('no', { status: 404 });
-      }),
+    release: () => fetchRelease('https://patch.example', signer.verifier, get),
+    description: () => fetchReleaseFile('https://patch.example', APP_DESCRIPTION, get),
     verifier: signer.verifier,
     running,
     download: async () => {
@@ -775,47 +791,54 @@ async function attempt(
 
 test('a downloaded app update the signed release names is the one handed on to install', async () => {
   const signer = testSigner();
-  const run = await attempt(signer, await signer.sign('1.1.50', { [ZIP]: 'the app' }), 'the app');
+  const run = await attempt(signer, await release(signer, '1.1.50'), 'the app');
   assert.equal(await run.outcome, run.file);
   assert.ok(existsSync(run.file));
 });
 
 test('a downloaded app update that is not the file the release signed is refused and deleted', async () => {
   const signer = testSigner();
-  const run = await attempt(signer, await signer.sign('1.1.50', { [ZIP]: 'the app' }), 'tampered');
-  await assert.rejects(run.outcome, new RegExp(`${ZIP} does not match release 1\\.1\\.50`));
+  const run = await attempt(signer, await release(signer, '1.1.50'), 'tampered');
+  await assert.rejects(run.outcome, new RegExp(`${ZIP} does not match release 1\\.1\\.60`));
   assert.ok(!existsSync(run.file));
 });
 
-test('an app update the release does not name is refused and deleted', async () => {
+test('a file that is not the app the release describes is refused and deleted', async () => {
   const signer = testSigner();
-  const run = await attempt(signer, await signer.sign('1.1.50', { 'other.zip': 'x' }), 'x');
-  await assert.rejects(run.outcome, new RegExp(`does not include ${ZIP}`));
+  const run = await attempt(signer, await release(signer, '1.1.50', 'other.zip'), 'the app');
+  await assert.rejects(run.outcome, /the release's app is other\.zip/);
   assert.ok(!existsSync(run.file));
 });
 
 for (const [what, version] of [
-  ['older', '1.1.41'],
-  ['the same', '1.1.42'],
+  ['older than', '1.1.41'],
+  ['the same as', '1.1.42'],
 ] as const) {
-  test(`a release ${what} as the running app is refused before anything is downloaded`, async () => {
+  test(`a newer release whose app is ${what} the running one is refused before anything is downloaded`, async () => {
     const signer = testSigner();
-    const run = await attempt(signer, await signer.sign(version, { [ZIP]: 'the app' }), 'the app');
+    const run = await attempt(signer, await release(signer, version), 'the app');
     await assert.rejects(run.outcome, /is not newer than the running 1\.1\.42/);
     assert.equal(run.downloads(), 0);
   });
 }
 
+test('a version the release did not sign is refused before anything is downloaded', async () => {
+  const signer = testSigner();
+  const claimed = { ...(await release(signer, '1.1.38')), ...buffers(carrying('9.9.9')) };
+  const run = await attempt(signer, claimed, 'the app');
+  await assert.rejects(run.outcome, new RegExp(`${APP_DESCRIPTION} does not match release`));
+  assert.equal(run.downloads(), 0);
+});
+
 test('a release signed by any other key is refused before anything is downloaded', async () => {
-  const served = await testSigner().sign('1.1.50', { [ZIP]: 'the app' });
-  const run = await attempt(testSigner(), served, 'the app');
+  const run = await attempt(testSigner(), await release(testSigner(), '1.1.50'), 'the app');
   await assert.rejects(run.outcome, /not signed by the Patch release key/);
   assert.equal(run.downloads(), 0);
 });
 
 test('a server with no release.json, or no signature for it, gives no app update', async () => {
   const signer = testSigner();
-  const signed = await signer.sign('1.1.50', { [ZIP]: 'the app' });
+  const signed = await release(signer, '1.1.50');
   const none = await attempt(signer, {}, 'the app');
   await assert.rejects(none.outcome, /answered 404 for release\.json.*cannot be verified/);
   const unsigned = await attempt(signer, { 'release.json': signed['release.json']! }, 'the app');

@@ -151,4 +151,27 @@ describe('ErrorToasts', () => {
     useUiStore.getState().clearTransientToasts();
     expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['Host offline']);
   });
+
+  it('the notice for a replaced draft keeps all of its text, says Put back not Retry, stays until dismissed, and puts the text back', () => {
+    vi.useFakeTimers();
+    render(<ErrorToasts />);
+    const long = 'a long draft that was replaced by a newer edit. '.repeat(40).trim();
+    const putBack = vi.fn();
+    push(() =>
+      useUiStore.getState().pushError(testTitle('Draft replaced by a newer edit'), {
+        detail: long,
+        action: { label: 'Put back', run: putBack },
+      }),
+    );
+    act(() => void vi.advanceTimersByTime(TOAST_TTL_MS * 20));
+    // Still there, with every word of it in the page (a click opens what the six lines cut).
+    expect(screen.getByTestId('toast-detail').textContent).toBe(long);
+    expect(screen.getByTestId('toast-detail').getAttribute('data-open')).toBe('false');
+    fireEvent.click(screen.getByTestId('toast-detail'));
+    expect(screen.getByTestId('toast-detail').getAttribute('data-open')).toBe('true');
+    expect(screen.queryByText('Retry')).toBeNull();
+    fireEvent.click(screen.getByText('Put back'));
+    expect(putBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('toast')).toBeNull();
+  });
 });

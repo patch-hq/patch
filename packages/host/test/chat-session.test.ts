@@ -14,6 +14,7 @@ import {
   ChatSession,
   IDLE_CLOSE_MS,
   MAX_OUTPUT_BYTES,
+  NEVER_RUN,
   TOKEN_EXPIRY_MARGIN_MS,
   type SessionObserver,
 } from '../src/session/ChatSession.js';
@@ -30,6 +31,7 @@ class FakeProvider implements ProviderSession {
   bytes = 0;
   cancellable = true;
   takes: Takes = { steer: true, afterTurn: true };
+  given = new Set<string>();
   onEvent(h: (e: SessionEvent) => void): void {
     this.handler = h;
   }
@@ -50,7 +52,9 @@ class FakeProvider implements ProviderSession {
     this.settledTimes++;
     order.push('markSettled');
   }
+  interrupted = 0;
   interrupt(): Promise<void> {
+    this.interrupted++;
     return Promise.resolve();
   }
   readonly applied: LiveSettings[] = [];
@@ -100,6 +104,7 @@ const baseSpec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  restricted: false,
   controlContract: 2,
 };
 
@@ -108,6 +113,7 @@ function harness(
   over: {
     expiresAt?: number;
     idleCloseMs?: number;
+    stopGraceMs?: number;
     keepWarm?: boolean;
     ledgerPath?: string;
     live?: () => LiveSettings;
@@ -134,7 +140,7 @@ function harness(
   };
   let deaths = 0;
   const observer: SessionObserver = {
-    started: (e) => calls.started.push(e.localId),
+    started: (e) => void calls.started.push(e.localId),
     output: () => undefined,
     settle: () => {
       deaths = 0;
@@ -189,6 +195,7 @@ function harness(
     now: () => now,
     keepWarm: () => over.keepWarm ?? true,
     ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
+    ...(over.stopGraceMs !== undefined ? { stopGraceMs: over.stopGraceMs } : {}),
   });
   return {
     ledger,
@@ -265,6 +272,7 @@ describe('spec hash', () => {
     fork: undefined,
     settingSources: ['user'],
     effort: 'low',
+    restricted: false,
     controlContract: 2,
   };
   it('is the same for the same spec whatever the order of its lists', () => {
@@ -272,6 +280,7 @@ describe('spec hash', () => {
   });
   it.each([
     ['cwd', { cwd: '/other' }],
+    ['restricted', { restricted: true }],
     ['account', { accountId: 'b' }],
     ['disabled tools', { disabledTools: ['x'] }],
     ['system prompt', { systemPrompt: 'q' }],
@@ -438,6 +447,18 @@ describe('ChatSession', () => {
     expect(h.ledger.in('started').map((e) => e.localId)).toEqual(['a']);
   });
 
+  it('stop withdraws a message the agent would not give back once its process is ended', async () => {
+    const h = harness({ stopGraceMs: 5 });
+    await h.session.send({ localId: 'a', content: '1' });
+    const p = h.procs[0]!;
+    p.cancellable = false;
+    p.stop = () => new Promise<void>(() => undefined);
+    const withdrawn = await h.session.stop();
+    expect(p.closed).toBe(true);
+    expect(withdrawn.map((e) => e.localId)).toEqual(['a']);
+    expect(h.session.owes()).toBe(false);
+  });
+
   it('cancel refuses a message the agent already started', async () => {
     const h = harness();
     await h.session.send({ localId: 'a', content: '1' });
@@ -459,13 +480,22 @@ describe('ChatSession', () => {
     expect(h.procs[1]!.sent.some((m) => m.uuid === uuidOf('a'))).toBe(false);
   });
 
-  it('after a crash, sends again what the provider never named a session for, under the same uuid', async () => {
+  it('after a crash, sends again what the provider never named a session for, under a new uuid', async () => {
     const h = harness();
     await h.session.send({ localId: 'a', content: '1' });
     h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
     h.procs[0]!.crash();
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
-    expect(h.procs[1]!.sent.map((m) => [m.localId, m.uuid])).toEqual([['a', uuidOf('a')]]);
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['a']);
+    expect(h.procs[1]!.sent[0]!.uuid).not.toBe(uuidOf('a'));
+  });
+
+  it('a message the agent says it is done with, having never begun it, has failed', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.emit({ type: 'completed', uuid: uuidOf('a') });
+    await vi.waitFor(() => expect(h.calls.failed).toEqual([NEVER_RUN]));
+    expect(h.ledger.in('handed', 'started')).toEqual([]);
   });
 
   it('a failure that is only the process having been killed is carried on by a new process, not reported', async () => {
@@ -591,6 +621,18 @@ describe('ChatSession', () => {
     expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
   });
 
+  it('cuts a turn short for a "now" that needs a differently started process', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.wantSpec({ ...baseSpec, restricted: true });
+    const next = h.session.send({ localId: 'n', content: 'now' }, 'now');
+    await vi.waitFor(() => expect(h.procs[0]!.interrupted).toBe(1));
+    work(h.procs[0]!, 'a');
+    h.procs[0]!.emit({ type: 'idle' });
+    await next;
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['n']);
+  });
+
   it('withdraws the messages that asked for a process that could not start, and says why', async () => {
     const h = harness();
     const failing = new ChatSession({
@@ -693,6 +735,32 @@ describe('resuming after a restart', () => {
     await h.session.resume({ provider: survivor, spec: baseSpec, live: {} });
     expect(survivor.sent.map((m) => m.uuid)).toEqual([uuidOf('a')]);
     expect(h.session.state).toBe('busy');
+  });
+
+  it('hands a surviving process again only what its record does not show it was given', async () => {
+    const h = harness();
+    for (const id of ['a', 'b']) {
+      h.ledger.accept({ localId: id, uuid: uuidOf(id), mode: 'normal', content: id });
+      h.ledger.advance(uuidOf(id), 'handed');
+    }
+    const survivor = new FakeProvider();
+    survivor.given.add(uuidOf('a'));
+    await h.session.resume({ provider: survivor, spec: baseSpec, live: {} });
+    expect(survivor.sent.map((m) => m.uuid)).toEqual([uuidOf('b')]);
+    expect(h.ledger.in('handed').map((e) => e.localId)).toEqual(['a', 'b']);
+  });
+
+  it('starts a new process for what is owed when the idle survivor was started differently', async () => {
+    const h = harness();
+    h.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
+    const survivor = new FakeProvider();
+    await h.session.takeOver(async () => ({
+      provider: survivor,
+      spec: { ...baseSpec, controlContract: 1 },
+      live: {},
+    }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect([survivor.closed, h.procs.length, h.session.state]).toEqual([true, 1, 'busy']);
   });
 
   const leftByLastHost = (): string => {

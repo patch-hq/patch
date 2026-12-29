@@ -19,7 +19,16 @@ import { goHome } from '../../src/lib/goBack';
 import { parseSeqParam } from '../../src/lib/chatJump';
 import { useChatFind } from '../../src/components/chat/useChatFind';
 import { useChatOpen } from '../../src/components/chat/useChatOpen';
-import { useChatLookup, useChatStore, useReadEverything, type Subject } from '@patch/client';
+import {
+  deckOpen,
+  shownCards,
+  useChatLookup,
+  useChatStore,
+  useDeckStore,
+  useReadEverything,
+  waitingCards,
+  type Subject,
+} from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
 import { useReadAloud } from '../../src/lib/readAloud';
 import { useVoiceStore } from '../../src/stores/voiceStore';
@@ -69,7 +78,12 @@ function ChatTab(): React.ReactElement {
   const router = useRouter();
   // `seq`: opened from a search hit (spec/03 § Chat search), land on that message. `justCreated`: the reveal
   // `newChatRoute` sends us into straight off the send that made this chat exist.
-  const params = useLocalSearchParams<{ chatId: string; seq?: string; justCreated?: string }>();
+  const params = useLocalSearchParams<{
+    chatId: string;
+    seq?: string;
+    justCreated?: string;
+    card?: string;
+  }>();
   const chatId = params.chatId;
   const row = useChatStore((s) => s.chats[chatId]);
   useLeaveWhenArchivedElsewhere(chatId, router, '/(tabs)/chats');
@@ -81,23 +95,42 @@ function ChatTab(): React.ReactElement {
     React.useCallback(() => {
       if (!inFront) return;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        // An open card folds first.
+        const deck = useDeckStore.getState();
+        if (deckOpen(deck.decks[chatId], shownCards(chatId))) {
+          deck.fold(chatId);
+          return true;
+        }
         goHome(routerRef.current);
         return true;
       });
       return () => sub.remove();
-    }, [inFront]),
+    }, [inFront, chatId]),
   );
+  // A notification, the bell or the Inbox opened this chat on a card. The param is cleared once taken, so
+  // the same link followed again is a new param and opens the card again.
+  const openedCard = params.card;
+  React.useEffect(() => {
+    if (!openedCard) return;
+    useDeckStore.getState().openCard(chatId, openedCard);
+    routerRef.current.setParams({ card: undefined });
+  }, [chatId, openedCard]);
 
   useChatOpen(chatId, row, inFront);
   const transcript = useTranscriptRows(chatId, row);
   // A live call reads the replies itself; a second reader would talk over it.
   const callLive = useVoiceStore((s) => s.activeSession !== null);
   useReadEverything(useReadAloud, chatId, transcript.timeline, callLive || !inFront);
+  const waiting = React.useMemo(
+    () => waitingCards(row, transcript.timeline),
+    [row, transcript.timeline],
+  );
   const scroll = useTranscriptScroll({
     chatId,
     timeline: transcript.timeline,
     invertedRows: transcript.invertedRows,
     targetSeq: parseSeqParam(params.seq),
+    waiting,
     justCreated: params.justCreated === '1',
   });
   // Paging reshapes what sits below the turn: keep the turn the user is paging in view, not the newest end.
@@ -110,7 +143,7 @@ function ChatTab(): React.ReactElement {
     },
     [pageAttempt, jumpToSeq],
   );
-  const status = useChatStatus(chatId, row, scroll.goToNewest);
+  const status = useChatStatus(chatId, row);
   const find = useChatFind(chatId, transcript.timeline, scroll.jumpToSeq);
 
   // The AI-generated name; until it lands, the folder basename, then "New chat" (spec/04 § Name).
@@ -125,7 +158,7 @@ function ChatTab(): React.ReactElement {
         {find.open ? <ChatFindBar {...find.barProps} /> : null}
         <ChatStatus chatId={chatId} status={status} />
         <SubscribedRows chatId={chatId} />
-        {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}
+        {/* Android's root frame pads for the keyboard (RootFrame), so only iOS pads here (spec/15 § Composer). */}
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}

@@ -51,7 +51,7 @@ export async function readRecording(
     const words = await transcribeReading(reading);
     return capture.outcome(tail ? joinWords(tail.prefix, words) : words);
   } catch (e) {
-    return { kind: 'failed', reading: readingOf(clip), reason: (e as Error).message };
+    return { kind: 'failed', reading: readingOf(clip), reason: (e as Error).message, cause: e };
   }
 }
 

@@ -704,6 +704,17 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
   return backend;
 }
 
+/** The message uuids each fake's sessions hold, by session id: what a resumed process reads in its transcript. */
+const heldBySession = new WeakMap<object, Map<string, Set<string>>>();
+
+function heldIn(backend: object, sessionId: string): Set<string> {
+  const sessions = heldBySession.get(backend) ?? new Map<string, Set<string>>();
+  heldBySession.set(backend, sessions);
+  const held = sessions.get(sessionId) ?? new Set<string>();
+  sessions.set(sessionId, held);
+  return held;
+}
+
 /**
  * A chat session for a fake that can only answer one message at a time (`run`): the mock, and any double a
  * test supplies. Messages run in the order they arrive, each as its own `run` in the same session id; the
@@ -785,6 +796,7 @@ export function mockSession(
       emit({ type: 'cancelled', uuid: message.uuid });
     } finally {
       running = undefined;
+      if (sessionId !== undefined) heldIn(backend, sessionId).add(message.uuid);
     }
   }
 
@@ -819,10 +831,16 @@ export function mockSession(
 
   return {
     takes: { steer: true, afterTurn: true },
+    given: new Set(),
     onEvent(next) {
       handler = next;
     },
     send(message) {
+      // As the real CLI: a message its session holds is reported completed and never run, with no idle after it.
+      if (sessionId !== undefined && heldIn(backend, sessionId).has(message.uuid)) {
+        setImmediate(() => emit({ type: 'completed', uuid: message.uuid }));
+        return;
+      }
       if (message.mode === 'now') {
         waiting.unshift(message);
         running?.abort.abort();

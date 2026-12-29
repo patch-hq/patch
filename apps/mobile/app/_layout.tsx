@@ -17,7 +17,6 @@ import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
 import { Platform, View, useColorScheme } from 'react-native';
 import { startReadySurfaces } from '../src/lib/ready/readySurfaces';
-import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
 import { getScreenToken } from '../src/lib/screenMode';
 import { preloadCallSounds } from '../src/lib/callSounds';
@@ -30,7 +29,7 @@ import { startPublishedApkPolling } from '../src/lib/publishedApk';
 import { pointUpdatesAtServer } from '../src/lib/updateSource';
 import { resolveNotificationAction } from '../src/lib/notificationLink';
 import { routeLink } from '../src/lib/linkRouter';
-import { openPushLink } from '../src/lib/openLink';
+import { openUntappedLink } from '../src/lib/openLink';
 import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
@@ -52,6 +51,7 @@ import {
 import { HandoverChip } from '../src/components/HandoverChip';
 import { ErrorToasts } from '../src/components/ErrorToasts';
 import { DictationPill } from '../src/components/DictationPill';
+import { UnreadRecordings } from '../src/components/UnreadRecordings';
 import { TimersBar } from '../src/components/TimersBar';
 import { CardsBar } from '../src/components/CardsBar';
 import { PermissionExplainerModal } from '../src/components/PermissionExplainerModal';
@@ -60,10 +60,6 @@ import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { showFirstTab } from '../src/lib/workspace';
 import { errorCopy } from '@patch/wire';
-
-// Before anything makes a request: a device paired through a relay reaches its
-// server by a placeholder address this teaches `fetch` and `WebSocket` to carry.
-installRelayTransport();
 
 /** expo-router renders this instead of a white screen when the route tree throws. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.ReactElement {
@@ -244,7 +240,7 @@ function RootLayout(): React.ReactElement | null {
     }
     if (!action) return;
     if (action.type === 'external') {
-      openPushLink(action.url);
+      openUntappedLink(action.url);
     } else if (action.type === 'install') {
       // Updates reads the build from the server; a push never names a download.
       navigateWhenReady('/settings/updates');
@@ -359,6 +355,7 @@ function RootLayout(): React.ReactElement | null {
               <RemoteCallPill />
               <TimersBar />
               <CardsBar />
+              <UnreadRecordings />
             </SettingsGate>
           )}
           {/* The call's self-preview floats over the screens, below the call bar (spec/07 § Video on a call). */}

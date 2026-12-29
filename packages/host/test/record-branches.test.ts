@@ -93,6 +93,25 @@ describe("an entry's branch, for the server's record", () => {
     expect(events.some((e) => e.type === 'chat.message')).toBe(false);
     daemon.shutdown();
   });
+
+  it("a side turn that fails is on its own branch in the record, and is not the chat's failure", async () => {
+    const { daemon, events, recorded, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'L1' });
+    await settle();
+    const first = events.find((e) => e.type === 'chat.message' && e.role === 'assistant') as {
+      seq: number;
+    };
+    rmSync(folder, { recursive: true });
+    await sideAt(daemon, { chatId, seq: first.seq, message: 'aside', localId: 'S1' });
+    await settle();
+    const side = daemon.branches.event(chatId).branches.find((b) => b.sideThread === true)!;
+    expect(recorded.filter((e) => e.type === 'chat.error')).toMatchObject([
+      { branchId: side.branchId, error: { code: 'folder_missing' } },
+    ]);
+    expect(events.some((e) => e.type === 'chat.error')).toBe(false);
+    daemon.shutdown();
+  });
 });
 
 class FakeSocket extends EventEmitter {

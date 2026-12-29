@@ -25,7 +25,7 @@ import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { senderOf, type Caller, type PublicCaller } from './caller/caller.js';
+import { isAgents, senderOf, type KnownCaller, type Refused } from './caller/caller.js';
 import { called } from './http/authed.js';
 import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
@@ -87,6 +87,13 @@ export interface HostFilesClient {
     body: RequestBody,
     timeoutMs?: number,
   ): Promise<Response | 'timeout'>;
+  /** The same, with everything short of an answer as the refusal a route sends. */
+  ask(
+    hostId: string,
+    surfaceId: string,
+    body: RequestBody,
+    timeoutMs?: number,
+  ): Promise<Response | Refused>;
 }
 
 export function registerHostFilesRoutes(
@@ -137,49 +144,43 @@ export function registerHostFilesRoutes(
     });
   }
 
+  const ask: HostFilesClient['ask'] = async (hostId, surfaceId, body, timeoutMs) => {
+    const unknownHost = checkRegisteredHost(deps.registry, hostId);
+    if (unknownHost) {
+      deps.logger.warn({ hostId }, 'host files rejected: unregistered hostId');
+      return { status: UNKNOWN_HOST_STATUS, refusal: unknownHost };
+    }
+    if (!deps.hostLink.isOnline(hostId)) {
+      return { status: 503, refusal: deps.refuseAway(hostId) };
+    }
+    const result = await request(hostId, surfaceId, body, timeoutMs);
+    if (result === 'timeout') return { status: 504, refusal: { error: 'daemon_timeout' } };
+    if (result.ok) return result;
+    const { code, message } = result.error ?? { code: 'internal', message: 'host files error' };
+    return { status: STATUS_BY_CODE[code], refusal: { error: code, message } };
+  };
+
   /**
-   * The shared front half of every route: authenticate, check the host, build
-   * the request (a string back from `build` is a 400 with that message), and
-   * round-trip it. Returns the host's response, or null when a reply has
-   * already been sent. Auth comes first, so an unauthenticated caller learns
-   * nothing about what a valid body looks like.
+   * The shared front half of every route: build the request (a string back
+   * from `build` is a 400 with that message) and round-trip it.
+   * Returns the host's response, or null when a reply has already been sent.
    */
   async function roundTrip(
     req: FastifyRequest<{ Params: { hostId: string } }>,
     reply: FastifyReply,
-    caller: Exclude<Caller, PublicCaller>,
+    caller: KnownCaller,
     build: () => RequestBody | string,
     timeoutMs?: number,
   ): Promise<Response | null> {
-    const hostId = req.params.hostId;
-    const unknownHost = checkRegisteredHost(deps.registry, hostId);
-    if (unknownHost) {
-      deps.logger.warn({ hostId }, 'host files rejected: unregistered hostId');
-      await reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
-      return null;
-    }
-    if (!deps.hostLink.isOnline(hostId)) {
-      await reply.code(503).send(deps.refuseAway(hostId));
-      return null;
-    }
     const body = build();
-    if (typeof body === 'string') {
-      await reply.code(400).send({ error: 'path_invalid', message: body });
-      return null;
-    }
-    const result = await request(hostId, senderOf(caller), body, timeoutMs);
-    if (result === 'timeout') {
-      await reply.code(504).send({ error: 'daemon_timeout' });
-      return null;
-    }
-    if (!result.ok) {
-      const code = result.error?.code ?? 'internal';
-      await reply
-        .code(STATUS_BY_CODE[code])
-        .send({ error: code, message: result.error?.message ?? 'host files error' });
-      return null;
-    }
-    return result;
+    const asked = { ...(isAgents(caller) ? { forAgent: 'run' as const } : {}) };
+    const result =
+      typeof body === 'string'
+        ? { status: 400, refusal: { error: 'path_invalid', message: body } }
+        : await ask(req.params.hostId, senderOf(caller), { ...body, ...asked }, timeoutMs);
+    if (!('refusal' in result)) return result;
+    await reply.code(result.status).send(result.refusal);
+    return null;
   }
 
   type Query = { Params: { hostId: string }; Querystring: { path?: string } };
@@ -309,5 +310,5 @@ export function registerHostFilesRoutes(
     ),
   );
 
-  return { request };
+  return { request, ask };
 }

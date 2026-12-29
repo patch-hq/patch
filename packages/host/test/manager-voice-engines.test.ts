@@ -121,6 +121,12 @@ class FakeGeminiWs extends EventEmitter {
   serverSend(m: unknown): void {
     this.emit('message', JSON.stringify(m), false);
   }
+  hear(text: string): void {
+    this.serverSend({ serverContent: { inputTranscription: { text } } });
+  }
+  endTurn(): void {
+    this.serverSend({ serverContent: { turnComplete: true } });
+  }
   clientTurns(): string[] {
     return this.json().flatMap((f) =>
       f['clientContent'] ? [f['clientContent'].turns[0].parts[0].text as string] : [],
@@ -215,6 +221,7 @@ describe('Gemini Live on a Manager call', () => {
     const { manager } = fakeManager();
     const { link, release } = fakeSend();
     const { ws, passed } = await openGemini(manager, MANAGER_CHAT_ID, link);
+    ws.hear('ask the garden chat');
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -237,6 +244,7 @@ describe('Gemini Live on a Manager call', () => {
     expect(passed).toHaveLength(0);
     expect(ws.toolResponses()[0]).toMatchObject({ id: 's1', name: SEND_TO_CHAT_TOOL_NAME });
     expect(ws.toolResponses()[0]!['response'].result).toBe('sent');
+    ws.endTurn();
     release('Ferns are in the plan.');
     await vi.waitFor(() => expect(ws.clientTurns().length).toBe(1));
     expect(ws.clientTurns()[0]).toContain('Chat: Garden planning');
@@ -246,6 +254,7 @@ describe('Gemini Live on a Manager call', () => {
   test('an ordinary call sends to a chat the same way, and the reply is pushed back once', async () => {
     const { link, release } = fakeSend();
     const { ws } = await openGemini(undefined, 'chat-1', link);
+    ws.hear('ask the garden chat');
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -261,6 +270,7 @@ describe('Gemini Live on a Manager call', () => {
       chat: 'garden',
       message: 'status?',
     });
+    ws.endTurn();
     release('Nearly done.');
     await vi.waitFor(() => expect(ws.clientTurns().length).toBe(1));
     expect(ws.clientTurns()[0]).toContain('Nearly done.');
@@ -271,6 +281,7 @@ describe('Gemini Live on a Manager call', () => {
   test('a receipt is not pushed as an answer', async () => {
     const { link, release } = fakeSend();
     const { ws } = await openGemini(undefined, 'chat-1', link);
+    ws.hear('ask the garden chat');
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -279,6 +290,7 @@ describe('Gemini Live on a Manager call', () => {
       },
     });
     await vi.waitFor(() => expect(ws.toolResponses()).toHaveLength(1));
+    ws.endTurn();
     release('');
     await new Promise((r) => setTimeout(r, 50));
     expect(ws.clientTurns()).toEqual([]);
@@ -288,6 +300,7 @@ describe('Gemini Live on a Manager call', () => {
     const { manager } = fakeManager();
     const { link } = fakeSend({ miss: 'Several chats match "bus": "A", "B".' });
     const { ws, events } = await openGemini(manager, MANAGER_CHAT_ID, link);
+    ws.hear('ask the garden chat');
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -304,6 +317,7 @@ describe('Gemini Live on a Manager call', () => {
     const { manager } = fakeManager();
     const { link } = fakeSend({ fails: new Error('host offline') });
     const { ws, events } = await openGemini(manager, MANAGER_CHAT_ID, link);
+    ws.hear('ask the garden chat');
     ws.serverSend({
       toolCall: {
         functionCalls: [
@@ -367,6 +381,15 @@ class FakeOpenAIWs extends EventEmitter {
   close(): void {}
   serverSend(ev: unknown): void {
     this.emit('message', JSON.stringify(ev));
+  }
+  hear(transcript: string): void {
+    this.serverSend({ type: 'input_audio_buffer.speech_started', item_id: 'u1' });
+    this.serverSend({ type: 'response.created' });
+    this.serverSend({
+      type: 'conversation.item.input_audio_transcription.completed',
+      item_id: 'u1',
+      transcript,
+    });
   }
   ofType(t: string): Array<Record<string, any>> {
     return this.sent.filter((m) => m['type'] === t);
@@ -439,6 +462,7 @@ describe('OpenAI Realtime on a Manager call', () => {
       'switch_chat',
     ]);
     expect(session.instructions).toContain('You are the Manager');
+    ws.hear('ask the garden chat');
     ws.serverSend({
       type: 'response.function_call_arguments.done',
       name: SEND_TO_CHAT_TOOL_NAME,
@@ -462,6 +486,7 @@ describe('OpenAI Realtime on a Manager call', () => {
     const { manager } = fakeManager();
     const { link } = fakeSend({ miss: 'No chat matches "x".' });
     const { ws, events } = await openOpenAI(manager, link);
+    ws.hear('ask the garden chat');
     ws.serverSend({
       type: 'response.function_call_arguments.done',
       name: SEND_TO_CHAT_TOOL_NAME,
@@ -567,6 +592,10 @@ describe('ElevenLabs Agents on a Manager call', () => {
     expect(Object.keys(send.body.tool_config.parameters.properties)).toEqual(['chat', 'message']);
     const agent = rest.find((r) => r.path === '/v1/convai/agents/create')!.body;
     expect(agent.conversation_config.agent.prompt.prompt).toContain('You are the Manager');
+    ws.serverSend({
+      type: 'user_transcript',
+      user_transcription_event: { user_transcript: 'ask the garden chat' },
+    });
     ws.serverSend({
       type: 'client_tool_call',
       client_tool_call: {

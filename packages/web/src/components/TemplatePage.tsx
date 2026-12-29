@@ -2,28 +2,29 @@
 // Anything to do with it is done in a chat.
 import type { JSX } from 'react';
 import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react';
-import { relativeTime, useArtifactList, useLinkDown, useTemplates } from '@patch/client';
+import { relativeTime, useArtifactList, useTemplates } from '@patch/client';
 import { openRef } from '../lib/open.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 import { chatAboutTemplate, confirmDeleteTemplate } from '../lib/templates.js';
+import { LoadState } from './LoadState.js';
 import { OpenableButton } from './OpenableLink.js';
 
 export function TemplatePage({ templateId }: { templateId: string }): JSX.Element {
-  const { templates, error } = useTemplates();
+  const { templates, error, view, retry } = useTemplates();
   const { artifacts } = useArtifactList({ templateId });
-  const linkDown = useLinkDown();
   const t = templates?.find((x) => x.templateId === templateId);
   const back = (): void => openRef({ kind: 'artifacts', tab: 'templates' });
 
   if (t === undefined) {
-    if (templates === undefined && error === null && !linkDown) return <main />;
+    if (templates === undefined)
+      return (
+        <main className="pads-route">
+          <LoadState view={view} failed={{ text: error ?? '' }} onRetry={() => void retry()} />
+        </main>
+      );
     return (
       <div className="route-error" data-testid="template-missing">
-        {templates !== undefined
-          ? 'This template has been deleted'
-          : linkDown
-            ? "Opens when you're back online"
-            : error}
+        This template has been deleted
       </div>
     );
   }

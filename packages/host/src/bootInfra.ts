@@ -21,6 +21,7 @@ import { chatTokenSecret, localKeyPath, mintLocalKey } from './localKey.js';
 import { rotateLog, type RotateOptions } from './logRotate.js';
 import { readDaemonKey, registerHost, writeDaemonKey } from './registration.js';
 import { recordFinished, recordShutdown, recordStart, type StartReason } from './runDiag.js';
+import { ServerCredential } from './serverCredential.js';
 import type { MainTestHooks } from './testing.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 
@@ -61,7 +62,13 @@ export interface BootInfra {
   /** Why this host started and how the last one ended; undefined when the run record could not be read (which is logged). */
   startReason: StartReason | undefined;
   /** Records why the host is stopping, then logs it. */
-  noteShutdown: (via: string, caller: string, extra?: Record<string, unknown>) => void;
+  noteShutdown: (
+    via: string,
+    caller: string,
+    extra?: Record<string, unknown>,
+    /** The chat that was allowed to stop this host, to be told when it is back. */
+    askedBy?: string,
+  ) => void;
   /** Marks the stop as finished: the last act of an orderly stop. */
   noteFinished: () => void;
   /** Stops the timers and closes the healthz listener. */
@@ -101,10 +108,10 @@ export async function startBootInfra(
   }
   // The run record is re-derivable: a failure to write it is logged loudly and
   // never stops the host.
-  const noteShutdown: BootInfra['noteShutdown'] = (via, caller, extra = {}) => {
+  const noteShutdown: BootInfra['noteShutdown'] = (via, caller, extra = {}, askedBy) => {
     logger.warn({ via, caller, ...extra }, 'patch-daemon: shutdown requested');
     try {
-      recordShutdown(config.patchHome, { via, caller });
+      recordShutdown(config.patchHome, { via, caller }, askedBy);
     } catch (err) {
       logger.error({ err }, 'patch-daemon: could not record the shutdown reason');
     }
@@ -230,8 +237,7 @@ export interface HostIdentity {
   selfHostId: string;
   /** The account's public key (the `sub` of daemon.key); voice tokens are verified against it. */
   accountPublicKey: string;
-  /** The EdDSA-JWT this host dials the server with. */
-  daemonKey: string;
+  credential: ServerCredential;
   /** Minted fresh on every start; the host caller's bearer on the local control socket. */
   localKey: string;
   /** What each chat's token is derived from (`control/caller.ts`); the same across restarts, as the chats' processes are. */
@@ -279,7 +285,7 @@ export async function pairHost(
   return {
     selfHostId: payload.daemon_id,
     accountPublicKey: payload.sub,
-    daemonKey,
+    credential: new ServerCredential(config.patchHome, daemonKey, logger),
     localKey,
     chatTokenSecret: chatTokenSecret(config.patchHome),
   };

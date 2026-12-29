@@ -1,5 +1,6 @@
 // A screen's one-way call sends what its open microphone heard. Anyone in earshot can be heard by
-// it, so a screen that does not trust everyone sends nothing (spec/16 § Who is speaking).
+// it and anyone passing can press Send, so a screen that does not trust everyone sends nothing
+// (spec/16 § Who is speaking).
 
 import { describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
@@ -41,8 +42,17 @@ describe('words heard by an open microphone', () => {
     expect(sent).not.toHaveProperty('spoken');
   });
 
+  it('are refused from an untrusted screen that does not say they were spoken', () => {
+    const { sent, sendToSurface } = deliver('screen', [], {});
+    expect(sent).toBeUndefined();
+    expect(sendToSurface).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({ error: expect.objectContaining({ code: 'speaker_not_trusted' }) }),
+    );
+  });
+
   it('leave a message a person pressed send on as it was', () => {
-    const { sent } = deliver('screen', [], {});
+    const { sent } = deliver('screen', ['s1'], {});
     expect(sent?.source).toBeUndefined();
     expect(sent?.message).toBe('hi');
   });

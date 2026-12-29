@@ -10,18 +10,18 @@ import { describeFailure, JobAlerts } from '../jobs/alerts.js';
 import { CronScheduler } from '../jobs/cron.js';
 import { JobDispatcher } from '../jobs/dispatcher.js';
 import { withSubscriptionJobs } from '../jobs/legacy-subscription-jobs.js';
-import { HostWaker } from '../jobs/host-wake.js';
 import { hostOutageNotices } from '../jobs/host-outage.js';
 import { JobLogs } from '../jobs/logs.js';
 import { nextOccurrence, RecurrenceScheduler } from '../jobs/recurrence.js';
 import { registerJobRoutes } from '../jobs/routes.js';
 import { JobStore } from '../jobs/store.js';
 import type { JobsInterface } from '../jobs/types.js';
+import { JobZone, type ZoneMovable } from '../jobs/zone-move.js';
 import type { AddressBook } from '../jobs/webhook/addresses.js';
 import { importWebhookOutbox } from '../jobs/legacy-import.js';
 import { SubscriptionDelivery } from '../jobs/webhook/delivery.js';
 import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
-import { AccessStore } from '../jobs/webhook/access.js';
+import { maskOldRecords } from '../jobs/webhook/redact.js';
 import { RequestLog } from '../jobs/webhook/requests.js';
 import { registerWebhookManagementRoutes } from '../jobs/webhook/routes.js';
 import { attachWebhooksRpcBridge } from '../jobs/webhook/rpc-bridge.js';
@@ -30,9 +30,10 @@ import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
+import { moveWebhookAccess } from '../permissions/migrate.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
-import type { NotificationsArea } from './notifications.js';
+import type { PermissionsArea } from './permissions.js';
 
 /**
  * The job store, opened early because a chat's completion notice asks it
@@ -43,7 +44,7 @@ export function openJobStore(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-): JobsInterface & AddressBook {
+): JobsInterface & AddressBook & ZoneMovable {
   if (opts.jobsStore) return opts.jobsStore;
   const store = new JobStore({
     dataDir: core.accountDir,
@@ -68,6 +69,7 @@ export interface JobsArea {
   recurrenceScheduler: RecurrenceScheduler;
   hooks: HooksInterface;
   hookRunner: HookRunner;
+  requestLog: RequestLog;
 }
 
 /** Automations: the schedulers that fire jobs, the dispatcher that runs them on hosts, their routes, and message hooks. */
@@ -76,14 +78,14 @@ export function buildJobsArea(
   opts: BuildOptions,
   core: CoreArea,
   deps: {
-    jobs: JobsInterface & AddressBook;
+    jobs: JobsInterface & AddressBook & ZoneMovable;
     settings: SharedSettingsService;
-    notifications: NotificationsArea;
+    permissions: PermissionsArea;
   },
 ): JobsArea {
   const { log, registry, accountDir, secret, idGenerator, notificationLog, chatState, hostLink } =
     core;
-  const { jobs, settings, notifications } = deps;
+  const { jobs, settings, permissions } = deps;
   // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
   const promptText = promptTextFrom(() => settings.current().promptOverrides);
 
@@ -111,6 +113,7 @@ export function buildJobsArea(
   const jobDispatcher = new JobDispatcher({
     dataDir: accountDir,
     hostLink,
+    hostName: (hostId) => registry.hostLabel(hostId),
     logger: log.child({ component: 'job-dispatcher' }),
     logs: jobLogs,
     // A host that is down or asleep is announced once a fire waiting on it is 10 minutes late, and again when it is back.
@@ -153,30 +156,10 @@ export function buildJobsArea(
     logger: log.child({ component: 'cron-scheduler' }),
   });
   cronScheduler.start();
-  // Jobs with `wakeHost` get their macOS host woken ahead of each fire; a host that cannot is reported.
-  const hostWaker = new HostWaker({
-    jobs,
-    hostLink,
-    logger: log.child({ component: 'host-waker' }),
-    nextRun: (jobId) => cronScheduler.nextRun(jobId),
-    hostFor: async (job) =>
-      job.action.type === 'message'
-        ? ((await chatState.open(job.action.chatId))?.hostId ?? null)
-        : job.action.hostId,
-    onFailure: ({ job, hostId, error }) => {
-      void notifications.router
-        .route({
-          type: 'notify',
-          chatId: `job_${job.id}`,
-          message: `${job.name}: host ${hostId ?? 'unknown'} could not schedule its wake — ${error}`,
-          priority: 'normal',
-        })
-        .catch((err: unknown) => {
-          log.warn({ err: (err as Error).message }, 'wake-failure notify failed');
-        });
-    },
-  });
-  hostWaker.start();
+  // Jobs in the account's zone move with it. Read at start too: a move the server died in is finished here.
+  const jobZone = new JobZone(accountDir, jobs, log.child({ component: 'job-zone' }));
+  jobZone.follow(settings.current().timezone);
+  const unwatchZone = settings.onChanged(() => jobZone.follow(settings.current().timezone));
   // A subscription goes with its chat.
   const unwatchSections = chatState.onSectionsMoved((moved) => {
     for (const row of moved) {
@@ -219,6 +202,7 @@ export function buildJobsArea(
     link: hostLink,
     jobs: legacyJobs,
     logs: jobLogs,
+    dispatcher: jobDispatcher,
     logger: log.child({ component: 'jobs-rpc-bridge' }),
   });
 
@@ -256,19 +240,18 @@ export function buildJobsArea(
       ? { recurrenceTranslateTimeoutMs: opts.recurrenceTranslateTimeoutMs }
       : {}),
   });
-  // The request log, the chat access list, and what manages them (spec/08 § Request log … § Chat access).
+  // The request log, and what manages webhooks (spec/08 § Request log).
   const requestLog = new RequestLog(
     accountDir,
     log.child({ component: 'webhook-requests' }),
     undefined,
     opts.webhookRequestRetentionDays ?? 30,
   );
+  maskOldRecords(accountDir, jobs, jobLogs, requestLog, log);
   requestLog.start();
-  const access = new AccessStore(accountDir);
   const webhookService = new WebhookService({
     jobs,
     requests: requestLog,
-    access,
     last: (addressId) => jobLogs.readLast(addressId),
     // The chat hears it as it hears a subscription's own message: an input to its host, held while the host is away.
     notifyChat: (chatId, text) => {
@@ -287,6 +270,12 @@ export function buildJobsArea(
       });
     },
   });
+  moveWebhookAccess(
+    accountDir,
+    permissions.allowances,
+    (running) => webhookService.endPending(running),
+    log,
+  );
   importWebhookOutbox(accountDir, log, (hostId, event) =>
     hostLink.sendTo(hostId, 'webhook-delivery', event),
   );
@@ -299,7 +288,6 @@ export function buildJobsArea(
     jobs,
     dispatcher: jobDispatcher,
     delivery,
-    access,
     logs: jobLogs,
     requests: requestLog,
     logger: log.child({ component: 'webhooks' }),
@@ -310,7 +298,7 @@ export function buildJobsArea(
     link: hostLink,
     service: webhookService,
     jobs,
-    chatHost,
+    permissions: permissions.permissions,
     logger: log.child({ component: 'webhooks-rpc-bridge' }),
   });
 
@@ -338,7 +326,7 @@ export function buildJobsArea(
 
   app.addHook('onClose', async () => {
     unwatchSections();
-    hostWaker.stop();
+    unwatchZone();
     cronScheduler.stop();
     recurrenceScheduler.stop();
     jobDispatcher.close();
@@ -348,5 +336,5 @@ export function buildJobsArea(
     if (hooks instanceof HookStore) await hooks.close();
   });
 
-  return { jobDispatcher, cronScheduler, recurrenceScheduler, hooks, hookRunner };
+  return { jobDispatcher, cronScheduler, recurrenceScheduler, hooks, hookRunner, requestLog };
 }

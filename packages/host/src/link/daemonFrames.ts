@@ -131,7 +131,10 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     },
     'chat.spawn_request': (e, send) => handleSpawnRequest(e, services, send),
     // Taken, not finished: the server's inbox position is acknowledged once the message is accepted.
-    'chat.input': (e) => submitWithGoal(daemon, e.goal, chatInputToSendOptions(e)),
+    'chat.input': (e) =>
+      e.answers
+        ? daemon.decisions.answer(e)
+        : submitWithGoal(daemon, e.goal, chatInputToSendOptions(e)),
     'hook.agent_response_outcome': (e) => daemon.agentHooks.handleOutcome(e),
     'chat.held_input_expired': (e) =>
       daemon.chatEvents.heldInputExpired(e.chatId, e.text, e.hostName),
@@ -212,6 +215,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
         requestId: e.requestId,
         ...(e.chatId !== undefined ? { chatId: e.chatId } : {}),
         decision: e.decision ?? (e.approve ? 'approve' : 'deny'),
+        fromApp: true,
         ...(e.editedNewString !== undefined && e.editedNewString !== null
           ? { editedNewString: e.editedNewString }
           : {}),

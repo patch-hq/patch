@@ -6,8 +6,7 @@
 //   3. focus-follow (chat header)— special case of #2 scoped to a chat.
 //
 // Plus the agent-initiated incoming-call banner (spec/14 ## Manager
-// incoming-call UX) and the mid-voice permission prompt (spec/07 ## Permission
-// prompts during voice).
+// incoming-call UX).
 //
 // The store owns the live UI state; the audio plane itself lives in
 // lib/audioSession.ts (the host-side STT/TTS pipeline is E1). The store
@@ -166,14 +165,6 @@ export interface CostWarning {
   endsAtUsd?: number;
 }
 
-/** Mid-voice permission prompt (spec/07 ## Permission prompts during voice). */
-export interface VoicePermission {
-  requestId: string;
-  chatId: string;
-  /** Human-readable summary of what's being requested. */
-  summary: string;
-}
-
 interface VoiceState extends CallStore {
   note: VoiceNoteState | null;
   /**
@@ -191,7 +182,6 @@ interface VoiceState extends CallStore {
    */
   composerRestore: { chatId: string; text: string } | null;
   call: VoiceCallState | null;
-  permission: VoicePermission | null;
   /** Opaque handle to the live audio session (set by the gesture handlers). */
   session: AudioSession | null;
   /**
@@ -240,9 +230,6 @@ interface VoiceState extends CallStore {
   setCallSpeaking(speaking: boolean): void;
   setCallTranscript(text: string): void;
   setCallLevel(level: number): void;
-
-  // --- permission-during-voice ---
-  setPermission(p: VoicePermission | null): void;
 
   /** Apply a `device.session` event: add on active, remove on end. */
   setDeviceSession(deviceId: string, name: string, active: boolean): void;
@@ -335,7 +322,6 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   note: null,
   composerRestore: null,
   call: null,
-  permission: null,
   session: null,
   activeDevices: {},
   intent: null,
@@ -450,9 +436,6 @@ export const useVoiceStore = create<VoiceState>((set, get) => ({
   },
   setCallLevel(level) {
     set((s) => (s.call ? { call: { ...s.call, level } } : {}));
-  },
-  setPermission(p) {
-    set({ permission: p });
   },
 
   setDeviceSession(deviceId, name, active) {

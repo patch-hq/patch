@@ -109,7 +109,7 @@ describe('a running host', () => {
       hostId: 'h1',
       hostName: 'box',
       patchHome: dir,
-      daemonKey: 'k',
+      authHeaders: () => ({}),
       endpoint,
       logger: { error: (o: unknown) => logged.push(o) } as never,
       home: join(dir, 'server'),

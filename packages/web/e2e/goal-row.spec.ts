@@ -122,7 +122,7 @@ test('needs you: the chat leads the list, its goal mark drops the working orange
     .not.toBe(rest);
 
   await page.goto(chat('chat_goal_sequence'));
-  await expect(page.getByTestId('goal-state')).toHaveText('Needs you');
+  await expect(page.getByTestId('goal-state')).toHaveText('Waiting');
   expect(await colour()).not.toBe(working);
   const section = page.getByTestId('status-section-needs-you');
   await expect(section.getByTestId('chat-row-chat_goal_sequence')).toBeVisible();

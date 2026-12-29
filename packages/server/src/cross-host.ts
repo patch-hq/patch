@@ -19,22 +19,37 @@
 
 import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
-import type { ChatErrorCode, WireEvent } from '@patch/wire';
-import type { HostLink } from './host-link.js';
+import {
+  HOST_CALLER_ID,
+  type ApprovalRequired,
+  type ChatErrorCode,
+  type ChatSummary,
+  type SensitiveRefusal,
+  type WireEvent,
+} from '@patch/wire';
+import { CANNOT_SAY_WHO_ASKS, saysWhichChat, type HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import type { ActivityReader } from './activity.js';
 import type { ChatState } from './chat-state.js';
 import type { RecordStore } from './record-store.js';
-import { answerListChats } from './chat-list.js';
+import { listChatsPage } from './chat-list.js';
 import { searchChats } from './chat-search.js';
 import type { Store } from './store.js';
 import { chatHistory, peekChat } from './agent-reads.js';
 import { registerChatActionRelay, BRIDGE_SURFACE_ID } from './chat-actions-relay.js';
-import { reachGate, switchOff } from './reach-gate.js';
+import { wordsFor } from './permissions/answer.js';
+import type { Asker, Permissions, Uses } from './permissions/permit.js';
+import { use } from './permissions/stance.js';
 import { askedAt, replyAfter } from './reply-from-record.js';
+import { SentMessages } from './sent-messages.js';
 import type { TimerService } from './timers.js';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
+
+type ListRequest = Extract<
+  WireEvent,
+  { type: 'patch.list_chats.request' | 'patch.search_chats.request' | 'patch.activity.request' }
+>;
 
 export interface CrossHostBridgeDeps {
   logger: Logger;
@@ -52,8 +67,7 @@ export interface CrossHostBridgeDeps {
   tv?: TvService;
   /** Whether Settings → Experimental features → Screens and TV is on. */
   experimentalScreens?: () => boolean;
-  /** The account switch `agentsControlChats` (Settings → Agent). */
-  agentsControlChats: () => boolean;
+  permissions: Permissions;
   refuseAway: RefuseAway;
 }
 
@@ -69,18 +83,66 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     screens,
     tv,
     experimentalScreens,
-    agentsControlChats,
+    permissions,
     refuseAway,
   } = deps;
 
-  const gate = reachGate(chatState, agentsControlChats);
+  const sentMessages = new SentMessages();
   const unrelay = registerChatActionRelay({
     logger,
     hostLink,
     chatState,
     registry,
-    gate,
+    permissions,
     refuseAway,
+    sentMessages,
+  });
+
+  /** Why an agent may not read this now, as its answer says it. The host's own person reads any chat. */
+  const unreadable = async (
+    event: {
+      type: string;
+      sourceChatId: string;
+      targetChatId: string;
+      approvalId?: string | undefined;
+      restricted?: true | undefined;
+    },
+    hostId: string,
+    what: 'recent' | 'history' | 'reply',
+    runs: object,
+  ) => {
+    if (event.sourceChatId === HOST_CALLER_ID) return undefined;
+    const { sourceChatId, targetChatId, approvalId, restricted } = event;
+    const permission = await permissions.permit({
+      asker: { hostId, chatId: sourceChatId, approvalId, restricted },
+      uses: [use('chat.read', { chat: targetChatId, what })],
+      runs: { op: event.type, ...runs },
+    });
+    if (permission.ok) return undefined;
+    const { refusal: sensitive } = permission;
+    const code: ChatErrorCode = 'forbidden';
+    return { ok: false as const, error: { code, message: wordsFor(sensitive) }, sensitive };
+  };
+
+  /** Which chats a list shows its asker, or why it is given none. Only a host that says it can wait is asked about. */
+  const listing = async (
+    event: ListRequest,
+    hostId: string,
+    what: 'chats' | 'search' | 'activity',
+  ): Promise<
+    | { shown: (row: ChatSummary) => boolean; sensitive?: undefined }
+    | { sensitive: ApprovalRequired | SensitiveRefusal }
+  > => {
+    const { sourceChatId: chatId, approvalId, restricted } = event;
+    const asker: Asker = { hostId, chatId, approvalId, restricted };
+    if (!event.mayAsk || chatId === HOST_CALLER_ID) return { shown: await permissions.sees(asker) };
+    const uses: Uses = [use('chat.list', { what })];
+    const permission = await permissions.permit({ asker, uses, runs: null });
+    return permission.ok ? { shown: () => true } : { sensitive: permission.refusal };
+  };
+  const echoed = ({ sourceChatId, requestId }: ListRequest) => ({
+    sourceChatId,
+    ...(requestId === undefined ? {} : { requestId }),
   });
 
   /**
@@ -96,6 +158,8 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       sourceChatId: string;
       targetChatId: string;
       localId: string;
+      /** The chat the message must be from: set when the wait was let through as its sender. */
+      from?: string | undefined;
       /** Where the message sits in the record, once it is there. */
       at?: number;
     }
@@ -105,7 +169,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
   const settleReply = async (requestId: string): Promise<void> => {
     const wait = replyWaits.get(requestId);
     if (!wait) return;
-    wait.at ??= await askedAt(records, wait.targetChatId, wait.localId);
+    wait.at ??= await askedAt(records, wait.targetChatId, wait.localId, wait.from);
     if (wait.at === undefined) return;
     const outcome = await replyAfter(records, wait.targetChatId, wait.at);
     if (outcome.state === 'waiting' || !replyWaits.delete(requestId)) return;
@@ -135,31 +199,51 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     );
   };
 
+  /** Whether the asking chat sent the message itself: sending it was asked about, and its reply comes with it. */
+  const sentIt = async (
+    event: Extract<WireEvent, { type: 'patch.reply.request' }>,
+    hostId: string,
+  ): Promise<boolean> => {
+    const { sourceChatId, targetChatId, localId } = event;
+    if (!(await permissions.isItself({ hostId, chatId: sourceChatId }))) return false;
+    return (
+      sentMessages.has({ sourceChatId, targetChatId, localId }) ||
+      (await askedAt(records, targetChatId, localId, sourceChatId)) !== undefined
+    );
+  };
+
   const waitForReply = async (
     event: Extract<WireEvent, { type: 'patch.reply.request' }>,
     fromHostId: string,
   ): Promise<void> => {
-    const refuse = (error: { code: ChatErrorCode; message: string }): void => {
+    const refuse = (why: {
+      ok: false;
+      error: { code: ChatErrorCode; message: string };
+      sensitive?: ApprovalRequired | SensitiveRefusal;
+    }): void => {
       hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
         type: 'patch.reply.response',
         requestId: event.requestId,
         sourceChatId: event.sourceChatId,
         targetChatId: event.targetChatId,
-        ok: false,
-        error,
+        ...why,
       });
     };
     if (!(await chatState.open(event.targetChatId))) {
-      return refuse({ code: 'chat_not_found', message: `no such chat: ${event.targetChatId}` });
+      const message = `no such chat: ${event.targetChatId}`;
+      return refuse({ ok: false, error: { code: 'chat_not_found', message } });
     }
-    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId))) {
-      return refuse(switchOff("Waiting for that chat's reply"));
+    const own = await sentIt(event, fromHostId);
+    if (!own) {
+      const denied = await unreadable(event, fromHostId, 'reply', { localId: event.localId });
+      if (denied) return refuse(denied);
     }
     replyWaits.set(event.requestId, {
       fromHostId,
       sourceChatId: event.sourceChatId,
       targetChatId: event.targetChatId,
       localId: event.localId,
+      from: own ? event.sourceChatId : undefined,
     });
     await settleReply(event.requestId);
   };
@@ -193,7 +277,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       answerOrLog(
         event.type,
         caller,
-        gate.sees(event.sourceChatId, caller).then((sees) => answerListChats(deps, event, sees)),
+        listing(event, caller, 'chats').then(async (list) => ({
+          type: 'patch.list_chats.response',
+          ...echoed(event),
+          ...(list.sensitive
+            ? { sensitive: list.sensitive, chatCount: 0, chats: [] }
+            : await listChatsPage(deps, event, list.shown)),
+        })),
       );
       return;
     }
@@ -227,6 +317,11 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
           message:
             'Screens and TV are experimental: turn on Settings → Experimental features → Screens and TV first',
         });
+      } else if (
+        (event.bedtimeStart !== undefined || event.bedtimeEnd !== undefined) &&
+        !saysWhichChat(hostLink, caller)
+      ) {
+        reply({ ok: false, message: CANNOT_SAY_WHO_ASKS });
       } else if (event.action.startsWith('tv_')) {
         // The TV answers over the network, so this reply comes later.
         void (
@@ -255,49 +350,44 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (event.type === 'patch.search_chats.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      const answer = gate
-        .sees(event.sourceChatId, caller)
-        .then((sees) => searchChats(deps, event.query, event.limit, sees))
-        .then((found) => ({
-          type: 'patch.search_chats.response' as const,
-          sourceChatId: event.sourceChatId,
+      answerOrLog(
+        event.type,
+        caller,
+        listing(event, caller, 'search').then(async (list) => ({
+          type: 'patch.search_chats.response',
+          ...echoed(event),
           query: event.query,
-          ...found,
-        }));
-      answerOrLog(event.type, caller, answer);
+          ...(list.sensitive
+            ? { sensitive: list.sensitive, results: [], truncated: false, chatsWithoutLog: 0 }
+            : await searchChats(deps, event.query, event.limit, list.shown)),
+        })),
+      );
       return;
     }
 
     if (event.type === 'patch.activity.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      void gate
-        .sees(event.sourceChatId, caller)
-        .then((sees) =>
-          activity.query({
-            since: event.since,
-            until: event.until,
-            sees,
-            ...(event.messagesCursor !== undefined ? { messagesCursor: event.messagesCursor } : {}),
-            ...(event.includeSessions !== undefined
-              ? { includeSessions: event.includeSessions }
-              : {}),
-            ...(event.sessionsCursor !== undefined ? { sessionsCursor: event.sessionsCursor } : {}),
-            ...(event.limit !== undefined ? { limit: event.limit } : {}),
-          }),
-        )
-        .then((result) => {
-          hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
-            type: 'patch.activity.response',
-            sourceChatId: event.sourceChatId,
-            ...result,
-          });
-        })
-        .catch((err: unknown) => {
-          // The caller is blocked on this frame; it times out on its own, but the
-          // reason has to be somewhere findable.
-          logger.error({ err, from: caller }, 'patch.activity.request could not be answered');
-        });
+      const { since, until, messagesCursor, includeSessions, sessionsCursor, limit } = event;
+      answerOrLog(
+        event.type,
+        caller,
+        listing(event, caller, 'activity').then(async (list) => ({
+          type: 'patch.activity.response',
+          ...echoed(event),
+          ...(list.sensitive
+            ? { sensitive: list.sensitive, messages: [], messagesTruncated: false }
+            : await activity.query({
+                since,
+                until,
+                sees: list.shown,
+                ...(messagesCursor !== undefined ? { messagesCursor } : {}),
+                ...(includeSessions !== undefined ? { includeSessions } : {}),
+                ...(sessionsCursor !== undefined ? { sessionsCursor } : {}),
+                ...(limit !== undefined ? { limit } : {}),
+              })),
+        })),
+      );
       return;
     }
 
@@ -309,10 +399,12 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       if (fromHostId === null || event.requestId === undefined) return;
       const reads = { chatState, records };
       const read = async () => {
-        if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId))) {
-          const tool = event.type === 'patch.peek.request' ? 'patch_peek' : 'patch_history';
-          return { ok: false as const, error: switchOff(tool) };
-        }
+        const peek = event.type === 'patch.peek.request';
+        const denied = await unreadable(event, fromHostId, peek ? 'recent' : 'history', {
+          limit: event.limit,
+          fromSeq: peek ? undefined : event.fromSeq,
+        });
+        if (denied) return denied;
         return event.type === 'patch.peek.request'
           ? peekChat(reads, event.targetChatId, event.limit)
           : chatHistory(reads, event.targetChatId, event.fromSeq, event.limit);

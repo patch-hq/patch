@@ -8,6 +8,10 @@
 // (`patch.audio_relay.*` — see events.ts for the full lifecycle). The host on
 // the other end bridges those frames to its own loopback audio WSS.
 //
+// The session id only says where a session runs. A socket opens it with its
+// first frame, which carries the voice token minted for that session; the host
+// checks the token again, and that it is used once.
+//
 // NO FALLBACK: a session this server never minted a route for, or a host that
 // is offline, is refused with a specific `audio.error` before any audio is
 // accepted — never silently pointed at the wrong host's pipeline (E1-d3's
@@ -16,43 +20,49 @@
 // carried back as `patch.audio_relay.error`.
 
 import type { RefuseAway } from './host-away-refusal.js';
-import { allowFrames, signedIn } from './edge/index.js';
+import { allowFrames, HANDSHAKE_DEADLINE_MS, signedIn } from './edge/index.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import WebSocket from 'ws';
-import { CLOSE_MALFORMED_FRAME, closeAsRelayed } from '@patch/wire';
+import { z } from 'zod';
+import { VoiceTokenError, type VoiceTokenClaims } from '@patch/auth';
+import { CLOSE_AUTH_FAILED, CLOSE_MALFORMED_FRAME, closeAsRelayed } from '@patch/wire';
 import type { PatchAudioRelayCloseEvent, PatchAudioRelayFrameEvent, WireEvent } from '@patch/wire';
+import type { AudioSessionRole } from '@patch/wire/audio';
 import type { HostLink } from './host-link.js';
 
 /** Matches `voice/token.ts`'s VOICE_TOKEN_TTL_MS — a route outlives the token that named it, never the other way round. */
 export const AUDIO_SESSION_ROUTE_TTL_MS = 5 * 60_000;
 
+/** Where a session runs, and who it was minted for. */
+export interface AudioSessionRoute {
+  hostId: string;
+  surfaceId: string;
+  /** What the surface asked to open. Absent for a session the server opened on a device, whose own frame says. */
+  role?: AudioSessionRole;
+}
+
+/** Records how a session is minted, for when that session's WSS connects. */
+export type RecordSession = (sessionId: string, route: AudioSessionRoute) => void;
+
 /**
- * `sessionId → hostId`, recorded when `POST /api/voice/token` mints a
+ * `sessionId → its route`, recorded when `POST /api/voice/token` mints a
  * session and consulted when that session's WSS actually connects. Mirrors
  * `cross-host.ts`'s `relayRoutes` map: the only place that knows where a bare
  * id belongs is whoever resolved it in the first place.
  */
 export class AudioSessionRouter {
-  private readonly routes = new Map<
-    string,
-    { hostId: string; surfaceId: string; timer: NodeJS.Timeout }
-  >();
+  private readonly routes = new Map<string, AudioSessionRoute & { timer: NodeJS.Timeout }>();
 
-  record(sessionId: string, hostId: string, surfaceId: string): void {
+  readonly record: RecordSession = (sessionId, route) => {
     const timer = setTimeout(() => this.routes.delete(sessionId), AUDIO_SESSION_ROUTE_TTL_MS);
     timer.unref();
-    this.routes.set(sessionId, { hostId, surfaceId, timer });
-  }
+    this.routes.set(sessionId, { ...route, timer });
+  };
 
-  /** The host a session was minted for, or undefined for an id this server never minted (or has since expired). */
-  hostFor(sessionId: string): string | undefined {
-    return this.routes.get(sessionId)?.hostId;
-  }
-
-  /** Who a session was minted for. */
-  surfaceFor(sessionId: string): string | undefined {
-    return this.routes.get(sessionId)?.surfaceId;
+  /** Undefined for an id this server never minted (or has since expired). */
+  routeFor(sessionId: string): AudioSessionRoute | undefined {
+    return this.routes.get(sessionId);
   }
 
   /** Drop every session minted for this surface: none can be opened again. */
@@ -76,6 +86,10 @@ export interface AudioRelayDeps {
   router: AudioSessionRouter;
   hostLink: Pick<HostLink, 'isOnline' | 'sendTo' | 'onEvent' | 'onHostStatus'>;
   refuseAway: RefuseAway;
+  /** Reads a voice token this account signed; throws `VoiceTokenError` for any other, or one that ran out. */
+  verifyToken: (token: string) => Promise<Pick<VoiceTokenClaims, 'sessionId' | 'chatId'>>;
+  /** A surface's session on this chat opened; what it returns is called once its socket closes. */
+  opened?: (surfaceId: string, chatId: string) => () => void;
   /**
    * Text the host should speak as soon as this session starts (a device
    * announcement, device-control.ts). Taken once; sent to the host as an
@@ -95,6 +109,8 @@ interface RelaySocket {
   readyState: number;
   send(data: string | Buffer, cb?: (err?: Error) => void): void;
   close(code?: number, reason?: string): void;
+  pause(): void;
+  resume(): void;
   on(event: 'message', handler: (data: Buffer, isBinary: boolean) => void): void;
   on(event: 'close', handler: (code: number, reason: Buffer) => void): void;
   on(event: 'error', handler: (err: Error) => void): void;
@@ -120,13 +136,40 @@ function closeReason(message: string): string {
   return out;
 }
 
-function sendAudioError(socket: RelaySocket, code: string, message: string): void {
+/** Why a socket is refused: the `audio.error` it is sent. */
+interface Refusal {
+  code: 'auth_failed' | 'token_expired' | 'session_not_found' | 'host_unreachable';
+  message: string;
+}
+
+function sendAudioError(socket: RelaySocket, code: Refusal['code'], message: string): void {
   try {
     socket.send(JSON.stringify({ type: 'audio.error', code, message }));
   } catch {
     /* socket already gone — the close() right after is what actually matters */
   }
-  socket.close(CLOSE_MALFORMED_FRAME, closeReason(message));
+  const unproven = code === 'auth_failed' || code === 'token_expired';
+  socket.close(unproven ? CLOSE_AUTH_FAILED : CLOSE_MALFORMED_FRAME, closeReason(message));
+}
+
+/** One message off a surface's socket, and whether it is binary. */
+type AudioFrame = [data: Buffer, isBinary: boolean];
+
+/** What the server reads of the frame that opens a session; the host reads all of it. */
+const SessionStart = z.object({
+  type: z.literal('audio.session_start'),
+  role: z.string(),
+  token: z.string(),
+});
+
+/** Undefined for anything but a session start. */
+function readStart([data, isBinary]: AudioFrame): z.infer<typeof SessionStart> | undefined {
+  if (isBinary) return undefined;
+  try {
+    return SessionStart.safeParse(JSON.parse(data.toString('utf8'))).data;
+  } catch {
+    return undefined;
+  }
 }
 
 /** How long a tunnelled session may wait for the host's `ready` before it is refused. Under the surface's 15s connect watchdog so the specific error lands first. */
@@ -165,7 +208,7 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
     {
       socket: RelaySocket;
       hostId: string;
-      surfaceId: string | undefined;
+      surfaceId: string;
       readyTimer: ReturnType<typeof setTimeout> | null;
     }
   >();
@@ -233,16 +276,16 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
     tunnelled.clear();
   });
 
+  /** Opens the bridge to the session's host; returns what sends the host one frame. */
   function relayTunnelled(
     socket: RelaySocket,
     sessionId: string,
-    hostId: string,
-    afterFirst?: string,
-  ): void {
+    { hostId, surfaceId }: AudioSessionRoute,
+  ): (...frame: AudioFrame) => void {
     const entry = {
       socket,
       hostId,
-      surfaceId: deps.router.surfaceFor(sessionId),
+      surfaceId,
       readyTimer: null as ReturnType<typeof setTimeout> | null,
     };
     tunnelled.set(sessionId, entry);
@@ -269,8 +312,7 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
       );
     }, AUDIO_RELAY_READY_TIMEOUT_MS);
     entry.readyTimer.unref();
-    let extra = afterFirst;
-    const forward = (data: Buffer, isBinary: boolean): void => {
+    const forward = (...[data, isBinary]: AudioFrame): void => {
       sendToHost(hostId, {
         type: 'patch.audio_relay.frame',
         sessionId,
@@ -278,13 +320,6 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
         binary: isBinary,
       } as PatchAudioRelayFrameEvent);
     };
-    socket.on('message', (data, isBinary) => {
-      forward(data, isBinary);
-      if (extra !== undefined) {
-        forward(Buffer.from(extra, 'utf8'), false);
-        extra = undefined;
-      }
-    });
     // The surface's close goes across as it is (a hang-up, a pause), so the
     // host's audio server sees the same close a direct connection would.
     const closeTunnel = (code: number, reason: string): void => {
@@ -300,51 +335,110 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
     socket.on('close', (code, reason) => closeTunnel(code, reason.toString('utf8')));
     socket.on('error', () => closeTunnel(1006, ''));
     sendToHost(hostId, { type: 'patch.audio_relay.open', sessionId });
+    return forward;
+  }
+
+  /** The chat this first frame opens the session on, or why it does not. */
+  async function startOf(
+    sessionId: string,
+    first: AudioFrame,
+  ): Promise<Refusal | Pick<VoiceTokenClaims, 'chatId'>> {
+    const unbound = (message: string): Refusal => ({ code: 'auth_failed', message });
+    const start = readStart(first);
+    if (!start) return unbound('the first frame must be audio.session_start');
+    let claims;
+    try {
+      claims = await deps.verifyToken(start.token);
+      if (claims.sessionId !== sessionId) return unbound('the token is for another session');
+    } catch (err) {
+      const expired = err instanceof VoiceTokenError && err.code === 'expired';
+      return { code: expired ? 'token_expired' : 'auth_failed', message: (err as Error).message };
+    }
+    const role = deps.router.routeFor(sessionId)?.role;
+    if (role === undefined || role === start.role) return claims;
+    return unbound(`the token was minted for ${role}, not ${start.role}`);
   }
 
   app.get<{ Params: { sessionId: string } }>(
     '/audio/:sessionId',
     { websocket: true },
     (socket: RelaySocket, req) => {
-      open.set(socket, Date.now());
+      const { sessionId } = req.params;
+      /** The first frame, and any that came with it: they wait, in order, while its token is checked. */
+      const held: AudioFrame[] = [];
+      let take = (...frame: AudioFrame): void => {
+        held.push(frame);
+        if (held.length > 1) return;
+        clearTimeout(late);
+        // Nothing more is read off the network meanwhile, so what waits is bounded.
+        socket.pause();
+        void admit(frame).finally(() => socket.resume());
+      };
+      const refuse = ({ code, message }: Refusal): void => {
+        deps.logger.warn({ sessionId, code, message }, 'audio relay: refusing');
+        take = () => undefined;
+        sendAudioError(socket, code, message);
+      };
+      const unknown: Refusal = {
+        code: 'session_not_found',
+        message: `no voice session: ${sessionId}`,
+      };
+      const late = setTimeout(
+        () => refuse({ code: 'auth_failed', message: 'no audio.session_start came' }),
+        HANDSHAKE_DEADLINE_MS,
+      );
+      late.unref();
+
+      const admit = async (first: AudioFrame): Promise<void> => {
+        const start = await startOf(sessionId, first);
+        if (socket.readyState !== WebSocket.OPEN) return;
+        if ('code' in start) return refuse(start);
+        // Read once the token is checked: the surface may have been removed meanwhile.
+        const route = deps.router.routeFor(sessionId);
+        if (!route) return refuse(unknown);
+        if (!deps.hostLink.isOnline(route.hostId)) {
+          const { message } = deps.refuseAway(route.hostId);
+          return refuse({ code: 'host_unreachable', message });
+        }
+        // One call, one socket: a second one for the same session would take its audio.
+        if (tunnelled.has(sessionId)) {
+          const message = `voice session already connected: ${sessionId}`;
+          return refuse({ code: 'session_not_found', message });
+        }
+        signedIn(req.peer);
+        open.set(socket, Date.now());
+        const closed = deps.opened?.(route.surfaceId, start.chatId);
+        if (closed) socket.on('close', closed);
+        take = relayTunnelled(socket, sessionId, route);
+        const text = deps.takeSpeech?.(sessionId);
+        if (text !== undefined) {
+          const speak = JSON.stringify({ type: 'audio.speak', sessionId, text });
+          held.splice(1, 0, [Buffer.from(speak, 'utf8'), false]);
+        }
+        for (const frame of held.splice(0)) take(...frame);
+      };
+
       const seen = (): void => {
         if (open.has(socket)) open.set(socket, Date.now());
       };
-      socket.on('message', seen);
+      const gone = (): void => {
+        clearTimeout(late);
+        open.delete(socket);
+      };
+      socket.on('message', (data, isBinary) => {
+        seen();
+        take(data, isBinary);
+      });
       socket.on('pong', seen);
-      socket.on('close', () => open.delete(socket));
-      socket.on('error', () => open.delete(socket));
-      const sessionId = req.params.sessionId;
-      const hostId = deps.router.hostFor(sessionId);
-      if (!hostId) {
-        deps.logger.warn({ sessionId }, 'audio relay: no route for this session; refusing');
-        sendAudioError(socket, 'session_not_found', `no voice session: ${sessionId}`);
+      socket.on('close', gone);
+      socket.on('error', gone);
+      if (!deps.router.routeFor(sessionId)) {
+        clearTimeout(late);
+        refuse(unknown);
         return;
       }
-      if (!deps.hostLink.isOnline(hostId)) {
-        deps.logger.warn({ sessionId, hostId }, 'audio relay: owning host is offline; refusing');
-        sendAudioError(socket, 'host_unreachable', deps.refuseAway(hostId).message);
-        return;
-      }
-      // One call, one socket: a second one for the same session would take its audio.
-      if (tunnelled.has(sessionId)) {
-        deps.logger.warn({ sessionId, hostId }, 'audio relay: session already connected; refusing');
-        sendAudioError(
-          socket,
-          'session_not_found',
-          `voice session already connected: ${sessionId}`,
-        );
-        return;
-      }
-      // The session id is this socket's credential, and it named a live session.
+      // Sized for audio at once: what a surface recorded while dialling can follow its first frame.
       allowFrames(socket, 'audio');
-      signedIn(req.peer);
-      const speech = deps.takeSpeech?.(sessionId);
-      const speakFrame =
-        speech === undefined
-          ? undefined
-          : JSON.stringify({ type: 'audio.speak', sessionId, text: speech });
-      relayTunnelled(socket, sessionId, hostId, speakFrame);
     },
   );
   return {

@@ -20,6 +20,7 @@ export type IntakeHost = ChatPart<
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
+  | 'panels'
   | 'permissionMode'
   | 'snooze'
   | 'preflight'
@@ -68,12 +69,14 @@ export class Intake {
 
   /**
    * Only a person's new message is free of the chat's restriction. A message whose sender keeps no
-   * mark of its own, and a retry, is as restricted as the chat it lands in.
+   * mark of its own, and a retry, is as restricted as the chat it lands in. A panel's is
+   * restricted too when a restricted turn wrote the panel.
    */
   private restrictedAs(req: SendInputOptions, state: ChatState): boolean {
     if (isPersonsMessage(req) && req.retryOfSeq === undefined) return req.restricted === true;
     return (
       state.restricted === true ||
+      (req.panel !== undefined && this.host.panels.isRestricted(req.chatId, req.panel)) ||
       (req.restricted ?? this.host.permissionMode.restrictedNow(req.chatId))
     );
   }
@@ -107,8 +110,9 @@ export class Intake {
       this.host.screen.session.personMessaged(req.chatId);
     // A retry of the turn that failed carries that turn on from its own record, never as a new message.
     if (req.retryOfSeq !== undefined && state.lastError != null) {
-      if (await this.host.sessionTurns.carryOn(req.chatId)) return;
+      if (await this.host.sessionTurns.carryOn(req.chatId, req.localId)) return;
     }
+    if (req.restricted !== true) this.host.permissionMode.givenOtherWork(req.chatId);
     req.restricted = this.restrictedAs(req, state);
     this.host.delegates.rearm(req.chatId);
     const released =
@@ -165,6 +169,7 @@ export class Intake {
           branchId: req.branchId,
           message: this.sideBranchMessage(req),
           localId: req.localId,
+          restricted: req.restricted,
           ...(isPersonsMessage(req) && req.from === undefined && req.disabledTools !== undefined
             ? { disabledTools: req.disabledTools }
             : {}),
@@ -177,7 +182,8 @@ export class Intake {
     const built = this.sessionMessage(req);
     await this.host.sessionTurns.send(req, built instanceof Promise ? await built : built);
     // What the turn was parked on is answered by this message: it runs at once, not after the agent's reply to the refusal.
-    if (released !== undefined && released > 0) await this.host.stopChat(req.chatId, 'message');
+    if (released !== undefined && released > 0)
+      await this.host.stopChat(req.chatId, 'message', req.localId);
   }
 
   /** Send input to one branch: its session takes it, now or behind what the agent is doing. */
@@ -186,6 +192,7 @@ export class Intake {
     branchId: string;
     message: string;
     localId: string;
+    restricted?: boolean;
     fork?: ForkRun;
     disabledTools?: string[];
   }): Promise<void> {
@@ -195,17 +202,18 @@ export class Intake {
     if (!host.branches.graph(chatId).branches.some((b) => b.branchId === branchId)) {
       throw new Error(`sendToBranch: chat ${chatId} has no branch ${branchId}`);
     }
-    const reminder = host.branches.consumeSendBacks(chatId, branchId);
+    const sentBack = host.branches.consumeSendBacks(chatId, branchId);
     await host.sessionTurns.send(
       {
         chatId,
         branchId,
         message,
         localId,
+        restricted: req.restricted === true || sentBack.restricted,
         ...(fork ? { fork } : {}),
         ...(disabledTools !== undefined ? { disabledTools } : {}),
       },
-      reminder + message,
+      sentBack.note + message,
     );
   }
 
@@ -214,8 +222,15 @@ export class Intake {
       folderTrust: this.host.folderTrust,
       now: () => this.host.now(),
       rewrite: () => this.host.opts.preprocessInput?.(req),
-      consumeSendBacks: (chatId) =>
-        this.host.branches.consumeSendBacks(chatId, this.host.chatEvents.branchIdFor(chatId)),
+      consumeSendBacks: (chatId) => {
+        const { note, restricted } = this.host.branches.consumeSendBacks(
+          chatId,
+          this.host.chatEvents.branchIdFor(chatId),
+        );
+        // The agent reads it inside this message, which it restricts whoever sent the message.
+        if (restricted) req.restricted = true;
+        return note;
+      },
       consumeVoice: (chatId) => this.host.voice.consume(chatId),
       consumeDocumentDiffs: (chatId) =>
         this.host.userEdits.consume(chatId, this.host.chatState.get(chatId)?.folder),

@@ -1,7 +1,7 @@
 // REST doors for the host controls a surface sends as frames, so the CLI can
 // reach any host's controls through the server (`patch hosts … --host`). A
 // person asks, on a surface or at any host's command line; an agent is refused
-// here as its own host refuses it.
+// (`caller/routes.ts`) as its own host refuses it.
 //
 // One table: each row names the REST path and the wire frame it relays to the
 // host the body names. The body IS the frame minus its `type`, validated by the
@@ -27,7 +27,6 @@ import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { called } from './http/authed.js';
-import { replyAgentRefused } from './caller/authority.js';
 import { senderOf } from './caller/caller.js';
 
 interface HostControl {
@@ -65,7 +64,6 @@ export function registerHostControlRoutes(app: FastifyInstance, deps: HostContro
     app.post(
       control.path,
       called(async (req, reply, caller) => {
-        if (caller.kind === 'agent') return replyAgentRefused(req, reply);
         const parsed = control.schema.safeParse({
           ...(req.body as object | null | undefined),
           type: control.type,

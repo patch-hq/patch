@@ -4,8 +4,9 @@ import type { Daemon } from '../chatRunner.js';
 import { callerChat } from './caller.js';
 import { refuse, viaChat } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
-import type { RouteKit } from './kit.js';
+import { asks, open, type RouteKit } from './kit.js';
 import { spawnAccount } from './spawn.js';
+import { onChat } from '../permission/uses.js';
 
 export interface DelegatesDeps extends Pick<CrossChatDeps, 'heldAccounts'> {
   daemon: Daemon;
@@ -13,7 +14,6 @@ export interface DelegatesDeps extends Pick<CrossChatDeps, 'heldAccounts'> {
 
 export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: DelegatesDeps): void {
   const { daemon } = deps;
-  const { limit } = kit;
 
   // A `wait: true` caller whose connection dies before the result arrives (the host or its
   // tool bridge restarted) will never read it: stop waiting, so the result is delivered into
@@ -25,63 +25,83 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
   };
 
   // Creates a durable subagent chat under the caller.
-  kit.route(app, delegateStart, async ({ body, req, reply }) => {
-    const chatId = callerChat(req);
-    const { prompt, title, model, folder, account, disallowedTools, wait, callId } = body;
-    if (daemon.delegates.isDelegate(chatId)) {
-      throw refuse(
-        403,
-        'forbidden',
-        'An agent cannot start agents or chats; only a chat the user is in can.',
+  kit.route(
+    app,
+    delegateStart,
+    asks(async ({ body, req, reply }) => {
+      const chatId = callerChat(req);
+      const { prompt, title, model, folder, account, disallowedTools, wait, callId } = body;
+      const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
+      const { uses, value, run } = await viaChat(() =>
+        daemon.delegates.prepare({
+          parentChatId: chatId,
+          prompt,
+          ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
+          ...(title !== undefined ? { title } : {}),
+          ...(model !== undefined ? { model } : {}),
+          ...(folder !== undefined ? { folder } : {}),
+          ...(disallowedTools !== undefined ? { disallowedTools } : {}),
+          ...(wait ? { wait } : {}),
+          ...(callId !== undefined ? { callId } : {}),
+        }),
       );
-    }
-    limit(`delegate:${chatId}`);
-    const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
-    const { id, label, result } = await viaChat(() =>
-      daemon.delegates.create({
-        parentChatId: chatId,
-        prompt,
-        ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
-        ...(title !== undefined ? { title } : {}),
-        ...(model !== undefined ? { model } : {}),
-        ...(folder !== undefined ? { folder } : {}),
-        ...(disallowedTools !== undefined ? { disallowedTools } : {}),
-        ...(wait ? { wait } : {}),
-        ...(callId !== undefined ? { callId } : {}),
-      }),
-    );
-    if (!result) return { id, label };
-    abandonDelegateWaitOnClose(reply, id);
-    return { id, label, ...(await viaChat(() => result)) };
-  });
+      return {
+        uses,
+        value,
+        run: async () => {
+          const { id, label, result } = await viaChat(run);
+          if (!result) return { id, label };
+          abandonDelegateWaitOnClose(reply, id);
+          return { id, label, ...(await viaChat(() => result)) };
+        },
+      };
+    }),
+  );
 
   // A follow-up to one of the caller's own subagents.
-  kit.route(app, delegateSend, async ({ body: { id, message, wait }, req, reply }) => {
-    try {
-      const { result } = await daemon.delegates.send({
-        parentChatId: callerChat(req),
-        id,
-        message,
-        ...(wait ? { wait } : {}),
-      });
-      if (result) {
-        abandonDelegateWaitOnClose(reply, id);
-        return { id, ...(await result) };
+  kit.route(
+    app,
+    delegateSend,
+    open(async ({ body: { id, message, wait }, req, reply }) => {
+      try {
+        const { result } = await daemon.delegates.send({
+          parentChatId: callerChat(req),
+          id,
+          message,
+          ...(wait ? { wait } : {}),
+        });
+        if (result) {
+          abandonDelegateWaitOnClose(reply, id);
+          return { id, ...(await result) };
+        }
+        return { id };
+      } catch (err) {
+        throw refuse(400, 'invalid_input', err);
       }
-      return { id };
-    } catch (err) {
-      throw refuse(400, 'invalid_input', err);
-    }
-  });
+    }),
+  );
 
   // Every subagent the caller has created.
-  kit.route(app, delegateList, async ({ req }) => ({
-    delegates: daemon.delegates.listAll(callerChat(req)),
-  }));
+  kit.route(
+    app,
+    delegateList,
+    open(async ({ req }) => ({
+      delegates: daemon.delegates.listAll(callerChat(req)),
+    })),
+  );
 
   // Stops one of the caller's own subagents.
-  kit.route(app, delegateStop, async ({ body: input, req }) => {
-    const stopped = await daemon.delegates.stop(callerChat(req), input.id);
-    return { ok: true, stopped };
-  });
+  kit.route(
+    app,
+    delegateStop,
+    asks(({ body: { id }, req }) => {
+      const chatId = callerChat(req);
+      const isOwn = daemon.delegates.parentOf(id) === chatId;
+      return {
+        uses: isOwn ? onChat(req, id, daemon, { action: 'chat.stop', subject: { chat: id } }) : [],
+        value: { id },
+        run: async () => ({ ok: true, stopped: await daemon.delegates.stop(chatId, id) }),
+      };
+    }),
+  );
 }

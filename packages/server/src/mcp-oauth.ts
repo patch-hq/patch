@@ -23,6 +23,7 @@ import type {
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { McpOAuthCredential } from '@patch/wire';
+import { publicFetch } from '@patch/wire/public-fetch';
 
 /** A sign-in started and waiting for the person to come back from the browser. */
 export interface McpOAuthPending {
@@ -65,7 +66,7 @@ function toCredential(
 
 export const realMcpOAuthOps: McpOAuthOps = {
   async begin(serverUrl, redirectUrl, state) {
-    const info = await discoverOAuthServerInfo(serverUrl);
+    const info = await discoverOAuthServerInfo(serverUrl, { fetchFn: publicFetch });
     const metadata = info.authorizationServerMetadata;
     if (!metadata) {
       throw new Error(
@@ -81,6 +82,7 @@ export const realMcpOAuthOps: McpOAuthOps = {
         response_types: ['code'],
         token_endpoint_auth_method: 'none',
       },
+      fetchFn: publicFetch,
     });
     const { authorizationUrl, codeVerifier } = await startAuthorization(
       info.authorizationServerUrl,
@@ -116,13 +118,16 @@ export const realMcpOAuthOps: McpOAuthOps = {
       codeVerifier: p.codeVerifier,
       redirectUri: p.redirectUrl,
       resource: new URL(p.serverUrl),
+      fetchFn: publicFetch,
     });
     return toCredential(p.authorizationServerUrl, p.clientInformation, tokens);
   },
 
   async renew(c) {
     if (!c.refreshToken) throw new Error('no refresh token, so it cannot be renewed');
-    const metadata = await discoverAuthorizationServerMetadata(c.authorizationServerUrl);
+    const metadata = await discoverAuthorizationServerMetadata(c.authorizationServerUrl, {
+      fetchFn: publicFetch,
+    });
     const client = {
       client_id: c.clientId,
       ...(c.clientSecret ? { client_secret: c.clientSecret } : {}),
@@ -131,6 +136,7 @@ export const realMcpOAuthOps: McpOAuthOps = {
       ...(metadata ? { metadata } : {}),
       clientInformation: client,
       refreshToken: c.refreshToken,
+      fetchFn: publicFetch,
     });
     return toCredential(c.authorizationServerUrl, client, tokens, c);
   },

@@ -85,8 +85,16 @@ describe('notificationActionBridge', () => {
     const { send, result } = installBridge();
     initNotificationActionBridge();
     send({ requestId: 'r1', chatId: 'c1', intent: { kind: 'reply', text: 'on my way' } });
-    expect(sendMessage).toHaveBeenCalledWith('c1', 'on my way', []);
+    expect(sendMessage).toHaveBeenCalledWith('c1', 'on my way', [], {});
     expect(result).toHaveBeenCalledWith('r1', true);
+  });
+
+  it('a tap on a restricted run’s quick reply is sent as restricted', () => {
+    const { send } = installBridge();
+    initNotificationActionBridge();
+    const intent = { kind: 'reply', text: 'Yes', restricted: true } as const;
+    send({ requestId: 'r1', chatId: 'c1', intent });
+    expect(sendMessage).toHaveBeenCalledWith('c1', 'Yes', [], { restricted: true });
   });
 
   it('an ignore intent reports ok:true without sending anything', () => {

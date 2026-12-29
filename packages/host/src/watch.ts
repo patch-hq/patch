@@ -44,6 +44,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { PermissionMode } from '@patch/wire';
 import { DetachedProcesses } from './detachedProcess.js';
 import { prompts, type PromptStore } from './promptStore.js';
 import type { WatchLaunch } from './watchConfinement.js';
@@ -98,6 +99,8 @@ export const WatchRecord = z
     rerunAt: z.number().int().optional(),
     /** A restricted chat or turn started it: every turn it starts is restricted. */
     restricted: z.literal(true).optional(),
+    /** The wider permission mode a person approved it to run under; absent, it runs under its chat's. */
+    approvedMode: PermissionMode.optional(),
   })
   .passthrough();
 export type WatchRecord = z.infer<typeof WatchRecord>;
@@ -109,18 +112,27 @@ export interface WatchSchedulerDeps {
   dirForChat(chatId: string): string;
   /**
    * What the chat's command is given on top of the host's environment: the chat's id and its
-   * control-socket token, so `patch` run inside a watch calls as that chat. Read at every
-   * spawn, a re-run after a reboot included; nothing of it is kept in the record.
+   * control-socket token, so `patch` run inside a watch calls as that chat, and as restricted for
+   * as long as a restricted watch runs. Read at every spawn, a re-run after a reboot included;
+   * nothing of it is kept in the record.
    */
-  chatEnv(chatId: string): Record<string, string>;
+  chatEnv(chatId: string, restricted: boolean): Record<string, string>;
   /** Every chatId known on disk — scanned each poll tick. */
   allChatIds(): string[];
   /** A watch record was written for this chat: it now has work the host must find at start. */
   onPersisted?(chatId: string): void;
   /** What the chat's running list shows of its watches may have changed; `quiet` for output progress that is only worth showing now and then. */
   onChange?(chatId: string, opts?: { quiet?: boolean }): void;
-  /** What the command runs as under the chat's permission mode and sandbox; throws when it may not run. */
-  confine(chatId: string, command: string, cwd: string): WatchLaunch;
+  /** What the command runs as, and where, under what the chat may do; throws when it may not run. */
+  confine(
+    chatId: string,
+    command: string,
+    within: string,
+    restricted: boolean,
+    approvedMode?: PermissionMode,
+  ): WatchLaunch;
+  /** A restricted watch runs in `cwd`; call what is returned once it has ended. */
+  outsideWork?(cwd: string): () => void;
   now(): number;
   logger: Logger;
   /** Injectable so tests never spawn a real process. */
@@ -312,13 +324,27 @@ function readOutputEnd(outputFile: string): { text: string; size: number; cut: b
 }
 
 export function readProgress(outputFile: string): WatchProgress {
+  return readProgressSince(outputFile).progress;
+}
+
+/** The output file's last line and time; a file whose size and mtime are those of `known` is not opened again. */
+export function readProgressSince(
+  outputFile: string,
+  known?: { progress: WatchProgress; size: number },
+): { progress: WatchProgress; size: number } {
   let st: ReturnType<typeof statSync>;
   try {
     st = statSync(outputFile);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { progress: {}, size: -1 };
     throw err;
   }
+  if (
+    known !== undefined &&
+    known.size === st.size &&
+    known.progress.lastOutputAt === Math.floor(st.mtimeMs)
+  )
+    return known;
   const len = Math.min(st.size, PROGRESS_TAIL_BYTES);
   const buf = Buffer.alloc(len);
   if (len > 0) {
@@ -339,8 +365,11 @@ export function readProgress(outputFile: string): WatchProgress {
     }
   }
   return {
-    ...(last !== undefined ? { lastLine: last } : {}),
-    lastOutputAt: Math.floor(st.mtimeMs),
+    progress: {
+      ...(last !== undefined ? { lastLine: last } : {}),
+      lastOutputAt: Math.floor(st.mtimeMs),
+    },
+    size: st.size,
   };
 }
 
@@ -366,7 +395,10 @@ export class WatchScheduler {
   private activeChats: Set<string> | null = null;
   private readonly records = new Map<string, Map<string, WatchRecord>>();
   /** Each watch's last output line and time as the tick (and every write) last saw them, so listing never reads a file. */
-  private readonly progress = new Map<string, WatchProgress>();
+  private readonly progress = new Map<string, { progress: WatchProgress; size: number }>();
+
+  /** Each restricted watch running, with what to call at its end. */
+  private readonly outsideWork = new Map<string, () => void>();
 
   constructor(private readonly deps: WatchSchedulerDeps) {
     this.spawnFn = deps.spawnFn ?? spawn;
@@ -402,6 +434,7 @@ export class WatchScheduler {
     renameSync(tmp, path); // atomic — a crash mid-write can't corrupt the record
     this.recordsOf(rec.chatId).set(rec.taskId, rec);
     if (rec.status !== 'running') this.progress.delete(rec.taskId);
+    this.noteOutsideWork(rec);
     this.activeChats?.add(rec.chatId);
     this.deps.onPersisted?.(rec.chatId);
     this.deps.onChange?.(rec.chatId);
@@ -437,9 +470,7 @@ export class WatchScheduler {
 
   /**
    * Spawn `command` as a detached process group and persist its record
-   * BEFORE returning — mirrors wake.ts's "persisted before armed". `cwd` is
-   * resolved by the caller (ChatWatches.start defaults it to the chat's own
-   * folder); this class has no opinion about it.
+   * BEFORE returning — mirrors wake.ts's "persisted before armed".
    */
   start(opts: {
     chatId: string;
@@ -451,6 +482,7 @@ export class WatchScheduler {
     wakeOnMatch?: string;
     rerunOnReboot?: boolean;
     restricted?: boolean;
+    approvedMode?: PermissionMode;
   }): WatchRecord {
     if (opts.wakeOnMatch !== undefined) {
       try {
@@ -461,6 +493,8 @@ export class WatchScheduler {
         );
       }
     }
+    const { chatId, command, cwd, restricted = false, approvedMode } = opts;
+    const run = this.deps.confine(chatId, command, cwd, restricted, approvedMode);
     const taskId = this.generateTaskId();
     const dir = this.dirFor(opts.chatId);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -468,7 +502,7 @@ export class WatchScheduler {
     const exitFile = join(dir, `${taskId}.exit`);
     let child: ChildProcess;
     try {
-      child = this.spawnProcess(opts.chatId, taskId, opts.command, opts.cwd, outputFile, exitFile);
+      child = this.spawnProcess(chatId, taskId, run, outputFile, exitFile, restricted);
     } catch (err) {
       rmSync(outputFile, { force: true });
       throw err;
@@ -479,7 +513,7 @@ export class WatchScheduler {
       taskId,
       description: opts.description,
       command: opts.command,
-      cwd: opts.cwd,
+      cwd: run.cwd,
       outputFile,
       exitFile,
       pid: child.pid!,
@@ -490,6 +524,7 @@ export class WatchScheduler {
       ...(opts.wakeOnMatch !== undefined ? { wakeOnMatch: opts.wakeOnMatch, matchOffset: 0 } : {}),
       ...(opts.rerunOnReboot !== undefined ? { rerunOnReboot: opts.rerunOnReboot } : {}),
       ...(opts.restricted ? { restricted: true as const } : {}),
+      ...(opts.approvedMode !== undefined ? { approvedMode: opts.approvedMode } : {}),
       status: 'running',
     };
     this.writeRecord(rec);
@@ -500,13 +535,11 @@ export class WatchScheduler {
   private spawnProcess(
     chatId: string,
     taskId: string,
-    command: string,
-    cwd: string,
+    run: WatchLaunch,
     outputFile: string,
     exitFile: string,
+    restricted: boolean,
   ): ChildProcess {
-    // Before the output file is opened: a refusal leaves nothing behind.
-    const run = this.deps.confine(chatId, command, cwd);
     rmSync(exitFile, { force: true });
     const fd = openSync(outputFile, 'a');
     let child: ChildProcess;
@@ -515,7 +548,7 @@ export class WatchScheduler {
         argv: run.argv,
         exitFile,
         cwd: run.cwd,
-        env: { ...process.env, ...this.deps.chatEnv(chatId) },
+        env: { ...process.env, ...this.deps.chatEnv(chatId, restricted) },
         stdio: ['ignore', fd, fd],
       });
     } finally {
@@ -529,7 +562,7 @@ export class WatchScheduler {
       this.deps.logger.warn({ chatId, taskId, err }, 'watch: process error');
     });
     if (child.pid === undefined) {
-      throw new Error(`patch_watch: failed to spawn command: ${command}`);
+      throw new Error(`patch_watch: failed to spawn command: ${run.argv.join(' ')}`);
     }
     return child;
   }
@@ -539,19 +572,22 @@ export class WatchScheduler {
    * is what notices it moved; an ended one is read once and kept.
    */
   progressOf(rec: WatchRecord): WatchProgress {
-    const held = this.progress.get(rec.taskId);
+    const held = this.progress.get(rec.taskId)?.progress;
     if (held !== undefined || rec.status === 'running') return held ?? {};
     return this.refreshProgress(rec);
   }
 
   /** Read the watch's output now and keep it; `moved` is whether it differs from what was kept. */
   private refreshProgress(rec: WatchRecord): WatchProgress & { moved: boolean } {
-    const next = readProgress(rec.outputFile);
     const was = this.progress.get(rec.taskId);
-    this.progress.set(rec.taskId, next);
+    const read = readProgressSince(rec.outputFile, was);
+    const next = read.progress;
+    this.progress.set(rec.taskId, read);
     return {
       ...next,
-      moved: was?.lastLine !== next.lastLine || was?.lastOutputAt !== next.lastOutputAt,
+      moved:
+        was?.progress.lastLine !== next.lastLine ||
+        was?.progress.lastOutputAt !== next.lastOutputAt,
     };
   }
 
@@ -702,9 +738,21 @@ export class WatchScheduler {
     }
   }
 
+  /** One an earlier host process started is noted at its first poll. */
+  private noteOutsideWork(rec: WatchRecord): void {
+    const ended = this.outsideWork.get(rec.taskId);
+    if (rec.status !== 'running') {
+      this.outsideWork.delete(rec.taskId);
+      ended?.();
+    } else if (rec.restricted && ended === undefined && this.deps.outsideWork) {
+      this.outsideWork.set(rec.taskId, this.deps.outsideWork(rec.cwd));
+    }
+  }
+
   /** The record as it is on disk now, or null unless it is still running. */
   private runningNow(rec: WatchRecord): WatchRecord | null {
     const fresh = this.readOne(rec.chatId, rec.taskId);
+    if (fresh !== null) this.noteOutsideWork(fresh);
     return fresh !== null && fresh.status === 'running' ? fresh : null;
   }
 
@@ -753,15 +801,16 @@ export class WatchScheduler {
    * `rerunOnReboot: false`. A failed respawn is reported, never swallowed.
    */
   private async rerunAfterReboot(rec: WatchRecord): Promise<void> {
+    const { restricted = false } = rec;
     let child: ChildProcess;
     try {
       child = this.spawnProcess(
         rec.chatId,
         rec.taskId,
-        rec.command,
-        rec.cwd,
+        this.deps.confine(rec.chatId, rec.command, rec.cwd, restricted, rec.approvedMode),
         rec.outputFile,
         rec.exitFile!,
+        restricted,
       );
     } catch (err) {
       this.deps.logger.error(

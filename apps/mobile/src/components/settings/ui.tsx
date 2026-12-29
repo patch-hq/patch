@@ -4,7 +4,7 @@
 // control on the right. Every page composes these so a control reads the same
 // wherever it appears — one button shape, one row, one field, one error line.
 
-import { usePreferencesStore, useLoadView, waitWords } from '@patch/client';
+import { usePreferencesStore, useRetryView, waitWords } from '@patch/client';
 import type { LoadView, SettingsResponse } from '@patch/client';
 import React from 'react';
 import { Pressable, Switch, Text, TextInput, View, type ViewInstance } from 'react-native';
@@ -265,7 +265,7 @@ export function ToggleSwitch({
       disabled={disabled}
       onValueChange={onChange}
       trackColor={{ false: colors.divider, true: colors.leafSoft }}
-      thumbColor={value ? colors.leaf : colors.paper}
+      thumbColor={value ? colors.leaf : colors.ink3}
     />
   );
 }
@@ -421,6 +421,7 @@ export function Chips<T extends string>({
   labelOf = (o) => o,
   hintOf,
   badgeOf,
+  dangerOf,
   disabled = false,
 }: {
   /** What a chip reads as; the value itself when omitted. */
@@ -429,6 +430,8 @@ export function Chips<T extends string>({
   hintOf?: (value: T) => string;
   /** A small mark drawn after a chip's label (e.g. the Live mark), or null. */
   badgeOf?: (value: T) => React.ReactElement | null;
+  /** A value that is dangerous to be on: its chip is red while chosen. */
+  dangerOf?: (value: T) => boolean;
   options: readonly T[];
   /** Undefined: nothing chosen yet. */
   selected: T | undefined;
@@ -442,6 +445,7 @@ export function Chips<T extends string>({
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
       {options.map((o) => {
         const on = o === selected;
+        const danger = on && dangerOf?.(o) === true;
         return (
           <Pressable
             key={o}
@@ -457,8 +461,8 @@ export function Chips<T extends string>({
               paddingVertical: 3,
               borderRadius: radii.pill,
               borderWidth: 1,
-              borderColor: on ? colors.leaf : colors.divider,
-              backgroundColor: on ? colors.accentTint : 'transparent',
+              borderColor: danger ? colors.red : on ? colors.leaf : colors.divider,
+              backgroundColor: on && !danger ? colors.accentTint : 'transparent',
               opacity: disabled ? 0.5 : 1,
               flexDirection: 'row',
               alignItems: 'center',
@@ -469,7 +473,7 @@ export function Chips<T extends string>({
               style={{
                 ...typography.meta,
                 fontFamily: on ? fonts.bodyMedium : fonts.body,
-                color: on ? colors.leafSoft : colors.ink3,
+                color: danger ? colors.red : on ? colors.leafSoft : colors.ink3,
               }}
             >
               {labelOf(o)}
@@ -506,11 +510,10 @@ export function WithSettings({
   const shared = usePreferencesStore((s) => s.shared);
   const details = usePreferencesStore((s) => s.details);
   const error = usePreferencesStore((s) => s.error);
-  const view = useLoadView({
-    hasValue: Boolean(details && preferences),
-    pending: error === null,
-    error,
-  });
+  const { view, retry } = useRetryView(
+    { hasValue: Boolean(details && preferences), pending: error === null, error },
+    usePreferencesStore.getState().retry,
+  );
   if (details && preferences)
     return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
   return (
@@ -519,7 +522,7 @@ export function WithSettings({
         view={view}
         testID={view === 'failed' ? `${testID}-error` : `${testID}-loading`}
         failed={`Couldn’t load settings: ${error}`}
-        onRetry={() => void usePreferencesStore.getState().load()}
+        onRetry={retry}
       />
     </View>
   );

@@ -2,26 +2,8 @@
 // module and package, starts it from MainApplication.onCreate (before React Native
 // loads, so native services log from their first line) and registers the package.
 
-const fs = require('fs');
-const path = require('path');
-const { withDangerousMod, withMainApplication } = require('expo/config-plugins');
-const registerPackage = require('./registerPackage');
-
-const PKG_PATH = 'dev/patchhq/app';
-const FILES = ['PatchLog.kt', 'PatchLogModule.kt', 'PatchLogPackage.kt'];
-
-const withNativeFiles = (config) =>
-  withDangerousMod(config, [
-    'android',
-    (cfg) => {
-      const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/java', PKG_PATH);
-      fs.mkdirSync(javaDir, { recursive: true });
-      for (const f of FILES) {
-        fs.writeFileSync(path.join(javaDir, f), fs.readFileSync(path.join(__dirname, 'native', f)));
-      }
-      return cfg;
-    },
-  ]);
+const { withMainApplication } = require('expo/config-plugins');
+const withNativeModule = require('./withNativeModule');
 
 const withInit = (config) =>
   withMainApplication(config, (cfg) => {
@@ -41,4 +23,4 @@ const withInit = (config) =>
     return cfg;
   });
 
-module.exports = (config) => registerPackage(withInit(withNativeFiles(config)), 'PatchLogPackage');
+module.exports = (config) => withInit(withNativeModule(config, 'PatchLog', ['PatchLog.kt']));

@@ -2,12 +2,10 @@
 // screens and the window loads them straight from disk under `patch://app/`, a
 // scheme the app itself serves. Nothing listens on a port, so the page's origin
 // is one fixed string that no build, port or network can change, and the
-// storage the browser keeps for an origin (the sign-in, the device key) stays
-// with the app for good. The page talks to the Patch server itself.
+// storage the browser keeps for an origin (layout, drafts) stays with the app
+// for good. The page talks to the Patch server itself.
 
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { extname } from 'node:path';
 import type { BundleStore } from './store';
 
 export const APP_SCHEME = 'patch';
@@ -47,21 +45,15 @@ const TYPES: Record<string, string> = {
   '.wav': 'audio/wav',
 };
 
-function fileInside(root: string, rel: string): string | null {
-  const base = resolve(root);
-  const full = resolve(base, rel);
-  if (!full.startsWith(base + sep) && full !== base) return null;
-  return existsSync(full) && statSync(full).isFile() ? full : null;
-}
-
-function fileResponse(file: string, rel: string): Response {
-  const hashed = rel.startsWith('assets/');
-  return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, {
+function fileResponse(bytes: Buffer, path: string): Response {
+  return new Response(new Uint8Array(bytes), {
     status: 200,
     headers: {
-      'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'content-length': String(statSync(file).size),
-      'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-store',
+      'content-type': TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
+      'content-length': String(bytes.byteLength),
+      'cache-control': path.startsWith('assets/')
+        ? 'public, max-age=31536000, immutable'
+        : 'no-store',
     },
   });
 }
@@ -76,7 +68,7 @@ function textResponse(status: number, body: string): Response {
 /**
  * The answer to one `patch://app/...` request: a file of the running screens,
  * the shell page for any route the page handles itself, or a plain error. A
- * missing screens folder is said, never worked around. Every answer carries
+ * missing screens folder, or a file that is not the one listed, is said, never worked around. Every answer carries
  * `policy`, the app's Content-Security-Policy (a page and a worker each run
  * under the one sent with them).
  */
@@ -107,29 +99,25 @@ function answer(store: BundleStore, url: string, log: (message: string) => void)
   }
   const rel = path.replace(/^\/app\/?/, '');
   try {
-    const dirs = store.assetDirs();
-    const running = dirs[0]!;
+    const held = store.holders();
+    const running = held[0]!;
     // Content-hashed chunks come from any version held, so a window still on
     // an older version never meets a chunk that has gone.
-    const roots = rel.startsWith('assets/') ? dirs : [running];
-    for (const root of roots) {
-      const file = rel === '' ? null : fileInside(root, rel);
-      if (file) return fileResponse(file, rel);
+    for (const ref of rel.startsWith('assets/') ? held : [running]) {
+      const bytes = store.read(ref, rel);
+      if (bytes) return fileResponse(bytes, rel);
     }
     if (rel.startsWith('assets/') || rel.startsWith('models/')) {
       return textResponse(404, `patch: ${rel} is not part of the screens this app carries\n`);
     }
-    const index = fileInside(running, 'index.html');
-    if (!index) throw new Error(`index.html is missing from ${running}`);
-    return new Response(readFileSync(index), {
-      status: 200,
-      headers: { 'content-type': TYPES['.html']!, 'cache-control': 'no-store' },
-    });
+    const index = store.read(running, 'index.html');
+    if (!index) throw new Error(`index.html is missing from ${running.dir}`);
+    return fileResponse(index, 'index.html');
   } catch (err) {
     log(`cannot serve ${path}: ${(err as Error).message}`);
     return textResponse(
       500,
-      `Patch's own screens are missing from this app: ${(err as Error).message}\n`,
+      `Patch's own screens are missing from this app or were changed: ${(err as Error).message}\n`,
     );
   }
 }

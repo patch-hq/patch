@@ -255,10 +255,8 @@
   border-radius: var(--radius);
   background: var(--bg-elevated);
 }
-.inbox-card.decision {
-  max-width: none;
+.inbox-card.dc-card {
   max-height: none;
-  border-color: var(--line);
   border-radius: var(--radius);
   box-shadow: none;
 }

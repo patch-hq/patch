@@ -117,6 +117,6 @@ export async function untilOffline(relayUrl: string, channel: string, ms = 3000)
   const end = Date.now() + budget(ms);
   while (await serverOnline(relayUrl, channel)) {
     if (Date.now() > end) throw new Error(`a server still holds ${channel}`);
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, budget(20)));
   }
 }

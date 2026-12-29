@@ -18,7 +18,6 @@
 // userDataDir, nothing written to disk, so it leaves no cookies behind.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -32,15 +31,18 @@ import { join } from 'node:path';
 import type {
   Browser,
   BrowserContext,
+  BrowserType,
   CDPSession,
   Download,
   FileChooser,
   Frame,
+  LaunchOptions,
   Locator,
   Page,
   Response,
 } from 'playwright';
 import type { Logger } from 'pino';
+import { chromiumSandboxRefusal } from '@patch/wire/user-namespaces';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 import {
   PATCH_WEBDRIVER_INIT_SCRIPT,
@@ -49,6 +51,17 @@ import {
   textScript,
 } from './browserScripts.js';
 import { startVirtualDisplay, type VirtualDisplay } from './virtualDisplay.js';
+import { startPublicProxy } from './publicProxy.js';
+import { addressToUrl, goTo } from './browserAddress.js';
+import { Sites, type SomeState } from './browserSites.js';
+import {
+  placeOf,
+  requestPlace,
+  scriptPlace,
+  TabHold,
+  TabMovedError,
+  type HeldTab,
+} from './browserHold.js';
 
 export class BrowserNotInstalledError extends Error {
   readonly code = 'browser_not_installed' as const;
@@ -57,6 +70,15 @@ export class BrowserNotInstalledError extends Error {
       `browser component not installed on this host: ${detail} No fallback to another browser.`,
     );
     this.name = 'BrowserNotInstalledError';
+  }
+}
+
+/** Chromium refused to start with its sandbox on. NO FALLBACK: it is never launched without one. */
+export class BrowserSandboxError extends Error {
+  readonly code = 'browser_sandbox_unavailable' as const;
+  constructor(message: string, cause: unknown) {
+    super(message, { cause });
+    this.name = 'BrowserSandboxError';
   }
 }
 
@@ -267,6 +289,16 @@ export interface StorageState {
   origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
 }
 
+/** What a storage state file holds, a saved one's or Playwright's own. An error says nothing of what is in it. */
+export function parseState(bytes: Buffer, path: string): SomeState {
+  try {
+    const { cookies, origins } = JSON.parse(bytes.toString('utf8')) as SomeState;
+    return { ...(cookies ? { cookies } : {}), ...(origins ? { origins } : {}) };
+  } catch {
+    throw new Error(`${path} is not a saved browser state`);
+  }
+}
+
 export interface OpenResult {
   tabId: string;
   title: string;
@@ -296,12 +328,16 @@ interface PersistedTab {
   ownerChatId?: string | undefined;
 }
 
-interface Tab {
-  tabId: string;
-  page: Page;
+/** Where the tab was when this was kept; undefined when more than one site had a part in it. */
+type Kept<T> = T & { place?: string | undefined };
+const unkept = <T extends object>({ place: _place, ...entry }: Kept<T>) => entry as unknown as T;
+
+interface Tab extends HeldTab {
   profile: BrowserProfile;
   /** Set only for a 'logged-out' tab: its own throwaway context, closed with it. */
   ephemeralContext?: BrowserContext;
+  /** Its context reaches the public internet and nothing else (`publicProxy.ts`). */
+  publicOnly: boolean;
   /** The chat that opened this tab, for a future "Browsing <site>" status row. */
   ownerChatId?: string;
   openerTabId?: string;
@@ -313,11 +349,11 @@ interface Tab {
   recovering?: Promise<void>;
   /** Told to the agent once, on its next read: what happened to this tab behind its back. */
   notices: string[];
-  consoleLog: ConsoleEntry[];
-  network: NetworkEntry[];
+  consoleLog: Kept<ConsoleEntry>[];
+  network: Kept<NetworkEntry>[];
   responses: Map<number, Response>;
   requestIds: WeakMap<object, number>;
-  dialogs: DialogEntry[];
+  dialogs: Kept<DialogEntry>[];
   /** One-shot answer for the next confirm/prompt, armed by patch_browser_dialog. */
   armedDialog?: { accept: boolean; promptText?: string };
   fileChooser?: FileChooser;
@@ -381,6 +417,7 @@ export interface BrowserManagerOptions {
 export interface AppBrowserLink {
   /** Whether the app has ever run on this host (its endpoint file exists). */
   present(): boolean;
+  /** Throws `AppBrowserUnavailableError`, saying why, when the app has no browser to give. */
   endpoint(): Promise<string>;
 }
 
@@ -467,21 +504,6 @@ export interface Screencast {
   stop(): Promise<void>;
   /** Send a picture now, as after the view's size changed on a page that is not moving. */
   refresh(): Promise<void>;
-}
-
-/**
- * What the user typed into the address bar, as an address: a URL as it is, a
- * bare domain over https, anything else a web search. `javascript:` is a
- * search, as it is in Chrome's own address bar.
- */
-export function addressToUrl(text: string): string {
-  const t = text.trim();
-  if (/^(https?|file|about|data|chrome):/i.test(t)) return t;
-  if (/^localhost(:\d+)?(\/.*)?$/i.test(t) || /^127\.0\.0\.1(:\d+)?(\/.*)?$/.test(t)) {
-    return `http://${t}`;
-  }
-  if (!/\s/.test(t) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(t)) return `https://${t}`;
-  return `https://www.google.com/search?q=${encodeURIComponent(t)}`;
 }
 
 /**
@@ -579,19 +601,29 @@ function setLocalStorageExpr(entries: Array<[string, string]>): string {
   return `(() => { for (const [k, v] of ${JSON.stringify(entries)}) localStorage.setItem(k, v); })()`;
 }
 
-const LAUNCH_ARGS = ['--disable-blink-features=AutomationControlled', '--disable-gpu'];
+const LAUNCH_OPTIONS = {
+  headless: false,
+  /** Playwright passes `--no-sandbox` unless this is set. */
+  chromiumSandbox: true,
+  args: ['--disable-blink-features=AutomationControlled', '--disable-gpu'],
+};
+/** WebRTC sends straight from the computer unless its browser is held to the proxy. */
+const PROXIED_WEBRTC = '--webrtc-ip-handling-policy=disable_non_proxied_udp';
 
 export class BrowserManager {
   private readonly tabsById = new Map<string, Tab>();
   private loggedInContext: BrowserContext | null = null;
   private ephemeralBrowser: Browser | null = null;
+  /** The browser of this host's public-only contexts. */
+  private publicBrowser: Browser | null = null;
   /** This manager's own Xvfb, starting or up. Both profiles share it. */
   private virtualDisplay: Promise<VirtualDisplay> | null = null;
   private playwrightMod: typeof import('playwright') | null = null;
   /** The Patch app's browser, while connected (`appBrowser`). */
   private appConnection: Browser | null = null;
   private appConnecting: Promise<Browser> | null = null;
-  /** A throwaway context's route in the app: a context's own proxy, not a launch option. */
+  /** The way out of every public-only context, up from the first one on. */
+  private publicProxy: ReturnType<typeof startPublicProxy> | null = null;
 
   /** Tabs the user has taken over: the agent's tools refuse them until the hand-off ends. */
   private readonly handoffTabs = new Set<string>();
@@ -609,7 +641,7 @@ export class BrowserManager {
   private readonly chatLastStopped = new Map<string, number>();
   private lastStoppedAt: number | undefined;
   private activeTabId: string | undefined;
-  private readonly downloads: DownloadEntry[] = [];
+  private readonly downloads: Kept<DownloadEntry>[] = [];
   private downloadSeq = 0;
 
   constructor(private readonly opts: BrowserManagerOptions) {}
@@ -644,21 +676,19 @@ export class BrowserManager {
     this.pruneClosedTabs();
     const runs = [...this.running.values()].filter((r) => r.chatId === chatId);
     const current = runs.length > 0 ? runs[runs.length - 1]! : undefined;
-    const tabs = [...this.tabsById.values()]
-      .filter((t) => t.ownerChatId === chatId)
-      .map((t) => {
-        const handedOff = this.handoffTabs.has(t.tabId);
-        return {
-          tabId: t.tabId,
-          url: redactUrl(t.page.isClosed() ? t.lastUrl : t.page.url() || t.lastUrl),
-          title: '',
-          handedOff,
-          driver: t.driver,
-          ...(t.cursor ? { cursor: { ...t.cursor } } : {}),
-          ...(t.appTarget ? { appTarget: t.appTarget } : {}),
-          openedAt: t.openedAt,
-        };
-      });
+    const tabs = this.tabsOf(chatId).map((t) => {
+      const handedOff = this.handoffTabs.has(t.tabId);
+      return {
+        tabId: t.tabId,
+        url: redactUrl(t.page.isClosed() ? t.lastUrl : t.page.url() || t.lastUrl),
+        title: '',
+        handedOff,
+        driver: t.driver,
+        ...(t.cursor ? { cursor: { ...t.cursor } } : {}),
+        ...(t.appTarget ? { appTarget: t.appTarget } : {}),
+        openedAt: t.openedAt,
+      };
+    });
     const lastStopped = this.chatLastStopped.get(chatId);
     return {
       chatId,
@@ -692,7 +722,7 @@ export class BrowserManager {
   async stopChat(chatId: string): Promise<number> {
     this.chatStopGen.set(chatId, (this.chatStopGen.get(chatId) ?? 0) + 1);
     this.chatLastStopped.set(chatId, Date.now());
-    const owned = [...this.tabsById.values()].filter((t) => t.ownerChatId === chatId);
+    const owned = this.tabsOf(chatId);
     for (const tab of owned) {
       await this.close(tab.tabId).catch((err: unknown) => {
         this.opts.logger.warn({ chatId, err }, 'browser: error closing tab on chat stop');
@@ -844,6 +874,22 @@ export class BrowserManager {
     }
   }
 
+  /** The one way this host starts its own Chromium, whichever profile it is for. */
+  private async launchChromium<T>(
+    start: (chromium: BrowserType, options: LaunchOptions) => Promise<T>,
+  ): Promise<T> {
+    await this.checkChromiumInstalled();
+    const { chromium } = await this.playwright();
+    const env = await this.launchEnv();
+    try {
+      return await start(chromium, { ...LAUNCH_OPTIONS, ...(env ? { env } : {}) });
+    } catch (err) {
+      const refusal = chromiumSandboxRefusal(err, chromium.executablePath());
+      if (refusal !== undefined) throw new BrowserSandboxError(refusal, err);
+      throw err;
+    }
+  }
+
   /**
    * A real display to launch into. Reuses one already present (a desktop
    * host); on a headless Linux host it starts its own Xvfb — once, lazily —
@@ -858,14 +904,15 @@ export class BrowserManager {
   }
 
   private openVirtualDisplay(): Promise<VirtualDisplay> {
-    const probe = spawnSync('which', ['Xvfb']);
-    if (probe.status !== 0) {
+    const opening = startVirtualDisplay({ runDir: this.opts.runDir }).catch((err: unknown) => {
+      const { code, path } = err as NodeJS.ErrnoException;
+      if (code !== 'ENOENT' || path !== 'Xvfb') throw err;
       throw new BrowserNotInstalledError(
-        'this is a headless Linux host with no DISPLAY and no Xvfb to make one. ' +
-          'Install it (e.g. `apt install xvfb`) and try again.',
+        'this Linux host has no DISPLAY, and Xvfb, which makes one, is not installed. Install the ' +
+          'package that provides it (Debian and Ubuntu: `apt install xvfb`; Fedora: ' +
+          '`dnf install xorg-x11-server-Xvfb`) and try again.',
       );
-    }
-    const opening = startVirtualDisplay({ runDir: this.opts.runDir });
+    });
     const forget = (): void => {
       if (this.virtualDisplay === opening) this.virtualDisplay = null;
     };
@@ -933,12 +980,7 @@ export class BrowserManager {
     if (this.appConnecting) return this.appConnecting;
     const link = this.opts.appBrowser!;
     this.appConnecting = (async () => {
-      let endpoint: string;
-      try {
-        endpoint = await link.endpoint();
-      } catch (err) {
-        throw new AppBrowserUnavailableError(err instanceof Error ? err.message : String(err));
-      }
+      const endpoint = await link.endpoint();
       const { chromium } = await this.playwright();
       const browser = await chromium.connectOverCDP(endpoint).catch((err: unknown) => {
         throw new AppBrowserUnavailableError(
@@ -949,7 +991,6 @@ export class BrowserManager {
         if (this.appConnection !== browser) return;
         this.appConnection = null;
         this.loggedInContext = null;
-        this.ephemeralBrowser = null;
         this.markContextDead('logged-in', undefined, browser);
         this.markContextDead('logged-out', undefined, browser);
       });
@@ -998,15 +1039,10 @@ export class BrowserManager {
       this.loggedInContext = context;
       return context;
     }
-    await this.checkChromiumInstalled();
-    const { chromium } = await this.playwright();
     const userDataDir = join(this.opts.root, 'profile');
-    mkdirSync(userDataDir, { recursive: true });
-    const env = await this.launchEnv();
-    const context = await chromium.launchPersistentContext(userDataDir, {
-      headless: false,
-      args: LAUNCH_ARGS,
-      ...(env ? { env } : {}),
+    const context = await this.launchChromium((chromium, options) => {
+      mkdirSync(userDataDir, { recursive: true });
+      return chromium.launchPersistentContext(userDataDir, options);
     });
     await context.addInitScript(PATCH_WEBDRIVER_INIT_SCRIPT);
     await this.installSigning(context);
@@ -1020,32 +1056,25 @@ export class BrowserManager {
     return context;
   }
 
-  private getEphemeralBrowser(): Promise<Browser> {
-    return this.serialised('logged-out', () => this.launchEphemeralBrowser());
+  private getEphemeralBrowser(publicOnly: boolean): Promise<Browser> {
+    return this.serialised('logged-out', () => this.launchEphemeralBrowser(publicOnly));
   }
 
-  private async launchEphemeralBrowser(): Promise<Browser> {
-    if (this.usingApp()) {
-      const browser = await this.connectApp();
-      this.ephemeralBrowser = browser;
-      return browser;
-    }
-    if (this.ephemeralBrowser) return this.ephemeralBrowser;
-    await this.checkChromiumInstalled();
-    const { chromium } = await this.playwright();
-    const env = await this.launchEnv();
-    const browser = await chromium.launch({
-      headless: false,
-      args: LAUNCH_ARGS,
-      ...(env ? { env } : {}),
-    });
+  private async launchEphemeralBrowser(publicOnly: boolean): Promise<Browser> {
+    if (this.usingApp()) return this.connectApp();
+    const slot = publicOnly ? 'publicBrowser' : 'ephemeralBrowser';
+    const running = this[slot];
+    if (running) return running;
+    const browser = await this.launchChromium((chromium, options) =>
+      chromium.launch(
+        publicOnly ? { ...options, args: [...LAUNCH_OPTIONS.args, PROXIED_WEBRTC] } : options,
+      ),
+    );
     browser.on('disconnected', () => {
-      if (this.ephemeralBrowser === browser) {
-        this.ephemeralBrowser = null;
-      }
+      if (this[slot] === browser) this[slot] = null;
       this.markContextDead('logged-out', undefined, browser);
     });
-    this.ephemeralBrowser = browser;
+    this[slot] = browser;
     return browser;
   }
 
@@ -1119,7 +1148,7 @@ export class BrowserManager {
         this.attachPage(tab, page);
         try {
           if (saved.url && saved.url !== 'about:blank') {
-            await page.goto(saved.url, { waitUntil: 'domcontentloaded' });
+            await goTo(page, saved.url, { waitUntil: 'domcontentloaded' });
           }
         } catch (err) {
           await page.close().catch(() => undefined);
@@ -1192,8 +1221,7 @@ export class BrowserManager {
         this.notify(tab.ownerChatId);
         throw new TabNotFoundError(tab.tabId);
       }
-      const browser = await this.getEphemeralBrowser();
-      const context = await this.newThrowawayContext(browser);
+      const context = await this.newThrowawayContext(tab.publicOnly);
       tab.ephemeralContext = context;
       page = await context.newPage();
     } else {
@@ -1203,7 +1231,7 @@ export class BrowserManager {
     this.attachPage(tab, page);
     try {
       if (tab.lastUrl && tab.lastUrl !== 'about:blank') {
-        await page.goto(tab.lastUrl, { waitUntil: 'domcontentloaded' });
+        await goTo(page, tab.lastUrl, { waitUntil: 'domcontentloaded' });
       }
     } catch (err) {
       await page.close().catch(() => undefined);
@@ -1244,8 +1272,11 @@ export class BrowserManager {
     }
   }
 
-  private async newThrowawayContext(browser: Browser): Promise<BrowserContext> {
-    const context = await browser.newContext();
+  private async newThrowawayContext(publicOnly: boolean): Promise<BrowserContext> {
+    const browser = await this.getEphemeralBrowser(publicOnly);
+    if (publicOnly) this.publicProxy ??= startPublicProxy();
+    const proxy = publicOnly ? { proxy: { server: (await this.publicProxy!).address } } : {};
+    const context = await browser.newContext(proxy);
     await context.addInitScript(PATCH_WEBDRIVER_INIT_SCRIPT);
     await this.installSigning(context);
     return context;
@@ -1260,15 +1291,19 @@ export class BrowserManager {
     ownerChatId?: string | undefined;
     openerTabId?: string | undefined;
     ephemeralContext?: BrowserContext | undefined;
+    publicOnly?: boolean | undefined;
   }): Tab {
     return {
       tabId: init.tabId,
       page: init.page,
       profile: init.profile,
+      publicOnly: init.publicOnly === true,
       ...(init.ephemeralContext ? { ephemeralContext: init.ephemeralContext } : {}),
       ...(init.ownerChatId ? { ownerChatId: init.ownerChatId } : {}),
       ...(init.openerTabId ? { openerTabId: init.openerTabId } : {}),
       lastUrl: init.page.url(),
+      place: placeOf(init.page.url()),
+      moves: 0,
       crashed: false,
       contextDead: false,
       notices: [],
@@ -1297,11 +1332,17 @@ export class BrowserManager {
         text: msg.text(),
         ...(msg.location().url ? { url: msg.location().url } : {}),
         at: Date.now(),
+        place: scriptPlace(page.url(), msg.location().url),
       });
       cap(tab.consoleLog, 500);
     });
     page.on('pageerror', (err) => {
-      tab.consoleLog.push({ type: 'pageerror', text: err.message, at: Date.now() });
+      tab.consoleLog.push({
+        type: 'pageerror',
+        text: err.message,
+        at: Date.now(),
+        place: placeOf(page.url()),
+      });
       cap(tab.consoleLog, 500);
     });
     page.on('request', (req) => {
@@ -1313,6 +1354,7 @@ export class BrowserManager {
         url: req.url(),
         resourceType: req.resourceType(),
         startedAt: Date.now(),
+        place: requestPlace(req),
       });
       if (tab.network.length > 500) {
         for (const dropped of tab.network.splice(0, tab.network.length - 500)) {
@@ -1365,6 +1407,7 @@ export class BrowserManager {
         handled: accept ? 'accepted' : 'dismissed',
         auto,
         at: Date.now(),
+        place: placeOf(page.url()),
       });
       cap(tab.dialogs, 100);
       const answered = accept ? dialog.accept(promptText) : dialog.dismiss();
@@ -1385,6 +1428,10 @@ export class BrowserManager {
     page.on('framenavigated', (frame) => {
       if (frame !== page.mainFrame()) return;
       const url = frame.url();
+      if (tab.place !== placeOf(url)) {
+        tab.place = placeOf(url);
+        tab.moves++;
+      }
       if (url && url !== 'about:blank') {
         tab.lastUrl = url;
         if (this.tabsById.get(tab.tabId) === tab) this.persistTabs();
@@ -1406,6 +1453,7 @@ export class BrowserManager {
       tabId,
       page: popup,
       profile: opener.profile,
+      publicOnly: opener.publicOnly,
       ownerChatId: opener.ownerChatId,
       openerTabId: opener.tabId,
     });
@@ -1417,7 +1465,8 @@ export class BrowserManager {
 
   private saveDownload(tab: Tab, download: Download): void {
     const filename = download.suggestedFilename();
-    const entry: DownloadEntry = {
+    const entry: Kept<DownloadEntry> = {
+      place: tab.place,
       tabId: tab.tabId,
       filename,
       url: redactUrl(download.url()),
@@ -1449,7 +1498,7 @@ export class BrowserManager {
     if (tabId) await this.agentTurn(tabId);
     const deadline = Date.now() + waitMs;
     const pick = (): DownloadEntry[] =>
-      this.downloads.filter((d) => (tabId ? d.tabId === tabId : true));
+      this.hold.own(this.downloads.filter((d) => (tabId ? d.tabId === tabId : true)));
     while (
       waitMs > 0 &&
       (pick().length === 0 || pick().some((d) => d.state === 'saving')) &&
@@ -1457,7 +1506,7 @@ export class BrowserManager {
     ) {
       await new Promise((r) => setTimeout(r, 100));
     }
-    return pick().map((d) => ({ ...d }));
+    return pick().map(unkept);
   }
 
   private locatorFor(tab: Tab, ref: string): Locator {
@@ -1468,7 +1517,7 @@ export class BrowserManager {
   private async requireLocator(tab: Tab, ref: string): Promise<Locator> {
     if (!/^[A-Za-z0-9]+$/.test(ref)) throw new RefNotFoundError(ref);
     const sel = `[data-patch-ref="${ref}"]`;
-    for (const frame of tab.page.frames()) {
+    for (const frame of this.hold.frames(tab.page)) {
       const locator = frame.locator(sel);
       if ((await locator.count()) > 0) return locator.first();
     }
@@ -1480,16 +1529,18 @@ export class BrowserManager {
     url: string;
     profile?: BrowserProfile;
     chatId?: string;
+    /** A throwaway tab that reaches the public internet and nothing else. */
+    publicOnly?: boolean;
   }): Promise<OpenResult> {
     const profile = opts.profile ?? 'logged-in';
+    const publicOnly = profile === 'logged-out' && opts.publicOnly === true;
     let page: Page;
     let ephemeralContext: BrowserContext | undefined;
     if (profile === 'logged-in') {
       const context = await this.getLoggedInContext();
       page = await context.newPage();
     } else {
-      const browser = await this.getEphemeralBrowser();
-      ephemeralContext = await this.newThrowawayContext(browser);
+      ephemeralContext = await this.newThrowawayContext(publicOnly);
       page = await ephemeralContext.newPage();
     }
     const tabId = randomUUID();
@@ -1499,11 +1550,12 @@ export class BrowserManager {
       profile,
       ownerChatId: opts.chatId,
       ephemeralContext,
+      publicOnly,
     });
     this.attachPage(tab, page);
     let loading = false;
     try {
-      await page.goto(opts.url, { waitUntil: 'domcontentloaded' });
+      await goTo(page, opts.url, { waitUntil: 'domcontentloaded' });
     } catch (err) {
       if ((err as Error).name === 'TimeoutError') {
         // Not a failure: a bot check ("verify you are human") never reaches
@@ -1533,6 +1585,41 @@ export class BrowserManager {
       url: page.url(),
       ...(loading ? { loading: true as const } : {}),
     };
+  }
+
+  // ---- Held to one site -------------------------------------------------------
+
+  private readonly hold = new TabHold();
+
+  /**
+   * Where a tab is that reaches what is the user's, their sign-ins or this host's own network, without
+   * reopening one that was lost. Undefined for a public-only tab, or none.
+   */
+  usersPlace(tabId: string): string | undefined {
+    const tab = this.tabsById.get(tabId);
+    if (tab) return tab.publicOnly ? undefined : tab.place;
+    const saved = this.readPersistedTab(tabId);
+    return saved && placeOf(saved.url);
+  }
+
+  isPublicOnly(tabId: string): boolean {
+    return this.tabsById.get(tabId)?.publicOnly === true;
+  }
+
+  /** Runs a call on the tab, held to `place`. */
+  async heldTo<T>(tabId: string, place: string, call: () => Promise<T> | T): Promise<T> {
+    await this.agentTurn(tabId);
+    return this.hold.run(await this.tabFor(tabId), place, call);
+  }
+
+  /** The title and address of a tab that has just been sent somewhere, if that is where it is. */
+  arrivedAt(tabId: string, place: string): Promise<{ title: string; url: string }> {
+    const tab = this.requireTab(tabId);
+    if (tab.place !== place) throw new TabMovedError(tabId, tab.place, true);
+    return this.hold.run(tab, place, async () => ({
+      title: await tab.page.title(),
+      url: tab.page.url(),
+    }));
   }
 
   // ---- Reading ---------------------------------------------------------------
@@ -1598,7 +1685,7 @@ export class BrowserManager {
   private async snapshotFrames(tab: Tab): Promise<SnapshotNode[]> {
     const out: SnapshotNode[] = [];
     const main = tab.page.mainFrame();
-    for (const frame of tab.page.frames()) {
+    for (const frame of this.hold.frames(tab.page)) {
       const isMain = frame === main;
       const prefix = isMain ? '' : `f${this.frameNumber(tab, frame)}`;
       let nodes: SnapshotNode[];
@@ -1610,6 +1697,7 @@ export class BrowserManager {
         this.opts.logger.info({ err, url: frame.url() }, 'browser: skipped a frame while reading');
         continue;
       }
+      if (!this.hold.mayRead(frame)) continue;
       if (!isMain) for (const n of nodes) n.frame = frame.url();
       out.push(...nodes);
     }
@@ -1619,15 +1707,15 @@ export class BrowserManager {
   private async pageText(tab: Tab, ref: string | undefined): Promise<string> {
     if (ref) {
       await this.requireLocator(tab, ref);
-      for (const frame of tab.page.frames()) {
+      for (const frame of this.hold.frames(tab.page)) {
         const text = (await frame.evaluate(textScript(ref))) as string | null;
-        if (text !== null) return text;
+        if (text !== null && this.hold.mayRead(frame)) return text;
       }
       throw new RefNotFoundError(ref);
     }
     const parts: string[] = [];
     const main = tab.page.mainFrame();
-    for (const frame of tab.page.frames()) {
+    for (const frame of this.hold.frames(tab.page)) {
       let text: string | null;
       try {
         text = (await frame.evaluate(textScript(undefined))) as string | null;
@@ -1635,7 +1723,7 @@ export class BrowserManager {
         if (frame === main) throw err;
         continue;
       }
-      if (!text) continue;
+      if (!text || !this.hold.mayRead(frame)) continue;
       parts.push(frame === main ? text : `[iframe ${frame.url()}]\n${text}`);
     }
     return parts.join('\n\n');
@@ -1658,7 +1746,7 @@ export class BrowserManager {
         const opts = { waitUntil: 'domcontentloaded' } as const;
         if (action === 'goto') {
           if (!url) throw new Error('goto needs a url');
-          status = (await tab.page.goto(url, opts))?.status();
+          status = (await goTo(tab.page, url, opts))?.status();
         } else if (action === 'reload') {
           status = (await tab.page.reload(opts))?.status();
         } else {
@@ -1747,7 +1835,7 @@ export class BrowserManager {
         }
         if (c.selector !== undefined) {
           await page
-            .locator(c.selector)
+            .locator(this.hold.selector(c.selector))
             .first()
             .waitFor({ state: c.state ?? 'visible', timeout: left() });
         }
@@ -1777,7 +1865,7 @@ export class BrowserManager {
   private async target(tab: Tab, t: { ref?: string; selector?: string }): Promise<Locator> {
     if (t.ref) return this.requireLocator(tab, t.ref);
     if (t.selector) {
-      const locator = tab.page.locator(t.selector).first();
+      const locator = tab.page.locator(this.hold.selector(t.selector)).first();
       if ((await locator.count()) === 0) throw new Error(`no element matches "${t.selector}"`);
       return locator;
     }
@@ -1896,28 +1984,37 @@ export class BrowserManager {
         ...(req.promptText !== undefined ? { promptText: req.promptText } : {}),
       };
     }
-    return { armed: tab.armedDialog !== undefined, dialogs: tab.dialogs.map((d) => ({ ...d })) };
+    return {
+      armed: tab.armedDialog !== undefined,
+      dialogs: this.hold.own(tab.dialogs).map(unkept),
+    };
   }
 
   // ---- State ---------------------------------------------------------------------
 
-  /** Cookies and localStorage of the tab's browser context (the whole profile, not just this tab). */
-  async stateGet(tabId: string, domain?: string): Promise<StorageState> {
+  /** The address `tabId` is at, whether it has the user's sign-ins, and the sites `chatId`'s own tabs are on in the same profile. */
+  async sitesFrom(
+    tabId: string,
+    chatId: string,
+  ): Promise<{ page: string; signedIn: boolean; own: Sites }> {
+    const tab = await this.tabFor(tabId);
+    const context = tab.page.context();
+    const own = this.tabsOf(chatId).filter(
+      (t) => !t.page.isClosed() && t.page.context() === context,
+    );
+    return {
+      page: tab.page.url(),
+      signedIn: tab.profile === 'logged-in',
+      own: new Sites(own.map((t) => t.page.url())),
+    };
+  }
+
+  /** Cookies and localStorage of the tab's browser context (the whole profile, not just this tab), or `sites`' part of it. */
+  async stateGet(tabId: string, sites: Sites | 'all' = 'all'): Promise<StorageState> {
     await this.agentTurn(tabId);
     const tab = await this.tabFor(tabId);
     const state = (await tab.page.context().storageState()) as unknown as StorageState;
-    if (!domain) return state;
-    const match = (d: string): boolean => d.replace(/^\./, '').endsWith(domain.replace(/^\./, ''));
-    return {
-      cookies: state.cookies.filter((c) => match(String(c['domain'] ?? ''))),
-      origins: state.origins.filter((o) => {
-        try {
-          return match(new URL(o.origin).hostname);
-        } catch {
-          return false;
-        }
-      }),
-    };
+    return sites === 'all' ? state : sites.within(state);
   }
 
   /**
@@ -1969,7 +2066,7 @@ export class BrowserManager {
       await page.route(`${origin}/**`, (route) =>
         route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }),
       );
-      await page.goto(`${origin}/__patch_storage`);
+      await goTo(page, `${origin}/__patch_storage`);
       await page.evaluate(
         setLocalStorageExpr(items.map((i) => [i.name, i.value] as [string, string])),
       );
@@ -1978,44 +2075,25 @@ export class BrowserManager {
     }
   }
 
-  /** Save the whole storage state to a file on THIS host (mode 600), returning only counts. */
-  async stateSave(
-    tabId: string,
-    path: string,
-    domain?: string,
-  ): Promise<{ path: string; cookies: number; origins: number }> {
-    const state = await this.stateGet(tabId, domain);
-    writeFileSync(path, JSON.stringify(state, null, 2), { mode: 0o600 });
-    return { path, cookies: state.cookies.length, origins: state.origins.length };
-  }
-
-  /** Load a storage state file written by `stateSave` (or Playwright's own) into the tab's context. */
-  async stateLoad(
-    tabId: string,
-    path: string,
-  ): Promise<{ cookies: number; origins: number; localStorageKeys: number }> {
-    let parsed: Partial<StorageState>;
-    try {
-      parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<StorageState>;
-    } catch (err) {
-      throw new Error(
-        `could not read a storage state from ${path}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-    return this.stateSet(tabId, {
-      ...(parsed.cookies ? { cookies: parsed.cookies } : {}),
-      ...(parsed.origins ? { origins: parsed.origins } : {}),
-    });
-  }
-
-  /** Clear the context's cookies and/or the current origin's localStorage. */
+  /** Clear the context's cookies, or `sites`' of them, and/or the current origin's localStorage. */
   async stateClear(
     tabId: string,
     what: { cookies?: boolean; localStorage?: boolean },
+    sites: Sites | 'all' = 'all',
   ): Promise<void> {
     await this.agentTurn(tabId);
     const tab = await this.tabFor(tabId);
-    if (what.cookies) await tab.page.context().clearCookies();
+    const context = tab.page.context();
+    if (what.cookies && sites === 'all') {
+      await context.clearCookies();
+    } else if (what.cookies && sites !== 'all') {
+      const gone = (await context.cookies()).filter((c) => sites.hasCookie({ ...c }));
+      // Expired by a past date, not `clearCookies` with a filter: that sends `expires: 0`, which
+      // the Patch app's browser reads as a session cookie and keeps.
+      if (gone.length > 0) {
+        await context.addCookies(gone.map((c) => ({ ...c, value: '', expires: 1 })));
+      }
+    }
     if (what.localStorage) await tab.page.evaluate('localStorage.clear()');
   }
 
@@ -2031,7 +2109,7 @@ export class BrowserManager {
     const tab = await this.tabFor(tabId);
     let target: Page | Frame = tab.page;
     if (opts.frameUrl) {
-      const frame = tab.page.frames().find((f) => f.url().includes(opts.frameUrl!));
+      const frame = this.hold.frames(tab.page).find((f) => f.url().includes(opts.frameUrl!));
       if (!frame) throw new Error(`no frame whose address contains "${opts.frameUrl}"`);
       target = frame;
     }
@@ -2052,10 +2130,10 @@ export class BrowserManager {
   ): ConsoleEntry[] {
     this.assertAgentTurnNow(tabId);
     const tab = this.requireTab(tabId);
-    let list = tab.consoleLog.filter((e) => !opts.level || e.type === opts.level);
+    let list = this.hold.own(tab.consoleLog).filter((e) => !opts.level || e.type === opts.level);
     list = list.slice(-(opts.limit ?? 100));
     if (opts.clear) tab.consoleLog.length = 0;
-    return list.map((e) => ({ ...e }));
+    return list.map(unkept);
   }
 
   networkRequests(
@@ -2064,9 +2142,11 @@ export class BrowserManager {
   ): NetworkEntry[] {
     this.assertAgentTurnNow(tabId);
     const tab = this.requireTab(tabId);
-    let list = tab.network.filter((e) => !opts.urlContains || e.url.includes(opts.urlContains));
+    let list = this.hold
+      .own(tab.network)
+      .filter((e) => !opts.urlContains || e.url.includes(opts.urlContains));
     list = list.slice(-(opts.limit ?? 100));
-    const out = list.map((e) => ({ ...e }));
+    const out = list.map(unkept);
     if (opts.clear) {
       tab.network.length = 0;
       tab.responses.clear();
@@ -2082,7 +2162,9 @@ export class BrowserManager {
   ): Promise<{ id: number; mimeType: string; text?: string; bytes: number; truncated?: boolean }> {
     await this.agentTurn(tabId);
     const tab = this.requireTab(tabId);
-    const res = tab.responses.get(id);
+    const res = this.hold.own(tab.network).some((e) => e.id === id)
+      ? tab.responses.get(id)
+      : undefined;
     if (!res)
       throw new Error(`no response recorded for request ${id} (never finished, or aged out)`);
     let body: Buffer;
@@ -2176,7 +2258,7 @@ export class BrowserManager {
     let buf: Buffer;
     if (opts.ref) {
       const el = await this.requireLocator(tab, opts.ref);
-      buf = await el.screenshot({ type: 'png', scale: 'css' });
+      buf = await el.screenshot({ type: 'png', scale: 'css', ...(await this.hold.mask(tab.page)) });
     } else {
       buf = await tab.page.screenshot({
         type: 'png',
@@ -2184,6 +2266,7 @@ export class BrowserManager {
         // must never change the coordinates the agent reads off a screenshot.
         scale: 'css',
         ...(opts.fullPage ? { fullPage: true } : {}),
+        ...(await this.hold.mask(tab.page)),
       });
     }
     return { data: buf.toString('base64'), mimeType: 'image/png' };
@@ -2436,9 +2519,17 @@ export class BrowserManager {
     return this.requireTab(tabId).driver;
   }
 
-  /** The chat that opened the tab, if it is still open. */
+  isOpen(tabId: string): boolean {
+    return this.tabsById.has(tabId);
+  }
+
+  /** The chat that opened the tab, which may be one a restart has yet to reopen. */
   ownerOf(tabId: string): string | undefined {
-    return this.tabsById.get(tabId)?.ownerChatId;
+    return (this.tabsById.get(tabId) ?? this.readPersistedTab(tabId))?.ownerChatId;
+  }
+
+  private tabsOf(chatId: string): Tab[] {
+    return [...this.tabsById.values()].filter((t) => t.ownerChatId === chatId);
   }
 
   /**
@@ -2476,9 +2567,7 @@ export class BrowserManager {
 
   /** The tab this chat opened most recently and that is still open. */
   latestTabOwnedBy(chatId: string): string | undefined {
-    let found: string | undefined;
-    for (const tab of this.tabsById.values()) if (tab.ownerChatId === chatId) found = tab.tabId;
-    return found;
+    return this.tabsOf(chatId).at(-1)?.tabId;
   }
 
   /** The tab's address without query or fragment; '' once the tab is gone. */
@@ -2779,7 +2868,7 @@ export class BrowserManager {
         else if (input.action === 'reload') await page.reload({ waitUntil: 'commit' });
         else {
           if (!input.url) throw new Error('goto needs an address');
-          await page.goto(addressToUrl(input.url), { waitUntil: 'commit' });
+          await goTo(page, addressToUrl(input.url), { waitUntil: 'commit' });
         }
         return undefined;
       case 'copy':
@@ -2971,10 +3060,8 @@ export class BrowserManager {
   async closeOwnedByChat(chatId: string): Promise<void> {
     // A tab in a hand-off is in the user's hands, mid-task (a login, a captcha):
     // the turn that handed it over ending must not close it under them.
-    const owned = [...this.tabsById]
-      .filter(([tabId, tab]) => tab.ownerChatId === chatId && !this.handoffTabs.has(tabId))
-      .map(([tabId]) => tabId);
-    for (const tabId of owned) {
+    for (const { tabId } of this.tabsOf(chatId)) {
+      if (this.handoffTabs.has(tabId)) continue;
       await this.close(tabId).catch((err: unknown) => {
         this.opts.logger.warn({ chatId, tabId, err }, 'browser: error closing chat-owned tab');
       });
@@ -3014,17 +3101,17 @@ export class BrowserManager {
       const app = this.appConnection;
       this.appConnection = null;
       this.loggedInContext = null;
-      this.ephemeralBrowser = null;
       await app.close().catch(() => undefined);
     }
     if (this.loggedInContext) {
       await this.loggedInContext.close().catch(() => undefined);
       this.loggedInContext = null;
     }
-    if (this.ephemeralBrowser) {
-      await this.ephemeralBrowser.close().catch(() => undefined);
-      this.ephemeralBrowser = null;
+    for (const slot of ['ephemeralBrowser', 'publicBrowser'] as const) {
+      await this[slot]?.close().catch(() => undefined);
+      this[slot] = null;
     }
+    (await this.publicProxy?.catch(() => undefined))?.server.close();
     const display = await this.virtualDisplay?.catch(() => undefined);
     this.virtualDisplay = null;
     display?.process.kill();

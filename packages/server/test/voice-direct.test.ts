@@ -15,14 +15,39 @@ import { SpeechEngineStore } from '../src/speech-engines.js';
 
 class FakeDirectHost extends InProcessHostLink {
   sent: WireEvent[] = [];
-  answer: 'ok' | 'key_missing' | 'silent' = 'ok';
+  answer: 'ok' | 'key_missing' | 'silent' | 'bare' = 'ok';
   /** How a streamed speak is answered: chunks then the answer, or a death part-way. */
   streaming: 'chunks' | 'dies' | 'out-of-order' | 'hold' = 'chunks';
+
+  /** A frame addressed to the host reaches it as one the server routes there. */
+  override sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
+    return this.send(surfaceId, event);
+  }
 
   override send(surfaceId: string, event: WireEvent): boolean {
     const sent = super.send(surfaceId, event);
     this.sent.push(event);
     if (this.answer === 'silent') return sent;
+    // A host that says ok and sends nothing back.
+    if (this.answer === 'bare' && event.type === 'patch.voice.direct_transcribe_request') {
+      this.emit({
+        type: 'patch.voice.direct_transcribe_response',
+        requestId: event.requestId,
+        ok: true,
+      });
+    }
+    if (
+      this.answer === 'bare' &&
+      event.type === 'patch.voice.direct_speak_request' &&
+      event.stream !== true
+    ) {
+      this.emit({
+        type: 'patch.voice.direct_speak_response',
+        requestId: event.requestId,
+        ok: true,
+      });
+    }
+    if (this.answer === 'bare') return sent;
     if (event.type === 'patch.voice.direct_transcribe_request') {
       this.emit(
         this.answer === 'ok'
@@ -152,6 +177,38 @@ describe('direct call routes', () => {
       expect(res.json()).toEqual({ ok: true, transcript: 'what is left', costUsd: 0.001 });
       const req = hostLink.sent.find((e) => e.type === 'patch.voice.direct_transcribe_request');
       expect(req).toMatchObject({ chatId: 'c1', engine: 'groq', model: 'whisper-large-v3' });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('an ok answer with nothing in it is a failure, not an empty transcript or silence', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      hostLink.answer = 'bare';
+      const transcribe = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/transcribe',
+        headers: auth,
+        payload: { chatId: 'c1', engine: 'groq', audioBase64: 'UklGRg==' },
+      });
+      expect(transcribe.statusCode).toBe(424);
+      expect(transcribe.json()).toEqual({ error: 'internal', message: 'transcription failed' });
+      const speak = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/speak',
+        headers: auth,
+        payload: {
+          chatId: 'c1',
+          engine: 'openai',
+          model: 'gpt-4o-mini-tts',
+          voice: 'coral',
+          sound: { speed: 1 },
+          text: 'All done.',
+        },
+      });
+      expect(speak.statusCode).toBe(424);
+      expect(speak.json()).toEqual({ error: 'internal', message: 'speech failed' });
     } finally {
       await built.app.close();
     }
@@ -493,6 +550,40 @@ describe('direct call routes', () => {
     }
   });
 
+  it('end and turn say no host took them, and a late end keeps the time the call ended', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    const usage = {
+      stt: { engine: 'groq', model: 'whisper-large-v3-turbo', utteranceSeconds: [3] },
+      tts: { engine: 'android', model: 'android-tts', requests: 0, characters: 0 },
+    };
+    const post = (route: string, payload: object) =>
+      built.app.inject({
+        method: 'POST',
+        url: `/api/voice/direct/${route}`,
+        headers: auth,
+        payload,
+      });
+    const end = { chatId: 'c1', callId: 'call-7', startedAt: 1, endedAt: 60_001, usage };
+    try {
+      const send = vi.spyOn(hostLink, 'send').mockReturnValue(false);
+      for (const res of [
+        await post('end', end),
+        await post('turn', { chatId: 'c1', text: 'hi' }),
+      ]) {
+        expect(res.statusCode).toBe(503);
+        expect(res.json().error).toBe('host_offline');
+      }
+      send.mockRestore();
+      expect((await post('end', end)).statusCode).toBe(200);
+      expect(hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_end')).toMatchObject({
+        callId: 'call-7',
+        endedAt: 60_001,
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('reading passes where the device would carry on reading to the call’s host, stamped with who said it', async () => {
     const { built, hostLink, auth } = await makeApp();
     try {
@@ -542,7 +633,7 @@ describe('direct call routes', () => {
         headers: auth,
         payload: { chatId: 'c1', text: 'hi' },
       });
-      expect(res.statusCode).toBe(400);
+      expect(res.statusCode).toBe(403);
     } finally {
       await built.app.close();
     }

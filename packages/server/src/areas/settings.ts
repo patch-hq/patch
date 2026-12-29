@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
-import { attachAccountsRpcBridge } from '../accounts-rpc-bridge.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
 import { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
@@ -47,15 +46,6 @@ export function buildSettingsArea(
   // A host attached before this subscription (an in-process link in tests) is greeted too.
   for (const hostId of hostLink.onlineHostIds()) settings.hostOnline(hostId);
 
-  // A host's own CLI and agents list and reorder the shared accounts over the link.
-  const detachAccountsBridge = attachAccountsRpcBridge({
-    link: hostLink,
-    shared: settings,
-    logger: log.child({ component: 'accounts-rpc-bridge' }),
-  });
-  app.addHook('onClose', async () => {
-    detachAccountsBridge();
-    settings.close();
-  });
+  app.addHook('onClose', async () => settings.close());
   return settings;
 }

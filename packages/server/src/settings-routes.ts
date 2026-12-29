@@ -10,7 +10,6 @@
 import { realMcpOAuthOps, type McpOAuthOps, type McpOAuthPending } from './mcp-oauth.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { peerIsHere } from './edge/index.js';
 import { z } from 'zod';
 import {
   AccountStrategy,
@@ -18,7 +17,6 @@ import {
   BedrockRegionPrefix,
   ProviderKeyId,
   SharedSettingsPatch,
-  voiceAppSettings,
 } from '@patch/wire';
 import {
   CHATGPT_VERIFICATION_URL,
@@ -40,7 +38,8 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import { isHostSide, isVoiceOnly } from './caller/caller.js';
+import { isHostSide, isPerson, type KnownCaller } from './caller/caller.js';
+import { settingsReadBy, settingsSentTo } from './caller/sent.js';
 import { authed, called } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
@@ -158,7 +157,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   /** Auth, parse, run, answer with the committed state — or the refusal. */
   const handle = <B>(
     schema: z.ZodType<B> | undefined,
-    run: (req: FastifyRequest, body: B) => Promise<void> | void,
+    run: (req: FastifyRequest, body: B, caller: KnownCaller) => Promise<void> | void,
   ) =>
     called(async (req: FastifyRequest, reply: FastifyReply, caller) => {
       let body = undefined as B;
@@ -170,22 +169,18 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         body = parsed.data;
       }
       try {
-        await run(req, body);
+        await run(req, body, caller);
       } catch (e) {
         if (e instanceof SettingsError) {
           return reply.code(e.status).send({ error: e.code, message: e.message });
         }
         throw e;
       }
-      const event = isHostSide(caller) ? shared.heldView() : shared.changedEvent();
-      const { type: _type, ...state } = event;
-      // A voice-only app is shown the settings a call reads and no more (spec/07 § What its credential can do).
-      if (isVoiceOnly(caller)) {
-        return reply
-          .code(200)
-          .send({ version: state.version, settings: voiceAppSettings(state.settings) });
-      }
-      return reply.code(200).send(state);
+      const { type: _type, ...state } = settingsReadBy(caller, shared);
+      const cut = settingsSentTo(caller);
+      return reply
+        .code(200)
+        .send(cut ? { version: state.version, settings: cut(state.settings) } : state);
     });
 
   const backendOf = (req: FastifyRequest): BackendId => {
@@ -209,8 +204,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
 
   app.patch(
     '/api/settings/shared',
-    handle(SharedSettingsPatch, async (_req, body) => {
-      await shared.update(body);
+    handle(SharedSettingsPatch, async (_req, body, caller) => {
+      await shared.update(body, { person: !isHostSide(caller) && isPerson(caller) });
     }),
   );
 
@@ -312,8 +307,9 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       const who = parsedBody.data;
       sweep();
       const signInId = randomUUID();
-      // Anywhere but this machine, `localhost` in the person's browser is not this server.
-      if (!peerIsHere(req.peer)) {
+      // Anywhere but this machine, `localhost` in the person's browser is not this server. No browser
+      // dials the Unix socket, so what arrives by it is a proxy.
+      if (!req.peer.here || req.peer.address === 'unix') {
         const started = startClaudeSignIn();
         signIns.set(signInId, { verifier: started.verifier, state: started.state, at: now() });
         return reply.code(200).send({ signInId, url: started.url, mode: 'code' });
@@ -415,9 +411,9 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     exchange: exchangeChatGPTDeviceCode,
   };
   /** A finished sign-in carries the committed state, so a surface needs no second read. */
-  const settledBody = (settled: NonNullable<ChatGPTSignIn['settled']>) => {
+  const settledBody = (settled: NonNullable<ChatGPTSignIn['settled']>, caller: KnownCaller) => {
     if (settled.status !== 'complete') return settled;
-    const { type: _type, ...state } = shared.changedEvent();
+    const { type: _type, ...state } = settingsReadBy(caller, shared);
     return { status: 'complete' as const, state };
   };
   app.post(
@@ -459,7 +455,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
 
   app.get(
     '/api/accounts/codex/signin/:signInId',
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, caller) => {
       const id = (req.params as { signInId: string }).signInId;
       const s = chatgpt.get(id);
       if (!s) {
@@ -467,7 +463,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
           .code(410)
           .send({ error: 'signin_expired', message: 'That sign-in has expired. Start it again.' });
       }
-      if (s.settled) return reply.code(200).send(settledBody(s.settled));
+      if (s.settled) return reply.code(200).send(settledBody(s.settled, caller));
       if (now() - s.at > CHATGPT_SIGNIN_TTL_MS) {
         chatgpt.delete(id);
         return reply
@@ -503,7 +499,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         if (!failure) throw e;
         s.settled = { status: 'failed', ...failure };
       }
-      return reply.code(200).send(settledBody(s.settled));
+      return reply.code(200).send(settledBody(s.settled, caller));
     }),
   );
 

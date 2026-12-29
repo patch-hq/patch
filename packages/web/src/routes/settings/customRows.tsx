@@ -3,6 +3,7 @@
 // component and for one the definition does not ask for. `{ group }` marks a
 // component that draws its own card and label.
 
+import { AllowancesGroup } from './AllowancesGroup.js';
 import type { ComponentType, JSX } from 'react';
 import type { CustomIdsFor } from '@patch/wire/settings';
 import { AccountDetailsRows, AccountDeviceRow, AccountRemoteRow } from './AccountRows.js';
@@ -86,6 +87,7 @@ export const CUSTOM_ROWS = {
   'background-account-select': BackgroundAccountRow,
   'small-job-models-input': SmallJobModelsRow,
   'group-sort-select': GroupSortRow,
+  'sensitive-allowances': { group: AllowancesGroup },
 
   'memories-browser': { group: MemoryBrowser },
   'prompts-editor': { group: PromptsEditor },

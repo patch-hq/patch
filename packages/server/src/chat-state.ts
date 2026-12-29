@@ -26,6 +26,8 @@ export interface ChatState {
   release(chatId: string): void;
   /** A row held right now. Sync, for the few paths that cannot wait: a socket frame, a link lookup. */
   held(chatId: string): ChatSummary | undefined;
+  /** The held row as last written, which is as far as surfaces have been told. */
+  stored(chatId: string): ChatSummary | undefined;
   /** The row with this server's read mark applied; for what a surface is sent. */
   withReadSeq(row: ChatSummary): ChatSummary & { readSeq?: number };
 
@@ -58,6 +60,8 @@ export interface ChatState {
   }): Promise<ChatStateEvent>;
   recordSpawnLocalId(chatId: string, localId: string): Promise<void>;
   markHeldExpired(chatId: string, message: string): Promise<ChatStateEvent | null>;
+  /** A host refused a spawn held for it: the chat reads Not sent with `message`, once. Null when no spawn was held. */
+  refuseHeldSpawn(chatId: string, message: string): Promise<ChatStateEvent | null>;
 
   /** Re-derives status after something it reads changed. */
   recompute(chatId: string): Promise<void>;

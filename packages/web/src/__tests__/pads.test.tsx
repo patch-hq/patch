@@ -154,7 +154,7 @@ describe('PadPane', () => {
     vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
     usePresenceStore.getState().setConnection('reconnecting');
     wrap(<PadPane padId="care" />);
-    expect(await screen.findByTestId('pad-opens-online')).toHaveTextContent(
+    expect(await screen.findByTestId('load-waiting')).toHaveTextContent(
       "Opens when you're back online",
     );
     expect(screen.queryByTestId('pad-frame')).toBeNull();

@@ -6,8 +6,8 @@
 // Failures are shown, never swallowed.
 
 /** CSP for the page itself: its own inline script/style, same-origin fetch only. */
-export const SIGNIN_PAGE_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+export const signInPageCsp = (nonce: string): string =>
+  `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'`;
 
 const CREDENTIAL_KEY = 'patch.credential.v1';
 
@@ -22,10 +22,12 @@ const inScript = (value: string): string => JSON.stringify(value).replace(/</g, 
 /** `path` is the resource's own address, and `<path>/view` the POST that mints a signed link to it.
  * The page sends the credential there and goes nowhere but `path`;
  * `appUrl` is the resource's page in the app;
+ * `nonce` is the one its `signInPageCsp` names;
  * `reason` is why the link the browser came with did not open. */
 export function signInPage(
   path: string,
   appUrl: string,
+  nonce: string,
   reason = 'This link needs you to be signed in.',
 ): string {
   return `<!doctype html>
@@ -45,7 +47,7 @@ a{color:#111;font-weight:600}
 <p id="msg">${reason}</p>
 <a id="open" href="${appUrl}">Open Patch</a>
 </main>
-<script>
+<script nonce="${nonce}">
 (async()=>{
 const jwt=localStorage.getItem(${inScript(CREDENTIAL_KEY)});
 if(!jwt)return;

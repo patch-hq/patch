@@ -1,8 +1,8 @@
 // Electron main process — group 19 desktop shell.
 //
 // Surfaces:
-//   - Main BrowserWindow loads the deployed web SPA (PATCH_DESKTOP_SERVER_URL) in
-//     production, the vite dev server in dev (default :5173).
+//   - Main BrowserWindow loads the screens this app carries, or in a run from source
+//     PATCH_DESKTOP_SERVER_URL (default: the vite dev server on :5173).
 //   - System tray (macOS menu-bar). Click → BrowserWindow popover modeled on
 //     design/web-hi-fi-menubar.html (manager + recents). Right-click →
 //     context menu (Open Patch / Quit Patch).
@@ -20,9 +20,9 @@
 
 import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
-import { APP_NAME } from './app-id';
+import { APP_BUNDLE_ID, APP_NAME } from './app-id';
 import {
   OPENED_AT_LOGIN_ARG,
   openAtLoginState,
@@ -44,6 +44,7 @@ import {
   nativeImage,
   nativeTheme,
   powerMonitor,
+  safeStorage,
   session,
   desktopCapturer,
   dialog,
@@ -52,6 +53,8 @@ import {
   systemPreferences,
   webContents,
 } from 'electron';
+import * as inspector from 'node:inspector';
+import { userInfo } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -74,6 +77,7 @@ import {
   shipItLabel,
 } from './shipit';
 import { boundedStop } from './bounded';
+import { globalHotkeys } from './hotkeys';
 import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
 import { saveDownload } from './downloads-save';
@@ -88,7 +92,7 @@ import { windowChrome } from './window-chrome';
 import { parseSavedPlacement, resolvePlacement, type DisplayInfo } from './window-bounds';
 import { decideTrayClick } from './tray-toggle';
 import { TrayCalls, parseTrayCall, trayCallMenuItems, trayTitle, trayToolTip } from './tray-call';
-import { configurePermissions } from './permissions';
+import { configurePermissions, guardEverySession } from './permissions';
 import { askNotificationPermissionOnce } from './notificationPrompt';
 import {
   MOUNT_DEADLINE_MS,
@@ -141,6 +145,7 @@ import { watchSpeakers } from './meeting-speakers';
 import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
+import { refusal, settleEnv } from './shipped-app';
 import { ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
 import { initUiLog, readUiLog, uiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
@@ -151,32 +156,44 @@ import {
 } from './notificationActions';
 import { BundleStore } from './web-bundle/store';
 import { registerAppScheme, serveApp } from './web-bundle/app-protocol';
-import { APP_ORIGIN, APP_URL } from './web-bundle/app-scheme';
+import { APP_URL } from './web-bundle/app-scheme';
 import { createIpcRegistry } from './ipc-registry';
-import { carrySignIn } from './web-bundle/origin-carry-electron';
+import { settleSignIn } from './web-bundle/origin-carry-electron';
+import { deviceKeyFile, pageStorageFile, readDeviceKey } from './device-key';
+import { osKeyStore } from './key-store';
+import { servePageSignIn } from './page-sign-in';
 import { WebBundleSync } from './web-bundle/sync';
 
 const machineName = (): string => loadFirstRun().machineName();
 
+/** The app as it ships: not a run from source, nor the copy with the inspector fuse on that tests drive. */
+const SHIPPED = app.isPackaged && inspector.url() === undefined;
+if (SHIPPED) {
+  settleEnv(process.env, process.platform, {
+    ...userInfo(),
+    tmpdir: () =>
+      execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim(),
+  });
+}
+
 // NO server address is built into the app (spec/05 § Desktop first run). A
-// packaged app learns which server it uses from the first run and remembers it;
-// `pnpm dev` runs against the local vite SPA; PATCH_DESKTOP_SERVER_URL (not the host's PATCH_SERVER_URL, which the app may inherit) overrides either
-// way (a developer's escape hatch, never a default).
+// shipped app learns which server it uses from the first run and remembers it;
+// `pnpm dev` runs against the local vite SPA, or the server PATCH_DESKTOP_SERVER_URL names.
 const DEV_SERVER_URL = 'http://localhost:5173/app/';
 /** The SPA's base URL, once known. Set before any window is created. */
 let SERVER_URL = process.env['PATCH_DESKTOP_SERVER_URL'] ?? (app.isPackaged ? '' : DEV_SERVER_URL);
 /**
- * The server the app is connected to (its /app URL), when the window loads its screens from
- * this app's own copy rather than from that server (spec/05 § Desktop web bundle). Then
- * SERVER_URL is the app's own address, `patch://app/app/`.
+ * The server the app is connected to, when the window loads its screens from this app's own
+ * copy rather than from that server (spec/05 § Desktop web bundle): where the app reaches it, and
+ * its lasting address. Then SERVER_URL is the app's own address, `patch://app/app/`.
  */
-let UPSTREAM_URL = '';
+let upstream: { origin: string; address: string } | null = null;
 /** Downloads newer screens from the server; null when the app takes none (own server, dev run). */
 let webBundleSync: WebBundleSync | null = null;
 let webBundleStore: BundleStore | null = null;
 /** The server the app talks to, whatever address the window's page has. */
-const upstreamUrl = (): string => UPSTREAM_URL || SERVER_URL;
-/** The first page the main window loads: SERVER_URL plus the credential in its fragment. */
+const upstreamUrl = (): string => (upstream ? `${upstream.address}/app/` : SERVER_URL);
+/** The first page the main window loads, when that is not SERVER_URL. */
 let initialUrl: string | null = null;
 const ipc = createIpcRegistry(ipcMain);
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
@@ -184,10 +201,6 @@ let activeLaunch: { stop(): Promise<void>; mode?: 'local' | 'remote' | 'relay' }
 /** The setup window, kept on screen until the main window has drawn its first screen. */
 let handoverSetup: BrowserWindow | null = null;
 
-// Group 20 fix-7 (DX-11): the global hotkey is configurable via env.
-// Default `Control+Space` collides with macOS "Select previous input
-// source"; users can pick e.g. `Alt+Space` or `CommandOrControl+Shift+P`
-// without rebuilding.
 /** A second, isolated Patch for the synthetic meeting test; null in every normal run. */
 const QUIET = quietInstanceFromEnv(process.env);
 // The app's name comes from package.json (`@patch/desktop`), which showed in the
@@ -198,17 +211,19 @@ const QUIET = quietInstanceFromEnv(process.env);
   app.setName(APP_NAME);
   app.setPath('userData', dataDir);
 }
-if (QUIET) app.setPath('userData', QUIET.userDataDir);
+if (QUIET) {
+  app.setPath('userData', QUIET.userDataDir);
+  // The key store's entry goes by the app's name, so a quiet instance has its own.
+  app.setName(`${APP_NAME} (quiet)`);
+}
 
 // A dead stdout (terminal/parent gone) must never throw in main.
 ignoreStreamEpipe(process.stdout);
 ignoreStreamEpipe(process.stderr);
 survivesNetworkErrors(process, (line) => console.error(line));
 
-const GLOBAL_HOTKEY = process.env['PATCH_GLOBAL_HOTKEY'] ?? 'Control+Space';
-// spec/14 ## Global hotkey: ⌃⇧Space → toggle a voice CALL with Manager
-// (distinct from ⌃Space, which is the press-and-hold voice NOTE). Configurable.
-const GLOBAL_CALL_HOTKEY = process.env['PATCH_GLOBAL_CALL_HOTKEY'] ?? 'Control+Shift+Space';
+// `Control+Space` collides with macOS "Select previous input source"; either can be another by env.
+const { note: GLOBAL_HOTKEY, call: GLOBAL_CALL_HOTKEY } = globalHotkeys(process.env);
 
 /**
  * Build a route URL under the SPA base path, preserving any query string
@@ -579,7 +594,7 @@ export function createMainWindow(): BrowserWindow {
   }
   ipc.admit(win.webContents, 'app', SERVER_URL);
   void win.loadURL(initialUrl ?? SERVER_URL);
-  initialUrl = null; // the credential fragment is handed over once; later loads need none
+  initialUrl = null;
   attachLoadRetry(win, SERVER_URL);
 
   // Cmd+W hides; Cmd+Q quits. Tray + hotkey stay alive while hidden.
@@ -1124,9 +1139,6 @@ function sendWhenReady(win: BrowserWindow, channel: string, payload: unknown): v
 // no screen picker), and is told when a calling app opens or closes the mic so it
 // can offer to start or end a meeting. See meeting-audio.ts.
 
-/** Patch's own helper processes also open the mic (voice notes, the meeting). */
-const OWN_BUNDLE_PREFIX = 'dev.patchhq.app';
-
 const systemAudio = new SystemAudio(() =>
   helperPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, devDir: __dirname }),
 );
@@ -1192,7 +1204,8 @@ function startMeetingDetection(): void {
     });
     stopMicWatch = superviseMicWatch(binary, {
       onProcesses: (processes) =>
-        detector.update(callingAppsIn(processes, OWN_BUNDLE_PREFIX), Date.now()),
+        // Patch's own helper processes also open the mic (voice notes, the meeting).
+        detector.update(callingAppsIn(processes, APP_BUNDLE_ID), Date.now()),
       onRestart: (message, failures, retryInMs) => {
         logMeetingDetection('meeting:detection-restart', { message, failures, retryInMs });
         if (failures >= DETECTION_OFF_AFTER_FAILURES) reportMeetingDetectionOff(message);
@@ -1362,6 +1375,7 @@ function showNativeNotification(opts: {
   title: string;
   body: string;
   chatId?: string;
+  cardId?: string;
   hostId?: string;
   priority?: NotifyPriority;
   kind?: 'message' | 'call' | 'batch' | 'ask' | 'sign-in' | 'host-health' | 'signin-request';
@@ -1402,7 +1416,7 @@ function showNativeNotification(opts: {
     mainWindow.focus();
     // spec/09 § Batch check-in — lands on the batch view, never a chat; the
     // renderer's `useDesktopNavigation` special-cases this path.
-    const path = notificationClickPath(opts.kind, opts.chatId, opts.hostId);
+    const path = notificationClickPath(opts.kind, opts.chatId, opts.hostId, opts.cardId);
     if (path) sendWhenReady(mainWindow, 'patch:navigate', { path });
   });
   if (opts.actions) {
@@ -1582,12 +1596,6 @@ function registerIpc(): void {
     const targetId = (payload as { targetId?: unknown }).targetId;
     if (agentBrowser && typeof targetId === 'string') agentBrowser.hide(targetId);
   });
-  ipc.on('patch:credential', 'app', (_e, credential: unknown) => {
-    if (typeof credential !== 'string' || !/^[A-Za-z0-9._-]+$/.test(credential)) {
-      throw new Error('patch:credential expects a credential');
-    }
-    loadFirstRun().updateCredential(app.getPath('userData'), credential);
-  });
   ipc.on('patch:request-raise', 'app', () => raiseMainWindow());
   // The renderer owns the chat store, so it reports whether any agent is
   // working and main only swaps the menu-bar image.
@@ -1632,6 +1640,7 @@ function registerIpc(): void {
         title: string;
         body: string;
         chatId?: string;
+        cardId?: string;
         hostId?: string;
         priority?: NotifyPriority;
         kind?: 'message' | 'call' | 'batch' | 'ask' | 'sign-in' | 'host-health' | 'signin-request';
@@ -1644,6 +1653,7 @@ function registerIpc(): void {
           body: payload.body,
         };
         if (payload.chatId !== undefined) args.chatId = payload.chatId;
+        if (typeof payload.cardId === 'string') args.cardId = payload.cardId;
         if (typeof payload.hostId === 'string') args.hostId = payload.hostId;
         if (
           payload.priority === 'silent' ||
@@ -1999,9 +2009,10 @@ function registerSystemIpc(): void {
   ipc.handle('patch:local-host:default-name', 'app', () => machineName());
   // The page states this computer's identity on every connect (spec/10 § Surface
   // linking). Synchronous: the preload needs it before the page's first frame.
-  // Which server the page talks to when its own address is the app's own (patch://app); the
-  // page shows it in pairing codes and install commands. Empty when the page is on the server itself.
-  ipc.sync('patch:server-origin', 'app', () => (UPSTREAM_URL ? new URL(UPSTREAM_URL).origin : ''));
+  // Which server the page talks to when its own address is the app's own (patch://app); pairing codes
+  // and install commands show its lasting address. Empty when the page is on the server itself.
+  ipc.sync('patch:server-origin', 'app', () => upstream?.origin ?? '');
+  ipc.sync('patch:server-address', 'app', () => upstream?.address ?? '');
   ipc.sync('patch:shell-version', 'app', () => app.getVersion());
   ipc.sync('patch:device-identity', 'app', () => {
     try {
@@ -2142,14 +2153,15 @@ function webBundleHooks(
 
 /**
  * Work out which server this app talks to (spec/05 § Desktop first run): the
- * remembered one, or the answer to the first-run question. Sets SERVER_URL and
- * the credential-carrying first page, or quits if the question is closed
+ * remembered one, or the answer to the first-run question. Sets SERVER_URL, the
+ * first page and the credential it takes, or quits if the question is closed
  * unanswered. A developer run (`pnpm dev`, or PATCH_DESKTOP_SERVER_URL) skips all of it.
  */
 async function resolveServer(): Promise<'ready' | 'stop'> {
   if (process.env['PATCH_DESKTOP_SERVER_URL'] || !app.isPackaged) return 'ready';
   const firstRun = loadFirstRun();
   const userData = app.getPath('userData');
+  console.log('[patch] start: finding its server');
   let setup: ReturnType<typeof showSetupWindow> | null = null;
   const openSetup = (offerMove: boolean): ReturnType<typeof showSetupWindow> => {
     const opened = showSetupWindow(offerMove);
@@ -2168,21 +2180,22 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     fail: (m: string, detail?: string) => setup?.ui.fail(m, detail),
   };
   try {
+    const keyStore = osKeyStore(safeStorage, process.platform);
     if (
       shouldOfferMove({
         platform: process.platform,
         packaged: app.isPackaged,
         quiet: QUIET !== null,
         inApplications: process.platform === 'darwin' && app.isInApplicationsFolder(),
-        firstRun: firstRun.remembered(userData) === null,
+        firstRun: firstRun.remembered(userData, keyStore) === null,
       })
     ) {
       setup = openSetup(true);
       if (await offerMoveToApplications(setup.ui)) return 'stop';
     }
-    console.log('[patch] start: bringing up the server');
     const launched = await firstRun.launch({
       userData,
+      keyStore,
       home: app.getPath('home'),
       resources: process.resourcesPath,
       relayUrl: process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
@@ -2215,7 +2228,9 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       },
     });
     activeLaunch = launched;
-    console.log(`[patch] start: ${launched.mode} server at ${new URL(launched.appUrl).origin}`);
+    const { origin } = new URL(launched.origin);
+    const address = new URL(launched.address).origin;
+    console.log(`[patch] start: ${launched.mode} server at ${address}`);
     if (launched.mode === 'local') {
       // The server moved to another machine (spec/11 § Moving the server): the next launch
       // finds it through the relay and has this Mac's agent off.
@@ -2225,47 +2240,56 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       });
       // A first run has only just installed and started the host; restarting it
       // while it connects would be the very hang this exists to cure.
-      if (!launched.firstRun) {
-        const url = new URL(launched.appUrl);
-        const credential = new URLSearchParams(url.hash.slice(1)).get('credential');
-        if (credential === null) throw new Error('The local server launch carried no credential.');
-        ensureLocalHost(credential, url.origin);
-      }
+      if (!launched.firstRun && launched.credential !== null)
+        ensureLocalHost(launched.credential, origin);
     }
-    // A first run goes on to the welcome steps: AI sign-in, defaults, phone.
-    const firstPage = launched.firstRun
-      ? firstRun.welcomeUrl(launched.appUrl, launched.mode)
-      : launched.appUrl;
-    const base = new URL(launched.appUrl);
-    base.hash = '';
-    UPSTREAM_URL = base.toString();
+    upstream = { origin, address };
     // The window runs the screens this app carries, served from here; only data comes from the server.
     const shipped = join(process.resourcesPath, 'server', 'web');
-    webBundleStore = new BundleStore(join(userData, 'web-bundle'), shipped);
+    // Their listing is in the app's archive, which macOS holds to the app's signature.
+    const listing = readFileSync(join(__dirname, 'web-bundle.json'));
+    webBundleStore = new BundleStore(
+      join(userData, 'web-bundle'),
+      { dir: shipped, listing },
+      firstRun,
+    );
     webBundleStore.active(); // missing screens are a fault: stop here, say so
-    serveApp(webBundleStore, firstRun.appPolicy(base.origin));
-    await carrySignIn({
-      candidates: [base.origin],
+    serveApp(webBundleStore, firstRun.appPolicy(origin));
+    const keyFile = deviceKeyFile(userData);
+    await settleSignIn({
+      candidates: [address],
       portFile: join(userData, 'web-bundle', 'port.json'),
+      keyFile,
+      heldFile: pageStorageFile(userData),
+      keyStore,
       log: (m) => console.log(`[patch] ${m}`),
     });
-    // The page is the app's own; only the fragment's credential and the path come from the launch.
-    const own = (url: string): string => {
-      const u = new URL(url);
-      return `${APP_ORIGIN}${u.pathname}${u.search}${u.hash}`;
-    };
-    initialUrl = own(firstPage);
-    SERVER_URL = own(base.toString());
+    SERVER_URL = APP_URL;
+    servePageSignIn(ipc, {
+      credential: launched.credential,
+      deviceKey: readDeviceKey(keyFile, keyStore),
+      maySign: firstRun.isProofForNow,
+      save: (credential) => firstRun.updateCredential(userData, keyStore, credential),
+      pages: () => BrowserWindow.getAllWindows().map((w) => w.webContents),
+    });
+    // A first run goes on to the welcome steps: AI sign-in, defaults, phone. `local`: this computer
+    // runs the server and a host. `joined`: it joined an existing Patch and runs a host.
+    if (launched.firstRun) {
+      initialUrl = routeUrl(`welcome?machine=${launched.mode === 'local' ? 'local' : 'joined'}`);
+    }
     // A server this app runs is the release it carries: nothing newer to take from it.
-    if (launched.mode !== 'local') webBundleSync = new WebBundleSync(webBundleStore, base.origin);
+    if (launched.mode !== 'local') webBundleSync = new WebBundleSync(webBundleStore, origin);
     console.log(`[patch] screens: ${webBundleStore.active().version} loaded from ${APP_URL}`);
-    void showServerVersionInAbout(base.origin);
+    void showServerVersionInAbout(origin);
   } catch (err) {
     // A remembered connection that cannot be brought up, or a damaged file: say
     // so and stop. Carrying on with no server would be a window with nothing in it.
     // In the log too: the dialog is all a person sees, and nothing else records it.
-    console.error('[patch] could not start:', err instanceof Error ? err.message : String(err));
-    dialog.showErrorBox('Patch could not start', err instanceof Error ? err.message : String(err));
+    const problem = err instanceof Error ? err.message : String(err);
+    console.error('[patch] could not start:', problem);
+    // Before the dialog, which holds this process until someone at the computer answers it.
+    agentBrowser?.unavailable(problem);
+    dialog.showErrorBox('Patch could not start', problem);
     app.exit(1);
     return 'stop';
   }
@@ -2315,7 +2339,10 @@ async function switchServer(): Promise<void> {
       'This app forgets which server it uses and asks again. Nothing is deleted from any server.',
   });
   if (response !== 0) return;
-  loadFirstRun().forgetConnection(app.getPath('userData'));
+  loadFirstRun().forgetConnection(
+    app.getPath('userData'),
+    osKeyStore(safeStorage, process.platform),
+  );
   app.relaunch();
   app.quit();
 }
@@ -2343,7 +2370,7 @@ function yieldToInstaller(): boolean {
     waitSeconds: HANDOVER_WAIT_SECONDS,
     appPid: 0,
     expectedVersion: '',
-    message: 'Patch is finishing an update… it will open by itself in a moment.',
+    state: 'finishing',
   });
   return true;
 }
@@ -2358,14 +2385,21 @@ function showUpdatingWindow(version: string): () => void {
     waitSeconds: HANDOVER_WAIT_SECONDS,
     appPid: process.pid,
     expectedVersion: version,
-    message: 'Updating Patch… it will reopen in a few seconds.',
+    state: 'updating',
   });
   return () => cancelUpdateWindow(pid);
 }
 
 export function bootstrap(): void {
+  const refused = SHIPPED ? refusal(process.argv, process.platform) : null;
+  if (refused) {
+    console.error(refused);
+    app.exit(1);
+    return;
+  }
   // Declared before the app is ready, or the window cannot load patch://app.
   registerAppScheme();
+  guardEverySession(app);
   // The agent's tabs keep drawing while no window shows them, so the host's
   // live view and screenshots of a hidden tab work (agent-browser.ts).
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
@@ -2423,6 +2457,19 @@ export function bootstrap(): void {
       log: (m) => console.log(m),
       error: (m) => console.error(m),
     }).catch((err) => console.error('[spotlight]', err));
+    // The quiet test instance leaves the real app's agent-browser endpoint file
+    // (~/.patch) alone, so it never starts one.
+    if (!QUIET) {
+      agentBrowser = new AgentBrowser({
+        endpointFile: agentBrowserEndpointFile(),
+        appPath: appLaunchPath(),
+        version: app.getVersion(),
+        log: (message, extra) => console.warn(`[patch] ${message}`, extra ?? ''),
+        onUserInput: (win, targetId) => {
+          if (!win.isDestroyed()) win.webContents.send('patch:agent-browser:input', { targetId });
+        },
+      });
+    }
     // Which server this app talks to — the remembered one, or the first-run
     // question — before any window shows Patch itself.
     // Moving to Applications quits this run and opens the moved copy; an error
@@ -2433,6 +2480,7 @@ export function bootstrap(): void {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
         buildAppMenuTemplate(app.getName(), {
+          devTools: !SHIPPED,
           openExternal: (url) => void shell.openExternal(url),
           switchServer: () => void switchServer(),
           reportProblem: () => {
@@ -2487,24 +2535,12 @@ export function bootstrap(): void {
         if ((app as unknown as { isQuitting?: boolean }).isQuitting) e.preventDefault();
       });
     });
-    // The quiet test instance leaves the real app's agent-browser endpoint file
-    // (~/.patch) alone, so it never starts one.
-    if (!QUIET) {
-      agentBrowser = new AgentBrowser({
-        endpointFile: agentBrowserEndpointFile(),
-        appPath: appLaunchPath(),
-        version: app.getVersion(),
-        log: (message, extra) => console.warn(`[patch] ${message}`, extra ?? ''),
-        onUserInput: (win, targetId) => {
-          if (!win.isDestroyed()) win.webContents.send('patch:agent-browser:input', { targetId });
-        },
-      });
-      // NO FALLBACK: a browser that cannot listen says so; the host then fails loudly too.
-      await agentBrowser.start().catch((err: unknown) => {
-        console.error('[patch] agent browser: could not start', err);
-        agentBrowser = null;
-      });
-    }
+    // NO FALLBACK: a browser that cannot listen says so; the host then fails loudly too.
+    await agentBrowser?.start().catch((err: unknown) => {
+      console.error('[patch] agent browser: could not start', err);
+      agentBrowser?.unavailable(`its browser could not listen (${String(err)})`);
+      agentBrowser = null;
+    });
     mainWindow = createMainWindow();
     console.log('[patch] start: main window open');
     // A password field left focused turns macOS Secure Keyboard Entry on when the
@@ -2530,6 +2566,7 @@ export function bootstrap(): void {
     startUpdater({
       ipc,
       serverUrl: upstreamUrl(),
+      ownServer: activeLaunch?.mode === 'local',
       showUpdating: showUpdatingWindow,
       ...(webBundleSync ? { webBundle: webBundleHooks(webBundleSync) } : {}),
     });

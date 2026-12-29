@@ -42,6 +42,7 @@ import {
   judgeVoiceCall,
   waitForScreen,
   voiceBundleVersion,
+  whyCannotPair,
 } from './mobile-surface-smoke.mjs';
 
 const node = (attrs) => `<node ${attrs} />`;
@@ -498,4 +499,16 @@ test('a refused call is named by what the app said, not reported as an empty scr
   );
   assert.equal(v.ok, false);
   assert.match(v.why, /refused to place the call and said "Can’t call direct"/);
+});
+
+test('only a signed-in app pairs Patch Voice: a terminal, a local one and a non-credential are refused up front', () => {
+  const jwt = (claims) => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s\n`;
+  assert.equal(whyCannotPair(jwt({ surface_kind: 'desktop', surface_id: 'S1' })), null);
+  for (const [kind, id] of [
+    ['terminal', 'S1'],
+    ['web', 'local-smoke'],
+  ]) {
+    assert.match(whyCannotPair(jwt({ surface_kind: kind, surface_id: id })), new RegExp(id));
+  }
+  assert.match(whyCannotPair('nonsense'), /not a credential/);
 });

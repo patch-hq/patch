@@ -82,6 +82,7 @@ function modeOf(mode: string | undefined, label: string): AcpPermissionMode {
 
 export class AcpSession implements ProviderSession {
   readonly takes = { steer: false, afterTurn: false };
+  readonly given: ReadonlySet<string>;
   private handler: (event: SessionEvent) => void = () => undefined;
   private readonly conn: AcpConnection;
   private nativeId = '';
@@ -103,6 +104,7 @@ export class AcpSession implements ProviderSession {
     recovered: Recovered | undefined,
   ) {
     this.mode = modeOf(opts.permissionMode, ctx.agent.label);
+    this.given = recovered?.given ?? new Set();
     this.conn = new AcpConnection(
       (line) => runner.write(line),
       {
@@ -293,11 +295,25 @@ export class AcpSession implements ProviderSession {
       );
   }
 
-  /** Put the session in the agent's own mode for the chat's permission mode, if it has one. */
+  /**
+   * Put the session in the agent's own mode for the chat's permission mode, if it has one. Under
+   * accept edits it keeps asking, so that Patch sees an edit outside the chat's folder. A session that
+   * may be in the mode that asks nothing, as a reopened one is in its last, must be put in the one that asks.
+   */
   private async chooseMode(): Promise<void> {
-    const wanted = this.ctx.agent.modes?.[this.mode];
-    const available = this.record.session.modes?.availableModes;
-    if (wanted && available?.some((m) => m.id === wanted))
+    const { agent, priorSessionId } = this.ctx;
+    const { default: asking, bypassPermissions: unasking } = agent.modes ?? {};
+    const bypass = this.mode === 'bypassPermissions';
+    const wanted = bypass ? unasking : asking;
+    const offered = this.record.session.modes?.availableModes.map((m) => m.id);
+    const mayNotAsk =
+      !bypass && !!unasking && (offered?.includes(unasking) ?? priorSessionId !== undefined);
+    if (mayNotAsk && !wanted)
+      throw new TurnFailedError(
+        `Patch is told of no ${agent.label} mode that asks first, so it runs only with bypass permissions.`,
+        undefined,
+      );
+    if (wanted && (mayNotAsk || offered?.includes(wanted)))
       await this.conn.request('session/set_mode', { sessionId: this.nativeId, modeId: wanted });
   }
 
@@ -469,6 +485,13 @@ export class AcpSession implements ProviderSession {
       push: (envelopes) => prompt !== undefined && this.say(prompt, envelopes),
       ask: this.opts.onPermissionRequest,
       open: this.asks,
+      allowed: {
+        has: (tool) => this.record.allowed?.includes(tool) === true,
+        add: (tool) => {
+          this.record.allowed = [...(this.record.allowed ?? []), tool];
+          writeRecord(this.runner.dir, this.record);
+        },
+      },
     });
   }
 

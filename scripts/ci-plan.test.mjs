@@ -1,32 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allSlices, browserSlices, buckets, forcesAll, prSlices } from './ci-plan.mjs';
+import {
+  PR_LANES,
+  allSlices,
+  browserSlices,
+  buckets,
+  changedSpecSlices,
+  inLanes,
+  prSlices,
+} from './ci-plan.mjs';
 
-test('a change inside one package is left to turbo', () => {
-  assert.equal(forcesAll(['packages/web/src/App.tsx', 'apps/mobile/app/index.tsx']), false);
-});
-
-test('documentation alone forces nothing', () => {
-  assert.equal(
-    forcesAll(['spec/19-testing.md', 'docs/x.md', 'design/a/b.html', 'deploy.md']),
-    false,
-  );
-});
-
-test('a lockfile, root config, script or workflow change runs every package', () => {
-  for (const f of [
-    'pnpm-lock.yaml',
-    'package.json',
-    'tsconfig.base.json',
-    'vitest.config.ts',
-    'turbo.json',
-    '.nvmrc',
-    'scripts/verify.mjs',
-    '.github/workflows/test.yml',
-  ]) {
-    assert.equal(forcesAll(['packages/web/src/a.ts', f]), true, f);
-  }
-});
+const SIZES = { '@patch/server': 340, '@patch/web': 420, '@patch/host': 500, '@patch/mobile': 380 };
+const NONE = { '@patch/server': [], '@patch/web': [], '@patch/host': [], '@patch/mobile': [] };
+const ALL = {
+  '@patch/server': 'all',
+  '@patch/web': 'all',
+  '@patch/host': 'all',
+  '@patch/mobile': 'all',
+};
+const files = (n) => Array.from({ length: n }, (_, i) => `test/${i}.test.ts`);
+const names = (slices) => slices.map((x) => x.name);
 
 test('a big suite gets runners of its own, the rest share one', () => {
   assert.deepEqual(
@@ -46,34 +39,121 @@ test('nothing affected is no buckets', () => {
   assert.deepEqual(buckets([]), []);
 });
 
-test('a PR runs the cheap layers and its unit buckets, no browser layer', () => {
-  const s = prSlices(['@patch/auth']);
+test('a docs-only PR runs the cheap layers alone', () => {
+  assert.deepEqual(names(prSlices(NONE, SIZES, [])), ['checks']);
+});
+
+test('a PR that reaches everything takes six runners, and no browser layer', () => {
+  assert.deepEqual(names(prSlices(ALL, SIZES, ['@patch/wire', '@patch/auth'])), [
+    'unit server 1/2',
+    'unit server 2/2',
+    'unit web',
+    'unit host',
+    'unit rest',
+    'checks',
+  ]);
+});
+
+test('a PR runs the browser specs it changes on one runner, and the whole layer when they are many', () => {
+  const specs = Array.from({ length: 40 }, (_, i) => `s${i}.spec.ts`);
+  const diff = (files) => files.map((name) => `packages/web/e2e/${name}`);
   assert.deepEqual(
-    s.map((x) => [x.name, x.layers, x.packages]),
-    [
-      ['unit rest', 'unit', '@patch/auth'],
-      ['checks', 'lint,types,mock,personal,scripts', ''],
-    ],
+    changedSpecSlices(['packages/web/src/a.ts', ...diff(['gone.spec.ts'])], specs),
+    [],
+  );
+  const few = changedSpecSlices(diff(['s3.spec.ts', 's1.spec.ts']), specs);
+  assert.deepEqual(names(few), ['browser changed']);
+  assert.deepEqual([few[0].layers, few[0].specs], ['browser', 's1.spec.ts,s3.spec.ts']);
+  assert.equal(few[0].system, true);
+  assert.deepEqual(changedSpecSlices(diff(specs.slice(0, 11)), specs), browserSlices());
+});
+
+test('a PR that reaches a few tests runs them on one runner, with the small packages', () => {
+  const s = prSlices(
+    { ...NONE, '@patch/web': ['src/a.test.ts'], '@patch/host': ['test/b.test.ts'] },
+    SIZES,
+    ['@patch/auth', '@patch/wire'],
+  );
+  assert.deepEqual(names(s), ['unit affected', 'checks']);
+  assert.equal(s[0].packages, '@patch/auth,@patch/wire');
+  assert.deepEqual(JSON.parse(s[0].tests), {
+    '@patch/web': ['src/a.test.ts'],
+    '@patch/host': ['test/b.test.ts'],
+  });
+  assert.equal(s[0].system, true);
+});
+
+test('only the suites that use Chromium or the keyring ask for them', () => {
+  const [s] = prSlices({ ...NONE, '@patch/web': ['src/a.test.ts'] }, SIZES, []);
+  assert.equal(s.system, false);
+});
+
+test('many affected files are spread over runners, each file once', () => {
+  const affected = { ...NONE, '@patch/server': files(250), '@patch/web': files(200) };
+  const s = prSlices(affected, SIZES, ['@patch/wire']).filter((x) => x.tests);
+  assert.equal(s.length, 3);
+  for (const suite of ['@patch/server', '@patch/web'])
+    assert.deepEqual(
+      s.flatMap((x) => JSON.parse(x.tests)[suite] ?? []),
+      affected[suite],
+    );
+  assert.deepEqual(
+    s.map((x) => x.packages),
+    ['', '', '@patch/wire'],
   );
 });
 
-test('a docs-only PR still runs the cheap layers', () => {
+test('most of a suite is run as the whole suite, beside the files of the others', () => {
+  const s = prSlices(
+    { ...NONE, '@patch/web': files(400), '@patch/host': files(10), '@patch/mobile': 'all' },
+    SIZES,
+    ['@patch/wire'],
+  );
+  assert.deepEqual(names(s), ['unit web', 'unit rest', 'unit affected', 'checks']);
+  assert.equal(s[1].packages, '@patch/mobile,@patch/wire');
+  assert.equal(s[2].packages, '');
+});
+
+test('a PR joins the shortest lanes, and counts its own slices as it goes', () => {
+  const slices = Array.from({ length: 4 }, (_, i) => ({ name: `s${i}` }));
+  const lanes = inLanes(slices, 7, [2, 0, 3, 1]).map((s) => s.lane);
+  assert.equal(lanes[0], 'pr-tests-1');
+  assert.deepEqual(lanes.slice(1, 3).sort(), ['pr-tests-1', 'pr-tests-3']);
+  assert.ok(!lanes.includes('pr-tests-2'));
+});
+
+test('two PR runs planned at once start in different lanes, and every lane is a real one', () => {
+  const slices = Array.from({ length: 3 }, (_, i) => ({ name: `s${i}` }));
+  const empty = Array(PR_LANES).fill(0);
+  const lanes = (run) => inLanes(slices, run, empty).map((s) => s.lane);
+  assert.equal(new Set([...lanes(41), ...lanes(42)]).size, 6);
+  const used = new Set(Array.from({ length: PR_LANES }, (_, run) => lanes(run)[0]));
   assert.deepEqual(
-    prSlices([]).map((x) => x.name),
-    ['checks'],
+    [...used].sort(),
+    Array.from({ length: PR_LANES }, (_, i) => `pr-tests-${i}`).sort(),
   );
 });
 
 test('the suites on the longest runners take the first free ones', () => {
-  const names = allSlices(['@patch/auth', '@patch/host', '@patch/server']).map((x) => x.name);
-  assert.match(names[0], /^unit host/);
-  assert.equal(names.at(-1), 'checks');
+  const all = names(allSlices(['@patch/auth', '@patch/host', '@patch/server']));
+  assert.match(all[0], /^unit server/);
+  assert.equal(all.at(-1), 'checks');
 });
 
-test('a browser run and a PR run together are the whole gate', () => {
-  const packages = ['@patch/host', '@patch/web', '@patch/wire'];
-  const names = (slices) => slices.map((x) => x.name).sort();
-  assert.deepEqual(names([...prSlices(packages), ...browserSlices()]), names(allSlices(packages)));
+test('a browser run and a PR that reaches everything are together the whole gate', () => {
+  const packages = ['@patch/host', '@patch/web', '@patch/server', '@patch/mobile', '@patch/wire'];
+  assert.deepEqual(
+    names([...prSlices(ALL, SIZES, ['@patch/wire']), ...browserSlices()]).sort(),
+    names(allSlices(packages)).sort(),
+  );
+});
+
+test('only the runners that test the phone app, or check every package, install its dependencies', () => {
+  const s = allSlices(['@patch/host', '@patch/web', '@patch/server', '@patch/mobile']);
+  assert.deepEqual(
+    s.filter((x) => x.phone).map((x) => x.name),
+    ['unit rest', 'checks'],
+  );
 });
 
 test('main covers every verify layer, the browser layer in shards', () => {
@@ -90,8 +170,19 @@ test('main covers every verify layer, the browser layer in shards', () => {
   ]);
 });
 
+test('a suite on one runner still names its shard, so its failed files can run alone', () => {
+  const s = allSlices(['@patch/host', '@patch/mobile', '@patch/wire']);
+  assert.deepEqual(
+    s.filter((x) => x.layers === 'unit').map((x) => [x.name, x.packages, x.unitShard]),
+    [
+      ['unit host', '@patch/host', '1/1'],
+      ['unit rest', '@patch/mobile,@patch/wire', ''],
+    ],
+  );
+});
+
 test('a split suite covers every shard once, and nothing else in the slice', () => {
-  const server = prSlices(['@patch/server', '@patch/auth']).filter(
+  const server = allSlices(['@patch/server', '@patch/auth']).filter(
     (x) => x.packages === '@patch/server',
   );
   const n = server.length;

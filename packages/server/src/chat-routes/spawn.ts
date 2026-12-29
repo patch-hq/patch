@@ -9,16 +9,18 @@ import {
   backendUsable,
   isReservedSpecialThread,
   pickAvailableModel,
+  START_TOOLS_OFF_PROTOCOL,
   type ChatErrorCode,
   type ChatSpawnRequestEvent,
   type Open,
   type WireEvent,
 } from '@patch/wire';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
+import { senderOf } from '../caller/caller.js';
 import { authed } from '../http/authed.js';
-import type { HostCalls } from './host-call.js';
 import { NOT_A_CHAT_ID, safeChatId } from '../chat-id.js';
-import { requestModels } from './catalog.js';
+import { draftRefused } from '../held-refusal.js';
+import { askingSource } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const SpawnBody = z
@@ -45,6 +47,13 @@ const SpawnBody = z
 /** The host re-reads its backend credential before it creates the chat, so a cold host can take well over 5s. */
 const SPAWN_ERROR_WAIT_MS = 20_000;
 
+/** What a host answers a spawn with when it will not make the chat. */
+const SPAWN_REFUSALS: ReadonlySet<string> = new Set([
+  'no_model_catalogue',
+  'account_not_found',
+  'folder_not_found',
+]);
+
 interface SpawnFailure {
   code: Open<ChatErrorCode>;
   message: string;
@@ -57,33 +66,78 @@ interface Waiter {
   timer: NodeJS.Timeout;
 }
 
-export function registerSpawnRoutes(
-  app: FastifyInstance,
-  deps: ChatRoutesDeps,
-  calls: HostCalls,
-): void {
+export function registerSpawnRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   const waiting = new Map<string, Waiter>();
 
-  const settle = (chatId: string, result: SpawnFailure | 'spawned'): void => {
+  const settle = (chatId: string, result: SpawnFailure | 'spawned'): boolean => {
     const w = waiting.get(chatId);
-    if (!w) return;
+    if (!w) return false;
     waiting.delete(chatId);
     deps.hostLink.forgetSpawn(chatId);
     clearTimeout(w.timer);
     w.resolve(result);
+    return true;
   };
 
   deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
     // Only a host's answer decides a spawn: a notice the server made itself (no host) is about some other frame.
     if (fromHostId === null) return;
-    if (event.type === 'chat.spawned') settle(event.chatId, 'spawned');
+    if (event.type === 'chat.spawned') {
+      settle(event.chatId, 'spawned');
+      deps.heldRefusal.spawns.forget(event.chatId);
+    }
     if (event.type !== 'chat.error') return;
-    settle(event.chatId, {
+    const answered = settle(event.chatId, {
       code: event.error.code,
       message: event.error.message,
       wireChatId: event.chatId,
     });
+    // No request is waiting: the spawn was held for a host that was away, and this is its answer on its return.
+    if (!answered && SPAWN_REFUSALS.has(event.error.code)) {
+      void recordHeldRefusal(event, fromHostId);
+    }
   });
+
+  /** The chat says why it could not start, the way a held message that ran out does: kept, told to every device. */
+  async function recordHeldRefusal(
+    event: Extract<WireEvent, { type: 'chat.error' }>,
+    fromHostId: string,
+  ): Promise<void> {
+    try {
+      const row = await deps.roster.get(event.chatId);
+      // Only the chat's own host can refuse its spawn, and only while the server is holding it.
+      if (row?.spawnHeld !== true || row.hostId !== fromHostId) return;
+      // What the person wrote cannot reach a chat that does not exist. It is written whole into a synced new-chat
+      // draft first, and only then taken off the queue, so a failure on the way leaves it where it was.
+      const drafted = draftRefused(deps.heldRefusal, {
+        chatId: event.chatId,
+        hostId: row.hostId,
+        folder: row.folder,
+        messages: deps.heldMessages(event.chatId),
+        logger: deps.logger,
+      });
+      deps.dropHeld(event.chatId);
+      const why = event.error.message.replace(/[.\s]+$/, '');
+      const where =
+        drafted.kind === 'drafted' && drafted.draftId !== null
+          ? ' What you wrote is in a new-chat draft.'
+          : '';
+      const lost =
+        drafted.kind === 'drafted' && drafted.lost.length > 0
+          ? ` Not kept: ${drafted.lost.join(', ')}.`
+          : '';
+      const state = await deps.chatState.refuseHeldSpawn(
+        event.chatId,
+        `The host could not start this chat: ${why}.${where}${lost}`,
+      );
+      if (state) deps.broadcastChatState?.(state);
+    } catch (err) {
+      deps.logger.error(
+        { err, chatId: event.chatId },
+        'a held spawn was refused but its chat could not be told',
+      );
+    }
+  }
 
   app.post(
     '/api/chats',
@@ -98,6 +152,8 @@ export function registerSpawnRoutes(
         deps.logger.warn({ hostId, folder }, 'POST /api/chats rejected: unregistered hostId');
         return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       }
+      // What the person switched off in the chat this one continues stays off in it.
+      let toolsOff: string[] = [];
       if (continuedFrom !== undefined) {
         const old = await deps.roster.get(continuedFrom);
         if (!old) {
@@ -112,7 +168,22 @@ export function registerSpawnRoutes(
             continuedIn: old.continuedIn,
           });
         }
+        toolsOff = old.disabledTools ?? [];
+        // The row moves before the host hears of it, so a host that would drop the list is refused
+        // here. A new chat's spawn is refused where it leaves for the host.
+        if (
+          isReservedSpecialThread(continuedFrom) &&
+          old.hostId !== hostId &&
+          toolsOff.length > 0 &&
+          (deps.hostLink.protocolOf(hostId) ?? 0) < START_TOOLS_OFF_PROTOCOL
+        ) {
+          return reply.code(409).send({
+            error: 'capability_unsupported',
+            message: `${deps.registry.hostLabel(hostId)} is offline or too old to keep this chat's switched-off tools off. Bring it online and update it. Nothing was moved.`,
+          });
+        }
       }
+      const source = await askingSource(deps, auth);
       if (continuedFrom !== undefined && isReservedSpecialThread(continuedFrom)) {
         // A chat with a fixed id keeps it: the draft's host and folder are where it lives from now on.
         await deps.rehome({
@@ -120,6 +191,7 @@ export function registerSpawnRoutes(
           toHostId: hostId,
           folder,
           ...(parsed.data.prompt ? { message: parsed.data.prompt } : {}),
+          source,
         });
         return reply.code(202).send({ chatId: continuedFrom, folder, status: 'pending' });
       }
@@ -132,13 +204,20 @@ export function registerSpawnRoutes(
           .send({ chatId: existing.chatId, folder: existing.folder, status: 'pending' });
       }
 
-      const model = parsed.data.model ?? (await availableDefault(auth.surfaceId, hostId));
+      // And what was switched off in the chat whose agent asks for this one.
+      if (auth.kind === 'allowed-agent') {
+        const off = (await deps.roster.get(auth.chatId))?.disabledTools ?? [];
+        toolsOff = [...new Set([...toolsOff, ...off])];
+      }
+
+      const model = parsed.data.model ?? (await availableDefault(hostId));
       const chatId = parsed.data.chatId ?? deps.idGenerator();
       const frame: ChatSpawnRequestEvent = {
         type: 'chat.spawn_request',
         hostId,
         folder,
         chatId,
+        ...(source !== undefined ? { source } : {}),
         ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
         ...(parsed.data.parentChatId !== undefined
@@ -152,11 +231,17 @@ export function registerSpawnRoutes(
         ...(parsed.data.preferredAccountId !== undefined
           ? { preferredAccountId: parsed.data.preferredAccountId }
           : {}),
+        ...(toolsOff.length > 0 ? { disabledTools: toolsOff } : {}),
       };
 
       if (!deps.hostLink.isOnline(hostId)) {
         // The inbox holds the spawn on disk for the host; the chat exists meanwhile, as a row only the host's return fills in.
-        deps.hostLink.send(auth.surfaceId, frame);
+        deps.hostLink.send(senderOf(auth), frame);
+        deps.heldRefusal.spawns.put(chatId, {
+          ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
+          ...(model !== undefined ? { model } : {}),
+          ...(continuedFrom !== undefined ? { continuedFrom } : {}),
+        });
         deps.broadcastChatState?.(
           await deps.chatState.holdSpawn({ chatId, hostId, folder, localId }),
         );
@@ -174,8 +259,8 @@ export function registerSpawnRoutes(
         waiting.set(chatId, { resolve, timer });
       });
       deps.hostLink.expectSpawn(chatId, hostId);
-      deps.hostLink.send(auth.surfaceId, frame);
-      deps.logger.info({ chatId, folder, surfaceId: auth.surfaceId }, 'spawn forwarded to host');
+      deps.hostLink.send(senderOf(auth), frame);
+      deps.logger.info({ chatId, folder, surfaceId: senderOf(auth) }, 'spawn forwarded to host');
 
       const result = await outcome;
       if (result === 'timeout') {
@@ -221,13 +306,13 @@ export function registerSpawnRoutes(
   );
 
   /** The account default, moved to the first model with an account that can run it on this host. */
-  async function availableDefault(surfaceId: string, hostId: string): Promise<string | undefined> {
+  async function availableDefault(hostId: string): Promise<string | undefined> {
     const preferred = deps.defaultModel?.();
     if (preferred === undefined || !deps.accountReport) return preferred;
     const reportFor = (backendId: string) => deps.accountReport!(hostId, backendId);
     if (backendUsable(reportFor(backendIdForModel(preferred)))) return preferred;
-    const catalogue = await requestModels(calls, surfaceId, hostId);
-    if (catalogue === 'timeout') {
+    const catalogue = await deps.modelCatalogues.read(hostId);
+    if (catalogue === 'unanswered') {
       deps.logger.warn(
         { hostId, preferred },
         'catalogue did not answer; keeping the default model',

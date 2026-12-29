@@ -5,7 +5,9 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-export type LinkScope = 'read' | 'write';
+/** `save`: may read, and keep the resource's own state, but not act for the user. */
+export type LinkScope = 'read' | 'save' | 'write';
+const SCOPES: Record<string, LinkScope> = { r: 'read', s: 'save', w: 'write' };
 export type LinkRefusal = 'invalid' | 'expired' | 'revoked';
 export type LinkVerdict = { scope: LinkScope } | { refused: LinkRefusal };
 
@@ -24,7 +26,12 @@ export interface Links {
   check(token: string, resource: string, rev: number, nowMs: number): LinkVerdict;
 }
 
-const TOKEN_RE = /^([rw])\.([0-9a-z]{1,11})\.([0-9a-z]{1,11})\.([A-Za-z0-9_-]{43})$/;
+const TOKEN = /([rsw])\.([0-9a-z]{1,11})\.([0-9a-z]{1,11})\.([A-Za-z0-9_-]{43})/;
+const TOKEN_RE = new RegExp(`^${TOKEN.source}$`);
+const TOKENS = new RegExp(TOKEN.source, 'g');
+
+/** A page as text, with no link in it that still opens anything. */
+export const withoutLinks = (page: string): string => page.replace(TOKENS, '');
 
 export function createLinks(secret: Buffer): Links {
   const mac = (g: LinkGrant): Buffer =>
@@ -47,7 +54,7 @@ export function createLinks(secret: Buffer): Links {
     check(token, resource, rev, nowMs) {
       const m = TOKEN_RE.exec(token);
       if (!m) return { refused: 'invalid' };
-      const scope: LinkScope = m[1] === 'w' ? 'write' : 'read';
+      const scope = SCOPES[m[1]!]!;
       const expiresAt = parseInt(m[2]!, 36);
       const madeUnder = parseInt(m[3]!, 36);
       const want = mac({ resource, scope, expiresAt, rev: madeUnder });

@@ -3,17 +3,17 @@
 //
 //   cd packages/server && npx tsx scripts/handoff-device-server.mts <port> <frameDir>
 //
-// Prints `LINK <pairing deep link>` (for an APK built with --test-links) once up, then `INPUT <json>` for every
-// browser event the phone sends back (the host side of the hand-off), and
+// Prints `CODE <pairing code>` (paste it into the phone's Scan code screen) once up, then `INPUT <json>` for
+// every browser event the phone sends back (the host side of the hand-off), and
 // answers a scroll with the second frame so a drag visibly moves the page.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
-import { Registry } from '../src/registry.js';
-import { InProcessHostLink } from '../src/host-link.js';
+import { listenLocally } from '../src/local-socket.js';
+import { pairNewSurface } from '../src/pair-admin.js';
+import { InProcessHostLink } from '../test/helpers/in-process-host-link.js';
 
 const [port = '4455', frameDir = '.'] = process.argv.slice(2);
 const frame = (name: string): string => readFileSync(join(frameDir, name)).toString('base64');
@@ -22,20 +22,18 @@ const scrolled = frame('scrolled.jpg');
 const W = 1280;
 const H = 800;
 
-const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
-const registry = Registry.load(mkdtempSync(join(tmpdir(), 'patch-handoff-device-')));
-registry.bootstrapAccount({ keypair: user });
-registry.upsertSurface({ surfaceId: 'srf-emu', surfaceKind: 'mobile', label: 'emulator', issuedAt: 1 });
+const dataDir = mkdtempSync(join(tmpdir(), 'patch-handoff-device-'));
+// A throwaway server keeps its keys in a throwaway folder, not in this computer's key store.
+process.env['PATCH_KEY_DIR'] = mkdtempSync(join(tmpdir(), 'patch-handoff-keys-'));
 const hostLink = new InProcessHostLink();
-const built = await buildAll({ logger: { level: 'info' }, registry, hostLink });
+const built = await buildAll({ logger: { level: 'info' }, dataDir, hostLink });
 await built.app.listen({ port: Number(port), host: '127.0.0.1' });
-const jwt = await mintSurfaceCredential({
-  userPrivateKey: user.privateKey,
-  surfaceId: 'srf-emu',
-  surfaceKind: 'mobile',
-  label: 'emulator',
+await listenLocally(built.app, dataDir);
+const { uri } = await pairNewSurface({
+  dataDir,
+  publicUrl: `http://localhost:${port}`,
 });
-console.log(`LINK patch://pair?credential=${jwt}&server=${encodeURIComponent(`http://localhost:${port}`)}`);
+console.log(`CODE ${uri}`);
 
 let handedOff = false;
 const emitFrame = (data: string): void =>

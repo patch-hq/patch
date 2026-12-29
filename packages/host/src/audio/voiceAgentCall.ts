@@ -34,6 +34,7 @@ import type { VoiceTurnSource } from './session.js';
 import {
   callOpening,
   permissionAsk,
+  permissionOnCard,
   CHAT_STATUS_TOOL_NAME,
   CHECK_STATUS_TOOL_NAME,
   FIND_CHATS_TOOL_NAME,
@@ -160,12 +161,12 @@ export class VoiceAgentCall {
       this.pushes.push(...opts.carry.pushes);
     }
     this.approval = new SpokenApproval({
-      waiting: () => opts.link.waitingApprovals(this.chat),
-      respond: (requestId, approve) => {
-        this.log('spoken permission answer', { requestId, approve });
-        opts.link.answerApproval(requestId, approve);
-      },
+      approvals: opts.link,
+      chatId: () => this.chat,
+      gate: opts.gate,
+      log: (event, fields) => this.log(event, fields),
       addressWord: opts.addressWord,
+      voiceAgent: true,
     });
   }
 
@@ -433,11 +434,11 @@ export class VoiceAgentCall {
 
   /** With nothing else to say, put a waiting approval to the owner: the last thing said before they answer. */
   private askApproval(engine: VoiceAgentEngine): void {
-    if (this.opts.gate.role !== 'owner') return;
     const waiting = this.approval.ask();
     if (!waiting) return;
-    this.log('asking for a permission', { requestId: waiting.requestId });
-    engine.speakAbout(permissionAsk(waiting.request));
+    const { requestId, request, onCard } = waiting;
+    this.log('asking for a permission', { requestId, onCard });
+    engine.speakAbout(onCard ? permissionOnCard(request) : permissionAsk(request));
   }
 
   /** Where a hand-off came from, and who spoke it on a shared device. */

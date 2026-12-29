@@ -4,7 +4,7 @@
 
 import { ensureChatId, SCRIPT_ACTION_DEFAULT_TIMEOUT_MS } from '@patch/wire/jobs';
 import type { Append } from './append.js';
-import { fireText, keySlug } from './build.js';
+import { fireText, keySlug, runAs } from './build.js';
 import type { CreateChat, Delivery, LiveFire } from './fire.js';
 import type { GatePassed } from './gate.js';
 import { digestPayload } from './logs.js';
@@ -75,6 +75,7 @@ export function planFire(
       hidden: a.startHidden === true,
       ...(a.permissionMode !== undefined ? { permissionMode: a.permissionMode } : {}),
       ...(a.preferredAccountId !== undefined ? { preferredAccountId: a.preferredAccountId } : {}),
+      ...(job.disabledTools?.length ? { disabledTools: job.disabledTools } : {}),
       ...(a.goals !== undefined ? { goals: a.goals } : {}),
       ...(a.loop !== undefined ? { loop: a.loop } : {}),
     };
@@ -101,6 +102,7 @@ export function planFire(
       timeoutMs: action.timeoutMs ?? SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
       command: action.command,
       view: text.view,
+      ...runAs(job),
     };
   } else if (action.type === 'spawn') {
     const chatId = ctx.newId();
@@ -151,7 +153,6 @@ export function planFire(
     delivery,
     ...(scope !== undefined ? { scope } : {}),
     ...(limit !== undefined ? { limit } : {}),
-    ...(job.timeoutMinutes !== undefined ? { timeoutMs: job.timeoutMinutes * 60_000 } : {}),
     // One fire is one row, so the gate's reason rides along to the row the action writes.
     ...(gated !== undefined && gated.gateOutput.length > 0 ? { gateOutput: gated.gateOutput } : {}),
   };

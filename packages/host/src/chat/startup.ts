@@ -7,6 +7,7 @@ import { type ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import { metaHasLiveWork } from '../liveChats.js';
+import { eachInSlices } from '../slices.js';
 import { recordEntries } from '../recordEntries.js';
 import { ChatNotFoundError } from './errors.js';
 
@@ -48,8 +49,6 @@ export class Startup {
   /** Chats restored from disk: their next query is a resume and must carry a `sessionId` (spec/04, F1). Chats created live this process are not in it, so their first query starts a session. */
   readonly hydratedFromDisk = new Set<string>();
   private deferredStartupWork: ChatMeta[] | undefined;
-  /** Every process a previous host left running is this host's, or gone. */
-  private takenOver: Promise<unknown> = Promise.resolve();
   /** Chats being opened right now, so opening one that names itself does not recurse. */
   private readonly opening = new Set<string>();
 
@@ -112,15 +111,39 @@ export class Startup {
   hydrate(
     options: { deferWorkUntilReconciled?: boolean; previousRunStoppedInOrder?: boolean } = {},
   ): void {
+    const steps = this.hydration(options);
+    while (!steps.next().done);
+  }
+
+  /** The same start-up, a slice of chats at a time with the event loop given back between slices, so a host with thousands of chats never holds the main thread for the whole load. */
+  async hydrateInSlices(
+    options: { deferWorkUntilReconciled?: boolean; previousRunStoppedInOrder?: boolean } = {},
+  ): Promise<void> {
+    await eachInSlices(this.hydration(options), () => {});
+  }
+
+  /** Start-up as steps: it pauses after each chat it loads and each tail it reads, and `hydrate` runs it straight through. */
+  private *hydration(options: {
+    deferWorkUntilReconciled?: boolean;
+    previousRunStoppedInOrder?: boolean;
+  }): Generator<void> {
     const started = Date.now();
     const metas = this.metasToLoadAtStart();
-    this.loadChats(metas);
+    for (let i = 0; i < metas.length; i++) {
+      // A chat something named while start-up was between slices is already loaded.
+      if (!this.host.chatState.loaded(metas[i]!.chatId)) {
+        const one = [metas[i]!];
+        this.loadChats(one);
+        metas[i] = one[0]!;
+      }
+      yield;
+    }
     this.host.logger.info(
       { count: metas.length, tookMs: Date.now() - started },
       'chat_state hydrated from disk (chats with live or owed work)',
     );
     // Nothing is owed after a run that stopped in order; one that did not is asked again for the last records of each chat.
-    if (options.previousRunStoppedInOrder !== true) this.resendLogTails(metas);
+    if (options.previousRunStoppedInOrder !== true) yield* this.resendLogTails(metas);
     this.host.running.start();
     this.startLiveListTrim();
     // Messages that arrive before the work starts are accepted and wait in their ledgers: a runner starts nothing until it does.
@@ -131,7 +154,7 @@ export class Startup {
   }
 
   /** A host killed between writing the log and handing an entry to the outbox owes the server that entry: the last few records of every loaded chat are offered again, and a duplicate is taken as one. Only a run that did not stop in order can owe one (`previousRunStoppedInOrder`). */
-  private resendLogTails(metas: ChatMeta[]): void {
+  private *resendLogTails(metas: ChatMeta[]): Generator<void> {
     if (!this.host.opts.recordOnly) return;
     for (const m of metas) {
       if (!this.host.chatState.loaded(m.chatId)) continue;
@@ -145,6 +168,7 @@ export class Startup {
           ),
       });
       for (const entry of entries) this.host.opts.recordOnly(entry);
+      yield;
     }
   }
 
@@ -354,17 +378,16 @@ export class Startup {
     for (const m of metas) this.host.snooze.rearm(m.chatId);
   }
 
-  /** Release work after the server has retired chats taken over while offline. Resolves once every surviving process is taken over. */
-  resumeAfterReconciliation(): Promise<unknown> {
+  /** Release work after the server has retired chats taken over while offline. */
+  resumeAfterReconciliation(): void {
     const pending = this.deferredStartupWork;
-    if (!pending) return this.takenOver;
+    if (!pending) return;
     this.deferredStartupWork = undefined;
-    this.takenOver = this.startHydratedWork(pending);
+    const resumed = this.startHydratedWork(pending);
     // No turn starts before every surviving process is taken over, nor before the shell's PATH is read.
-    void Promise.all([this.takenOver, this.host.opts.userEnv?.untilRead()]).then(() =>
+    void Promise.all([resumed, this.host.opts.userEnv?.untilRead()]).then(() =>
       this.host.sessionTurns.runners.open(),
     );
-    return this.takenOver;
   }
 
   private startHydratedWork(metas: ChatMeta[]): Promise<unknown> {

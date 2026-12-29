@@ -15,6 +15,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     const hooks = [{ key, enabled: true, trustStatus: 'trusted' }];
     return out({ id: m.id, result: { data: [{ hooks }] } });
   }
+  if (m.method === 'config/read') {
+    return out({ id: m.id, result: { config: { mcp_servers: { mine: { command: 'x' } } } } });
+  }
   if (m.method === 'thread/start' || m.method === 'thread/resume') {
     thread = { method: m.method, params: m.params };
     const id = m.params.threadId ?? 'th-endpoint';
@@ -24,6 +27,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     out({ id: m.id, result: { turn: { id: 't1' } } });
     const text = JSON.stringify({
       thread,
+      turn: m.params,
       key: process.env.PATCH_MODEL_ENDPOINT_KEY ?? null,
       codexHome: process.env.CODEX_HOME,
       args: process.argv.slice(2),

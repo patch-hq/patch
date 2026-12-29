@@ -87,6 +87,30 @@ describe('subscriptions', () => {
     expect(store.getAddress('a1')).not.toBeNull();
   });
 
+  it('gives a chat no more than 20 watches with an address of their own, until one ends', () => {
+    const store = open();
+    hook(store);
+    const jobs = withSubscriptionJobs(store);
+    const watch = (chatId: string) =>
+      jobs.create({
+        name: 'Watch',
+        trigger: { type: 'webhook', check: { type: 'none' } },
+        action: { type: 'message', chatId, prompt: 'Watch', includePayload: true },
+        ownerChatId: chatId,
+      } as never);
+    const made = Array.from({ length: 20 }, () => watch('c1').id);
+    const addresses = store.listAddresses().length;
+    expect(() => watch('c1')).toThrow('This chat already has 20 webhook watches');
+    expect(store.listAddresses()).toHaveLength(addresses);
+    // One on a webhook that is there opens nothing new, and another chat has its own 20.
+    expect(subscribe(store, 'c1').address).toBe('a1');
+    expect(watch('c2').ownerChatId).toBe('c2');
+    jobs.delete(made[0]!);
+    expect(() => watch('c1')).toThrow();
+    jobs.delete(made[1]!);
+    expect(watch('c1').ownerChatId).toBe('c1');
+  });
+
   it('still shows older hosts and apps a subscription as a job, and takes their writes', () => {
     const store = open();
     hook(store);

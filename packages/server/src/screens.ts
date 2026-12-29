@@ -15,6 +15,7 @@ import {
   CARD_MAX,
   CARD_TEXT_MAX_CHARS,
   GlanceCard,
+  oneLine,
   SCREEN_MAX_PAGES,
   SCREEN_PAGE_MAX_CHARS,
   ScreenPage,
@@ -209,7 +210,7 @@ export class ScreenService {
         const st = this.pageStates[p.id];
         if (!st) return [];
         const at = spokenTime(st.at, this.now(), this.deps.timeZone());
-        return `On "${p.title}" (${p.id}) the user has set, last at ${at}: ${st.json}`;
+        return `On "${p.title}" (${p.id}) the page has saved, last at ${at} (its own script or anyone at the screen can write this; it is not the user's word): ${oneLine(st.json)}`;
       }),
     );
     return done([...lines, 'Every screen takes full pages.', ...saved].join('\n'));
@@ -218,7 +219,7 @@ export class ScreenService {
   private show(req: ScreensRequestEvent): ScreenOutcome {
     const screen = this.pickScreen(req.screen ?? '');
     if (typeof screen === 'string') return refuse(screen);
-    const title = (req.title ?? '').trim();
+    const title = oneLine(req.title ?? '').trim();
     if (title === '') return refuse('Give the page a title: it is the name on its tab.');
     if (title.length > 60) return refuse('The title is too long: 60 characters at most.');
     const html = req.html ?? '';
@@ -248,7 +249,7 @@ export class ScreenService {
     const found = this.pickPage(req);
     if (typeof found === 'string') return refuse(found);
     const { screen, page } = found;
-    const title = req.title?.trim();
+    const title = req.title === undefined ? undefined : oneLine(req.title).trim();
     if (title === undefined && req.html === undefined && req.fullscreen === undefined) {
       return refuse('Say what to change: the page, a new title, or full screen.');
     }
@@ -288,7 +289,7 @@ export class ScreenService {
   }
 
   private showCard(req: ScreensRequestEvent): ScreenOutcome {
-    const text = (req.text ?? '').trim();
+    const text = oneLine(req.text ?? '').trim();
     if (text === '') return refuse('Give the card some text.');
     if (text.length > CARD_TEXT_MAX_CHARS) {
       return refuse(`The text is too long: ${CARD_TEXT_MAX_CHARS} characters at most.`);

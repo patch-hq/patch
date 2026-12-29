@@ -41,6 +41,7 @@ const css = readAppCss();
  */
 const MAY_FALL_BACK: Record<string, string> = {
   '--measure-slack': 'defined on .chat-stream, and .content.md also renders outside that scope',
+  '--dock-h': 'defined on .chat-stream, and the approval card also renders outside that scope',
   '--wave-level': 'written per element by Waveform.tsx; the bars need a resting value',
   '--wave-envelope': 'written per element by Waveform.tsx; the bars need a resting value',
   '--level': 'written per element by LevelBar.tsx; the fill needs a resting value of empty',

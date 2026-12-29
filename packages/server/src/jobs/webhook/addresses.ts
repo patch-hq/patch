@@ -5,27 +5,19 @@
 // The store only holds addresses; which jobs use one, and when an address with
 // no jobs left goes, is the job store's to decide.
 
-import type { OutsideAccess } from '@patch/wire/jobs';
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { needsPerson } from '@patch/wire';
+import type { ChangedBy, OutsideAccess } from '@patch/wire/jobs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
+import { writeJsonDurable } from '../../account-data.js';
 import type { Job, JobTriggerInput } from '../types.js';
 import type { Subscription, SubscriptionStore } from './subscriptions.js';
 import { heldBy, type AddressSecrets } from './address-secrets.js';
 import { DeliveryMemory, type Delivery } from './deliveries.js';
 import { HandshakeWindows } from './handshake-windows.js';
 import {
+  armsHandshake,
   HANDSHAKE_WINDOW_MS,
   WebhookAddress,
   type WebhookAddressView,
@@ -43,6 +35,11 @@ export class InvalidAddressIdError extends Error {
     super(`invalid address id: ${JSON.stringify(id.slice(0, 80))}`);
     this.name = 'InvalidAddressIdError';
   }
+}
+
+/** An address that waits for its secret takes it from whoever posts first, so a person has to ask for one. */
+export class NeedsPersonError extends Error {
+  readonly body = needsPerson('Making a webhook that waits for its secret');
 }
 
 export function assertValidAddressId(id: string): void {
@@ -96,16 +93,28 @@ export class AddressStore {
         );
       }
     }
+    if (secrets.problem !== undefined)
+      logger.error({ problem: secrets.problem }, 'address secrets');
     for (const file of this.cache.values()) {
       const until = this.windows.get(file.id);
+      // Earlier releases kept the secrets in this file. One found there is the newest, and moves out now.
+      const plain = heldBy(file);
       const address = {
-        ...secrets.join(file),
+        ...file,
+        ...(plain ?? secrets.get(file.id)),
         ...(until !== undefined ? { handshakeUntil: until } : {}),
       };
       this.cache.set(address.id, address);
+      if (!plain) continue;
+      try {
+        this.write(address);
+      } catch (err) {
+        logger.error(
+          { id: file.id, err: (err as Error).message },
+          'address: its secret stays in plain in its file',
+        );
+      }
     }
-    if (secrets.problem !== undefined)
-      logger.error({ problem: secrets.problem }, 'address secrets');
   }
 
   /** Why this address's secret cannot be had, when it needs one and the locked ones are unreadable. */
@@ -123,9 +132,11 @@ export class AddressStore {
     return this.cache.get(id) ?? null;
   }
 
-  create(input: NewAddress): WebhookAddress {
+  create(input: NewAddress, by: ChangedBy = { person: false }): WebhookAddress {
     assertValidAddressId(input.id);
     if (this.cache.has(input.id)) throw new Error(`address exists: ${input.id}`);
+    const arms = armsHandshake({ handshake: input.handshake, secret: input.secret });
+    if (arms && !by.person && !by.asked) throw new NeedsPersonError();
     const now = this.nowMs();
     const address: WebhookAddress = {
       id: input.id,
@@ -137,9 +148,7 @@ export class AddressStore {
       ...(input.standalone === true ? { standalone: true } : {}),
       ...(input.groups !== undefined && input.groups.length > 0 ? { groups: input.groups } : {}),
       // A new address waiting for its sender to hand over the secret takes it for a while from now.
-      ...(input.handshake?.type === 'saveSecret' && input.secret === undefined
-        ? { handshakeUntil: now + HANDSHAKE_WINDOW_MS }
-        : {}),
+      ...(arms ? { handshakeUntil: now + HANDSHAKE_WINDOW_MS } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -257,28 +266,14 @@ export class AddressStore {
     return true;
   }
 
+  /** The secrets are locked first, so a stop in between loses none that the file held. */
   private write(address: WebhookAddress): void {
     assertValidAddressId(address.id);
-    const path = join(this.dir, `${address.id}.json`);
-    const tmp = `${path}.tmp-${process.pid}-${this.nowMs()}`;
     this.secrets.set(address.id, heldBy(address));
-    const { handshakeUntil, ...held } = address;
+    const { handshakeUntil, secret: _secret, previousSecret: _previous, ...file } = address;
     this.windows.set(address.id, handshakeUntil);
-    const file = JSON.stringify(held, null, 2);
-    writeFileSync(tmp, file, { encoding: 'utf8', mode: 0o600 });
-    const fd = openSync(tmp, 'r+');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(tmp, path);
+    writeJsonDurable(join(this.dir, `${address.id}.json`), file);
   }
-}
-
-/** Who is changing what reaches a job: anyone but a person drops its full access (spec/08 § Outside content). */
-export interface ChangedBy {
-  person: boolean;
 }
 
 /** What webhook ingress and the routes need to know about addresses; the job store answers it. */
@@ -327,6 +322,7 @@ export interface AddressBook {
       expiresAt?: number | undefined;
       restricted?: true | undefined;
     },
+    by?: ChangedBy,
   ): Subscription;
   /** Changes a subscription's filter or line. */
   resubscribe(

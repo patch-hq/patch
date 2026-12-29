@@ -15,14 +15,18 @@ import { join } from 'node:path';
 import { compareVersions, type HostInfoEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from '../hostLifecycle.js';
+import { AskedUpdate } from './asked.js';
+import { personsEnv } from '../launchEnv.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild } from './fetch.js';
-import { checkForUpdate, type ReleaseSource, type UpdateCheck } from './manifest.js';
+import { checkForUpdate, type AvailableRelease, type ReleaseSource } from './manifest.js';
 import {
   afterFailure,
   afterHold,
   afterSuccess,
+  askedOutcome,
+  askedWaits,
   nextWakeAt,
   retryDue,
   withWanted,
@@ -37,13 +41,15 @@ import {
 } from './record.js';
 import { pruneVersions } from './prune.js';
 import { reconcile, updateWorkRoot } from './reconcile.js';
-import { pruneStaged, stageUpdate, stagedBuild } from './stage.js';
+import { dropStaged, pruneStaged, stageUpdate, stagedRelease } from './stage.js';
 
 export interface ApplyResult {
   applied: boolean;
   message: string;
   /** The update is real and will apply, but not yet: a call is open, or the build is still being published. */
   deferred?: boolean;
+  /** The server could not be asked, so whether there is an update is not known. */
+  unchecked?: boolean;
 }
 
 export interface UpdateServiceDeps {
@@ -55,6 +61,8 @@ export interface UpdateServiceDeps {
   autoUpdateHosts: () => boolean;
   /** Calls open on this host; an update waits for the last to end. */
   activeCalls: () => number;
+  /** A message to a chat that asked for an update, once the update has ended. */
+  tell: (chatId: string, message: string) => void;
   /** Re-announce the host's self-description after something here changed. */
   announce: () => void;
   logger: Logger;
@@ -80,9 +88,17 @@ export class UpdateService {
   private flight: Promise<ApplyResult> | null = null;
   private staging: Promise<void> | null = null;
   private readonly now: () => number;
+  private readonly asked: AskedUpdate;
+  /** Requests still open for a chat: each is its chat's answer, so nothing is told meanwhile. */
+  private answering = 0;
+  /** Who asked for the update a call is holding; a person's request outlasts the schedule's. */
+  private held: Mode | undefined;
+  /** This host has finished starting, so a chat can be told something. */
+  private isReady = false;
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.now = deps.now ?? Date.now;
+    this.asked = new AskedUpdate(deps.patchHome, deps.logger);
     deps.lifecycle.own('update timer', 'work', () => clearTimeout(this.timer));
   }
 
@@ -136,28 +152,94 @@ export class UpdateService {
   async ready(): Promise<void> {
     const { patchHome, version, logger } = this.deps;
     await this.change((r) => afterSuccess(r, version, this.now()));
+    this.isReady = true;
+    this.tellAskers();
     pruneVersions(patchHome, (m) => logger.error(m));
   }
 
   /** Ask the server now and, on an unattended host, install what is found. */
   checkNow(): void {
-    void this.run('scheduled').catch((err: unknown) =>
-      this.deps.logger.warn({ err }, 'self-update: check failed'),
-    );
+    void this.run(this.allowed() ? 'manual' : 'scheduled')
+      .then((result) => this.tellAskers(result))
+      .catch((err: unknown) => this.deps.logger.warn({ err }, 'self-update: check failed'));
   }
 
   /** The last open call has ended: an update held for it goes now. */
   callsEnded(): void {
-    if (this.rec.outcome?.result === 'held') {
-      void this.run('manual').catch((err: unknown) =>
-        this.deps.logger.error({ err }, 'self-update: install after a call failed'),
-      );
+    if (this.held && this.rec.outcome?.result === 'held') {
+      void this.run(this.held)
+        .then((result) => this.tellAskers(result))
+        .catch((err: unknown) =>
+          this.deps.logger.error({ err }, 'self-update: install after a call failed'),
+        );
     }
+  }
+
+  /** A person allowed an update that has not begun. */
+  private allowed(): boolean {
+    return askedWaits(this.rec, this.asked.get());
   }
 
   /** Update now, whatever the schedule says. Safe to call from any caller. */
   update(): Promise<ApplyResult> {
     return this.run('manual');
+  }
+
+  /** The update `chatId` was allowed has not been answered for yet: asking again is the same request. */
+  owes(chatId: string): boolean {
+    return this.asked.get()?.chatIds.includes(chatId) ?? false;
+  }
+
+  /**
+   * The update a chat was allowed. Written down before anything runs: the restart it brings ends the
+   * request, and a hold can outlast it.
+   */
+  async updateFor(chatId: string): Promise<ApplyResult> {
+    const result = await this.answer(chatId);
+    // Another chat may have been waiting on the same update.
+    this.tellAskers(result);
+    return result;
+  }
+
+  private async answer(chatId: string): Promise<ApplyResult> {
+    this.answering++;
+    try {
+      const ended = this.owes(chatId) ? askedOutcome(this.rec, this.asked.get()) : undefined;
+      if (ended) {
+        this.asked.answered([chatId]);
+        return { applied: ended.result === 'succeeded', message: ended.message };
+      }
+      this.asked.add(chatId, this.now());
+      // One already under way is this one, unless it was only the schedule's and chose not to install.
+      const underWay = this.flight && (await this.flight);
+      const result =
+        underWay && (underWay.applied || underWay.deferred) ? underWay : await this.run('manual');
+      // Nothing more will happen, and this is the chat's answer. An installed one is told by the new host.
+      if (!result.applied && !result.deferred) this.asked.answered([chatId]);
+      return result;
+    } finally {
+      this.answering--;
+    }
+  }
+
+  /** Tells the chats that asked how the update went, once it has ended. */
+  private tellAskers(result?: ApplyResult): void {
+    const asked = this.asked.get();
+    if (!asked || !this.isReady || this.answering > 0) return;
+    const ended = askedOutcome(this.rec, asked);
+    // Between the request and this check the build may have been put here some other way, or withdrawn.
+    const nothing =
+      askedWaits(this.rec, asked) && result !== undefined && !result.unchecked && !result.deferred;
+    if (!ended && !nothing) return;
+    const said = !ended
+      ? `had nothing to install: ${result!.message}`
+      : ended.result === 'succeeded'
+        ? `is done: ${ended.message}`
+        : `did not go through: ${ended.message}`;
+    for (const chatId of asked.chatIds) {
+      this.deps.tell(chatId, `[patch] The update of Patch you asked for ${said}`);
+    }
+    this.asked.answered(asked.chatIds);
   }
 
   /**
@@ -193,6 +275,8 @@ export class UpdateService {
 
   private async change(change: (r: UpdateRecord) => UpdateRecord): Promise<void> {
     this.rec = await updateRecord(this.deps.patchHome, (m) => this.deps.logger.error(m), change);
+    // An approval is for one update, whatever the record says afterwards.
+    if (!askedWaits(this.rec, this.asked.get())) this.asked.begin();
     this.deps.announce();
   }
 
@@ -227,7 +311,7 @@ export class UpdateService {
       if (check.failed === 'refused') {
         this.refusal = { message: check.reason, at: now, since: this.refusal?.since ?? now };
       }
-      return { applied: false, message: check.reason };
+      return { applied: false, unchecked: true, message: check.reason };
     }
     this.refusal = undefined;
     const wanted =
@@ -259,6 +343,7 @@ export class UpdateService {
       return { applied: false, message: `${wanted} is available` };
     }
     if (this.deps.activeCalls() > 0) {
+      this.held = this.held === 'manual' ? 'manual' : mode;
       await this.change((r) => afterHold(r, id, wanted, now));
       logger.info(
         { version: wanted },
@@ -270,19 +355,35 @@ export class UpdateService {
         message: 'a call is open; will update when it ends',
       };
     }
-    return this.attempt(id, wanted, () => this.build(check, id));
+    return this.attempt(id, wanted, () => this.build(this.source(), check.release!, id));
   }
 
-  /** The build to install: downloaded and verified now, or the one staged ahead of a server restart. */
-  private async build(check: UpdateCheck, id: string): Promise<string> {
-    const staged = stagedBuild(this.deps.patchHome, check.version as string);
-    if (staged) return staged;
+  /** The build to install, verified and unpacked for this attempt alone. */
+  private build(source: ReleaseSource, release: AvailableRelease, id: string): Promise<string> {
     return fetchBuild({
-      ...this.source(),
-      release: check.release!,
+      ...source,
+      release,
       work: join(updateWorkRoot(this.deps.patchHome), id),
       onVerify: () => void this.phase('verify'),
     });
+  }
+
+  /** The same, from what was staged. One that no longer verifies is dropped, and the retry downloads it again. */
+  private async stagedBuild(source: ReleaseSource, id: string): Promise<string> {
+    const { patchHome, version, target, releasePublicKey } = this.deps;
+    try {
+      const check = await checkForUpdate({
+        ...source,
+        currentVersion: version,
+        target,
+        ...(releasePublicKey ? { releasePublicKey } : {}),
+      });
+      if (!check.release) throw new Error(check.reason);
+      return await this.build(source, check.release, id);
+    } catch (err) {
+      dropStaged(patchHome);
+      throw new FetchError('disk', `the staged build is not usable: ${(err as Error).message}`);
+    }
   }
 
   private phase(phase: UpdatePhase): Promise<void> {
@@ -294,6 +395,7 @@ export class UpdateService {
     version: string,
     build: () => Promise<string>,
   ): Promise<ApplyResult> {
+    this.held = undefined;
     const { patchHome, version: from, logger } = this.deps;
     const work = join(updateWorkRoot(patchHome), id);
     const fail = async (code: UpdateCode, message: string): Promise<ApplyResult> => {
@@ -328,7 +430,7 @@ export class UpdateService {
     const exit = await (this.deps.runInstaller ?? defaultRunInstaller)({
       cmd: join(extracted, 'install'),
       args: ['--non-interactive'],
-      env: { ...process.env, PATCH_UPDATE_ATTEMPT: id },
+      env: { ...personsEnv(), PATCH_UPDATE_ATTEMPT: id },
       logPath,
       onSpawn: (pid) =>
         void this.change((r) =>
@@ -400,7 +502,8 @@ export class UpdateService {
       logger.info({ version }, 'self-update: not installing the staged build (it was put back)');
       return;
     }
-    if (!stagedBuild(patchHome, version)) {
+    const staged = stagedRelease(patchHome, version);
+    if (!staged) {
       logger.warn(
         { version },
         'self-update: server restarting into a build not staged here; the next check will update it',
@@ -415,7 +518,7 @@ export class UpdateService {
     if (this.flight) return;
     const id = randomUUID();
     this.flight = this.change((r) => withWanted(r, version))
-      .then(() => this.attempt(id, version, async () => stagedBuild(patchHome, version)!))
+      .then(() => this.attempt(id, version, () => this.stagedBuild(staged, id)))
       .finally(() => {
         this.flight = null;
         this.arm();

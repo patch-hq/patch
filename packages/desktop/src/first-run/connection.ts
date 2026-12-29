@@ -9,8 +9,9 @@
 // NO FALLBACK: a file that is there and wrong is an error that names it, not a
 // quiet return to the first run — which would strand whatever the file pointed at.
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import type { PairingRelay } from '@patch/wire';
+import { openAs, sealAs, sealedAs, writeWhole, type KeyStore } from '../key-store.js';
 
 export type Connection =
   | { mode: 'local'; port: number }
@@ -19,8 +20,8 @@ export type Connection =
 
 export interface SavedConnection {
   connection: Connection;
-  /** The desktop surface's credential on that server; handed to the page in the URL fragment. */
-  credential: string;
+  /** The desktop surface's credential on that server; null once signed out of it. */
+  credential: string | null;
 }
 
 const validPort = (p: unknown): p is number =>
@@ -47,46 +48,74 @@ function valid(c: unknown): c is Connection {
   return false;
 }
 
-export function readSaved(file: string): SavedConnection | null {
-  if (!existsSync(file)) return null;
-  let parsed: { connection?: unknown; credential?: unknown };
+/** Three parts joined by dots. Nothing else this app seals has that shape. */
+const isCredential = (s: unknown): s is string =>
+  typeof s === 'string' && /^[\w-]+(\.[\w-]+){2}$/.test(s);
+
+/**
+ * One remembered connection on disk, sealed whole: a program that writes the file cannot
+ * say which server the credential goes to (spec/10 § On the desktop).
+ */
+export interface SavedFile {
+  read(): SavedConnection | null;
+  write(saved: SavedConnection): void;
+  forget(): void;
+}
+
+type Fields = Partial<Record<'connection' | 'credential' | 'sealed', unknown>>;
+
+function parse(file: string, text: string): Fields {
   try {
-    parsed = JSON.parse(readFileSync(file, 'utf8')) as typeof parsed;
+    return JSON.parse(text) as Fields;
   } catch (e) {
     throw new Error(
       `${file} is not readable (${(e as Error).message}). Delete it to set Patch up again.`,
     );
   }
-  if (!valid(parsed.connection) || !nonEmpty(parsed.credential)) {
-    throw new Error(`${file} does not describe a connection. Delete it to set Patch up again.`);
-  }
-  return { connection: parsed.connection, credential: parsed.credential };
 }
 
-export function writeSaved(file: string, saved: SavedConnection): void {
-  writeFileSync(file, JSON.stringify(saved, null, 2), { mode: 0o600 });
-  chmodSync(file, 0o600);
+function described(file: string, { connection, credential }: Fields): SavedConnection {
+  if (valid(connection) && (credential === null || nonEmpty(credential)))
+    return { connection, credential };
+  throw new Error(`${file} does not describe a connection. Delete it to set Patch up again.`);
+}
+
+export function savedFile(file: string, keyStore: KeyStore): SavedFile {
+  return {
+    write: (saved) =>
+      writeWhole(
+        file,
+        JSON.stringify({ sealed: sealAs(keyStore, 'connection', JSON.stringify(saved)) }),
+      ),
+    forget: () => rmSync(file, { force: true }),
+    read() {
+      if (!existsSync(file)) return null;
+      const { sealed } = parse(file, readFileSync(file, 'utf8'));
+      if (!nonEmpty(sealed)) return described(file, {});
+      return described(file, parse(file, openAs(keyStore, 'connection', sealed, file)));
+    },
+  };
+}
+
+/**
+ * Seals a file from an app older than purposes as `savedFile` keeps it. `neverSealed`: this app has no device key
+ * yet, so it may have kept the file in the clear; one that has a key sealed at least the credential.
+ */
+export function resealOlder(file: string, keyStore: KeyStore, neverSealed: boolean): void {
+  if (!existsSync(file)) return;
+  const kept = parse(file, readFileSync(file, 'utf8'));
+  const opened = nonEmpty(kept.sealed) ? keyStore.open(kept.sealed, file) : null;
+  if (opened !== null && sealedAs('connection', opened) !== null) return;
+  const saved =
+    opened === null
+      ? neverSealed && kept
+      : isCredential(opened)
+        ? !neverSealed && { connection: kept.connection, credential: opened }
+        : parse(file, opened);
+  savedFile(file, keyStore).write(described(file, saved || {}));
 }
 
 /** What the window talks to: this host for a local or bridged server, else the server itself. */
 export function originOf(c: Connection): string {
   return c.mode === 'remote' ? c.server.replace(/\/+$/, '') : `http://127.0.0.1:${c.port}`;
-}
-
-/** The page to load. The credential rides in the fragment: it never leaves the host. */
-export function appUrl(origin: string, credential: string): string {
-  return `${origin}/app/#credential=${credential}`;
-}
-
-/**
- * The welcome steps that follow a first run (spec/05 § Desktop first run), on
- * the same server and with the same handed-over credential as `url`.
- */
-export function welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string {
-  const u = new URL(url);
-  u.pathname = u.pathname.replace(/\/?$/, '/') + 'welcome';
-  // `local`: this computer runs the server and a host. `joined`: it joined an
-  // existing Patch and runs a host (joining always installs one).
-  u.searchParams.set('machine', mode === 'local' ? 'local' : 'joined');
-  return u.toString();
 }

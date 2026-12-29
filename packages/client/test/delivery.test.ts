@@ -11,11 +11,12 @@ import {
   registerDelivery,
   registerPresenceEvents,
   sendTurn,
+  submitChange,
   useChatStore,
   usePresenceStore,
 } from '../src/index.js';
 import { seedChats } from '../src/testing/seedChats.js';
-import { harness } from './connection/support.js';
+import { authOk, harness } from './connection/support.js';
 import { memory, platformBase, toasts, wire } from './memory.js';
 
 const sentTypes = () => wire.sent.map((e) => e.type);
@@ -310,6 +311,35 @@ describe('redelivery', () => {
         .map((e) => e.chatId),
     ).toEqual(['c1']);
     expect(outbox.stats(true).waiting).toBe(1);
+  });
+
+  it('a replaced socket closing late does not touch what its successor is waiting for', async () => {
+    const h = setup();
+    const first = h.greeted({ changes: true });
+    await submitChange('chat.stop', { chatId: 'c1' });
+    await vi.advanceTimersByTimeAsync(0);
+    const changes = () => wire.sent.filter((e) => e.type === 'change');
+    const changeId = (i: number) => (changes()[i] as unknown as { id: string }).id;
+    wire.sent = changes();
+    expect(changes()).toHaveLength(1);
+
+    // On a dead link the close of the socket given up on comes long after another has taken its place.
+    const closeLate = first.onclose!;
+    first.onclose = null;
+    h.conn.reconnectNow();
+    const second = h.socket();
+    expect(second).not.toBe(first);
+    second.open();
+    await vi.advanceTimersByTimeAsync(0);
+    second.receive(authOk({ changes: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(changes()).toHaveLength(2);
+
+    closeLate({ code: 1006 });
+    await vi.advanceTimersByTimeAsync(0);
+    second.receive({ type: 'change.result', id: changeId(1), outcome: 'done' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outbox.list()).toHaveLength(0);
   });
 
   it('keeps the turns when the connection ends', async () => {

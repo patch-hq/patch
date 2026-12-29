@@ -19,7 +19,7 @@ export function ConfirmModal(): JSX.Element | null {
       label={dialog.title}
       className="modal-card confirm-modal"
       onClose={() => resolveConfirm(false)}
-      onSubmit={() => resolveConfirm(true)}
+      {...(dialog.startOn === 'confirm' ? { onSubmit: () => resolveConfirm(true) } : {})}
     >
       <h2 className="modal-title">{dialog.title}</h2>
       <p className="modal-message">{dialog.message}</p>
@@ -28,6 +28,7 @@ export function ConfirmModal(): JSX.Element | null {
           type="button"
           className="btn btn-lg"
           data-testid="confirm-cancel"
+          autoFocus={dialog.startOn === 'cancel'}
           onClick={() => resolveConfirm(false)}
         >
           {dialog.cancelLabel}
@@ -36,7 +37,7 @@ export function ConfirmModal(): JSX.Element | null {
           type="button"
           className={`btn btn-lg ${dialog.danger ? 'btn-danger' : 'btn-primary'}`}
           data-testid="confirm-ok"
-          autoFocus
+          autoFocus={dialog.startOn === 'confirm'}
           onClick={() => resolveConfirm(true)}
         >
           {dialog.confirmLabel}

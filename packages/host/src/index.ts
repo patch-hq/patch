@@ -55,10 +55,11 @@ import { startHostHealth } from './hostHealth.js';
 import { createDaemon } from './daemonHost.js';
 import { bootClaude } from './bootClaude.js';
 import { createSessions } from './link/sessions.js';
+import { startAsNobody } from './launchEnv.js';
 import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
-import { createMemorySync, withMemorySync, withRestrictedMemories } from './memorySync.js';
+import { createMemorySync, withMemorySync } from './memorySync.js';
 import { ClaudeAccountEnv, withAccountEnv } from './claudeAccountEnv.js';
 import { createHostSettings } from './hostSettings.js';
 import { hostPromptSource, prompts } from './promptStore.js';
@@ -76,12 +77,13 @@ import { CallStore } from './calls/callStore.js';
 import { ringOutcomeTurn } from './calls/ringOutcome.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
+import { ApprovalGate } from './permission/gate.js';
+import { OpenCards } from './permission/openCards.js';
+import { tellStopAsker } from './runDiag.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
-  // A host started from inside a chat must not pass that chat's identity to what it starts for others.
-  delete process.env['PATCH_CHAT_BEARER'];
-  delete process.env['PATCH_CHAT_ID'];
+  startAsNobody();
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
   await startRelayBridgeFromEnv(process.env);
@@ -136,7 +138,7 @@ async function startHost(
     env: process.env,
     relay: relayBridgeEnv(process.env),
   });
-  const { selfHostId, accountPublicKey, daemonKey, localKey, chatTokenSecret } = await pairHost(
+  const { selfHostId, accountPublicKey, credential, localKey, chatTokenSecret } = await pairHost(
     config,
     logger,
     () => endpoint.http(),
@@ -145,7 +147,7 @@ async function startHost(
     hostId: selfHostId,
     hostName: config.hostName,
     patchHome: config.patchHome,
-    daemonKey,
+    authHeaders: credential.headers,
     endpoint,
     logger,
     home: join(homedir(), '.patch-server'),
@@ -285,7 +287,7 @@ async function startHost(
     logger,
     serversFor: (folder) =>
       mcpAppServers(harness.claudeMcp.activeFor(folder), settings.harnessMcpServers),
-    folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
+    chatOf: (chatId) => daemon.chatState.get(chatId),
     connect: mcpAppConnector(logger),
   });
   const selfUpdate = new UpdateService({
@@ -296,12 +298,14 @@ async function startHost(
     autoUpdateHosts: () => settings.autoUpdateHosts,
     // A direct call's line runs on its device, so only its record says it is open.
     activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().filter(lineUp).length,
+    tell: tellChat,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
   });
   const hostEnv = new HostEnv({
     patchHome: config.patchHome,
+    secret: chatTokenSecret,
     env: process.env,
     announce: () => emit(describeHost()),
     logger,
@@ -381,10 +385,12 @@ async function startHost(
   let folderRegistry: FolderRegistry;
   const sessions = createSessions({
     patchHome: config.patchHome,
+    chatTokenSecret,
     logger,
     lifecycle,
     folderRegistry: () => folderRegistry,
     send: port.send,
+    chatTokenFor: (chatId, restricted) => daemon.chatTokenFor(chatId, restricted),
   });
 
   const health = startHostHealth({
@@ -420,7 +426,8 @@ async function startHost(
   const link = createServerLink({
     url: () => endpoint.ws(),
     dialHeaders: (url) => bridgeHeaders(url, config.patchHome),
-    daemonKey,
+    daemonKey: credential.current,
+    hostProof: credential.proof,
     outbox: hostOutbox,
     inbox: new InboxCursor(join(config.patchHome, 'inbox.json')),
     clientVersion: VERSION,
@@ -452,8 +459,10 @@ async function startHost(
       );
     },
     onAuthed: (send, greeting_) => {
+      if (greeting_.hostCredential) credential.replace(greeting_.hostCredential);
       greeting.onAuthed(send, greeting_);
       broker.connected();
+      openCards.flush();
       remote.serverMovesCalls(greeting_.callMoves === true);
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
@@ -489,7 +498,7 @@ async function startHost(
     callFromPreviousRun: (callId) => calls.fromPreviousRun(callId),
     directCallOn: (chatId) => calls.directCallOn(chatId),
     endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
-    switchCall: (req) => remote.switchCallViaServer(req),
+    switchCall: remote.switchCallViaServer,
     callRecords: {
       get: (callId) => calls.get(callId),
       take: (record, chatId, holder) => calls.take(record, chatId, holder),
@@ -563,8 +572,7 @@ async function startHost(
     sleepGuard,
     darkWake,
     userEnv: hostEnv,
-    // Outermost, so a restricted run is held to it whichever provider runs it.
-    routedBackend: withRestrictedMemories(routedBackend, memories),
+    routedBackend,
     codexSessions,
     modelCatalog,
     claudeAccounts,
@@ -583,7 +591,20 @@ async function startHost(
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
-  voiceWiring.attach(daemon);
+  const openCards = new OpenCards({
+    file: join(config.patchHome, 'open-approvals.json'),
+    serverApi: serverApiClient.request,
+    logger,
+  });
+  const gate = new ApprovalGate({
+    permissions: daemon.permissions,
+    serverApi: serverApiClient.request,
+    cards: openCards,
+    isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
+    turnSignal: (chatId) => daemon.turnControl.signalOf(chatId),
+    tell: tellChat,
+  });
+  voiceWiring.attach(daemon, gate);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,
     logger,
@@ -621,7 +642,7 @@ async function startHost(
   });
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();
-  daemon.startup.hydrate({
+  await daemon.startup.hydrateInSlices({
     deferWorkUntilReconciled: true,
     previousRunStoppedInOrder: previousRunStoppedInOrder(boot.startReason),
   });
@@ -703,10 +724,10 @@ async function startHost(
     publish: () => publishHost(),
   });
 
-  /** A ring that ended unanswered is told to the chat that rang, as a machine turn like a self-wake. */
-  const tellCallingChat = (chatId: string, message: string): void => {
+  /** What came of something a chat asked for and is no longer waiting on, told to it as a machine turn like a self-wake. */
+  function tellChat(chatId: string, message: string): void {
     if (!daemon.startup.ensureLoaded(chatId)) {
-      logger.warn({ chatId }, 'calls: the calling chat is gone; not told how its ring ended');
+      logger.warn({ chatId }, 'the chat is gone; not told what came of what it asked for');
       return;
     }
     daemon.intake
@@ -714,10 +735,10 @@ async function startHost(
       .catch((err: Error) =>
         logger.error(
           { chatId, err: err.message },
-          'calls: could not tell the chat how its ring ended',
+          'could not tell the chat what came of what it asked for',
         ),
       );
-  };
+  }
 
   const calls = new CallRegistry({
     store: new CallStore(join(config.patchHome, 'calls.json'), logger),
@@ -726,7 +747,7 @@ async function startHost(
     changed: (prev, next) => {
       chatVoice.callRecordChanged(prev, next);
       const told = ringOutcomeTurn(prev, next);
-      if (told !== null) tellCallingChat(next.chatId, told);
+      if (told !== null) tellChat(next.chatId, told);
       if (prev !== undefined && lineUp(prev) && !lineUp(next)) selfUpdate.callsEnded();
     },
     lines: {
@@ -785,7 +806,7 @@ async function startHost(
 
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
   // closure is defined below. Until then the endpoint 503s.
-  let shutdownHook: (() => void) | undefined;
+  let shutdownHook: ((askedBy?: string) => void) | undefined;
   claudeAccounts.start();
 
   hostEnv.start();
@@ -803,9 +824,10 @@ async function startHost(
     lifecycle,
     settings,
     localKey,
-    chatTokenSecret,
     serverRefusal: () => endpoint.refusal(),
+    serverOrigin: () => endpoint.http(),
     daemon,
+    gate,
     emit,
     serverLink: link,
     meetings: meetings!,
@@ -822,7 +844,7 @@ async function startHost(
     serverApiClient,
     audioServer: () => audioServer,
     chatVoice,
-    onShutdown: () => shutdownHook?.(),
+    onShutdown: (askedBy) => shutdownHook?.(askedBy),
   });
 
   // The speech stack, then the audio WSS.
@@ -873,6 +895,16 @@ async function startHost(
   void selfUpdate
     .ready()
     .catch((err: unknown) => logger.error({ err }, 'self-update: ready failed'));
+  try {
+    tellStopAsker(config.patchHome, (chatId) =>
+      tellChat(
+        chatId,
+        '[patch] Patch on this computer was stopped as you asked, and is running again.',
+      ),
+    );
+  } catch (err) {
+    logger.error({ err }, 'could not tell the chat that asked for the stop that this host is back');
+  }
   testHooks?.onReady?.({
     shutdown,
     daemon,

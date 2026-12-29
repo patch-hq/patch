@@ -1,12 +1,13 @@
 // spec/14 § Artifacts — The library: every artifact, templates, and their pictures.
 
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
+import { KEEP_THUMB_MS, ThumbDrawer } from '../src/pads/pictures.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -47,7 +48,16 @@ const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payl
   return { status: r.statusCode, body: r.json() as Record<string, unknown> };
 };
 
-async function page(chatId: string, artifactId: string, title: string, at: number): Promise<void> {
+const PAGE =
+  '<!doctype html><html><body style="background:#c00"><p id="t"></p><script>t.textContent=patch.data?patch.data.n:"";localStorage.setItem("x","1")</script></body></html>';
+
+async function page(
+  chatId: string,
+  artifactId: string,
+  title: string,
+  at: number,
+  html = PAGE,
+): Promise<void> {
   await hostLink.emit({
     type: 'patch.artifact.publish_request',
     requestId: `r-${artifactId}-${at}`,
@@ -55,7 +65,7 @@ async function page(chatId: string, artifactId: string, title: string, at: numbe
     artifactId,
     title,
     path: `${title}.html`,
-    html: '<!doctype html><html><body style="background:#c00"><p id="t"></p><script>t.textContent=patch.data?patch.data.n:"";localStorage.setItem("x","1")</script></body></html>',
+    html,
   });
   await hostLink.emit({
     type: 'chat.artifact',
@@ -98,6 +108,24 @@ it('keeps a page and its data as a template, and deleting it leaves the artifact
   });
   expect(await titles(`?templateId=${id}`)).toEqual(['Roast']);
 
+  // Nothing done on a template is kept, by its link or by the account's own credential.
+  const at = `/api/chats/_templates/artifact/${id}`;
+  const link = String((await call('POST', `${at}/view`)).body['url']).split('?')[1];
+  expect(await call('PUT', `${at}/storage`, { x: '1' })).toMatchObject({
+    status: 403,
+    body: { error: 'link_read_only' },
+  });
+  const byLink = await built.app.inject({
+    method: 'PUT',
+    url: `${at}/storage?${link}`,
+    payload: { x: '1' },
+  });
+  expect(byLink.statusCode).toBe(403);
+  // Nor by another spelling of its folder, which a disk that ignores case finds all the same.
+  const spelt = `/api/chats/_Templates/artifact/${id}`;
+  expect((await call('POST', `${spelt}/view`)).status).toBe(404);
+  expect((await call('PUT', `${spelt}/storage`, { x: '1' })).status).toBe(404);
+
   const again = await call('POST', '/api/artifact-templates', {
     chatId: 'c2',
     name: 'Meal',
@@ -138,3 +166,42 @@ it('draws a picture of a page without changing what it has saved', async () => {
   const kept = (await call('GET', '/api/chats/c1/artifacts?saved=true')).body['artifacts'];
   expect((kept as object[])[0]).not.toHaveProperty('saved');
 }, 30_000);
+
+it('draws a page that asks for its own picture once, with nothing but the page itself', async () => {
+  const asked: string[] = [];
+  built.app.addHook('onRequest', async (req) => void asked.push(req.url.split('?')[0]!));
+  const own = '/api/chats/c1/artifact/a1';
+  await page(
+    'c1',
+    'a1',
+    'Loop',
+    1,
+    `<!doctype html><html><body style="background:#c00"><script>
+for (const route of ['/thumb', '/live', '/storage']) new Image().src = '${own}' + route + location.search;
+</script></body></html>`,
+  );
+  await built.app.listen({ port: 0, host: '127.0.0.1' });
+  const at = `http://127.0.0.1:${(built.app.server.address() as AddressInfo).port}`;
+  const [row] = (await call('GET', '/api/artifacts')).body['artifacts'] as { thumbUrl: string }[];
+  asked.length = 0;
+  expect((await fetch(at + row!.thumbUrl)).status).toBe(200);
+  expect(asked).toEqual([`${own}/thumb`, own]);
+}, 60_000);
+
+it('draws one picture for all who ask at once, and does not try a page again that could not be drawn', async () => {
+  const drawer = new ThumbDrawer();
+  const address = vi.fn(() => {
+    throw new Error('no page');
+  });
+  const out = join(dir, 'x.jpg');
+  const asked = [drawer.draw(address, out), drawer.draw(address, out)];
+  for (const one of [...asked, drawer.draw(address, out)])
+    await expect(one).rejects.toThrow('no page');
+  await expect(drawer.draw(address, out)).rejects.toThrow('no page');
+  expect(address).toHaveBeenCalledTimes(1);
+
+  vi.useFakeTimers({ now: Date.now() + KEEP_THUMB_MS, toFake: ['Date'] });
+  await expect(drawer.draw(address, out)).rejects.toThrow('no page');
+  vi.useRealTimers();
+  expect(address).toHaveBeenCalledTimes(2);
+});

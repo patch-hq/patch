@@ -11,7 +11,7 @@ export type NotificationSendPayload = {
   requestId: string;
   chatId: string;
   intent:
-    | { kind: 'reply'; text: string }
+    | { kind: 'reply'; text: string; restricted?: true }
     | { kind: 'permission'; requestId: string; decision: 'approve' | 'deny' }
     | { kind: 'question_answer'; requestId: string; questionText: string; answer: string }
     | { kind: 'ignore' };
@@ -29,11 +29,13 @@ export interface PatchDesktopBridge {
    */
   overlayTitleBar?: boolean;
   /**
-   * The server this window's data comes from, when the page is served from the app's own
+   * Where this window reaches its server, when the page is served from the app's own
    * screens on a loopback address (spec/05 § Desktop web bundle). Absent in a browser and on
    * shells that still load the page from the server, where the page's own origin is the server.
    */
   serverOrigin?: string;
+  /** That server's lasting address, to show and copy. Absent on shells whose `serverOrigin` is it. */
+  serverAddress?: string;
   /**
    * The server refused this page's screens as too old: fetch the server's, run them and reload.
    * 'applied' means this window is reloading; 'current' that there is nothing newer to run.
@@ -70,6 +72,8 @@ export interface PatchDesktopBridge {
     title: string;
     body: string;
     chatId?: string;
+    /** `kind: 'ask'`: the decision card the click opens in the chat. */
+    cardId?: string;
     /** `kind: 'host-health'`: the host the click opens in Settings → Hosts. */
     hostId?: string;
     priority?: 'silent' | 'normal' | 'urgent';
@@ -159,7 +163,22 @@ export interface PatchDesktopBridge {
    * can. No-op in the browser.
    */
   requestRaise?(): void;
-  /** The page holds a new credential: the shell remembers it for the next launch. */
+  /**
+   * The credential and device key, kept by the shell under the operating system's key store
+   * (spec/10 § On the desktop). Absent in a browser and on older shells.
+   */
+  signIn?: {
+    credential(): string | null;
+    /** Null forgets it. */
+    save(credential: string | null): void;
+    /** Another window saved one, or signed out; returns the unsubscribe. */
+    onChange(cb: () => void): () => void;
+    devicePublicKey: string;
+    sign(message: string): string | null;
+  };
+  /** Shells without `signIn`: the credential this launch brings the page, answered once. */
+  takeCredential?(): Promise<string | null>;
+  /** Shells without `signIn`: the page holds a new credential, for the next launch. */
   syncCredential?(credential: string): void;
   /**
    * spec/11 § Version reporting — the desktop shell's own update state. Only the

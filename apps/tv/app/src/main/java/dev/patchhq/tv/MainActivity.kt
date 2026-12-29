@@ -26,8 +26,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
         val server = prefs.server
-        val token = prefs.token
-        if (server == null || token == null) {
+        if (server == null || prefs.token == null) {
             say("Patch TV is not set up. Add this TV in Patch settings and run the setup steps.")
             return
         }
@@ -49,10 +48,17 @@ class MainActivity : Activity() {
             check(isMainFrame && originOf(sourceOrigin.toString()) == origin) { "A message for the TV app from outside the display page ($sourceOrigin)" }
             val o = JSONObject(requireNotNull(message.data) { "A message for the TV app with no text" })
             when (val kind = o.getString("kind")) {
-                "token" -> reply.postMessage(token)
+                "token" -> reply.postMessage(requireNotNull(prefs.token))
                 "frame" -> TvService.instance?.sendFrame(o.getJSONObject("frame"))
                 else -> error("An unknown message for the TV app: $kind")
             }
+        }
+        // What the page shows the server on a call of its own: the token, and the proof only the app can make.
+        val credential = Credential(prefs)
+        WebViewCompat.addWebMessageListener(view, "PatchTvCredential", setOf(origin)) { _, _, sourceOrigin, isMainFrame, reply ->
+            check(isMainFrame && originOf(sourceOrigin.toString()) == origin) { "The TV's token asked for from outside the display page ($sourceOrigin)" }
+            val shown = requireNotNull(credential.show())
+            reply.postMessage(JSONObject().put("token", shown.token).put("proof", shown.proof).toString())
         }
         view.webViewClient = object : WebViewClient() {
             override fun onPageFinished(v: WebView, url: String) = TvService.replay()

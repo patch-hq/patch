@@ -3,8 +3,6 @@ package dev.patchhq.tv
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -22,13 +20,16 @@ import android.widget.TextView
  * screen, and the accessibility service puts it back whenever another window
  * takes the screen.
  */
-class LockOverlay(private val context: Context, private val onPin: (String) -> Boolean, private val onUnlocked: () -> Unit) {
+class LockOverlay(
+    private val context: Context,
+    private val onPin: (String) -> Boolean,
+    private val onUnlocked: () -> Unit,
+    /** What to say while the keypad is shut after too many wrong PINs; null while it is open. */
+    private val shut: () -> String?,
+) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val main = Handler(Looper.getMainLooper())
     private var root: View? = null
     private var entered = ""
-    private var wrong = 0
-    private var lockedOutUntil = 0L
     private lateinit var dots: TextView
     private lateinit var message: TextView
     private lateinit var keys: List<Button>
@@ -37,10 +38,10 @@ class LockOverlay(private val context: Context, private val onPin: (String) -> B
 
     fun show(reason: String) {
         if (root != null) {
-            message.text = reason
+            message.text = shut() ?: reason
             return
         }
-        val view = build(reason)
+        val view = build(shut() ?: reason)
         wm.addView(
             view,
             WindowManager.LayoutParams(
@@ -77,8 +78,10 @@ class LockOverlay(private val context: Context, private val onPin: (String) -> B
     }
 
     private fun press(label: String) {
-        val now = System.currentTimeMillis()
-        if (now < lockedOutUntil) return
+        shut()?.let {
+            message.text = it
+            return
+        }
         when (label) {
             "⌫" -> entered = entered.dropLast(1)
             "OK" -> submit()
@@ -95,19 +98,11 @@ class LockOverlay(private val context: Context, private val onPin: (String) -> B
         val pin = entered
         entered = ""
         if (onPin(pin)) {
-            wrong = 0
             hide()
             onUnlocked()
             return
         }
-        wrong++
-        message.text = if (wrong % 5 == 0) {
-            lockedOutUntil = System.currentTimeMillis() + 30_000
-            main.postDelayed({ message.text = "Enter the PIN." }, 30_000)
-            "Too many tries. Wait 30 seconds."
-        } else {
-            "Wrong PIN."
-        }
+        message.text = shut() ?: "Wrong PIN."
     }
 
     private fun build(reason: String): View {

@@ -207,4 +207,26 @@ describe('ErrorToasts', () => {
     });
     expect(useUiStore.getState().errors).toHaveLength(1);
   });
+
+  it('a replaced-draft notice keeps its long text, says Put back, runs it, and stays until then', () => {
+    vi.useFakeTimers();
+    const run = vi.fn();
+    const r = render();
+    const long = 'their words '.repeat(60).trim();
+    actSync(() => {
+      useUiStore.getState().pushError(testTitle('Draft replaced by a newer edit'), {
+        detail: long,
+        action: { label: 'Put back', run },
+      });
+    });
+    actSync(() => {
+      vi.advanceTimersByTime(10 * 60_000);
+    });
+    expect(hasText(r.root, long)).toBe(true);
+    expect(hasText(r.root, 'Put back')).toBe(true);
+    expect(hasText(r.root, 'Retry')).toBe(false);
+    press(r, 'toast-action');
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().errors).toHaveLength(0);
+  });
 });

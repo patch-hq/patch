@@ -10,15 +10,7 @@
 // showing a blank frame.
 
 import React from 'react';
-import {
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { randomUUID } from 'expo-crypto';
@@ -39,10 +31,12 @@ import {
 } from '@patch/client';
 import { NotLoaded } from '../../src/components/NotLoaded';
 import { hasOpenedPad, markPadOpened } from '../../src/lib/padOpened';
+import { heldTo } from '../../src/lib/heldWebView';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
-import { padBadge, padLinkTarget } from '../../src/lib/pads';
+import { openUntappedLink } from '../../src/lib/openLink';
+import { padBadge } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { errorCopy } from '@patch/wire';
 import { confirmDestructive } from '../../src/lib/dialogs';
@@ -54,15 +48,22 @@ export const PAD_POLL_MS = 5000;
  * window, so what the editor says to its surface arrives at its own window:
  * this passes those messages to the app. Every frame in a WebView can reach the
  * app's message channel, the design's included, so each message carries a key
- * only this script holds.
+ * only this script holds, and it runs in the Pad's editor alone: `pad` and then one
+ * link, whichever link that is. The design's own files are deeper under the same address.
  */
-export const padBridge = (key: string): string => `(function(){
+export const padBridge = (key: string, pad: string): string => `(function(){
+var pad=${JSON.stringify(pad)};
+if(location.href.indexOf(pad)!==0||!/^[^/?#]+\\/([?#]|$)/.test(location.href.slice(pad.length)))return;
 var key=${JSON.stringify(key)};
 window.addEventListener('message',function(e){
   if(e.source!==window||!e.data)return;
   window.ReactNativeWebView.postMessage(JSON.stringify({key:key,message:e.data}));
 });
 })();true;`;
+
+/** Everything the editor loads is under this address: itself, and the design it frames. */
+const PAD_PAGES = '/api/padx/';
+const padPages = (uri: string): string => uri.slice(0, uri.indexOf(PAD_PAGES) + PAD_PAGES.length);
 
 export default function PadScreen(): React.ReactElement {
   const colors = useTheme();
@@ -176,6 +177,7 @@ export default function PadScreen(): React.ReactElement {
   }
 
   const badge = padBadge(pad);
+  const uri = apiUrl(frameUrl ?? pad.frameUrl);
   return (
     <KeyboardAvoidingView
       testID="pad-screen"
@@ -274,23 +276,15 @@ export default function PadScreen(): React.ReactElement {
         <WebView
           testID="pad-webview"
           ref={webView}
-          source={{ uri: apiUrl(frameUrl ?? pad.frameUrl) }}
-          injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey)}
+          source={{ uri }}
+          injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey, uri.replace(/[^/]+\/$/, ''))}
           injectedJavaScriptBeforeContentLoadedForMainFrameOnly
           onMessage={onEditorMessage}
-          originWhitelist={['*']}
+          {...heldTo(padPages(uri))}
           javaScriptEnabled
           domStorageEnabled
           // A link in a screen asks for a new window; it opens in the browser, not in here.
-          onOpenWindow={(e) => {
-            try {
-              void Linking.openURL(padLinkTarget(e.nativeEvent.targetUrl)).catch((err: Error) =>
-                useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err }),
-              );
-            } catch (err) {
-              useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err as Error });
-            }
-          }}
+          onOpenWindow={(e) => openUntappedLink(e.nativeEvent.targetUrl)}
           onLoad={() => markPadOpened(padId)}
           onError={(e) => setFrameError(e.nativeEvent.description)}
           onHttpError={(e) =>

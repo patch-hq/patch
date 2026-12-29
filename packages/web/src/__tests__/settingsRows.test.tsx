@@ -97,13 +97,13 @@ describe('number row', () => {
 
 describe('toggle row', () => {
   it('shows the saved value and writes on change', () => {
-    loadShared({ settings: { agentsControlChats: false } });
+    loadShared({ settings: { syncPosition: false } });
     const spy = spySave();
-    rows('agents-control-chats-toggle');
-    const sw = screen.getByTestId('agents-control-chats-toggle') as HTMLInputElement;
+    rows('sync-position-toggle');
+    const sw = screen.getByTestId('sync-position-toggle') as HTMLInputElement;
     expect(sw.checked).toBe(false);
     fireEvent.click(sw);
-    expect(spy).toHaveBeenCalledWith({ agentsControlChats: true });
+    expect(spy).toHaveBeenCalledWith({ syncPosition: true });
   });
 });
 

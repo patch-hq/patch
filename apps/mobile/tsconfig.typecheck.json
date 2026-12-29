@@ -1,0 +1,13 @@
+{
+  // What `pnpm typecheck` reads; Metro reads tsconfig.json, where these paths would replace React.
+  // Many libraries use React's types without depending on them, and get whichever version pnpm
+  // put in its shared folder: 18, for the CLI, on some installs. Here they all get the app's.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
+  }
+}

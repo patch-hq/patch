@@ -1,10 +1,11 @@
-# Tags each push to main dev-<version> the moment it lands. GitHub lets the
+# Tags each push to main dev-<version> the moment it lands, and dev-<version>-mac for the
+# release its Mac app is published in, if it gets one (mac-app.yml). GitHub lets the
 # workflow token create a ref only while the commit's workflow files match
 # main's, so this cannot wait for the release run, which can sit behind the one
-# before it while main's workflows change. release.yml publishes onto this tag.
+# before it while main's workflows change. Both publish onto these tags.
 #
-# The only job outside release.yml's `sign` that can write to the repository: it
-# installs nothing and pushes one tag.
+# Outside release.yml and mac-app.yml, the only job that can write to the repository: it
+# installs nothing and pushes these tags.
 
 name: tag
 
@@ -15,14 +16,32 @@ on:
 permissions:
   contents: read
 
+# A download that slows to nothing is dropped after 20 seconds and tried again by the checkout
+# step. One in 250 hangs before it starts, which this does not see, so each checkout also has
+# two minutes (it takes up to 35 seconds) and one more try.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
+
 jobs:
   tag:
     if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
+    # Normally 25 seconds. The release cannot publish without the tag.
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: code
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &tag-code
           fetch-depth: 0 # the patch component of the version is the commit count
-      - run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.code.outcome == 'failure'
+        timeout-minutes: 2
+        with: *tag-code
+      - run: |
+          tag="refs/tags/dev-$(node scripts/version.mjs)"
+          git push --atomic origin "$GITHUB_SHA:$tag" "$GITHUB_SHA:$tag-mac"

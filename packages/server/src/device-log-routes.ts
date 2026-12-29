@@ -10,7 +10,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { DeviceLogRequestEvent } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
-import { authed, called } from './http/authed.js';
+import { called, surfaceAuthed } from './http/authed.js';
 import type { PresenceTracker } from './presence.js';
 import type { Registry } from './registry.js';
 import type { SharedSettingsService } from './shared-settings/index.js';
@@ -176,7 +176,7 @@ export function registerDeviceLogRoutes(
   app.post(
     '/api/devices/log-upload/:requestId',
     { bodyLimit: DEVICE_LOG_BODY_LIMIT },
-    authed<{ Params: { requestId: string } }>(deps.registry, async (req, reply, auth) => {
+    surfaceAuthed<{ Params: { requestId: string } }>(deps.registry, async (req, reply, auth) => {
       const parsed = UploadBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });

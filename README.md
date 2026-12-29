@@ -26,12 +26,14 @@ On a fresh Linux box with systemd, one command installs a server with HTTPS
 `<ip>.sslip.io`), makes the account and prints a QR to scan with the app:
 
 ```bash
-curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh
 patch-server pair            # another QR, whenever you want one
 ```
 
-The installer checks the download against its published checksum before it
-installs anything. The server needs no configuration to start
+The installer installs only what the project's release key signed. The key comes
+with the script, which is published once on a release that cannot be edited, so
+whoever can publish a release cannot change it; updates after it trust only the key
+(`spec/11-deployment.md` § Release verification). The server needs no configuration to start
 (`spec/01-server.md` § Starting with no settings). A server on a laptop or behind
 a home router has no address of its own; point it at a relay
 (`spec/10-auth.md` § Relay) and devices pair through it, end-to-end encrypted.
@@ -57,7 +59,7 @@ Android app. The macOS host and desktop app are not published yet.
 
 The server is built as a self-contained release and installed into its own home,
 never run out of a git checkout. Needs Linux with systemd (or `--no-service`) and
-Node 22.13+:
+Node 22.14+:
 
 ```bash
 pnpm install
@@ -102,7 +104,7 @@ Caddyfile                  Reverse proxy config for the TEST STACK ONLY. Prod
 
 ## Prerequisites
 
-- Node ≥ 22.13 (pinned in `.nvmrc` to 22).
+- Node ≥ 22.14 (pinned in `.nvmrc`).
 - pnpm 10.29.3 (auto-managed by Corepack via `packageManager` in
   `package.json`).
 - Docker + buildx for the compose stacks and image builds.

@@ -4,7 +4,7 @@
 // right. Pages compose these and nothing else, so the eleven pages read as one
 // thing.
 
-import { useLoadView, usePreferencesStore, waitWords, type LoadView } from '@patch/client';
+import { useRetryView, usePreferencesStore, waitWords, type LoadView } from '@patch/client';
 import { createContext, useContext, useState, type JSX, type ReactNode } from 'react';
 
 /** Changing the Settings page is a navigation of the Settings tab; `SettingsRoute` provides it. `null` is the nav list. */
@@ -240,9 +240,17 @@ export function Disclosure({
 }
 
 /** A one-line statement inside a card: "Mac hasn't reported yet". */
-export function Note({ children, testid }: { children: ReactNode; testid?: string }): JSX.Element {
+export function Note({
+  children,
+  testid,
+  role,
+}: {
+  children: ReactNode;
+  testid?: string;
+  role?: 'alert';
+}): JSX.Element {
   return (
-    <p className="set-note" data-testid={testid}>
+    <p className="set-note" role={role} data-testid={testid}>
       {children}
     </p>
   );
@@ -262,7 +270,7 @@ export function LoadNote({
 }): JSX.Element | null {
   if (view === 'shown') return null;
   return (
-    <Note testid={testid}>
+    <Note testid={testid} role={view === 'failed' ? 'alert' : undefined}>
       {view === 'failed' ? failed : waitWords(view)}
       {view === 'failed' || view === 'slow' ? (
         <>
@@ -279,12 +287,15 @@ export function LoadNote({
 /** `LoadNote` for the account's settings, which every row that reads `shared` or the device list waits on. */
 export function SettingsWait({ testid }: { testid?: string }): JSX.Element | null {
   const error = usePreferencesStore((s) => s.error);
-  const view = useLoadView({ hasValue: false, pending: error === null, error });
+  const { view, retry } = useRetryView(
+    { hasValue: false, pending: error === null, error },
+    usePreferencesStore.getState().retry,
+  );
   return (
     <LoadNote
       view={view}
       failed={`Could not read settings: ${error}`}
-      onRetry={() => void usePreferencesStore.getState().load()}
+      onRetry={retry}
       testid={testid}
     />
   );

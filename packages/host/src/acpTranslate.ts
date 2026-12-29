@@ -27,6 +27,7 @@ type Update = SessionNotification['update'];
 interface ToolSeen {
   name: string;
   args: Record<string, unknown>;
+  changes?: unknown[];
   settled: boolean;
 }
 
@@ -68,6 +69,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** The files a call says it would change. */
+function changesOf(call: ToolCall | ToolCallUpdate): { changes?: unknown[] } {
+  const changes = (call.content ?? []).flatMap((c) =>
+    c.type === 'diff' ? [{ path: c.path, before: c.oldText ?? null, after: c.newText }] : [],
+  );
+  return changes.length > 0 ? { changes } : {};
+}
+
 function toolArgs(call: ToolCall | ToolCallUpdate): Record<string, unknown> {
   if (isRecord(call.rawInput)) return call.rawInput;
   return {
@@ -75,6 +84,12 @@ function toolArgs(call: ToolCall | ToolCallUpdate): Record<string, unknown> {
     ...(call.kind ? { kind: call.kind } : {}),
     ...(call.locations?.length ? { locations: call.locations } : {}),
   };
+}
+
+/** A call's arguments with its changes, for the person asked about it: an input with `changes` of its own keeps them apart. */
+function askedArgs({ args, changes }: ToolSeen): Record<string, unknown> {
+  if (!changes) return args;
+  return 'changes' in args ? { input: args, changes } : { ...args, changes };
 }
 
 export class AcpTranslator {
@@ -162,18 +177,29 @@ export class AcpTranslator {
     envelopes: SdkEnvelope[];
     name: string;
     args: Record<string, unknown>;
+    /** `args.changes` is what the call says it would change. */
+    fileChanges: boolean;
   } {
-    const seen = this.tools.get(call.toolCallId);
-    if (seen) {
-      if (isRecord(call.rawInput)) seen.args = call.rawInput;
-      return { envelopes: [], name: seen.name, args: seen.args };
-    }
-    const envelopes = [
-      ...this.flush(),
-      ...this.toolCall({ ...call, title: call.title ?? call.toolCallId } as ToolCall),
-    ];
-    const now = this.tools.get(call.toolCallId)!;
-    return { envelopes, name: now.name, args: now.args };
+    const known = this.tools.has(call.toolCallId);
+    const envelopes = known
+      ? []
+      : [
+          ...this.flush(),
+          ...this.toolCall({ ...call, title: call.title ?? call.toolCallId } as ToolCall),
+        ];
+    const seen = this.tools.get(call.toolCallId)!;
+    if (known) this.learn(seen, call);
+    return {
+      envelopes,
+      name: seen.name,
+      args: askedArgs(seen),
+      fileChanges: seen.changes !== undefined,
+    };
+  }
+
+  private learn(seen: ToolSeen, call: ToolCallUpdate): void {
+    if (isRecord(call.rawInput)) seen.args = call.rawInput;
+    Object.assign(seen, changesOf(call));
   }
 
   /** Whatever text or thought is still open, as finished envelopes. */
@@ -213,12 +239,16 @@ export class AcpTranslator {
   private toolCall(call: ToolCall): SdkEnvelope[] {
     if (this.tools.has(call.toolCallId)) return this.toolUpdate(call);
     const name = call.name || call.title || call.kind || 'tool';
-    const seen: ToolSeen = { name, args: toolArgs(call), settled: false };
+    const seen: ToolSeen = { name, args: toolArgs(call), ...changesOf(call), settled: false };
     this.tools.set(call.toolCallId, seen);
     const out: SdkEnvelope[] = [
       {
         type: 'tool_use',
-        tool: { name, callId: call.toolCallId, args: seen.args },
+        tool: {
+          name,
+          callId: call.toolCallId,
+          args: isRecord(call.rawInput) ? seen.args : askedArgs(seen),
+        },
         nativeId: call.toolCallId,
       },
     ];
@@ -230,7 +260,7 @@ export class AcpTranslator {
     const seen = this.tools.get(update.toolCallId);
     if (!seen)
       return this.toolCall({ ...update, title: update.title ?? update.toolCallId } as ToolCall);
-    if (isRecord(update.rawInput)) seen.args = update.rawInput;
+    this.learn(seen, update);
     if (update.status === 'completed' || update.status === 'failed') return this.settle(update);
     return [];
   }

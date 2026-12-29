@@ -1,4 +1,5 @@
-import { clipToBase64, runCallAction, type CallAction } from '../calls/callAction.js';
+import { createAskOfCall } from '../calls/askOfCall.js';
+import { clipToBase64 } from '../calls/callAction.js';
 import type { ClipOutcome } from '../audio/server.js';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
@@ -12,6 +13,7 @@ import type { AudioServerHandle } from '../audio/server.js';
 import type { createRemoteHost } from '../link/remoteHost.js';
 import type { createServerAsk } from '../serverAsk.js';
 import type { ServerApiClient } from '../accountsClient.js';
+import type { ApprovalGate } from '../permission/gate.js';
 import type { createServerLink } from '../serverLink.js';
 import type { assembleAccounts } from './accounts.js';
 import type { assembleLink } from './link.js';
@@ -26,8 +28,8 @@ export interface ControlDeps {
   lifecycle: Lifecycle;
   settings: HostSettings;
   localKey: ControlSocketDeps['localKey'];
-  chatTokenSecret: ControlSocketDeps['chatTokenSecret'];
   serverRefusal: () => string | undefined;
+  serverOrigin: ControlSocketDeps['serverOrigin'];
   daemon: ControlSocketDeps['daemon'];
   emit: ControlSocketDeps['emitWire'];
   serverLink: ReturnType<typeof createServerLink>;
@@ -41,12 +43,13 @@ export interface ControlDeps {
   accounts: ReturnType<typeof assembleAccounts>;
   linked: ReturnType<typeof assembleLink>;
   remote: ReturnType<typeof createRemoteHost>;
+  gate: ApprovalGate;
   serverAsk: ReturnType<typeof createServerAsk>;
   serverApiClient: ServerApiClient;
   audioServer: () => AudioServerHandle | undefined;
   chatVoice: ChatVoice;
   /** POST /stop; the shutdown closure exists only after the control socket is up. */
-  onShutdown: () => void;
+  onShutdown: (askedBy?: string) => void;
 }
 
 /** The control area: the agent-tool HTTP server on the local socket, over everything the host built. */
@@ -69,21 +72,12 @@ export async function assembleControl(d: ControlDeps) {
   const audioServer = d.audioServer;
   const meetings = d.meetings;
   const link = d.serverLink;
-  const actOnCall = async (
-    sourceChatId: string,
-    targetChatId: string,
-    action: CallAction,
-  ): Promise<string> => {
-    const here = await runCallAction(
-      { targetChatId, action },
-      { chatVoice: d.chatVoice, audioServer },
-    );
-    // A chat's call is run by the chat's host, so for a chat here that is the whole answer. A line to
-    // say goes to the call the user is on, whichever chat that is.
-    const answered =
-      here !== 'no_call' || (action.kind !== 'say' && daemon.chatState.has(targetChatId));
-    return !answered ? await callActionViaServer({ sourceChatId, targetChatId, action }) : here;
-  };
+  const actOnCall = createAskOfCall({
+    daemon,
+    chatVoice: d.chatVoice,
+    audioServer,
+    callActionViaServer,
+  });
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
     logger: true,
@@ -93,9 +87,11 @@ export async function assembleControl(d: ControlDeps) {
       patchHome: d.patchHome,
     }),
     daemon,
+    gate: d.gate,
     localKey,
-    chatTokenSecret: d.chatTokenSecret,
+    chatTokenFor: (chatId, restricted) => daemon.chatTokenFor(chatId, restricted),
     serverRefusal: d.serverRefusal,
+    serverOrigin: d.serverOrigin,
     jobs,
     webhooks,
     host: localHostControls({
@@ -128,25 +124,25 @@ export async function assembleControl(d: ControlDeps) {
     snoozeViaServer,
     // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
     // The call may be run by any host: this one first, then whichever the server finds.
-    interruptOpenCall: async (chatId: string, text: string, callerChatId: string) =>
-      (await actOnCall(callerChatId, chatId, { kind: 'say', text })) === 'said',
-    endOpenCall: async (chatId: string, goodbye: string | undefined, callerChatId: string) =>
-      (await actOnCall(callerChatId, chatId, {
-        kind: 'end',
-        ...(goodbye !== undefined ? { goodbye } : {}),
-      })) === 'ended',
-    playCallClip: async (chatId: string, pcm24: Int16Array, callerChatId: string) =>
-      (await actOnCall(callerChatId, chatId, {
-        kind: 'play',
-        pcm24: clipToBase64(pcm24),
-      })) as ClipOutcome,
+    interruptOpenCall: async (chatId, text, callerChatId, asking) =>
+      (await actOnCall(callerChatId, chatId, { kind: 'say', text }, asking)) === 'said',
+    endOpenCall: async (chatId, goodbye, callerChatId, asking) =>
+      (await actOnCall(
+        callerChatId,
+        chatId,
+        { kind: 'end', ...(goodbye !== undefined ? { goodbye } : {}) },
+        asking,
+      )) === 'ended',
+    playCallClip: async (chatId, pcm24, callerChatId, asking) =>
+      (await actOnCall(
+        callerChatId,
+        chatId,
+        { kind: 'play', pcm24: clipToBase64(pcm24) },
+        asking,
+      )) as ClipOutcome,
     callChatNamed: (fromChatId: string, chat: string) => d.chatVoice.chatNamed(fromChatId, chat),
-    switchOpenCall: (
-      fromChatId: string,
-      chat: string,
-      message: string | undefined,
-      callerChatId: string,
-    ) => d.chatVoice.moveCall(callerChatId, fromChatId, chat, message),
+    switchOpenCall: (fromChatId, chat, message, callerChatId, asking) =>
+      d.chatVoice.moveCall(callerChatId, fromChatId, chat, message, asking),
     agentsCanCall: () => settings.agentsCanCall,
     emitWire: emit,
     experimentalPhoneControl: () => settings.experimentalPhoneControl,

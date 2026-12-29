@@ -8,6 +8,7 @@
 import { join } from 'node:path';
 import { monotonicFactory } from 'ulid';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
+import { ensureChatId, type JobGateTestBody, type JobGateTestResult } from '@patch/wire/jobs';
 import { isFinished } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
@@ -22,14 +23,15 @@ import type {
 } from './dispatch-types.js';
 import { scopeOf, type LiveFire } from './fire.js';
 import { FireStore, type Group } from './fire-store.js';
-import { Gate, type GatePassed } from './gate.js';
+import { FireDir } from './fire-dir.js';
+import { Gate, type GatePassed, type GateRecord } from './gate.js';
 import { HeldFires } from './held.js';
 import { HostOutage } from './host-outage.js';
 import { readLegacyFires } from './legacy-import.js';
 import { planFire, type PlanContext } from './plan.js';
 import { Outcomes, type RunTrigger } from './outcomes.js';
 import { queueView } from './queue-view.js';
-import { heldByWindow, limitOf, nextState } from './rules.js';
+import { heldByWindow, limitOf, nextState, scheduledTrigger, whyNotAfterCheck } from './rules.js';
 import type { Job } from './types.js';
 
 export type {
@@ -42,8 +44,6 @@ export type {
 } from './dispatch-types.js';
 
 const PENDING_CAP_PER_JOB = 100;
-/** The bound on a slot held by a chat that never reports itself finished: it stops a dead chat wedging the queue, and does not police how long a chat takes. */
-const SLOT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 const SURFACE = 'jobs-dispatcher';
 /** How long the host has to answer before the fire is a dispatch-error. It does not run while the host is away. */
 const ACK_TIMEOUT_MS = 20_000;
@@ -72,8 +72,6 @@ export class JobDispatcher {
   /** What waits on the roster, one thing at a time, so what it decides is decided in order. */
   private chain: Promise<unknown> = Promise.resolve();
   private resuming = false;
-  /** Chats whose slot timed out while their host was away, with that host. */
-  private readonly stopsOwed = new Map<string, string | null>();
   private closed = false;
 
   constructor(private readonly o: DispatcherOptions) {
@@ -122,20 +120,19 @@ export class JobDispatcher {
     };
     this.budget = new FireBudget(o.logs, this.nowMs);
     this.gate = new Gate({
-      logs: o.logs,
+      outcomes: this.outcomes,
       logger: o.logger,
       nowMs: this.nowMs,
       newId: this.newId,
       deadlines: this.deadlines,
+      ledger: new FireDir<GateRecord>(join(o.dataDir, 'gates'), o.logger, 'check in flight'),
       answerSlackMs: o.ackTimeoutMs ?? ACK_TIMEOUT_MS,
       hostOnline: (hostId) => o.hostLink.isOnline(hostId),
+      hostName: o.hostName ?? ((hostId) => hostId),
       sendToHost: (event) => o.hostLink.send(SURFACE, event),
-      passed: (job, payload, trigger, gated) => {
-        void this.fire(job, payload, trigger, gated).catch((err) =>
-          o.logger.error({ jobId: job.id, err: (err as Error).message }, 'jobs: could not fire'),
-        );
-      },
+      passed: (job, payload, trigger, gated) => void this.afterCheck(job, payload, trigger, gated),
     });
+    this.gate.recover((jobId) => o.jobs?.get(jobId) ?? null);
     this.outage = new HostOutage({
       logger: o.logger,
       nowMs: this.nowMs,
@@ -159,7 +156,6 @@ export class JobDispatcher {
     for (const f of this.store.takeRestored()) {
       if (f.state === 'unanswered')
         this.deadlines.set(`exec:${f.id}`, f.createdAt + SCRIPT_LISTEN_MS);
-      else this.deadlines.set(`slot:${f.id}`, this.slotDueAt(f));
     }
     this.store.settleUnconfirmed((f) =>
       this.outcomes.unconfirmed(
@@ -173,6 +169,7 @@ export class JobDispatcher {
     this.unsubscribe.push(
       hostLink.onStatus((s) => s === 'online' && this.resume()),
       hostLink.onHostStatus((hostId, status) => this.hostChanged(hostId, status)),
+      hostLink.onHostForgotten?.((hostId) => this.hostForgotten(hostId)) ?? (() => undefined),
       hostLink.onEvent((event, fromHostId) => this.onHostEvent(event, fromHostId)),
     );
     this.unsubscribe.push(
@@ -201,8 +198,7 @@ export class JobDispatcher {
     const [kind = '', ...rest] = key.split(':');
     const id = rest.join(':');
     try {
-      if (kind === 'slot') this.slotDue(id);
-      else if (kind === 'ack') this.ackDue(id);
+      if (kind === 'ack') this.ackDue(id);
       else if (kind === 'exec') this.execExpired(id);
       else if (kind === 'gate') this.gate.timedOut(id);
       else if (kind === 'late') this.outage.settle(id === '' ? null : id);
@@ -215,53 +211,15 @@ export class JobDispatcher {
     }
   }
 
-  private slotDueAt(f: LiveFire): number {
-    return (f.sentAt ?? f.createdAt) + this.slotBound(f);
-  }
-
-  private slotBound(f: LiveFire): number {
-    return f.timeoutMs ?? this.o.slotTimeoutMs ?? SLOT_TIMEOUT_MS;
-  }
-
   private ackBound(f: LiveFire): number {
     const ack = this.o.ackTimeoutMs ?? ACK_TIMEOUT_MS;
     return f.delivery.kind === 'exec' ? f.delivery.timeoutMs + ack : ack;
   }
 
   /**
-   * A chat that dies without ever reporting itself finished must not hold its slot forever. The bound runs
-   * from when the slot was taken, so a restarted server does not hand a wedged slot a fresh one.
-   */
-  private slotDue(id: string): void {
-    const f = this.store.get(id);
-    if (!f || f.state === 'held' || !f.slot) return;
-    const stopNow = f.delivery.kind === 'chat' && this.hostOnline(f.delivery.hostId);
-    this.outcomes.slotTimedOut(f, this.slotBound(f), f.delivery.kind === 'chat' && !stopNow);
-    if (f.delivery.kind === 'exec') return this.listenForResult(f);
-    // Stop the run itself: a chat left working would carry on beside the next fire the released slot starts.
-    // A stop is for now or not at all, so one for a host that is away waits for it to be back.
-    if (stopNow) this.stop(f.delivery.chatId);
-    else this.stopsOwed.set(f.delivery.chatId, f.delivery.hostId);
-    this.releaseSlot(f);
-  }
-
-  private stop(chatId: string): void {
-    this.o.hostLink.send(SURFACE, { type: 'chat.stop_request', chatId });
-  }
-
-  /** The stops a host that was away is owed go out as it is back. */
-  private sendOwedStops(): void {
-    for (const [chatId, hostId] of this.stopsOwed) {
-      if (!this.hostOnline(hostId)) continue;
-      this.stopsOwed.delete(chatId);
-      this.stop(chatId);
-    }
-  }
-
-  /**
    * The host has not answered. It may have been frozen rather than gone, but its inbox keeps delivering what
    * it was sent, so the fire is not sent again: it is recorded as unconfirmed. A script keeps listening. A chat
-   * keeps its slot, as one that landed does, until it reports itself finished or the slot's bound: the host
+   * keeps its slot, as one that landed does, until it reports itself finished: the host
    * may yet start it, and the next one sent beside it would break the limit.
    */
   private ackDue(id: string): void {
@@ -316,7 +274,6 @@ export class JobDispatcher {
 
   /** The ack window is not counted while the host is away; it starts again when the host is back. */
   private hostChanged(hostId: string, status: 'online' | 'offline'): void {
-    if (status === 'online') this.sendOwedStops();
     for (const [id] of this.store.sent.take(hostId)) {
       const f = this.store.get(id);
       if (f?.state !== 'sent') continue;
@@ -326,7 +283,7 @@ export class JobDispatcher {
   }
 
   private clearDeadlines(id: string): void {
-    for (const kind of ['ack', 'slot', 'exec']) this.deadlines.clear(`${kind}:${id}`);
+    for (const kind of ['ack', 'exec']) this.deadlines.clear(`${kind}:${id}`);
   }
 
   private onHostEvent(event: WireEvent, fromHostId: string | null): void {
@@ -427,7 +384,6 @@ export class JobDispatcher {
   }
 
   private releaseSlot(f: LiveFire): void {
-    this.deadlines.clear(`slot:${f.id}`);
     if (f.state === 'running') this.store.remove(f);
     else this.store.update(f, { slot: false });
     this.drain(scopeOf(f));
@@ -435,9 +391,26 @@ export class JobDispatcher {
 
   /** A held slot lasts until a status says its chat has finished. */
   private chatChanged(chatId: string, status: ChatStatusInfo | undefined): void {
-    if (!isFinished(status)) return;
+    if (isFinished(status)) this.releaseChat(chatId);
+  }
+
+  private releaseChat(chatId: string): void {
     const f = this.store.get(this.store.slots.take(chatId, 1)[0]?.[0] ?? '');
     if (f && f.state !== 'held') this.releaseSlot(f);
+  }
+
+  /** A host was removed from the account: its chats will never report again, so every slot they held is released. */
+  private hostForgotten(hostId: string): void {
+    for (const id of this.store.slotsOnHost(hostId)) {
+      const f = this.store.get(id);
+      if (!f || f.state === 'held') continue;
+      this.o.logger.warn(
+        { jobId: f.jobId, fireId: id, hostId },
+        'jobs: host removed, its slot released',
+      );
+      if (f.state === 'sent') this.finish(f);
+      else this.releaseSlot(f);
+    }
   }
 
   /** A host's chats are known again after a restart: each slot it held across the restart is decided once, on the status the chat has now. */
@@ -473,7 +446,6 @@ export class JobDispatcher {
 
   /** A host is back or has answered: what waited on a host, and what waited on a slot, is looked at again. */
   private resume(): void {
-    this.sendOwedStops();
     if (this.resuming) return;
     this.resuming = true;
     this.enqueue(async () => {
@@ -661,7 +633,6 @@ export class JobDispatcher {
     if (opts.fresh) this.store.add(sent);
     else this.store.update(f, sent);
     this.deadlines.set(`ack:${f.id}`, now + this.ackBound(sent));
-    if (slot) this.deadlines.set(`slot:${f.id}`, this.slotDueAt(sent));
     return event;
   }
 
@@ -670,12 +641,90 @@ export class JobDispatcher {
    * fire is kept against it) and `queued`. `ok` and `dispatch-error` are written when the host answers.
    */
   async dispatch(job: Job, payload: unknown, trigger: RunTrigger): Promise<DispatchResult> {
-    // The run window comes before even the gate: a fire outside it costs nothing but a file.
-    if (heldByWindow(job, trigger, this.nowMs())) return this.held.hold(job, payload, trigger);
+    // The run window comes before even the gate: a fire outside it costs nothing but a file. The clock's
+    // own fires are not kept: another comes at the next tick, and a night's worth released together at
+    // dawn would trip the fire budget and switch the job off.
+    if (heldByWindow(job, trigger, this.nowMs())) {
+      if (scheduledTrigger(trigger)) return { status: 'rejected', id: this.newId() };
+      return this.held.hold(job, payload, trigger);
+    }
+    // A scheduled fire of a job with a check, when the job is already at its limit: asking the check
+    // would only end in a queued fire for a tick that comes again anyway.
+    if (job.gate && scheduledTrigger(trigger) && this.atRunLimit(job, payload)) {
+      this.outcomes.gateSkipped(job, trigger, payload, 'Already running');
+      return { status: 'rejected', id: this.newId() };
+    }
     const over = this.budget.spend(job);
     if (over !== null) return this.switchOff(job, payload, trigger, over);
     if (job.gate) return this.gate.ask(job.gate, job, payload, trigger);
     return this.fire(job, payload, trigger);
+  }
+
+  /**
+   * Would a fire of this job queue behind its limit right now, going by the payload alone? A queue or
+   * chat key that needs the check's own answer cannot be known before asking, so it is not skipped.
+   */
+  private atRunLimit(job: Job, payload: unknown): boolean {
+    const limit = limitOf(job);
+    if (limit === undefined) return false;
+    const q = job.queueing;
+    const key =
+      q?.mode === 'queue'
+        ? q.key
+        : q === undefined && job.action.type === 'continue'
+          ? job.action.key
+          : undefined;
+    let slug: string | undefined;
+    if (key !== undefined) {
+      if (/\bgate\./.test(key)) return false;
+      const rendered = keySlug(key, payload, undefined);
+      if (rendered === null) return false;
+      slug = rendered;
+    }
+    const scope = slug === undefined ? job.id : `${job.id}#${slug}`;
+    const { queued, slots } = this.store.scope(scope);
+    if (queued === 0 && slots < limit) return false;
+    // A fire into the chat the job already holds a slot on opens no new one, so the limit does not stop it.
+    if (job.action.type === 'continue') {
+      const chatId = ensureChatId(job.id, slug, this.append.generation(job, slug));
+      if (this.store.slots.take(chatId).some(([, i]) => i.jobId === job.id)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The check let a fire through. It may have taken a minute, so the job is read again: one deleted,
+   * switched off or edited meanwhile is not started, and says why. A fire that then throws is a failed
+   * run, never a silent one.
+   */
+  private async afterCheck(
+    job: Job,
+    payload: unknown,
+    trigger: RunTrigger,
+    gated: GatePassed,
+  ): Promise<void> {
+    try {
+      // No store, nothing to read it from.
+      const stop = this.o.jobs ? whyNotAfterCheck(job, this.o.jobs.get(job.id), trigger) : null;
+      if (stop !== null) {
+        if ('deleted' in stop) {
+          this.o.logger.warn(
+            { jobId: job.id },
+            'jobs: the job was deleted while its check was running, the fire did not start',
+          );
+        } else this.outcomes.gateSkipped(job, trigger, payload, stop.reason);
+        return;
+      }
+      await this.fire(job, payload, trigger, gated);
+    } catch (err) {
+      this.outcomes.failed(
+        job.id,
+        trigger,
+        `The check passed, but the run could not start: ${(err as Error).message}`,
+        payload,
+        job.action.type,
+      );
+    }
   }
 
   /** A fire past the job's budget is refused and the job switched off, so its triggers stop. */
@@ -685,6 +734,14 @@ export class JobDispatcher {
     if (this.o.jobs.get(job.id)?.enabled === true) this.o.jobs.disable(job.id);
     this.outcomes.failed(job.id, trigger, why, payload, job.action.type);
     return { status: 'rejected', id: this.newId() };
+  }
+
+  /**
+   * Asks a check once for a person trying it, as a real fire would be asked. No run row, no action, and
+   * no fire budget: nothing here is a fire.
+   */
+  testGate(asked: JobGateTestBody): Promise<JobGateTestResult> {
+    return this.gate.test(asked, { payload: { firedAt: new Date(this.nowMs()).toISOString() } });
   }
 
   heldCount(jobId: string): number {

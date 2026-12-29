@@ -17,7 +17,15 @@ export interface KeyValueStorage {
 
 /** A toast the surface draws. */
 export interface ToastPort {
-  error(title: ErrorTitle, opts?: { detail?: string | Error; retry?: () => void }): void;
+  error(
+    title: ErrorTitle,
+    opts?: {
+      detail?: string | Error;
+      retry?: () => void;
+      /** A named button in place of Retry, for a next step that is not a retry. */
+      action?: { label: string; run: () => void };
+    },
+  ): void;
   ok(message: string): void;
 }
 
@@ -46,6 +54,8 @@ export interface CredentialPlatform {
   renew(): Promise<RenewOutcome>;
   /** A credential not bound to this device's key binds it now, so it renews when it runs out. */
   ensureDeviceKey(): Promise<unknown>;
+  /** `message` signed with this device's key, base64url; null when it has none. */
+  sign(message: string): string | null | Promise<string | null>;
   /** The server refused this surface for good, or it holds no credential (`neverLinked`). The surface goes to sign-in. */
   refused(reason: string, opts: { neverLinked: boolean }): void;
 }

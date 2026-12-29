@@ -29,14 +29,20 @@ import {
 } from './jobs/outside-access.js';
 
 import {
+  COMMAND_CHAT_PROTOCOL,
+  DECISION_ANSWERS_PROTOCOL,
   encode,
   hostIdNamesSender,
   isInboxEvent,
+  SENSITIVE_ACTIONS_PROTOCOL,
   sentBy,
+  START_TOOLS_OFF_PROTOCOL,
   WIRE_PROTOCOL_VERSION,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
+  type ChatSpawnRequestEvent,
+  type JobExecRequestEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { HostIngest } from './host-ingest.js';
@@ -44,6 +50,21 @@ import type { HostInbox, InboxEntry } from './host-inbox.js';
 
 /** Takes the place of a run no host this old may be handed: it names no chat, so applying it does nothing. */
 const WITHHELD: WireEvent = { type: 'chat.report_seen_request', chatId: 'withheld' };
+
+/** Whether this starts a chat that must have tools off: the list of the job, or of the chat it continues. */
+const startsWithToolsOff = (event: WireEvent): event is ChatSpawnRequestEvent =>
+  event.type === 'chat.spawn_request' && (event.disabledTools?.length ?? 0) > 0;
+
+/** Whether this message answers a decision card, which only a host of protocol 29 or later settles. */
+const answersCard = (event: WireEvent): event is ChatInputEvent =>
+  event.type === 'chat.input' && event.answers !== undefined;
+
+/** The result of a command not sent, as an older host would run a chat's command as itself. */
+const commandRefused = ({ jobId, fireId }: JobExecRequestEvent, host: string): WireEvent => ({
+  type: 'job.exec_result',
+  ...{ jobId, fireId, ok: false, exitCode: null, durationMs: 0, stdout: '', stderr: '' },
+  error: `${host} is too old to run a command a chat wrote as that chat. Update it. Nothing was run.`,
+});
 
 /** What a handler of a host frame says about it. `refused`: not recorded, do not acknowledge. */
 /** What the server's queue may take before it is sent: a message, an edit's fork or a side thread. */
@@ -61,6 +82,23 @@ export type HostEventGate = (
   event: WireEvent,
   fromHostId: string | null,
 ) => WireEvent | Promise<WireEvent>;
+
+/**
+ * Whether this host says who is behind what it asks: its person, or an agent. An older one asks for both in the
+ * same words, so nothing is done on its word that an agent would need a person for.
+ */
+export const saysWhoAsks = (link: Pick<HostLink, 'protocolOf'>, hostId: string): boolean =>
+  (link.protocolOf(hostId) ?? 0) >= SENSITIVE_ACTIONS_PROTOCOL;
+
+/**
+ * Whether this host says which chat wrote a job's command, and asks the person before a chat moves a TV's
+ * bedtime. An older one passes an agent's on as a person's.
+ */
+export const saysWhichChat = (link: Pick<HostLink, 'protocolOf'>, hostId: string): boolean =>
+  (link.protocolOf(hostId) ?? 0) >= COMMAND_CHAT_PROTOCOL;
+
+export const CANNOT_SAY_WHO_ASKS =
+  'this computer runs a version of Patch that cannot say whether a person or an agent is asking. Update Patch on it, then try again';
 
 export interface HostLink {
   /**
@@ -103,14 +141,20 @@ export interface HostLink {
   setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
   /** Which jobs and subscriptions a person has given full access. Until it is set, none have it. */
   setOutsideGrants?(granted: (jobId: string) => boolean): void;
+  /** Told every frame put on a host's socket, as the host is given it. */
+  watchSent?(seen: (event: WireEvent) => void): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
+  /** Told when a host is removed from the account (`forget`): whatever waited on it will never hear from it again. Returns unsub. */
+  onHostForgotten(handler: (hostId: string) => void): () => void;
   /**
    * Send an event from a surface up to the host that owns it: the host the
    * frame names, else the host the frame's chat lives on, else the host
    * most recently attached.
    */
   send(surfaceId: string, event: WireEvent): boolean;
+  /** `send`, saying which host the event went to; null when it did not go. */
+  sendRouted(surfaceId: string, event: WireEvent): string | null;
   /**
    * Subscribe to events arriving from any host. The handler is told WHICH
    * host sent the frame — a cross-host relay has to know the source to avoid
@@ -268,6 +312,7 @@ export class InboundHostLink implements HostLink {
   private readonly hostStatusHandlers = new Set<
     (hostId: string, s: 'online' | 'offline') => void
   >();
+  private readonly forgottenHandlers = new Set<(hostId: string) => void>();
   private eventGate: HostEventGate | null = null;
   /** Last host to attach — the account default when nothing else names one. */
   private lastAttachedHostId: string | null = null;
@@ -441,14 +486,22 @@ export class InboundHostLink implements HostLink {
   private transmit(hostId: string, link: HostLinkState, entry: InboxEntry): void {
     if (!link.socket || link.status !== 'online') return;
     link.sentAt.set(entry.position, Date.now());
+    const event = this.forHost(hostId, link, entry);
+    this.sent(event);
     link.socket.send(
       encode({
         type: 'host.inbox',
         epoch: this.opts.inbox.epochOf(hostId),
         position: entry.position,
-        event: this.forHost(hostId, link, entry) as never,
+        event: event as never,
       }),
     );
+  }
+
+  private sent: (event: WireEvent) => void = () => {};
+
+  watchSent(seen: (event: WireEvent) => void): void {
+    this.sent = seen;
   }
 
   private outsideGranted: (jobId: string) => boolean = () => false;
@@ -460,9 +513,16 @@ export class InboundHostLink implements HostLink {
   /**
    * Every run leaves through here, so this is where outside content is told apart (spec/08 § Outside
    * content): the grant as it stands now, and nothing restricted to a host that would not restrict it.
+   * Nor a chat to start with tools switched off to a host that would start it with them on.
    */
   private forHost(hostId: string, link: HostLinkState, entry: InboxEntry): WireEvent {
     const event = entry.event;
+    if (link.protocol < DECISION_ANSWERS_PROTOCOL && answersCard(event)) {
+      return this.withhold(hostId, entry, event);
+    }
+    if (link.protocol < START_TOOLS_OFF_PROTOCOL && startsWithToolsOff(event)) {
+      return this.withhold(hostId, entry, event);
+    }
     if (link.protocol < RESTRICTING_PROTOCOL && carriesRestriction(event)) {
       return this.withhold(
         hostId,
@@ -503,12 +563,16 @@ export class InboundHostLink implements HostLink {
     run: Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
   ): Promise<void> {
     const name = this.opts.hostName?.(hostId) ?? hostId;
-    const message = carriesRestriction(run)
-      ? `${name} is too old to restrict what a restricted chat sent or scheduled. Update it. It was not delivered.`
-      : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
+    const message = answersCard(run)
+      ? `Patch on ${name} needs to update before it can take an answer to a card. Your words were not sent.`
+      : carriesRestriction(run)
+        ? `${name} is too old to restrict what a restricted chat sent or scheduled. Update it. It was not delivered.`
+        : startsWithToolsOff(run)
+          ? `${name} is too old to start a chat with its switched-off tools off. Update it. Nothing was started.`
+          : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
     this.opts.logger.error(
       { hostId, chatId: run.chatId },
-      'host-link: a restricted run was not sent',
+      'host-link: a run this host is too old to hold back was not sent',
     );
     const refusal = {
       type: 'chat.error',
@@ -535,15 +599,21 @@ export class InboundHostLink implements HostLink {
   }
 
   send(surfaceId: string, event: WireEvent): boolean {
+    return this.sendRouted(surfaceId, event) !== null;
+  }
+
+  sendRouted(surfaceId: string, event: WireEvent): string | null {
+    const to = (hostId: string): string | null =>
+      this.sendTo(hostId, surfaceId, event) ? hostId : null;
     const named = (event as { hostId?: unknown }).hostId;
     if (typeof named === 'string' && named.length > 0) {
-      return this.sendTo(named, surfaceId, event);
+      return to(named);
     }
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string' && chatId.length > 0) {
       const host = this.spawning.get(chatId) ?? this.opts.resolveChatHost?.(chatId) ?? null;
       if (host !== null && host.length > 0) {
-        return this.sendTo(host, surfaceId, event);
+        return to(host);
       }
       // The server does not know this chat's host. With ONE host ever registered
       // the default host below IS that chat's host. With more, a guess can
@@ -563,7 +633,7 @@ export class InboundHostLink implements HostLink {
             ? "This chat's host is not known to the server. Message not sent."
             : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
         );
-        return false;
+        return null;
       }
     }
     const registered = this.opts.registeredHostIds?.() ?? [];
@@ -581,9 +651,9 @@ export class InboundHostLink implements HostLink {
           'No host is connected to the server yet. Message not sent.',
         );
       }
-      return false;
+      return null;
     }
-    return this.sendTo(fallback, surfaceId, event);
+    return to(fallback);
   }
 
   /**
@@ -634,6 +704,12 @@ export class InboundHostLink implements HostLink {
     )
       return true;
     const link = this.linkFor(hostId);
+    if (event.type === 'job.exec_request' && event.runAs && link.protocol < COMMAND_CHAT_PROTOCOL) {
+      // After the caller has recorded what it sent, so the refusal finds it.
+      const refusal = commandRefused(event, this.opts.hostName?.(hostId) ?? hostId);
+      queueMicrotask(() => this.inject(refusal, hostId));
+      return true;
+    }
     if (isInboxEvent(event)) {
       // On disk before anyone is told it was accepted. A throw here means it was
       // not accepted: the caller says so to whoever sent it.
@@ -642,6 +718,7 @@ export class InboundHostLink implements HostLink {
       return true;
     }
     if (link.socket && link.status === 'online') {
+      this.sent(event);
       link.socket.send(encode(event));
       return true;
     }
@@ -677,6 +754,13 @@ export class InboundHostLink implements HostLink {
     this.hostStatusHandlers.add(handler);
     return () => {
       this.hostStatusHandlers.delete(handler);
+    };
+  }
+
+  onHostForgotten(handler: (hostId: string) => void): () => void {
+    this.forgottenHandlers.add(handler);
+    return () => {
+      this.forgottenHandlers.delete(handler);
     };
   }
 
@@ -743,6 +827,7 @@ export class InboundHostLink implements HostLink {
     this.hosts.delete(hostId);
     this.opts.inbox.forget(hostId);
     if (this.lastAttachedHostId === hostId) this.lastAttachedHostId = null;
+    for (const h of this.forgottenHandlers) h(hostId);
     return closed;
   }
 

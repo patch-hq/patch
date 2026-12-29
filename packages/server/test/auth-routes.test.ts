@@ -840,8 +840,8 @@ describe('auth REST routes', () => {
   it('POST /api/auth/account: a missing private key right after bootstrap rethrows as 500 (NO FALLBACK)', async () => {
     const device = generateUserKeypair(() => new Uint8Array(32).fill(105));
     const registry = Registry.load(dir);
-    const broken = overrideRegistry(registry, { getAccountPrivateKey: () => null });
-    const { app } = await makeApp(broken);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValue(null);
+    const { app } = await makeApp(registry);
     try {
       const res = await app.inject({
         method: 'POST',
@@ -908,8 +908,8 @@ describe('auth REST routes', () => {
     const registry = Registry.load(dir);
     bootstrap(registry, user);
     registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'mac', issuedAt: 1 });
-    const broken = overrideRegistry(registry, { getAccountPrivateKey: () => null });
-    const { app } = await makeApp(broken);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValue(null);
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',
@@ -973,11 +973,6 @@ describe('auth REST routes', () => {
     });
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
     const jwt = await surfaceBearer(user, 'srf-revoker');
-    // buildAll only wires `terminateHost` for a real InboundHostLink
-    // (see app.ts); with the InProcessHostLink test double it stays
-    // undefined, so `terminated = deps.terminateHost ? ... : false`
-    // exercises its `false` arm here — the daemon-id-match branch itself
-    // (rather than the surface branch) is what this test targets.
     const { app } = await makeApp(registry);
     try {
       const res = await app.inject({
@@ -1150,9 +1145,7 @@ describe('auth REST routes', () => {
 
 // registerAuthRoutes called directly against a bare Fastify instance (NOT via
 // buildAll) — exercises AuthRoutesDeps fields that buildAll's own production
-// wiring never leaves at their "unset" default: `terminateHost` (buildAll
-// only wires it for a real InboundHostLink, never the test's
-// InProcessHostLink), `terminateSurface` omitted entirely, and
+// wiring never leaves at their "unset" default: `terminateSurface` and
 // `hostLink` omitted entirely (both documented in auth-routes.ts as
 // "optional only so unit tests can exercise the registry side in isolation").
 describe('registerAuthRoutes: direct deps injection (branches buildAll never exercises)', () => {
@@ -1171,7 +1164,7 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('POST /api/auth/revoke: terminateHost IS called when revoking a host id', async () => {
+  it('POST /api/auth/revoke: a host id is removed as a host', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(140));
     const registry = Registry.load(dir);
     bootstrap(registry, user);
@@ -1182,15 +1175,12 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const app = Fastify();
 
     registerCallerAuthority(app, registry);
-    let terminateHostCalls = 0;
+    const removed: string[] = [];
     registerAuthRoutes(app, {
       logger: app.log,
       registry,
       presence: new PresenceTracker(),
-      terminateHost: () => {
-        terminateHostCalls += 1;
-        return true;
-      },
+      removeHost: (hostId) => removed.push(hostId) > 0,
     });
     try {
       const res = await app.inject({
@@ -1200,7 +1190,7 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
         payload: { id: 'daemon-1' },
       });
       expect(res.statusCode).toBe(200);
-      expect(terminateHostCalls).toBe(1);
+      expect(removed).toEqual(['daemon-1']);
     } finally {
       await app.close();
     }
@@ -1222,8 +1212,13 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const app = Fastify();
 
     registerCallerAuthority(app, registry);
-    // No terminateSurface / terminateHost in deps at all.
-    registerAuthRoutes(app, { logger: app.log, registry, presence: new PresenceTracker() });
+    // No terminateSurface in deps at all.
+    registerAuthRoutes(app, {
+      logger: app.log,
+      registry,
+      presence: new PresenceTracker(),
+      removeHost: () => false,
+    });
     try {
       const res = await app.inject({
         method: 'POST',
@@ -1249,7 +1244,12 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
 
     registerCallerAuthority(app, registry);
     // No hostLink in deps at all.
-    registerAuthRoutes(app, { logger: app.log, registry, presence: new PresenceTracker() });
+    registerAuthRoutes(app, {
+      logger: app.log,
+      registry,
+      presence: new PresenceTracker(),
+      removeHost: () => false,
+    });
     try {
       const res = await app.inject({
         method: 'GET',
@@ -1504,8 +1504,8 @@ describe('host registration REST routes: edge cases (current flow)', () => {
 
   it('register/complete: a missing private key rethrows as 500 (NO FALLBACK)', async () => {
     const { registry, jwt } = await bootstrapWithSurface(124);
-    const broken = overrideRegistry(registry, { getAccountPrivateKey: () => null });
-    const { app } = await makeApp(broken);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValue(null);
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',
@@ -1533,14 +1533,8 @@ describe('host registration REST routes: edge cases (current flow)', () => {
     // syntactically-nonempty but cryptographically-invalid key on the FIRST
     // call only (mintDaemonKey's loadUserIdentity() throws on the malformed
     // seed), then heals itself so the retry against the restored slot succeeds.
-    let calls = 0;
-    const flaky = overrideRegistry(registry, {
-      getAccountPrivateKey: () => {
-        calls += 1;
-        return calls === 1 ? 'AA' : registry.getAccountPrivateKey();
-      },
-    });
-    const { app } = await makeApp(flaky);
+    vi.spyOn(registry, 'getAccountPrivateKey').mockReturnValueOnce('AA');
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',

@@ -2,7 +2,13 @@ import React from 'react';
 import { Spinner } from '../../ui/Spinner';
 import { StateChip } from '../../ui/StateChip';
 import { View } from 'react-native';
-import { type ChatEventEntry, isRunning, useChatStore } from '@patch/client';
+import {
+  approvedTooLate,
+  type ChatEventEntry,
+  isRunning,
+  notApprovedWord,
+  useChatStore,
+} from '@patch/client';
 import { space, useTheme } from '../../../lib/theme';
 import { NO_TIMELINE } from '../shared';
 
@@ -30,11 +36,11 @@ export function PermissionOutcome({
   const label =
     resolved === 'approve'
       ? entry.permissionCancelled
-        ? 'Not run: the turn was stopped before your approval arrived'
+        ? approvedTooLate(entry)
         : running
           ? 'Approved, running'
           : 'Approved'
-      : 'Denied';
+      : notApprovedWord(entry);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
       {running ? (

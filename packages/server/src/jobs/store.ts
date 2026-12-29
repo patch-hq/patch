@@ -2,7 +2,7 @@
 //
 // Atomic writes (temp + fsync + rename), in-memory cache, chokidar watcher
 // for external edits (CLI, version control, the cross-chat tool's
-// `patch_job_*` flows that hop through this same interface).
+// `patch jobs …` flows that hop through this same interface).
 //
 // This is the canonical owner of job state for the server; cron scheduler,
 // webhook ingress, and REST routes all consume the same store.
@@ -15,7 +15,9 @@ import { GroupStore } from './webhook/groups.js';
 import { grantedWork, JobGrants } from './grants.js';
 import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
 import type {
+  ChangedBy,
   OutsideAccess,
+  WebhookAddress,
   WebhookAddressPatch,
   WebhookAddressView,
   WebhookGroupView,
@@ -78,6 +80,16 @@ export function addressOf(job: Job | undefined): string | undefined {
 export function groupOf(job: Job | undefined): string | undefined {
   return job?.trigger.type === 'webhook' ? job.trigger.group : undefined;
 }
+
+/** A job as it is kept: the retired time limit, still readable from older files, is not carried. */
+function withoutRetired(job: Job): Job {
+  if (job.timeoutMinutes === undefined) return job;
+  const { timeoutMinutes: _dropped, ...kept } = job;
+  return kept;
+}
+
+/** The watches and subscriptions a chat may hold when it opens another public address for itself. */
+const CHAT_WATCHES_MAX = 20;
 
 export class JobStore implements JobsInterface {
   private readonly jobsDir: string;
@@ -164,7 +176,7 @@ export class JobStore implements JobsInterface {
         this.logger.error({ path, issues: result.error.issues }, 'job: schema rejection, skipping');
         continue;
       }
-      this.cache.set(result.data.id, this.grants.apply(result.data));
+      this.cache.set(result.data.id, this.grants.apply(withoutRetired(result.data)));
     }
     // A job deleted while another server ran takes its grant with it.
     this.grants.keepOnly(readdirSync(this.jobsDir));
@@ -253,22 +265,26 @@ export class JobStore implements JobsInterface {
       );
       return;
     }
-    const job = this.grants.apply(result.data);
+    const job = this.grants.apply(withoutRetired(result.data));
     const existed = this.cache.has(job.id);
     this.cache.set(job.id, job);
     this.emit(existed ? { type: 'updated', job } : { type: 'created', job });
   }
 
   /**
-   * A server from before `restricted` does not load a record that says it, so it would not count
-   * it as a listener and could delete the address, secret and all, with another listener.
+   * A server from before `restricted`, or a job's `disabledTools` or `commandChatId`, does not load a
+   * record that says it, so it would not count it as a listener and could delete the address, secret
+   * and all, with another listener.
    */
-  private keepForOlderServers(restricted: true | undefined, addressId: string | undefined): void {
-    if (restricted && addressId !== undefined) this.addresses.keep(addressId);
+  private keepForOlderServers(unread: boolean, addressId: string | undefined): void {
+    if (unread && addressId !== undefined) this.addresses.keep(addressId);
   }
 
   private writeAtomic(job: Job): void {
-    this.keepForOlderServers(job.restricted, addressOf(job));
+    this.keepForOlderServers(
+      (job.restricted ?? job.disabledTools ?? job.commandChatId) !== undefined,
+      addressOf(job),
+    );
     // Defense-in-depth: id is server-generated as `j_<ulid>` so this should
     // never throw, but assert anyway so a future bug can't open a traversal.
     assertValidJobId(job.id);
@@ -312,7 +328,7 @@ export class JobStore implements JobsInterface {
     return this.cache.get(id) ?? null;
   }
 
-  create(body: JobCreateBody): Job {
+  create(body: JobCreateBody, by: ChangedBy = { person: false }): Job {
     const existing = body.id === undefined ? undefined : this.get(body.id);
     if (existing) return existing;
     // Semantic gate (cron / JSONata) — the SINGLE source of truth shared by
@@ -323,7 +339,7 @@ export class JobStore implements JobsInterface {
     assertRecurrenceCanFire(body.trigger, new Date(now));
     this.assertFollowable(undefined, body.trigger);
     const id = body.id ?? `j_${this.idGenerator()}`;
-    const plan = this.planTrigger(id, body.name, undefined, body.trigger);
+    const plan = this.planTrigger(id, body.name, undefined, body.trigger, by);
     const job: Job = {
       id,
       name: body.name,
@@ -334,13 +350,13 @@ export class JobStore implements JobsInterface {
       action: body.action,
       ...(body.concurrency !== undefined ? { concurrency: body.concurrency } : {}),
       ...(body.queueing !== undefined ? { queueing: body.queueing } : {}),
-      ...(body.timeoutMinutes !== undefined ? { timeoutMinutes: body.timeoutMinutes } : {}),
       ...(body.fireBudget !== undefined ? { fireBudget: body.fireBudget } : {}),
       ...(body.window !== undefined && body.window !== null ? { window: body.window } : {}),
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
-      ...(body.wakeHost !== undefined ? { wakeHost: body.wakeHost } : {}),
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.commandChatId !== undefined ? { commandChatId: body.commandChatId } : {}),
+      ...(body.disabledTools?.length ? { disabledTools: body.disabledTools } : {}),
       // `null` means "use the default" same as omitted, since a brand-new
       // job has no stored override to clear either way (spec/08 § Autonomy
       // prompt).
@@ -357,7 +373,7 @@ export class JobStore implements JobsInterface {
     return job;
   }
 
-  patch(id: string, body: JobPatchBody, by = { person: false }): Job {
+  patch(id: string, body: JobPatchBody, by: ChangedBy = { person: false }): Job {
     const before = this.cache.get(id);
     const { job: next, apply } = this.merge(id, body, by);
     apply();
@@ -381,6 +397,36 @@ export class JobStore implements JobsInterface {
    */
   preview(id: string, body: JobPatchBody): Job {
     return this.merge(id, body, { person: false }, true).job;
+  }
+
+  /**
+   * The account's time zone moved from `from` to `to`: every job whose schedule or run window is
+   * in `from` is in `to` now, and its schedule is registered again. Jobs in any other zone stay.
+   * Not an edit of what a job runs, so a job keeps its outside-access grant. One job at a time, each
+   * written whole, and a job already moved no longer matches, so a move cut short is finished by
+   * running it again. Returns how many jobs moved.
+   */
+  moveZone(from: string, to: string): number {
+    let moved = 0;
+    for (const job of this.list()) {
+      const t = job.trigger;
+      const triggerHere =
+        (t.type === 'cron' && (t.timezone ?? 'UTC') === from) ||
+        (t.type === 'recurrence' && t.timezone === from);
+      const windowHere = job.window?.timezone === from;
+      if (!triggerHere && !windowHere) continue;
+      const next: Job = {
+        ...job,
+        ...(triggerHere ? { trigger: { ...t, timezone: to } as JobTrigger } : {}),
+        ...(windowHere && job.window ? { window: { ...job.window, timezone: to } } : {}),
+        updatedAt: this.nowMs(),
+      };
+      this.writeAtomic(next);
+      this.cache.set(next.id, next);
+      this.emit({ type: 'updated', job: next });
+      moved += 1;
+    }
+    return moved;
   }
 
   // ---- Addresses (spec/08 § Addresses) ------------------------------------
@@ -410,11 +456,14 @@ export class JobStore implements JobsInterface {
   }
 
   /** Change an address; every job on it sees the change. */
-  patchAddress(id: string, patch: WebhookAddressPatch, by = { person: false }): WebhookAddressView {
+  patchAddress(
+    id: string,
+    patch: WebhookAddressPatch,
+    by: ChangedBy = { person: false },
+  ): WebhookAddressView {
     const current = this.addresses.get(id);
     if (!current) throw new JobValidationError(`address not found: ${id}`, 'address');
-    const check = patch.check ?? current.check;
-    this.assertCheckedIfShared(id, check, null);
+    if (patch.check) this.assertCheckedIfShared({ ...current, check: patch.check });
     // Who may send, and the name, which labels what a group's listeners are told, outside the mark.
     const reaches = (a: typeof current): unknown => [a.name, a.check, a.secret, a.handshake];
     const before = structuredClone(reaches(current));
@@ -423,18 +472,24 @@ export class JobStore implements JobsInterface {
     return { ...next, jobCount: this.listenersOn(id) };
   }
 
-  /** An address with no check lets any request fire its jobs, so it can have only one. */
+  /** Everything an address's requests reach, by itself and through its groups. */
+  private reachedBy({ id, groups = [] }: Pick<WebhookAddress, 'id' | 'groups'>) {
+    return [
+      ...this.jobsOnAddress(id),
+      ...groups.flatMap((g) => this.jobsOnGroup(g)),
+      ...this.subscriptions.onAddress(id, groups),
+    ];
+  }
+
+  /** An address with no check lets any request fire what it reaches, so that can be only one, `joining` included. */
   private assertCheckedIfShared(
-    addressId: string,
-    check: { type: string },
-    joining: string | null,
+    address: Pick<WebhookAddress, 'id' | 'groups' | 'check'>,
+    joining?: string,
   ): void {
-    if (check.type !== 'none') return;
-    const others =
-      this.jobsOnAddress(addressId).filter((j) => j.id !== joining).length +
-      this.subscriptions.onAddress(addressId).filter((s) => s.id !== joining).length;
-    const total = others + (joining === null ? 0 : 1);
-    if (total > 1) {
+    if (address.check.type !== 'none') return;
+    const reached = new Set(this.reachedBy(address).map((l) => l.id));
+    if (joining !== undefined) reached.add(joining);
+    if (reached.size > 1) {
       throw new JobValidationError(
         'an address with no check can have only one job, or every request would fire all of them: add a check to the address first',
         'trigger.address',
@@ -449,23 +504,22 @@ export class JobStore implements JobsInterface {
     this.addresses.delete(addressId);
   }
 
-  createStandaloneAddress(input: NewAddress, by = { person: false }): WebhookAddressView {
+  createStandaloneAddress(
+    input: NewAddress,
+    by: ChangedBy = { person: false },
+  ): WebhookAddressView {
     for (const g of input.groups ?? []) {
       if (!this.groups.get(g)) throw new JobValidationError(`group not found: ${g}`, 'groups');
     }
-    const a = this.addresses.create({ ...input, standalone: true });
+    this.assertCheckedIfShared(input);
+    const a = this.addresses.create({ ...input, standalone: true }, by);
     if (!by.person) for (const g of input.groups ?? []) this.dropGrantsOnGroup(g);
     return { ...a, jobCount: 0 };
   }
 
   /** Drops the grant of everything an address's requests reach. */
   private dropGrantsOnAddress(id: string): void {
-    const groups = this.addresses.get(id)?.groups ?? [];
-    this.dropGrants([
-      ...this.jobsOnAddress(id),
-      ...groups.flatMap((g) => this.jobsOnGroup(g)),
-      ...this.subscriptions.onAddress(id, groups),
-    ]);
+    this.dropGrants(this.reachedBy(this.addresses.get(id) ?? { id }));
   }
 
   /** Drops the grant of everything listening on a group, when more can now reach it. */
@@ -501,7 +555,7 @@ export class JobStore implements JobsInterface {
     id: string,
     secret: string,
     keepOldUntil: number | null,
-    by = { person: false },
+    by: ChangedBy = { person: false },
   ): WebhookAddressView {
     if (!this.addresses.get(id))
       throw new JobValidationError(`address not found: ${id}`, 'address');
@@ -603,16 +657,20 @@ export class JobStore implements JobsInterface {
     this.groups.delete(id);
   }
 
-  addToGroup(id: string, addressIds: string[], by = { person: false }): WebhookGroupView {
-    const members = new Set(this.getGroup(id)?.addresses);
-    const widens = addressIds.some((a) => !members.has(a));
+  addToGroup(
+    id: string,
+    addressIds: string[],
+    by: ChangedBy = { person: false },
+  ): WebhookGroupView {
     if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
     this.checkAddresses(addressIds);
-    for (const aid of addressIds) {
-      const a = this.addresses.get(aid)!;
-      if (!a.groups?.includes(id)) this.addresses.setGroups(aid, [...(a.groups ?? []), id]);
-    }
-    if (!by.person && widens) this.dropGrantsOnGroup(id);
+    const joining = addressIds
+      .map((aid) => this.addresses.get(aid)!)
+      .filter((a) => !a.groups?.includes(id))
+      .map((a) => ({ ...a, groups: [...(a.groups ?? []), id] }));
+    for (const a of joining) this.assertCheckedIfShared(a);
+    for (const a of joining) this.addresses.setGroups(a.id, a.groups);
+    if (!by.person && joining.length > 0) this.dropGrantsOnGroup(id);
     return this.groupView(id);
   }
 
@@ -649,13 +707,21 @@ export class JobStore implements JobsInterface {
       expiresAt?: number | undefined;
       restricted?: true | undefined;
     },
+    by: ChangedBy = { person: false },
   ): Subscription {
     if (rest.filter !== null) assertValidJobBody({ filter: rest.filter });
     const id = `j_${this.idGenerator()}`;
-    const plan = this.planTrigger(id, rest.line, undefined, trigger);
+    const plan = this.planTrigger(id, rest.line, undefined, trigger, by);
     const target = plan.trigger.type === 'webhook' ? webhookTarget(plan.trigger) : null;
     if (target === null)
       throw new JobValidationError('a subscription listens on a webhook or a group', 'trigger');
+    const opensAddress = target.kind === 'address' && !this.addresses.get(target.id);
+    if (opensAddress && this.subscriptions.ofChat(chatId).length >= CHAT_WATCHES_MAX) {
+      throw new JobValidationError(
+        `This chat already has ${CHAT_WATCHES_MAX} webhook watches and subscriptions. End one with patch_watch_webhook_cancel or patch_unsubscribe before watching a new webhook.`,
+        'trigger',
+      );
+    }
     plan.apply();
     const sub: Subscription = {
       id,
@@ -667,7 +733,7 @@ export class JobStore implements JobsInterface {
       ...(rest.expiresAt !== undefined ? { expiresAt: rest.expiresAt } : {}),
       createdAt: this.nowMs(),
     };
-    this.keepForOlderServers(sub.restricted, sub.address);
+    this.keepForOlderServers(sub.restricted === true, sub.address);
     this.subscriptions.put(sub);
     return sub;
   }
@@ -675,7 +741,7 @@ export class JobStore implements JobsInterface {
   resubscribe(
     sub: Subscription,
     change: { filter?: string; line?: string; restricted?: true | undefined },
-    by = { person: false },
+    by: ChangedBy = { person: false },
   ): Subscription {
     if (change.filter !== undefined) assertValidJobBody({ filter: change.filter });
     const next = {
@@ -687,7 +753,7 @@ export class JobStore implements JobsInterface {
     if (!by.person && (next.filter !== sub.filter || next.line !== sub.line)) {
       delete next.outsideAccess;
     }
-    this.keepForOlderServers(next.restricted, next.address);
+    this.keepForOlderServers(next.restricted === true, next.address);
     this.subscriptions.put(next);
     return next;
   }
@@ -739,7 +805,7 @@ export class JobStore implements JobsInterface {
     jobName: string,
     existing: Job | undefined,
     input: JobTriggerInput | undefined,
-    by = { person: false },
+    by: ChangedBy = { person: false },
     dry = false,
   ): { trigger: JobTrigger; apply: () => void } {
     const none = (trigger: JobTrigger): { trigger: JobTrigger; apply: () => void } => ({
@@ -761,13 +827,18 @@ export class JobStore implements JobsInterface {
         if (!this.groups.get(target.id)) {
           throw new JobValidationError(`group not found: ${target.id}`, 'trigger.group');
         }
+        if (!existing || groupOf(existing) !== target.id) {
+          for (const a of this.addresses.list())
+            if (a.groups?.includes(target.id)) this.assertCheckedIfShared(a, jobId);
+        }
         return none({ type: 'webhook', group: target.id, ...path });
       }
       const address = this.addresses.get(target.id);
       if (!address) {
         throw new JobValidationError(`address not found: ${target.id}`, 'trigger.address');
       }
-      this.assertCheckedIfShared(address.id, address.check, jobId);
+      if (!existing || addressOf(existing) !== address.id)
+        this.assertCheckedIfShared(address, jobId);
       return none({ type: 'webhook', address: address.id, ...path });
     }
     // Settings for an address. With a name it is a new address, which the job
@@ -810,14 +881,17 @@ export class JobStore implements JobsInterface {
       trigger: { type: 'webhook', address: id, ...path },
       apply: () => {
         if (dry) return;
-        this.addresses.create({
-          id,
-          name: input.addressName ?? jobName,
-          ...(input.preset !== undefined ? { preset: input.preset } : {}),
-          ...(input.secret !== undefined ? { secret: input.secret } : {}),
-          check: input.check,
-          ...(input.handshake !== undefined ? { handshake: input.handshake } : {}),
-        });
+        this.addresses.create(
+          {
+            id,
+            name: input.addressName ?? jobName,
+            ...(input.preset !== undefined ? { preset: input.preset } : {}),
+            ...(input.secret !== undefined ? { secret: input.secret } : {}),
+            check: input.check,
+            ...(input.handshake !== undefined ? { handshake: input.handshake } : {}),
+          },
+          by,
+        );
       },
     };
   }
@@ -851,7 +925,7 @@ export class JobStore implements JobsInterface {
   private merge(
     id: string,
     body: JobPatchBody,
-    by: { person: boolean },
+    by: ChangedBy,
     dry = false,
   ): { job: Job; apply: () => void } {
     const existing = this.cache.get(id);
@@ -876,7 +950,6 @@ export class JobStore implements JobsInterface {
       ...(body.filter !== undefined ? { filter: body.filter } : {}),
       ...(body.action !== undefined ? { action: body.action } : {}),
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
-      ...(body.wakeHost !== undefined ? { wakeHost: body.wakeHost } : {}),
       // Put away / brought back (spec/08 § Archived jobs). Written on its own
       // — it never touches `enabled`, so un-archiving restores the job exactly
       // as it was rather than guessing whether it should now run.
@@ -886,6 +959,12 @@ export class JobStore implements JobsInterface {
       // string-field semantics, no separate null-to-clear convention.
       ...(body.group !== undefined ? { group: body.group } : {}),
       ...(body.restricted ? { restricted: true as const } : {}),
+      ...(body.commandChatId !== undefined ? { commandChatId: body.commandChatId } : {}),
+      ...(body.disabledTools?.length
+        ? {
+            disabledTools: [...new Set([...(existing.disabledTools ?? []), ...body.disabledTools])],
+          }
+        : {}),
       ...(body.autonomyPrompt !== undefined && body.autonomyPrompt !== null
         ? { autonomyPrompt: body.autonomyPrompt }
         : {}),
@@ -895,8 +974,8 @@ export class JobStore implements JobsInterface {
     // § Concurrency); omitting the key leaves whatever the job already has.
     if (body.concurrency === null) delete next.concurrency;
     else if (body.concurrency !== undefined) next.concurrency = body.concurrency;
-    if (body.timeoutMinutes === null) delete next.timeoutMinutes;
-    else if (body.timeoutMinutes !== undefined) next.timeoutMinutes = body.timeoutMinutes;
+    // Retired: a time limit is accepted from an older app and ignored, and one already saved goes.
+    delete next.timeoutMinutes;
     if (body.fireBudget === null) delete next.fireBudget;
     else if (body.fireBudget !== undefined) next.fireBudget = body.fireBudget;
     // A job the server switched off keeps its problem until its trigger is rewritten,

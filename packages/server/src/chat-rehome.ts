@@ -4,7 +4,7 @@
 // was already on its way to the record has landed, the server knows where the new host numbers from, and says
 // so in `chat.moved` to both hosts. What the old host was still owed for the chat goes to the new one.
 
-import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { ChatInputSource, ChatStateEvent, WireEvent } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import type { HostIngest } from './host-ingest.js';
 import type { HostLink } from './host-link.js';
@@ -26,13 +26,15 @@ export interface ChatMove {
   toHostId: string;
   /** Where it runs on the new host; absent is that host's default, which a chat with a row cannot have. */
   folder?: string;
-  /** What the user approved to say to the chat on its new host. */
+  /** What to say to the chat on its new host. */
   message?: string;
+  /** The chat whose agent says it; absent when the user does. */
+  source?: ChatInputSource | undefined;
 }
 
 /** A chat with no row yet is only told where to start: its first host announces it. */
 export async function rehomeChat(deps: ChatRehomeDeps, move: ChatMove): Promise<void> {
-  const { chatId, toHostId, folder, message } = move;
+  const { chatId, toHostId, folder, message, source } = move;
   const row = await deps.chatState.open(chatId);
   const fromHostId = row?.hostId;
   // A repeat of a move that is done changes nothing.
@@ -52,6 +54,10 @@ export async function rehomeChat(deps: ChatRehomeDeps, move: ChatMove): Promise<
     ...(folder !== undefined ? { folder } : {}),
     // The branch the chat is on goes with it: the new host would otherwise write on the main branch.
     ...(row ? { track: { branches: row.branches, activeBranchId: row.activeBranchId } } : {}),
+    // As do its switched-off tools. A host it stays on holds its own list.
+    ...(row?.disabledTools !== undefined && row.hostId !== toHostId
+      ? { disabledTools: row.disabledTools }
+      : {}),
   };
   for (const hostId of new Set([fromHostId, toHostId])) {
     if (hostId !== undefined) deps.hostLink.sendTo(hostId, SERVER_SURFACE, moved);
@@ -64,7 +70,13 @@ export async function rehomeChat(deps: ChatRehomeDeps, move: ChatMove): Promise<
     deps.hostLink.sendTo(
       toHostId,
       SERVER_SURFACE,
-      { type: 'chat.input', chatId, message, localId: deps.idGenerator() },
+      {
+        type: 'chat.input',
+        chatId,
+        message,
+        localId: deps.idGenerator(),
+        ...(source === undefined ? {} : { origin: 'machine', source }),
+      },
       { direct: true },
     );
   }

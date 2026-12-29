@@ -32,8 +32,13 @@
 // runner: `in {line}`, `end`, `kill {signal}`. To the host it sends one frame,
 // `more`, meaning there is more on disk to read (out.jsonl grew, or exit.json
 // now exists).
+//
+// Any process of this user can open the socket, so the first frame has to be
+// `host {key}` with the key the spawn spec brought; without it the connection
+// is dropped.
 
 import { spawn } from 'node:child_process';
+import { timingSafeEqual } from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -55,6 +60,9 @@ export interface RunnerSpawnSpec {
   env: Record<string, string | undefined>;
 }
 
+/** What the runner is sent on stdin: the agent to start, and what its host will say to be known (`hostKey`). */
+export type RunnerStart = RunnerSpawnSpec & { hostKey: string };
+
 export const RUNNER_SOCKET = 's';
 export const RUNNER_OUT = 'out.jsonl';
 export const RUNNER_IN = 'in.jsonl';
@@ -68,8 +76,9 @@ export const RUNNER_INFO = 'runner.json';
  * 3 keeps claude's stdin open after a result, so one runner serves a chat's
  * process for its whole life; an older runner ends with its first result, which
  * a host sees as an ordinary exit. Runners that predate the field speak protocol 1.
+ * Protocol 4 takes frames only from a host that gives its key.
  */
-export const RUNNER_PROTOCOL = 3;
+export const RUNNER_PROTOCOL = 4;
 
 /** The one line a runner writes to stdout, once its socket is up. */
 export const RUNNER_READY = 'ready';
@@ -95,7 +104,9 @@ async function readStdin(): Promise<string> {
 }
 
 export async function runTurnRunner(dir: string): Promise<void> {
-  const spec = JSON.parse(await readStdin()) as RunnerSpawnSpec;
+  const { hostKey, ...spec } = JSON.parse(await readStdin()) as RunnerStart;
+  if (!hostKey) throw new Error('the runner was started without the key its host is known by');
+  const ours = Buffer.from(hostKey);
   const log = (msg: string): void => {
     process.stderr.write(`${new Date().toISOString()} turn-runner ${process.pid}: ${msg}\n`);
   };
@@ -205,7 +216,6 @@ export async function runTurnRunner(dir: string): Promise<void> {
   });
 
   const server = createServer((sock) => {
-    clients.add(sock);
     let buf = '';
     sock.setEncoding('utf8');
     sock.on('data', (chunk: string) => {
@@ -215,14 +225,25 @@ export async function runTurnRunner(dir: string): Promise<void> {
         const raw = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
         nl = buf.indexOf('\n');
-        let frame: { t?: string; line?: string; signal?: NodeJS.Signals };
+        let frame: { t?: string; key?: string; line?: string; signal?: NodeJS.Signals };
         try {
           frame = JSON.parse(raw) as typeof frame;
         } catch {
-          log(`dropping unreadable frame from host: ${raw.slice(0, 200)}`);
+          log(`dropping an unreadable frame: ${raw.slice(0, 200)}`);
           continue;
         }
-        if (frame.t === 'in' && typeof frame.line === 'string') {
+        if (!clients.has(sock)) {
+          const key = Buffer.from(String(frame.key));
+          const same = key.length === ours.length && timingSafeEqual(key, ours);
+          if (frame.t !== 'host' || !same) {
+            log('dropping a connection that is not from the host');
+            sock.destroy();
+            return;
+          }
+          clients.add(sock);
+          // What was written before now it was not told of.
+          send(sock, RUNNER_MORE);
+        } else if (frame.t === 'in' && typeof frame.line === 'string') {
           writeIn(frame.line);
         } else if (frame.t === 'end') {
           endStdin();

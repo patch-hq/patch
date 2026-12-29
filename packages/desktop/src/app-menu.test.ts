@@ -6,7 +6,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAppMenuTemplate } from './app-menu';
 
-const deps = { openExternal: () => {}, switchServer: () => {}, reportProblem: () => {} };
+const deps = {
+  devTools: false,
+  openExternal: () => {},
+  switchServer: () => {},
+  reportProblem: () => {},
+};
 
 function roles(template: ReturnType<typeof buildAppMenuTemplate>, label: string): string[] {
   const menu = template.find((m) => m.label === label);
@@ -19,6 +24,13 @@ test('View carries both reload and force reload', () => {
   const view = roles(buildAppMenuTemplate('Patch', deps), 'View');
   assert.ok(view.includes('reload'), 'no Reload — the app cannot re-fetch its own UI');
   assert.ok(view.includes('forceReload'), 'no Force Reload');
+});
+
+test('the developer tools are there only when asked for', () => {
+  for (const devTools of [true, false]) {
+    const view = roles(buildAppMenuTemplate('Patch', { ...deps, devTools }), 'View');
+    assert.equal(view.includes('toggleDevTools'), devTools);
+  }
 });
 
 test('Edit keeps the clipboard roles a custom menu would otherwise drop', () => {

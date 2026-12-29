@@ -5,7 +5,7 @@
 // forward; an event seen twice (a reattached host replays the agent's output)
 // is a no-op the second time.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
@@ -63,6 +63,8 @@ export interface LedgerEntry extends SessionMessage {
   turn: TurnMeta;
   /** The provider's output showed it took the message, so its saved session holds the turn (`sessionHolds`). */
   took?: true;
+  /** What it was called on its earlier goes: the provider's session may still hold those copies. */
+  pastUuids?: string[];
 }
 
 /**
@@ -104,7 +106,7 @@ export const KEPT_FINISHED = 100;
 /** A name no two chats' messages can clash over, stable across hosts. */
 const UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 
-/** RFC 4122 version 5: the same localId always names the same message to the provider. */
+/** RFC 4122 version 5: what a message is called on its first go, the same whichever host sends it. */
 export function messageUuid(localId: string): string {
   const hash = createHash('sha1')
     .update(Buffer.from(UUID_NAMESPACE.replaceAll('-', ''), 'hex'))
@@ -132,6 +134,15 @@ export function anyLedgerOwes(chatDir: string): boolean {
 interface LedgerFile {
   branchId: string;
   entries: LedgerEntry[];
+}
+
+/** A provider skips a message whose uuid its session already holds, so one that was begun goes again under a new one. */
+function owedAgain(entry: LedgerEntry): void {
+  if (RANK[entry.state] >= RANK.started) {
+    entry.pastUuids = [...(entry.pastUuids ?? []), entry.uuid];
+    entry.uuid = randomUUID();
+  }
+  entry.state = 'accepted';
 }
 
 const readFile = (path: string): LedgerFile => JSON.parse(readFileSync(path, 'utf8')) as LedgerFile;
@@ -191,7 +202,7 @@ export class Ledger {
     if (entry === undefined) return undefined;
     this.entries = this.entries.filter((e) => e !== entry);
     const first = this.entries.findIndex((e) => RANK[e.state] < RANK.completed);
-    entry.state = 'accepted';
+    owedAgain(entry);
     this.entries.splice(first < 0 ? this.entries.length : first, 0, entry);
     this.save();
     return entry;
@@ -217,17 +228,18 @@ export class Ledger {
     if (back.length === 0) return;
     this.entries = this.entries.filter((e) => !back.includes(e));
     const first = this.entries.findIndex((e) => RANK[e.state] < RANK.completed);
-    for (const e of back) e.state = 'accepted';
+    back.forEach(owedAgain);
     this.entries.splice(first < 0 ? this.entries.length : first, 0, ...back);
     this.save();
   }
 
-  /** Change what a message not yet begun says, and what it was sent as. */
-  rewrite(uuid: string, content: string, asked?: TurnMeta['asked']): void {
+  /** Change what a message not yet begun says, and what it was sent as. This can restrict it and never frees it. */
+  rewrite(uuid: string, content: string, asked?: TurnMeta['asked'], restricted?: boolean): void {
     const entry = this.entries.find((e) => e.uuid === uuid);
     if (entry === undefined || RANK[entry.state] >= RANK.started) return;
     entry.content = content;
     if (asked !== undefined) entry.turn = { ...entry.turn, asked };
+    if (restricted) entry.turn = { ...entry.turn, restricted: true };
     this.save();
   }
 

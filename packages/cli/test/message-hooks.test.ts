@@ -174,7 +174,7 @@ test('message-hooks delete <id>: DELETE /api/hooks/:id', async () => {
       return { status: 204, body: undefined };
     },
     async (env) => {
-      const r = await runCli(['message-hooks', 'delete', 'hook_1'], env);
+      const r = await runCli(['message-hooks', 'delete', 'hook_1', '--yes'], env);
       assert.equal(r.code, 0, `stderr=${r.stderr}`);
       assert.ok(hits.includes('DELETE /api/hooks/hook_1'));
     },

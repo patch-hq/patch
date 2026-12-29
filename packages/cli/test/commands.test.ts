@@ -95,6 +95,57 @@ test('chats list (no --json): human output', async () => {
   );
 });
 
+test('a chat’s name reaches the terminal with its control characters marked, and as JSON escaped', async () => {
+  const name = 'a\u001b]52;c;cm0=\u0007\u009b2J';
+  await withSetup(
+    () => ({
+      status: 200,
+      body: { chats: [{ chatId: '01M3N32N9T7V75JCV7XHY9NRHM', status: 'active', name }] },
+    }),
+    async (env) => {
+      const shown = await runCli(['chats', 'list'], env);
+      assert.match(shown.stdout, /a‹U\+001B›\]52;c;cm0=‹U\+0007›‹U\+009B›2J/);
+      const json = await runCli(['chats', 'list', '--json'], env);
+      for (const { stdout } of [shown, json])
+        assert.doesNotMatch(stdout, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+      assert.equal(JSON.parse(json.stdout).chats[0].name, name);
+    },
+  );
+});
+
+test('what is not easily undone needs a yes, and with no terminal to ask on that is --yes', async () => {
+  const wrote: string[] = [];
+  await withSetup(
+    (req) => {
+      if (req.method !== 'GET') wrote.push(req.url);
+      const hosts = [{ hostId: 'd1', hostName: 'mac', online: true }];
+      return { status: 200, body: { hosts, secrets: {} } };
+    },
+    async (env) => {
+      const commands = [
+        ['hosts', 'remove', '--host', 'mac'],
+        ['surfaces', 'revoke', 's1'],
+        ['keys', 'revoke', 'groq'],
+        ['accounts', 'disconnect', 'claude-code', 'a1'],
+        ['accounts', 'remove', 'claude-code', 'a1'],
+        ['accounts', 'acp', 'remove', 'gemini', 'a1', '--json'],
+        ['jobs', 'delete', 'j1'],
+        ['message-hooks', 'delete', 'h1'],
+        ['memories', 'remove', 'm1'],
+      ];
+      for (const command of commands) {
+        const refused = await runCli(command, env);
+        assert.equal(refused.code, 1, command.join(' '));
+        assert.match(refused.stderr + refused.stdout, /--yes/);
+      }
+      assert.deepEqual(wrote, []);
+      for (const command of commands)
+        assert.equal((await runCli([...command, '--yes'], env)).code, 0, command.join(' '));
+      assert.equal(wrote.length, commands.length);
+    },
+  );
+});
+
 test('chats list: host id shown when the server returns one', async () => {
   await withSetup(
     () => ({
@@ -432,7 +483,10 @@ test('bearerToken: a credential whose exp is this very second is expired, as the
     const payload = Buffer.from(JSON.stringify({ exp })).toString('base64url');
     writeFileSync(join(dir, 'credential.jwt'), `aGVhZA.${payload}.c2ln\n`, { mode: 0o600 });
     t.mock.method(Date, 'now', () => exp * 1000);
-    assert.throws(() => bearerToken(), CredentialExpiredError);
+    assert.throws(
+      () => bearerToken({ inChat: false, serverUrl: 'http://127.0.0.1' }),
+      CredentialExpiredError,
+    );
   } finally {
     if (prev === undefined) delete process.env['PATCH_HOME'];
     else process.env['PATCH_HOME'] = prev;
@@ -1133,7 +1187,7 @@ test('activity --json: over the host socket it asks /internal/activity as the ca
     writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
     assert.notEqual(bad.code, 0);
-    assert.match(bad.stdout, /needs PATCH_CHAT_BEARER/);
+    assert.match(bad.stdout, /PATCH_CHAT_BEARER/);
   } finally {
     await new Promise<void>((ok) => server.close(() => ok()));
     rmSync(dir, { recursive: true, force: true });
@@ -1258,14 +1312,12 @@ test('chats list, threads list, list and doctor over the host socket read the se
   });
   await new Promise<void>((ok) => server.listen(sock, ok));
   try {
-    // A terminal, not a chat: no PATCH_CHAT_BEARER, and none is needed.
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
+      PATCH_CHAT_BEARER: 'chat.c1.mac',
     };
-    writeFileSync(join(dir, 'local.key'), 'k');
-    delete env['PATCH_CHAT_BEARER'];
 
     const threads = await runCli(['threads', 'list'], env);
     assert.equal(threads.code, 0, `stderr=${threads.stderr}`);
@@ -1291,6 +1343,7 @@ test('chats list, threads list, list and doctor over the host socket read the se
   }
 });
 
+// Under a chat's agent there is no plain terminal to run it from.
 test('chats list --json: over the host socket it works from a plain terminal, with no calling chat', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'patch-cli-list-'));
   writeFileSync(join(dir, 'machine.json'), JSON.stringify({ serverUrl: 'http://127.0.0.1:1' }));

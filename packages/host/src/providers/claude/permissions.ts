@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, resolve, sep } from 'node:path';
 import { patchHomeFrom } from '../../config.js';
 import { reachesHostKeys } from '../../keyGuard.js';
@@ -17,7 +17,7 @@ import { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
  * cron/hooks, so an in-session cron has nothing to fire it. Leaving them visible
  * is a trap: the model is trained to reach for `CronCreate`, "schedules" a
  * reminder, and nothing ever fires. Patch owns durable scheduling via
- * `patch_wake_me` (self-wake, spec/02) and `patch_job_*` (jobs, spec/08).
+ * `patch_wake_me` (self-wake, spec/02) and `patch jobs …` (jobs, spec/08).
  *
  * `SendMessage` and `ListAgents` assume a resident multi-agent "team" the SDK's
  * own harness tracks in-process — the host runs one chat as one `query()` per
@@ -106,12 +106,11 @@ export function detachRefusalHooks(): HookCallbackMatcher[] {
 }
 
 /**
- * Refuses a call that reaches the host's own keys, from any tool (spec/10 § The authority of a turn). A
- * PreToolUse hook, so it holds under every permission mode. `only` answers, per call, the folders of the
- * Patch home a restricted run may name, or undefined while the run is not restricted.
+ * Refuses a call that reaches the host's own keys or changes what it acts on, from any tool (spec/10 § The
+ * authority of a turn). A PreToolUse hook, so it holds under every permission mode.
  */
 export function hostKeyHooks(
-  only?: () => string[] | undefined,
+  { patchHomeOnly: only, configDir: own }: Pick<SdkRunOptions, 'patchHomeOnly' | 'configDir'>,
   patchHome = patchHomeFrom(process.env),
 ): HookCallbackMatcher[] {
   return [
@@ -119,7 +118,7 @@ export function hostKeyHooks(
       hooks: [
         async (input) => {
           const call = input as { tool_name: string; tool_input: unknown; cwd: string };
-          const guard = { patchHome, cwd: call.cwd, only: only?.() };
+          const guard = { patchHome, cwd: call.cwd, only, own };
           return reachesHostKeys(call.tool_name, call.tool_input, guard)
             ? {
                 hookSpecificOutput: {
@@ -196,19 +195,45 @@ export function disallowedToolsFor(opts: SdkRunOptions): string[] {
 /** `patch_watch` as Claude Code names it. It runs a shell command, so it is asked about as one. */
 export const WATCH_TOOL = 'mcp__patch__patch_watch';
 
+/** Whether an allow rule in one of Claude Code's settings files covers `patch_watch`. One that cannot be read may. */
+function ruleAllowsWatch(settingsFiles: string[]): boolean {
+  const covers = (rule: string): boolean =>
+    rule === 'mcp__patch' ||
+    (/^mcp__patch__[\w*-]+$/.test(rule) &&
+      new RegExp(`^${rule.replace(/\*+/g, '.*')}$`).test(WATCH_TOOL));
+  return settingsFiles.some((file) => {
+    if (!existsSync(file)) return false;
+    try {
+      const { permissions } = JSON.parse(readFileSync(file, 'utf8')) as {
+        permissions?: { allow?: string[] };
+      };
+      return permissions?.allow?.some(covers) ?? false;
+    } catch {
+      return true;
+    }
+  });
+}
+
 /**
- * Sends every `patch_watch` call to `canUseTool` in the modes that ask before a command, over any
- * standing allow rule for the tool. A PreToolUse hook's `ask` is what outranks those rules.
+ * Sends a `patch_watch` call to `canUseTool`, over any standing allow rule for the tool: every call in the
+ * modes that ask before a command, and in auto one that such a rule would let past the classifier. Claude
+ * Code drops a rule that allows any Bash command in auto, and not one for this tool. A PreToolUse hook's
+ * `ask` is what outranks the rules, and nothing sends the call back to the classifier.
  */
 export function watchAskHooks(
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
+  settingsFiles: () => string[],
 ): HookCallbackMatcher[] {
+  const asks = (mode: ReturnType<typeof currentMode>): boolean =>
+    mode === 'default' ||
+    mode === 'acceptEdits' ||
+    (mode === 'auto' && ruleAllowsWatch(settingsFiles()));
   return [
     {
       matcher: `^${WATCH_TOOL}$`,
       hooks: [
         async () =>
-          currentMode() === 'default' || currentMode() === 'acceptEdits'
+          asks(currentMode())
             ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
             : {},
       ],
@@ -222,11 +247,10 @@ function watchAsBash(input: Record<string, unknown>): {
   args: Record<string, unknown>;
   description: string;
 } {
-  const where = typeof input['cwd'] === 'string' ? ` in ${input['cwd']}` : '';
   return {
     tool: 'Bash',
-    args: { command: input['command'] },
-    description: `Watch in the background${where}: ${String(input['description'])}`,
+    args: { ...input, rerunOnReboot: input['rerunOnReboot'] ?? true },
+    description: 'Watch in the background',
   };
 }
 
@@ -253,6 +277,9 @@ export function buildCanUseTool(
             tool: toolName,
             args: input,
             ...(sdkCtx.description !== undefined ? { description: sdkCtx.description } : {}),
+            ...(sdkCtx.description !== undefined && sdkCtx.description === input['description']
+              ? { agentWords: true as const }
+              : {}),
           }),
       ...(sdkCtx.decisionReason ? { decisionReason: sdkCtx.decisionReason } : {}),
     });

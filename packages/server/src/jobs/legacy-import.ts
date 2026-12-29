@@ -93,6 +93,7 @@ function pending(e: OldPending, state: 'queued' | 'waiting_host'): LiveFire {
           chatId: e.chatId,
           localId: e.localId,
           message: ev.type === 'chat.input' ? ev.message : (ev.prompt ?? ''),
+          // A webhook's text with no mark gets one, and is put inside it, as it is sent (`withWebhookMark`).
           source: (ev.source ?? { kind: 'job', jobId: e.jobId }) as JobSource,
           ...(ev.type === 'chat.spawn_request'
             ? {
@@ -273,7 +274,7 @@ export function readLegacyFires(dataDir: string, logger: Logger, now: number): L
 
 /**
  * Webhook deliveries the old outbox was still holding go to the message queue, which
- * keeps them from now on; the directory is renamed `.migrated`.
+ * keeps them from now on, restricted as any delivery is; the directory is renamed `.migrated`.
  */
 export function importWebhookOutbox(
   dataDir: string,
@@ -282,14 +283,14 @@ export function importWebhookOutbox(
 ): void {
   const dir = join(dataDir, 'subscription-outbox');
   if (!existsSync(dir) || existsSync(`${dir}.migrated`)) return;
-  const entries = new FireDir<{ hostId: string | null; event: WireEvent }>(
+  const entries = new FireDir<{ hostId: string | null; event: ChatInputEvent }>(
     dir,
     logger,
     'old webhook delivery',
     'warn',
   ).list();
   for (const { entry } of entries) {
-    if (entry.hostId === null || !send(entry.hostId, entry.event)) {
+    if (entry.hostId === null || !send(entry.hostId, { ...entry.event, restricted: true })) {
       logger.error(
         { hostId: entry.hostId },
         'webhook: an old held delivery could not be handed on',

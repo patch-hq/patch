@@ -5,16 +5,23 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
 
 0. **Tests** (`.github/workflows/test.yml`) split the gate (`scripts/verify.mjs`)
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
-   cheap layers plus the unit, contract and integration suites of the packages
-   its diff can reach (all of them if it touches anything outside the packages
-   but docs), and is merged, rebased onto main, as soon as that is green: no
-   other run is needed. To run the browser layer on a branch before it merges,
+   cheap layers plus the unit, contract and integration tests its diff can
+   affect (`scripts/affected-tests.mjs` follows the imports; a change to what
+   every test runs on, such as the lockfile, runs them all) and the browser tests it adds or
+   changes, a few of them three times over to catch one that passes only sometimes. It compiles the phone's
+   Kotlin and runs its JVM tests and the release lint when the diff can reach them, builds the
+   Linux desktop app and checks that it starts and is within its size when the diff changes how
+   that app is packaged, and is merged,
+   rebased onto main, as soon as that is green: no
+   other run is needed. Pull requests, and the browser runs below, share 14 of the account's 20 runners and
+   take turns on them (`PR_LANES`), each job joining the shortest queue, so a release never waits behind them all.
+   To run the browser layer on a branch before it merges,
    `gh workflow run test.yml --ref <branch>` runs that layer alone (`-f
 scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    first run the same way, once GitHub has a Mac free.
    There is no merge queue. Every push to `main` runs the whole gate, inside
-   its release run (step 1): every package, the browser layer, and the desktop
-   app's first run on a Mac. Main's runs queue, and only the newest waiting
+   its release run (step 1): every package and the browser layer. The desktop
+   app's first run on a Mac is part of the Mac app's own run. Main's runs queue, and only the newest waiting
    push is kept, so one run covers everything merged while the last one ran; a
    commit skipped that way is superseded and not released.
    A red main stops releases, not merges, until a fix lands.
@@ -27,21 +34,27 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
 1. **GitHub Actions** (`.github/workflows/release.yml`) starts on each push to
    main and runs that commit's tests (test.yml) and its builds side by side, so
    a release does not wait for the tests to finish before building, and is never
-   signed, published or deployed until they pass; releases are one at a time,
+   published or deployed until they pass, nor signed with the release key; releases are one at a time,
    and those that queue meanwhile collapse into one for the newest commit: the
    server and web release, the Linux and macOS hosts, the Linux desktop app, the
    APK and the phone's over-the-air update. When all of it
    builds, one job signs the lot with the project release key and publishes it
    as the prerelease `dev-<version>` (spec/11 § Release verification), onto
    the tag `.github/workflows/tag.yml` pushed as the commit landed. That job
-   is the only one that can write to the repository or see the release keys,
-   and it installs no dependencies.
+   is the only one that sees the release keys, and it installs no dependencies.
+   While the tests run, another job, which holds no key, uploads the large files to a
+   draft release; the signing job compares each with what it signed before making the
+   draft visible. The draft of a release that fails stays hidden until the next release
+   removes it. The public relay is deployed when its code changed, and then tried at its live
+   address in a run of its own (`relay-check.yml`), which no release waits for.
    The Mac app follows. When something inside it changed, the release goes out
    carrying the last one and `.github/workflows/mac-app.yml` builds, signs,
-   notarises and checks the new one, waits for the release to be out, and puts the
-   app into the newest release (spec/11 § Release verification). One runs at a time
-   and only the newest waiting is kept. Its publishing job is the one other that can
-   write to the repository. If it fails, the release stands and the app stays on the
+   notarises and checks the new one, waits for the release to be out, and publishes the
+   newest release again with that app in it, as `dev-<the app's version>-mac` (spec/11 § Release verification). One is built at a time
+   and only the newest waiting is kept; the next build starts while the last app is
+   being signed and checked. While it is checked, a job that holds no key uploads the
+   large files to a draft release, as a release's own does. That job and the publishing one
+   can write to the repository. If it fails, the release stands and the app stays on the
    last build: `gh run rerun <run> --failed`, or the next merge that touches the app.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with
@@ -66,19 +79,31 @@ scope=all` runs everything); `desktop-first-run.yml` runs the desktop app's
    over-the-air update — or, when a release needs a new APK, gets one push
    and installs it in place (spec/11 § Mobile updates).
 
-A merge reaches every device in roughly the longer of main's tests and the
-build (~25 min) plus signing and two, or longer when main's previous release is
-still going.
+A merge is published in about 15 minutes, the longer of main's tests and the
+builds plus signing, and longer when main's previous release is still going. A
+changed Mac app follows in its own time (step 1).
 
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`
 only; delete it to go back. The jobs install Patch and a login service, so that
 runner must be a throwaway VM, and while the variable is set a release waits for
 it: nothing falls back to GitHub's. A release has Mac jobs to run side by side
-(the host beside the tests' first run, then the app beside the host's check), so
-give the label two runners. A pull request can edit its own copy of a
+(one release's host beside the last one's app, which takes longer), so
+run two. The release's own jobs ask for that label with `-release` after it, and need a
+runner that has it. GitHub hands a runner the oldest job that fits, so with one label a
+runner meant for a release was often given an app's job. A pull request can edit its own copy of a
 workflow to ask for that label, so the runner itself must refuse any job whose
 ref is not `main` before its first step (`ACTIONS_RUNNER_HOOK_JOB_STARTED`).
+
+The image those VMs start from may hold a pnpm store, which saves each job most of its
+install: `pnpm fetch --ignore-scripts` in a checkout of `main`. Only download into it. The
+signing jobs start from the same image, so no package's code may ever have run there.
+pnpm checks each package against the lockfile and downloads what the store lacks, so an old
+image is only slower.
+
+GitHub keeps 10 GB of caches for the repository and drops the least recently used. The
+Android build's three (libraries, compiled Java and Kotlin, compiled C++) are most of it, so
+they are saved when native code or a library changes, never with every release.
 
 ## Channels
 
@@ -88,25 +113,89 @@ patch-server channel stable    # only promoted releases (the default)
 patch-server channel off       # follow nothing
 ```
 
-To mark a dev build stable — the same files, re-published, no rebuild:
+To mark a dev build stable — the same files, published again and signed as stable, no rebuild:
 
 ```sh
-node scripts/promote.mjs 1.1.42    # or no argument for the newest dev build
+v=1.1.42 api=repos/patch-hq/patch/git
+gh api $api/refs -f ref=refs/tags/v$v -f sha="$(gh api $api/ref/tags/dev-$v --jq .object.sha)"
+gh workflow run promote.yml -R patch-hq/patch -f version=$v
 ```
 
-A build whose own Mac app has not landed yet is not promoted.
+Then approve the run: it waits for the `stable` environment's reviewer. By then it has
+checked the build, that the tag is on the build's commit, that it is newer than the stable
+release already out, and the settings under Secrets below. Its page shows the commit, the
+digest of what will be signed (the signing job prints the same one), and every change to the
+promotion itself since the commit of the last release the stable key signed, or the whole of
+it before the first. The job that holds the keys runs
+nothing from the repository. But `promote.yml` comes from `main` like everything else, so a
+commit that changes it changes that job, and could change what the page says too: before approving, read
+[its history](https://github.com/patch-hq/patch/commits/main/.github/workflows/promote.yml)
+on GitHub, and do not approve a change nobody meant.
+
+The tag is
+made here because GitHub does not let a workflow tag a commit whose workflow files
+differ from main's. If the run fails, start it again; the tag stays.
+
+The files are those of `dev-<version>-mac` when the build's own Mac app landed after it.
+A build whose own Mac app has not landed, or landed only after a newer build was released,
+is not promoted.
+
+### The stable key
+
+A release is stable because its signed manifest says so. The release key signs every
+build of `main`, so on its own it does not say that anyone chose this one. A second key
+does: `promote.yml` alone reads it, from the `stable` environment, and a promoted
+release carries both signatures. A server on the stable channel and the server's
+install script refuse a release that lacks the second. The first release signed with both
+is 1.1.4816, and servers pin the key from the first stable release after it.
+
+Do not lose the private half or change the key alone: a server that pins it refuses every
+stable release signed with another, and has to be updated by hand with a new install
+script. The key was put in use in this order, so that nothing asked for a signature before
+releases carried it:
+
+1. Make it, and keep the private half in the password manager:
+
+   ```sh
+   node -e 'const c=require("crypto"),{privateKey:k,publicKey:p}=c.generateKeyPairSync("ed25519"),s=b=>Buffer.concat([Buffer.from([0,0,0,b.length]),b]);fs.writeFileSync("stable.pem",k.export({type:"pkcs8",format:"pem"}),{mode:0o600});fs.writeFileSync("release/patch-stable.pub","ssh-ed25519 "+Buffer.concat([s(Buffer.from("ssh-ed25519")),s(p.export({type:"spki",format:"der"}).subarray(-32))]).toString("base64")+" patch-stable\n")'
+   gh secret set PATCH_STABLE_SIGNING_KEY -R patch-hq/patch --env stable < stable.pem
+   ```
+
+2. Merge a PR that adds `release/patch-stable.pub`. Promotions are signed with both
+   keys from then on, and fail without the secret. Promote a build.
+3. Merge a PR that sets the same public key as `STABLE_PUBLIC_KEY` in
+   `packages/auth/src/release.ts` and `STABLE_KEY` in
+   `packages/server/release/install-server.sh`. Installed servers from before this read
+   the first signature and still update.
+
+Never store it as a repository secret: any branch's workflow could read it.
+
+### First installs
+
+A new server's command names `packages/server/release/get-server.sh` on the release `install-1`,
+published once:
+
+```sh
+gh release create install-1 packages/server/release/get-server.sh -R patch-hq/patch \
+  --target main --latest=false --title "Server installer" --notes "Starts a new Patch server."
+```
+
+It cannot be changed afterwards. If either signer ever is, publish the new script as `install-2`
+and change the command where it is given: README.md, the website and the desktop app's setup.
+
+When a stable release closes a security hole, set `OLDEST_RELEASE` in
+`packages/server/release/install-server.sh` to its version in the next PR. A first
+install has no installed version to compare with, so that is what stops an older
+stable release being given to a new server as the latest.
 
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:
 `Patch-mac-arm64.zip`, `Patch-mac-arm64.dmg`, `Patch-linux-x86_64.AppImage`,
-`Patch-android.apk` and `install.sh`. A release missing one, or missing
-`release.json` or `release.json.sig`, is not promoted. The signature made for
-the dev build covers the stable release too, because the files are the same.
+`Patch-android.apk` and `install.sh`. A release missing one, or whose signature
+does not verify, is not promoted.
 
-To rehearse a change to the release itself: `gh workflow run release.yml --ref <branch> -f rehearsal=true`.
-It builds, signs with the real keys and verifies as a release does, keeps the signed manifests as the run's `rehearsal-signed` artifact, and publishes and deploys nothing.
-It takes the Mac app through mac-app.yml as well, up to a signed release it does not publish.
-Adding `-f without_mac=true` skips the Mac jobs in a rehearsal; a release cannot skip them.
+To try a change to the release itself: `gh workflow run release.yml --ref <branch>`.
+It builds everything and runs the tests and the update proof. Only main signs, so the signing jobs first run when the change merges.
 
 Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 `version` in the root `package.json` for a new headline number.
@@ -128,11 +217,25 @@ anything secret-shaped in the files a push changes.
 
 ## Secrets
 
-The release workflow's secrets are listed at the top of `release.yml`. Copies of
+The release workflow's secrets are listed at the top of `release.yml`. Each is held
+in a GitHub environment (`release`, `stable`, `relay`, `ios`) whose deployment rule is the
+`main` branch alone (`stable` holds a second copy of `PATCH_RELEASE_SIGNING_KEY`, alone holds
+`PATCH_STABLE_SIGNING_KEY`, and also needs its reviewer's approval): `gh secret set <NAME> --env <environment>`, never without
+`--env`, because a workflow on any pushed branch can read a repository secret.
+Copies of
 every signing key are in the operator's password manager; losing the Android
 keystore or the release signing key (`PATCH_RELEASE_SIGNING_KEY`, whose public
 half is `release/patch-release.pub`) means every installed copy refuses
 updates.
+
+`bash scripts/check-github.sh` fails if one of these settings has changed: a secret held
+outside an environment, an environment open to more than `main`, `stable` without its
+reviewer, published releases that can be edited, a `main` that takes a commit without its
+tests, a release tag that can be moved, or anyone let past those rules. It also fails while
+the release new installs download can still be edited, as one published before releases were
+made immutable can; promoting a newer build ends that. Every promotion runs it, but a workflow
+may not read all of these and only names those it could not, so run it as a maintainer now
+and then.
 
 ## The server install
 
@@ -179,7 +282,7 @@ systemctl --user restart patch-server
 ## Going back past the sealed secrets release
 
 The release that added the sealed secrets store (`data/server-secrets.json`,
-protocol 21) keeps every plain secret file beside the sealed one, so the release
+protocol 21) keeps the server's own plain secret files beside the sealed one, so the release
 before it can be put back by hand on the same data. The order matters: the server
 first, then each computer.
 
@@ -189,6 +292,9 @@ What the older release does not know about:
   restricted, when the server goes forward again.
 - A restricted subscription WOULD run with no restriction. Delete them first (below).
 - New settings are ignored.
+- Webhook secrets. Releases before dev-1.1.4308 look for them in plain, where they
+  no longer are: those webhooks refuse every request until each secret is entered
+  again.
 
 On the server (for a system service, as root: put `sudo` before `patch-server`
 and use `/var/lib/patch-server` and `systemctl` without `--user`):
@@ -206,24 +312,28 @@ systemctl --user restart patch-server
 curl -s http://127.0.0.1:3970/api/healthz      # reports the previous commit
 ```
 
-If the previous folder has gone (a second update has happened since), download
-`patch-server.tar.gz` and its `.sha256` from that GitHub release, check the hash,
-unpack it and run its `install --home "$home"` (add `--system --user patch` for a
-system service).
+If the previous folder has gone (a second update has happened since), the server
+cannot go back: no release that old is signed, so nothing shows that a download
+of it is the project's.
 
-On each computer that already updated (it refuses a server older than itself, and
-keeps no older build of its own), install the host from the same GitHub release
-as the server, as the user the host runs as:
+A computer that already updated refuses a server older than itself and keeps no
+older build of its own. The one build it can go back to is the last stable
+release, 1.1.2049, checked against the digest written here. As the user the host
+runs as:
 
 ```sh
-v=<previous version> t=<linux-x64|linux-arm64|darwin-arm64>
+(
+set -eu
+# linux-x64     70a7d65c562fa83776ea7f528932d7ee112caad2ea973616b16766a51ce139fc
+# linux-arm64   900c1fa17198db9ddd22cdedf1483ee6a3c722ef43ec6bbb89dda66fdcd413e2
+# darwin-arm64  e95c6e1b8b7c5c6345f3fc65c2ce857dde51316803f01c83bc81bf5f00409fe4
+t='<target>' sha='<its digest above>'
 cd "$(mktemp -d)"
-base="https://github.com/patch-hq/patch/releases/download/<tag>"
-curl -fsSLO "$base/patch-host-$v-$t.tar.gz" -O "$base/host-latest-$t.json"
-sha=$(grep -m1 '"sha256"' "host-latest-$t.json" | cut -d'"' -f4)
-echo "$sha  patch-host-$v-$t.tar.gz" | sha256sum -c   # on a Mac: shasum -a 256 -c. Stop if it fails
-tar -xzf "patch-host-$v-$t.tar.gz"
-./patch-host-$v-$t/install                     # keeps the server address and pairing
+curl -fsSLO "https://github.com/patch-hq/patch/releases/download/v1.1.2049/patch-host-1.1.2049-$t.tar.gz"
+echo "$sha  patch-host-1.1.2049-$t.tar.gz" | sha256sum -c   # on a Mac: shasum -a 256 -c
+tar -xzf "patch-host-1.1.2049-$t.tar.gz"
+"./patch-host-1.1.2049-$t/install"             # keeps the server address and pairing
+)
 ```
 
 Do not press Update in Settings, and add computers only with the steps above,
@@ -254,37 +364,23 @@ systemctl --user start patch-server
 
 ## A server that dies at start
 
-Updates only go forward, and a release is checked before the server switches to it. The check cannot know everything (a port another program has taken, a migration that fails on real data), so a server can be down after an update. It cannot fetch its own fix; get the fixed release by hand, verify it, and run its installer. The installer checks the release, replaces what `current` points at and restarts the unit. Paste the block below into a terminal as the user the server runs as. For a system service (set up by `install.sh`), open a root shell first (`sudo -i`) and change the first line to `home=/var/lib/patch-server flags='--system --user patch'`; the install keeps the public URL and HTTPS setup it already has. It takes the newest release of the channel the server follows (`data/release-channel`), chosen as the server's own mirror chooses it. It stops at the first failure, with nothing installed, and leaves your shell open: a download that fails its hash, a release list it cannot read, an unreadable or unknown channel, or no release newer than the one in `current` yet (then wait for the fix).
+Updates only go forward, and a release is checked before the server switches to it. The check cannot know everything (a port another program has taken, a migration that fails on real data), so a server can be down after an update. It cannot fetch its own fix. Run the installer that the installed release carries:
 
 <!-- recover:start -->
 
 ```sh
-(
-set -eu
-home=~/.patch-server flags=
-node=$home/node/bin/node
-# For a system service this runs as root, so the Node in the home is used only when root put it there.
-[ -x "$node" ] && { [ -z "$flags" ] || { [ -O "$home/node" ] && [ -O "$node" ]; }; } ||
-  node=$(command -v node) || { echo "no Node to run this with: install Node 22.13 or newer, then paste it again" >&2; exit 1; }
-cd "$(mktemp -d)"
-curl -fsS 'https://api.github.com/repos/patch-hq/patch/releases?per_page=30' -o releases.json
-tag=$("$node" -e '
-  const fs = require("fs"), [home, list] = process.argv.slice(1);
-  const key = (v) => v.replace(/^(dev-|v)/, "").split(".").map((x) => String(parseInt(x)).padStart(9, "0")).join(".");
-  let chan = "stable";
-  try { chan = fs.readFileSync(`${home}/data/release-channel`, "utf8").trim(); } catch (e) { if (e.code !== "ENOENT") throw e; }
-  if (chan !== "stable" && chan !== "dev") throw new Error(`the channel is "${chan}": choose the release by hand`);
-  const cur = JSON.parse(fs.readFileSync(`${home}/current/build-info.json`, "utf8")).version;
-  const live = JSON.parse(fs.readFileSync(list, "utf8")).filter((r) => !r.draft && r.published_at && (chan === "dev" || !r.prerelease));
-  const top = live.sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
-  if (!top || key(top.tag_name) <= key(cur)) throw new Error(`no ${chan} release newer than ${cur} yet`);
-  console.log(top.tag_name)' "$home" releases.json)
-base=https://github.com/patch-hq/patch/releases/download/$tag
-curl -fsSLO "$base/patch-server.tar.gz" -O "$base/patch-server.tar.gz.sha256"
-sha256sum -c patch-server.tar.gz.sha256
-tar -xzf patch-server.tar.gz
-./patch-server-*/install --home "$home" $flags
-)
+sh ~/.patch-server/current/install-server.sh --user-mode             # as the user the server runs as
+sudo sh /var/lib/patch-server/current/install-server.sh --no-https   # a system service (set up by install.sh)
 ```
 
 <!-- recover:end -->
+
+It fetches the newest stable release. For a server on the dev channel, add `--release-url https://github.com/patch-hq/patch/releases/download/<tag>/patch-server.tar.gz` with the newest `dev-` tag from the releases page. It stops with nothing installed unless the project's release key signed the release, the release is no older than the installed one and, when no release is named, it is signed as stable. The server keeps its address, settings and HTTPS (`--no-https` only leaves that alone). It ends by printing a pairing code, which you can ignore.
+
+The key it checks with came with the release already installed, so nothing GitHub serves now can replace it. An older release carries no `install-server.sh`: download the script from `main` and run it with the same options.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/patch-hq/patch/main/packages/server/release/install-server.sh
+```
+
+Its key then comes from `main`, which changes only by pull request, and not from the release it checks. Do not recover with a release's own `install.sh`: whoever can edit the release can edit that script, and the key in it.

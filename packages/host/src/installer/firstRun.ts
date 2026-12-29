@@ -6,6 +6,7 @@
 // failed and why.
 
 import { join } from 'node:path';
+import { SandboxProvisionError } from '@patch/wire/user-namespaces';
 import { loadOrCreateHostIdentity } from '../identity.js';
 import { readDaemonKey, writeDaemonKey } from '../registration.js';
 import { commit, prepare } from './activate.js';
@@ -16,7 +17,7 @@ import { EXIT } from './exitCodes.js';
 import { passThroughEnv, writeMachineSettings, type MachineSettings } from './machineSettings.js';
 import { redeemPairingCode } from './pairing.js';
 import { runPostTasks } from './post/index.js';
-import { provisionSandbox, SandboxProvisionError } from './sandbox.js';
+import { provisionSandbox } from './sandbox.js';
 import { hostLogTail, type ServiceOps } from './service/index.js';
 import type { InstallerContext, InstallerIo, InstallResult } from './types.js';
 
@@ -107,11 +108,11 @@ export async function runFirstRun(
   // Before the service exists: a host whose sandbox does not work parks every unattended job
   // on its first command. An update only reports it; a first install refuses.
   try {
-    await (ctx.provisionSandbox ?? provisionSandbox)(ctx.platform, io);
+    await (ctx.provisionSandbox ?? provisionSandbox)('agent', ctx);
   } catch (err) {
     if (!(err instanceof SandboxProvisionError)) throw err;
     io.err(`patch install: ${err.message}`);
-    for (const line of err.remedy) io.err(`  ${line}`);
+    for (const line of [...err.remedy, 'then re-run the installer']) io.err(`  ${line}`);
     return { code: EXIT.target };
   }
 
@@ -144,13 +145,12 @@ export async function runFirstRun(
 
   ctx.onStage?.('start');
   const relay = ctx.relay ?? stored.relay;
-  const settings = {
+  const settings = writeMachineSettings(patchHome, {
     serverUrl,
     hostName: host,
     env: { ...stored.env, ...passThroughEnv(ctx.env) },
     ...(relay ? { relay } : {}),
-  };
-  writeMachineSettings(patchHome, settings);
+  });
   const act = await prepare(ctx, { patchHome, build, installDir, settings, ops });
 
   const command = `PATCH_PAIRING_CODE=<code> ${join(installDir, 'install')} --server ${serverUrl}`;
@@ -178,6 +178,7 @@ export async function runFirstRun(
       installDir,
       stableNode: act.stableNode,
       skip: ['sandbox'],
+      ...(ctx.provisionSandbox ? { provisionSandbox: ctx.provisionSandbox } : {}),
     },
     io,
   );

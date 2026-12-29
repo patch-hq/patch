@@ -13,10 +13,11 @@
 //
 // What is mirrored is what the project's release key signed (@patch/auth
 // release.ts): `release.json` is fetched and verified first, a release signed as
-// older than what this server runs or already serves is refused, and every file
-// is hashed on its way to disk and held to the digest the signed manifest gives.
-// Release tags are GitHub's and unsigned; they say which release was mirrored,
-// never which is newer.
+// older than what this server runs or already serves is refused, as is one not
+// signed as stable when that is the channel, and every file is hashed on its way
+// to disk and held to the digest the signed manifest gives.
+// Release tags and the prerelease flag are GitHub's and unsigned; they say where
+// to look, never which release is newer or stable.
 //
 // NO FALLBACK: a release that fails any of that, two host manifests that
 // disagree about the build, or a GitHub that will not answer is an error that is
@@ -27,6 +28,7 @@
 import {
   checkReleaseFile,
   compareVersions,
+  isStableRelease,
   RELEASE_MANIFEST,
   RELEASE_PUBLIC_KEY,
   RELEASE_SIGNATURE,
@@ -81,15 +83,14 @@ const RELEASE_FILES = [RELEASE_MANIFEST, RELEASE_SIGNATURE];
 const isManifest = (n: string) =>
   n === 'host-latest.json' || RELEASE_FILES.includes(n) || MANIFEST.test(n);
 
-/** The release a channel follows, or null when it has none. Pure. */
-export function selectRelease(releases: Release[], channel: Channel): Release | null {
-  const live = releases.filter((r) => !r.draft && r.published_at);
-  // A stable release is a development build published again, so each channel has its own kind.
-  const pool = live.filter((r) => r.prerelease === (channel === 'dev'));
-  const sorted = [...pool].sort(
-    (a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!),
-  );
-  return sorted[0] ?? null;
+/**
+ * The newest development build, or undefined when there is none. Promoted ones are left
+ * out: each is an older build published again.
+ */
+export function newestDevBuild(releases: Release[]): Release | undefined {
+  return releases
+    .filter((r) => !r.draft && r.published_at && r.prerelease)
+    .sort((a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!))[0];
 }
 
 /**
@@ -209,6 +210,8 @@ export interface MirrorOptions {
   running?: string;
   /** The key releases must be signed with; the project's by default. Replaced in tests. */
   publicKey?: string;
+  /** The key a stable release must be signed with too; the project's by default. Replaced in tests. */
+  stableKey?: string;
 }
 
 /**
@@ -296,13 +299,15 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     return res;
   };
 
-  const listUrl = `https://api.github.com/repos/${opts.repo}/releases?per_page=30`;
+  // GitHub only proposes a release; what may be taken is decided below, from what is signed.
+  const stable = opts.channel === 'stable';
+  const listUrl = `https://api.github.com/repos/${opts.repo}/releases${stable ? '/latest' : '?per_page=30'}`;
   const cached = listCache.get(listUrl);
   const listRes = await f(listUrl, {
     headers: githubHeaders(cached ? { 'if-none-match': cached.etag } : {}, opts.env),
     signal: AbortSignal.timeout(60_000),
   });
-  // A repository that is not public yet answers 404: nothing to follow, not a fault.
+  // Nothing published to follow, or a repository that is not public yet: not a fault.
   if (listRes.status === 404) {
     log(`release mirror: ${opts.repo} has no published releases`);
     return null;
@@ -312,12 +317,12 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     list = cached.list;
   } else {
     await throwIfRefused(listRes, `listing ${opts.repo} releases`, opts.env);
-    list = (await listRes.json()) as Release[];
+    list = [(await listRes.json()) as Release | Release[]].flat();
     const etag = listRes.headers.get('etag');
     if (etag) listCache.set(listUrl, { etag, list });
     else listCache.delete(listUrl);
   }
-  const release = selectRelease(list, opts.channel);
+  const release = stable ? list[0] : newestDevBuild(list);
   if (!release) {
     log(`release mirror: ${opts.repo} has no ${opts.channel} release yet`);
     return null;
@@ -347,9 +352,13 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   const signature = await (await assetResponse(RELEASE_SIGNATURE)).text();
   const manifest = verifyRelease(manifestBytes, signature, opts.publicKey);
 
-  // The one rule for what may be taken: nothing signed as older than what this
-  // server runs or already serves. Its own version is taken, so it can serve
-  // the hosts and apps that belong to it; self-update.ts installs only a newer one.
+  // What may be taken: on the stable channel only a build signed as stable, and on
+  // either nothing signed as older than what this server runs or already serves. Its
+  // own version is taken, so it can serve the hosts and apps that belong to it;
+  // self-update.ts installs only a newer one.
+  if (stable && !isStableRelease(manifest, manifestBytes, signature, opts.stableKey)) {
+    throw new ReleaseRefused(`release ${release.tag_name} is not signed as stable: refusing it`);
+  }
   for (const [have, what] of [
     [opts.running ?? VERSION, 'this server runs'],
     [served?.version, 'this server already serves'],
@@ -398,7 +407,7 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   // Streamed to disk and hashed on the way: a release file is never held whole
   // in memory, and never kept unless it is the file the signed manifest names.
   // One already served that is that very file is linked, not fetched again: a release
-  // is published a second time when its Mac app lands, with everything else unchanged.
+  // is published again under another tag when its Mac app lands, with everything else unchanged.
   const download = async (name: string, to: string, have: string): Promise<void> => {
     if (existsSync(have) && (await sha256File(have)) === manifest.files[name]?.sha256) {
       await link(have, to);

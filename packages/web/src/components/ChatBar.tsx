@@ -4,7 +4,6 @@
 import type { JSX } from 'react';
 import {
   Archive,
-  CircleAlert,
   Folder,
   Globe,
   MoreHorizontal,
@@ -12,7 +11,7 @@ import {
   Settings,
   SquareTerminal,
 } from 'lucide-react';
-import { SPECIAL_THREAD_IDS, goalStateChip, headerPill } from '@patch/wire';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { useFilesUiStore } from '../files/filesUiStore.js';
 import { toggleRef, openRef, openPath } from '../lib/open.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
@@ -27,7 +26,6 @@ import { ContextMenu, useContextMenu } from './ContextMenu.js';
 import { ReachSwitch } from './ReachSwitch.js';
 import { ChatChips } from './chips/ChatChips.js';
 import { FolderTrustChip } from './chips/FolderTrustChip.js';
-import { Tag } from './Tag.js';
 
 const ICON = 18;
 
@@ -72,13 +70,6 @@ export function ChatBar({
   const terminalOn = useExperimental('experimentalTerminal');
   const terminalGlyphs = useActionGlyphs('toggleTerminal');
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
-  // The goal row already says "Needs you"; the pill is for a chat without that chip.
-  const needsYou = row.chatStatus?.state === 'waiting_for_user';
-  const goalSaysNeedsYou =
-    row.goalSet !== null &&
-    row.goalSet !== undefined &&
-    goalStateChip(row.goalSet, needsYou)?.label === 'Needs you';
-  const pill = goalSaysNeedsYou ? null : headerPill(row.chatStatus);
   const archived = row.status === 'archived';
   const more = useContextMenu();
   const connected = usePresenceStore((s) => s.connection) === 'connected';
@@ -89,17 +80,6 @@ export function ChatBar({
     <header className="chat-bar" data-testid="chat-head">
       <FolderTrustChip row={row} />
       <ChatChips row={row} status={status} onArchiveItem={onArchiveItem} onEditGoal={editGoal} />
-      {pill ? (
-        <Tag
-          tone="permission"
-          className="waiting-pill"
-          data-testid="waiting-on-you"
-          aria-label={pill.text}
-        >
-          <CircleAlert size={14} aria-hidden />
-          {pill.text}
-        </Tag>
-      ) : null}
       {chatId === SPECIAL_THREAD_IDS.manager ? (
         <>
           <button

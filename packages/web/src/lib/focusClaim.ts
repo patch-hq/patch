@@ -8,7 +8,7 @@ const FOCUS_CLAIMED_SELECTOR = [
   '[role="dialog"]',
   '[role="menu"]',
   '.permission',
-  '.decision',
+  '.dc-card',
 ].join(', ');
 
 export function focusIsClaimed(): boolean {

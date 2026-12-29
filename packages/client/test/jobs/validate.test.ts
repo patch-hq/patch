@@ -30,7 +30,16 @@ describe('validateDraft', () => {
 
   it('puts a missing skill and prompt on instructions', () => {
     const p = validateDraft({ ...good, action: { type: 'spawn', hostId: 'h', folder: '/w' } }, []);
-    expect(p.instructions).toBeDefined();
+    expect(p.instructions).toBe('Write a prompt or choose a skill');
+  });
+
+  it('a check that runs where the job does leaves a missing folder to the folder field', () => {
+    const nowhere = { type: 'spawn', hostId: '', folder: '', prompt: 'x' } as const;
+    const p = validateDraft(
+      { ...good, action: nowhere, gate: { hostId: '', folder: '', command: 'true' } },
+      [],
+    );
+    expect(p).toEqual({ folder: 'Required' });
   });
 
   it('puts a webhook problem on the webhook field', () => {
@@ -87,13 +96,6 @@ describe('validateDraft', () => {
     const p = validateDraft(d, []);
     expect(p.dates).toBeDefined();
     expect(p.queueing).toBeDefined();
-  });
-
-  it('refuses wake host on anything but a cron schedule', () => {
-    const hook = { type: 'webhook' as const, address: 'a' };
-    expect(validateDraft({ ...good, wakeHost: true, trigger: hook }, []).wakeHost).toBeDefined();
-    expect(validateDraft({ ...good, wakeHost: true }, []).wakeHost).toBeUndefined();
-    expect(validateDraft({ ...good, trigger: hook }, []).wakeHost).toBeUndefined();
   });
 
   it('refuses queueing limits the wire rejects', () => {

@@ -8,9 +8,10 @@ import { useJobs } from '../../../lib/jobs.js';
 import { useQueryView } from '../../../lib/useQueryView.js';
 import type { LoadView } from '@patch/client';
 import { useCallback, useMemo } from 'react';
-import type { Job } from '@patch/wire/jobs';
+import type { Job, WebhookLast } from '@patch/wire/jobs';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  type FormContext,
   type JobDraft,
   blankDraft,
   NEW_JOB_ID,
@@ -24,6 +25,7 @@ import {
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import type { Edit } from './Field.js';
 import { mostRecentPair } from './pickers.js';
+import { useWebhookLast } from './useWebhookLast.js';
 
 export type JobDraftState =
   | { status: 'loading'; view: LoadView; message: string; retry(): void }
@@ -36,13 +38,17 @@ export type JobDraftState =
       dirty: boolean;
       problems: Problems;
       update: Edit;
+      /** The account's zone and where a new check goes, for the shared form functions. */
+      ctx: FormContext;
+      /** The last request the job's webhook received, for samples and name checks. */
+      last: WebhookLast | undefined;
     };
 
 export function useJobDraft(jobId: string): JobDraftState {
   const isNew = jobId === NEW_JOB_ID;
   const read = useJobs<Job>();
   const { data, error } = read;
-  const { view, retry } = useQueryView(read);
+  const { view, retry } = useQueryView(read, read.retry);
   const stored = useJobDraftStore((s) => s.drafts[jobId]);
   const zone = usePreference((p) => p.timezone);
   const pair = useChatStore(
@@ -72,11 +78,33 @@ export function useJobDraft(jobId: string): JobDraftState {
     [fresh, base, jobId],
   );
 
-  const problems = useMemo(() => (draft && jobs ? validateDraft(draft, jobs) : {}), [draft, jobs]);
+  const last = useWebhookLast(draft?.trigger.type === 'webhook' ? base?.id : undefined);
+  const chatId = draft?.action.type === 'message' ? draft.action.chatId : '';
+  const recipient = useChatStore((s) => s.chats[chatId]);
+  const ctx = useMemo<FormContext>(
+    () => ({
+      zone,
+      ...(recipient ? { where: { hostId: recipient.hostId, folder: recipient.folder } } : {}),
+    }),
+    [zone, recipient],
+  );
+  const problems = useMemo(
+    () => (draft && jobs ? validateDraft(draft, jobs, { ...ctx, ...(last ? { last } : {}) }) : {}),
+    [draft, jobs, ctx, last],
+  );
 
   if (!jobs) return { status: 'loading', view, message: error?.message ?? '', retry };
   if (!draft || !fresh) {
     return { status: 'missing', discard: () => useJobDraftStore.getState().clear(jobId) };
   }
-  return { status: 'ready', draft, jobs, dirty: isDirty(draft, fresh), problems, update };
+  return {
+    status: 'ready',
+    draft,
+    jobs,
+    dirty: isDirty(draft, fresh),
+    problems,
+    update,
+    ctx,
+    last,
+  };
 }

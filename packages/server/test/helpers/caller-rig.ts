@@ -44,7 +44,12 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
     hooksWatch: false,
     webDistDir,
     internalToken: 'i'.repeat(32),
-    moves: { attach() {}, hostConnected() {} } as unknown as MoveService,
+    moves: {
+      attach() {},
+      hostConnected() {},
+      record: () => null,
+      endForRecovery() {},
+    } as unknown as MoveService,
     ...opts,
   });
   let n = 0;
@@ -75,6 +80,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
     path: string,
     body?: unknown,
     chatId?: string,
+    asking: { approvalId?: string; restricted?: true } = {},
   ): Promise<ApiResponse> => {
     const requestId = `r${++n}`;
     await hostLink.emit(
@@ -85,6 +91,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
         path,
         body,
         ...(chatId === undefined ? {} : { chatId }),
+        ...asking,
       } as WireEvent,
       hostId,
     );
@@ -101,6 +108,7 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
   return {
     ...built,
     hostLink,
+    dataDir,
     user,
     surface,
     host,

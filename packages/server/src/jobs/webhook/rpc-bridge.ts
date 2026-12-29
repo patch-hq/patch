@@ -1,13 +1,13 @@
 // Server side of a chat's webhook tools (spec/08 § Webhook tools): answers
-// `patch.webhooks.request` from the host. The calling chat's id comes with
-// every request: it must be a chat on the host that sent it, and it is checked
-// against the access list here, in one place, so no tool can forget to.
-// Webhooks and groups arrive as the chat named them.
+// `patch.webhooks.request` from the host. `needOf` says what each tool needs a
+// person's word for, in one place, so no tool can forget to. Webhooks and
+// groups arrive as the chat named them.
 
 import { z } from 'zod';
 import type { Logger } from 'pino';
-import { needsPerson, type WireEvent } from '@patch/wire';
+import type { ApprovalRequired, SensitiveRefusal, WireEvent } from '@patch/wire';
 import {
+  armsHandshake,
   KeepOldFor,
   WebhookCheck as WebhookCheckSchema,
   WebhookHandshake as WebhookHandshakeSchema,
@@ -18,7 +18,20 @@ import {
   type WebhookCheck,
 } from '@patch/wire/jobs';
 import type { HostLink } from '../../host-link.js';
+import type { Permissions } from '../../permissions/permit.js';
+import { wordsFor } from '../../permissions/answer.js';
+import {
+  askingAll,
+  named,
+  need,
+  use,
+  without,
+  wordsOf,
+  type Need,
+} from '../../permissions/stance.js';
+import { askedByHost } from '../outside-access.js';
 import type { AddressBook } from './addresses.js';
+import { hideSecrets } from './redact.js';
 import {
   asServiceError,
   BEARER_CHECK,
@@ -30,7 +43,7 @@ const BRIDGE_SURFACE_ID = 'webhooks-rpc-bridge';
 
 const name = z.string().min(1);
 const names = z.array(name);
-const Bodies = {
+export const Bodies = {
   list: z.object({ group: name.optional() }).strict(),
   get: z.object({ webhook: name, showSecret: z.boolean().optional() }).strict(),
   create: z
@@ -77,12 +90,14 @@ const Bodies = {
   unsubscribe: z.object({ subscription: name }).strict(),
 } as const;
 
+/** The operations that only read what their card names. */
+const READS: ReadonlySet<Op> = new Set(['list', 'groups', 'get', 'requests', 'request']);
+
 export interface WebhooksBridgeOptions {
   link: HostLink;
   service: WebhookService;
   jobs: AddressBook;
-  /** The host a chat lives on. */
-  chatHost: (chatId: string) => Promise<string | null>;
+  permissions: Pick<Permissions, 'permit' | 'isItself' | 'refusal'>;
   logger: Logger;
 }
 
@@ -96,7 +111,7 @@ function oneOf(a: string | undefined, b: string | undefined, what: string): void
 }
 
 export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void {
-  const { link, service, jobs, chatHost, logger } = opts;
+  const { link, service, jobs, permissions, logger } = opts;
 
   const info = (a: WebhookAddressView, secrets: boolean, listeners = true): unknown => {
     const d = service.describe(a, secrets);
@@ -104,12 +119,145 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
     return d;
   };
 
-  async function run(
-    chatId: string,
-    op: Op,
-    raw: unknown,
-    restricted: true | undefined,
-  ): Promise<unknown> {
+  const webhookNamed = (ref: string): string => {
+    const { name, id } = service.resolveAddress(ref);
+    return named(name, id);
+  };
+  const groupNamed = (ref: string): string => {
+    const { name, id } = service.resolveGroup(ref);
+    return named(name, id);
+  };
+
+  const hide = (text: string): string => hideSecrets(text, jobs.listAddresses());
+
+  /** What a person must allow for this; nothing for what any chat may do with its own subscriptions. */
+  function needOf(chatId: string, op: Op, body: Body): Need | undefined {
+    const change = (
+      webhook: string | undefined,
+      does: string,
+      shows: NonNullable<Need['shows']>,
+      value?: unknown,
+    ): Need =>
+      need(
+        'webhook.change',
+        { webhook, change: does, value: wordsOf(without(value, ['secret'])) },
+        { shows },
+      );
+    switch (op) {
+      case 'subscriptions':
+      case 'unsubscribe':
+        return undefined;
+      case 'list':
+      case 'groups':
+        return need(
+          'webhook.read',
+          { what: 'The webhooks and their settings' },
+          { freeInOrdinary: true },
+        );
+      case 'get':
+        return body['showSecret'] === true
+          ? need(
+              'webhook.secret',
+              { webhook: webhookNamed(body['webhook']) },
+              { showsQuery: ['webhook', 'showSecret'] },
+            )
+          : need(
+              'webhook.read',
+              { webhook: webhookNamed(body['webhook']), what: 'Its settings' },
+              { showsQuery: ['webhook', 'showSecret'], freeInOrdinary: true },
+            );
+      case 'create': {
+        const made = change(body['name'], 'Create a webhook', 'all', body);
+        const arms = armsHandshake({
+          ...service.senderToCheck(body['sender'], body['check']),
+          handshake: body['handshake'],
+          secret: body['secret'],
+        });
+        return arms
+          ? { ...made, uses: [...made.uses, use('webhook.handshake', { webhook: body['name'] })] }
+          : made;
+      }
+      case 'update': {
+        const { webhook, ...rest } = body;
+        return change(webhookNamed(webhook), 'Change its settings', 'all', rest);
+      }
+      case 'rotate':
+        return change(
+          webhookNamed(body['webhook']),
+          'Make a new secret',
+          ['webhook', 'keepOldFor'],
+          body['keepOldFor'],
+        );
+      case 'end_previous_secret':
+        return change(webhookNamed(body['webhook']), 'Stop accepting its previous secret', [
+          'webhook',
+        ]);
+      case 'delete':
+        return change(webhookNamed(body['webhook']), 'Delete it', ['webhook']);
+      case 'group_create':
+        return change(
+          body['name'],
+          'Create a group',
+          ['name', 'webhooks'],
+          (body['webhooks'] ?? []).map(webhookNamed),
+        );
+      case 'group_rename':
+        return change(groupNamed(body['group']), 'Rename a group', ['group', 'name'], body['name']);
+      case 'group_delete':
+        return change(groupNamed(body['group']), 'Delete a group', ['group']);
+      case 'group_add':
+      case 'group_remove':
+        return change(
+          groupNamed(body['group']),
+          op === 'group_add' ? 'Add webhooks to a group' : 'Take webhooks out of a group',
+          ['group', 'webhooks'],
+          body['webhooks'].map(webhookNamed),
+        );
+      case 'requests': {
+        oneOf(body['webhook'], body['group'], '`webhook` and `group`');
+        const webhook =
+          body['webhook'] !== undefined ? webhookNamed(body['webhook']) : groupNamed(body['group']);
+        return need(
+          'webhook.read',
+          { webhook, what: 'The requests it received' },
+          { showsQuery: ['webhook', 'group'] },
+        );
+      }
+      case 'request':
+        return need(
+          'webhook.read',
+          { webhook: service.getRequest(body['id']).addressName, what: `Request ${body['id']}` },
+          { showsQuery: ['id'] },
+        );
+      case 'subscribe': {
+        oneOf(body['webhook'], body['group'], '`webhook` and `group`');
+        const target =
+          body['webhook'] !== undefined ? webhookNamed(body['webhook']) : groupNamed(body['group']);
+        const { filter, description } = body;
+        return need(
+          'webhook.subscribe',
+          { target, filter: hide(filter), description },
+          { shows: ['webhook', 'group', 'filter', 'description'] },
+        );
+      }
+      // What was approved is one filter: a changed one lets other requests start this chat.
+      case 'subscription_update': {
+        const now = service.subscription(chatId, body['subscription']);
+        const filter: string | null = body['filter'] ?? now.filter;
+        return need(
+          'webhook.subscribe',
+          {
+            target: named(now.target?.name, now.target?.id ?? now.id),
+            filter: filter === null ? undefined : hide(filter),
+            description: body['description'] ?? now.description,
+          },
+          { shows: ['subscription', 'filter', 'description'] },
+        );
+      }
+    }
+  }
+
+  function parse(op: Op, raw: unknown): Body {
     const parsed = Bodies[op].safeParse(raw ?? {});
     if (!parsed.success) {
       throw new WebhookServiceError(
@@ -117,7 +265,15 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '),
       );
     }
-    const body = parsed.data as Record<string, any>;
+    return parsed.data as Body;
+  }
+
+  async function run(
+    chatId: string,
+    op: Op,
+    body: Body,
+    restricted: true | undefined,
+  ): Promise<unknown> {
     switch (op) {
       case 'list': {
         const group = body['group'] ? service.resolveGroup(body['group']) : undefined;
@@ -128,25 +284,18 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'get': {
         const a = service.resolveAddress(body['webhook']);
-        // An existing secret is a person's only: holding one sends as the sender.
-        if (body['showSecret'] === true) {
-          throw new WebhookServiceError(
-            'forbidden',
-            needsPerson("see a webhook's existing secret (rotate it to get a new one)").message,
-          );
-        }
-        return info(a, false);
+        return info(a, body['showSecret'] === true);
       }
       case 'create': {
-        service.requireAccess(chatId);
         const groups = (body['groups'] ?? []).map((g: string) => service.resolveGroup(g).id);
-        const made = service.createAddress({
+        const input = {
           name: body['name'],
           ...service.senderToCheck(body['sender'], body['check']),
           ...(body['secret'] !== undefined ? { secret: body['secret'] } : {}),
           ...(body['handshake'] !== undefined ? { handshake: body['handshake'] } : {}),
           ...(groups.length > 0 ? { groups } : {}),
-        });
+        };
+        const made = service.createAddress(input, askedByHost);
         return {
           webhook: info(made.address, true),
           path: `/api/webhooks/${made.address.id}`,
@@ -161,12 +310,10 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         };
       }
       case 'update': {
-        service.requireAccess(chatId);
         const a = service.resolveAddress(body['webhook']);
         return info(jobs.patchAddress(a.id, updatePatch(service, a, body)), false);
       }
       case 'rotate': {
-        service.requireAccess(chatId);
         const r = service.rotate(body['webhook'], body['keepOldFor']);
         return {
           webhook: info(r.address, false),
@@ -177,11 +324,9 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         };
       }
       case 'end_previous_secret': {
-        service.requireAccess(chatId);
         return info(service.endPreviousSecret(body['webhook']), false);
       }
       case 'delete': {
-        service.requireAccess(chatId);
         const r = service.deleteAddress(body['webhook']);
         return { ok: true, endedSubscriptions: r.endedSubscriptions };
       }
@@ -194,40 +339,32 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
           })),
         };
       case 'group_create': {
-        service.requireAccess(chatId);
         const ids = (body['webhooks'] ?? []).map((w: string) => service.resolveAddress(w).id);
         return jobs.createGroup(body['name'], ids);
       }
       case 'group_rename': {
-        service.requireAccess(chatId);
         return jobs.renameGroup(service.resolveGroup(body['group']).id, body['name']);
       }
       case 'group_delete': {
-        service.requireAccess(chatId);
         const r = service.deleteGroup(body['group']);
         return { ok: true, endedSubscriptions: r.endedSubscriptions };
       }
       case 'group_add':
       case 'group_remove': {
-        service.requireAccess(chatId);
         const g = service.resolveGroup(body['group']);
         const ids = body['webhooks'].map((w: string) => service.resolveAddress(w).id);
         return op === 'group_add' ? jobs.addToGroup(g.id, ids) : jobs.removeFromGroup(g.id, ids);
       }
       case 'requests': {
-        service.requireAccess(chatId);
-        oneOf(body['webhook'], body['group'], '`webhook` and `group`');
         const { webhook, group, ...query } = body;
         return webhook !== undefined
           ? service.requestsOfAddress(webhook, query)
           : service.requestsOfGroup(group, query);
       }
       case 'request': {
-        service.requireAccess(chatId);
         return service.getRequest(body['id']);
       }
       case 'subscribe': {
-        oneOf(body['webhook'], body['group'], '`webhook` and `group`');
         const r = service.subscribe(
           chatId,
           body['webhook'] !== undefined
@@ -239,15 +376,8 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         );
         return {
           subscription: r.subscription,
-          pending: r.pending,
           target: r.target,
           targetKind: body['webhook'] !== undefined ? 'webhook' : 'group',
-          ...(r.pending
-            ? {
-                message:
-                  'This chat is not on the webhook access list, so the subscription is switched off until the user allows it. They have been asked in the chat.',
-              }
-            : {}),
         };
       }
       case 'subscription_update':
@@ -257,7 +387,13 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
           restricted,
         });
       case 'subscriptions':
-        return { subscriptions: service.subscriptions(chatId) };
+        // Asked by nobody, so a webhook goes by name: its id is the address its sender posts to.
+        return {
+          subscriptions: service.subscriptions(chatId).map(({ webhook, ...s }) => ({
+            ...s,
+            ...(webhook ? { webhook: { name: webhook.name } } : {}),
+          })),
+        };
       case 'unsubscribe':
         service.unsubscribe(chatId, body['subscription']);
         return { ok: true };
@@ -273,38 +409,47 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       );
       return;
     }
-    const send = (response: WireEvent): void => {
-      link.sendTo(fromHostId, BRIDGE_SURFACE_ID, response);
+    const { chatId, op, requestId, approvalId, restricted } = event;
+    const send = (
+      answer: Omit<Extract<WireEvent, { type: 'patch.webhooks.response' }>, 'type' | 'requestId'>,
+    ): void => {
+      link.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
+        type: 'patch.webhooks.response',
+        requestId,
+        ...answer,
+      });
     };
     const refuse = (code: ReplyError['code'], message: string): void =>
-      send({
-        type: 'patch.webhooks.response',
-        requestId: event.requestId,
-        ok: false,
-        error: { code, message },
-      });
-    void chatHost(event.chatId)
-      .then((host) => {
-        if (host !== fromHostId) {
-          return refuse('forbidden', needsPerson('use webhooks as a chat on another host').message);
-        }
-        return run(event.chatId, event.op, event.body, event.restricted).then((result) =>
-          send({ type: 'patch.webhooks.response', requestId: event.requestId, ok: true, result }),
-        );
-      })
-      .catch((raw: unknown) => {
-        const err = asServiceError(raw);
-        if (err instanceof WebhookServiceError) return refuse(err.code, err.message);
-        logger.error(
-          { err: err.message, op: event.op, requestId: event.requestId },
-          'webhooks-rpc-bridge: handler threw',
-        );
-        refuse('internal', err.message);
-      });
+      send({ ok: false, error: { code, message } });
+    const refuseSensitive = (sensitive: ApprovalRequired | SensitiveRefusal): void =>
+      send({ ok: false, error: { code: 'forbidden', message: wordsFor(sensitive) }, sensitive });
+
+    const answer = async (): Promise<void> => {
+      const asker = { hostId: fromHostId, chatId, approvalId, restricted };
+      if (!(await permissions.isItself(asker))) {
+        return refuseSensitive(permissions.refusal('never_for_agents'));
+      }
+      const body = parse(op, event.body);
+      const wants = needOf(chatId, op, body);
+      const reads = READS.has(op);
+      const sent = { reads, method: 'webhooks', path: op, [reads ? 'query' : 'body']: body };
+      const asking = wants && askingAll(wants, sent, hide);
+      const permission =
+        asking && (await permissions.permit({ asker, ...asking, runs: { op, body } }));
+      if (permission?.ok === false) return refuseSensitive(permission.refusal);
+      send({ ok: true, result: await run(chatId, op, body, restricted) });
+    };
+    void answer().catch((raw: unknown) => {
+      const err = asServiceError(raw);
+      if (err instanceof WebhookServiceError) return refuse(err.code, err.message);
+      logger.error({ err: err.message, op, requestId }, 'webhooks-rpc-bridge: handler threw');
+      refuse('internal', err.message);
+    });
   });
 }
 
 type Op = keyof typeof Bodies;
+type Body = Record<string, any>;
 
 /**
  * What `patch_webhook_update` writes. A sender change replaces the check and handshake with the

@@ -48,6 +48,16 @@ describe('provider reachability', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
+  it("a failure of the machine's own files is never a reachability failure, even when the probe fails", async () => {
+    const { r } = reachability({ link: true, reachable: false });
+    const lock = new Error("ENOENT: no such file or directory, lstat '/home/u/.claude.json.lock'");
+    expect(await r.noteFailure(ORIGIN, lock)).toBe(false);
+    expect(await r.noteFailure(ORIGIN, Object.assign(new Error('x'), { code: 'EACCES' }))).toBe(
+      false,
+    );
+    expect(r.answer(ORIGIN)).toBeUndefined();
+  });
+
   it('an outage with the link up backs off 5s doubling to 5min, and any answer ends it for everyone', async () => {
     vi.useFakeTimers();
     const { r, state } = reachability({ link: true, reachable: false });

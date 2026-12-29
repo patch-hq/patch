@@ -20,8 +20,11 @@ import {
 export const SESSION_IDLE_MS = 2 * 60_000;
 /** Another chat's call waits this long for the session to end before failing `screen_busy`. */
 export const QUEUE_WAIT_MS = 10 * 60_000;
-/** A call waits this long for a person to hand back before failing `user_driving`. */
-export const USER_DRIVING_WAIT_MS = 10 * 60_000;
+/**
+ * A call waits this long for a person to hand back before failing `user_driving`. Under the 5 minutes
+ * at which an agent can give up on a tool call, so it hears why instead of a bare timeout.
+ */
+export const USER_DRIVING_WAIT_MS = 4 * 60_000;
 
 export interface Clock {
   now(): number;
@@ -49,6 +52,19 @@ export interface SessionDeps {
   /** A person took over from `chatId`: its approval is spent. */
   tookOver: (chatId: string) => void;
   stopped: StoppedChats;
+  /** Throws while a card waits that the call's input could answer in the person's place. */
+  mayInput: (kind: CallKind) => void;
+}
+
+/** What a call is. */
+export interface CallKind {
+  label: string;
+  /** It only reads: it may go first after a person hands back. */
+  reads: boolean;
+  /** A person allowed this one call and no other: a restricted turn's, or one on the Patch app. */
+  once: boolean;
+  /** What the person allowed is on the Patch app. */
+  patch: boolean;
 }
 
 /** Chats a person stopped: their calls fail until a person next writes to them. Outlives a host restart. */
@@ -67,9 +83,8 @@ export interface ScreenCall {
  */
 export type Admit = (waiting: (blocked: ScreenBlocked | undefined) => void) => Promise<void>;
 
-/** A person's input is told apart from the agent's by the driver; the session only acts on what it reports. */
 interface Arming {
-  /** A person used the computer, or took over, before the driver was satisfied they were still. */
+  /** A person took over before the agent's banner was up. */
   interrupted: boolean;
   done: Promise<void>;
 }
@@ -82,7 +97,7 @@ interface Holder {
   waitingFor?: ScreenBlocked;
   /** The banner is up on the computer. */
   shown: boolean;
-  /** `showSession` for the agent is pending: it resolves once the person is still. */
+  /** `showSession` for the agent is pending: it waits briefly for the person to be still. */
   arming?: Arming;
   /** Calls inside the session, waiting or acting. */
   calls: number;
@@ -180,6 +195,15 @@ export class ScreenSession {
     if (this.current?.chatId === chatId) this.end(this.current);
   }
 
+  /** Ends the chat's session if it is only idle, so the computer is not shown as in use while a person is asked something. */
+  rest(chatId: string): void {
+    const h = this.current;
+    if (h?.chatId !== chatId || h.calls > 0 || h.driver !== 'agent') return;
+    // It still has a take over to tell the agent of.
+    if (h.toTell || h.stale) return;
+    this.end(h);
+  }
+
   /** A person sent this chat a message: the only thing that lifts a Stop. */
   personMessaged(chatId: string): void {
     if (this.deps.stopped.has(chatId)) this.deps.stopped.delete(chatId);
@@ -202,7 +226,7 @@ export class ScreenSession {
    */
   async run<T>(
     call: ScreenCall,
-    kind: { label: string; reads: boolean },
+    kind: CallKind,
     admit: Admit,
     work: (guard: InputGuard) => Promise<T>,
   ): Promise<T> {
@@ -217,10 +241,15 @@ export class ScreenSession {
         call.signal.throwIfAborted();
         if (h.takeovers !== seq) throw new ScreenUserDrivingError();
       };
+      const mayInput = (): void => {
+        live();
+        this.deps.mayInput(kind);
+      };
       const guard: InputGuard = {
-        step: async () => live(),
+        patch: kind.patch,
+        step: async () => mayInput(),
         input: async (post) => {
-          live();
+          mayInput();
           return post();
         },
         release: (post) => post(),
@@ -239,8 +268,9 @@ export class ScreenSession {
     } finally {
       h.calls -= 1;
       h.lastFinished = this.deps.clock.now();
-      // A call that failed before the agent had the screen leaves nothing open behind it.
-      if (h.calls === 0 && !h.shown && !h.arming && h.driver === 'agent') this.end(h);
+      // A call allowed once, or that failed before the agent had the screen, leaves nothing open behind it.
+      const over = kind.once || !h.shown;
+      if (h.calls === 0 && over && !h.arming && h.driver === 'agent') this.end(h);
       else this.scheduleIdle(h);
     }
   }
@@ -338,8 +368,8 @@ export class ScreenSession {
   // ---- The banner and who is driving --------------------------------------------------------
 
   /**
-   * Show the agent's banner. The driver resolves it once the person has been still for a second,
-   * or reports their input first: only then does the agent have control.
+   * Show the agent's banner. The driver waits briefly for the person to be still before it
+   * resolves: only then does the agent have control.
    */
   private arm(h: Holder, handBack: boolean): Promise<void> {
     const arming: Arming = { interrupted: false, done: Promise.resolve() };
@@ -395,14 +425,9 @@ export class ScreenSession {
     this.notify();
   }
 
-  /** Something a person did at the computer, reported by the driver. */
+  /** A person pressed a button on the computer's own banner. */
   private person(action: PersonAction): void {
-    const h = this.current;
-    if (!h) return;
-    if (action === 'stop') this.stop(h.chatId);
-    else if (action === 'hand-back') this.handBack(h);
-    // While a call waits on a system permission, giving it takes the mouse: not a take over.
-    else if (!h.waitingFor) this.takeOver(h);
+    if (this.current) this.drive(this.current.chatId, action);
   }
 
   /** What a call is waiting for the person at the computer to allow; the banner is down meanwhile. */

@@ -1,5 +1,7 @@
 // Opening anything: the one entry point for the UI, chords, links, notifications
 // and boot. Where a ref lands is decided by model/place.ts; this applies it.
+import { useDeckStore } from '@patch/client';
+import { linkedCardId } from '@patch/wire';
 import { parseUrl } from '../layout/tabKinds.js';
 import type { Intent } from '../model/place.js';
 import { findTab, focusedTab } from '../model/select.js';
@@ -25,7 +27,15 @@ export function openPath(path: string, intent: Intent = 'open'): void {
   const seq = new URL(path, 'http://patch.local').searchParams.get('seq');
   if (seq !== null && !Number.isInteger(Number(seq)))
     throw new Error(`Bad seq "${seq}" in ${path}`);
+  const card = linkedCardId(path);
+  if (ref.kind === 'chat' && card !== null) useDeckStore.getState().openCard(ref.chatId, card);
   openRef(ref, intent, seq === null ? undefined : Number(seq));
+}
+
+/** Open a chat, with a decision card of it open when `cardId` is given. */
+export function openChatCard(chatId: string, cardId?: string, intent: Intent = 'open'): void {
+  if (cardId !== undefined) useDeckStore.getState().openCard(chatId, cardId);
+  openRef({ kind: 'chat', chatId }, intent);
 }
 
 /** A link inside content: a chat or page (a subject) is a plain click, anything else joins the page being read. */

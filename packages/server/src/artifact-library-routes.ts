@@ -1,26 +1,25 @@
 // The Artifacts page (spec/14 § Artifacts — The library): every artifact, the templates, their
 // pictures, and what an agent does with a template.
 
-import { createReadStream, existsSync, renameSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
 import { artifactPath, type ArtifactLinks, type LinkQuery } from './artifact-links.js';
 import { MAX_DATA_BYTES } from './artifact-live.js';
+import { isAgents, isHostSide, isPerson } from './caller/caller.js';
 import { safeChatId } from './chat-id.js';
 import { called } from './http/authed.js';
 import { serveContent } from './http/content.js';
 import { localOrigin } from './http/local-origin.js';
 import { MEDIA_LINK_WINDOW_MS } from './media-links.js';
-import { ThumbDrawer } from './pads/pictures.js';
+import { KEEP_THUMB_MS, ThumbDrawer } from './pads/pictures.js';
 import type { Roster } from './roster.js';
 
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
 const PAGE = 60;
 const MAX_ROWS = 1200;
-/** A page that keeps changing is not drawn again for each change. */
-const KEEP_THUMB_MS = 5 * 60_000;
 
 export interface LibraryRoutesDeps {
   library: ArtifactLibrary;
@@ -53,7 +52,7 @@ const inFolder = (id: string): boolean => id.length > 0 && !/[/\\]|\.\./.test(id
 export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesDeps): void {
   const { library, links } = deps;
   const drawer = new ThumbDrawer();
-  app.addHook('onClose', () => drawer.close());
+  app.addHook('onClose', () => drawer.queue.close());
 
   const thumbUrl = (chatId: string, artifactId: string): string => {
     // The end of the window after this one, so the browser's copy stays usable.
@@ -114,19 +113,28 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const b = parsed.data;
-      if (caller.kind === 'agent' && caller.chatId !== b.chatId) {
-        return reply.code(403).send({ error: 'forbidden' });
-      }
       const chat = await deps.roster.get(b.chatId);
       if (!chat || !safeChatId(b.chatId)) return reply.code(404).send({ error: 'chat_not_found' });
-      const from = { chatId: chat.chatId, hostId: chat.hostId, folder: chat.folder };
+      const { chatId, hostId, folder } = chat;
+      const byAgent = isHostSide(caller) || isAgents(caller);
+      const from = { chatId, hostId, folder, ...(byAgent ? { owner: chatId } : {}) };
       if ('html' in b) {
-        if (b.templateId !== undefined && !library.template(b.templateId)) {
+        const was = b.templateId === undefined ? undefined : library.template(b.templateId);
+        if (b.templateId !== undefined && !was) {
           return reply
             .code(404)
             .send({ error: 'template_not_found', message: `no template ${b.templateId}` });
         }
-        return library.save(from, b);
+        const others = was?.owner !== chatId;
+        const may = isAgents(caller) || (isHostSide(caller) ? !others : isPerson(caller));
+        if (was && !may) {
+          return reply.code(403).send({
+            error: 'not_your_template',
+            message: `Only the chat that saved "${was.name}" can replace it. Save without templateId to make a new template; the user can delete the old one.`,
+          });
+        }
+        // Another chat allowed to change it does not become the chat that saved it.
+        return library.save(was && byAgent && others ? was : from, b);
       }
       const row = (await library.artifacts()).find(
         (a) => a.chatId === b.chatId && a.artifactId === b.artifactId,
@@ -170,7 +178,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
     ) => {
       const { chatId, artifactId } = req.params;
       const base = join(deps.artifactsDir, chatId, artifactId);
-      if (!safeChatId(chatId) || !inFolder(artifactId) || !existsSync(`${base}.html`)) {
+      if (!inFolder(artifactId) || !existsSync(`${base}.html`)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
       const access = links.access(req, chatId, artifactId);
@@ -179,9 +187,9 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
       const drawn = existsSync(out) ? statSync(out).mtimeMs : 0;
       if (drawn < library.drawnAt(chatId, artifactId) && Date.now() - drawn > KEEP_THUMB_MS) {
         // A read link, so drawing the page can change nothing on it.
-        const link = links.readUrl(chatId, artifactId, Date.now() + 60_000);
-        await drawer.draw(`${localOrigin(app)}${link}`, `${out}.tmp.jpg`);
-        renameSync(`${out}.tmp.jpg`, out);
+        const address = (): string =>
+          `${localOrigin(app)}${links.readUrl(chatId, artifactId, Date.now() + 60_000)}`;
+        await drawer.draw(address, out);
       }
       return serveContent(reply, {
         body: createReadStream(out),

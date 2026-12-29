@@ -49,22 +49,6 @@
   color: var(--ink-3);
 }
 
-.permission-command {
-  margin: 6px 0;
-  padding: var(--space-sm) 10px;
-  max-height: 40vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  /* spec/14 § Legibility — the floor token, not a hand-picked size: this is the
-     command Tom is being asked to approve, so it is the last thing that should
-     be set smaller than everything else. */
-  font-size: var(--text-min);
-  border: 1px solid currentColor;
-  border-radius: var(--radius-sm);
-}
-
 .permission-what {
   margin: var(--space-xs) 0 0;
   overflow-wrap: anywhere;
@@ -105,6 +89,12 @@
 }
 .permission-buttons button:hover {
   background: var(--bg-soft);
+}
+/* Approving waits until all of the request is drawn. */
+.permission-buttons button:disabled,
+.stp-permission-actions button:disabled {
+  opacity: 0.5;
+  pointer-events: none;
 }
 /* An unreadable question offers only Cancel, which is not the answer to lead with. */
 :where(.permission:not(.question-card-broken)) .permission-buttons button:first-child {

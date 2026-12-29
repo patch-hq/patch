@@ -71,7 +71,7 @@ const ArtifactArchiveBody = z
   })
   .strict();
 
-/** `view_file` takes a path inside the chat folder (or the chat's own config dir); `link_file` any path on this host's disk, since nothing is read or published. */
+/** Any path on this host's disk: what is shown of a file outside the chat's own folders, a person allows first. */
 const FileBody = z.object({ file_path: z.string().min(1) }).strict();
 
 export const artifact = route({

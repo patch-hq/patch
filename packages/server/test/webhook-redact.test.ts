@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { lastShownTo } from '../src/jobs/outside-access.js';
 import { MASK } from '../src/jobs/webhook/requests.js';
+import { surfaceCaller } from './helpers/permissions-rig.js';
 
 const address = { id: 'a_1', secret: 's3cret', handshake: undefined } as never;
 const signature = { received: 'bad', expected: 'good', signedText: 'x' };
@@ -18,13 +19,15 @@ const old = {
 
 describe('a kept request, as each caller sees it', () => {
   it('masks an old entry and drops its signature for a terminal', () => {
-    const seen = JSON.stringify(lastShownTo(old, address, { surfaceKind: 'terminal' }));
+    const seen = JSON.stringify(
+      lastShownTo(old, address, surfaceCaller({ surfaceKind: 'terminal' })),
+    );
     expect(seen).not.toContain('s3cret');
     expect(seen).not.toContain('good');
     expect(seen).toContain(MASK);
   });
 
   it('shows a person the signature', () => {
-    expect(lastShownTo(old, address, { surfaceKind: 'web' })).toBe(old);
+    expect(lastShownTo(old, address, surfaceCaller({ surfaceKind: 'web' }))).toBe(old);
   });
 });

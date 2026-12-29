@@ -19,19 +19,9 @@
 // Written as plain JS so Expo's plugin resolver can require it without a
 // TypeScript loader (same convention as withConnectionService.js).
 
-const fs = require('fs');
-const path = require('path');
-const {
-  withAndroidManifest,
-  withDangerousMod,
-  withMainActivity,
-  AndroidConfig,
-} = require('expo/config-plugins');
+const { withAndroidManifest, withMainActivity, AndroidConfig } = require('expo/config-plugins');
 
-const registerPackage = require('./registerPackage');
-
-const PKG = 'dev.patchhq.app';
-const PKG_PATH = PKG.split('.').join('/');
+const withNativeModule = require('./withNativeModule');
 
 // ---------------------------------------------------------------------------
 // 1. ACTION_SEND + ACTION_SEND_MULTIPLE intent-filters on the main activity.
@@ -63,28 +53,10 @@ const withShareManifest = (config) =>
   });
 
 // ---------------------------------------------------------------------------
-// 2. Write PatchShareModule.kt + PatchSharePackage.kt.
+// 2. The module, and IncomingFile.kt, which PatchPasteModule uses too.
 // ---------------------------------------------------------------------------
-const SHARE_MODULE_KT = fs.readFileSync(
-  path.join(__dirname, 'native', 'PatchShareModule.kt'),
-  'utf8',
-);
-const SHARE_PACKAGE_KT = fs.readFileSync(
-  path.join(__dirname, 'native', 'PatchSharePackage.kt'),
-  'utf8',
-);
-
-const withNativeFiles = (config) =>
-  withDangerousMod(config, [
-    'android',
-    (cfg) => {
-      const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/java', PKG_PATH);
-      fs.mkdirSync(javaDir, { recursive: true });
-      fs.writeFileSync(path.join(javaDir, 'PatchShareModule.kt'), SHARE_MODULE_KT);
-      fs.writeFileSync(path.join(javaDir, 'PatchSharePackage.kt'), SHARE_PACKAGE_KT);
-      return cfg;
-    },
-  ]);
+const withShareModule = (config) =>
+  withNativeModule(config, 'PatchShare', ['IncomingFile.kt'], ['IncomingFileTest.kt']);
 
 // ---------------------------------------------------------------------------
 // 3. MainActivity.onNewIntent — re-deliver a share to an already-running app.
@@ -122,7 +94,4 @@ const withShareActivity = (config) =>
     return cfg;
   });
 
-module.exports = (config) =>
-  withShareActivity(
-    registerPackage(withNativeFiles(withShareManifest(config)), 'PatchSharePackage'),
-  );
+module.exports = (config) => withShareActivity(withShareModule(withShareManifest(config)));

@@ -6,6 +6,7 @@ import {
   isDurable,
   type WireEvent,
 } from '@patch/wire';
+import { answerChallenge } from '../lib/deviceProof.js';
 import { connectionPlatform, credentialPlatform } from '../platform.js';
 import { Batcher } from './batch.js';
 import { Credentials } from './credentials.js';
@@ -32,6 +33,7 @@ export const NOT_CONNECTED_MESSAGE = 'Connection: not connected';
 /** The types the connection reads itself; features learn of them through `onLink`. */
 const CORE_EVENT_TYPES: ReadonlySet<string> = new Set([
   'surface.heartbeat_ack',
+  'auth.challenge',
   'auth.ok',
   'auth.revoked',
   'auth.expired',
@@ -407,7 +409,12 @@ export class Connection {
         return;
       }
       const event = this.frames.read(data, this.serverVersion);
-      if (event) this.route(event);
+      if (event?.type === 'auth.challenge') {
+        const { sign } = credentialPlatform();
+        void answerChallenge(credential, event.challenge, sign).then((answer) => {
+          if (this.ws === ws && ws.readyState === OPEN) ws.send(encode(answer));
+        });
+      } else if (event) this.route(event);
     };
 
     ws.onclose = (ev) => this.socketClosed(ws, ev);

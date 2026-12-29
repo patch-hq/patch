@@ -11,9 +11,9 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import { build, buildAll, SCREEN_PAGE_CSP } from '../src/app.js';
+import { build, buildAll } from '../src/app.js';
 import { createServer } from '../src/http/create-server.js';
-import { APP_CSP, cspHeader } from '@patch/wire/app-csp';
+import { APP_CSP, cspHeader, PAGE_FRAME_CSP } from '@patch/wire/app-csp';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -244,7 +244,7 @@ describe('app.ts — /api/daemon/:name (the host install + artifact channel)', (
 
   it('serves install.sh with this server’s own address substituted in', async () => {
     writeFileSync(
-      join(downloadsDir, 'install.sh'),
+      join(downloadsDir, 'install-host.sh'),
       '#!/bin/sh\nSERVER_URL="${PATCH_SERVER_URL:-@@PATCH_SERVER_URL@@}"\n',
     );
     const registry = Registry.load(dir);
@@ -799,24 +799,28 @@ describe('app.ts — /app SPA mount: wildcard route + root redirect', () => {
     }
   });
 
-  it('the display page has its own policy, so an agent page can run scripts and show images; the app keeps the strict one', async () => {
-    writeFileSync(join(webDir, 'screen.html'), '<!doctype html><html><body>screen</body></html>');
-    const registry = Registry.load(dir);
+  it('only the frame an agent’s page is written into may run inline script, and it is always sandboxed', async () => {
+    for (const name of ['screen.html', 'page-frame.html'])
+      writeFileSync(join(webDir, name), '<!doctype html>');
     const app = await build({
       logger: false,
-      registry,
+      registry: Registry.load(dir),
       hostLink: new InProcessHostLink(),
       webDistDir: webDir,
     });
+    const policyOf = async (name: string): Promise<string> => {
+      const res = await app.inject({ method: 'GET', url: `/app/${name}` });
+      expect(res.statusCode).toBe(200);
+      return String(res.headers['content-security-policy']);
+    };
     try {
-      const screen = await app.inject({ method: 'GET', url: '/app/screen.html' });
-      expect(screen.statusCode).toBe(200);
-      const csp = String(screen.headers['content-security-policy']);
-      expect(csp).toBe(SCREEN_PAGE_CSP);
-      expect(csp).toContain("script-src 'self' 'unsafe-inline'");
-      expect(csp).toContain('img-src * data: blob:');
-      const index = await app.inject({ method: 'GET', url: '/app/index.html' });
-      expect(String(index.headers['content-security-policy'])).toBe(cspHeader(APP_CSP));
+      const frame = await policyOf('page-frame.html');
+      expect(frame).toBe(PAGE_FRAME_CSP);
+      expect(frame).toContain("script-src 'self' 'unsafe-inline'");
+      expect(frame).toMatch(/^sandbox (?!.*allow-same-origin)/);
+      // The display page holds the screen's token.
+      for (const name of ['screen.html', 'index.html'])
+        expect(await policyOf(name)).toBe(cspHeader(APP_CSP));
     } finally {
       await app.close();
     }

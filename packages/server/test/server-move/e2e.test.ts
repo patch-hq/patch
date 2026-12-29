@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { mintDaemonKey } from '@patch/auth';
 import { buildManifest, rootOf } from '@patch/wire/server-move-files';
 import { memoryKeyStore } from '../helpers/key-store.js';
 import { fakeInstaller, gate, holdingFetch, makeWorld, until, type World } from './world.js';
@@ -93,6 +94,29 @@ describe('moving the server', () => {
       const res = await start();
       expect(res.status).toBeGreaterThanOrEqual(400);
       expect(res.body.error).toBe('not_relayed');
+    }, 60_000);
+
+    it('refuses the target’s credential without the target’s signature, and does not stop', async () => {
+      world = await makeWorld();
+      const hold = gate();
+      const installer = fakeInstaller(world, { onPrepare: hold.wait });
+      await world.addHost({ id: 'target', mover: true, installer });
+      const { moveId } = (await start()).body.move;
+      const copied = await mintDaemonKey({
+        userPrivateKey: world.user.privateKey,
+        hostId: 'target',
+        label: 'target',
+      });
+      for (const path of ['freeze', 'commit', 'release', 'abort', `keys?moveId=${moveId}`]) {
+        const res = await fetch(`${world.old.base}/api/server-move/${path}`, {
+          method: path.startsWith('keys') ? 'GET' : 'POST',
+          headers: { authorization: `Bearer ${copied}` },
+        });
+        expect(res.status, path).toBe(403);
+      }
+      expect(await record()).toMatchObject({ state: 'running' });
+      expect(world.old.exits).toEqual([]);
+      hold.open();
     }, 60_000);
 
     it('refuses a host that is not there', async () => {

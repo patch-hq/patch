@@ -13,7 +13,8 @@ import { createHostAdmin } from '../link/hostAdmin.js';
 import type { CredentialBroker } from '../credentialBroker.js';
 import type { ClaudeUsageReading } from '@patch/auth';
 import { createRequestFrames } from '../link/requestFrames.js';
-import { detach, rows } from '../link/router.js';
+import { OpenFiles } from '../hostFiles/openFiles.js';
+import { rows } from '../link/router.js';
 import { handleSendTo, handleSnooze, handleSpawn, handleStop } from '../link/spawnRequest.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { createVoiceFrames } from '../link/voiceFrames.js';
@@ -122,6 +123,7 @@ export function assembleLink(d: LinkDeps) {
     file: join(patchHome, 'artifact-data.json'),
     rootsOf: (chatId) => daemon.chatFileRoots(chatId),
     serverApi: serverApiClient.request,
+    changing: (chatId, viewId) => void daemon.panels.writing(chatId, { kind: 'view', viewId }),
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
@@ -144,6 +146,7 @@ export function assembleLink(d: LinkDeps) {
     watchOutput: (chatId: string, taskId: string, tail?: number) =>
       daemon.watch.output(chatId, taskId, tail),
   };
+  const openFiles = new OpenFiles(selfHostId);
   greeting.attach({
     describeHost,
     accountReports: () => [
@@ -159,6 +162,7 @@ export function assembleLink(d: LinkDeps) {
     warmModelCatalog,
     recordImports,
     memories,
+    openFiles,
     failPending: () => {
       serverEventsClient.endAll('host→server link dropped');
       remote.failReplies('the link to the Patch server dropped before the reply came');
@@ -205,6 +209,7 @@ export function assembleLink(d: LinkDeps) {
     mcpApps,
     routedBackend,
     describeHost,
+    openFiles,
   });
   router.attach({
     open: {
@@ -217,9 +222,7 @@ export function assembleLink(d: LinkDeps) {
       'host.record_import_ack': (event) => {
         greeting.recordImportAck(event.chatId);
       },
-      'host.reconciled': () => {
-        void daemon.startup.resumeAfterReconciliation().then(() => memories.resumed());
-      },
+      'host.reconciled': () => daemon.startup.resumeAfterReconciliation(),
       'chat.queue_held': (event) =>
         daemon.pending.setQueueHeld(event.chats, event.complete === true),
       'memory.changes': (event) => memories.apply(event),
@@ -251,17 +254,15 @@ export function assembleLink(d: LinkDeps) {
         if (event.type === 'patch.audio_relay.frame') audioRelayBridge.handleFrame(event);
         else audioRelayBridge.handleClose(event);
       }),
-      ...detach(
-        daemonFrames({
-          ...spawnServices,
-          peekFromServer: remote.peekFromServer,
-          meetings,
-          speechSetUp: () =>
-            settings.voiceConfig.meeting !== 'local' ||
-            (voice.speech() !== undefined &&
-              !(voice.speech()?.stt.current() instanceof UnconfiguredWhisperBackend)),
-        }),
-      ),
+      ...daemonFrames({
+        ...spawnServices,
+        peekFromServer: remote.peekFromServer,
+        meetings,
+        speechSetUp: () =>
+          settings.voiceConfig.meeting !== 'local' ||
+          (voice.speech() !== undefined &&
+            !(voice.speech()?.stt.current() instanceof UnconfiguredWhisperBackend)),
+      }),
       ...chatSettingsFrames({
         daemon,
         logger,

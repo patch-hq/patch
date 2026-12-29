@@ -1,16 +1,12 @@
-// G5 — ws.ts dispatch: a chat.permission_request arriving DURING a voice
-// interaction surfaces the voice permission banner (spec/07 ## Permission
-// prompts during voice), and the banner clears once the chat leaves the
-// awaiting-permission state (the spoken yes/no was parsed host-side).
+// A request answered aloud is resolved by the host, so this surface sent no answer: the host's echo resolves its card
+// and takes it off the chat's open requests, which the voice banner shows (spec/07 § Permission prompts during voice).
 
 import { FakeSocket as FakeWS } from '@patch/client/testing';
-import { installSocket } from './helpers/fakeSocket.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newRow, STORE_BATCH_MS, useChatStore } from '@patch/client';
 import { createWebConnection } from '../connection/index.js';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useVoiceStore } from '../stores/voiceStore.js';
-import { seedCall } from './helpers/calls.js';
+import { installSocket } from './helpers/fakeSocket.js';
 
-import { STORE_BATCH_MS, newRow, useChatStore } from '@patch/client';
 const PERM = {
   type: 'chat.permission_request',
   chatId: 'c1',
@@ -18,158 +14,47 @@ const PERM = {
   request: { tool: 'Bash', args: { command: 'rm -rf build' }, description: 'Bash: rm -rf build' },
   seq: 3,
 };
+const card = () => useChatStore.getState().timelines['c1']!.find((e) => e.kind === 'permission');
+const pending = () => useChatStore.getState().chats['c1']!.pendingPermissions;
 
-/** Let the one-frame store batch window close (see STORE_BATCH_MS in ws.ts). */
-function settleStoreBatch(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, STORE_BATCH_MS + 5));
-}
-
-describe('ws permission-during-voice', () => {
+describe('a request answered aloud', () => {
   beforeEach(() => {
     installSocket();
-    useVoiceStore.setState({ note: null, call: null, permission: null });
     useChatStore.getState()._reset();
     useChatStore.getState().show('c1');
     useChatStore.getState().adoptRow(newRow('c1', 'h1', '/x'));
-    useChatStore.getState().show('c2');
-    useChatStore.getState().adoptRow(newRow('c2', 'h1', '/x'));
   });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('does NOT raise the voice banner when no voice interaction is active', async () => {
-    const ws = createWebConnection();
-    ws.connect();
-    await Promise.resolve();
-    FakeWS.instances[0]!.receive(PERM);
-    expect(useVoiceStore.getState().permission).toBeNull();
-    ws.close();
-  });
-
-  it('raises the voice banner when a voice note is in flight', async () => {
-    useVoiceStore.getState().startNote('c1', 'ptt');
-    const ws = createWebConnection();
-    ws.connect();
-    await Promise.resolve();
-    FakeWS.instances[0]!.receive(PERM);
-    const perm = useVoiceStore.getState().permission;
-    expect(perm).not.toBeNull();
-    expect(perm?.requestId).toBe('req-1');
-    expect(perm?.summary).toBe('Bash: rm -rf build');
-    ws.close();
-  });
-
-  it('does NOT raise the voice banner for a permission request in a different chat than the call', async () => {
-    seedCall('c1');
-    const ws = createWebConnection();
-    ws.connect();
-    await Promise.resolve();
-    FakeWS.instances[0]!.receive({ ...PERM, chatId: 'c2' });
-    expect(useVoiceStore.getState().permission).toBeNull();
-    ws.close();
-  });
-
-  it('does NOT raise the voice banner for AskUserQuestion, even in the call chat', async () => {
-    seedCall('c1');
-    const ws = createWebConnection();
-    ws.connect();
-    await Promise.resolve();
-    FakeWS.instances[0]!.receive({
-      ...PERM,
-      request: {
-        tool: 'AskUserQuestion',
-        args: { questions: [{ header: 'h', question: 'q?', options: [], multiSelect: false }] },
-      },
-    });
-    expect(useVoiceStore.getState().permission).toBeNull();
-    ws.close();
-  });
-
-  it('clears the banner when the chat leaves awaiting-permission (spoken answer parsed)', async () => {
-    seedCall('c1');
+  // Unsettled, the request and its echo arrive inside the same store batch window: the queued request must land before
+  // it is resolved, or its card would be left pending on what was already answered.
+  it.each([
+    ['approve', true],
+    ['deny', false],
+  ] as const)('resolves to %s (settled first: %s)', async (decision, settled) => {
     const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
     fake.open();
     fake.receive(PERM);
-    expect(useVoiceStore.getState().permission).not.toBeNull();
-    // Host parsed "yes" → turn resumes → chat.state activity:'running'.
-    fake.receive({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions' as const,
-      chatId: 'c1',
-      chatStatus: { state: 'running', since: 0 },
-      lastUpdated: Date.now(),
-    });
-    expect(useVoiceStore.getState().permission).toBeNull();
-    ws.close();
-  });
-
-  // G5-9: the spoken yes/no path resolves the request DAEMON-SIDE, so the
-  // surface never sent the response. The host echoes `chat.permission_response`
-  // (carrying chatId) and the surface must flip the matching INLINE permission
-  // card to resolved — not just dismiss the voice banner.
-  it('resolves the inline card when the host echoes chat.permission_response (spoken yes)', async () => {
-    seedCall('c1');
-    const ws = createWebConnection();
-    ws.connect();
-    await Promise.resolve();
-    const fake = FakeWS.instances[0]!;
-    fake.open();
-    // The request landed as a timeline card + raised the voice banner. The
-    // banner is raised synchronously; the timeline commit is coalesced by one
-    // frame (STORE_BATCH_MS), so let the batch window close before reading it.
-    fake.receive(PERM);
-    expect(useVoiceStore.getState().permission).not.toBeNull();
-    await settleStoreBatch();
-    const before = useChatStore.getState().timelines['c1']!.find((e) => e.kind === 'permission');
-    expect(before).toBeDefined();
-    expect((before as { permissionResolved?: string }).permissionResolved).toBeUndefined();
-    expect(useChatStore.getState().chats['c1']!.pendingPermissions).toHaveLength(1);
-
-    // Host resolved the spoken "yes" and echoes the response to surfaces.
+    if (settled) {
+      await new Promise((resolve) => setTimeout(resolve, STORE_BATCH_MS + 5));
+      expect(card()).toBeDefined();
+      expect(card()!.permissionResolved).toBeUndefined();
+      expect(pending()).toHaveLength(1);
+    }
     fake.receive({
       type: 'chat.permission_response',
       chatId: 'c1',
       requestId: 'req-1',
-      approve: true,
-      decision: 'approve',
+      approve: decision === 'approve',
+      decision,
     });
-
-    const after = useChatStore.getState().timelines['c1']!.find((e) => e.kind === 'permission');
-    expect((after as { permissionResolved?: string }).permissionResolved).toBe('approve');
-    expect(useChatStore.getState().chats['c1']!.pendingPermissions).toHaveLength(0);
-    // Banner cleared too.
-    expect(useVoiceStore.getState().permission).toBeNull();
-    ws.close();
-  });
-
-  it('resolves the inline card to denied on a spoken no echo', async () => {
-    seedCall('c1');
-    const ws = createWebConnection();
-    ws.connect();
-    await Promise.resolve();
-    const fake = FakeWS.instances[0]!;
-    fake.open();
-    // Deliberately NO batch settle between the two: the request and its echo
-    // arrive inside the SAME store batch window. `resolvePermission` edits the
-    // committed timeline, so dispatch must land the queued request before
-    // resolving it — otherwise the resolve finds no card and the request then
-    // commits unresolved, leaving a permission prompt stuck pending on a
-    // question that was already answered.
-    fake.receive(PERM);
-    fake.receive({
-      type: 'chat.permission_response',
-      chatId: 'c1',
-      requestId: 'req-1',
-      approve: false,
-      decision: 'deny',
-    });
-    const after = useChatStore.getState().timelines['c1']!.find((e) => e.kind === 'permission');
-    expect((after as { permissionResolved?: string }).permissionResolved).toBe('deny');
-    expect(useVoiceStore.getState().permission).toBeNull();
+    expect(card()!.permissionResolved).toBe(decision);
+    expect(pending()).toHaveLength(0);
     ws.close();
   });
 });

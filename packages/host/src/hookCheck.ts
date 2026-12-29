@@ -14,6 +14,7 @@ import type { Logger } from 'pino';
 import type { HookCheckRequestEvent, WireEvent } from '@patch/wire';
 import { HookCheckOutcome } from '@patch/wire/hooks';
 import { expandHome } from './expandHome.js';
+import { personsEnv } from './launchEnv.js';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import type { OAuthCheckResult } from './hostOptions.js';
@@ -117,7 +118,7 @@ function runScriptHook(
     ['-lc', 'exec /bin/bash -c "$PATCH_HOOK_COMMAND"'],
     {
       cwd: folder,
-      env: { ...process.env, PATCH_HOOK_COMMAND: script.command },
+      env: { ...personsEnv(), PATCH_HOOK_COMMAND: script.command },
       timeout: event.timeoutMs,
       maxBuffer: 4 * 1024 * 1024,
       killSignal: 'SIGKILL',

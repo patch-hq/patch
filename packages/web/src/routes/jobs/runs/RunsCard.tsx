@@ -1,4 +1,6 @@
 import { useMemo, type JSX, type KeyboardEvent } from 'react';
+import { errorCopy } from '@patch/wire';
+import { LoadState } from '../../../components/LoadState.js';
 import { openRef } from '../../../lib/open.js';
 import { useJobRuns } from '../useJobRuns.js';
 import type { JobRun } from '../model/runs.js';
@@ -14,7 +16,7 @@ export function RunsCard({
   jobId: string;
   marked?: string | undefined;
 }): JSX.Element {
-  const { view, error, showHeld, setShowHeld, showMore } = useJobRuns(jobId, marked);
+  const { view, error, load, retry, showHeld, setShowHeld, showMore } = useJobRuns(jobId, marked);
 
   const order = useMemo<NavRun[]>(
     () => [
@@ -57,9 +59,17 @@ export function RunsCard({
           </button>
         ) : null}
       </h2>
-      {error ? (
-        <p className="runs-empty error">Couldn't load runs: {error.message}</p>
-      ) : !view ? null : view.live.length + view.history.length === 0 ? (
+      {!view ? (
+        <LoadState
+          view={load}
+          failed={{
+            text: error
+              ? `Couldn't load runs: ${error.message}`
+              : errorCopy.title('loadListFailed').text,
+          }}
+          onRetry={retry}
+        />
+      ) : view.live.length + view.history.length === 0 ? (
         <p className="runs-empty">No runs</p>
       ) : (
         <ul onKeyDown={onKeyDown}>

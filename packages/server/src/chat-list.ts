@@ -18,11 +18,11 @@ const SCOPES: Record<NonNullable<PatchListChatsRequestEvent['scope']> | 'current
   open: { section: ['active', 'snoozed', 'hidden'] },
 };
 
-export async function answerListChats(
+export async function listChatsPage(
   deps: QueryDeps,
   event: PatchListChatsRequestEvent,
   sees: (row: ChatSummary) => boolean = () => true,
-): Promise<PatchListChatsResponseEvent> {
+): Promise<Pick<PatchListChatsResponseEvent, 'chatCount' | 'next' | 'chats'>> {
   const page = await runQuery(deps, SCOPES[event.scope ?? 'current'], {
     limit: event.limit ?? LIST_CHATS_DEFAULT_LIMIT,
     ...(event.cursor === undefined ? {} : { cursor: event.cursor }),
@@ -30,8 +30,6 @@ export async function answerListChats(
   if ('error' in page) throw new Error(page.error);
   const chats = page.chats.filter(sees);
   return {
-    type: 'patch.list_chats.response',
-    sourceChatId: event.sourceChatId,
     chatCount: chats.length,
     ...(event.limit !== undefined && page.nextCursor !== null ? { next: page.nextCursor } : {}),
     chats: chats.map((c) => ({

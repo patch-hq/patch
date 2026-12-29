@@ -15,6 +15,7 @@ import { decode, encode, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wi
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
+import { RecordStore } from '../src/record-store.js';
 import { observe } from './helpers/observe.js';
 
 class FrameLog {
@@ -259,6 +260,50 @@ describe('host restart statuses', () => {
     h.ws.close();
     await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'host_offline');
     expect(s.log.statuses('c1')).not.toContain('host_restarting');
+  });
+
+  it('a frame the record finishes with after the host dropped does not take the chat back to running', async () => {
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    spawn(h.ws, 'c1');
+    send(h.ws, running('c1'));
+    await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
+
+    const append = RecordStore.prototype.append;
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const held = vi.spyOn(RecordStore.prototype, 'append').mockImplementation(async function (
+      this: RecordStore,
+      events,
+    ) {
+      await released;
+      return append.call(this, events);
+    });
+    try {
+      h.ws.send(
+        encode({
+          type: 'chat.state',
+          permissionMode: 'auto',
+          chatId: 'c1',
+          name: 'the late frame',
+          lastUpdated: Date.now(),
+        }),
+      );
+      await vi.waitFor(() => expect(held).toHaveBeenCalled());
+      h.ws.close();
+      await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'host_offline');
+      const before = s.log.statuses('c1').length;
+      release();
+      await s.log.until(() => s.log.statuses('c1').length > before, 'the late frame');
+      expect(s.log.statuses('c1').slice(before)).toEqual(['host_offline']);
+      expect(s.log.frames.filter((f) => f.type === 'chat.state').at(-1)).toMatchObject({
+        name: 'the late frame',
+      });
+    } finally {
+      release();
+      held.mockRestore();
+    }
   });
 
   // Every chat of an away host reads it, idle ones included; back, each is what
@@ -522,7 +567,8 @@ describe('after a server restart', () => {
       registry: Registry.load(dataDir),
       dataDir,
       logger: false,
-      hostAway: { graceMs: 0, restartWindowMs: 300 },
+      // Long enough for a busy computer to start the server and be asked inside it.
+      hostAway: { graceMs: 0, restartWindowMs: 3_000 },
     });
     try {
       const status = async (id: string): Promise<string | undefined> =>
@@ -530,12 +576,15 @@ describe('after a server restart', () => {
       // Inside the window: the host may still be on its way back, whatever each chat was doing.
       expect(await status('quiet')).toBe('host_restarting');
       expect(await status('busy')).toBe('host_restarting');
-      await vi.waitFor(async () => {
-        expect(await status('quiet')).toBe('host_offline');
-        expect(await status('busy')).toBe('host_offline');
-      });
+      await vi.waitFor(
+        async () => {
+          expect(await status('quiet')).toBe('host_offline');
+          expect(await status('busy')).toBe('host_offline');
+        },
+        { timeout: 10_000 },
+      );
     } finally {
       await second.app.close();
     }
-  });
+  }, 30_000);
 });

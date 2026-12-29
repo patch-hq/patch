@@ -6,7 +6,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareVersions } from '@patch/auth';
 import { isAlive } from '../detachedProcess.js';
-import { currentVersion, flipCurrent } from './current.js';
+import { currentVersion, flipCurrent, isKept } from './current.js';
 import { afterFailure } from './policy.js';
 import { updateRecord, type ReportProblem, type UpdateRecord } from './record.js';
 
@@ -33,8 +33,11 @@ export async function reconcile(opts: {
     if (a.to === version) return base;
     // Still the old build: the installer is either mid-flight or gone.
     if (a.from === version && a.installerPid !== undefined && isAlive(a.installerPid)) return base;
-    // A kill after the flip and before the restart leaves `current` ahead of what is running.
-    if (currentVersion(patchHome) !== a.from) flipCurrent(patchHome, a.from);
+    // A kill after the flip and before the restart leaves `current` ahead of what is running. What runs is known
+    // here; the record's word for it is not needed.
+    if (currentVersion(patchHome) !== version && isKept(patchHome, version)) {
+      flipCurrent(patchHome, version);
+    }
     const message = `the update to ${a.to} was interrupted during ${a.phase}`;
     return afterFailure(base, a.id, a.to, { code: 'interrupted', message }, now);
   });

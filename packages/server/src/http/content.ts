@@ -4,22 +4,26 @@
 //
 // Who may read is decided by the route before it calls this.
 
+import { createReadStream, statSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import type { FastifyReply } from 'fastify';
 import { CONTENT_CSP } from '@patch/wire';
+import { isTooLarge, resizeImage } from '../image-thumb.js';
 
 export interface Content {
-  body: Buffer | string | Readable;
+  body: Buffer | string | Readable | { file: string };
   /** The DECLARED type: whatever an agent, a host or an uploader said it is. */
   type: string;
   cacheControl: string;
   /** Names the file for Save As; the type table decides inline or download. */
-  filename?: string;
+  filename?: string | undefined;
   /** The page may fetch this cross-origin: a sandboxed page's own files, ES
    * modules and fonts are cross-origin to it. Only for a route reached purely
    * by an unguessable URL, never one that accepts a cookie or bearer credential. */
   capabilityUrl?: boolean;
   status?: number;
+  /** The request's `?w=`: a still image is scaled down to this many pixels wide. */
+  width?: string | undefined;
 }
 
 interface TypeRule {
@@ -71,8 +75,39 @@ function contentDisposition(filename: string, inline: boolean): string {
   return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
-export function serveContent(reply: FastifyReply, content: Content): FastifyReply {
+/** Not gif, which would lose its animation, nor svg, which is already vector. */
+const STILL_IMAGE = /^image\/(jpeg|png|webp)\s*(;|$)/i;
+
+const fileOf = (body: Content['body']): string | undefined =>
+  typeof body === 'object' && 'file' in body ? body.file : undefined;
+
+/** What a browser says it wants a file for when a page is to run it. */
+const TO_RUN = /^(script|((shared|service)?worker)|(audio|paint)worklet)$/;
+
+export async function serveContent(reply: FastifyReply, content: Content): Promise<FastifyReply> {
+  const { 'sec-fetch-site': site, 'sec-fetch-dest': dest } = reply.request.headers;
+  // Only the app's own pages are of the server's origin: a page served here runs in an opaque one.
+  if (site === 'same-origin' && TO_RUN.test(String(dest))) {
+    return reply.code(403).send({ error: 'not_the_apps_own_script' });
+  }
   const policy = contentPolicy(content.type);
+  let body = content.body;
+  if (content.width !== undefined) {
+    const width = Number(content.width);
+    if (!Number.isInteger(width) || width < 16 || width > 2048) {
+      return reply.code(400).send({ error: 'bad_width', message: 'w must be 16-2048 pixels' });
+    }
+    const format = STILL_IMAGE.exec(policy.type)?.[1]?.toLowerCase();
+    const image = Buffer.isBuffer(body) ? body : fileOf(body);
+    if (format && image !== undefined) {
+      try {
+        body = await resizeImage(image, format as 'jpeg' | 'png' | 'webp', width);
+      } catch (err) {
+        if (!isTooLarge(err)) throw err;
+        return reply.code(413).send({ error: 'too_large', message: err.message });
+      }
+    }
+  }
   reply
     .code(content.status ?? 200)
     .header('content-type', policy.type)
@@ -85,5 +120,8 @@ export function serveContent(reply: FastifyReply, content: Content): FastifyRepl
   if (content.filename !== undefined) {
     reply.header('content-disposition', contentDisposition(content.filename, policy.inline));
   }
-  return reply.send(content.body);
+  const file = fileOf(body);
+  if (file === undefined) return reply.send(body);
+  reply.header('content-length', statSync(file).size);
+  return reply.send(createReadStream(file));
 }

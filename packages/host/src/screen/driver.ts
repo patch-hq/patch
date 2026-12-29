@@ -70,11 +70,25 @@ export interface ScreenBanner {
   title: string;
 }
 
-/** What a person did at the computer: used its mouse or keyboard, or pressed a banner button. */
-export type PersonAction = 'input' | 'hand-back' | 'stop';
+/** The banner button a person pressed. Using the mouse or keyboard is not one: taking over is explicit. */
+export type PersonAction = 'take-over' | 'hand-back' | 'stop';
+
+/** What input is for: a control, where the mouse presses, or whatever has the keyboard. */
+export type ScreenAim = { ref: string } | { pointer: PointerRequest } | 'keyboard';
+
+/** Where a request presses, lets go or scrolls. Moving the mouse does none of these. */
+export const pressedAt = (req: PointerRequest): Array<{ x: number; y: number }> => {
+  if (req.action === 'move') return [];
+  const from = { x: req.x, y: req.y };
+  return req.action === 'drag' && req.toX !== undefined && req.toY !== undefined
+    ? [from, { x: req.toX, y: req.toY }]
+    : [from];
+};
 
 /** Given to every input method; every synthetic event goes through it. */
 export interface InputGuard {
+  /** A person allowed this call on the Patch app. Without it, input that would reach it fails `ScreenPatchError`. */
+  readonly patch: boolean;
   /** `step()`, then post one synthetic event. */
   input<T>(post: () => Promise<T>): Promise<T>;
   /** Throws once a person has taken over or the session has ended; for actions that post nothing. */
@@ -87,7 +101,14 @@ export interface ScreenDriver {
   probe(): Promise<ScreenProbe>;
   open(target: { app?: string; path?: string; url?: string }): Promise<void>;
   look(opts: { app?: string; maxChars: number }): Promise<ScreenLook>;
-  act(ref: string, action: ScreenAction, value?: string): Promise<ScreenElement>;
+  act(
+    ref: string,
+    action: ScreenAction,
+    value: string | undefined,
+    guard: Pick<InputGuard, 'patch'>,
+  ): Promise<ScreenElement>;
+  /** Whether input there would reach the Patch app, as far as the platform can tell. Changes nothing. */
+  reachesPatch(aim: ScreenAim): Promise<boolean>;
   screenshot(maxSide: number): Promise<ScreenShot>;
   pointer(req: PointerRequest, guard: InputGuard): Promise<void>;
   keys(keys: string[], guard: InputGuard): Promise<void>;
@@ -98,11 +119,11 @@ export interface ScreenDriver {
    */
   personLastSeenAt(): Promise<number | undefined>;
   /**
-   * Show who has the computer, on the computer, and start reporting what a person does there to
+   * Show who has the computer, on the computer, and start reporting the buttons pressed there to
    * `onPerson`; `null` clears both. Throws if it cannot be drawn. A change of `driver` to `agent`
-   * (or a first show with it) resolves once the person has been still for 1 second; if they are
-   * still active after 5, it reports `input` and then resolves. A platform with no banner does the
-   * same without drawing.
+   * (or a first show with it) resolves once the person has been still for 1 second, or after 5
+   * seconds if they have not. A platform with no banner does the same without drawing, and has
+   * nothing to report.
    */
   showSession(banner: ScreenBanner | null): Promise<void>;
   /** The one listener for `PersonAction`s, set once by the session's owner. */
@@ -150,6 +171,14 @@ export class ScreenRefNotFoundError extends Error {
   constructor(ref: string) {
     super(`no control with ref ${ref} is on screen any more; call patch_screen_look again`);
     this.name = 'ScreenRefNotFoundError';
+  }
+}
+
+/** Input was about to reach the Patch app, which nobody allowed this call. Nothing was sent there. */
+export class ScreenPatchError extends Error {
+  constructor() {
+    super('the Patch app would have had this input');
+    this.name = 'ScreenPatchError';
   }
 }
 

@@ -1,16 +1,12 @@
 #!/usr/bin/env node
 // Build the release APK HERE, with gradle, instead of on EAS.
 //
-//   node scripts/build-apk-local.mjs --version <v> --sha <gitSha> --built-at <iso> [--flavor main|voice|main,voice] [--test-links] [--box]
+//   node scripts/build-apk-local.mjs --version <v> --sha <gitSha> --built-at <iso> [--flavor main|voice|main,voice] [--box]
 //
 // `--flavor` picks the app (default main): `main` is Patch (dev.patchhq.app), `voice` is Patch Voice
 // (dev.patchhq.voice, spec/07 § Voice-only app). They are two Gradle product flavours of one project
 // (plugins/withVoiceFlavor.js); naming both builds them in one gradle run, which configures the
 // project and compiles everything the two share once.
-//
-// `--test-links` makes a build for a test rig, which takes a `patch://pair` credential link
-// (apps/mobile/src/lib/testLinks.ts). A release never does: a build without it that still holds the
-// flag's value, from a stale cached transform, fails.
 //
 // Run by the GitHub release workflow (.github/workflows/release.yml).
 //
@@ -42,11 +38,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './lib/is-main.mjs';
-import { bundleText } from './verify-apk-bundle.mjs';
 import { apkVersionCode } from './version.mjs';
-
-/** What EXPO_PUBLIC_PATCH_TEST_LINKS is set to in a test build: a literal its bundle can be searched for. */
-export const TEST_LINKS_VALUE = 'patch-test-links-on';
 
 export const FLAVORS = ['main', 'voice'];
 
@@ -65,6 +57,8 @@ export function apkOutput(flavor = 'main') {
 }
 
 export const APK_OUTPUT = apkOutput('main');
+
+const ONE_BUNDLE = resolve(dirname(fileURLToPath(import.meta.url)), 'apk-one-bundle.gradle');
 
 /**
  * The keystore's passwords and alias out of credentials.json (EAS's format —
@@ -88,7 +82,7 @@ export function signingFromCredentials(json) {
  * properties, which android/app/build.gradle's release signingConfig looks up,
  * and unlike `-P` on the command line they are not in `ps` for the whole build.
  */
-export function gradleEnv({ base, info, signing, home, platform, testLinks = false }) {
+export function gradleEnv({ base, info, signing, home, platform }) {
   const mac = platform === 'darwin';
   const androidHome =
     base.ANDROID_HOME ?? (mac ? `${home}/Library/Android/sdk` : `${home}/Android/sdk`);
@@ -104,8 +98,6 @@ export function gradleEnv({ base, info, signing, home, platform, testLinks = fal
     EXPO_PUBLIC_PATCH_VERSION: info.version,
     EXPO_PUBLIC_PATCH_GIT_SHA: info.gitSha,
     EXPO_PUBLIC_PATCH_BUILT_AT: info.builtAt,
-    // Set either way, so a value in the caller's environment never reaches a release.
-    EXPO_PUBLIC_PATCH_TEST_LINKS: testLinks ? TEST_LINKS_VALUE : '',
     ORG_GRADLE_PROJECT_PATCH_RELEASE_STORE_PASSWORD: signing.storePassword,
     ORG_GRADLE_PROJECT_PATCH_RELEASE_KEY_ALIAS: signing.keyAlias,
     ORG_GRADLE_PROJECT_PATCH_RELEASE_KEY_PASSWORD: signing.keyPassword,
@@ -180,7 +172,18 @@ export function gradleArgs({ box, flavors = ['main'] }) {
       throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
     return `assemble${g[0].toUpperCase()}${g.slice(1)}Release`;
   });
-  const args = [...tasks, '--build-cache', '--console=plain'];
+  // Not for the APK: Android's lint, which test.yml's phone job runs, and native debug symbols
+  // packed for the Play store.
+  const skipped = flavors.flatMap((flavor) => {
+    const release = `${GRADLE_FLAVOR[flavor][0].toUpperCase()}${GRADLE_FLAVOR[flavor].slice(1)}Release`;
+    return [
+      `lintVital${release}`,
+      `extract${release}NativeSymbolTables`,
+      `merge${release}NativeDebugMetadata`,
+    ].flatMap((task) => ['-x', `:app:${task}`]);
+  });
+  const oneBundle = flavors.length > 1 ? ['--init-script', ONE_BUNDLE] : [];
+  const args = [...tasks, ...skipped, ...oneBundle, '--build-cache', '--console=plain'];
   if (!box) return [...args, '-q'];
   return [...args, '--no-daemon', '-Pkotlin.compiler.execution.strategy=in-process'];
 }
@@ -219,15 +222,7 @@ export function parseFlavors(argv) {
   return flavors;
 }
 
-/** Why a bundle does not match the build asked for, or null: the test-link flag is in it exactly when asked. */
-export function testLinksMismatch(bundle, testLinks) {
-  if (bundle.includes(TEST_LINKS_VALUE) === testLinks) return null;
-  return testLinks
-    ? '--test-links was asked for but the bundle does not carry it: a stale cached bundle was reused'
-    : 'a release bundle takes test pairing links: a stale bundle from a --test-links build was reused';
-}
-
-function build(info, { box, flavors, testLinks }) {
+function build(info, { box, flavors }) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const home = process.env.HOME;
   const creds = `${home}/.patch-mobile-credentials`;
@@ -277,7 +272,6 @@ function build(info, { box, flavors, testLinks }) {
     signing,
     home,
     platform: process.platform,
-    testLinks,
   });
   if (!existsSync(`${env.JAVA_HOME}/bin/java`)) throw new Error(`no JDK at ${env.JAVA_HOME}`);
   if (!existsSync(`${env.ANDROID_HOME}/platform-tools`))
@@ -310,8 +304,6 @@ function build(info, { box, flavors, testLinks }) {
   for (const flavor of flavors) {
     const apk = `${repo}/${apkOutput(flavor)}`;
     if (!existsSync(apk)) throw new Error(`gradle finished but there is no ${apk}`);
-    const mismatch = testLinksMismatch(bundleText(apk), testLinks);
-    if (mismatch !== null) throw new Error(`${flavor}: ${mismatch}`);
     console.log(`##apk ${flavor} ${apk}`);
   }
 }
@@ -322,7 +314,6 @@ if (isMain(import.meta.url)) {
     build(parseArgs(argv), {
       box: argv.includes('--box'),
       flavors: parseFlavors(argv),
-      testLinks: argv.includes('--test-links'),
     });
   } catch (err) {
     console.error(`build-apk-local FAILED: ${err.message}`);

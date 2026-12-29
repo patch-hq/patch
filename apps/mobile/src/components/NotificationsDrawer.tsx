@@ -7,8 +7,9 @@ import { useNotificationsStore } from '@patch/client';
 import React from 'react';
 import { Bell } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { createAccountStore } from '@patch/client';
+import { chatRoute } from '../lib/linkRouter';
 import { useRosterRows } from '../stores/rosterIndex';
 import { deriveChatTitle } from '../lib/labels';
 import { radii, space, typography, useTheme } from '../lib/theme';
@@ -98,7 +99,7 @@ function DrawerBody(): React.ReactElement {
                       params: { page: 'hosts', hostId: n.hostId },
                     });
                   } else if (n.chatId !== undefined) {
-                    router.push(`/chats/${n.chatId}`);
+                    router.push(chatRoute(n.chatId, n.cardId) as Href);
                   }
                 }}
                 style={{

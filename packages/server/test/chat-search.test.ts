@@ -91,10 +91,39 @@ describe('cross-host bridge: listing and search', () => {
     expect(b.sent[0]!.hostId).toBe('host-a');
     expect(event).toMatchObject({
       type: 'patch.search_chats.response',
-      sourceChatId: 'x',
+      sourceChatId: 'cli',
       query: 'greenhouse',
       results: [{ chatId: 'c-remote', hostId: 'host-b' }],
     });
+  });
+});
+
+describe('a list its host can wait for a person about', () => {
+  it('is every chat or a card, never the lineage alone', async () => {
+    const d = await rig();
+    const ask = (event: object, mode: 'ask' | 'off' | 'always' = 'ask') =>
+      bridge(d, mode).ask({ sourceChatId: 'c-local', requestId: 'r1', ...event });
+    for (const [event, nothing] of [
+      [{ type: 'patch.list_chats.request' }, { chatCount: 0, chats: [] }],
+      [{ type: 'patch.search_chats.request', query: 'deploy' }, { results: [] }],
+      [{ type: 'patch.activity.request', since: 0, until: 9_000 }, { messages: [] }],
+    ] as const) {
+      const may = { ...event, mayAsk: true };
+      expect(await ask(may)).toMatchObject({
+        requestId: 'r1',
+        ...nothing,
+        sensitive: { error: 'approval_required', card: { title: 'See all your chats' } },
+      });
+      expect(await ask(may, 'off')).toMatchObject({
+        ...nothing,
+        sensitive: { error: 'sensitive_off' },
+      });
+      expect(await ask(may, 'always')).not.toHaveProperty('sensitive');
+    }
+    const list = { type: 'patch.list_chats.request' };
+    expect(await ask({ ...list, mayAsk: true }, 'always')).toMatchObject({ chatCount: 3 });
+    // One that asks nobody (an older host, a lookup by name) is answered as before.
+    expect(await ask(list)).toMatchObject({ requestId: 'r1', chats: [{ chatId: 'c-local' }] });
   });
 });
 

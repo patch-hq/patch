@@ -3,6 +3,7 @@ import { CalendarClock, ExternalLink } from 'lucide-react';
 import { parseAskHuman, sendToCall, todoCardItems, toolLabel } from '@patch/wire';
 import { type ChatEventEntry } from '@patch/client';
 import { AskHumanCard } from '../../../components/AskHumanCard.js';
+import { canOpenLink, ContentLink } from '../../../components/ContentLink.js';
 import { Markdown } from '../../../components/Markdown.js';
 import { ReportCard } from '../../../components/ReportCard.js';
 import { OpenableLink } from '../../../components/OpenableLink.js';
@@ -39,7 +40,7 @@ function NotifyCard({ entry, args }: ToolCardProps): JSX.Element {
   const message = typeof args['message'] === 'string' ? args['message'] : '';
   const importance = typeof args['importance'] === 'string' ? args['importance'] : 'normal';
   const deepLink =
-    typeof args['deepLink'] === 'string' && args['deepLink'] ? args['deepLink'] : null;
+    typeof args['deepLink'] === 'string' && canOpenLink(args['deepLink']) ? args['deepLink'] : null;
   return (
     <ToolDisclosure
       testid="notify-box"
@@ -57,7 +58,7 @@ function NotifyCard({ entry, args }: ToolCardProps): JSX.Element {
             </div>
           ) : null}
           {deepLink ? (
-            <a
+            <ContentLink
               className="tool-call-deeplink"
               href={deepLink}
               target="_blank"
@@ -66,7 +67,7 @@ function NotifyCard({ entry, args }: ToolCardProps): JSX.Element {
             >
               <ExternalLink size={13} aria-hidden />
               {deepLink}
-            </a>
+            </ContentLink>
           ) : null}
         </>
       }

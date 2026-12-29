@@ -1,8 +1,9 @@
 // A link must not be able to move a phone to someone else's server
-// (spec/15 § Push notifications, Links). `patch://pair` exists only in a test build, and
-// there, as for `patch-voice://pair` on Patch Voice, the question shows only a
-// parsed address, a paired phone is never offered another server, and what
-// would be lost is said.
+// (spec/15 § Push notifications, Links): no link pairs the phone app or Patch Voice.
+// Patch Voice takes a code only from the phone app, by a way in no other app has.
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Application from 'expo-application';
@@ -22,7 +23,7 @@ const pairWithCode = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../src/lib/pairing', () => ({ pairWithCode }));
 
 import { redirectSystemPath } from '../app/+native-intent';
-import { openLink, openPushLink } from '../src/lib/openLink';
+import { openLink, openUntappedLink } from '../src/lib/openLink';
 
 const setId = (id: string): void =>
   (Application as unknown as { __setApplicationId(id: string): void }).__setApplicationId(id);
@@ -58,16 +59,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   restoreWebSocket();
   FakeWebSocket.reset();
 });
 
-describe('a release build', () => {
+describe('the phone app', () => {
   it.each([
     ['the system', fromSystem],
     ['a chat', openLink],
-    ['a push', openPushLink],
+    ['a push', openUntappedLink],
   ])('refuses patch://pair from %s, without asking or repeating its credential', (_from, open) => {
     paired();
     open(credentialLink('https://attacker.test'));
@@ -76,96 +76,35 @@ describe('a release build', () => {
     expectNothingHappened();
   });
 
-  it('the phone app does not take Patch Voice’s link', () => {
+  it('does not take Patch Voice’s link, or repeat its code', () => {
     paired();
-    fromSystem(voiceLink('patch-pair://home.test?nonce=n'));
+    fromSystem(voiceLink('patch-pair://home.test?nonce=n0nce'));
+    expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('n0nce');
     expectNothingHappened();
-  });
-});
-
-describe('a test build', () => {
-  beforeEach(() => vi.stubEnv('EXPO_PUBLIC_PATCH_TEST_LINKS', 'on'));
-
-  it.each([
-    ['the system', fromSystem],
-    ['a chat', openLink],
-    ['a push', openPushLink],
-  ])('refuses a link from %s to another server while the phone is paired', (_from, open) => {
-    paired();
-    open(credentialLink('https://attacker.test'));
-    expect(errors()).toEqual(['Pairing link refused']);
-    expectNothingHappened();
-  });
-
-  it.each([
-    'https://home.test@attacker.test',
-    'https://home.test:x@attacker.test',
-    'https://attacker.test\\@home.test',
-    'https://attacker.test/home.test',
-    'https://attacker.test?home.test',
-    'https://attacker.test#home.test',
-    'https://attacker.test home.test',
-    'javascript://home.test',
-  ])('refuses %s, which is not a plain address', (server) => {
-    paired();
-    fromSystem(credentialLink(server));
-    expect(errors()).toEqual(['Couldn’t open page']);
-    expectNothingHappened();
-  });
-
-  it('does not pair when the phone was paired elsewhere while the question was up', () => {
-    fromSystem(credentialLink('https://attacker.test'));
-    const pair = __getLastAlert()!.buttons!.find((b) => b.text === 'Pair')!;
-    paired();
-    pair.onPress?.();
-    expect(FakeWebSocket.instances).toHaveLength(0);
-    expect(errors()).toEqual(['Pairing link refused']);
-  });
-
-  it('says what a different account would lose, on a phone that holds one', () => {
-    fromSystem(credentialLink('https://HOME.test:443/'));
-    expect(__getLastAlert()!.message).toBe(
-      'A link wants to pair this phone with https://home.test.',
-    );
-    paired();
-    fromSystem(credentialLink('https://HOME.test:443/'));
-    expect(__getLastAlert()!.message).toMatch(
-      /^A link wants to pair this phone with https:\/\/home\.test\. .*removed, including messages and recordings not sent yet\.$/,
-    );
   });
 });
 
 describe('Patch Voice', () => {
-  beforeEach(() => setId('dev.patchhq.voice'));
-  const relay = { url: 'wss://relay.test', channel: 'c', serverKey: 'k' };
-
-  it.each([
-    ['another server', encodePairingUri({ nonce: 'n', server: 'https://attacker.test' })],
-    [
-      'its own server over plain http',
-      encodePairingUri({ nonce: 'n', server: 'http://home.test' }),
-    ],
-    ['a relayed server', encodePairingUri({ nonce: 'n', relay })],
-    ['a spoofed address', 'patch-pair://home.test@attacker.test?nonce=n'],
-    ['a spoofed relay', 'patch-pair://?nonce=n&relay=wss://home.test@attacker.test&ch=c&pk=k'],
-  ])('refuses a link to %s while paired', (_what, code) => {
-    paired();
-    fromSystem(voiceLink(code));
-    expect(errors()).toEqual(['Pairing link refused']);
-    expectNothingHappened();
+  it('neither pairs from nor asks about a pairing link another app or a web page sends', () => {
+    setId('dev.patchhq.voice');
+    fromSystem(voiceLink(encodePairingUri({ nonce: 'n0nce', server: 'https://attacker.test' })));
+    expect(__getLastAlert()).toBeNull();
+    expect(pairWithCode).not.toHaveBeenCalled();
+    expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('n0nce');
   });
 
-  it.each([
-    ['directly', { kind: 'direct', url: 'https://home.test' }, { server: 'https://home.test' }],
-    ['through the same relay', { kind: 'relay', relay }, { relay }],
-  ] as const)('still pairs again with the server it reaches %s', (_how, route, to) => {
-    saveCredential('working.cred.x');
-    setRoute(route);
-    const code = encodePairingUri({ nonce: 'n', ...to });
-    fromSystem(voiceLink(code));
-    __getLastAlert()!
-      .buttons!.find((b) => b.text === 'Pair')!
-      .onPress?.();
-    expect(pairWithCode).toHaveBeenCalledWith(code);
+  it('is open to a pairing code only from an app signed with its key', () => {
+    const manifest = (set: string): string =>
+      readFileSync(resolve(__dirname, `../android/app/src/${set}/AndroidManifest.xml`), 'utf8');
+    const main = manifest('main');
+    const voice = manifest('voice');
+    expect(main + voice).not.toContain('android:scheme="patch-voice"');
+    const [activity] = voice.match(/<activity [^>]*VoiceHandoverActivity"[^>]*>/)!;
+    const [, permission] = activity.match(/android:permission="([^"]+)"/)!;
+    expect(main).toContain(
+      `<permission android:name="${permission}" android:protectionLevel="signature"/>`,
+    );
+    expect(main).toContain(`<uses-permission android:name="${permission}"/>`);
+    expect(main).not.toContain('VoiceHandoverActivity');
   });
 });

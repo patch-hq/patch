@@ -33,6 +33,12 @@ export const HANDSHAKE_DEADLINE_MS = 5_000;
 
 /** How long a relayed device has, after its handshake, to show a credential before its place is given up. */
 export const RELAY_SIGN_IN_DEADLINE_MS = 60_000;
+/**
+ * Bytes a relayed device may have waiting in the tunnel before it shows one. More
+ * than any sign-in request needs, because a signed-in app's first upload on a new
+ * connection starts arriving while its credential is still being checked.
+ */
+export const RELAY_PRE_SIGN_IN_BYTES = 4 * MIB;
 
 /**
  * Guesses a typed pairing code answers: from one caller (a relayed device, or
@@ -43,6 +49,12 @@ export const PAIR_CODE_GUESSES_PER_CALLER = 5;
 export const PAIR_CODE_GUESSES = 1000;
 /** Typed-code requests one caller may make in a minute, on each of the two routes. */
 export const PAIR_CODE_REQUESTS_PER_MINUTE = 20;
+
+/**
+ * All relayed devices whose relay does not say which share an address may together
+ * make this many times one caller's requests to a route.
+ */
+export const RELAYED_TOTAL_FACTOR = 5;
 
 /** WebSockets one address may hold open at once. */
 export const SOCKETS_PER_ADDRESS = 100;

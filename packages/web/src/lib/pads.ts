@@ -2,7 +2,7 @@
 // person's rename still waiting to go laid over it.
 import { useCallback, useMemo } from 'react';
 import type { PadView } from '@patch/wire';
-import { padCopy, padsCopy, useLaneChanges } from '@patch/client';
+import { padCopy, padsCopy, useLaneChanges, useLoad, type LoadView } from '@patch/client';
 import { useRefreshOnDrain } from './useRefreshOnDrain.js';
 import { useRefreshWhenUp } from './useRefreshWhenUp.js';
 
@@ -26,6 +26,9 @@ export interface PadState {
   pad: PadView | undefined;
   /** Why the latest refresh was refused, with whatever the device holds still shown. */
   error: string | null;
+  /** What the pane draws until there is a Pad (spec/12 § Loading). */
+  view: LoadView;
+  retry(): Promise<void>;
   refresh(): Promise<void>;
 }
 
@@ -34,6 +37,7 @@ export function usePad(padId: string, everyMs?: number): PadState {
   useRefreshWhenUp(copy, everyMs);
   const value = copy.use((c) => c.value);
   const error = copy.use((c) => c.error);
+  const { view, retry } = useLoad(copy);
   const changes = useLaneChanges(padId);
   const settled = useCallback(() => {
     void copy.refresh();
@@ -49,5 +53,5 @@ export function usePad(padId: string, everyMs?: number): PadState {
       }, value),
     [value, changes],
   );
-  return { pad, error, refresh: copy.refresh };
+  return { pad, error, view, retry, refresh: copy.refresh };
 }

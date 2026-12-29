@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dockerfile = readFileSync(join(here, '..', 'Dockerfile'), 'utf8');
 
 /** The runtime stage — the layer that actually ships (the builder is discarded). */
-const runtime = dockerfile.slice(dockerfile.indexOf('FROM node:${NODE_VERSION}-bookworm-slim'));
+const runtime = dockerfile.slice(dockerfile.search(/^FROM \S+ AS runtime$/m));
 
 describe('daemon Dockerfile — terminal session tools', () => {
   it('installs git and an ssh client in the RUNTIME stage', () => {
@@ -26,6 +26,6 @@ describe('daemon Dockerfile — terminal session tools', () => {
   it('still ships bash — the shell a terminal session spawns', () => {
     // Debian's node:*-bookworm-slim base carries bash; the guard is that nobody
     // swaps the runtime to a base (alpine/distroless) that doesn't.
-    expect(runtime).toMatch(/FROM node:\$\{NODE_VERSION\}-bookworm-slim/);
+    expect(runtime).toMatch(/^FROM node:\S+-bookworm-slim@/);
   });
 });

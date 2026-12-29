@@ -92,9 +92,9 @@ describe('patch_delegate', () => {
     const pinned = await daemon.spawner.spawn({ folder, preferredAccountId: 'acc-2' });
     const free = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.delegates.create({ parentChatId: pinned, prompt: 'a' });
+    await daemon.delegates.prepare({ parentChatId: pinned, prompt: 'a' }).run();
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.delegates.create({ parentChatId: free, prompt: 'b' });
+    await daemon.delegates.prepare({ parentChatId: free, prompt: 'b' }).run();
     const children = spawned.filter((r) => r.subagent !== undefined);
     expect(children[0]?.preferredAccountId).toBeUndefined();
     expect(children[1]?.preferredAccountId).toBeUndefined();
@@ -111,11 +111,13 @@ describe('patch_delegate', () => {
     const parent = await daemon.spawner.spawn({ folder, model: 'parent-model' });
     const run = async (model?: string) => {
       sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-      await daemon.delegates.create({
-        parentChatId: parent,
-        prompt: 'x',
-        ...(model ? { model } : {}),
-      });
+      await daemon.delegates
+        .prepare({
+          parentChatId: parent,
+          prompt: 'x',
+          ...(model ? { model } : {}),
+        })
+        .run();
     };
     await run();
     (daemon as unknown as { opts: { agentDefaultModel: () => string } }).opts.agentDefaultModel =
@@ -136,11 +138,13 @@ describe('patch_delegate', () => {
     }) as typeof daemon.spawner.spawn;
     const parent = await daemon.spawner.spawn({ folder, preferredAccountId: 'acc-2' });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.delegates.create({
-      parentChatId: parent,
-      prompt: 'a',
-      preferredAccountId: 'acc-3',
-    });
+    await daemon.delegates
+      .prepare({
+        parentChatId: parent,
+        prompt: 'a',
+        preferredAccountId: 'acc-3',
+      })
+      .run();
     const children = spawned.filter((r) => r.subagent !== undefined);
     expect(children[0]?.preferredAccountId).toBe('acc-3');
   });
@@ -156,7 +160,7 @@ describe('patch_delegate', () => {
     }) as typeof sdk.run;
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    await daemon.delegates.create({ parentChatId, prompt: 'do it' });
+    await daemon.delegates.prepare({ parentChatId, prompt: 'do it' }).run();
     await flushUntil(() => messagesOn(events, parentChatId).some((m) => m.role === 'user'));
     expect(runs.find((r) => r.prompt === 'do it')?.toolsPrompt).toBe(
       `TOOLS\n\n${SUBAGENT_REPLY_INSTRUCTION}`,
@@ -173,13 +177,17 @@ describe('patch_delegate', () => {
     const { daemon, sdk, folder, metaStore } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({
-      parentChatId,
-      prompt: 'work',
-      callId: 'toolu_abc',
-      wait: true,
-    });
-    const other = await daemon.delegates.create({ parentChatId, prompt: 'more', wait: true });
+    const { id } = await daemon.delegates
+      .prepare({
+        parentChatId,
+        prompt: 'work',
+        callId: 'toolu_abc',
+        wait: true,
+      })
+      .run();
+    const other = await daemon.delegates
+      .prepare({ parentChatId, prompt: 'more', wait: true })
+      .run();
     expect(metaStore.read(id)?.subagent?.callId).toBe('toolu_abc');
     expect(metaStore.read(other.id)?.subagent).not.toHaveProperty('callId');
     const items = daemon.delegates.runningItems(parentChatId);
@@ -191,11 +199,13 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    const { id, label } = await daemon.delegates.create({
-      parentChatId,
-      prompt: 'You are researching FOLK HISTORY sites and a very long brief follows',
-      title: 'Folk history sites',
-    });
+    const { id, label } = await daemon.delegates
+      .prepare({
+        parentChatId,
+        prompt: 'You are researching FOLK HISTORY sites and a very long brief follows',
+        title: 'Folk history sites',
+      })
+      .run();
     expect(label).toBe('Folk history sites');
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.startsWith('[from Folk history')),
@@ -213,10 +223,12 @@ describe('patch_delegate', () => {
       'unabridged — every word of it, not a summary.';
     sdk.enqueue([{ type: 'assistant', content: fullReply }, { type: 'result' }]);
 
-    const { id, label } = await daemon.delegates.create({
-      parentChatId,
-      prompt: 'Research the thing and report back in full',
-    });
+    const { id, label } = await daemon.delegates
+      .prepare({
+        parentChatId,
+        prompt: 'Research the thing and report back in full',
+      })
+      .run();
     expect(id).not.toBe(parentChatId);
 
     await flushUntil(() =>
@@ -254,7 +266,7 @@ describe('patch_delegate', () => {
     const { daemon, sdk, folder, home, metaStore } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'the old answer' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'look into it' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'look into it' }).run();
     await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'done');
     daemon.shutdown();
 
@@ -327,7 +339,9 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id: childId } = await daemon.delegates.create({ parentChatId, prompt: 'long run' });
+    const { id: childId } = await daemon.delegates
+      .prepare({ parentChatId, prompt: 'long run' })
+      .run();
     await flushUntil(() =>
       messagesOn(events, parentChatId).some(
         (m) => m.role === 'user' && m.content.includes('started the run, waiting'),
@@ -341,7 +355,7 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'done' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'Do a thing' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'Do a thing' }).run();
     expect(daemon.delegates.isDelegate(id)).toBe(true);
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('done')),
@@ -377,10 +391,12 @@ describe('patch_delegate', () => {
     });
     const parentChatId = await daemon.spawner.spawn({ folder });
 
-    const { id, label } = await daemon.delegates.create({
-      parentChatId,
-      prompt: 'this will fail',
-    });
+    const { id, label } = await daemon.delegates
+      .prepare({
+        parentChatId,
+        prompt: 'this will fail',
+      })
+      .run();
 
     await flushUntil(() =>
       messagesOn(events, parentChatId).some(
@@ -400,7 +416,7 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'interim: still working' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'long job' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'long job' }).run();
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('interim: still working')),
     );
@@ -426,7 +442,7 @@ describe('patch_delegate', () => {
     const wake = (daemon as unknown as { wake: { peek(id: string): unknown } }).wake;
     const spy = vi.spyOn(wake, 'peek').mockReturnValue({} as never);
     sdk.enqueue([{ type: 'assistant', content: 'still waiting' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'long job' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'long job' }).run();
     await new Promise((r) => setTimeout(r, 300));
     expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'running' });
     expect(messagesOn(events, parentChatId).some((m) => m.content.includes('still waiting'))).toBe(
@@ -451,7 +467,7 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'ONLY REPORT' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'job' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'job' }).run();
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('ONLY REPORT')),
     );
@@ -480,8 +496,8 @@ describe('patch_delegate', () => {
     sdk.enqueue([{ type: 'assistant', content: 'result two' }, { type: 'result' }]);
 
     const [a, b] = await Promise.all([
-      daemon.delegates.create({ parentChatId, prompt: 'task A' }),
-      daemon.delegates.create({ parentChatId, prompt: 'task B' }),
+      daemon.delegates.prepare({ parentChatId, prompt: 'task A' }).run(),
+      daemon.delegates.prepare({ parentChatId, prompt: 'task B' }).run(),
     ]);
     expect(a.id).not.toBe(b.id);
 
@@ -559,7 +575,7 @@ describe('patch_delegate', () => {
     });
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-act-folder-')));
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     const agent = () => shownRunning(events, parentChatId).find((i) => i.id === id)!;
     expect(agent().lastActivityAt).toBe(agent().startedAt);
 
@@ -575,7 +591,7 @@ describe('patch_delegate', () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
 
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     // Allow the in-flight SDK run to actually reach the hanging backend's
     // await before stopping it, same as chatRunner.test.ts's "allow the
     // in-flight SDK run to flush" — otherwise stopChat's running-turn
@@ -599,7 +615,7 @@ describe('patch_delegate', () => {
   it("stopping a subagent's own chat, as its Stop button does, settles it as stopped once and reports nothing", async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await new Promise((r) => setTimeout(r, 20));
 
     await daemon.stopChat(id, 'user');
@@ -612,7 +628,7 @@ describe('patch_delegate', () => {
   it('stopping a subagent also ends the wake it armed, so it never resumes later', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await new Promise((r) => setTimeout(r, 20));
     const wake = (daemon as unknown as { wake: WakeScheduler }).wake;
     const now = Date.now();
@@ -627,7 +643,7 @@ describe('patch_delegate', () => {
   it('lists a subagent nothing carries any more as failed even when its chat is not errored', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await new Promise((r) => setTimeout(r, 20));
 
     const d = daemon as unknown as {
@@ -663,7 +679,7 @@ describe('patch_delegate', () => {
   it('lists a settled subagent that is not loaded, read from its meta', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await new Promise((r) => setTimeout(r, 20));
     await daemon.delegates.stop(parentChatId, id);
 
@@ -677,7 +693,7 @@ describe('patch_delegate', () => {
   it('a user pause interrupts the turn without settling or reporting it, and stop still works', async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await new Promise((r) => setTimeout(r, 20));
 
     expect(await daemon.delegates.pause(parentChatId, id)).toBe(true);
@@ -704,7 +720,7 @@ describe('patch_delegate', () => {
     let clock = 1_700_000_000_000;
     const { daemon, events, folder } = setupHanging({ now: () => clock });
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     clock += 6 * 60 * 60 * 1000;
     await new Promise((r) => setTimeout(r, 200));
     expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'running' });
@@ -720,7 +736,7 @@ describe('patch_delegate', () => {
     });
     const { daemon, events, folder } = setup({ sdkBackend: withSessions(stopped) });
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'work' }).run();
     await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'done');
     expect(daemon.chatState.get(id)?.lastError ?? undefined).toBeUndefined();
     expect(messagesOn(events, parentChatId).some((m) => m.content.includes('FAILED'))).toBe(false);
@@ -731,7 +747,7 @@ describe('patch_delegate', () => {
     const parentChatId = await daemon.spawner.spawn({ folder });
     await daemon.spawner.spawn({ folder });
     expect(daemon.delegates.liveParents()).toEqual([]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     expect(daemon.chatState.unsettledChildren().map((s) => s.chatId)).toEqual([id]);
     expect(daemon.delegates.liveParents()).toEqual([parentChatId]);
     await daemon.delegates.stop(parentChatId, id);
@@ -742,7 +758,7 @@ describe('patch_delegate', () => {
   it('resume only applies to a paused agent, and runs it again', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await new Promise((r) => setTimeout(r, 20));
 
     expect(await daemon.delegates.resume(parentChatId, id)).toBe(false);
@@ -756,11 +772,13 @@ describe('patch_delegate', () => {
   it('spinning off makes it an ordinary chat in the list and ends its reporting to the parent', async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({
-      parentChatId,
-      prompt: 'a slow task',
-      title: 'slow one',
-    });
+    const { id } = await daemon.delegates
+      .prepare({
+        parentChatId,
+        prompt: 'a slow task',
+        title: 'slow one',
+      })
+      .run();
     await new Promise((r) => setTimeout(r, 20));
     expect(daemon.listWithFilter({}).map((c) => c.chatId)).not.toContain(id);
 
@@ -794,7 +812,7 @@ describe('patch_delegate', () => {
         )
         .at(-1)?.backgroundTasks;
 
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await flushUntil(() => lastCount() === 1);
 
     await daemon.delegates.stop(parentChatId, id);
@@ -812,7 +830,7 @@ describe('patch_delegate', () => {
         )
         .at(-1);
 
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await flushUntil(() => last()?.runningAgents === 1);
     expect(last()?.backgroundTasks).toBe(1);
 
@@ -845,7 +863,7 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawner.spawn({ folder });
-    await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
 
     listCalls = 0;
     expect(daemon.stateEvent.build(parentChatId)?.backgroundTasks).toBe(1);
@@ -859,7 +877,7 @@ describe('patch_delegate', () => {
   it('stopping a parent ends its turn and leaves its subagents running', async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     await daemon.stopChat(parentChatId, 'user');
     expect(shownRunning(events, parentChatId)).toEqual([
       expect.objectContaining({ kind: 'agent', id, status: 'running' }),
@@ -870,7 +888,7 @@ describe('patch_delegate', () => {
   it('announces a new subagent as running the moment it is created', async () => {
     const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'a slow task' }).run();
     expect(shownRunning(events, parentChatId)).toEqual([
       expect.objectContaining({ kind: 'agent', id, status: 'running', canStop: true }),
     ]);
@@ -880,7 +898,7 @@ describe('patch_delegate', () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
     const strangerChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'task' }).run();
     await new Promise((r) => setTimeout(r, 20));
 
     expect(await daemon.delegates.stop(strangerChatId, id)).toBe(false);
@@ -892,7 +910,7 @@ describe('patch_delegate', () => {
   it('archiving the parent stops its still-running subagents', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'task' }).run();
     await vi.waitFor(() => expect(daemon.sessionTurns.isWorking(id)).toBe(true));
 
     await daemon.lifecycle.setArchived(parentChatId, true);
@@ -906,7 +924,7 @@ describe('patch_delegate', () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     sdk.enqueue([{ type: 'assistant', content: 'done already' }, { type: 'result' }]);
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'quick task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'quick task' }).run();
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('done already')),
     );
@@ -944,7 +962,7 @@ describe('patch_delegate', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
+    const { id } = await daemon.delegates.prepare({ parentChatId, prompt: 'task' }).run();
     await new Promise((r) => setTimeout(r, 20));
 
     expect(disabledByChatId.get(id)).toEqual(
@@ -955,12 +973,13 @@ describe('patch_delegate', () => {
         'mcp__patch__patch_speak',
         'mcp__patch__patch_ask_human',
         'mcp__patch__patch_artifact',
-        'mcp__patch__patch_agent',
-        'mcp__patch__patch_spawn',
         'mcp__patch__patch_send_back',
         'mcp__patch__patch_send_to',
       ]),
     );
+    // It may ask to start a chat or an agent of its own: the card is shown on its parent.
+    expect(disabledByChatId.get(id)).not.toContain('mcp__patch__patch_agent');
+    expect(disabledByChatId.get(id)).not.toContain('mcp__patch__patch_spawn');
   });
 
   it("denies a subagent's permission request at once instead of raising it to the user", async () => {
@@ -1006,7 +1025,9 @@ describe('patch_delegate', () => {
       folder,
       permissionMode: 'bypassPermissions',
     });
-    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'pick an approach' });
+    const { id } = await daemon.delegates
+      .prepare({ parentChatId, prompt: 'pick an approach' })
+      .run();
     expect(daemon.permissionMode.of(id)).toBe('bypassPermissions');
 
     await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'done');
@@ -1021,7 +1042,9 @@ describe('patch_delegate', () => {
       const { daemon, sdk, events, folder } = setup();
       const parentChatId = await daemon.spawner.spawn({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'the inline answer' }, { type: 'result' }]);
-      const res = await daemon.delegates.create({ parentChatId, prompt: 'do it', wait: true });
+      const res = await daemon.delegates
+        .prepare({ parentChatId, prompt: 'do it', wait: true })
+        .run();
       expect(res.result).toBeDefined();
       const settled = await res.result!;
       expect(settled).toEqual({ status: 'done', reply: 'the inline answer' });
@@ -1054,7 +1077,7 @@ describe('patch_delegate', () => {
         discoverMcpServers: () => [],
       });
       const parentChatId = await daemon.spawner.spawn({ folder });
-      const res = await daemon.delegates.create({ parentChatId, prompt: 'x', wait: true });
+      const res = await daemon.delegates.prepare({ parentChatId, prompt: 'x', wait: true }).run();
       const settled = await res.result!;
       expect(settled.status).toBe('failed');
       expect(settled.reply).toContain('FAILED');
@@ -1084,11 +1107,13 @@ describe('patch_delegate', () => {
         discoverMcpServers: () => [],
       });
       const parentChatId = await daemon.spawner.spawn({ folder });
-      const { id } = await daemon.delegates.create({
-        parentChatId,
-        prompt: 'task',
-        disallowedTools: ['Bash', 'Write'],
-      });
+      const { id } = await daemon.delegates
+        .prepare({
+          parentChatId,
+          prompt: 'task',
+          disallowedTools: ['Bash', 'Write'],
+        })
+        .run();
       await flushUntil(() => seen.has(id));
       expect(seen.get(id)).toEqual(
         expect.arrayContaining(['Bash', 'Write', 'mcp__patch__patch_notify']),
@@ -1099,7 +1124,9 @@ describe('patch_delegate', () => {
       const { daemon, sdk, folder } = setup();
       const parentChatId = await daemon.spawner.spawn({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'first' }, { type: 'result' }]);
-      const first = await daemon.delegates.create({ parentChatId, prompt: 'start', wait: true });
+      const first = await daemon.delegates
+        .prepare({ parentChatId, prompt: 'start', wait: true })
+        .run();
       expect((await first.result!).reply).toBe('first');
       expect(daemon.delegates.list(parentChatId)[0]!.status).toBe('done');
 
@@ -1118,7 +1145,9 @@ describe('patch_delegate', () => {
       const { daemon, sdk, folder } = setup();
       const parentChatId = await daemon.spawner.spawn({ folder });
       sdk.enqueue([{ type: 'assistant', content: 'first' }, { type: 'result' }]);
-      const first = await daemon.delegates.create({ parentChatId, prompt: 'start', wait: true });
+      const first = await daemon.delegates
+        .prepare({ parentChatId, prompt: 'start', wait: true })
+        .run();
       await first.result!;
 
       sdk.enqueue([{ type: 'assistant', content: 'second' }, { type: 'result' }]);
@@ -1140,7 +1169,7 @@ describe('patch_delegate', () => {
       const { daemon, folder } = setup();
       const a = await daemon.spawner.spawn({ folder });
       const b = await daemon.spawner.spawn({ folder });
-      const { id } = await daemon.delegates.create({ parentChatId: a, prompt: 'x' });
+      const { id } = await daemon.delegates.prepare({ parentChatId: a, prompt: 'x' }).run();
       await expect(daemon.delegates.send({ parentChatId: b, id, message: 'hi' })).rejects.toThrow(
         /not a subagent/,
       );
@@ -1207,11 +1236,13 @@ describe('patch_delegate across a host restart', () => {
     {
       const { daemon } = host(home, held);
       parentChatId = await daemon.spawner.spawn({ folder });
-      ({ id: childId } = await daemon.delegates.create({
-        parentChatId,
-        prompt: 'work',
-        title: 'Worker',
-      }));
+      ({ id: childId } = await daemon.delegates
+        .prepare({
+          parentChatId,
+          prompt: 'work',
+          title: 'Worker',
+        })
+        .run());
       await new Promise((r) => setTimeout(r, 30));
       daemon.shutdown();
     }
@@ -1243,20 +1274,24 @@ describe('patch_delegate across a host restart', () => {
       let n = 0;
       const { daemon } = host(home, sdk1);
       topId = await daemon.spawner.spawn({ folder });
-      ({ id: midId } = await daemon.delegates.create({
-        parentChatId: topId,
-        prompt: 'mid',
-        title: 'Mid',
-      }));
+      ({ id: midId } = await daemon.delegates
+        .prepare({
+          parentChatId: topId,
+          prompt: 'mid',
+          title: 'Mid',
+        })
+        .run());
       await new Promise((r) => setTimeout(r, 50));
       // the middle agent has settled; now its own child starts and hangs
       (daemon as unknown as { opts: { sdkBackend: SdkBackend } }).opts.sdkBackend =
         withSessions(held);
-      ({ id: leafId } = await daemon.delegates.create({
-        parentChatId: midId,
-        prompt: 'leaf',
-        title: 'Leaf',
-      }));
+      ({ id: leafId } = await daemon.delegates
+        .prepare({
+          parentChatId: midId,
+          prompt: 'leaf',
+          title: 'Leaf',
+        })
+        .run());
       void n;
       await new Promise((r) => setTimeout(r, 30));
       daemon.shutdown();
@@ -1277,12 +1312,14 @@ describe('patch_delegate across a host restart', () => {
   it('a waiting caller that went away gets the result delivered to the parent as a turn instead', async () => {
     const { daemon, events, folder } = setupWaitGone();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    const { id, result } = await daemon.delegates.create({
-      parentChatId,
-      prompt: 'work',
-      title: 'Worker',
-      wait: true,
-    });
+    const { id, result } = await daemon.delegates
+      .prepare({
+        parentChatId,
+        prompt: 'work',
+        title: 'Worker',
+        wait: true,
+      })
+      .run();
     void result;
     daemon.delegates.abandonWait(id);
     await flushUntil(() =>

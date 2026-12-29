@@ -45,12 +45,16 @@ export function Seg<T extends string>({
               alignItems: 'center',
               paddingVertical: space.sm,
               borderRadius: radii.sm + 1,
+              // In the dark scheme the raised fill is no lighter than the track, so the chosen
+              // segment is also outlined.
+              borderWidth: 1,
+              borderColor: on ? colors.divider : 'transparent',
               backgroundColor: on ? colors.paperRaised : 'transparent',
             }}
           >
             <Text
               style={{
-                fontFamily: fonts.body,
+                fontFamily: on ? fonts.bodyMedium : fonts.body,
                 fontSize: textMin + 1,
                 color: on ? colors.ink : colors.ink3,
               }}

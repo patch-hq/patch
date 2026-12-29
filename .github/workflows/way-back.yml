@@ -6,12 +6,11 @@
 name: way back proof
 
 on:
-  push:
-    branches: [batch-main-merge, security-batch-2]
   workflow_dispatch:
 
 jobs:
   proof:
+    if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -19,11 +18,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - name: The key store both servers use works here
@@ -40,7 +39,7 @@ jobs:
       - name: Build both servers
         run: |
           set -euo pipefail
-          corepack enable
+          corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
           for tree in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
             cd "$tree"
             pnpm install --frozen-lockfile
@@ -54,6 +53,7 @@ jobs:
           for tree in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
             node "$tree/packages/server/node_modules/playwright/cli.js" install --with-deps chromium
           done
+      - uses: ./.github/actions/chromium-sandbox
       - name: Old server, new server, old server again, on one data folder
         run: node scripts/way-back-proof.mjs "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/way-back"
       - name: Say what the servers logged

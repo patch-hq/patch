@@ -1,6 +1,6 @@
 // Jobs → Webhooks: every webhook as a row with the groups it is in, group chips to narrow the
 // list, tick boxes and a Groups menu to set several webhooks' groups at once, and the way into
-// Chat access and a new webhook (spec/14 § Jobs view — Webhooks).
+// a new webhook (spec/14 § Jobs view — Webhooks).
 
 import { useMemo, useRef, useState, type JSX } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
@@ -75,14 +75,6 @@ export function WebhooksList(): JSX.Element {
       <header className="wh-head">
         <JobsSeg />
         <span className="wh-sp" />
-        <button
-          type="button"
-          className="btn btn-lg"
-          data-testid="wh-chat-access"
-          onClick={() => openRef({ kind: 'webhookAccess' }, 'add')}
-        >
-          Chat access
-        </button>
         <button
           type="button"
           className="btn btn-primary btn-lg"

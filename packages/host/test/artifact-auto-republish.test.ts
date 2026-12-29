@@ -53,7 +53,7 @@ describe('ArtifactAutoRepublisher', () => {
     emitArtifact.mockClear();
     error.mockClear();
     r = new ArtifactAutoRepublisher({
-      rootsOf: (id) => (id === 'c1' ? { folder, extraRoots: [] } : undefined),
+      rootsOf: (id) => (id === 'c1' ? { folder, extraRoots: [], barred: () => false } : undefined),
       publish,
       emitArtifact,
       logger: { error },
@@ -106,7 +106,7 @@ describe('ArtifactAutoRepublisher', () => {
     const page = join(configDir, 'map.html');
     writeFileSync(page, '<p>v2</p>');
     const own = new ArtifactAutoRepublisher({
-      rootsOf: () => ({ folder, extraRoots: [configDir] }),
+      rootsOf: () => ({ folder, extraRoots: [configDir], barred: () => false }),
       publish,
       emitArtifact,
       logger: { error },

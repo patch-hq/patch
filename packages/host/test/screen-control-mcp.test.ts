@@ -44,6 +44,7 @@ function driver(
       elements: [{ ref: 'e1', role: 'AXButton', name: 'Load unpacked', depth: 3 }],
       truncated: false,
     }),
+    reachesPatch: async () => false,
     act: async (ref) => {
       pressed.push(ref);
       return { ref, role: 'AXButton', name: 'Load unpacked', depth: 0 };

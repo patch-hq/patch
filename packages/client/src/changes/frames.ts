@@ -29,8 +29,15 @@ const waiting = new Map<string, Waiter>();
 /** What waits for the host to say it has it (an answer's echo), by the request it names. */
 const echoing = new Map<string, Waiter>();
 let serverTakesChanges = false;
+let serverOrdersDrafts = false;
 
 export const changeFrames = {
+  /** What the server's greeting said: whether it reads the times on a draft write. An older one refuses a frame carrying them. */
+  ordersDrafts(on: boolean): void {
+    serverOrdersDrafts = on;
+  },
+  readsDraftTimes: (): boolean => serverOrdersDrafts,
+
   /** What the server's greeting said: whether it takes `change`. */
   takesChanges(on: boolean): void {
     serverTakesChanges = on;
@@ -40,9 +47,15 @@ export const changeFrames = {
     id: string,
     event: WireEvent,
     signal: AbortSignal,
-    opts: { live?: true } = {},
+    opts: { live?: true; draftTimes?: true } = {},
   ): Promise<void> {
     await untilConnected(signal);
+    // The clock as it leaves is read here, once the link is up and the server known: a write held through an
+    // outage would otherwise carry the hour it was queued, and look to the server as if it had taken that long to arrive.
+    if (opts.draftTimes && 'at' in event) {
+      const { at: _at, sentAt: _sentAt, ...bare } = event as WireEvent & Record<string, unknown>;
+      event = (serverOrdersDrafts ? { ...event, sentAt: Date.now() } : bare) as WireEvent;
+    }
     try {
       if (!serverTakesChanges) {
         // An older server reads no `turnId`, and refuses a frame that carries one.
@@ -51,7 +64,7 @@ export const changeFrames = {
         return;
       }
       const answered = new Promise<void>((done, fail) => {
-        waiting.set(id, { done, fail, ...opts });
+        waiting.set(id, { done, fail, ...(opts.live ? { live: opts.live } : {}) });
         signal.addEventListener(
           'abort',
           () => {

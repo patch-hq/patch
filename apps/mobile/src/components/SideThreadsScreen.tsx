@@ -7,28 +7,51 @@
 //
 // A side branch's content is pull-based (spec/04 § Parallel branches — not
 // broadcast live), so the active tab polls `GET /api/chats/:id/history`
-// while its branch is `running`.
+// while its branch is `running`, and reads it again on every `chat.branches`.
 
 import React from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { ChevronLeft, GitFork } from 'lucide-react-native';
-import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
-  changeNow,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+} from 'react-native';
+import { ChevronLeft, GitFork } from 'lucide-react-native';
+import { modelHasCapability, requestView, type ChatBranch } from '@patch/wire';
+import {
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
+  type PermissionAnswer,
+  answerPermission,
+  CardTexts,
+  useAllShown,
   type SideThreadDraft,
   sendToBranch,
   stopBranch,
   sendBackToChat,
   ownThreadEvents,
+  threadError,
+  useBranchSends,
+  useDeliveryState,
+  useDraftSend,
   useScreenLoad,
+  useSendBackPending,
+  type BranchSend,
 } from '@patch/client';
 import { useSideThreadsStore } from '../stores/sideThreadsStore';
 import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/sideThreadActions';
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
+import { useFollowEnd } from '../lib/followEnd';
+import { CardDetails } from './chat/CardDetails';
+import { SensitiveCard } from './chat/SensitiveCard';
+import { DeliveryLine } from './chat/timeline/MessageFooter';
+import { TurnErrorRow } from './chat/timeline/TurnErrorRow';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { NotLoaded } from './NotLoaded';
@@ -38,6 +61,73 @@ interface BranchHistoryEvent {
   seq: number;
   role: 'user' | 'assistant' | 'system';
   content: string;
+  localId?: string;
+}
+
+function ThreadPermission({
+  permission,
+  onAnswer,
+}: {
+  permission: PendingPermission;
+  onAnswer: (answer: PermissionAnswer) => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  const { allShown, onText } = useAllShown();
+  if (permission.sensitive)
+    return <SensitiveCard card={permission.sensitive} onAnswer={onAnswer} />;
+  const { tool, about, details } = requestView(permission);
+  return (
+    <View
+      testID="side-threads-permission-card"
+      style={{
+        backgroundColor: colors.waitingTint,
+        borderRadius: radii.radius,
+        padding: space.md,
+        marginBottom: space.sm,
+      }}
+    >
+      <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{tool}</Text>
+      {about === undefined ? null : (
+        <Text style={{ color: colors.ink2, marginTop: 2 }}>{about}</Text>
+      )}
+      {details.length > 0 ? (
+        <View style={{ marginTop: space.sm, marginHorizontal: -space.md }}>
+          <CardTexts value={onText}>
+            <CardDetails details={details} />
+          </CardTexts>
+        </View>
+      ) : null}
+      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
+        <Pressable
+          testID="side-threads-permission-deny"
+          onPress={() => onAnswer('deny')}
+          style={{
+            borderWidth: 1,
+            borderColor: colors.divider,
+            borderRadius: radii.sm,
+            paddingHorizontal: space.md,
+            paddingVertical: space.xs,
+          }}
+        >
+          <Text style={{ color: colors.ink }}>Deny</Text>
+        </Pressable>
+        <Pressable
+          testID="side-threads-permission-approve"
+          disabled={!allShown}
+          onPress={() => onAnswer('approve')}
+          style={{
+            backgroundColor: colors.leaf,
+            opacity: allShown ? 1 : 0.5,
+            borderRadius: radii.sm,
+            paddingHorizontal: space.md,
+            paddingVertical: space.xs,
+          }}
+        >
+          <Text style={{ color: colors.onAccent }}>Approve</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 }
 
 function useBranchHistory(
@@ -53,9 +143,18 @@ function useBranchHistory(
   // While the thread is running it is read again every two seconds.
   React.useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => void read.retry(), 2000);
+    const t = setInterval(() => void read.refresh(), 2000);
     return () => clearInterval(t);
-  }, [running, read.retry]);
+  }, [running, read.refresh]);
+  // Every `chat.branches` says the thread may have moved on: a turn started or settled, or the link came back.
+  // Reading only while it is `running` would miss a turn's last words, and a quick turn altogether.
+  const graph = useChatStore((s) => s.branchGraphs[chatId]);
+  const readFor = React.useRef(graph);
+  React.useEffect(() => {
+    if (readFor.current === graph) return;
+    readFor.current = graph;
+    void read.retry();
+  }, [graph, read.retry]);
   const events = React.useMemo(
     () => ownThreadEvents(read.value ?? [], forkFromSeq),
     [read.value, forkFromSeq],
@@ -223,10 +322,12 @@ function DraftPane({
   draft: SideThreadDraft;
 }): React.ReactElement {
   const colors = useTheme();
+  const expecting = useSideThreadsStore((s) => s.pendingNewTab[chatId] ?? false);
   const [text, setText] = React.useState('');
+  const asked = useDraftSend(chatId, draft, expecting);
   const send = (): void => {
     const trimmed = text.trim();
-    if (trimmed === '') return;
+    if (trimmed === '' || asked) return;
     startSideThread(chatId, draft.seq, trimmed, draft.fromBranchId);
   };
   return (
@@ -238,6 +339,11 @@ function DraftPane({
         {offQuoteLabel(draft.quotedMessage)}
       </Text>
       <View style={{ flex: 1 }} />
+      {asked ? (
+        <View style={{ paddingHorizontal: space.md }}>
+          <DeliveryLine chatId={asked.lane} localId={asked.localId} state={asked.state} />
+        </View>
+      ) : null}
       <View
         testID="side-threads-draft-footer"
         style={{
@@ -249,7 +355,8 @@ function DraftPane({
         <TextInput
           testID="side-threads-draft-composer"
           autoFocus
-          value={text}
+          editable={asked === null}
+          value={asked?.message ?? text}
           onChangeText={setText}
           placeholder="Ask a side question…"
           placeholderTextColor={colors.inkFaint}
@@ -266,8 +373,10 @@ function DraftPane({
         />
         <Pressable
           testID="side-threads-draft-send"
+          disabled={asked !== null}
           onPress={send}
           style={{
+            opacity: asked ? 0.5 : 1,
             backgroundColor: colors.leaf,
             borderRadius: radii.radius,
             paddingHorizontal: space.lg,
@@ -277,6 +386,29 @@ function DraftPane({
           <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyBold }}>Send</Text>
         </Pressable>
       </View>
+    </View>
+  );
+}
+
+/** A message on its way to the thread, until the thread's own transcript has it. */
+function UnsentMessage({ chatId, send }: { chatId: string; send: BranchSend }): React.ReactElement {
+  const colors = useTheme();
+  const state = useDeliveryState(chatId, send.localId, { lane: send.lane });
+  return (
+    <View testID="side-threads-unsent" style={{ marginBottom: space.sm }}>
+      <View
+        style={{
+          alignSelf: 'flex-end',
+          maxWidth: '85%',
+          backgroundColor: colors.accentTint,
+          borderRadius: radii.lg,
+          paddingHorizontal: space.md,
+          paddingVertical: space.sm,
+        }}
+      >
+        <ChatMarkdown content={send.message} color={colors.ink} selectable={false} />
+      </View>
+      <DeliveryLine chatId={send.lane} localId={send.localId} state={state} />
     </View>
   );
 }
@@ -296,14 +428,37 @@ function ThreadPane({
     branch.running === true,
     branch.forkFromSeq,
   );
+  const unsent = useBranchSends(chatId, branchId, events);
+  const sendBack = useSendBackPending(chatId, branchId);
   const mainTimeline = useChatStore((s) => s.timelines[chatId]);
   const branchGraph = useChatStore((s) => s.branchGraphs[chatId]);
   const canInterrupt = useChatStore((s) => modelHasCapability(s.chats[chatId]?.model, 'interrupt'));
   const permissions = useChatStore(
     (s) => s.sideThreadPermissions[`${chatId}::${branchId}`] ?? EMPTY_PERMISSIONS,
   );
-  const resolveSideThreadPermission = useChatStore((s) => s.resolveSideThreadPermission);
   const [text, setText] = React.useState('');
+
+  // The transcript stays at its newest message unless the reader has dragged away from it. Another thread
+  // opens there, and what was just sent is always brought into view.
+  const scroller = React.useRef<ScrollViewInstance>(null);
+  const atEnd = React.useRef(true);
+  const follow = useFollowEnd(scroller);
+  const followIfAtEnd = (): void => {
+    if (atEnd.current) follow();
+  };
+  const settle = (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
+  };
+  const justSent = unsent.at(-1)?.localId;
+  const toEnd = React.useCallback(() => {
+    atEnd.current = true;
+    follow();
+  }, [follow]);
+  React.useEffect(toEnd, [toEnd, branchId]);
+  React.useEffect(() => {
+    if (justSent !== undefined) toEnd();
+  }, [toEnd, justSent]);
 
   const quoted =
     branch.forkFromSeq === null
@@ -315,8 +470,10 @@ function ThreadPane({
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
-    sendToBranch(chatId, branchId, trimmed);
     setText('');
+    void sendToBranch(chatId, branchId, trimmed).then((kept) => {
+      if (!kept) setText((now) => (now === '' ? trimmed : `${trimmed}\n${now}`));
+    });
   };
 
   return (
@@ -326,7 +483,19 @@ function ThreadPane({
           {offQuoteLabel(quoted)}
         </Text>
       ) : null}
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md }}>
+      <ScrollView
+        testID="side-threads-transcript"
+        ref={scroller}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: space.md }}
+        onContentSizeChange={followIfAtEnd}
+        onLayout={followIfAtEnd}
+        onScrollBeginDrag={() => {
+          atEnd.current = false;
+        }}
+        onScrollEndDrag={settle}
+        onMomentumScrollEnd={settle}
+      >
         {read.value === undefined ? (
           <NotLoaded
             view={read.view}
@@ -334,91 +503,47 @@ function ThreadPane({
             onRetry={() => void read.retry()}
           />
         ) : null}
-        {events.map((e) => (
-          <Pressable
-            key={e.seq}
-            testID={`side-threads-msg-${e.seq}`}
-            onLongPress={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
-            delayLongPress={350}
-            style={{
-              alignSelf: e.role === 'user' ? 'flex-end' : 'stretch',
-              maxWidth: e.role === 'user' ? '85%' : '100%',
-              marginBottom: space.sm,
-              backgroundColor: e.role === 'user' ? colors.accentTint : undefined,
-              borderRadius: e.role === 'user' ? radii.lg : 0,
-              paddingHorizontal: e.role === 'user' ? space.md : 0,
-              paddingVertical: e.role === 'user' ? space.sm : 0,
-            }}
-          >
-            <ChatMarkdown content={e.content} color={colors.ink} selectable={false} />
-          </Pressable>
+        {events.map((e) => {
+          const failed = threadError(e);
+          if (failed) return <TurnErrorRow key={e.seq} chatId={chatId} entry={failed} />;
+          return (
+            <Pressable
+              key={e.seq}
+              testID={`side-threads-msg-${e.seq}`}
+              onLongPress={() => openSideThreadDraft(chatId, e.seq, e.content, branchId)}
+              delayLongPress={350}
+              style={{
+                alignSelf: e.role === 'user' ? 'flex-end' : 'stretch',
+                maxWidth: e.role === 'user' ? '85%' : '100%',
+                marginBottom: space.sm,
+                backgroundColor: e.role === 'user' ? colors.accentTint : undefined,
+                borderRadius: e.role === 'user' ? radii.lg : 0,
+                paddingHorizontal: e.role === 'user' ? space.md : 0,
+                paddingVertical: e.role === 'user' ? space.sm : 0,
+              }}
+            >
+              <ChatMarkdown content={e.content} color={colors.ink} selectable={false} />
+            </Pressable>
+          );
+        })}
+        {unsent.map((s) => (
+          <UnsentMessage key={s.localId} chatId={chatId} send={s} />
         ))}
         {permissions.map((p) => (
-          <View
+          <ThreadPermission
             key={p.requestId}
-            testID="side-threads-permission-card"
-            style={{
-              backgroundColor: colors.waitingTint,
-              borderRadius: radii.radius,
-              padding: space.md,
-              marginBottom: space.sm,
-            }}
-          >
-            <Text style={{ fontFamily: fonts.bodyBold, color: colors.ink }}>{p.tool}</Text>
-            {p.description ? (
-              <Text style={{ color: colors.ink2, marginTop: 2 }}>{p.description}</Text>
-            ) : null}
-            <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
-              <Pressable
-                testID="side-threads-permission-deny"
-                onPress={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: false,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.divider,
-                  borderRadius: radii.sm,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.xs,
-                }}
-              >
-                <Text style={{ color: colors.ink }}>Deny</Text>
-              </Pressable>
-              <Pressable
-                testID="side-threads-permission-approve"
-                onPress={() => {
-                  changeNow('chat.answer', {
-                    type: 'chat.permission_response',
-                    chatId,
-                    requestId: p.requestId,
-                    approve: true,
-                  });
-                  resolveSideThreadPermission(chatId, branchId, p.requestId);
-                }}
-                style={{
-                  backgroundColor: colors.leaf,
-                  borderRadius: radii.sm,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.xs,
-                }}
-              >
-                <Text style={{ color: colors.onAccent }}>Approve</Text>
-              </Pressable>
-            </View>
-          </View>
+            permission={p}
+            onAnswer={(answer) =>
+              answerPermission({ chatId, branchId, requestId: p.requestId }, answer)
+            }
+          />
         ))}
       </ScrollView>
       <View
         testID={`side-threads-footer-${branchId}`}
         style={{ borderTopWidth: 1, borderColor: colors.divider }}
       >
-        <View style={{ flexDirection: 'row', padding: space.sm, gap: space.sm }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', padding: space.sm, gap: space.sm }}>
           {branch.running && canInterrupt ? (
             <Pressable
               testID="side-threads-stop"
@@ -436,7 +561,7 @@ function ThreadPane({
           ) : null}
           <Pressable
             testID="side-threads-send-back"
-            disabled={branch.sentBack === true}
+            disabled={branch.sentBack === true || sendBack !== null}
             onPress={() => sendBackToChat(chatId, branchId)}
             style={{
               borderWidth: 1,
@@ -444,13 +569,20 @@ function ThreadPane({
               borderRadius: radii.radius,
               paddingHorizontal: space.md,
               justifyContent: 'center',
-              opacity: branch.sentBack ? 0.5 : 1,
+              opacity: branch.sentBack || sendBack ? 0.5 : 1,
             }}
           >
             <Text style={{ color: colors.leafSoft }}>
               {branch.sentBack ? 'Sent back' : 'Send back to chat'}
             </Text>
           </Pressable>
+          {sendBack ? (
+            <DeliveryLine
+              chatId={sendBack.lane}
+              localId={sendBack.localId}
+              state={sendBack.state}
+            />
+          ) : null}
         </View>
         <View style={{ flexDirection: 'row', padding: space.md, paddingTop: 0, gap: space.sm }}>
           <TextInput

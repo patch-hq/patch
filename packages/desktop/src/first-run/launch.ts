@@ -8,7 +8,7 @@ import { RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { startBridge, type Bridge } from '@patch/relay/bridge';
 import { addBridgeKeyToFetch, newBridgeKey, publishBridgeKey } from '@patch/wire/bridge-key';
 import WebSocket from 'ws';
-import { appUrl, originOf, readSaved, writeSaved, type SavedConnection } from './connection.js';
+import { originOf, type SavedConnection, type SavedFile } from './connection.js';
 import { describeFailure } from './failure.js';
 import { joinServer, joinWithCode, type Joined } from './join.js';
 import type { LocalServer } from './local-server.js';
@@ -41,8 +41,12 @@ export interface SetupUi {
 }
 
 export interface Launch {
-  /** The page for the window to load. */
-  appUrl: string;
+  /** Where the window reaches the server. */
+  origin: string;
+  /** Its lasting address; not `origin` for a server on this computer, which the window reaches by the app's own door. */
+  address: string;
+  /** The app's credential on that server; null once signed out of it. */
+  credential: string | null;
   /** Where Patch runs: this computer, or a server of the user's own. */
   mode: 'local' | 'remote' | 'relay';
   /** This launch answered the first-run question; the welcome steps follow. */
@@ -54,8 +58,8 @@ export interface Launch {
 }
 
 export interface LaunchOptions {
-  /** Where the remembered connection lives. */
-  file: string;
+  /** The remembered connection. */
+  file: SavedFile;
   /** This user's `~/.patch`, where a relay bridge's key is published. */
   patchHome: string;
   ui: SetupUi;
@@ -93,15 +97,17 @@ async function bridgeFor(
   return bridge;
 }
 
-/** Everything a remembered connection needs running on this Mac, and the page it leads to. */
+/** Everything a remembered connection needs running on this Mac, and where the server is then reached. */
 async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Launch> {
-  const { connection } = saved;
+  const { connection, credential } = saved;
   if (connection.mode === 'local') {
     const moved = await opts.afterHandover(saved);
     if (moved) return resume(moved, opts);
     const { server } = await opts.startLocal(saved, () => undefined);
     return {
-      appUrl: appUrl(server.origin, saved.credential),
+      origin: server.origin,
+      address: server.address,
+      credential,
       mode: 'local',
       firstRun: false,
       stop: () => server.stop(),
@@ -113,14 +119,18 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
       opts.patchHome,
     );
     return {
-      appUrl: appUrl(bridge.origin, saved.credential),
+      origin: bridge.origin,
+      address: bridge.origin,
+      credential,
       mode: 'relay',
       firstRun: false,
       stop: () => bridge.close(),
     };
   }
   return {
-    appUrl: appUrl(originOf(connection), saved.credential),
+    origin: originOf(connection),
+    address: originOf(connection),
+    credential,
     mode: 'remote',
     firstRun: false,
     stop: async () => undefined,
@@ -128,7 +138,7 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
 }
 
 export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
-  const saved = readSaved(opts.file);
+  const saved = opts.file.read();
   if (saved !== null) return resume(saved, opts);
 
   // A code works once. When pairing succeeded and the host install after it
@@ -142,13 +152,15 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
       if (choice.kind === 'local') {
         // What an earlier attempt got as far as saving is carried into this one.
         const { saved: made, server } = await opts.startLocal(
-          readSaved(opts.file),
+          opts.file.read(),
           (m) => opts.ui.progress(m),
           choice.name,
         );
-        writeSaved(opts.file, made);
+        opts.file.write(made);
         return {
-          appUrl: appUrl(server.origin, made.credential),
+          origin: server.origin,
+          address: server.address,
+          credential: made.credential,
           mode: 'local',
           firstRun: true,
           stop: () => server.stop(),
@@ -168,17 +180,13 @@ export async function launchPatch(opts: LaunchOptions): Promise<Launch> {
       if (choice.host) {
         try {
           opts.ui.progress('host');
-          await opts.installHost(
-            new URL(launched.appUrl).origin,
-            joined.credential,
-            choice.host.name,
-          );
+          await opts.installHost(launched.origin, joined.credential, choice.host.name);
         } catch (e) {
           await launched.stop();
           throw e;
         }
       }
-      writeSaved(opts.file, joined);
+      opts.file.write(joined);
       paired = null;
       return {
         ...launched,

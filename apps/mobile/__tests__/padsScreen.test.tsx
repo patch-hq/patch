@@ -4,7 +4,6 @@
 import type { PadView } from '@patch/wire';
 import React from 'react';
 import { act } from 'react-test-renderer';
-import { Linking } from 'react-native';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   renderRN,
@@ -24,6 +23,7 @@ import { setRoute } from '../src/config';
 import { clearDeviceCopies, outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import { __getOpenedUrls, __resetOpenedUrls } from './stubs/expo-linking';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __clearAllMmkv, TEST_SERVER_URL } from './stubs/mmkv';
 import { __injected, __resetWebView } from './stubs/webview';
@@ -173,6 +173,33 @@ describe('Pad screen', () => {
     expect(hasOpenedPad('p1')).toBe(true);
   });
 
+  it('loads nothing but the Pad pages of the server', async () => {
+    const wv = get(await mount(<PadScreen />), 'pad-webview');
+    const loads = (url: string) => wv.props['onShouldStartLoadWithRequest']({ url });
+    expect(loads(`${TEST_SERVER_URL}/api/padx/p1/other/`)).toBe(true);
+    expect(loads(`${TEST_SERVER_URL}/api/padx/p1/read/f/index.html`)).toBe(true);
+    expect(loads(`${TEST_SERVER_URL}/api/chats/c1/artifact/a1`)).toBe(false);
+    expect(loads('https://evil.example/api/padx/p1/sig/')).toBe(false);
+  });
+
+  it('gives the bridge to this Pad’s editor alone, whatever page came to be on top', async () => {
+    const wv = get(await mount(<PadScreen />), 'pad-webview');
+    const listens = (href: string): boolean => {
+      const addEventListener = vi.fn();
+      new Function('window', 'location', wv.props['injectedJavaScriptBeforeContentLoaded'])(
+        { addEventListener },
+        { href },
+      );
+      return addEventListener.mock.calls.length > 0;
+    };
+    expect(listens(`${TEST_SERVER_URL}/api/padx/p1/sig/`)).toBe(true);
+    expect(listens(`${TEST_SERVER_URL}/api/padx/p1/renewed/#s2`)).toBe(true);
+    expect(listens(`${TEST_SERVER_URL}/api/padx/p1/sig/f/index.html`)).toBe(false);
+    expect(listens(`${TEST_SERVER_URL}/api/padx/p2/sig/`)).toBe(false);
+    expect(listens(`${TEST_SERVER_URL}/api/chats/c1/artifact/a1`)).toBe(false);
+    expect(listens('https://evil.example/api/padx/p1/sig/')).toBe(false);
+  });
+
   it('over a relay it says the editor needs a direct connection, with no frame', async () => {
     setRoute({ kind: 'relay', relay: { url: 'wss://r.example', channel: 'c', serverKey: 'k' } });
     const r = await mount(<PadScreen />);
@@ -237,18 +264,22 @@ describe('Pad screen', () => {
     expect(get(r, 'pad-webview')).toBeTruthy();
   });
 
-  it('opens a link from a screen in the browser, and says so for one it cannot open', async () => {
-    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  it('asks before it opens a link from a screen, and says so for one it cannot open', async () => {
+    __resetOpenedUrls();
+    __clearLastAlert();
     const r = await mount(<PadScreen />);
     const wv = get(r, 'pad-webview');
     await act(async () => {
       wv.props['onOpenWindow']({ nativeEvent: { targetUrl: 'https://example.com/ref' } });
     });
-    expect(open).toHaveBeenCalledWith('https://example.com/ref');
+    expect(__getOpenedUrls()).toEqual([]);
+    expect(__getLastAlert()).toMatchObject({ message: 'https://example.com/ref' });
+    await act(async () => __getLastAlert()!.buttons!.at(-1)!.onPress!());
+    expect(__getOpenedUrls()).toEqual(['https://example.com/ref']);
     await act(async () => {
       wv.props['onOpenWindow']({ nativeEvent: { targetUrl: 'file:///etc/passwd' } });
     });
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(__getOpenedUrls()).toHaveLength(1);
     expect(useUiStore.getState().errors.some((e) => toastText(e).includes('file:'))).toBe(true);
   });
 

@@ -1,13 +1,13 @@
 #!/bin/sh
-# Stands in for osascript so nothing reaches the screen. Logs every call to $UT_WORK/osascript.log;
-# answers choice dialogs from $UT_WORK/answer.txt; a window (-l JavaScript) "stays up" until it is killed.
-log() { echo "$(date +%T) $*" | cut -c1-230 >> "$UT_WORK/osascript.log"; }
-case "$*" in
-  *"-l JavaScript"*)
-    for last; do :; done
-    log "WINDOW open: $last"
+# Stands in for osascript so nothing reaches the screen: `osascript -l JavaScript window.js <folder> <state>`.
+# Logs every window to $UT_WORK/osascript.log. "long-wait" prints the answer in $UT_WORK/answer.txt and
+# "failed" is dismissed at once, as if a button was pressed; the others stay up until killed.
+log() { echo "$(date +%T) $*" >> "$UT_WORK/osascript.log"; }
+log "WINDOW open: $5"
+case "$5" in
+  long-wait) cat "$UT_WORK/answer.txt" ;;
+  failed) ;;
+  *)
     trap 'log "WINDOW closed"; exit 0' TERM INT
     while :; do sleep 1 & wait $!; done ;;
-  *"button returned"*) log "dialog: $*"; cat "$UT_WORK/answer.txt" ;;
-  *) log "dialog: $*" ;;
 esac

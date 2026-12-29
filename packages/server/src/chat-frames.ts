@@ -2,7 +2,7 @@
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { personFieldsOf, rowOnState, spawnedRow } from './chat-row.js';
+import { rowOnState, spawnedRow, withServerFields } from './chat-row.js';
 import { withStatus, type StatusLookups, type TurnDetails } from './chat-facts.js';
 import type { ChatStatusFacts } from './chat-status.js';
 import type { ChatSummary } from '@patch/wire';
@@ -26,8 +26,6 @@ export interface FrameTarget {
 
 export class ChatFrames {
   private readonly applied = new WeakMap<object, Promise<ChatSummary | undefined>>();
-  /** The row each `chat.state` frame made, with a person's outstanding changes kept over the host's values. */
-  private readonly made = new WeakMap<object, ChatSummary>();
 
   constructor(private readonly t: FrameTarget) {}
 
@@ -59,7 +57,14 @@ export class ChatFrames {
       case 'chat.state':
         return this.stateOf(event);
       case 'chat.error':
-        if (SPAWN_TIME_ERROR_CODES.has(event.error.code)) await this.t.remove(event.chatId);
+        // A spawn the server is holding is not dropped by the host's word: the chat keeps what was written into it
+        // and says why it could not start (`chat-routes/spawn.ts`).
+        if (
+          SPAWN_TIME_ERROR_CODES.has(event.error.code) &&
+          this.t.held(event.chatId)?.spawnHeld !== true
+        ) {
+          await this.t.remove(event.chatId);
+        }
         return undefined;
       default:
         return undefined;
@@ -74,26 +79,8 @@ export class ChatFrames {
 
   gate(event: WireEvent): WireEvent {
     const written = this.observe(event);
-    let out = event;
     const row = event.type === 'chat.state' ? this.t.held(event.chatId) : undefined;
-    const made = this.made.get(event);
-    if (event.type === 'chat.state' && row && made) {
-      // None of these is the server's word as the host put it, so the server's own replace them.
-      const {
-        chatStatus: _status,
-        feedPos: _pos,
-        archivedAt: _archived,
-        deletedAt: _deleted,
-        ...facts
-      } = event;
-      void [_status, _pos, _archived, _deleted];
-      out = {
-        ...facts,
-        ...personFieldsOf(made),
-        ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
-        ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
-      };
-    }
+    const out = event.type === 'chat.state' && row ? withServerFields(event, row) : event;
     this.applied.set(out, written);
     return out;
   }
@@ -101,7 +88,11 @@ export class ChatFrames {
   private async spawned(event: Extract<WireEvent, { type: 'chat.spawned' }>): Promise<ChatSummary> {
     const jobId = this.t.takeSpawnJob(event.chatId);
     const held = this.t.held(event.chatId);
-    if (held) return held;
+    if (held) {
+      if (held.spawnHeld === undefined) return held;
+      const { spawnHeld: _held, ...taken } = held;
+      return this.t.put(taken);
+    }
     const row = spawnedRow(event, jobId, this.t.now());
     // A spawn owed its first turn is born running, not idle.
     return this.t.put(
@@ -133,7 +124,6 @@ export class ChatFrames {
     }
     const held = this.t.look().heldFields(was.hostId, event.chatId, event.inboxApplied);
     const row = rowOnState(was, event, this.t.now(), held);
-    this.made.set(event, row);
     const next = withStatus(row, this.t.factsOf(event.chatId), this.t.look(), this.t.now(), {
       own: false,
       logger: this.t.logger,

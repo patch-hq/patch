@@ -19,9 +19,14 @@ import {
 import { join } from 'node:path';
 import { z } from 'zod';
 import { writeJsonDurable } from './account-data.js';
-import { isLocalSurfaceId } from './local-admin.js';
+import { isLocalSurfaceId, newLocalAdminToken } from './local-admin.js';
 import type { SealedStore } from './sealed-store.js';
-import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
+import {
+  ACCOUNT_SIGNING_KEY,
+  KEYS_REPLACED_AT,
+  LOCAL_ADMIN_TOKEN,
+  openServerSecrets,
+} from './server-secrets.js';
 import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 
@@ -64,6 +69,10 @@ export const KEY_BINDING_GRACE_SECONDS = 30 * 24 * 60 * 60;
  */
 export const KEY_BINDING_GRACE_FILE = 'key-binding-grace';
 export const SURFACE_CREDENTIALS_FILE = 'surface-credentials.json';
+/** The surfaces that must prove their device key, by id. */
+export const PROVING_SURFACES_FILE = 'proving-surfaces.json';
+/** Present once `recordTerminals` has run. */
+export const TERMINALS_RECORDED_FILE = 'terminals-recorded';
 
 const SurfaceCredentials = z
   .object({
@@ -225,6 +234,11 @@ export class Registry {
   private accountPrivateKey: string | null;
   private keyBindingGraceUntil = 0;
   private credentials = new Map<string, SurfaceCredentials>();
+  /** The surfaces whose app has proved its device key on a socket, and so always must. */
+  private proving: ReadonlySet<string> = new Set();
+  /** Told of a surface the first time it proves its key: a socket of its opened before then may be a copy's. */
+  onHeldToKey?: (surfaceId: string) => void;
+  private frozen = false;
 
   private constructor(
     path: string,
@@ -243,6 +257,7 @@ export class Registry {
     if (!existsSync(path)) {
       const r = new Registry(path, dataDir, structuredClone(EMPTY), secrets);
       r.flush();
+      r.recordTerminals();
       r.openSurfaceCredentials(Math.floor(Date.now() / 1000));
       return r;
     }
@@ -252,6 +267,7 @@ export class Registry {
     const parsed = RegistryFile.parse(kept);
     const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
+    registry.recordTerminals();
     registry.openSurfaceCredentials(Math.floor(Date.now() / 1000));
     return registry;
   }
@@ -281,6 +297,11 @@ export class Registry {
     }
     const { surfaces } = SurfaceCredentialsFile.parse(JSON.parse(readFileSync(file, 'utf8')));
     this.credentials = new Map(Object.entries(surfaces));
+    const proving = join(this.dataDir, PROVING_SURFACES_FILE);
+    // Absent until the first app proves its key.
+    if (existsSync(proving)) {
+      this.proving = new Set(z.array(z.string()).parse(JSON.parse(readFileSync(proving, 'utf8'))));
+    }
   }
 
   /** Written before it takes effect, so a write that fails changes nothing. */
@@ -333,6 +354,24 @@ export class Registry {
   }
 
   /**
+   * Signs with the account key, then records who it was for. A recovery while it was signing has replaced the
+   * key: that throws, so nothing asked for before one is added to the account after it.
+   */
+  async signFor<T>(
+    sign: (accountPrivateKey: string) => Promise<T>,
+    record: (signed: T) => void,
+  ): Promise<T> {
+    const key = this.getAccountPrivateKey();
+    if (key === null) throw new Error('there is no account key to sign with');
+    const signed = await sign(key);
+    if (this.getAccountPrivateKey() !== key) {
+      throw new Error('the account was recovered while this was being signed');
+    }
+    record(signed);
+    return signed;
+  }
+
+  /**
    * Bootstrap the singleton account. The SERVER is the credential authority:
    * it generates the account Ed25519 keypair itself; the private key goes to
    * the sealed store before the account is recorded.
@@ -347,18 +386,47 @@ export class Registry {
     if (this.state.account) {
       throw new AccountConflictError();
     }
-    const keypair = opts.keypair ?? generateUserKeypair();
-    const nowMs = opts.nowMs ?? Date.now();
-    const record: StoredAccountRecord = {
-      accountId: keypair.publicKey,
-      userPublicKey: keypair.publicKey,
-      createdAt: nowMs,
-    };
-    this.secrets.set(ACCOUNT_SIGNING_KEY, keypair.privateKey);
-    this.accountPrivateKey = keypair.privateKey;
+    const { publicKey, privateKey } = opts.keypair ?? generateUserKeypair();
+    const createdAt = opts.nowMs ?? Date.now();
+    const record = { accountId: publicKey, userPublicKey: publicKey, createdAt };
+    this.useAccountKey(record, privateKey);
+    return { ...record };
+  }
+
+  /**
+   * Sign for the account with a new key, and make the local secret anew in the same step: nothing the old
+   * ones signed or opened, or would from now on, is accepted.
+   * The account keeps its id. An older build's plain copy of the key follows, or it would not start on this folder.
+   */
+  replaceKeys(): void {
+    const { account } = this.state;
+    if (!account) throw new Error('there is no account whose key could be replaced');
+    const { publicKey, privateKey } = generateUserKeypair();
+    this.useAccountKey(
+      {
+        ...account,
+        userPublicKey: publicKey,
+        ...(account.userPrivateKey === undefined ? {} : { userPrivateKey: privateKey }),
+      },
+      privateKey,
+      { [LOCAL_ADMIN_TOKEN]: newLocalAdminToken(), [KEYS_REPLACED_AT]: String(Date.now()) },
+    );
+  }
+
+  /** When `replaceKeys` last ran, in ms; 0 when it never has. */
+  keysReplacedAt(): number {
+    return Number(this.secrets.get(KEYS_REPLACED_AT) ?? 0);
+  }
+
+  private useAccountKey(
+    record: StoredAccountRecord,
+    privateKey: string,
+    alongside: Record<string, string> = {},
+  ): void {
+    this.secrets.set({ [ACCOUNT_SIGNING_KEY]: privateKey, ...alongside });
+    this.accountPrivateKey = privateKey;
     this.state.account = record;
     this.flush();
-    return { accountId: record.accountId, userPublicKey: record.userPublicKey, createdAt: nowMs };
   }
 
   // --- surfaces ---
@@ -403,53 +471,45 @@ export class Registry {
   }
 
   /**
-   * The live row a device already has, by its fixed identity; revoked rows and
-   * local credentials (which are not devices) do not count.
+   * The rows a device id belongs to: the live ones holding it. A local credential
+   * (spec/10 § Local credentials) is not a device, so it never counts.
    */
-  surfaceIdForDevice(deviceId: string): string | undefined {
-    return this.state.surfaces.find(
+  private holdersOf(deviceId: string): SurfaceRecord[] {
+    return this.state.surfaces.filter(
       (s) => s.revoked !== true && s.deviceId === deviceId && !isLocalSurfaceId(s.surfaceId),
+    );
+  }
+
+  /**
+   * The row a device pairing again lands on. The id is only its word, so the row
+   * is its own only when it pairs with the key that row has proved.
+   */
+  surfaceIdForDevice(deviceId: string, devicePublicKey: string): string | undefined {
+    return this.holdersOf(deviceId).find(
+      (s) => this.getSurfaceCredentials(s.surfaceId)?.devicePublicKey === devicePublicKey,
     )?.surfaceId;
   }
 
   /**
    * A surface states who it is (its fixed device id and its device name) every
-   * time it connects. The row is updated in place. Another live row holding the
-   * same device id is the same device listed twice, and is revoked only when it
-   * is no newer than the one connecting: an old credential coming back never
-   * signs out the device's newer sign-in. A local credential (`local-*`, a tool
-   * on the server's machine, spec/10 § Local credentials) is not a device: it
-   * runs wherever its tool does, so its row takes no device id, never revokes a
-   * row and is never revoked as a duplicate. Returns the ids revoked, and the
-   * newer rows left alone.
+   * time it connects. The id is only its word, so it is taken when no live row
+   * holds it, and signs nobody out. A local credential (`local-*`, spec/10 §
+   * Local credentials) is not a device: it runs wherever its tool does, so its
+   * row is left as it is. Returns another row that holds the id, if one does.
    */
-  recordDevice(
-    surfaceId: string,
-    deviceId: string,
-    name: string,
-  ): { merged: string[]; newer: string[] } {
+  recordDevice(surfaceId: string, deviceId: string, name: string): string | undefined {
     const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
     const surface = this.state.surfaces[idx];
     if (surface === undefined)
       throw new Error(`Registry.recordDevice: unknown surface ${surfaceId}`);
-    const merged: string[] = [];
-    const newer: string[] = [];
-    if (isLocalSurfaceId(surfaceId)) return { merged, newer };
-    this.state.surfaces.forEach((s, i) => {
-      if (s.surfaceId === surfaceId || s.revoked === true || s.deviceId !== deviceId) return;
-      if (isLocalSurfaceId(s.surfaceId)) return;
-      if (s.issuedAt > surface.issuedAt) {
-        newer.push(s.surfaceId);
-        return;
-      }
-      this.state.surfaces[i] = { ...s, revoked: true };
-      merged.push(s.surfaceId);
-    });
-    if (surface.deviceId !== deviceId || surface.label !== name || merged.length > 0) {
-      this.state.surfaces[idx] = { ...surface, deviceId, label: name };
+    if (isLocalSurfaceId(surfaceId)) return undefined;
+    const holders = this.holdersOf(deviceId);
+    const takesId = holders.length === 0;
+    if (takesId || surface.label !== name) {
+      this.state.surfaces[idx] = { ...surface, ...(takesId ? { deviceId } : {}), label: name };
       this.flush();
     }
-    return { merged, newer };
+    return holders.find((s) => s.surfaceId !== surfaceId)?.surfaceId;
   }
 
   /**
@@ -478,6 +538,26 @@ export class Registry {
     });
     this.state.surfacesMerged = true;
     this.flush();
+  }
+
+  /**
+   * A terminal that signed in by approval may be on record as a web app, from a server that did not
+   * keep what was asking. It is known by its fixed name, or by its device id: its identity key,
+   * which no browser's or computer's id looks like. A connection says both of itself, so they are
+   * read once, at the first start of a server that keeps what was asking, and never again.
+   */
+  private recordTerminals(): void {
+    const done = join(this.dataDir, TERMINALS_RECORDED_FILE);
+    if (existsSync(done)) return;
+    const mistaken = (s: SurfaceRecord): boolean =>
+      s.surfaceKind === 'web' &&
+      !isLocalSurfaceId(s.surfaceId) &&
+      (s.label === 'patch-cli' || /^[\w-]{43}$/.test(s.deviceId ?? ''));
+    this.state.surfaces = this.state.surfaces.map((s) =>
+      mistaken(s) ? { ...s, surfaceKind: 'terminal' } : s,
+    );
+    this.flush();
+    writeJsonDurable(done, true);
   }
 
   upsertSurface(input: {
@@ -510,18 +590,27 @@ export class Registry {
    * A device has just paired or signed in (`issuedAt` is its new credential's).
    * On a row it already had, every credential from before is dead and the key
    * it proved is forgotten. `devicePublicKey` is the new pairing's, passed only
-   * by a client that keeps it: no other key then binds this surface.
+   * by a client that keeps it: no other key then binds this surface. A device id
+   * another row holds stays with that row, and this one has none.
    */
   pairSurface(
     input: Parameters<Registry['upsertSurface']>[0] & { devicePublicKey?: string },
   ): SurfaceRecord {
-    const { devicePublicKey, ...surface } = input;
+    const { devicePublicKey, deviceId, ...surface } = input;
+    const holders = deviceId === undefined ? [] : this.holdersOf(deviceId);
+    const takesId =
+      deviceId !== undefined &&
+      (holders.length === 0 || holders.some((s) => s.surfaceId === surface.surfaceId));
     // Before the row: stopped between the two, the older sign-ins are already dead.
     this.setSurfaceCredentials(surface.surfaceId, {
       credentialsFrom: surface.issuedAt,
       ...(devicePublicKey !== undefined ? { devicePublicKey } : {}),
     });
-    return this.upsertSurface(surface);
+    // The app that paired may be older than the one that proved the last key.
+    if (this.proving.has(surface.surfaceId)) {
+      this.setProving([...this.proving].filter((id) => id !== surface.surfaceId));
+    }
+    return this.upsertSurface({ ...surface, ...(takesId ? { deviceId } : {}) });
   }
 
   /**
@@ -541,6 +630,11 @@ export class Registry {
     return null;
   }
 
+  /** What kind of surface a credential is for. Its row says; one with no row is refused, whatever it claims. */
+  surfaceKindOf(claims: { surface_id: string; surface_kind: SurfaceKind }): SurfaceKind {
+    return this.getSurface(claims.surface_id)?.surfaceKind ?? claims.surface_kind;
+  }
+
   /** Whether `publicKey` may renew this surface: it has proved no other. */
   surfaceKeyAllows(surfaceId: string, publicKey: string): boolean {
     const proved = this.getSurfaceCredentials(surfaceId)?.devicePublicKey;
@@ -551,18 +645,21 @@ export class Registry {
    * Whether a live credential may bind `publicKey`. The key on record always
    * may. A surface with none takes one only from a fresh credential (or during
    * the upgrade's grace), so an old copy of a credential cannot make itself
-   * renewable with a key of its own.
+   * renewable with a key of its own. Hardware set up before the grace ended may
+   * still show its first key at any time: it may have been off since.
    */
   surfaceBindAllows(
     claims: { surfaceId: string; issuedAt: number },
     publicKey: string,
     nowSec: number,
   ): boolean {
-    if (!this.getSurface(claims.surfaceId)) return false;
+    const row = this.getSurface(claims.surfaceId);
+    if (!row) return false;
     const proved = this.getSurfaceCredentials(claims.surfaceId)?.devicePublicKey;
     if (proved !== undefined) return proved === publicKey;
+    const judgedAt = isDeviceSurfaceKind(row.surfaceKind) ? claims.issuedAt : nowSec;
     return (
-      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || nowSec < this.keyBindingGraceUntil
+      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || judgedAt < this.keyBindingGraceUntil
     );
   }
 
@@ -573,6 +670,31 @@ export class Registry {
     this.setSurfaceCredentials(surfaceId, { ...held, devicePublicKey: publicKey });
   }
 
+  /** This surface signed with `publicKey` as it connected or called: it is held to that until it pairs again. */
+  recordProvenKey(surfaceId: string, publicKey: string): void {
+    if (this.frozen) return;
+    this.recordSurfaceKey(surfaceId, publicKey);
+    if (this.proving.has(surfaceId)) return;
+    this.setProving([...this.proving, surfaceId]);
+    this.onHeldToKey?.(surfaceId);
+  }
+
+  /** The folder is being copied to another machine: a call answered meanwhile writes nothing to it. */
+  freeze(): this {
+    this.frozen = true;
+    return this;
+  }
+
+  /** Whether this surface's rights need proof of its key: it has given it before. */
+  mustProveKey(surfaceId: string): boolean {
+    return this.proving.has(surfaceId);
+  }
+
+  private setProving(surfaceIds: string[]): void {
+    writeJsonDurable(join(this.dataDir, PROVING_SURFACES_FILE), surfaceIds);
+    this.proving = new Set(surfaceIds);
+  }
+
   // --- host keys (one record per registered host) ---
 
   /** The record for one host, or null if that host is not registered. */
@@ -580,12 +702,17 @@ export class Registry {
     return this.state.daemonKeys.find((d) => d.hostId === hostId) ?? null;
   }
 
+  /** A host has proved a key issued at `iat` (unix seconds) is its own and in use: every earlier one is dead. */
+  hostKeyInUse(hostId: string, iat: number): void {
+    const rec = this.getDaemonKey(hostId);
+    if (rec !== null && rec.issuedAt !== iat) this.setDaemonKey({ ...rec, issuedAt: iat });
+  }
+
   /**
-   * Was a host key minted (`iat`, unix seconds) before this host's current
-   * registration? Pairing a host again replaces its record but a daemonKey
-   * carries only the host's id and never expires, so without this an old key
-   * — one that was revoked, or stolen — would work again the moment the host
-   * re-registered under the same id.
+   * Was a host key minted (`iat`, unix seconds) before the one this host last
+   * registered with or proved it uses? A daemonKey carries only the host's id,
+   * so without this an old key — one that was revoked, or stolen — would work
+   * again the moment the host re-registered under the same id.
    */
   isDaemonKeySuperseded(hostId: string, iat: number): boolean {
     const rec = this.getDaemonKey(hostId);
@@ -756,16 +883,6 @@ export class Registry {
     if (!surface) return false;
     this.state.surfaces[idx] = { ...surface, revoked: true };
     this.removePushTokenForSurface(surfaceId);
-    this.flush();
-    return true;
-  }
-
-  /** Returns false when there is no such host. */
-  revokeHost(hostId: string): boolean {
-    const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
-    const rec = this.state.daemonKeys[idx];
-    if (!rec) return false;
-    this.state.daemonKeys[idx] = { ...rec, revoked: true };
     this.flush();
     return true;
   }

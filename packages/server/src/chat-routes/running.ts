@@ -3,7 +3,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { authed } from '../http/authed.js';
-import { respond, type HostCalls } from './host-call.js';
+import { senderOf } from '../caller/caller.js';
 import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
@@ -15,11 +15,8 @@ const BACKGROUND_ID = /^[A-Za-z0-9_-]+$/;
 const MAX_TASK_IDS = 50;
 const DELEGATE_ACTIONS = { pause: 'pause', resume: 'resume', 'spin-off': 'spin_off' } as const;
 
-export function registerRunningRoutes(
-  app: FastifyInstance,
-  deps: ChatRoutesDeps,
-  calls: HostCalls,
-): void {
+export function registerRunningRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
+  const { hostAsks } = deps;
   // What the chat's background tasks cost its host. A stat comes back only for a task the host measured; an id with
   // no entry stays absent rather than being padded to a zero, which would make a task nobody can see look idle.
   app.get(
@@ -48,25 +45,25 @@ export function registerRunningRoutes(
             message: `taskIds must be at most ${MAX_TASK_IDS} bare background ids`,
           });
         }
-        const result = await calls.call(
-          auth.surfaceId,
-          'patch.background_task_stats.response',
-          TIMEOUT_MS,
-          (requestId) => ({
-            type: 'patch.background_task_stats.request',
-            requestId,
-            chatId: req.params.id,
-            taskIds: ids,
+        const out = hostAsks.unwrap(
+          await hostAsks.ask({
+            surfaceId: senderOf(auth),
+            timeoutMs: TIMEOUT_MS,
+            frame: (requestId) => ({
+              type: 'patch.background_task_stats.request',
+              requestId,
+              chatId: req.params.id,
+              taskIds: ids,
+            }),
           }),
+          // 501: the host has no process table it can read, which is not the same as nothing running.
+          {
+            what: 'background task stats error',
+            statuses: { chat_not_found: 404, no_process_table: 501 },
+          },
         );
-        // 501: the host has no process table it can read, which is not the same as nothing running.
-        return respond(
-          reply,
-          result,
-          { chat_not_found: 404, no_process_table: 501, internal: 502 },
-          'background task stats error',
-          (r) => reply.code(200).send({ stats: r.stats ?? [] }),
-        );
+        if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+        return reply.code(200).send({ stats: out.answer.stats ?? [] });
       },
     ),
   );
@@ -85,29 +82,29 @@ export function registerRunningRoutes(
           });
         }
         if (!(await knownChat(deps, reply, req.params.id))) return reply;
-        const result = await calls.call(
-          auth.surfaceId,
-          'patch.delegate_control.response',
-          TIMEOUT_MS,
-          (requestId) => ({
-            type: 'patch.delegate_control.request',
-            requestId,
-            chatId: req.params.id,
-            delegateId: req.params.delegateId,
-            action,
-          }),
-        );
-        return respond(
-          reply,
-          result,
-          { chat_not_found: 404, not_a_delegate: 404, internal: 502 },
-          'agent control error',
-          (r) =>
-            reply.code(200).send({
-              applied: r.applied ?? false,
-              ...(r.spunOffChatId !== undefined ? { spunOffChatId: r.spunOffChatId } : {}),
+        const out = hostAsks.unwrap(
+          await hostAsks.ask({
+            surfaceId: senderOf(auth),
+            timeoutMs: TIMEOUT_MS,
+            frame: (requestId) => ({
+              type: 'patch.delegate_control.request',
+              requestId,
+              chatId: req.params.id,
+              delegateId: req.params.delegateId,
+              action,
             }),
+          }),
+          {
+            what: 'agent control error',
+            statuses: { chat_not_found: 404, not_a_delegate: 404 },
+          },
         );
+        if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+        const { applied, spunOffChatId } = out.answer;
+        return reply.code(200).send({
+          applied: applied ?? false,
+          ...(spunOffChatId !== undefined ? { spunOffChatId } : {}),
+        });
       },
     ),
   );
@@ -124,25 +121,22 @@ export function registerRunningRoutes(
             .code(400)
             .send({ error: 'invalid_input', message: 'tail must be a positive integer' });
         }
-        const result = await calls.call(
-          auth.surfaceId,
-          'patch.watch_output.response',
-          TIMEOUT_MS,
-          (requestId) => ({
-            type: 'patch.watch_output.request',
-            requestId,
-            chatId: req.params.id,
-            taskId: req.params.taskId,
-            tail,
+        const out = hostAsks.unwrap(
+          await hostAsks.ask({
+            surfaceId: senderOf(auth),
+            timeoutMs: TIMEOUT_MS,
+            frame: (requestId) => ({
+              type: 'patch.watch_output.request',
+              requestId,
+              chatId: req.params.id,
+              taskId: req.params.taskId,
+              tail,
+            }),
           }),
+          { what: 'watch output error', statuses: { chat_not_found: 404, task_not_found: 404 } },
         );
-        return respond(
-          reply,
-          result,
-          { chat_not_found: 404, task_not_found: 404, internal: 502 },
-          'watch output error',
-          (r) => reply.code(200).send({ output: r.output ?? '' }),
-        );
+        if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+        return reply.code(200).send({ output: out.answer.output ?? '' });
       },
     ),
   );
@@ -159,25 +153,22 @@ export function registerRunningRoutes(
             .code(400)
             .send({ error: 'invalid_input', message: 'checkInSec must be a positive integer' });
         }
-        const result = await calls.call(
-          auth.surfaceId,
-          'patch.watch_checkin.response',
-          TIMEOUT_MS,
-          (requestId) => ({
-            type: 'patch.watch_checkin.request',
-            requestId,
-            chatId: req.params.id,
-            taskId: req.params.taskId,
-            checkInSec,
+        const out = hostAsks.unwrap(
+          await hostAsks.ask({
+            surfaceId: senderOf(auth),
+            timeoutMs: TIMEOUT_MS,
+            frame: (requestId) => ({
+              type: 'patch.watch_checkin.request',
+              requestId,
+              chatId: req.params.id,
+              taskId: req.params.taskId,
+              checkInSec,
+            }),
           }),
+          { what: 'watch check-in error', statuses: { chat_not_found: 404 } },
         );
-        return respond(
-          reply,
-          result,
-          { chat_not_found: 404, internal: 502 },
-          'watch check-in error',
-          (r) => reply.code(200).send({ updated: r.updated ?? false }),
-        );
+        if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+        return reply.code(200).send({ updated: out.answer.updated ?? false });
       },
     ),
   );
@@ -187,21 +178,23 @@ export function registerRunningRoutes(
     '/api/chats/:id/goal-draft',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
-      const result = await calls.call(
-        auth.surfaceId,
-        'patch.goal_draft.response',
-        GOAL_DRAFT_TIMEOUT_MS,
-        (requestId) => ({
-          type: 'patch.goal_draft.request',
-          requestId,
-          chatId: req.params.id,
+      const out = hostAsks.unwrap(
+        await hostAsks.ask({
+          surfaceId: senderOf(auth),
+          timeoutMs: GOAL_DRAFT_TIMEOUT_MS,
+          frame: (requestId) => ({
+            type: 'patch.goal_draft.request',
+            requestId,
+            chatId: req.params.id,
+          }),
         }),
       );
-      if (result === 'timeout') return reply.code(504).send({ error: 'daemon_timeout' });
-      if (!result.ok || result.goal === undefined) {
-        return reply.code(502).send({ error: result.error ?? 'could not draft a goal' });
+      if (!('answer' in out)) return reply.code(out.status).send(out.refusal);
+      const { ok, goal, error } = out.answer;
+      if (!ok || goal === undefined) {
+        return reply.code(502).send({ error: error ?? 'could not draft a goal' });
       }
-      return reply.code(200).send({ goal: result.goal });
+      return reply.code(200).send({ goal });
     }),
   );
 }

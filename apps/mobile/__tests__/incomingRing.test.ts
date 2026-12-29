@@ -5,6 +5,7 @@
 // never rings.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AccountPreferences } from '@patch/wire';
 
 const startVoiceCall = vi.fn();
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall }));
@@ -47,8 +48,8 @@ async function start() {
   const { useVoiceStore } = await import('../src/stores/voiceStore');
   const { useChatStore } = await import('@patch/client');
   useVoiceStore.getState().setIncoming(null);
-  const stop = ring.startIncomingRing();
-  return { ring, useVoiceStore, useChatStore, stop };
+  ring.startIncomingRing();
+  return { ring, useVoiceStore, useChatStore };
 }
 
 const call = { callId: 'c1', chatId: 'chat1', message: 'The build failed', receivedAt: 1 };
@@ -61,6 +62,16 @@ describe('startIncomingRing', () => {
       expect.objectContaining({ callId: 'c1', chatId: 'chat1', reason: 'The build failed' }),
     );
     expect(typeof (mod.ring.mock.calls[0] as unknown[])[0]).toBe('object');
+  });
+
+  it('a call the records showed before it started rings, and starting twice makes one bridge', async () => {
+    const { ring, useVoiceStore } = await start();
+    ring.stopIncomingRing();
+    useVoiceStore.getState().setIncoming(call);
+    expect(mod.ring).not.toHaveBeenCalled();
+    ring.startIncomingRing();
+    ring.startIncomingRing();
+    expect(mod.ring).toHaveBeenCalledTimes(1);
   });
 
   it('a call with no reason rings with none', async () => {
@@ -83,10 +94,23 @@ describe('startIncomingRing', () => {
     expect(mod.ring).toHaveBeenCalledTimes(1);
   });
 
-  it('a call answered on its own never rings: it opens in hands-free, once', async () => {
-    const { useVoiceStore, ring } = await start();
+  it('a call its host says to answer rings instead while this phone’s setting is off, and stops', async () => {
+    const { useVoiceStore } = await start();
     useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true });
-    ring.answerOnItsOwn(call);
+    expect(startVoiceCall).not.toHaveBeenCalled();
+    expect(mod.ring).toHaveBeenCalledTimes(1);
+    useVoiceStore.getState().setIncoming(null);
+    expect(mod.endRing).toHaveBeenCalledWith('c1');
+  });
+
+  it('a call answered on its own never rings: it opens in hands-free, once', async () => {
+    const { useVoiceStore } = await start();
+    const { usePreferencesStore } = await import('@patch/client');
+    usePreferencesStore.setState({
+      preferences: { agentCallAutoAnswer: true } as AccountPreferences,
+    });
+    useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true });
+    useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true, receivedAt: 2 });
     expect(mod.ring).not.toHaveBeenCalled();
     expect(startVoiceCall).toHaveBeenCalledTimes(1);
     expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'hands-free', {
@@ -95,6 +119,18 @@ describe('startIncomingRing', () => {
     });
     useVoiceStore.getState().setIncoming(null);
     expect(mod.endRing).not.toHaveBeenCalled();
+  });
+
+  it('a call to be answered on its own rings while Patch is not on screen', async () => {
+    const { useVoiceStore } = await start();
+    const { usePreferencesStore } = await import('@patch/client');
+    usePreferencesStore.setState({
+      preferences: { agentCallAutoAnswer: true } as AccountPreferences,
+    });
+    (rn.AppState as { currentState: string }).currentState = 'background';
+    useVoiceStore.getState().setIncoming({ ...call, autoAnswer: true });
+    expect(startVoiceCall).not.toHaveBeenCalled();
+    expect(mod.ring).toHaveBeenCalledTimes(1);
   });
 
   it('Answer on the native ring starts the call on its chat, answering it', async () => {
@@ -139,7 +175,7 @@ describe('startIncomingRing', () => {
   it('off Android there is nothing to ring', async () => {
     rn.Platform.OS = 'test';
     const ring = await import('../src/lib/incomingRing');
-    expect(() => ring.startIncomingRing()()).not.toThrow();
+    expect(() => ring.startIncomingRing()).not.toThrow();
     const { canRingFullScreen } = await import('../src/lib/ringModule');
     await expect(canRingFullScreen()).resolves.toBe(true);
   });

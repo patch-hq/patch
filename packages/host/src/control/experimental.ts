@@ -3,7 +3,7 @@ import { EXPERIMENTAL_FEATURES } from '@patch/wire';
 import { experimentalList } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
 import { askServer } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { open, type RouteKit } from './kit.js';
 
 export interface ExperimentalDeps {
   /** One REST call to the server over the link; the switches live in the account's shared settings. */
@@ -18,14 +18,18 @@ export function registerExperimental(
   kit: RouteKit,
   deps: ExperimentalDeps,
 ): void {
-  kit.route(app, experimentalList, async () => {
-    const ans = await askServer(deps.serverApi, { method: 'GET', path: SETTINGS_PATH });
-    const settings = (ans as { settings: Record<string, unknown> }).settings;
-    return {
-      features: EXPERIMENTAL_FEATURES.map((f) => ({
-        ...f,
-        enabled: settings[f.key] === true,
-      })),
-    };
-  });
+  kit.route(
+    app,
+    experimentalList,
+    open(async () => {
+      const ans = await askServer(deps.serverApi, { method: 'GET', path: SETTINGS_PATH });
+      const settings = (ans as { settings: Record<string, unknown> }).settings;
+      return {
+        features: EXPERIMENTAL_FEATURES.map((f) => ({
+          ...f,
+          enabled: settings[f.key] === true,
+        })),
+      };
+    }),
+  );
 }

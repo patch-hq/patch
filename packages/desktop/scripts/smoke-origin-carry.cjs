@@ -1,28 +1,44 @@
-// Real-Electron proof of the move to `patch://app` (spec/05 § Desktop web bundle):
-// the window's origin used to be a loopback port, and browser storage belongs to
-// an origin, so the first launch on the fixed origin must carry the sign-in over
-// without carrying the chat-list copy.
+// Real-Electron proof that the sign-in leaves page storage for the key store
+// (spec/10 § On the desktop): the device key is the same one afterwards, what is
+// not a sign-in is still there, and no file in the app's folder holds the
+// credential or the key any more. It uses this computer's own key store, under a
+// name of its own.
 //
-// Sets up a "last used" loopback origin holding a sign-in, a device key, a feed
-// position and a chat-list copy; stops listening on it, as a restarted app does;
-// runs the carry; then reads what the app origin holds. Hidden windows only.
+//   electron scripts/smoke-origin-carry.cjs app     signed in under patch://app, as today's apps are
+//   electron scripts/smoke-origin-carry.cjs cut     the same, cut short after the clear, then launched again
+//   electron scripts/smoke-origin-carry.cjs older   signed in under the loopback origin from before that
 //
-// Usage: electron scripts/smoke-origin-carry.cjs   (after `tsc -b`)
-// Exit 0 = every check passed.
+// Hidden windows only. `pnpm smoke:carry` runs all three. Exit 0 = every check passed.
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
 const http = require('node:http');
-const { mkdirSync, mkdtempSync, writeFileSync, existsSync } = require('node:fs');
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, safeStorage, session } = require('electron');
 
-const dist = join(__dirname, '..', 'dist', 'web-bundle');
-const { registerAppScheme, serveApp } = require(join(dist, 'app-protocol.js'));
-const { APP_ORIGIN } = require(join(dist, 'app-scheme.js'));
-const { BundleStore } = require(join(dist, 'store.js'));
-const { carrySignIn } = require(join(dist, 'origin-carry-electron.js'));
-const { appPolicy } = require(join(dist, '..', 'first-run.cjs'));
+const dist = join(__dirname, '..', 'dist');
+const { registerAppScheme, serveApp } = require(join(dist, 'web-bundle', 'app-protocol.js'));
+const { APP_ORIGIN } = require(join(dist, 'web-bundle', 'app-scheme.js'));
+const { carriedScreens } = require('./carried-screens.cjs');
+const { settleSignIn } = require(join(dist, 'web-bundle', 'origin-carry-electron.js'));
+const { openAs, osKeyStore } = require(join(dist, 'key-store.js'));
+const { isSeed } = require(join(dist, 'device-key.js'));
+
+const scenario = process.argv.at(-1);
+if (!['app', 'cut', 'older'].includes(scenario)) {
+  console.error('usage: smoke-origin-carry.cjs app|cut|older');
+  process.exit(64);
+}
 
 registerAppScheme();
 app.disableHardwareAcceleration();
@@ -30,8 +46,11 @@ app.disableHardwareAcceleration();
 app.on('window-all-closed', () => undefined);
 app.dock?.hide();
 app.setPath('userData', mkdtempSync(join(tmpdir(), 'patch-carry-smoke-')));
+const NAME = `Patch carry smoke ${scenario}`;
+app.setName(NAME);
 
-const jwt = `h.${Buffer.from(JSON.stringify({ surface_id: 's1', iat: 1000 })).toString('base64url')}.sig`;
+const jwt = `h.${Buffer.from(JSON.stringify({ surface_id: 's1', iat: 1000 })).toString('base64url')}.${randomBytes(32).toString('base64url')}`;
+const seed = randomBytes(32).toString('base64url');
 
 async function inPage(url, script) {
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
@@ -43,96 +62,103 @@ async function inPage(url, script) {
   }
 }
 
+/** The files under `dir` whose bytes hold any of `secrets`, in either encoding page storage uses. */
+function filesHolding(dir, secrets) {
+  const forms = secrets.flatMap((s) => [Buffer.from(s), Buffer.from(s, 'utf16le')]);
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile())
+    .map((e) => join(e.parentPath, e.name))
+    .filter((f) => forms.some((form) => readFileSync(f).includes(form)));
+}
+
 app.whenReady().then(async () => {
-  const checks = {};
+  let failed = null;
   try {
+    const userData = app.getPath('userData');
     const shipped = mkdtempSync(join(tmpdir(), 'patch-carry-web-'));
     writeFileSync(join(shipped, 'index.html'), '<!doctype html><title>app</title>');
     writeFileSync(join(shipped, 'version.json'), '{"version":"1.1.1"}');
-    serveApp(
-      new BundleStore(mkdtempSync(join(tmpdir(), 'patch-carry-store-')), shipped),
-      appPolicy('https://server.invalid'),
-    );
+    serveApp(carriedScreens(shipped), "default-src 'self'");
 
-    // The old window origin: a real loopback listener, used once, then gone.
-    const old = http.createServer((_q, r) => r.end('<!doctype html><title>old</title>'));
-    await new Promise((r) => old.listen(0, '127.0.0.1', r));
-    const port = old.address().port;
-    const oldOrigin = `http://127.0.0.1:${port}`;
-    await inPage(
-      `${oldOrigin}/app/`,
-      `localStorage.setItem('patch.credential.v1', ${JSON.stringify(jwt)});
-       localStorage.setItem('patch.devicePrivateKey.v1', 'the-device-key');
-       localStorage.setItem('patch.deviceId', 'the-device-id');
-       localStorage.setItem('patch.feedPos', '41');
-       new Promise((ok, no) => {
-         const open = indexedDB.open('patch-chatlist', 1);
-         open.onupgradeneeded = () => open.result.createObjectStore('list');
-         open.onsuccess = () => {
-           const tx = open.result.transaction('list', 'readwrite');
-           tx.objectStore('list').put([{ chatId: 'archived-since' }], 'chats');
-           tx.oncomplete = () => ok(true);
-           tx.onerror = () => no(tx.error);
-         };
-       })`,
-    );
-    await new Promise((r) => old.close(r));
-    const portFile = join(app.getPath('userData'), 'web-bundle', 'port.json');
-    mkdirSync(join(app.getPath('userData'), 'web-bundle'), { recursive: true });
-    writeFileSync(portFile, JSON.stringify({ port }));
-
-    const here = () =>
-      inPage(
-        `${APP_ORIGIN}/carry`,
-        `new Promise((ok) => {
-           const read = {
-             credential: localStorage.getItem('patch.credential.v1'),
-             key: localStorage.getItem('patch.devicePrivateKey.v1'),
-             deviceId: localStorage.getItem('patch.deviceId'),
-             feedPos: localStorage.getItem('patch.feedPos'),
-             chatCopy: null,
-           };
-           const open = indexedDB.open('patch-chatlist', 1);
-           open.onupgradeneeded = () => open.result.createObjectStore('list');
-           open.onsuccess = () => {
-             const get = open.result.transaction('list').objectStore('list').get('chats');
-             get.onsuccess = () => ok({ ...read, chatCopy: get.result ?? null });
-           };
-         })`,
-      );
-    const before = await here();
-    checks.startsSignedOut = before.credential === null && before.key === null;
+    const signedIn = `localStorage.setItem('patch.credential.v1', ${JSON.stringify(jwt)});
+      localStorage.setItem('patch.devicePrivateKey.v1', ${JSON.stringify(seed)});
+      localStorage.setItem('patch.deviceId', 'the-device-id');
+      localStorage.setItem('patch.feedPos', '41');
+      localStorage.setItem('a draft', '"words" not yet </sent>');
+      true`;
+    mkdirSync(join(userData, 'web-bundle'), { recursive: true });
+    const portFile = join(userData, 'web-bundle', 'port.json');
+    if (scenario === 'older') {
+      // A real loopback listener, used once, then gone, as a restarted app's is.
+      const old = http.createServer((_q, r) => r.end('<!doctype html><title>old</title>'));
+      await new Promise((r) => old.listen(0, '127.0.0.1', r));
+      const { port } = old.address();
+      await inPage(`http://127.0.0.1:${port}/app/`, signedIn);
+      await new Promise((r) => old.close(r));
+      writeFileSync(portFile, JSON.stringify({ port }));
+    } else {
+      await inPage(`${APP_ORIGIN}/carry`, signedIn);
+    }
+    session.defaultSession.flushStorageData();
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.notDeepEqual(filesHolding(userData, [seed]), [], 'the key starts out readable on disk');
 
     const said = [];
-    await carrySignIn({
+    const keyStore = osKeyStore(safeStorage, process.platform);
+    const opts = {
       candidates: ['https://server.invalid'],
       portFile,
+      keyFile: join(userData, 'k'),
+      heldFile: join(userData, 'held'),
+      keyStore,
       log: (m) => said.push(m),
-    });
-    const after = await here();
-    assert.equal(after.credential, jwt, 'the sign-in is carried');
-    assert.equal(after.key, 'the-device-key', 'the device key is carried');
-    assert.equal(after.deviceId, 'the-device-id', 'the device id is carried');
-    assert.equal(after.feedPos, null, 'the feed position is not carried');
-    assert.equal(after.chatCopy, null, 'the chat-list copy is not carried');
-    assert.equal(existsSync(portFile), false, 'the old port record is gone once settled');
-    assert.match(said.join('\n'), new RegExp(`carried the sign-in from ${oldOrigin}`));
-    checks.carried = true;
+    };
+    if (scenario === 'cut') {
+      const clear = session.defaultSession.clearStorageData;
+      session.defaultSession.clearStorageData = async function (...args) {
+        await clear.apply(this, args);
+        throw new Error('cut short');
+      };
+      await assert.rejects(settleSignIn(opts), /cut short/);
+      session.defaultSession.clearStorageData = clear;
+    }
+    await settleSignIn(opts);
 
-    // A second launch finds the key already here and leaves it alone.
-    const again = [];
-    await carrySignIn({ candidates: [], portFile, log: (m) => again.push(m) });
-    assert.equal((await here()).key, 'the-device-key');
-    assert.deepEqual(again, [], 'a settled move says nothing and reads nothing');
-    checks.settled = true;
+    const sealed = readFileSync(opts.keyFile, 'utf8');
+    const key = openAs(keyStore, 'device-key', sealed, opts.keyFile);
+    assert.equal(key, seed, 'the device key is the same one');
+    assert.ok(isSeed(seed));
+    const here = () =>
+      inPage(`${APP_ORIGIN}/carry`, 'Object.fromEntries(Object.entries(localStorage))');
+    const kept =
+      scenario === 'older'
+        ? { 'patch.deviceId': 'the-device-id' }
+        : {
+            'patch.deviceId': 'the-device-id',
+            'patch.feedPos': '41',
+            'a draft': '"words" not yet </sent>',
+          };
+    assert.deepEqual(await here(), kept, 'what is not a sign-in stays, and no sign-in does');
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual(filesHolding(userData, [seed, jwt]), [], 'neither secret is readable on disk');
+    assert.equal(existsSync(opts.heldFile), false);
+    assert.equal(existsSync(portFile), false, 'the old port record is gone');
 
-    // Nothing to carry: the origin stays empty, and the sign-in screen is what shows.
-    const next = BrowserWindow.getAllWindows().length;
-    assert.equal(next, 0, 'no window is left behind');
-    console.log(`ORIGIN_CARRY_RESULT ${JSON.stringify(checks)}`);
-    app.exit(0);
+    // The next launch finds it settled.
+    said.length = 0;
+    await settleSignIn(opts);
+    assert.equal(readFileSync(opts.keyFile, 'utf8'), sealed);
+    assert.deepEqual(said, []);
+    assert.equal(BrowserWindow.getAllWindows().length, 0, 'no window is left behind');
+    console.log(`ORIGIN_CARRY_OK ${scenario}`);
   } catch (e) {
-    console.error(`ORIGIN_CARRY_FAILED ${e.stack}`);
-    app.exit(1);
+    failed = e;
+    console.error(`ORIGIN_CARRY_FAILED ${scenario} ${e.stack}`);
   }
+  if (process.platform === 'darwin') {
+    execFileSync('security', ['delete-generic-password', '-s', `${NAME} Safe Storage`], {
+      stdio: 'ignore',
+    });
+  }
+  app.exit(failed ? 1 : 0);
 });

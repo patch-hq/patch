@@ -1,62 +1,14 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
-import {
-  closeSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { closeSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { envWithoutGitStub } from './git-presence.js';
 import { newTurnTag, TURN_TAG_ENV, killTagged } from './turnTag.js';
 import { inWorkSlice } from './workSlice.js';
+import { realClaudeConfigDir } from './claudeUserConfig.js';
 import { claudeStderrLogPath, noteClaudeProcess, openClaudeStderrLog } from './claudeStderrLog.js';
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
-
-/** What a resumed chat needs from the user's own Claude config dir. */
-const USER_CONFIG_ENTRIES = [
-  'skills',
-  'agents',
-  'commands',
-  'plugins',
-  'settings.json',
-  'CLAUDE.md',
-  '.credentials.json',
-];
-
-/**
- * Each chat runs under its own `CLAUDE_CONFIG_DIR`
- * (`~/.patch/chats/<id>/claude`), holding only its transcript — so none of the
- * user's own skills, agents, commands or settings would load. Link them in
- * from the real config dir, and the credentials file if there is one. A no-op
- * when the config dir is the real one. Throws on a failed link: a chat
- * silently missing its skills is the bug this exists to prevent.
- */
-export function linkUserConfigIntoChatDir(
-  env: SpawnOptions['env'],
-  realDir: string = process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'),
-): void {
-  const dir = env['CLAUDE_CONFIG_DIR'];
-  if (dir === undefined || dir === realDir) return;
-  mkdirSync(dir, { recursive: true });
-  for (const name of USER_CONFIG_ENTRIES) {
-    const src = join(realDir, name);
-    const dest = join(dir, name);
-    if (!existsSync(src)) continue;
-    try {
-      lstatSync(dest);
-      continue; // already there
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-    }
-    symlinkSync(src, dest);
-  }
-}
 
 /**
  * Say in the chat's own `.claude.json` whether its working folder is trusted. Claude Code ignores a
@@ -68,7 +20,7 @@ export function setFolderTrustInChatConfig(
   env: SpawnOptions['env'],
   cwd: string | undefined,
   trusted: boolean,
-  realDir: string = process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'),
+  realDir: string = realClaudeConfigDir(),
 ): void {
   const dir = env['CLAUDE_CONFIG_DIR'];
   if (dir === undefined || dir === realDir || cwd === undefined) return;
@@ -102,7 +54,6 @@ export function spawnClaudeInGroup(
   onRefused?: (message: string) => void,
   onPid?: (pid: number | undefined) => void,
 ): SpawnedProcess {
-  linkUserConfigIntoChatDir(opts.env);
   const turnTag = newTurnTag();
   const launch = inWorkSlice(opts.command, opts.args);
   // claude's stderr and its exit are kept: a process that ends mid-turn

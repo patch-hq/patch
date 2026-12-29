@@ -13,8 +13,8 @@ import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
-import { callElapsedMs, ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
-import type { GlanceCard, ScreenPage } from '@patch/wire';
+import { callElapsedMs, SCREEN_UNTRUSTED } from '@patch/wire/audio';
+import type { GlanceCard, ScreenPage, TimerRequest } from '@patch/wire';
 import {
   SNOOZE_SECONDS,
   chooseView,
@@ -51,6 +51,8 @@ import {
   el,
   iconButton,
   idleView,
+  pageAskView,
+  type PageAskView,
   pageView,
   timerView,
   type BarProps,
@@ -62,22 +64,30 @@ import {
 } from './views.js';
 import { startSession } from './session.js';
 import { reportCallToApp, reportFootToApp } from './appCall.js';
-import { reloadWhenStale } from './liveUpdate.js';
+import { askServerVersion, reloadIfStale } from './liveUpdate.js';
 import { pairedToken, tokenInAddress } from './pairing.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { OneWayCall } from './oneWay.js';
-import { footColor, pageDocument, savedState } from './pageState.js';
+import { footColor, isFrameReady, pageDocument, savedState } from './pageState.js';
 import { startRecording } from '../lib/voiceRecorder.js';
 import { api } from '../api/rest.js';
 import { getActiveWs } from '../api/ws.js';
 import {
   formatDuration,
   listedRows,
+  asksForLink,
   pageLink,
+  MAX_PAGE_ASKS,
+  PageAskGate,
+  pageAskIn,
+  proofNow,
+  sendPageAsks,
   requirePreferences,
   useChatStore,
   type ChatRow,
 } from '@patch/client';
+import { loadCredential } from '../lib/credential.js';
+import { webCredentialPlatform } from '../lib/restPlatform.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -85,11 +95,12 @@ import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { titleFor } from '../lib/featureSetup.js';
 import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
 import { tvBridge } from './tvBridge.js';
-import { type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
+import { DEVICE_PROOF_HEADER, type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
 const SUBPROTOCOL = 'patch.device';
 const CLOSE_REPLACED = 4409;
+const NOT_SET_UP = 'This screen is not set up. Add it in Patch settings.';
 /** The Manager's thread: what "Call Patch" rings. */
 const MANAGER_CHAT = 'thread_manager';
 
@@ -202,7 +213,6 @@ document.body.append(mainEl, boxEl, bubblesEl, dismissFull, statusEl);
 // --- messages to the server ------------------------------------------------
 
 let socket: WebSocket | null = null;
-let token = '';
 /** This screen's surface id, from its token; set before anything can be pressed. */
 let screenId = '';
 
@@ -234,10 +244,19 @@ function dismissCard(cardId: string): void {
   send({ type: 'card_dismissed', cardId });
 }
 
-async function timersApi(body: Record<string, unknown>): Promise<void> {
+async function timersApi(body: TimerRequest): Promise<void> {
+  if (!native) {
+    await api.timerAction(body);
+    return;
+  }
+  const { token, proof } = await native.credential();
   const res = await fetch('/api/timers', {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      ...(proof === undefined ? {} : { [DEVICE_PROOF_HEADER]: proof }),
+    },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
@@ -250,7 +269,7 @@ function report(p: Promise<void>): void {
   p.catch((e: Error) => showStatus(e.message));
 }
 
-function update(t: ScreenTimer, change: Record<string, unknown>): void {
+function update(t: ScreenTimer, change: Omit<TimerRequest, 'action' | 'timer'>): void {
   report(timersApi({ action: 'update', timer: t.id, ...change }));
 }
 
@@ -337,7 +356,7 @@ function setSpeaks(chatId: string, on: boolean): void {
 /** The server refuses these words too; this says why before the microphone opens. */
 function mayListen(): boolean {
   if (requirePreferences().voiceTrustedDevices.includes(screenId)) return true;
-  showStatus(ONE_WAY_UNTRUSTED);
+  showStatus(SCREEN_UNTRUSTED);
   return false;
 }
 
@@ -368,7 +387,7 @@ function call(chatId: string): void {
 }
 
 function beginDictation(chatId: string): void {
-  if (dictating || oneWay) return;
+  if (dictating || oneWay || !mayListen()) return;
   const d: DictationState = {
     chatId,
     status: 'starting',
@@ -548,7 +567,11 @@ function sendStates(): void {
 }
 
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
-  if (artifact && e.source === artifact.frame.contentWindow) {
+  const page = artifact?.frame.contentWindow;
+  if (artifact && page && e.source === page) {
+    const asked = pageAskIn(e.data, (answer) => page.postMessage(answer, '*'));
+    if (asked) artifact.gate.ask(asked);
+    if (asksForLink(e.data)) loadArtifact(artifact);
     const color = footColor(e.data);
     if (color !== null) {
       artifact.foot = color;
@@ -559,6 +582,11 @@ window.addEventListener('message', (e: MessageEvent<unknown>) => {
   // Only a page's own frame may save, and only that page's state.
   const from = [...frames].find(([, f]) => f.contentWindow === e.source);
   if (!from) return;
+  if (isFrameReady(e.data)) {
+    const html = drawnHtml.get(from[1]) ?? '';
+    from[1].contentWindow!.postMessage(pageDocument(html, pageStates.get(from[0]) ?? null), '*');
+    return;
+  }
   try {
     const saved = savedState(e.data);
     if (saved === null) return;
@@ -593,7 +621,7 @@ function syncPages(active: ScreenPage | null): void {
     f.title = p.title;
     if (drawnHtml.get(f) !== p.html) {
       drawnHtml.set(f, p.html);
-      f.srcdoc = pageDocument(p.html, pageStates.get(p.id) ?? null);
+      f.src = 'page-frame.html';
     }
     f.hidden = p !== active;
   }
@@ -608,16 +636,33 @@ let artifact: {
   updatedAt: number;
   frame: HTMLIFrameElement;
   foot: string | null;
+  /** What the page asks to put to its agent, and Patch's own control over it that sends it. */
+  gate: PageAskGate;
+  ask: PageAskView;
 } | null = null;
 
 function syncArtifact(open: ChatArtifact | null): void {
   if (open && artifact?.url !== open.url) {
     artifact?.frame.remove();
+    artifact?.gate.close();
+    artifact?.ask.root.remove();
     const frame = createContentFrame();
     // Tells the page it is on a screen, whose bar already shows the time (http/content-shim.ts).
     frame.name = 'patch-screen';
-    boxEl.append(frame);
-    artifact = { url: open.url, updatedAt: open.updatedAt, frame, foot: null };
+    const { url } = open;
+    const ask = pageAskView(
+      () => void gate.send(),
+      () => gate.discard(),
+      () => gate.reachedEnd(),
+    );
+    const gate = new PageAskGate({
+      most: MAX_PAGE_ASKS,
+      send: (asks) => sendPageAsks(url, asks),
+      changed: (asked) => ask.show(asked),
+      failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
+    });
+    boxEl.append(frame, ask.root);
+    artifact = { url, updatedAt: open.updatedAt, frame, foot: null, gate, ask };
     loadArtifact(artifact);
   } else if (open && artifact && open.updatedAt > artifact.updatedAt) {
     artifact.updatedAt = open.updatedAt;
@@ -626,6 +671,7 @@ function syncArtifact(open: ChatArtifact | null): void {
   if (!artifact) return;
   reportFootToApp(open && artifact.foot);
   artifact.frame.hidden = open === null;
+  artifact.ask.away(open === null);
   if (open) artifact.frame.title = open.title;
 }
 
@@ -1095,7 +1141,9 @@ function render(): void {
   }
   syncBar(barred, now);
   syncBubbles(full && 'bubbles' in timers ? timers.bubbles : [], now);
-  setRinging(timers.kind === 'alarm');
+  const ringing = timers.kind === 'alarm';
+  setRinging(ringing);
+  reloadIfStale(ringing || dictating !== null || oneWay !== null);
 }
 
 /** Draw what the server sent: the pages and cards, the timers, or an error to show. */
@@ -1131,34 +1179,45 @@ function applyFrame(frame: DeviceControlOutbound): void {
 
 // --- connection ------------------------------------------------------------
 
-function connect(deviceId: string): void {
+async function connect(deviceId: string): Promise<void> {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${proto}//${location.host}/device/control`, [SUBPROTOCOL, token]);
+  // Read each time: the account layer replaces the token as it binds and renews it.
+  const token = loadCredential();
+  if (token === null) return setup(NOT_SET_UP);
+  const proof = await proofNow(token);
+  const shown = [SUBPROTOCOL, token, ...(proof === null ? [] : [proof])];
+  const ws = new WebSocket(`${proto}//${location.host}/device/control`, shown);
   socket = ws;
+  /** What the server said was wrong, before it closed. */
+  let said = '';
   ws.addEventListener('open', () => {
     showStatus('');
     send({ type: 'hello', deviceId, fwVersion: __PATCH_VERSION__, muted: false });
     sendStates();
   });
   ws.addEventListener('message', (m: MessageEvent<string>) => {
-    applyFrame(DeviceControlOutbound.parse(JSON.parse(m.data)));
+    const frame = DeviceControlOutbound.parse(JSON.parse(m.data));
+    if (frame.type === 'error') said = frame.message;
+    applyFrame(frame);
   });
   ws.addEventListener('close', (e) => {
-    // Only a refusal drops the token (spec/10 § Renewal). A server that failed
-    // while checking it (`auth error`) is dialled again like a dropped link; a
-    // screen's token never expires, so there is nothing to renew.
-    if (verdictOfClose(e.code, e.reason)?.kind === 'refused') {
+    // Only a refusal drops the token (spec/10 § Renewal). One that ran out is
+    // renewed, and `auth error` is dialled again like a dropped link.
+    const verdict = verdictOfClose(e.code, e.reason)?.kind;
+    const notSetUp = (): void => {
       localStorage.removeItem(TOKEN_KEY);
-      setup('This screen is not set up. Add it in Patch settings.');
-      return;
-    }
+      setup(NOT_SET_UP);
+    };
+    if (verdict === 'refused') return notSetUp();
     if (e.code === CLOSE_REPLACED) {
       // The same screen opened somewhere else; reconnecting would only take it back and start a fight.
       setup('This screen is open somewhere else.');
       return;
     }
-    showStatus('Offline: reconnecting', true);
-    setTimeout(() => connect(deviceId), 2000);
+    showStatus((verdict === 'retry' && said) || 'Offline: reconnecting', true);
+    const again = (): void => void setTimeout(() => void connect(deviceId), 2000);
+    if (verdict !== 'expired') return again();
+    void webCredentialPlatform.renew().then((r) => (r.kind === 'refused' ? notSetUp() : again()));
   });
 }
 
@@ -1195,9 +1254,12 @@ function redrawOnStores(): void {
 }
 
 if (native) {
-  void native.token().then((t) => (token = t));
   window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
-  window.patchStatus = (text) => showStatus(text, text !== '');
+  window.patchStatus = (text) => {
+    showStatus(text, text !== '');
+    // No problem to show: the app is connected, for the first time or again after a release.
+    if (text === '') report(askServerVersion());
+  };
   render();
   setInterval(render, 250);
 } else {
@@ -1206,13 +1268,12 @@ if (native) {
 
 function start(stored: string | null): void {
   if (stored === null) {
-    setup('This screen is not set up. Add it in Patch settings.');
+    setup(NOT_SET_UP);
     return;
   }
-  token = stored;
   let deviceId: string;
   try {
-    deviceId = deviceIdOf(token);
+    deviceId = deviceIdOf(stored);
     screenId = deviceId;
   } catch (e) {
     localStorage.removeItem(TOKEN_KEY);
@@ -1223,8 +1284,7 @@ function start(stored: string | null): void {
   redrawOnStores();
   // Inside the Patch app, the app shows this page's call in its notification.
   reportCallToApp();
-  reloadWhenStale();
   render();
   setInterval(render, 250);
-  connect(deviceId);
+  void connect(deviceId);
 }

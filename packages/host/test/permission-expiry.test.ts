@@ -120,4 +120,29 @@ describe('an unanswered tool approval expires', () => {
       vi.useRealTimers();
     }
   });
+
+  // Codex and ACP agents are told only that the call was declined.
+  it.each(['openai/gpt-5.5', 'acp/gemini/gemini-2.5-pro'])(
+    'tells a %s chat how to carry on in a message, and does not repeat it to Claude',
+    async (model) => {
+      vi.useFakeTimers();
+      try {
+        const { daemon, events, folder } = setup();
+        const told = (): string[] =>
+          events.flatMap((e) =>
+            e.type === 'chat.message' && e.role === 'user' && e.content === APPROVAL_EXPIRED_MESSAGE
+              ? [e.chatId]
+              : [],
+          );
+        const other = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]', model });
+        const claude = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
+        await vi.advanceTimersByTimeAsync(50);
+        expect(daemon.chatState.get(claude)?.activity).toBe('awaiting-permission');
+        await vi.advanceTimersByTimeAsync(APPROVAL_ANSWER_TIMEOUT_MS + 1000);
+        expect(told()).toEqual([other]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });

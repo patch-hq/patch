@@ -113,7 +113,7 @@ function Artifacts({ query, onSaved }: { query: string; onSaved(): void }): Reac
           testID={`artifact-row-${a.artifactId}`}
           name={a.title}
           thumbUrl={a.thumbUrl}
-          about={`${deriveChatTitle({ name: a.chatName, chatId: a.chatId, folder: '' })} · ${agoLabel(a.updatedAt)}`}
+          about={`${deriveChatTitle({ name: a.chatName })} · ${agoLabel(a.updatedAt)}`}
           menu={ARTIFACT_MENU}
           onOpen={() =>
             openArtifactViewer(a.url, a.title, {

@@ -24,7 +24,10 @@ const HOST = { authorization: `Bearer ${LOCAL_KEY}` };
 
 describe('callerFromBearer', () => {
   const secret = Buffer.alloc(32, 3);
-  const keys = { localKey: LOCAL_KEY, secret };
+  const keys = {
+    localKey: LOCAL_KEY,
+    chatTokenFor: (id: string, restricted: boolean) => chatToken(secret, id, 0, restricted),
+  };
 
   it('reads the local key as the host and a chat token as its chat', () => {
     expect(callerFromBearer(LOCAL_KEY, keys)).toEqual({ kind: 'host' });
@@ -36,6 +39,16 @@ describe('callerFromBearer', () => {
     for (const id of ['thread_manager', 'jobchat-j_1-a.b']) {
       expect(callerFromBearer(chatToken(secret, id), keys)).toEqual({ kind: 'chat', chatId: id });
     }
+  });
+
+  it('proves that a restricted turn started it, with a token of its own', () => {
+    const restricted = chatToken(secret, 'chat-1', 0, true);
+    expect(restricted).not.toBe(chatToken(secret, 'chat-1'));
+    expect(callerFromBearer(restricted, keys)).toEqual({
+      kind: 'chat',
+      chatId: 'chat-1',
+      restricted: true,
+    });
   });
 
   it('proves nothing with a wrong key, another secret, or a token moved to another chat', () => {
@@ -54,6 +67,58 @@ describe('callerFromBearer', () => {
       expect(callerFromBearer(bearer, keys)).toBeUndefined();
     }
   });
+});
+
+describe('a chat token’s life', () => {
+  it.each(['archive', 'delete'] as const)(
+    'ends with an %s: a leaked token is refused then and after the chat comes back',
+    async (end) => {
+      const daemon = new Daemon({
+        hostId: 'd1',
+        metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-token-'))),
+        sdkBackend: withSessions(createMockSdkBackend()),
+        ...withAvailability(fakeAccountService()),
+        emit: () => undefined,
+        logger: pino({ level: 'silent' }),
+        chatToken: testChatToken,
+      });
+      const app = await buildControl(
+        testControlDeps({
+          daemon,
+          jobs: new MemoryJobsStore(),
+          chatTokenFor: (id, restricted) => daemon.chatTokenFor(id, restricted),
+        }),
+      );
+      const status = async (token: string) =>
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/internal/jobs',
+            headers: { authorization: `Bearer ${token}` },
+          })
+        ).statusCode;
+      const move = (gone: boolean) =>
+        end === 'archive'
+          ? daemon.lifecycle.setArchived(chatId, gone)
+          : daemon.lifecycle.setDeleted(chatId, gone);
+      const chatId = await daemon.spawner.spawn({
+        folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-token-folder-'))),
+      });
+      try {
+        const leaked = daemon.chatTokenFor(chatId, false)!;
+        expect(await status(leaked)).toBe(200);
+        await move(true);
+        expect(await status(leaked)).toBe(401);
+        await move(false);
+        expect(await status(leaked)).toBe(401);
+        expect(await status(daemon.chatTokenFor(chatId, false)!)).toBe(200);
+        expect(await status(testChatToken('gone'))).toBe(401);
+      } finally {
+        await app.close();
+        daemon.shutdown();
+      }
+    },
+  );
 });
 
 describe('the control socket', () => {
@@ -218,9 +283,9 @@ describe('the control socket', () => {
 
   it('takes local.key as the host: its own routes answer, and a route that acts on the calling chat refuses it', async () => {
     const t = await setup();
-    expect((await t.app.inject({ method: 'GET', url: '/list', headers: HOST })).statusCode).toBe(
-      200,
-    );
+    expect(
+      (await t.app.inject({ method: 'GET', url: '/internal/jobs', headers: HOST })).statusCode,
+    ).toBe(200);
     const spawned = await t.app.inject({
       method: 'POST',
       url: '/internal/spawn',

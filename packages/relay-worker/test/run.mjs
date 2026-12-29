@@ -126,13 +126,15 @@ if (!target) {
 
 // One file at a time: the files share one workerd, and keepalive and hello-timeout
 // tests count wall-clock time, so a file hogging a small runner starves them.
-const code = await run('pnpm', ['exec', 'vitest', 'run', '--no-file-parallelism', ...SUITE], {
-  cwd: RELAY,
-  env: {
-    ...process.env,
-    PATCH_RELAY_TEST_URL: target,
-    // Local workerd reports a close the relay started ~10 s late (test/target.ts).
-    ...(dev ? { PATCH_RELAY_TEST_PATIENCE: '8' } : {}),
-  },
-});
-process.exit(code);
+const vitest = (...files) =>
+  run('pnpm', ['exec', 'vitest', 'run', '--no-file-parallelism', ...files], {
+    cwd: RELAY,
+    env: {
+      ...process.env,
+      PATCH_RELAY_TEST_URL: target,
+      // Local workerd reports a close the relay started ~10 s late (test/target.ts).
+      ...(dev ? { PATCH_RELAY_TEST_PATIENCE: '8' } : {}),
+    },
+  });
+// The connect limit comes last: it uses up this address's connects for the minute.
+process.exit((await vitest(...SUITE)) || (await vitest('test/connect-limit.test.ts')));

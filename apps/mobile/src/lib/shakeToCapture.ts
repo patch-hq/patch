@@ -33,15 +33,22 @@ export function makeShakeDetector(): (x: number, y: number, z: number, now: numb
   };
 }
 
+/** The chat a route is in, or null. */
+export const chatOfRoute = (route: string): string | null =>
+  /^\/chats\/([^/]+)/.exec(route)?.[1] ?? null;
+
 export function useShakeToCapture(route: string): void {
   const routeRef = React.useRef(route);
   routeRef.current = route;
+  // A screen that is no chat's (Settings) is captured for the chat last open.
+  const lastChat = React.useRef<string | null>(null);
+  lastChat.current = chatOfRoute(route) ?? lastChat.current;
   React.useEffect(() => {
     const detect = makeShakeDetector();
     Accelerometer.setUpdateInterval(INTERVAL_MS);
     const sub = Accelerometer.addListener(({ x, y, z }) => {
       if (!detect(x, y, z, Date.now())) return;
-      captureScreenForAgents(routeRef.current)
+      captureScreenForAgents(routeRef.current, lastChat.current)
         .then(() => ToastAndroid.show('Screen captured for agents', ToastAndroid.SHORT))
         .catch((err: unknown) =>
           useUiStore.getState().pushError(errorCopy.failed('screenshot'), { detail: err as Error }),

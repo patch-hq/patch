@@ -9,6 +9,7 @@ import { chatDirOf } from '../meta.js';
 import type { SdkRunOptions } from '../sdkBackend.js';
 import type { LedgerEntry } from '../session/ledger.js';
 import { CONTROL_CONTRACT, type SessionSpec } from '../session/spec.js';
+import type { TurnOnDisk } from '../turnDir.js';
 import type { StartedProcess } from '../session/ChatSession.js';
 import { CapabilityUnsupportedError } from './errors.js';
 import type { ChatContext, ChatOpts } from './context.js';
@@ -35,6 +36,9 @@ export interface ProcessBranch {
   dirName: string;
 }
 
+/** The process a previous host left, as its directory records it. */
+export type Survivor = Pick<TurnOnDisk, 'controlContract' | 'restricted'> & { localId: string };
+
 /** What a branch's process is started with, and what a message needs of the one running. */
 export function wantedSpec(
   host: ProcessHost,
@@ -42,12 +46,13 @@ export function wantedSpec(
   track: string | undefined,
   fork: LedgerEntry['turn']['fork'],
   liveSessionId: string | undefined,
+  restricted: boolean,
 ): SessionSpec {
   const state = host.chatState.require(chatId);
   return {
     cwd: state.folder,
     accountId: state.preferredAccountId ?? '',
-    disabledTools: host.disabledTools(chatId, state.disabledTools) ?? [],
+    disabledTools: host.disabledTools(chatId) ?? [],
     systemPrompt: [
       prompts.text('agent.system-prompt'),
       joinAppended(host.appendedPromptFor(chatId)),
@@ -60,22 +65,29 @@ export function wantedSpec(
     settingSources: host.folderTrust.settingSources(state.folder),
     effort: state.effort,
     agent: parseAcpModel(state.model)?.agentId,
+    restricted: restricted || state.restricted === true,
     controlContract: CONTROL_CONTRACT,
   };
 }
 
 /**
  * Get the credential and start the branch's process, for a first message that may fork, or take over the
- * runner a previous host left (`survivor`, as its directory records it).
+ * runner a previous host left (`survivor`).
  */
 export async function startProcess(
   host: ProcessHost,
   req: RunRequest,
   branch: ProcessBranch,
-  first: { uuid: string; fork: LedgerEntry['turn']['fork']; restricted: boolean },
+  first: {
+    uuid: string;
+    fork: LedgerEntry['turn']['fork'];
+    restricted: boolean;
+    /** What the messages it is started for went under before. */
+    pastUuids: readonly string[];
+  },
   abort: AbortController,
   accountId: string | undefined,
-  survivor?: { localId: string; controlContract: number },
+  survivor?: Survivor,
 ): Promise<
   StartedProcess & {
     newSessionId: string | undefined;
@@ -96,7 +108,12 @@ export async function startProcess(
     fork?.throughNativeId === null
       ? undefined
       : (fork?.fromSessionId ?? host.branches.sessionOf(chatId, branch.track));
-  const session = await readySession(host, chatId, harness, resumeId);
+  const restricted = first.restricted || state.restricted === true;
+  const session = await readySession(host, chatId, harness, resumeId, {
+    dirName: branch.dirName,
+    restricted,
+    running: survivor !== undefined,
+  });
   // Resume is a capability: refused, never replaced with a fresh session (spec/02 § Provider adapters).
   if (resumeId !== undefined && !modelHasCapability(state.model, 'resume')) {
     throw new CapabilityUnsupportedError(chatId, 'resume');
@@ -128,8 +145,10 @@ export async function startProcess(
     oauth,
     session,
     resumeId,
+    leaveOut: resumeId === undefined || fork !== undefined ? [] : first.pastUuids,
     turnIds: newSessionId !== undefined ? { promptId: first.uuid, newSessionId } : undefined,
     permissionMode,
+    restricted,
     harness,
   });
   host.opts.logger.info(
@@ -138,19 +157,19 @@ export async function startProcess(
   );
   if (branch.track === undefined)
     host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
-  const provider = await host.opts.sdkBackend.openChatSession({
-    ...opts,
-    restricted: () => host.permissionMode.inRestrictedTurn(chatId, branch.branchId),
-  });
+  const provider = await host.opts.sdkBackend.openChatSession(opts);
   // A provider that names its sessions itself says which one it opened.
-  const minted = newSessionId === undefined ? undefined : (provider.sessionId ?? newSessionId);
+  const opened = provider.sessionId ?? newSessionId;
+  const minted = opened === resumeId ? undefined : opened;
   return {
     provider,
     // A process continues the session it started or minted, so a message that follows it needs no new one.
     spec: {
-      ...wantedSpec(host, chatId, branch.track, undefined, undefined),
+      ...wantedSpec(host, chatId, branch.track, undefined, undefined, first.restricted),
       resumeSessionId: minted ?? resumeId,
       controlContract: survivor?.controlContract ?? CONTROL_CONTRACT,
+      // One only thought to be restricted, with no record of it, is fit for no message.
+      restricted: restricted && survivor !== undefined ? survivor.restricted : restricted,
     },
     live: {
       ...(state.model !== undefined ? { model: state.model } : {}),
@@ -178,12 +197,13 @@ function retireForeignSession(
   }
 }
 
-/** Make the chat's session ready for a process that resumes `sessionId`; the private config dir the provider keeps for the chat, if any. */
+/** Make the chat's session ready for a process that resumes `sessionId`; the private config dir the provider keeps for it, if any. */
 export async function readySession(
   host: ProcessHost,
   chatId: string,
   harness: HarnessId,
   sessionId: string | undefined,
+  process: { dirName: string; restricted: boolean; running: boolean },
 ): Promise<{ configDir?: string }> {
   const traits = HARNESS_TRAITS[harness];
   const chatDir = chatDirOf(host.metaStore, chatId);
@@ -193,6 +213,11 @@ export async function readySession(
       chatDir,
       sessionId,
     });
+  }
+  const { restrictedConfig } = traits;
+  if (process.restricted && restrictedConfig !== undefined) {
+    if (!process.running) await restrictedConfig.make(chatDir, process.dirName);
+    return { configDir: restrictedConfig.dir(chatDir, process.dirName) };
   }
   const configDir = traits.configDir(chatDir);
   return configDir !== undefined ? { configDir } : {};

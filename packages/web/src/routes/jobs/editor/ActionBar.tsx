@@ -6,12 +6,21 @@ interface Props {
   isNew: boolean;
   saving: boolean;
   testing: boolean;
+  /** The last "Run now" was accepted by the server. */
+  started: boolean;
   onTest(): void;
   onDelete(): void;
 }
 
 /** Pinned to the bottom of the tab: the form scrolls, these do not. */
-export function ActionBar({ isNew, saving, testing, onTest, onDelete }: Props): JSX.Element {
+export function ActionBar({
+  isNew,
+  saving,
+  testing,
+  started,
+  onTest,
+  onDelete,
+}: Props): JSX.Element {
   const confirm = useUiStore((s) => s.confirm);
   return (
     <div className="je-bar">
@@ -34,8 +43,13 @@ export function ActionBar({ isNew, saving, testing, onTest, onDelete }: Props): 
           disabled={testing}
           onClick={onTest}
         >
-          Run now
+          {testing ? 'Starting…' : 'Run now'}
         </button>
+      ) : null}
+      {started && !testing ? (
+        <span className="je-started" role="status" data-testid="job-run-started">
+          Started
+        </span>
       ) : null}
       <span className="je-bar-gap" />
       {!isNew ? (

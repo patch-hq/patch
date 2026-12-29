@@ -21,7 +21,7 @@ function Cards({ acp }: { acp: boolean }): React.ReactElement | null {
           <ErrorLine
             testID="usage-error"
             message={`Couldn’t load settings: ${error}`}
-            onRetry={() => void usePreferencesStore.getState().load()}
+            onRetry={() => void usePreferencesStore.getState().retry()}
           />
         ) : (
           <NoticeRow testID="usage-loading" text="Settings haven’t loaded yet" />

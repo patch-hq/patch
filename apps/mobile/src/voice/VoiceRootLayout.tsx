@@ -27,19 +27,14 @@ import { useFollowCallSwitch } from '../lib/callSwitchFollow';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { checkForOtaUpdate, startOtaUpdatePolling } from '../lib/otaUpdates';
 import { startPublishedApkPolling } from '../lib/publishedApk';
-import { installRelayTransport } from '../lib/relayTransport';
 import { useTheme } from '../lib/theme';
 import { pointUpdatesAtServer } from '../lib/updateSource';
 import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { noteCallStart } from './callWords';
-import { onVoicePaired } from './pairLink';
+import { startPairHandover } from './pairHandover';
 import { voiceRouteRedirect } from './routes';
-
-// Before anything makes a request: a device paired through a relay reaches its
-// server by a placeholder address this teaches `fetch` and `WebSocket` to carry.
-installRelayTransport();
 
 /** Remember where each call began, so its screen shows the words of that call only. */
 function trackCallStarts(): () => void {
@@ -86,13 +81,12 @@ export function VoiceRootLayout(): React.ReactElement {
     const stopOta = startOtaUpdatePolling();
     const stopApk = startPublishedApkPolling();
     const stopCalls = trackCallStarts();
-    // A pairing link has paired this app (app/+native-intent.tsx): land on Chats.
-    const stopPaired = onVoicePaired(() => router.replace('/voice'));
+    const stopHandover = startPairHandover(() => router.replace('/voice'));
     return () => {
       stopOta();
       stopApk();
       stopCalls();
-      stopPaired();
+      stopHandover();
     };
   }, [router]);
 

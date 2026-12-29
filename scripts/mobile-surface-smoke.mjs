@@ -4,7 +4,7 @@
 //   node scripts/mobile-surface-smoke.mjs --apk <path> --sha <gitSha> [--avd Pixel_7]
 //   node scripts/mobile-surface-smoke.mjs --voice-apk <path|url> --sha <version|gitSha> [--server <origin>] [--avd Pixel_7]
 //
-// PATCH_SMOKE_CREDENTIAL opens the pairing window; the app is paired with a code
+// PATCH_SMOKE_CREDENTIAL, a signed-in app's, opens the pairing window; the app is paired with a code
 // typed into its paste field, and that surface is revoked at the end. The
 // credential must be a surface of its own: one the emulator itself was once
 // signed in with is retired by the server when the emulator pairs again. The
@@ -12,10 +12,11 @@
 // one running here: `adb reverse tcp:<port> tcp:<port>` and http://localhost:<port>).
 //
 // `--voice-apk` adds (or, alone, is) the Patch Voice journey (spec/07 § Voice-only
-// app): install, first run, pair through `patch-voice://pair`, Chats, Settings, a
+// app): install, first run, pair by a typed code, Chats, Settings, a
 // Manager call and End — then it revokes the surface it paired, pass or fail.
 // For it `--sha` is whatever the Settings page stamps for the build under test
 // (the bundle version, e.g. 1.1.3724, or a git sha when the build stamps one).
+// A terminal's credential, or one from `patch-server credential`, opens no pairing window.
 //
 // Why this exists.
 //
@@ -461,12 +462,13 @@ export function pairingUriFor(server, nonce) {
   return `patch-pair://${url.host}?${q.toString()}`;
 }
 
-/** `patch-voice://pair?code=<patch-pair:// code, URL-encoded>` — apps/mobile/src/lib/voiceLink.ts. */
-export function voicePairLink(pairingUri) {
-  if (!pairingUri.startsWith('patch-pair://') || !pairingUri.includes('nonce=')) {
-    throw new Error('not a pairing code: expected patch-pair://<host>?nonce=…');
-  }
-  return `patch-voice://pair?code=${encodeURIComponent(pairingUri)}`;
+/** Why this credential could not pair another app, or null: only an app a person signed in to may (spec/10 § Surface linking). */
+export function whyCannotPair(credential) {
+  const claims = Buffer.from(credential.trim().split('.')[1] ?? '', 'base64url').toString();
+  const { surface_kind: kind, surface_id: id } = JSON.parse(claims || '{}');
+  if (['web', 'desktop', 'mobile'].includes(kind) && !String(id).startsWith('local-')) return null;
+  const is = kind === undefined ? 'not a credential' : `a ${kind} credential (${id})`;
+  return `PATCH_SMOKE_CREDENTIAL is ${is}: pairing Patch Voice takes a signed-in app's`;
 }
 
 /**
@@ -1122,16 +1124,16 @@ export function serverOrigin(apk, server) {
 }
 
 /**
- * Pair the phone app the way a person without a camera does: Scan code, then the
+ * Pair the app the way a person without a camera does: its `scan` button, then the
  * paste field, which is on screen because the camera has not been allowed yet. A
  * released app takes no pairing link (spec/15 § Push notifications, Links).
  */
-async function pairByCode({ server, credential }) {
+async function pairByCode({ server, credential, scan = 'Scan code' }) {
   const press = async (label) => {
     const why = await tap(await screen(), label);
     if (why !== null) throw new Error(`could not pair: ${why}`);
   };
-  await press('Scan code');
+  await press(scan);
   await press('patch-pair://');
   const started = await api(server, credential, 'POST', '/api/auth/pair/start', {});
   const code = pairingUriFor(server, started.nonce);
@@ -1464,21 +1466,7 @@ async function driveVoice({ apkPath, sha, credential, server }) {
         'pairing',
         async () => {
           say('==> pairing');
-          const started = await api(server, credential, 'POST', '/api/auth/pair/start', {});
-          const link = voicePairLink(pairingUriFor(server, started.nonce));
-          adb(
-            'shell',
-            'am',
-            'start',
-            '-a',
-            'android.intent.action.VIEW',
-            '-d',
-            deviceArg(link),
-            PKG,
-          );
-          await sleep(10000);
-          // The app asks before a link pairs it (spec/07 § Voice-only app).
-          await press('Pair');
+          await pairByCode({ server, credential, scan: 'Scan a code' });
           const chats = need(await wait({ judge: judgeVoiceChats, timeoutMs: 90_000 }), 'Chats');
           say(`    Chats painted the Manager card and ${chats.rows} chat row(s)`);
           stillThere();
@@ -1603,6 +1591,11 @@ if (isMain(import.meta.url)) {
     process.stderr.write(
       'usage: PATCH_SMOKE_CREDENTIAL=<surface jwt> mobile-surface-smoke.mjs [--apk <path|url>] [--voice-apk <path|url>] --sha <gitSha> [--avd <name>] [--server <origin>]\n',
     );
+    process.exit(2);
+  }
+  const cannotPair = voiceApk ? whyCannotPair(credential) : null;
+  if (cannotPair !== null) {
+    process.stderr.write(`mobile-surface-smoke: ${cannotPair}\n`);
     process.exit(2);
   }
   const chosen = pickAvd(arg('avd') ?? process.env['PATCH_SMOKE_AVD'], listAvds());

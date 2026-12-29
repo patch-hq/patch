@@ -17,6 +17,7 @@ import {
   splitPathQuery,
   trimPathQuery,
 } from '@patch/wire';
+import { useScreenLoad } from '@patch/client';
 import { api, ApiError } from '../api/rest';
 import { filterRows, type FolderRecent } from '../lib/folderPicker';
 import { radii, space, typography, useTheme } from '../lib/theme';
@@ -25,9 +26,9 @@ import { PressableRow } from './ui/PressableRow';
 import { Sheet } from './ui/Sheet';
 import { SheetActions, SheetButton } from './ui/SheetActions';
 import { SheetHeader } from './ui/SheetHeader';
-import { Spinner } from './ui/Spinner';
 import { AnchoredMenu } from './AnchoredMenu';
 import { EmptyState } from './EmptyState';
+import { NotLoaded } from './NotLoaded';
 
 interface PickerHost {
   hostId: string;
@@ -79,8 +80,6 @@ export function FolderPickerSheet({
   const [query, setQuery] = React.useState('');
   // `undefined` = not browsing; `null` = the host's roots; a string = that directory.
   const [browseDir, setBrowseDir] = React.useState<string | null | undefined>(undefined);
-  const [listing, setListing] = React.useState<Listing | null>(null);
-  const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   // The typed path is missing on the host (an explicit 404), so it is offered for creation.
   const [typedMissing, setTypedMissing] = React.useState(false);
@@ -93,7 +92,6 @@ export function FolderPickerSheet({
     setHostId(initialHost);
     setQuery('');
     setBrowseDir(undefined);
-    setListing(null);
     setError(null);
     setNewFolder(null);
   }, [visible, initialHost]);
@@ -101,31 +99,28 @@ export function FolderPickerSheet({
   const browsing = browseDir !== undefined;
   const pathMode = !browsing && isPathQuery(query);
   const split = pathMode ? splitPathQuery(query.trim()) : null;
+  // `null` lists nothing; `undefined` lists the host's roots.
   const listDir = browsing ? (browseDir ?? undefined) : (split?.dir ?? null);
 
-  // One in-flight guard so a slow answer for an old keystroke never overwrites the current one.
-  const seq = React.useRef(0);
-  React.useEffect(() => {
-    if (!visible || hostId === null || listDir === null) return;
-    const mine = ++seq.current;
-    setLoading(true);
-    setError(null);
-    api.browseFolders(hostId, listDir).then(
-      (res) => {
-        if (mine !== seq.current) return;
-        setListing(res);
-        setLoading(false);
-      },
-      (e: unknown) => {
-        if (mine !== seq.current) return;
-        setListing(null);
+  // Each folder is its own load, so a slow answer for an old keystroke is never shown as the current one's.
+  const asking = visible && hostId !== null && listDir !== null;
+  const list = useScreenLoad<Listing>(
+    asking ? `${hostId}\n${pathMode}\n${listDir ?? ''}` : null,
+    async () => {
+      try {
+        return await api.browseFolders(hostId!, listDir ?? undefined);
+      } catch (e) {
         // In path mode a missing parent is not an error to shout about: the
         // Create row below says what will happen.
-        setError(pathMode && e instanceof ApiError && e.status === 404 ? null : failure(e));
-        setLoading(false);
-      },
-    );
-  }, [visible, hostId, listDir, pathMode]);
+        if (pathMode && e instanceof ApiError && e.status === 404)
+          return { dir: null, parent: null, entries: [] };
+        throw e;
+      }
+    },
+  );
+  const listing = list.value ?? null;
+  const loading = asking && list.view !== 'shown' && list.view !== 'failed';
+  React.useEffect(() => setError(null), [visible, hostId, listDir, pathMode]);
 
   // Does the whole typed path exist? Only an explicit 404 means missing.
   const typed = trimPathQuery(query);
@@ -177,12 +172,14 @@ export function FolderPickerSheet({
       onPress={onPress}
     />
   );
-  const listState = loading ? (
-    <Spinner color={colors.leaf} style={{ margin: space.lg }} size={24} />
-  ) : error ? (
+  const listState = error ? (
     <Text testID="folder-sheet-error" style={errorText}>
       {error}
     </Text>
+  ) : asking && list.view !== 'shown' ? (
+    <View testID={list.view === 'failed' ? 'folder-sheet-error' : 'folder-sheet-load'}>
+      <NotLoaded view={list.view} error={list.error} onRetry={() => void list.retry()} />
+    </View>
   ) : null;
 
   const header = browsing ? (

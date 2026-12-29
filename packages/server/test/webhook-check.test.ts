@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WEBHOOK_PRESETS, webhookPreset, type WebhookCheck } from '@patch/wire/jobs';
-import { proofHeaders, verifyCheck } from '../src/jobs/webhook/check.js';
+import { proofHeaders, refusedUnread, verifyCheck } from '../src/jobs/webhook/check.js';
 import type { WebhookRequest } from '../src/jobs/webhook/source.js';
 
 interface Fixture {
@@ -125,6 +125,40 @@ describe('presets', () => {
   });
 });
 
+describe('what is refused before its body is read', () => {
+  const check: WebhookCheck = {
+    type: 'signature',
+    header: 'x-sig',
+    hash: 'sha256',
+    encoding: 'hex',
+    content: '{id}.{timestamp}.{body}',
+    id: { in: 'header', name: 'x-id' },
+    timestamp: { source: { in: 'header', name: 'x-at' }, unit: 'seconds' },
+    tolerance: 300,
+  };
+  const code = (headers: Record<string, string>, over: object = {}, secrets = ['k']) => {
+    const req = requestOf({ method: 'POST', body: '', contentType: 'text/plain', headers });
+    const address = { id: 'a', name: 'a', check, ...over } as never;
+    return refusedUnread(address, secrets, req, 1_000_000_000)?.rejection.code;
+  };
+  const good = { 'x-sig': 'ab', 'x-id': '1', 'x-at': '1000000' };
+
+  it('one with no id, no time, a time that is not one, or an old one', () => {
+    expect(code(good)).toBeUndefined();
+    expect(code({ 'x-sig': 'ab', 'x-at': '1000000' })).toBe('missing');
+    expect(code({ 'x-sig': 'ab', 'x-id': '1' })).toBe('missing');
+    expect(code({ ...good, 'x-at': 'now' })).toBe('malformed');
+    expect(code({ ...good, 'x-at': '999000' })).toBe('stale');
+  });
+
+  it('one for an address with no secret, unless it is waiting to be sent it', () => {
+    expect(code(good, {}, [])).toBe('no-secret');
+    const handshake = { type: 'saveSecret' };
+    expect(code(good, { handshake, handshakeUntil: 1_000_000_001 }, [])).toBeUndefined();
+    expect(code(good, { handshake, handshakeUntil: 1_000_000_000 }, [])).toBe('handshake-closed');
+  });
+});
+
 describe('check types', () => {
   const base = { method: 'POST', body: '{"a":1}', contentType: 'application/json' };
   const req = (
@@ -233,7 +267,7 @@ describe('check types', () => {
       expect(verifyCheck(check, 'k', req({ 'x-sig': good.replace('=', '') }), 0).ok).toBe(false);
     });
 
-    it('reports received, expected and the signed text on a mismatch', () => {
+    it('reports the received signature and the signed text on a mismatch, never the valid one', () => {
       const check: WebhookCheck = {
         type: 'signature',
         header: 'x-sig',
@@ -244,12 +278,9 @@ describe('check types', () => {
       const verdict = verifyCheck(check, 'k', req({ 'x-sig': 'sha256=00' }), 0);
       expect(verdict).toMatchObject({
         ok: false,
-        signature: {
-          received: '00',
-          expected: sig('sha256', 'hex', base.body),
-          signedText: base.body,
-        },
+        signature: { received: '00', signedText: base.body },
       });
+      expect(JSON.stringify(verdict)).not.toContain(sig('sha256', 'hex', base.body));
     });
 
     it('refuses a missing timestamp, id or a non-numeric timestamp', () => {

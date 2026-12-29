@@ -9,12 +9,19 @@ import { channelFor, generateServerIdentity, toBase64Url } from '@patch/relay';
 import { RelayHost } from '@patch/relay/host';
 import { createRelayServer, type RelayServerHandle } from '@patch/relay/server';
 import { encodePairingUri } from '@patch/wire';
-import { readSaved, writeSaved } from './connection.js';
+import { testKeyStore } from '../test-key-store.js';
+import { savedFile, type SavedConnection } from './connection.js';
 import { SetupFailure } from './failure.js';
 import { launchPatch, type Choice, type Launch, type SetupUi } from './launch.js';
 
+const keyStore = testKeyStore();
+const readSaved = (file: string) => savedFile(file, keyStore).read();
+const writeSaved = (file: string, saved: SavedConnection) => savedFile(file, keyStore).write(saved);
+
 let server: Server;
 let origin: string;
+/** Where the app reaches this computer's own server, and that server's lasting address. */
+const [DOOR, ADDRESS] = ['http://127.0.0.1:50999', 'http://127.0.0.1:41999'];
 let scratch: string;
 
 beforeEach(async () => {
@@ -47,7 +54,7 @@ function ui(choices: Array<Choice>) {
 }
 
 const base = () => ({
-  file: join(scratch, 'connection.json'),
+  file: savedFile(join(scratch, 'connection.json'), keyStore),
   patchHome: join(scratch, '.patch'),
   label: 'Test Mac',
   deviceId: 'machine-hash',
@@ -62,7 +69,8 @@ test('with a connection remembered it goes straight to the server, asking nothin
   writeSaved(file, { connection: { mode: 'remote', server: origin }, credential: 'a.b.c' });
   const asked = ui([]);
   const launch = await launchPatch({ ...base(), ui: asked.impl });
-  assert.equal(launch.appUrl, `${origin}/app/#credential=a.b.c`);
+  assert.equal(launch.origin, origin);
+  assert.equal(launch.credential, 'a.b.c');
   assert.equal(launch.firstRun, false);
   assert.equal(launch.mode, 'remote');
   assert.deepEqual(asked.log, []);
@@ -72,7 +80,8 @@ test('with a connection remembered it goes straight to the server, asking nothin
 test('a first run asks, and "on my server" pairs with the code, remembers the answer, and opens it', async () => {
   const asked = ui([{ kind: 'remote', input: encodePairingUri({ nonce: 'n1', server: origin }) }]);
   const launch = await launchPatch({ ...base(), ui: asked.impl });
-  assert.equal(launch.appUrl, `${origin}/app/#credential=cred.jwt.value`);
+  assert.equal(launch.origin, origin);
+  assert.equal(launch.credential, 'cred.jwt.value');
   assert.equal(launch.firstRun, true);
   assert.deepEqual(readSaved(join(scratch, 'connection.json')), {
     connection: { mode: 'remote', server: origin },
@@ -130,7 +139,7 @@ test('a code that does not work is reported on the page and the question is aske
   const launch = await launchPatch({ ...base(), ui: asked.impl });
   assert.equal(asked.log.filter((l) => l.startsWith('fail:')).length, 1);
   assert.match(asked.log.find((l) => l.startsWith('fail:')) ?? '', /patch-pair/);
-  assert.ok(launch.appUrl.includes('cred.jwt.value'));
+  assert.equal(launch.credential, 'cred.jwt.value');
   await launch.stop();
 });
 
@@ -156,11 +165,13 @@ test('"on this Mac" brings up the local server and host, and opens the server on
       writeSaved(join(scratch, 'connection.json'), saved);
       return {
         saved,
-        server: { origin: 'http://127.0.0.1:41999', stop: async () => void stopped.push('server') },
+        server: { origin: DOOR, address: ADDRESS, stop: async () => void stopped.push('server') },
       };
     },
   });
-  assert.equal(launch.appUrl, 'http://127.0.0.1:41999/app/#credential=local.jwt.value');
+  assert.equal(launch.origin, DOOR);
+  assert.equal(launch.address, ADDRESS);
+  assert.equal(launch.credential, 'local.jwt.value');
   assert.equal(launch.firstRun, true);
   assert.equal(launch.mode, 'local');
   assert.deepEqual(asked.log, ['progress:server']);
@@ -181,12 +192,13 @@ test('a later launch of a local setup starts the same server on the same port', 
       given = existing;
       return {
         saved: existing as never,
-        server: { origin: 'http://127.0.0.1:41999', stop: async () => undefined },
+        server: { origin: DOOR, address: ADDRESS, stop: async () => undefined },
       };
     },
   });
   assert.deepEqual(given, { connection: { mode: 'local', port: 41999 }, credential: 'l.j.t' });
-  assert.ok(launch.appUrl.startsWith('http://127.0.0.1:41999/app/'));
+  assert.equal(launch.origin, DOOR);
+  assert.equal(launch.address, ADDRESS);
   assert.equal(launch.firstRun, false);
   assert.equal(launch.mode, 'local');
 });
@@ -204,13 +216,14 @@ test('a failed local setup is reported on the page and can be tried again', asyn
       if (tries++ === 0) throw new Error('curl: (7) Failed to connect');
       return {
         saved: { connection: { mode: 'local', port: 41999 }, credential: 'l.j.t' },
-        server: { origin: 'http://127.0.0.1:41999', stop: async () => undefined },
+        server: { origin: DOOR, address: ADDRESS, stop: async () => undefined },
       };
     },
   });
   assert.match(asked.log.find((l) => l.startsWith('fail:')) ?? '', /curl: \(7\)/);
   assert.equal(tries, 2);
-  assert.ok(launch.appUrl.includes('41999'));
+  assert.equal(launch.origin, DOOR);
+  assert.equal(launch.address, ADDRESS);
 });
 
 test('a retry carries on from what the failed attempt had already saved, rather than starting the account again', async () => {
@@ -234,13 +247,14 @@ test('a retry carries on from what the failed attempt had already saved, rather 
       }
       return {
         saved: existing as never,
-        server: { origin: 'http://127.0.0.1:41999', stop: async () => undefined },
+        server: { origin: DOOR, address: ADDRESS, stop: async () => undefined },
       };
     },
   });
   assert.equal(given[0], null);
   assert.deepEqual(given[1], { connection: { mode: 'local', port: 41999 }, credential: 'l.j.t' });
-  assert.ok(launch.appUrl.includes('41999'));
+  assert.equal(launch.origin, DOOR);
+  assert.equal(launch.address, ADDRESS);
 });
 
 test('a relayed server is opened through a bridge on this Mac, which remembers its port', async () => {
@@ -265,9 +279,9 @@ test('a relayed server is opened through a bridge on this Mac, which remembers i
       },
     });
     launch = await launchPatch({ ...base(), ui: ui([{ kind: 'remote', input: code }]).impl });
-    const bridge = new URL(launch.appUrl);
+    const bridge = new URL(launch.origin);
     assert.equal(bridge.hostname, '127.0.0.1');
-    assert.equal(bridge.hash, '#credential=cred.jwt.value');
+    assert.equal(launch.credential, 'cred.jwt.value');
     const through = await fetch(`${bridge.origin}/anything`);
     assert.deepEqual(await through.json(), { ok: true, path: '/anything' });
     assert.equal(readSaved(join(scratch, 'connection.json'))?.connection.mode, 'relay');
@@ -276,7 +290,7 @@ test('a relayed server is opened through a bridge on this Mac, which remembers i
 
     // The next launch brings the bridge up again on the same port.
     const again = await launchPatch({ ...base(), ui: ui([]).impl });
-    assert.equal(new URL(again.appUrl).origin, bridge.origin);
+    assert.equal(again.origin, bridge.origin);
     assert.equal((await fetch(`${bridge.origin}/second`)).status, 200);
     await again.stop();
   } finally {

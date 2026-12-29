@@ -1,20 +1,21 @@
 #!/bin/sh
 # Your own Patch server, on a fresh Linux box, in one command, with HTTPS.
 #
-#   curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh
-#   curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sudo sh -s -- --domain patch.example.com
+#   curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh
+#   curl -fsSL https://github.com/patch-hq/patch/releases/download/install-1/get-server.sh | sudo sh -s -- --domain patch.example.com
 #
 # What it does, and nothing you have to answer:
 #   1. Makes a `patch` user and installs the server release into
 #      /var/lib/patch-server as a systemd service (spec/11 § Server installation).
-#   2. Provisions Node 22 into that home if the box has no Node 22.13+.
+#   2. Provisions Node 22 into that home if the box has no Node 22.14+.
 #   3. Puts Caddy in front of it for HTTPS — a certificate from Let's Encrypt for
 #      --domain, or, with no domain, for <your-ip>.sslip.io, a name that
 #      resolves to your IP so there is nothing to register or point.
 #   4. Makes the server's account and prints a QR to scan with the Patch app or
 #      the desktop app. Run `patch-server pair` for another whenever you like.
 #
-# Run it again to upgrade. It needs ports 80 and 443 reachable from outside (the
+# Run it again to upgrade; an installed release carries this script too, beside
+# its `install`. It needs ports 80 and 443 reachable from outside (the
 # certificate is issued over them) and nothing else listening there.
 #
 # Options
@@ -38,6 +39,8 @@
 set -eu
 
 DEFAULT_RELEASE_URL="https://github.com/patch-hq/patch/releases/latest/download/patch-server.tar.gz"
+# The oldest release the default address may install (deploy.md § Channels).
+OLDEST_RELEASE="1.1.4816"
 RELEASE_URL="${PATCH_RELEASE_URL:-${DEFAULT_RELEASE_URL}}"
 DOMAIN=""
 EMAIL=""
@@ -87,6 +90,7 @@ resolve_domain() {
     *[!0-9.]*|"") die "'${IP}' is not an IPv4 address — pass --domain" ;;
   esac
   DOMAIN="$(printf '%s' "${IP}" | tr . -).sslip.io"
+  echo "The server's name will be ${DOMAIN}. It depends on sslip.io, a service Patch does not run: whoever runs it decides which computer that name leads to. For a name of your own, use --domain." >&2
 }
 
 caddyfile() {
@@ -175,11 +179,20 @@ fi
 # The project's release key (release/patch-release.pub). Whoever serves the
 # download is not trusted: only what this key signed is installed.
 RELEASE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFPXqZj6Mp10QzST600xNrZ+BvJtkQkVKrQsgnvy68b2"
+# The key a stable release is signed with too (release/patch-stable.pub).
+STABLE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII3xSawXZnYniQ4gZ4tvbN3zo/pLh8aWtVK2EGuU0Sg9"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "${WORK}"' EXIT
 
 fetch() { curl -fsSL "$1" -o "$2" || die "could not download $1"; }
+
+# Whether key $1 made the signature of release.json in file $2.
+signed_by() {
+  printf 'patch-release %s\n' "$1" > "${WORK}/allowed_signers"
+  ssh-keygen -Y verify -f "${WORK}/allowed_signers" -I patch-release -n patch-release \
+    -s "$2" < "${WORK}/release.json" >/dev/null
+}
 
 # Fetches release.json and its signature from $1 and stops unless the release
 # key signed it. Everything installed is then checked against that file.
@@ -188,10 +201,15 @@ verified_release() {
     || die "ssh-keygen from OpenSSH 8.1 or later is needed to check the release signature, and this box does not have it (install openssh-client)"
   fetch "$1/release.json" "${WORK}/release.json"
   fetch "$1/release.json.sig" "${WORK}/release.json.sig"
-  printf 'patch-release %s\n' "${RELEASE_KEY}" > "${WORK}/allowed_signers"
-  ssh-keygen -Y verify -f "${WORK}/allowed_signers" -I patch-release -n patch-release \
-    -s "${WORK}/release.json.sig" < "${WORK}/release.json" >/dev/null \
+  signed_by "${RELEASE_KEY}" "${WORK}/release.json.sig" \
     || die "release.json from $1 is not signed by the Patch release key; nothing was installed"
+}
+
+# Whether the verified release is a stable one: it says so, and the stable key signed it second.
+is_stable() {
+  grep -qxF '  "channel": "stable",' "${WORK}/release.json" || return 1
+  awk '/BEGIN SSH SIGNATURE/ { n++ } n == 2' "${WORK}/release.json.sig" > "${WORK}/second.sig"
+  signed_by "${STABLE_KEY}" "${WORK}/second.sig"
 }
 
 # Field $3 of entry $2 in block $1 of the verified release.json, which holds
@@ -223,9 +241,27 @@ fetch_pinned() {
 say "Checking the release signature"
 verified_release "${RELEASE_URL%/*}"
 
+# The key signs every build, so the signature alone does not say this is one to install.
+VERSION=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "${WORK}/release.json")
+# Stops when the signed release is older than $1, described by $2.
+not_older_than() {
+  [ "$(printf '%s\n' "$1" "${VERSION}" | sort -V | tail -n 1)" = "${VERSION}" ] \
+    || die "release ${VERSION} is older than $2 $1; nothing was installed"
+}
+if [ "${RELEASE_URL}" = "${DEFAULT_RELEASE_URL}" ]; then
+  is_stable \
+    || die "the latest release, ${VERSION}, is not signed as stable; nothing was installed"
+  not_older_than "${OLDEST_RELEASE}" "the oldest this script installs,"
+fi
+if [ -e "${HOME_DIR}/current" ]; then
+  INSTALLED=$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "${HOME_DIR}/current/build-info.json")
+  [ -n "${INSTALLED}" ] || die "${HOME_DIR}/current/build-info.json names no version; nothing was installed"
+  not_older_than "${INSTALLED}" "the installed"
+fi
+
 # --- Node ---------------------------------------------------------------------------
-# node:sqlite, which the search index uses, is unflagged from Node 22.13.
-node_ok() { [ -x "$1" ] && [ "$("$1" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ]; }
+# What the release's own installer asks of a Node.
+node_ok() { [ -x "$1" ] && [ "$("$1" -p 'process.allowedNodeEnvironmentFlags.has("--disable-sigusr1")')" = true ]; }
 
 # As root, a Node in the home is only run when root put it there. One the server's
 # user could have written is replaced, never run.

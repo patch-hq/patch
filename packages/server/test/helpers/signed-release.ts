@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+// @ts-expect-error the scripts are plain JavaScript run by CI
+import { promote } from '../../../../scripts/lib/release-fixture.mjs';
 // @ts-expect-error the signing script is plain JavaScript run by CI
 import { signRelease } from '../../../../scripts/sign-release.mjs';
 
@@ -13,8 +15,13 @@ export type ReleaseFiles = Record<string, string | Buffer>;
 export interface ReleaseSigner {
   /** What `publicKey` options take so these releases verify. */
   publicKey: string;
-  /** `files` plus the release.json, signatures and host manifest fields signing adds. */
-  sign(files: ReleaseFiles, version: string): Promise<Record<string, Buffer>>;
+  /** The key promoted releases carry a signature of too. */
+  stablePublicKey: string;
+  /**
+   * `files` plus the release.json, signatures and host manifest fields signing adds:
+   * a development build's, or with `stable` a promoted one's.
+   */
+  sign(files: ReleaseFiles, version: string, stable?: 'stable'): Promise<Record<string, Buffer>>;
 }
 
 const sshString = (b: Buffer | string) => {
@@ -27,18 +34,22 @@ const sshString = (b: Buffer | string) => {
 /** A signer whose keys live under `root`, a folder the test owns and removes. */
 export function releaseSigner(root: string): ReleaseSigner {
   const release = generateKeyPairSync('ed25519');
+  const stable = generateKeyPairSync('ed25519');
   const artifact = generateKeyPairSync('ed25519');
   const raw = (key: typeof release.publicKey) =>
     key.export({ format: 'der', type: 'spki' }).subarray(-32);
-  const publicKey = `ssh-ed25519 ${Buffer.concat([sshString('ssh-ed25519'), sshString(raw(release.publicKey))]).toString('base64')}`;
+  const ssh = (key: typeof release.publicKey) =>
+    `ssh-ed25519 ${Buffer.concat([sshString('ssh-ed25519'), sshString(raw(key))]).toString('base64')}`;
 
   mkdirSync(join(root, 'release'), { recursive: true });
-  writeFileSync(join(root, 'release', 'patch-release.pub'), `${publicKey}\n`);
   writeFileSync(join(root, 'release', 'third-party.json'), '{}\n');
-  writeFileSync(
-    join(root, 'release.key'),
-    release.privateKey.export({ format: 'pem', type: 'pkcs8' }),
-  );
+  for (const [name, pair] of Object.entries({ release, stable })) {
+    writeFileSync(join(root, 'release', `patch-${name}.pub`), `${ssh(pair.publicKey)}\n`);
+    writeFileSync(
+      join(root, `${name}.key`),
+      pair.privateKey.export({ format: 'pem', type: 'pkcs8' }),
+    );
+  }
   writeFileSync(
     join(root, 'artifact.key'),
     artifact.privateKey
@@ -60,12 +71,13 @@ export function releaseSigner(root: string): ReleaseSigner {
   );
 
   return {
-    publicKey,
-    async sign(files, version) {
+    publicKey: ssh(release.publicKey),
+    stablePublicKey: ssh(stable.publicKey),
+    async sign(files, version, stable) {
       const dir = mkdtempSync(join(root, 'assets-'));
       try {
         for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
-        await signRelease({
+        const args = {
           dir,
           version,
           gitSha: 'abc1234',
@@ -74,7 +86,9 @@ export function releaseSigner(root: string): ReleaseSigner {
           updateKeyPath: join(root, 'update.key'),
           repoRoot: root,
           artifactPublicKey: raw(artifact.publicKey).toString('base64url'),
-        });
+        };
+        await signRelease(args);
+        if (stable) promote(dir, args.releaseKeyPath, join(root, 'stable.key'));
         return Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n))]));
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -85,6 +99,9 @@ export function releaseSigner(root: string): ReleaseSigner {
 
 const sha = (body: string | Buffer) => createHash('sha256').update(body).digest('hex');
 
+/** The release's `install-host.sh`. */
+export const INSTALL_SCRIPT = '#!/bin/sh\necho "the signed script ran with $PATCH_JOIN_CODE"\n';
+
 /** What a build publishes for `version` before it is signed: the server release and two host builds. */
 export function builtRelease(
   version: string,
@@ -94,6 +111,7 @@ export function builtRelease(
     'patch-server.tar.gz': serverTarball,
     'patch-server.tar.gz.sha256': `${sha(serverTarball)}  patch-server.tar.gz\n`,
     'install.sh': '#!/bin/sh\n',
+    'install-host.sh': INSTALL_SCRIPT,
   };
   for (const target of ['linux-x64', 'linux-arm64']) {
     const file = `patch-host-${version}-${target}.tar.gz`;
@@ -105,4 +123,18 @@ export function builtRelease(
     });
   }
   return files;
+}
+
+/** Puts a signed release with a host build in `downloads`, as the release mirror leaves one. */
+export async function publishHostBuild(
+  downloads: string,
+  signer: ReleaseSigner,
+  version = '1.2.3',
+  stable?: 'stable',
+): Promise<void> {
+  const files = await signer.sign(builtRelease(version), version, stable);
+  for (const [name, body] of Object.entries(files)) {
+    writeFileSync(join(downloads, name), body);
+  }
+  writeFileSync(join(downloads, 'host-latest.json'), JSON.stringify({ version, artifacts: [] }));
 }

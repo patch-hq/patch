@@ -93,7 +93,7 @@ describe('a webhook fire’s prompt', () => {
     expect(whole.match(/⟧/g)).toHaveLength(2);
   });
 
-  it('marks nothing of the server’s or a gate’s own', () => {
+  it('marks what the gate printed, which was handed the request, and nothing of the server’s own', () => {
     const view = fireView(
       { payload: { t: 'x' }, webhook: { name: 'Shop' } },
       { gateOutput: 'both', gateStdout: ' found 3\nGO \n' },
@@ -104,7 +104,7 @@ describe('a webhook fire’s prompt', () => {
         view,
         MARK,
       ),
-    ).toBe('Shop: GO / found 3\nGO');
+    ).toBe(`Shop: ${OPEN}GO${CLOSE} / ${OPEN}found 3\nGO${CLOSE}`);
   });
 
   it('renders any other trigger’s prompt as written, and a script’s not at all', () => {

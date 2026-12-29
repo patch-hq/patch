@@ -13,6 +13,7 @@ const credential: CredentialPlatform = {
   load: () => 'c',
   renew: async () => ({ kind: 'renewed' }),
   ensureDeviceKey: async () => true,
+  sign: () => null,
   refused: vi.fn(),
 };
 const link = (s: 'connected' | 'reconnecting'): void =>

@@ -1,6 +1,6 @@
 # The machine setup every test job shares: Node, swap, dependencies, and the
 # built workspace (some suites run against built output, and the server serves
-# the web build), which test.yml's plan job built once for the run. With system-deps, also Chromium, Xvfb and the keyring the
+# the web build), which test.yml's workspace job builds once for the run. With system-deps, also Chromium, Xvfb and the keyring the
 # browser layer and the host's suites need, from an apt mirror that answers.
 # The caller checks the repository out first (with fetch-depth: 0).
 
@@ -11,11 +11,53 @@ inputs:
   system-deps:
     description: install Chromium, Xvfb and the keyring
     default: 'true'
+  phone:
+    description: install the phone app's dependencies
+    default: 'true'
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
+    # Every .deb file a run on main needed on this runner image, for this Playwright. With them nothing
+    # is asked of a mirror, which can pass the probe in system-packages.sh and still slow to a crawl
+    # (ten minutes of setup, on 2026-12-29). Only main saves them; without them they are downloaded.
+    # Ubuntu's signed index is kept with them, and kept-debs.sh checks every file against it before
+    # it installs any: apt itself takes a file it finds in its cache on its size alone.
+    - name: Where the .deb files go
+      id: debs
+      if: inputs.system-deps == 'true'
+      shell: bash
+      run: |
+        debs=/opt/ci-debs # not under the home folder, which apt's own user cannot enter
+        sudo install -d -o "$USER" "$debs"
+        sudo install -d -o _apt -m 700 "$debs/partial"
+        printf 'Dir::Cache::archives "%s";\nAPT::Keep-Downloaded-Packages "true";\n' "$debs" \
+          | sudo tee /etc/apt/apt.conf.d/98ci-debs >/dev/null
+        needs=$({ grep -oE 'playwright-core@[0-9][^:(]*' pnpm-lock.yaml | sort -u; cat "$GITHUB_ACTION_PATH"/{system-packages,kept-debs}.sh; } | sha256sum | cut -c1-16)
+        echo "key=ci-debs-$ImageOS-$ImageVersion-$needs" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: kept-debs
+      if: inputs.system-deps == 'true'
+      continue-on-error: true
+      with:
+        path: |
+          /opt/ci-debs/*.deb
+          /opt/ci-debs/index
+        key: ${{ steps.debs.outputs.key }}
+    # Beside the steps after it: they take the longest and need none of them.
+    # "Install Chromium" waits for the status file and shows the log.
+    - name: Start on the system packages
+      if: inputs.system-deps == 'true'
+      shell: bash
+      env:
+        KEPT_DEBS: ${{ steps.kept-debs.outputs.cache-hit }}
+      run: |
+        (
+          status=0
+          bash "$GITHUB_ACTION_PATH/system-packages.sh" || status=$?
+          echo "$status" > "$RUNNER_TEMP/system-packages.status"
+        ) > "$RUNNER_TEMP/system-packages.log" 2>&1 &
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version-file: .nvmrc
     # Headroom against the OOM killer (exit 137): the host suite's sidecars,
@@ -28,46 +70,96 @@ runs:
         sudo chmod 600 /mnt/ci-extra.swap
         sudo mkswap /mnt/ci-extra.swap
         sudo swapon /mnt/ci-extra.swap
-    - run: corepack enable
+    - run: corepack enable && { pnpm -v || { sleep 5 && pnpm -v; } || { sleep 20 && pnpm -v; }; }
       shell: bash
-    # The system packages install beside it; their output follows when both are done.
-    - name: Install dependencies
+    - run: pnpm install --frozen-lockfile ${{ inputs.phone != 'true' && '--filter=!@patch/mobile' || '' }}
       shell: bash
-      env:
-        SYSTEM: ${{ inputs.system-deps }}
-      run: |
-        if [ "$SYSTEM" = true ]; then
-          bash "$GITHUB_ACTION_PATH/system-packages.sh" > "$RUNNER_TEMP/system-packages.log" 2>&1 &
-          packages=$!
-        fi
-        pnpm install --frozen-lockfile
-        if [ "$SYSTEM" = true ]; then
-          status=0
-          wait "$packages" || status=$?
-          cat "$RUNNER_TEMP/system-packages.log"
-          exit "$status"
-        fi
-    # Three attempts, matching system-packages.sh.
+    - uses: ./.github/actions/chromium-sandbox
+      if: inputs.system-deps == 'true'
+    # Three attempts each, matching system-packages.sh. Playwright's own packages wait for
+    # that script's, as apt does one thing at a time; it refreshes the package index itself.
     - name: Install Chromium and its system packages
       if: inputs.system-deps == 'true'
       shell: bash
+      env:
+        KEPT_DEBS: ${{ steps.kept-debs.outputs.cache-hit }}
       run: |
-        for attempt in 1 2 3; do
-          pnpm --filter @patch/web exec playwright install --with-deps chromium && exit 0
-          [ "$attempt" = 3 ] && break
-          wait=$((30 + RANDOM % 31))
-          echo "::warning::playwright install: attempt $attempt failed; retrying in ${wait}s"
-          sleep "$wait"
-          # A 404 means the runner package index is stale: refresh it.
-          sudo apt-get update -qq || true
+        attempts() {
+          local attempt wait
+          for attempt in 1 2 3; do
+            if "$@"; then return 0; fi
+            [ "$attempt" = 3 ] && break
+            wait=$((30 + RANDOM % 31))
+            echo "::warning::$*: attempt $attempt failed; retrying in ${wait}s"
+            sleep "$wait"
+          done
+          echo "::error::$*: failed after 3 attempts"
+          return 1
+        }
+        attempts pnpm --filter @patch/web exec playwright install chromium
+        status="$RUNNER_TEMP/system-packages.status"
+        for ((i = 0; i < 900; i++)); do
+          [ -s "$status" ] && break
+          sleep 1
         done
-        echo "::error::playwright install: failed after 3 attempts"
-        exit 1
+        cat "$RUNNER_TEMP/system-packages.log"
+        [ "$(cat "$status")" = 0 ] || { echo "::error::the system packages did not install"; exit 1; }
+        [ "$KEPT_DEBS" = true ] || attempts pnpm --filter @patch/web exec playwright install-deps chromium
+    - name: Keep the packages for the next run
+      id: keep
+      if: inputs.system-deps == 'true' && github.ref == 'refs/heads/main' && steps.kept-debs.outputs.cache-hit != 'true'
+      continue-on-error: true
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/kept-debs.sh" keep /opt/ci-debs
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      if: steps.keep.outcome == 'success'
+      continue-on-error: true
+      with:
+        path: |
+          /opt/ci-debs/*.deb
+          /opt/ci-debs/index
+        key: ${{ steps.debs.outputs.key }}
     # Some suites run against built output (the server serves the web build).
     # Not the phone: its "build" is an Expo export + prebuild that rewrites android/.
-    # The plan job built this commit; turbo restores a package only when its
-    # inputs hash the same here, and builds it here when they do not.
-    - uses: actions/download-artifact@v4
+    # test.yml's workspace job builds this commit beside this one, and is usually done some
+    # seconds after the steps above, so a download that finds nothing is tried again. When it
+    # is still not there after 40 seconds (that job can be waiting for a runner), or a package's
+    # inputs hash differently here, turbo builds here what is missing: the same build, a minute
+    # later. A build that is broken fails here with its own error.
+    # Asking GitHub's API whether it is ready would use up the hourly limit every run shares.
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      id: built-1
+      continue-on-error: true
+      with:
+        name: workspace-build
+        path: .turbo/cache
+    - run: sleep 8
+      if: steps.built-1.outcome == 'failure'
+      shell: bash
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      if: steps.built-1.outcome == 'failure'
+      id: built-2
+      continue-on-error: true
+      with:
+        name: workspace-build
+        path: .turbo/cache
+    - run: sleep 8
+      if: steps.built-2.outcome == 'failure'
+      shell: bash
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      if: steps.built-2.outcome == 'failure'
+      id: built-3
+      continue-on-error: true
+      with:
+        name: workspace-build
+        path: .turbo/cache
+    - run: sleep 20
+      if: steps.built-3.outcome == 'failure'
+      shell: bash
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      if: steps.built-3.outcome == 'failure'
+      id: built-4
+      continue-on-error: true
       with:
         name: workspace-build
         path: .turbo/cache

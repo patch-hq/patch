@@ -14,6 +14,7 @@ import { z } from 'zod';
 import type { HostLink } from './host-link.js';
 import type { CronScheduler } from './jobs/cron.js';
 import type { CallOrchestrator } from './notifications/call-orchestrator.js';
+import { sameSecret } from './same-secret.js';
 
 export interface DevDiagDeps {
   logger: Logger;
@@ -77,8 +78,7 @@ export function registerDevDiagRoutes(app: FastifyInstance, deps: DevDiagDeps): 
     }
   });
 
-  const auth = (token: unknown): boolean =>
-    typeof token === 'string' && token.length > 0 && token === deps.internalToken;
+  const auth = (token: unknown): boolean => sameSecret(deps.internalToken, token);
 
   // POST /internal/diag/voice-device/session { deviceId, name, active }
   //   Simulate a physical voice device opening (active:true) or closing
@@ -228,8 +228,7 @@ export function registerJobsDiagRoutes(app: FastifyInstance, deps: JobsDiagDeps)
     'DEV/TEST jobs-diag route mounted at /internal/diag/jobs/fire-cron — MUST NOT appear in production',
   );
 
-  const auth = (token: unknown): boolean =>
-    typeof token === 'string' && token.length > 0 && token === deps.internalToken;
+  const auth = (token: unknown): boolean => sameSecret(deps.internalToken, token);
 
   // POST /internal/diag/jobs/fire-cron { jobId } — fire a cron job's action now,
   // through the real scheduler path. Returns { fired: true } on success, 404 if

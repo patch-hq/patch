@@ -29,6 +29,7 @@ export const DELIVERY_WORDS = {
   link: 'Sends when you’re back online',
   updating: 'Sends after the update',
   behind: 'Sends after the message above',
+  behindChange: 'Waiting for a change that was not sent',
 } as const;
 
 /** Under a dictation whose live words have stopped (spec/07 § Dictation into the composer): the recording is kept and read at the stop. */

@@ -86,8 +86,13 @@ export interface VoiceSessionLike {
    * one was settled: say what is waiting, once nobody is talking.
    */
   permissionWaiting(): void;
-  /** The user's finished words, from the hands-free gate: true when they only answered a permission and are used up. */
-  answerPermission(words: string): boolean;
+  /** Plays a clip into the call by `play`, with no permission asked about, or answered, meanwhile. */
+  playClip<T>(play: () => Promise<T>): Promise<T>;
+  /**
+   * The user's words, from the hands-free gate: written in the chat, and true when
+   * they only answered a permission and are used up. A session never behind the gate refuses.
+   */
+  userSaid(words: string, as: { finished: boolean }): boolean;
   /**
    * spec/07 § A dropped call comes back — the device's line went quiet
    * (`up: false`) and the session is held for it, or the device is back

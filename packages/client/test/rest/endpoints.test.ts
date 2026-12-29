@@ -35,11 +35,12 @@ const args: Record<string, unknown[]> = {
   voiceTranscribe: [AUDIO],
   voiceTurnCheck: [AUDIO],
   voiceDirect: ['/api/voice/direct/x', {}],
+  directCallEnded: [{}],
   webhookRequests: [{ address: 'a' }],
-  callCommand: [{ requestId: 'r', op: 'end', callId: 'k' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
   settings: [],
+  testGate: [{ gate: { hostId: 'h', folder: '/f', command: 'true' } }],
 };
 
 describe('every endpoint', () => {

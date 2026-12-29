@@ -124,8 +124,9 @@ func look(app: String?, maxChars: Int) throws -> [String: Any] {
     return ["app": target.localizedName ?? "app", "elements": list, "truncated": truncated]
 }
 
-func act(ref: String, action: String, value: String?) throws -> [String: Any] {
+func act(_ req: [String: Any], ref: String, action: String, value: String?) throws -> [String: Any] {
     let el = try element(ref)
+    try refuse(req, .control(el))
     var err: AXError = .success
     switch action {
     case "press":

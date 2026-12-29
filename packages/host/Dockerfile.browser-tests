@@ -4,7 +4,7 @@
 # Build context is the repo root. Playwright tag must match the lockfile version.
 
 # syntax=docker/dockerfile:1.7
-FROM mcr.microsoft.com/playwright:v1.61.1-noble
+FROM mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48
 RUN apt-get update \
   && apt-get install -y --no-install-recommends xvfb x11-utils \
   && rm -rf /var/lib/apt/lists/*
@@ -12,7 +12,7 @@ WORKDIR /repo
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@10.29.3 --activate
+RUN corepack enable
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json tsconfig.json ./
 COPY patches ./patches
@@ -33,4 +33,8 @@ COPY . .
 RUN pnpm --filter @patch/wire --filter @patch/auth build
 
 WORKDIR /repo/packages/host
-CMD ["pnpm", "exec", "vitest", "run", "test/browser.test.ts"]
+# Chromium's sandbox does not start as root. vitest writes its bundled config here, its cache in
+# node_modules and each run's home in test-results.
+RUN mkdir -p /repo/test-results && chown pwuser . node_modules /repo/test-results
+USER pwuser
+CMD ["node_modules/.bin/vitest", "run", "test/browser.test.ts"]

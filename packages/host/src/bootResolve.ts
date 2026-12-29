@@ -14,29 +14,32 @@ export interface ChildCommand {
   args: string[];
 }
 
-/** Where `bin/<name>` is; the loader is an absolute file: URL since children run with the chat folder as cwd. */
+/**
+ * How to start `bin/<name>`, closed to Node's debugger as the host is (`serviceCommand`): it holds its chat's
+ * credentials. The loader is an absolute file: URL since children run with the chat folder as cwd.
+ */
 export function resolveChild(name: string): ChildCommand {
   const here = dirname(fileURLToPath(import.meta.url));
   const built = resolve(here, 'bin', `${name}.js`);
-  if (existsSync(built)) return { command: process.execPath, args: [built] };
+  if (existsSync(built)) return { command: process.execPath, args: ['--disable-sigusr1', built] };
   const source = resolve(here, 'bin', `${name}.ts`);
   if (existsSync(source)) {
     const tsxLoader = createRequire(import.meta.url).resolve('tsx');
     return {
       command: process.execPath,
-      args: ['--import', pathToFileURL(tsxLoader).href, source],
+      args: ['--disable-sigusr1', '--import', pathToFileURL(tsxLoader).href, source],
     };
   }
   throw new Error(`patch-daemon: ${name} not found at ${built} or ${source}`);
 }
 
 /** The per-turn runner. Only the real backend runs claude, so only it has one. */
-export function resolveDurableTurns(config: {
-  sdkBackend: string;
-  patchHome: string;
-}): DurableTurnConfig | undefined {
+export function resolveDurableTurns(
+  config: { sdkBackend: string; patchHome: string },
+  secret: Buffer,
+): DurableTurnConfig | undefined {
   if (config.sdkBackend !== 'real') return undefined;
-  return { turnsDir: join(config.patchHome, 'turns'), runner: resolveChild('turn-runner') };
+  return { turnsDir: join(config.patchHome, 'turns'), runner: resolveChild('turn-runner'), secret };
 }
 
 /** What Codex runs before each tool call, to keep a chat from this host's keys. */

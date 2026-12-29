@@ -106,6 +106,9 @@ export const listBottomInset = { paddingBottom: space.xxl } as const;
  */
 export const textMin = 14;
 
+/** The height of a one-line field in a form: a text box and a dropdown stand level. */
+export const fieldHeight = 48;
+
 /**
  * A face by the name each platform knows it as. The files are embedded in the
  * binary (app.config.ts APP_FONTS), so both names resolve from the first frame:

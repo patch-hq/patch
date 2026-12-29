@@ -6,7 +6,7 @@ import { Inbox } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import type { WebhookRequest } from '@patch/wire/jobs';
-import { useLink, useLoadView, useScreenLoad } from '@patch/client';
+import { useLink, useRetryView, useScreenLoad } from '@patch/client';
 import { api } from '../../api/rest';
 import { NotLoaded } from '../NotLoaded';
 import { count, oneLine, prettyBody, whenLabel } from '../../lib/webhooks';
@@ -137,7 +137,13 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
     };
   }, [address, filter]);
 
-  const view = useLoadView({ hasValue: requests !== null, pending: error === null, error });
+  const { view, retry } = useRetryView(
+    { hasValue: requests !== null, pending: error === null, error },
+    () => {
+      setError(null);
+      setAttempt((n) => n + 1);
+    },
+  );
 
   const more = (): void => {
     if (next === undefined) return;
@@ -185,14 +191,7 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
         ) : null}
       </View>
       {requests === null ? (
-        <NotLoaded
-          view={view}
-          error={view === 'failed' ? error : null}
-          onRetry={() => {
-            setError(null);
-            setAttempt((n) => n + 1);
-          }}
-        />
+        <NotLoaded view={view} error={view === 'failed' ? error : null} onRetry={retry} />
       ) : requests.length === 0 ? (
         <EmptyState
           testID="wh-no-requests"

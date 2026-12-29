@@ -84,13 +84,18 @@ test('a DevTools cookie is set against a URL Electron can take', () => {
 test('permissions are granted per origin, by their Electron names', () => {
   assert.equal(electronPermission('clipboardReadWrite'), 'clipboard-read');
   const grants = [
-    { origin: 'https://a.com', permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] },
+    { origin: 'https://a.com', permissions: ['clipboard-read'] },
     { origin: undefined, permissions: ['geolocation'] },
   ];
   assert.equal(permissionGranted(grants, 'https://a.com', 'clipboard-read'), true);
   assert.equal(permissionGranted(grants, 'https://b.com', 'clipboard-read'), false);
   assert.equal(permissionGranted(grants, 'https://b.com', 'geolocation'), true);
   assert.equal(permissionGranted([], 'https://a.com', 'notifications'), false);
+});
+
+test('whoever drives the agent’s browser cannot give a page the microphone, camera or screen', () => {
+  for (const name of ['audioCapture', 'videoCapture', 'displayCapture', 'media'])
+    assert.throws(() => electronPermission(name), new RegExp(`does not grant ${name}`));
 });
 
 test('a download’s state reads as DevTools says it', () => {

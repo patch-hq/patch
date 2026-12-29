@@ -16,6 +16,8 @@ vi.mock('../src/lib/notificationDelivery', () => ({
   sendBackgroundQuestionAnswer: vi.fn(),
 }));
 
+const WORDS = 'Reno needs you: Bash: ls';
+
 beforeEach(() => {
   __clearAllMmkv();
   Notifications.__clearScheduledNotifications();
@@ -222,6 +224,27 @@ describe('registerNotificationResponseListener', () => {
     expect(getPendingRetry('notif-r')).toBeNull();
   });
 
+  it('a restricted run’s quick reply is sent as restricted, and so is its retry', async () => {
+    vi.mocked(delivery.sendBackgroundChatInput)
+      .mockResolvedValueOnce('failed')
+      .mockResolvedValueOnce('sent');
+    registerNotificationResponseListener();
+    const actions = JSON.stringify({ kind: 'message', restrictedReplies: ['Yes'] });
+    const request = { identifier: 'notif-q', content: { data: { chatId: 'c1', actions } } };
+
+    await fireResponse({ actionIdentifier: 'quickreply-0', notification: { request } });
+    await fireResponse({
+      actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: { request },
+    });
+
+    const calls = vi.mocked(delivery.sendBackgroundChatInput).mock.calls;
+    expect(calls.map(([, text, opts]) => [text, opts?.restricted])).toEqual([
+      ['Yes', true],
+      ['Yes', true],
+    ]);
+  });
+
   it('a send that throws (device not linked, socket refused) is a failed send with a retry, not a lost tap', async () => {
     vi.mocked(delivery.sendBackgroundChatInput).mockRejectedValue(new Error('not linked'));
     vi.mocked(delivery.sendBackgroundPermissionDecision).mockRejectedValue(new Error('refused'));
@@ -239,6 +262,7 @@ describe('registerNotificationResponseListener', () => {
         request: {
           identifier: 'notif-t2',
           content: {
+            body: WORDS,
             data: {
               chatId: 'c1',
               actions: JSON.stringify({ kind: 'permission', requestId: 'r1' }),
@@ -308,6 +332,7 @@ describe('registerNotificationResponseListener', () => {
         request: {
           identifier: 'notif-5',
           content: {
+            body: WORDS,
             data: {
               chatId: 'c1',
               actions: JSON.stringify({ kind: 'permission', requestId: 'r1' }),
@@ -317,8 +342,32 @@ describe('registerNotificationResponseListener', () => {
       },
     });
 
-    expect(delivery.sendBackgroundPermissionDecision).toHaveBeenCalledWith('c1', 'r1', 'approve');
+    expect(delivery.sendBackgroundPermissionDecision).toHaveBeenCalledWith(
+      'c1',
+      'r1',
+      'approve',
+      WORDS,
+    );
     expect(Notifications.__getDismissed()).toContain('notif-5');
+  });
+
+  it('an answer the server refuses is not retried: a tap opens the chat', async () => {
+    vi.mocked(delivery.sendBackgroundPermissionDecision).mockResolvedValue('refused');
+    registerNotificationResponseListener();
+    const actions = JSON.stringify({ kind: 'permission', requestId: 'r1' });
+    await fireResponse({
+      actionIdentifier: 'approve',
+      notification: {
+        request: {
+          identifier: 'notif-f',
+          content: { body: 'Forged', data: { chatId: 'c1', actions } },
+        },
+      },
+    });
+    expect(getPendingRetry('notif-f')).toBeNull();
+    expect(Notifications.__getScheduledNotification('notif-f')).toMatchObject({
+      content: { body: 'Open the chat to answer this', data: { chatId: 'c1' } },
+    });
   });
 
   it('Deny that fails to deliver keeps the notification with a retry, and retrying resends deny', async () => {
@@ -328,6 +377,7 @@ describe('registerNotificationResponseListener', () => {
     registerNotificationResponseListener();
 
     const content = {
+      body: WORDS,
       data: { chatId: 'c1', actions: JSON.stringify({ kind: 'permission', requestId: 'r1' }) },
     };
     await fireResponse({
@@ -340,7 +390,12 @@ describe('registerNotificationResponseListener', () => {
       actionIdentifier: Notifications.DEFAULT_ACTION_IDENTIFIER,
       notification: { request: { identifier: 'notif-6', content } },
     });
-    expect(delivery.sendBackgroundPermissionDecision).toHaveBeenLastCalledWith('c1', 'r1', 'deny');
+    expect(delivery.sendBackgroundPermissionDecision).toHaveBeenLastCalledWith(
+      'c1',
+      'r1',
+      'deny',
+      WORDS,
+    );
     expect(Notifications.__getDismissed()).toContain('notif-6');
     expect(getPendingRetry('notif-6')).toBeNull();
   });
@@ -360,7 +415,7 @@ describe('registerNotificationResponseListener', () => {
       notification: {
         request: {
           identifier: 'notif-7',
-          content: { data: { chatId: 'c1', actions: JSON.stringify(actions) } },
+          content: { body: WORDS, data: { chatId: 'c1', actions: JSON.stringify(actions) } },
         },
       },
     });
@@ -370,6 +425,7 @@ describe('registerNotificationResponseListener', () => {
       'r1',
       'Which bed?',
       'South',
+      WORDS,
     );
     expect(Notifications.__getScheduledNotification('notif-7')).toMatchObject({
       content: { body: 'Sent' },
@@ -386,7 +442,7 @@ describe('registerNotificationResponseListener', () => {
       notification: {
         request: {
           identifier: 'notif-8',
-          content: { data: { chatId: 'c1', actions: JSON.stringify(actions) } },
+          content: { body: WORDS, data: { chatId: 'c1', actions: JSON.stringify(actions) } },
         },
       },
     });
@@ -408,7 +464,7 @@ describe('registerNotificationResponseListener', () => {
       questionText: 'Which bed?',
       options: ['North'],
     };
-    const content = { data: { chatId: 'c1', actions: JSON.stringify(actions) } };
+    const content = { body: WORDS, data: { chatId: 'c1', actions: JSON.stringify(actions) } };
     await fireResponse({
       actionIdentifier: 'option-0',
       notification: { request: { identifier: 'notif-9', content } },
@@ -424,6 +480,7 @@ describe('registerNotificationResponseListener', () => {
       'r1',
       'Which bed?',
       'North',
+      WORDS,
     );
     expect(delivery.sendBackgroundChatInput).not.toHaveBeenCalled();
     expect(getPendingRetry('notif-9')).toBeNull();

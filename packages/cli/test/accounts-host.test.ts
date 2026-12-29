@@ -50,8 +50,7 @@ async function withHostSocket(
   const saved = { ...process.env };
   process.env.PATCH_HOME = dir; // no credential.jwt, no identity.key in here
   process.env.PATCH_HOST_SOCKET = socket;
-  writeFileSync(join(dir, 'local.key'), 'host-key');
-  delete process.env.PATCH_CHAT_BEARER;
+  process.env.PATCH_CHAT_BEARER = 'chat.c1.mac';
   delete process.env.PATCH_CONFIG_DIR;
   try {
     await body({ seen });
@@ -92,9 +91,14 @@ test('accounts list, order and strategy go over the host socket with no credenti
     assert.deepEqual(
       seen.map((s) => [s.method, s.url, s.auth, s.body === '' ? null : JSON.parse(s.body)]),
       [
-        ['GET', '/accounts', 'Bearer host-key', null],
-        ['PUT', '/accounts/claude-code/order', 'Bearer host-key', { accountIds: ['a2', 'a1'] }],
-        ['PUT', '/accounts/claude-code/strategy', 'Bearer host-key', { strategy: 'round-robin' }],
+        ['GET', '/accounts', 'Bearer chat.c1.mac', null],
+        ['PUT', '/accounts/claude-code/order', 'Bearer chat.c1.mac', { accountIds: ['a2', 'a1'] }],
+        [
+          'PUT',
+          '/accounts/claude-code/strategy',
+          'Bearer chat.c1.mac',
+          { strategy: 'round-robin' },
+        ],
       ],
     );
   });
@@ -108,7 +112,7 @@ test('a server call from a host is relayed over the host socket, no credential',
     await t.put('/api/accounts/claude-code/order', { accountIds: ['a1'] });
     assert.equal(seen[0]!.method, 'POST');
     assert.equal(seen[0]!.url, '/server-api');
-    assert.equal(seen[0]!.auth, 'Bearer host-key');
+    assert.equal(seen[0]!.auth, 'Bearer chat.c1.mac');
     assert.deepEqual(JSON.parse(seen[0]!.body), {
       method: 'PUT',
       path: '/api/accounts/claude-code/order',

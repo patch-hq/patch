@@ -26,7 +26,7 @@
 
 import React from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { ChevronDown, Folder, ListTodo, Phone, X } from 'lucide-react-native';
 import {
   backendIdForModel,
@@ -79,6 +79,7 @@ import { useGoBack } from '../src/lib/goBack';
 
 export default function NewChat(): React.ReactElement {
   const router = useRouter();
+  const navigation = useNavigation();
   const goBack = useGoBack('/(tabs)/chats');
   const colors = useTheme();
   // Frozen at open: the recents and model picks below read this snapshot, so a
@@ -324,7 +325,8 @@ export default function NewChat(): React.ReactElement {
       else if (callMode === 'video') void startVideoCall(chatId);
       else startVoiceCall(chatId, callMode);
       toChat(chatId);
-      router.replace(newChatRoute(chatId) as `/chats/${string}`);
+      // The chat was made after an await: a person who has already left this screen is not pulled into it.
+      if (navigation.isFocused()) router.replace(newChatRoute(chatId) as `/chats/${string}`);
     } finally {
       callStarting.current = false;
     }
@@ -353,8 +355,8 @@ export default function NewChat(): React.ReactElement {
     adoptDictation(chatId);
     useNewChatDraftStore.getState().remove(draftId);
     toChat(chatId);
-    // Always the brand-new chat — never Manager (spec/15 item 16).
-    router.replace(newChatRoute(chatId) as `/chats/${string}`);
+    // Always the brand-new chat — never Manager (spec/15 item 16). Sent after an await: a person who has left is not pulled in.
+    if (navigation.isFocused()) router.replace(newChatRoute(chatId) as `/chats/${string}`);
   };
 
   const pickerHosts = Object.values(hosts)

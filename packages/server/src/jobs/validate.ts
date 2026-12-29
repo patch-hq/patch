@@ -1,6 +1,6 @@
 // Semantic validation for job bodies — the SINGLE source of truth shared by
 // every CRUD surface (REST `/api/jobs`, the host UDS `/internal/jobs`, the
-// cross-chat `patch_job_*` RPC bridge, and direct file edits loaded by the
+// cross-chat `patch jobs …` RPC bridge, and direct file edits loaded by the
 // store). Zod proves the SHAPE; this proves the SEMANTICS:
 //
 //   - cron trigger    → the expression is a valid 5-field cron (node-cron).
@@ -114,7 +114,7 @@ export function assertValidJobBody(body: JobCreateBody | JobPatchBody): void {
     // loaded box). That happens on the single-threaded event loop, so the server
     // answers nothing at all meanwhile — no surface, no webhook, no host
     // frame — and a job write is reachable from the REST route, the host UDS,
-    // a file load and the in-chat `patch_job_create` bridge alike, so an agent
+    // a file load and the in-chat `patch jobs create` bridge alike, so an agent
     // that invents `*/0` freezes the box for everyone.
     //
     // It also catches what node-cron gets WRONG: `1/0` is a zero step too, and

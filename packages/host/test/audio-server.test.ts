@@ -8,6 +8,7 @@
 import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import pino from 'pino';
+import { fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.js';
 import { statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { connect as netConnect } from 'node:net';
@@ -1557,10 +1558,12 @@ describe('audio WSS server', () => {
         // `waitingApprovals` throwing SYNCHRONOUSLY inside processTranscript
         // propagates up through finalizeNote's returned promise, exercising the
         // server's `.catch` around the voice-note finalize path.
-        waitingApprovals: () => {
-          throw new Error('boom mid-finalize');
+        voiceAgentLink: {
+          ...fakeVoiceAgentLink().link,
+          waitingApprovals: () => {
+            throw new Error('boom mid-finalize');
+          },
         },
-        answerApproval: () => {},
       }),
     );
     const s = Object.assign(handle, { port: AUDIO_SOCKET });
@@ -1731,10 +1734,12 @@ describe('audio WSS server', () => {
         logger,
         submitUserTurn: async () => 'ok',
         // Throws synchronously inside processTranscript -> rejects injectTranscript.
-        waitingApprovals: () => {
-          throw new Error('boom on inject');
+        voiceAgentLink: {
+          ...fakeVoiceAgentLink().link,
+          waitingApprovals: () => {
+            throw new Error('boom on inject');
+          },
         },
-        answerApproval: () => {},
       }),
     );
     server = Object.assign(handle, { port: AUDIO_SOCKET });

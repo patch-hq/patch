@@ -6,10 +6,10 @@
 // saved value is always kept as an option, so an unrelated visit to the page
 // can never unpin it.
 
-import { anyProviderConnected, usePreferencesStore } from './preferencesStore.js';
+import { anyProviderConnected, usePreference, usePreferencesStore } from './preferencesStore.js';
 import { catalogueHostId, usePresenceStore } from './presenceStore.js';
 import { useHostModels } from './modelCatalogStore.js';
-import { errorCopy } from '@patch/wire';
+import { compactModelLabel, errorCopy } from '@patch/wire';
 
 export type ModelListProblem =
   | { kind: 'no-provider' | 'no-host'; text: string }
@@ -58,4 +58,14 @@ export function modelErrorCopy(
     'models',
   );
   return { text: title.text, detail };
+}
+
+/**
+ * The leading choice of a job's model list: it stores no model, so each fire
+ * takes the account's job default, named here by its short name.
+ */
+export function useJobDefaultLabel(hostId: string | null): string {
+  const jobDefault = usePreference((p) => p.jobDefaultModel);
+  const catalogued = useHostModels(hostId).models.find((m) => m.id === jobDefault)?.label;
+  return `Job default · ${compactModelLabel(jobDefault, catalogued)}`;
 }

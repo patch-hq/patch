@@ -20,31 +20,66 @@ import { BrowserManager, UserHandedBackError } from '../src/browser.js';
 import { BrowserHandoff } from '../src/browserHandoff.js';
 import { TurnControl } from '../src/turnControl.js';
 import { appBrowserLink } from '../src/appBrowser.js';
+import { webrtcPackets } from './helpers/webrtc.js';
 
 const DESKTOP = resolve(__dirname, '../../desktop');
 const ELECTRON = join(DESKTOP, 'node_modules/.bin/electron');
 const DIST = join(DESKTOP, 'dist');
-const electronDist = (): boolean => {
-  try {
-    return (
-      existsSync(join(DIST, 'agent-browser.js')) && spawnSync(ELECTRON, ['--version']).status === 0
-    );
-  } catch {
-    return false;
-  }
-};
+// CI has all of it, so there the suite runs or fails.
 const runnable =
-  process.platform === 'linux' && spawnSync('which', ['Xvfb']).status === 0 && electronDist();
+  process.platform === 'linux' &&
+  (process.env['CI'] !== undefined ||
+    (spawnSync('which', ['Xvfb']).status === 0 && existsSync(join(DIST, 'agent-browser.js'))));
 if (!runnable) {
   console.warn('app-browser.test: skipped — needs Linux with Xvfb, Electron and the desktop build');
 }
 
 const silent = pino({ level: 'silent' });
 
-function fixture(): Promise<{ server: Server; base: string }> {
+/** Asks for each permission over and over, and tells the site every time what it was allowed. */
+const ALLOWED_PAGE = `<script>
+const media = (ask) => navigator.mediaDevices.getUserMedia(ask).then(
+  (s) => { s.getTracks().forEach((t) => t.stop()); return true; },
+  (e) => { if (e.name === 'NotAllowedError') return false; throw e; });
+const allowed = async () => ({
+  microphone: await media({ audio: true }),
+  camera: await media({ video: true }),
+  location: await new Promise((r) => navigator.geolocation.getCurrentPosition(
+    () => r(true), (e) => r(e.code !== e.PERMISSION_DENIED), { timeout: 500 })),
+  clipboardRead: (await navigator.permissions.query({ name: 'clipboard-read' })).state === 'granted',
+});
+(async () => {
+  for (;;) {
+    const said = await allowed().catch(String);
+    await fetch('/say' + location.search, { method: 'POST', body: JSON.stringify(said) });
+    await new Promise((r) => setTimeout(r, 300));
+  }
+})();
+</script>`;
+const ALL = { microphone: true, camera: true, location: true, clipboardRead: true };
+const NOTHING = { microphone: false, camera: false, location: false, clipboardRead: false };
+
+interface Site {
+  server: Server;
+  base: string;
+  /** What each web tab on `/allowed` last said, by its name. */
+  said: Map<string, unknown>;
+}
+
+function fixture(): Promise<Site> {
   return new Promise((done) => {
+    const said = new Map<string, unknown>();
     const server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://fixture.local');
+      if (url.pathname === '/say') {
+        let body = '';
+        req.on('data', (d) => (body += String(d)));
+        req.on('end', () => {
+          said.set(url.searchParams.get('tab') ?? '', JSON.parse(body));
+          res.end();
+        });
+        return;
+      }
       if (url.pathname === '/file.txt') {
         res.writeHead(200, {
           'content-type': 'text/plain',
@@ -57,6 +92,10 @@ function fixture(): Promise<{ server: Server; base: string }> {
         'content-type': 'text/html; charset=utf-8',
         ...(url.pathname === '/cookie' ? { 'set-cookie': 'seen=yes; Path=/' } : {}),
       });
+      if (url.pathname === '/allowed') {
+        res.end(ALLOWED_PAGE);
+        return;
+      }
       if (url.pathname === '/two') {
         res.end('<html><head><title>Two</title></head><body>second</body></html>');
         return;
@@ -69,19 +108,19 @@ function fixture(): Promise<{ server: Server; base: string }> {
       </body></html>`);
     });
     server.listen(0, '127.0.0.1', () =>
-      done({ server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }),
+      done({ server, said, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }),
     );
   });
 }
 
 describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
-  vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+  vi.setConfig({ testTimeout: 60_000, hookTimeout: 180_000 });
   let home: string;
   let app: ChildProcess;
   let xvfb: ChildProcess;
   // A display of this suite's own, stopped with it: none of the other suites use :47.
   const DISPLAY = ':47';
-  let site: { server: Server; base: string };
+  let site: Site;
   let browser: BrowserManager;
 
   beforeAll(async () => {
@@ -92,8 +131,20 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
       stdio: 'ignore',
     });
     await new Promise((r) => setTimeout(r, 500));
+    // Electron is fetched when it is first used, which would count against the start below.
+    const fetched = spawnSync(process.execPath, [
+      join(DESKTOP, 'node_modules/electron/install.js'),
+    ]);
+    expect(fetched.status, String(fetched.stderr)).toBe(0);
+    site = await fixture();
     app = spawn(ELECTRON, ['--no-sandbox', join(__dirname, 'fixtures/app-browser-main.cjs')], {
-      env: { ...process.env, DISPLAY, ENDPOINT_FILE: endpointFile, DESKTOP_DIST: DIST },
+      env: {
+        ...process.env,
+        DISPLAY,
+        ENDPOINT_FILE: endpointFile,
+        DESKTOP_DIST: DIST,
+        SITE: site.base,
+      },
       stdio: 'ignore',
     });
     const until = Date.now() + 30_000;
@@ -103,7 +154,6 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
     }
     // Only this user may read the token that drives the signed-in browser.
     expect(statSync(endpointFile).mode & 0o077).toBe(0);
-    site = await fixture();
     const link = appBrowserLink({ home, logger: silent });
     expect(link.present()).toBe(true);
     browser = new BrowserManager({
@@ -126,7 +176,36 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('opens, reads, types, clicks and screenshots a tab that lives in the app', async () => {
+  /** What the web tab of that name says next. */
+  const nextSaid = (tab: string): Promise<unknown> => {
+    site.said.delete(tab);
+    return vi.waitUntil(() => site.said.get(tab), { timeout: 20_000 });
+  };
+
+  // First: no agent has used the browser yet.
+  it('allows a web tab nothing sensitive before an agent uses the browser; Electron alone allows it all', async () => {
+    expect(await nextSaid('bare')).toEqual(ALL);
+    expect(await nextSaid('web')).toEqual(NOTHING);
+  });
+
+  it('sends nothing past the proxy of a public-only tab by WebRTC', async () => {
+    for (const publicOnly of [true, false]) {
+      const { tabId } = await browser.open({ url: site.base, profile: 'logged-out', publicOnly });
+      expect((await webrtcPackets(browser, tabId)) > 0).toBe(!publicOnly);
+      await browser.close(tabId);
+    }
+  });
+
+  it('keeps what an agent is granted to the agent’s tab, not a web tab on the same site', async () => {
+    const tab = await browser.open({ url: `${site.base}/`, chatId: 'c0' });
+    await browser.interact(tab.tabId, { action: 'clipboard_write', text: 'from the agent' });
+    expect(await browser.interact(tab.tabId, { action: 'clipboard_read' })).toEqual({
+      text: 'from the agent',
+    });
+    expect(await nextSaid('web')).toEqual(NOTHING);
+  });
+
+  it('opens, reads, types and clicks in a tab that lives in the app', async () => {
     const tab = await browser.open({ url: `${site.base}/`, chatId: 'c1' });
     expect(tab.title).toBe('Tickets');
     const read = await browser.read(tab.tabId);
@@ -135,12 +214,16 @@ describe.skipIf(!runnable)('the agent browser in the Patch app', () => {
     const go = read.snapshot.find((n) => n.name === 'Go')!;
     await browser.click(tab.tabId, go.ref);
     expect((await browser.read(tab.tabId)).title).toBe('Pressed');
-    const shot = Buffer.from((await browser.screenshot(tab.tabId)).data, 'base64');
-    expect(shot.subarray(1, 4).toString()).toBe('PNG');
     // The large view in the app shows this very tab.
     await vi.waitFor(() =>
       expect(browser.statusForChat('c1').tabs[0]!.appTarget).toMatch(/^[0-9A-F]{32}$/),
     );
+  });
+
+  it('screenshots a tab that no view shows', async () => {
+    const tab = await browser.open({ url: `${site.base}/`, chatId: 'c1' });
+    const shot = Buffer.from((await browser.screenshot(tab.tabId)).data, 'base64');
+    expect(shot.subarray(1, 4).toString()).toBe('PNG');
   });
 
   it('makes a link that opens a new tab a tab of its own, opener kept', async () => {

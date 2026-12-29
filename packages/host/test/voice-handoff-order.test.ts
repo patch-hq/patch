@@ -74,6 +74,7 @@ function setup(backend: SdkBackend, durableTurns?: DurableTurnConfig) {
       daemon,
       sessionsOnChat: () => [],
       isDirectCall: () => false,
+      isRestricted: () => false,
       ledger: createVoiceLedger(join(mkdtempSync(join(tmpdir(), 'patch-vhol-')), 'v.jsonl')),
       logger: silent,
       onCosted: () => undefined,
@@ -147,6 +148,7 @@ function midStep() {
   const home = mkdtempSync(join('/tmp', 'vh-'));
   const durableTurns: DurableTurnConfig = {
     turnsDir: join(home, 'turns'),
+    secret: Buffer.from('a test secret'),
     runner: {
       command: process.execPath,
       args: [

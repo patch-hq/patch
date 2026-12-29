@@ -19,7 +19,7 @@ import {
   type ClaudePaths,
   type ClaudeMcpRead,
 } from './read.js';
-import { ClaudeMcpWriteError, writeClaudeMcp } from './write.js';
+import { ClaudeMcpWriteError, claudeMcpFile, writeClaudeMcp } from './write.js';
 
 export interface ClaudeMcpDeps {
   paths: ClaudePaths;
@@ -130,6 +130,11 @@ export class ClaudeMcp {
     else off.add(name);
     this.deps.setOff([...off]);
     this.deps.announce();
+  }
+
+  /** The file a change at `origin` is written to. */
+  file(origin: ClaudeMcpOrigin): string {
+    return claudeMcpFile(this.deps.paths, origin);
   }
 
   /**

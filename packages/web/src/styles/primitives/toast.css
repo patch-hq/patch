@@ -56,6 +56,12 @@
   -webkit-line-clamp: 6;
   overflow: hidden;
 }
+.toast .t-detail[data-open='true'] {
+  /* A click opens the rest of a long detail, as a tap does on the phone. */
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
 .toast .t-act {
   flex: none;
   border: 0;

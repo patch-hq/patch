@@ -687,6 +687,11 @@ export class ServerQueue {
     return true;
   }
 
+  /** The messages a person wrote for the chat that have not gone in, in order. */
+  held(chatId: string): readonly ChatInputEvent[] {
+    return (this.queues.get(chatId) ?? []).map((i) => i.event);
+  }
+
   /** The chat's held messages and requests are dropped, and surfaces told. */
   clear(chatId: string): void {
     this.requests.delete(chatId);
@@ -728,6 +733,7 @@ export class ServerQueue {
       message: item.event.message,
       queueSeq: item.queueSeq,
       ...(ownsTurn(item.event) ? { ownTurn: true } : {}),
+      ...(item.event.answers ? { answers: item.event.answers } : {}),
       ...(item.delivery ? { delivery: item.delivery } : {}),
       ...(source?.kind === 'chat' ? { from: { chatId: source.chatId, title: source.title } } : {}),
     });

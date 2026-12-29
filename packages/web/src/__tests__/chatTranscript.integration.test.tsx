@@ -223,7 +223,6 @@ beforeEach(() => {
     note: null,
     call: null,
     incomingCall: null,
-    permission: null,
     session: null,
   });
   usePresenceStore.setState({

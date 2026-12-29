@@ -78,7 +78,7 @@ function setup() {
   const api = {
     callTool: vi.fn(async () => ({ content: [{ type: 'text', text: 'ok' }] })),
     sendMessage: vi.fn(async (_text: string) => true),
-    openLink: vi.fn(),
+    openLink: vi.fn(async (_url: string) => true),
     resize: vi.fn(),
   };
   const bridge = new McpAppBridge(
@@ -144,13 +144,17 @@ describe('McpAppBridge', () => {
     bridge.receive(rpc('ui/message', { role: 'user', content: { type: 'text', text: 'no' } }, 9));
     await vi.waitFor(() => expect(posted[2]).toMatchObject({ id: 9, error: {} }));
   });
-  it('opens only http(s) links', () => {
+  it('opens only http(s) links, and tells the app when the person did not', async () => {
     const { bridge, api, posted } = setup();
     bridge.receive(rpc('ui/open-link', { url: 'javascript:alert(1)' }, 6));
     expect(api.openLink).not.toHaveBeenCalled();
     expect(posted[0]).toMatchObject({ error: {} });
     bridge.receive(rpc('ui/open-link', { url: 'https://example.com' }, 7));
-    expect(api.openLink).toHaveBeenCalledWith('https://example.com');
+    expect(api.openLink).toHaveBeenCalledWith('https://example.com/');
+    await vi.waitFor(() => expect(posted[1]).toMatchObject({ id: 7, result: {} }));
+    api.openLink.mockResolvedValueOnce(false);
+    bridge.receive(rpc('ui/open-link', { url: 'https://example.com' }, 8));
+    await vi.waitFor(() => expect(posted[2]).toMatchObject({ id: 8, error: {} }));
   });
   it('resizes, rejects unknown methods, ignores non-RPC', () => {
     const { bridge, api, posted } = setup();

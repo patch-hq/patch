@@ -4,6 +4,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { splitActionText } from '@patch/wire';
+import { ContentLink } from './ContentLink.js';
 
 export function ActionText({ text }: { text: string }): JSX.Element {
   return (
@@ -11,7 +12,7 @@ export function ActionText({ text }: { text: string }): JSX.Element {
       {splitActionText(text).map((seg, i) => {
         if (seg.kind === 'link') {
           return (
-            <a
+            <ContentLink
               key={i}
               className="ask-human-link"
               data-testid="ask-human-link"
@@ -20,7 +21,7 @@ export function ActionText({ text }: { text: string }): JSX.Element {
               rel="noreferrer"
             >
               {seg.text}
-            </a>
+            </ContentLink>
           );
         }
         if (seg.kind === 'code') return <CopyCode key={i} code={seg.text} />;

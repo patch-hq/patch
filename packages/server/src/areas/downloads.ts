@@ -2,8 +2,6 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { RELEASE_MANIFEST, RELEASE_SIGNATURE } from '@patch/auth';
-import { processLoopLag } from '@patch/wire/loop-lag';
-import type { HealthzResponse } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
@@ -54,18 +52,6 @@ export function buildDownloadsArea(
 
   const updateControl = opts.updateControl ?? new UpdateControl({ dataDir: null });
   updateControl.setAutoUpdate(() => settings.current().autoUpdateHosts);
-
-  app.get(
-    '/api/healthz',
-    // At probe frequency the per-request log line would overwhelm structured-log search.
-    { logLevel: 'warn' },
-    async (): Promise<HealthzResponse> => ({
-      ok: true,
-      version: VERSION,
-      gitSha: GIT_SHA,
-      loopLag: processLoopLag.summary(),
-    }),
-  );
 
   // The phone cannot be paired until the app is installed. The versioned
   // filename (patch-<sha>.apk) makes each build a new URL and download name, or
@@ -222,8 +208,9 @@ export function buildDownloadsArea(
   // The host install and self-update channel: install route 1 is a shell
   // command pasted into a host with nothing on it, so there is no credential
   // to ask for. The pairing code is what gates joining the account, and that is
-  // redeemed later against an authenticated route. `install.sh` is served with
-  // this server's public URL substituted in, so the pasted one-liner takes no arguments.
+  // redeemed later against an authenticated route. `install.sh` is the release's
+  // `install-host.sh` with this server's public URL substituted in, so the pasted
+  // one-liner takes no arguments.
   for (const path of ['/api/daemon/:name', '/api/host/:name'])
     app.get<{ Params: { name: string } }>(path, { logLevel: 'warn' }, async (req, reply) => {
       const { name } = req.params;
@@ -238,7 +225,7 @@ export function buildDownloadsArea(
       if (!isScript && !manifestType && !isArtifact) {
         return reply.code(404).send({ error: 'not found' });
       }
-      const artifact = join(dir, name);
+      const artifact = join(dir, isScript ? 'install-host.sh' : name);
       if (!existsSync(artifact)) {
         return reply.code(404).send({ error: 'no such host artifact published' });
       }

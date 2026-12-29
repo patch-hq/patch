@@ -102,6 +102,23 @@ test('decideDesktopIntent: a quickReply button index sends that text', () => {
   assert.deepEqual(decideDesktopIntent(actions, { index: 5 }), { kind: 'ignore' });
 });
 
+test('a restricted run’s quick replies show as buttons, and a tap is sent as restricted', () => {
+  const actions: NotifyActionsPayload = { kind: 'message', restrictedReplies: ['Yes', 'No'] };
+  assert.deepEqual(
+    buildNotificationExtras(actions, 'darwin').actions?.map((a) => a.text),
+    ['Yes', 'No'],
+  );
+  assert.deepEqual(decideDesktopIntent(actions, { index: 1 }), {
+    kind: 'reply',
+    text: 'No',
+    restricted: true,
+  });
+  assert.deepEqual(decideDesktopIntent(actions, { replyText: 'my own words' }), {
+    kind: 'reply',
+    text: 'my own words',
+  });
+});
+
 test('decideDesktopIntent: permission button index 0/1 map to approve/deny', () => {
   const actions: NotifyActionsPayload = { kind: 'permission', requestId: 'r1' };
   assert.deepEqual(decideDesktopIntent(actions, { index: 0 }), {

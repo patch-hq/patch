@@ -39,6 +39,9 @@ export function parseTodoWriteArgs(args: unknown): TodoItem[] | null {
   return out;
 }
 
+/** Who rewrote a chat's task list from outside its agent's session. */
+export type TodoEditor = 'person' | 'agent';
+
 const STATUS_LABEL: Record<TodoItem['status'], string> = {
   pending: 'pending',
   in_progress: 'in progress',
@@ -46,15 +49,17 @@ const STATUS_LABEL: Record<TodoItem['status'], string> = {
 };
 
 /**
- * Build the note that tells the agent a surface rewrote its
- * task list (spec/02 § Task list), prefixed onto the chat's next turn. The
+ * Build the note that tells the agent its task list was rewritten from outside
+ * its session (spec/02 § Task list), prefixed onto the chat's next turn. The
  * agent's native TodoWrite state can only be written by the agent itself, so
  * this is the entire mechanism: state the list, instruct it to adopt it. Item
  * text is JSON.stringify'd so quotes/newlines can't break the numbered list.
  */
-export function buildTodoEditNote(todos: TodoItem[]): string {
-  if (todos.length === 0) return noteFor('note.todo-list-emptied');
+export function buildTodoEditNote(todos: TodoItem[], by: TodoEditor): string {
+  const who = by === 'person' ? 'The user' : 'Another agent';
+  if (todos.length === 0) return noteFor('note.todo-list-emptied', { who });
   return noteFor('note.todo-list-updated', {
+    who,
     items: todos
       .map(
         (t, i) =>

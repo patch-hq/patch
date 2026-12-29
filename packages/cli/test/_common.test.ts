@@ -2,11 +2,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import { Readable } from 'node:stream';
 
 import { buildPath } from '@patch/wire/control';
-import { errorMessage, listAccountChats, parseLimit } from '../src/commands/_common.js';
+import { errorMessage, listAccountChats, parseLimit, secretFrom } from '../src/commands/_common.js';
 import { needsPerson } from '@patch/wire';
-import { RestError } from '../src/transport/rest.js';
+import { RestClient, RestError } from '../src/transport/rest.js';
 import { UdsError } from '../src/transport/uds.js';
 
 // Single shared --limit contract across every command that accepts --limit
@@ -88,4 +90,49 @@ test('errorMessage: a needs_person refusal reads as its message, over REST and o
   const said = `needs_person: ${refusal.message}`;
   assert.equal(errorMessage(new RestError(403, refusal, 'Forbidden', true)), said);
   assert.equal(errorMessage(new UdsError(403, refusal, 'Forbidden')), said);
+});
+
+test('a secret left out of the arguments is read from stdin, and none there is an error', async () => {
+  const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+  const pipe = (text: string): void => {
+    Object.defineProperty(process, 'stdin', { value: Readable.from([text]), configurable: true });
+  };
+  try {
+    pipe(' piped-in \n');
+    assert.equal(await secretFrom(undefined, 'token'), 'piped-in');
+    pipe('');
+    await assert.rejects(secretFrom(undefined, 'token'), /no token given/);
+  } finally {
+    Object.defineProperty(process, 'stdin', stdin);
+  }
+  const write = process.stderr.write;
+  let warned = '';
+  process.stderr.write = ((s: string) => ((warned += s), true)) as typeof process.stderr.write;
+  try {
+    assert.equal(await secretFrom('flag', 'token'), 'flag');
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.match(warned, /can be read by other users/);
+});
+
+test('a redirect is an error, so a sign-in never follows one', async () => {
+  const reached: string[] = [];
+  const servers = [307, 200].map((status) =>
+    createServer((req, res) => {
+      reached.push(`${status} ${String(req.headers.authorization)}`);
+      res.writeHead(status, status === 307 ? { location: urlOf(servers[1]!) } : {}).end('{}');
+    }),
+  );
+  const urlOf = (s: Server): string =>
+    `http://127.0.0.1:${(s.address() as { port: number }).port}/taken`;
+  await Promise.all(servers.map((s) => new Promise<void>((r) => s.listen(0, '127.0.0.1', r))));
+  try {
+    const serverUrl = new URL(urlOf(servers[0]!)).origin;
+    const rest = new RestClient({ serverUrl, bearer: 'sealed' });
+    await assert.rejects(rest.post('/api/chats', {}), { status: 307 });
+    assert.deepEqual(reached, ['307 Bearer sealed']);
+  } finally {
+    for (const s of servers) s.close();
+  }
 });

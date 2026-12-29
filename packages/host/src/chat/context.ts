@@ -43,6 +43,7 @@ import type { Startup } from './startup.js';
 import type { ChatTitles } from './titles.js';
 import type { ChatTodos } from './todos.js';
 import type { ChatDecisions } from './decisions.js';
+import type { ChatPanels } from './panels.js';
 import type { ToolRuns } from './toolRuns.js';
 import type { Preflight } from './preflight.js';
 import type { SessionTurns } from './sessionTurns.js';
@@ -54,7 +55,7 @@ import type { TurnRun } from './turnRun.js';
 import type { VoiceBridge } from './voiceBridge.js';
 
 /** The host's options with the ones it defaults filled in. */
-type Defaulted = 'now' | 'generateChatId' | 'discoverMcpServers' | 'agentsControlChats';
+type Defaulted = 'now' | 'generateChatId' | 'discoverMcpServers';
 export type ChatOpts = Required<Pick<HostOptions, Defaulted>> & Omit<HostOptions, Defaulted>;
 
 /**
@@ -109,6 +110,7 @@ export interface ChatContext {
   readonly titles: ChatTitles;
   readonly todos: ChatTodos;
   readonly decisions: ChatDecisions;
+  readonly panels: ChatPanels;
   readonly toolRuns: ToolRuns;
   readonly turnControl: TurnControl<TurnRun>;
   readonly turnOrigins: TurnOrigins;
@@ -122,20 +124,21 @@ export interface ChatContext {
   listAll(): ChatState[];
   peekChat(chatId: string): ChatState | undefined;
   allChatIds(): string[];
-  stopChat(chatId: string, by: StopActor): Promise<void>;
+  stopChat(chatId: string, by: StopActor, message?: string): Promise<void>;
   harnessConfig: NonNullable<HostOptions['harnessConfig']>;
   mcpServerFor(
     chatId: string,
     model: string | undefined,
     branchId?: string,
   ): SdkRunOptions['mcpServer'];
-  chatTokenFor(chatId: string): string | undefined;
+  chatTokenFor(chatId: string, restricted: boolean): string | undefined;
   extraMcpServers(folder: string, from?: { repo: boolean }): Promise<ExtraMcpServer[]>;
-  disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined;
+  disabledTools(chatId: string): string[] | undefined;
   durableTurnFor(
     chatId: string,
     harness: HarnessId,
     localId: string | undefined,
+    restricted: boolean,
     dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'>;
   appendedPromptFor(chatId: string): AppendedPiece[];

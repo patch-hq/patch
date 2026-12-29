@@ -43,7 +43,10 @@ import {
 import type { VoiceLedger } from './voiceLedger.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { RemoteRelayError } from '../remote-relay.js';
-import { agentsControlChatsOff, formatCallReply, spokenTime } from '@patch/wire';
+import { formatCallReply, spokenTime } from '@patch/wire';
+import { Refusal } from '../control/refusal.js';
+import type { Asking } from '../permission/asking.js';
+import type { ApprovalGate } from '../permission/gate.js';
 import { theSurface } from '@patch/wire/call-model';
 import { CALL_SWITCHED_LINE } from '@patch/wire/audio';
 import { accountTimeZone } from '../accountTime.js';
@@ -106,6 +109,7 @@ export interface ChatVoiceHost {
   intake: Pick<Intake, 'sendInput'>;
   /** The approvals the chat is waiting on, and the way to answer one. */
   permissions: Pick<ChatPermissions, 'approvalsFor' | 'respond'>;
+  chatState: { get(chatId: string): { folder: string } | undefined };
 }
 
 export type MoveCallOutcome =
@@ -130,7 +134,8 @@ export interface ChatVoice {
     agentChatId: string,
     fromChatId: string,
     chat: string,
-    message?: string,
+    message: string | undefined,
+    asking: Asking,
   ): Promise<MoveCallOutcome>;
   /** The id of the one chat a name or id means to a call on `fromChatId`; rejects with a `ChatLookupError` for none or several. */
   chatNamed(fromChatId: string, chat: string): Promise<string>;
@@ -265,13 +270,10 @@ export function createChatVoice(deps: {
   endCall?: (sessionId: string) => void;
   /** Aim an open call's session at another chat. */
   retargetCall?: (sessionId: string, chatId: string) => void;
-  /**
-   * Whether the user's spoken switch from `fromChatId` may land on `chatId`: any chat, unless the
-   * call's own is restricted and its voice so driven by what that chat read (spec/07).
-   */
-  spokenReaches?: (fromChatId: string, chatId: string) => boolean;
-  /** Whether what the chat starts is restricted; the note of a switch from it is. */
-  isRestricted?: (chatId: string) => boolean;
+  /** Asks a person before a sensitive action of the call's own voice. */
+  gate?: Pick<ApprovalGate, 'withApproval' | 'run'>;
+  /** Whether what the chat starts is restricted; so are its calls' hand-offs, and the note of a switch from it. */
+  isRestricted: (chatId: string) => boolean;
   /** The direct call open on a chat, by its call id: it has no session on this host. */
   directCallOn?: (chatId: string) => string | undefined;
   /** End the app calls open on a chat, saying `goodbye` first; false when there were none. */
@@ -282,13 +284,16 @@ export function createChatVoice(deps: {
    * Ask the server to move the call on `fromChatId` to another chat, on whichever host that is; no
    * `callId` when no call is open there. Rejects with why it cannot move.
    */
-  switchCall?: (req: {
-    fromChatId: string;
-    targetChatId: string;
-    message?: string;
-    sourceChatId: string;
-    spoken?: true;
-  }) => Promise<{ callId?: string }>;
+  switchCall?: (
+    req: {
+      fromChatId: string;
+      targetChatId: string;
+      message?: string;
+      sourceChatId: string;
+      spoken?: true;
+    },
+    asking: Asking,
+  ) => Promise<{ callId?: string }>;
   /** The call an open session carries; undefined for a voice device's, which has no record. */
   callOfSession?: (sessionId: string) => string | undefined;
   /** Why a voice agent call could not open on this host now, or null. */
@@ -586,6 +591,8 @@ export function createChatVoice(deps: {
       localId,
       voicePrefix,
       fromUser: true,
+      // The voice wrote it, and may have it from what the chat read.
+      restricted: deps.isRestricted(req.chatId),
       deliverDrawn: drawn,
     });
     return { localId, rowSeq: drawn, done };
@@ -595,7 +602,10 @@ export function createChatVoice(deps: {
     startContext,
     relayInstructions: deps.relayInstructions,
 
-    waitingApprovals: (chatId) => deps.daemon.permissions.approvalsFor(chatId).map(approvalInWords),
+    waitingApprovals: (chatId) => {
+      const folder = deps.daemon.chatState.get(chatId)?.folder;
+      return deps.daemon.permissions.approvalsFor(chatId).map((ev) => approvalInWords(ev, folder));
+    },
 
     answerApproval(requestId, approve) {
       deps.daemon.permissions.respond({ requestId, decision: approve ? 'approve' : 'deny' });
@@ -745,19 +755,32 @@ export function createChatVoice(deps: {
 
     async switchChat(sessionId, fromChatId, chat, message): Promise<SwitchOutcome> {
       const callId = deps.callOfSession?.(sessionId);
-      if (callId === undefined) return switchDevice(sessionId, fromChatId, chat, message);
+      if (callId === undefined) {
+        return switchDevice(sessionId, fromChatId, chat, message).catch(refusedSwitch);
+      }
+      if (!deps.gate) throw new Error('this host cannot move a call to another chat');
       voiceAsked.set(callId, '');
       try {
-        const moved = await askToMove(null, fromChatId, chat, message);
+        const moved = await deps.gate.withApproval(fromChatId, (asking) =>
+          askToMove(null, fromChatId, chat, message, asking),
+        );
         if (!moved.open) return { ok: false, message: 'The call is over.' };
         if (!moved.outcome.ok) return moved.outcome;
         // Empty when the call left this host: the voice there starts from its own chat's context.
         return { ...moved.outcome, context: voiceAsked.get(callId) ?? '' };
+      } catch (err) {
+        return refusedSwitch(err);
       } finally {
         voiceAsked.delete(callId);
       }
     },
   };
+
+  /** A switch the person or the server refused, in words for the voice to say. */
+  function refusedSwitch(err: unknown): SwitchOutcome {
+    if (err instanceof Refusal) return { ok: false, message: err.message };
+    throw err;
+  }
 
   /** Calls whose own voice asked to move, with the arriving chat's context: its tool's answer carries it, so it is not pushed too. */
   const voiceAsked = new Map<string, string>();
@@ -772,18 +795,22 @@ export function createChatVoice(deps: {
     fromChatId: string,
     chat: string,
     message: string | undefined,
+    asking: Asking,
   ): Promise<MoveCallOutcome> {
     if (!deps.switchCall) throw new Error('this host cannot move a call to another chat');
     try {
       const target = await deps.lookup.resolve(chat, fromChatId);
       const said = message?.trim();
-      const { callId } = await deps.switchCall({
-        fromChatId,
-        targetChatId: target.chatId,
-        sourceChatId: agentChatId ?? fromChatId,
-        ...(agentChatId === null ? { spoken: true as const } : {}),
-        ...(said !== undefined && said !== '' ? { message: said } : {}),
-      });
+      const { callId } = await deps.switchCall(
+        {
+          fromChatId,
+          targetChatId: target.chatId,
+          sourceChatId: agentChatId ?? fromChatId,
+          ...(agentChatId === null ? { spoken: true as const } : {}),
+          ...(said !== undefined && said !== '' ? { message: said } : {}),
+        },
+        asking,
+      );
       if (callId === undefined) return { open: false };
       const name = target.name?.trim() || target.chatId;
       return { open: true, outcome: { ok: true, chatId: target.chatId, name } };
@@ -802,7 +829,7 @@ export function createChatVoice(deps: {
     chat: string,
     message: string | undefined,
   ): Promise<SwitchOutcome> {
-    if (!deps.isLocal || !deps.retargetCall || !deps.spokenReaches || !deps.isRestricted) {
+    if (!deps.isLocal || !deps.retargetCall || !deps.gate) {
       throw new Error('this host cannot move a call to another chat');
     }
     let target: ChatEntry;
@@ -822,19 +849,36 @@ export function createChatVoice(deps: {
         message: `"${name}" is on another computer, and a voice device's call can only move between chats on its own.`,
       };
     }
-    if (!deps.spokenReaches(fromChatId, target.chatId)) {
-      return { ok: false, message: agentsControlChatsOff('switch_chat') };
-    }
-    const context = await startContext(target.chatId);
-    deps.retargetCall(sessionId, target.chatId);
-    note(fromChatId, `Call switched to ${name}`);
-    recordArrival(
-      target.chatId,
-      { chatId: fromChatId, name: chatLabel(fromChatId) },
-      message,
-      deps.isRestricted(fromChatId),
-    );
-    return { ok: true, chatId: target.chatId, name, context };
+    const { retargetCall, isRestricted } = deps;
+    const restricted = isRestricted(fromChatId);
+    // The user may move their call anywhere by asking. A restricted chat's voice may be saying what that chat read.
+    return deps.gate.run(fromChatId, {
+      uses: restricted
+        ? [
+            {
+              action: 'chat.call',
+              subject: {
+                fromChat: fromChatId,
+                toChat: target.chatId,
+                ...(message !== undefined ? { text: message } : {}),
+              },
+            },
+          ]
+        : [],
+      value: { sessionId, fromChatId, toChatId: target.chatId, message },
+      run: async (): Promise<SwitchOutcome> => {
+        const context = await startContext(target.chatId);
+        retargetCall(sessionId, target.chatId);
+        note(fromChatId, `Call switched to ${name}`);
+        recordArrival(
+          target.chatId,
+          { chatId: fromChatId, name: chatLabel(fromChatId) },
+          message,
+          restricted,
+        );
+        return { ok: true, chatId: target.chatId, name, context };
+      },
+    });
   }
 
   /**
@@ -987,6 +1031,8 @@ export function createChatVoice(deps: {
   const callParts = new Map<string, { parts: CallCosting[]; owed: number }>();
   /** Calls whose line is written, so a late part is reported rather than given a second line. */
   const linesWritten: string[] = [];
+  /** Direct calls' reports already costed, by call and start: a device that lost the answer sends the same one again. */
+  const reported: string[] = [];
   /** Calls whose `Call started` line is written. */
   const callsAnnounced = new Set<string>();
 
@@ -1275,6 +1321,12 @@ export function createChatVoice(deps: {
     },
 
     directCallEnded(costing, callId) {
+      if (callId !== undefined) {
+        const report = `${callId}/${costing.surfaceKind}/${costing.startedAt}`;
+        if (reported.includes(report)) return;
+        reported.push(report);
+        if (reported.length > 100) reported.shift();
+      }
       settle(costing, 0, callId);
     },
 

@@ -41,6 +41,8 @@ export interface RecoveredCodexProcess {
   maxRequestId: number;
   /** Ids of app-server's own requests that a host has already answered. */
   answered: Set<number | string>;
+  /** The messages app-server was sent. */
+  given: Set<string>;
 }
 
 /**
@@ -53,6 +55,7 @@ export interface RecoveredCodexProcess {
 export function recoverCodexProcess(dir: string): RecoveredCodexProcess {
   const methodById = new Map<number | string, string>();
   const answered = new Set<number | string>();
+  const given = new Set<string>();
   let maxRequestId = 0;
   for (const line of linesOf(join(dir, RUNNER_IN))) {
     const m = parseObject(line);
@@ -60,9 +63,11 @@ export function recoverCodexProcess(dir: string): RecoveredCodexProcess {
     if (typeof m['method'] === 'string') {
       methodById.set(m['id'], m['method']);
       if (typeof m['id'] === 'number') maxRequestId = Math.max(maxRequestId, m['id']);
+      const uuid: unknown = m['params']?.clientUserMessageId;
+      if (typeof uuid === 'string') given.add(uuid);
     } else answered.add(m['id']);
   }
-  const out: RecoveredCodexProcess = { maxRequestId, answered };
+  const out: RecoveredCodexProcess = { maxRequestId, answered, given };
   for (const line of linesOf(join(dir, RUNNER_OUT))) {
     const m = parseObject(line);
     if (!m || typeof m['method'] === 'string') continue;
@@ -116,6 +121,9 @@ export class CodexClient {
   private durableGone: Promise<void> | undefined;
   get processId(): number | undefined {
     return this.child?.pid;
+  }
+  get home(): string {
+    return this.options.home;
   }
   get alive(): boolean {
     if (this.options.durable) return !this.durableExited;

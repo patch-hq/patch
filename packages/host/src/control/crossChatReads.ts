@@ -5,8 +5,8 @@ import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from '../audio/chatLookup.
 import type { CrossChatDeps } from './crossChat.js';
 import { activity, history, hostLog, listChats, peek, searchChats } from '@patch/wire/control';
 import { callerChat, callerId } from './caller.js';
-import { parse, refuse, relayFailure, type Refusal } from './errors.js';
-import type { RouteKit } from './kit.js';
+import { Refusal, parse, refuse, relayFailure } from './errors.js';
+import { serverDecides, type RouteKit } from './kit.js';
 
 const PEEK_LIMIT = 50;
 const PAGE_CAP = 200;
@@ -29,7 +29,8 @@ async function asked<T>(call: () => Promise<T>, fail: (err: unknown) => Refusal)
   }
 }
 
-const unavailable = (code: string) => (err: unknown) => refuse(502, code, err);
+const unavailable = (code: string) => (err: unknown) =>
+  err instanceof Refusal ? err : refuse(502, code, err);
 
 function peekLimit(raw: string | undefined): number {
   if (raw === undefined) return PEEK_LIMIT;
@@ -66,119 +67,143 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   };
 
   // patch_peek: the chat's entry and status, the latest slice of its record, and whether older entries exist.
-  kit.route(app, peek, async ({ params, query, req }) => {
-    const limit = peekLimit(query.limit);
-    return charged(
-      callerId(req),
-      spoken(
-        await asked(
-          () =>
-            deps.peekFromServer({
-              sourceChatId: callerId(req),
-              targetChatId: params.id,
-              limit,
-            }),
-          relayFailure,
+  kit.route(
+    app,
+    peek,
+    serverDecides(async ({ params, query, req, attempt }) => {
+      const limit = peekLimit(query.limit);
+      return charged(
+        callerId(req),
+        spoken(
+          await asked(
+            () =>
+              attempt((asking) =>
+                deps.peekFromServer(
+                  { sourceChatId: callerId(req), targetChatId: params.id, limit },
+                  asking,
+                ),
+              ),
+            relayFailure,
+          ),
         ),
-      ),
-      params.id,
-    );
-  });
+        params.id,
+      );
+    }),
+  );
 
   // patch_history: a page of the chat's record.
-  kit.route(app, history, async ({ params, query, req }) => {
-    const { id } = parse(history.params, params);
-    const q = parse(history.query, query);
-    return charged(
-      callerId(req),
-      spoken(
-        await asked(
-          () =>
-            deps.historyFromServer({
-              sourceChatId: callerId(req),
-              targetChatId: id,
-              ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
-              ...(q.limit !== undefined ? { limit: Math.min(PAGE_CAP, q.limit) } : {}),
-            }),
-          relayFailure,
+  kit.route(
+    app,
+    history,
+    serverDecides(async ({ params, query, req, attempt }) => {
+      const { id } = parse(history.params, params);
+      const q = parse(history.query, query);
+      return charged(
+        callerId(req),
+        spoken(
+          await asked(
+            () =>
+              attempt((asking) =>
+                deps.historyFromServer(
+                  {
+                    sourceChatId: callerId(req),
+                    targetChatId: id,
+                    ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
+                    ...(q.limit !== undefined ? { limit: Math.min(PAGE_CAP, q.limit) } : {}),
+                  },
+                  asking,
+                ),
+              ),
+            relayFailure,
+          ),
         ),
-      ),
-      id,
-    );
-  });
+        id,
+      );
+    }),
+  );
 
   // patch_list_chats: every host's chats, each carrying the server's status.
-  kit.route(app, listChats, async ({ query, req }) => {
-    const q = parse(listChats.query, query);
-    const listed = await asked(
-      () => deps.listAccountChats(callerId(req), q.scope),
-      unavailable('server_unreachable'),
-    );
-    const chats = listed.map(linked);
-    if (q.scope !== 'open') return spoken({ chats });
-    const wanted = (v: 'true' | 'false' | undefined): boolean | undefined =>
-      v === undefined ? undefined : v === 'true';
-    const narrowed = filterOpen(chats, { hidden: wanted(q.hidden), jobs: wanted(q.jobs) });
-    return spoken(pageOpenChats(narrowed, q.offset ?? 0, q.limit ?? OPEN_CHATS_PAGE));
-  });
+  kit.route(
+    app,
+    listChats,
+    serverDecides(async ({ query, req, attempt }) => {
+      const q = parse(listChats.query, query);
+      const listed = await asked(
+        () =>
+          q.unasked
+            ? deps.listAccountChats(callerId(req), q.scope)
+            : attempt((asking) => deps.listAccountChats(callerId(req), q.scope, asking)),
+        unavailable('server_unreachable'),
+      );
+      const chats = listed.map(linked);
+      if (q.scope !== 'open') return spoken({ chats });
+      const wanted = (v: 'true' | 'false' | undefined): boolean | undefined =>
+        v === undefined ? undefined : v === 'true';
+      const narrowed = filterOpen(chats, { hidden: wanted(q.hidden), jobs: wanted(q.jobs) });
+      return spoken(pageOpenChats(narrowed, q.offset ?? 0, q.limit ?? OPEN_CHATS_PAGE));
+    }),
+  );
 
   // patch_search_chats: the whole account, from the server's chat index.
-  kit.route(app, searchChats, async ({ query, req }) => {
-    const q = parse(searchChats.query, query);
-    const callerChatId = callerChat(req);
-    const answer = await asked(
-      () => deps.searchAccountChats(callerChatId, q.query, q.limit),
-      unavailable('search_unavailable'),
-    );
-    // The agent reads a found chat by chatId, and peek/history route to its owner themselves;
-    // naming the machine would only invite it to reason about hosts.
-    return charged(
-      callerChatId,
-      spoken({
-        ...answer,
-        results: (answer.results as Array<{ chatId: string } & Record<string, unknown>>).map(
-          ({ hostId: _hostId, ...rest }) => linked(rest),
-        ),
-      }),
-    );
-  });
+  kit.route(
+    app,
+    searchChats,
+    serverDecides(async ({ query, req, attempt }) => {
+      const q = parse(searchChats.query, query);
+      const callerChatId = callerChat(req);
+      const answer = await asked(
+        () => attempt((asking) => deps.searchAccountChats(callerChatId, q.query, q.limit, asking)),
+        unavailable('search_unavailable'),
+      );
+      // The agent reads a found chat by chatId, and peek/history route to its owner themselves;
+      // naming the machine would only invite it to reason about hosts.
+      return charged(
+        callerChatId,
+        spoken({
+          ...answer,
+          results: (answer.results as Array<{ chatId: string } & Record<string, unknown>>).map(
+            ({ hostId: _hostId, ...rest }) => linked(rest),
+          ),
+        }),
+      );
+    }),
+  );
 
   // patch_host_log: a host's daemon log, found by host or by the chat on it, read by the server.
-  kit.route(app, hostLog, async ({ query, req }) => {
-    const q = parse(hostLog.query, query);
-    const callerChatId = callerChat(req);
-    if ((q.host === undefined) === (q.chatId === undefined)) {
-      throw refuse(
-        400,
-        'invalid_input',
-        'name either a host or a chatId, not both and not neither',
+  kit.route(
+    app,
+    hostLog,
+    serverDecides(async ({ query, req, attempt }) => {
+      const q = parse(hostLog.query, query);
+      const callerChatId = callerChat(req);
+      if ((q.host === undefined) === (q.chatId === undefined)) {
+        throw refuse(
+          400,
+          'invalid_input',
+          'name either a host or a chatId, not both and not neither',
+        );
+      }
+      const target = q.host !== undefined ? { host: q.host } : { chatId: q.chatId! };
+      return await asked(
+        () => attempt((asking) => deps.getHostLog(callerChatId, target, q.lines, asking)),
+        unavailable('host_log_unavailable'),
       );
-    }
-    const target = q.host !== undefined ? { host: q.host } : { chatId: q.chatId! };
-    return await asked(
-      () => deps.getHostLog(callerChatId, target, q.lines),
-      unavailable('host_log_unavailable'),
-    );
-  });
+    }),
+  );
 
   // patch_activity: the user's own messages, gathered server-side from every host's chat logs.
-  kit.route(app, activity, async ({ query, req }) => {
-    const q = parse(activity.query, query);
-    const callerChatId = callerChat(req);
-    return spoken(
-      await asked(
-        () =>
-          deps.getActivity(
-            callerChatId,
-            q.since,
-            q.until,
-            q.messagesCursor,
-            q.limit,
-            q.includeSessions,
-            q.sessionsCursor,
-          ),
-        unavailable('activity_unavailable'),
-      ),
-    );
-  });
+  kit.route(
+    app,
+    activity,
+    serverDecides(async ({ query, req, attempt }) => {
+      const window = parse(activity.query, query);
+      const callerChatId = callerChat(req);
+      return spoken(
+        await asked(
+          () => attempt((asking) => deps.getActivity(callerChatId, window, asking)),
+          unavailable('activity_unavailable'),
+        ),
+      );
+    }),
+  );
 }

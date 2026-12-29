@@ -831,47 +831,6 @@ describe('chatStore reducer', () => {
     expect(useChatStore.getState().timelines['c1']).toBeUndefined();
   });
 
-  // A refused spawn (spec/04 § Spawn). The host's `chat.error` is fanned out
-  // to every surface under the allocated chatId, and the reducer builds a row
-  // for a chatId it has never seen — which is what left a "New chat" row in the
-  // sidebar per failed spawn, for a chat absent from GET /api/chats.
-  it('retractChat drops a refused spawn and a LATE chat.error cannot rebuild it', () => {
-    const s = useChatStore.getState();
-    // The fanned-out refusal lands first and seeds the ghost row.
-    s.applyEvent({
-      type: 'chat.error',
-      chatId: 'ghost-1',
-      error: { code: 'no_model_catalogue', message: 'no last-used model on d1' },
-      seq: -1,
-    });
-    expect(useChatStore.getState().chats['ghost-1']).toBeUndefined();
-
-    // The POST's 400 names the id to retract.
-    useChatStore.getState().retractChat('ghost-1');
-    expect(useChatStore.getState().chats['ghost-1']).toBeUndefined();
-    expect(useChatStore.getState().timelines['ghost-1']).toBeUndefined();
-
-    // The WS frame and the HTTP response race — a duplicate/late refusal for a
-    // retracted chat must not draw the row again.
-    useChatStore.getState().applyEvent({
-      type: 'chat.error',
-      chatId: 'ghost-1',
-      error: { code: 'no_model_catalogue', message: 'no last-used model on d1' },
-      seq: -1,
-    });
-    expect(useChatStore.getState().chats['ghost-1']).toBeUndefined();
-    expect(useChatStore.getState().timelines['ghost-1']).toBeUndefined();
-
-    // Retraction is scoped to the one chat: every other chat still applies.
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '~/p' });
-    expect(useChatStore.getState().chats['c2']).toBeDefined();
-  });
-
-  // A host refusal with no chat of its own (`host.update` finding no artifact)
-  // is addressed to the `pending-spawn` sentinel. It is a toast, never a chat:
-  // `ensureRow` used to draw it as a stray "New chat" in the sidebar.
   it('a chat.error for pending-spawn does not draw a chat row', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.error',
@@ -971,18 +930,6 @@ describe('chatStore reducer', () => {
     }
     expect(Object.keys(useChatStore.getState().chats)).toEqual([]);
     expect(Object.keys(useChatStore.getState().timelines)).toEqual([]);
-  });
-
-  // `_reset` clears the tombstones too — without it a chatId retracted by one
-  // test would stay ignored for the rest of the file (one jsdom window, one
-  // module instance).
-  it('retraction does not leak across a _reset', () => {
-    useChatStore.getState().retractChat('c1');
-    useChatStore.getState()._reset();
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    expect(useChatStore.getState().chats['c1']).toBeDefined();
   });
 
   it('deriveBadge maps activities correctly', () => {

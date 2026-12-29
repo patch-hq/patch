@@ -103,6 +103,7 @@ export function makeFetch(overrides: Record<string, unknown> = {}, handler?: Han
         sources: [],
       });
     }
+    if (u.endsWith('/api/permissions/allowances')) return json({ allowances: [] });
     if (u.includes('/api/auth/me')) return json(ME_PAYLOAD);
     if (u.includes('/api/web-bot-auth')) {
       return json({

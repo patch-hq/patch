@@ -12,6 +12,7 @@ import {
   createClaudeSessionStore,
   entriesSince,
   findTranscript,
+  pointBefore,
   transcriptSize,
 } from '../src/claudeSessionStore.js';
 import { encodeFolder } from '../src/history.js';
@@ -45,6 +46,61 @@ function mk() {
   };
 }
 const key = (sessionId: string) => ({ projectKey: 'p', sessionId });
+
+describe('where to reopen a conversation without the messages refused at its end', () => {
+  type Line = [uuid: string, type: string, more?: object];
+  /** Entries in a line, each under the one before. */
+  const line = (...es: Line[]) =>
+    es.map(([uuid, type, more], i) => ({
+      uuid,
+      type,
+      parentUuid: es[i - 1]?.[0] ?? null,
+      ...more,
+    }));
+  const refusal = { isApiErrorMessage: true };
+  const answered: Line[] = [
+    ['u1', 'user'],
+    ['a1', 'assistant'],
+  ];
+
+  it('is the last message before them, however many there are and whatever claude noted around them', () => {
+    const entries = line(
+      ...answered,
+      ['s1', 'system'],
+      ['u2', 'user'],
+      ['x', 'attachment'],
+      ['e2', 'assistant', refusal],
+      ['m', 'user', { isMeta: true }],
+      ['u3', 'user'],
+      ['e3', 'assistant', refusal],
+    );
+    expect(pointBefore(entries, ['u2', 'u3'])).toBe('a1');
+  });
+
+  it('is nowhere when nothing came before them', () => {
+    expect(pointBefore(line(['u1', 'user'], ['e1', 'assistant', refusal]), ['u1'])).toBeNull();
+  });
+
+  it('is not asked for when it does not end in them', () => {
+    const entries = line(...answered, ['u2', 'user'], ['a2', 'assistant']);
+    expect(pointBefore(entries, ['u2'])).toBeUndefined();
+    expect(pointBefore(entries, ['never-taken'])).toBeUndefined();
+    expect(pointBefore([], ['u2'])).toBeUndefined();
+  });
+
+  it('is not said to be nowhere when what came before them is missing', () => {
+    const [, , refused, error] = line(...answered, ['u2', 'user'], ['e2', 'assistant', refusal]);
+    expect(pointBefore([refused!, error!], ['u2'])).toBeUndefined();
+  });
+
+  it('looks past what a subagent wrote', () => {
+    const entries = [
+      ...line(...answered, ['u2', 'user'], ['e2', 'assistant', refusal]),
+      { uuid: 'side', type: 'assistant', parentUuid: null, isSidechain: true },
+    ];
+    expect(pointBefore(entries, ['u2'])).toBe('a1');
+  });
+});
 
 describe('the chat’s own conversation file', () => {
   it('lives under the chat’s own Claude config dir', () => {

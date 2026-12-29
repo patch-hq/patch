@@ -1,18 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ABORT_KILL_GRACE_MS,
   confirmRefusal,
-  linkUserConfigIntoChatDir,
   spawnClaudeInGroup,
   setFolderTrustInChatConfig,
 } from '../src/claudeSpawn.js';
@@ -155,71 +147,6 @@ describe('spawnClaudeInGroup, signalling a group that is already dying', () => {
     expect(() => p.kill('SIGKILL')).not.toThrow();
     await until(() => !alive(pid));
     expect(alive(pid)).toBe(false);
-  });
-});
-
-describe('linkUserConfigIntoChatDir', () => {
-  const mk = () => {
-    const root = mkdtempSync(join(tmpdir(), 'cfg-'));
-    const real = join(root, 'real');
-    const resume = join(root, 'claude-resume-abc');
-    mkdirSync(join(real, 'skills', 'good-copy'), { recursive: true });
-    mkdirSync(resume, { recursive: true });
-    writeFileSync(join(real, 'settings.json'), '{}');
-    return { root, real, resume };
-  };
-
-  it('links skills and settings into a chat’s config dir', () => {
-    const { real, resume } = mk();
-    linkUserConfigIntoChatDir({ CLAUDE_CONFIG_DIR: resume }, real);
-    expect(existsSync(join(resume, 'skills', 'good-copy'))).toBe(true);
-    expect(existsSync(join(resume, 'settings.json'))).toBe(true);
-    expect(existsSync(join(resume, 'agents'))).toBe(false);
-  });
-
-  it('creates the chat’s config dir when it is not there yet', () => {
-    const { root, real } = mk();
-    const fresh = join(root, 'chats', 'c2', 'claude');
-    linkUserConfigIntoChatDir({ CLAUDE_CONFIG_DIR: fresh }, real);
-    expect(existsSync(join(fresh, 'skills', 'good-copy'))).toBe(true);
-  });
-
-  it('leaves the real config dir alone', () => {
-    const { real } = mk();
-    linkUserConfigIntoChatDir({ CLAUDE_CONFIG_DIR: real }, real);
-    expect(existsSync(join(real, 'settings.json'))).toBe(true);
-    expect(lstatSync(join(real, 'settings.json')).isSymbolicLink()).toBe(false);
-  });
-
-  it('is idempotent', () => {
-    const { real, resume } = mk();
-    linkUserConfigIntoChatDir({ CLAUDE_CONFIG_DIR: resume }, real);
-    linkUserConfigIntoChatDir({ CLAUDE_CONFIG_DIR: resume }, real);
-    expect(existsSync(join(resume, 'skills'))).toBe(true);
-  });
-
-  it('spawnClaudeInGroup links before the child starts', async () => {
-    const { real, resume } = mk();
-    const prev = process.env['CLAUDE_CONFIG_DIR'];
-    process.env['CLAUDE_CONFIG_DIR'] = real;
-    try {
-      const p = spawnClaudeInGroup({
-        command: process.execPath,
-        args: [
-          '-e',
-          "console.log(require('fs').existsSync(process.env.CLAUDE_CONFIG_DIR+'/skills/good-copy'))",
-        ],
-        env: { ...process.env, CLAUDE_CONFIG_DIR: resume },
-        signal: new AbortController().signal,
-      });
-      const out = await new Promise<string>((res) =>
-        p.stdout.once('data', (d) => res(String(d).trim())),
-      );
-      expect(out).toBe('true');
-    } finally {
-      if (prev === undefined) delete process.env['CLAUDE_CONFIG_DIR'];
-      else process.env['CLAUDE_CONFIG_DIR'] = prev;
-    }
   });
 });
 

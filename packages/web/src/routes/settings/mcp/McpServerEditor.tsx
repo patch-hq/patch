@@ -9,6 +9,7 @@ import { Toggle } from '../../../components/Toggle.js';
 import { McpToken } from '../McpToken.js';
 import { Row } from '../ui.js';
 import { envToLines, joinCommandLine, parseEnvLines, splitCommandLine } from './commandLine.js';
+import { Select } from '../../../components/Select.js';
 
 type Transport = 'command' | 'url';
 
@@ -99,14 +100,14 @@ export function McpServerEditor({
       </label>
       <label className="set-field">
         <span className="set-row-title">Reached by</span>
-        <select
+        <Select
           value={transport}
           data-testid="mcp-editor-transport"
           onChange={(e) => setTransport(e.target.value as Transport)}
         >
           <option value="url">Address (remote server)</option>
           <option value="command">Command (runs on each host)</option>
-        </select>
+        </Select>
       </label>
       {transport === 'url' ? (
         <>

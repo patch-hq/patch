@@ -5,6 +5,7 @@
 // the top-level help text) is not here; entry.test.ts runs the built binary
 // for those.
 
+import './personsTerminal.js';
 import { Command, CommanderError } from 'commander';
 import { registerChatsCommands } from '../../src/commands/chats.js';
 import { registerActivityCommands } from '../../src/commands/activity.js';

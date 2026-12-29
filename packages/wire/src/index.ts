@@ -7,7 +7,7 @@ import type { LoopLagSummary } from './loop-lag.js';
 import type { CompatVerdict } from './compat-verdict.js';
 export type { LoopLagSummary } from './loop-lag.js';
 export { formatBytes } from './format-bytes.js';
-export { stripMarkdown } from './strip-markdown.js';
+export { oneLine, stripMarkdown } from './strip-markdown.js';
 export * from './archive-cancelled.js';
 export { pickHost, type NamedHost } from './pick-host.js';
 
@@ -21,14 +21,30 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * unless its `job` source says `access`, and what a restricted chat sends or schedules says `restricted`;
  * a host holds no credential and asks the server for each one as it uses it (`credential.request`)
  * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22); a search takes `folders`, `first` and `outsideProjects` (23);
- * a host keeps a chat's switched-off tools and starts a spawned chat with its parent's (`disabledTools`, 24). A peer below the minimum is
- * told to update and dropped.
+ * a host keeps a chat's switched-off tools and starts a spawned chat with its parent's (`disabledTools`, 24), and a chat a job starts, a linked chat
+ * and a moved chat too (25); a surface sends what is done on an artifact's page itself (26); a host asks the server before an agent does something sensitive, and a server answers with a card
+ * for the person (`approvalId` and `restricted` on a request made for a chat's agent, `sensitive` on its answer and on a permission
+ * request; `sensitiveActions` replaces `agentsControlChats`, which is still sent, true only under Always allow) (27); a host asks for a list of the whole
+ * account and can be answered with a card (`mayAsk`, 28); a message answers a decision card (`chat.input.answers`, 29); a host says what a file an agent names
+ * comes to on its disk, and does only that (`forAgent` on `patch.host_files.request`, 30); an app
+ * proves its device key as it connects (`auth.challenge`, 31); a host runs a job's command as the chat that wrote it
+ * (`runAs` on `job.exec_request`, 32). A peer below the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 24;
+export const WIRE_PROTOCOL_VERSION = 32;
+/** The host protocol that reads `runAs` on `job.exec_request`. An older host would run a chat's command as a person's. */
+export const COMMAND_CHAT_PROTOCOL = 32;
+/** The surface protocol that answers `auth.challenge`. An older app would drop it, so it is sent none. */
+export const DEVICE_PROOF_PROTOCOL = 31;
+/** The host protocol that settles a card from a `chat.input` that answers it. An older host would send the words as a plain message and leave the card open. */
+export const DECISION_ANSWERS_PROTOCOL = 29;
 export const MIN_HOST_PROTOCOL = 20;
 export const MIN_SERVER_PROTOCOL = 21;
 /** The host protocol from which a spawned chat is started with `disabledTools` off. An older host would drop them. */
 export const DISABLED_TOOLS_PROTOCOL = 24;
+/** The host protocol that reads `disabledTools` on `chat.spawn_request` and `chat.moved`. An older host would drop them. */
+export const START_TOOLS_OFF_PROTOCOL = 25;
+/** The host protocol from which an agent's file request can be judged by the real path. An agent is refused an older host's files. */
+export const AGENT_FILES_PROTOCOL = 30;
 /**
  * The server protocol from which a surface may send `folders`, `first` and `outsideProjects` on a search. A server below it
  * either drops them (it reads with `decodeCompat`) or refuses the whole request (one that still decodes strictly),
@@ -43,7 +59,7 @@ export const HOST_SEARCH_FIELDS_PROTOCOL = 23;
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 21;
+export const MIN_SURFACE_PROTOCOL = 26;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -225,6 +241,7 @@ export interface VersionReport {
 
 export * from './agent-return.js';
 export * from './release-repo.js';
+export * from './desktop-app.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
@@ -287,6 +304,7 @@ export * from './notification-display.js';
 export * from './line.js';
 export * from './permission-mode.js';
 export * from './turn-states.js';
+export * from './timer-ring.js';
 export * from './error-copy.js';
 export * from './audio-errors.js';
 export * from './toast-conditions.js';
@@ -306,6 +324,7 @@ export * from './job-describe.js';
 // by every surface that shows one (spec/08 § Recurrence).
 export * from './recurrence-describe.js';
 export * from './background-task.js';
+export * from './ask-pairs.js';
 export * from './goals.js';
 export * from './goal-editor.js';
 // The Manager's Threads list — which chats it shows, needs-you first (spec/14
@@ -538,7 +557,10 @@ export * from './action-text.js';
 export * from './signin-context.js';
 export * from './tts.js';
 export * from './autoJobs.js';
-export * from './agentsControlChats.js';
+export * from './lineage.js';
+export * from './sensitive/index.js';
+export * from './diff-lines.js';
+export * from './request-view.js';
 export * from './history-ledger.js';
 export * from './webhook-marks.js';
 export * from './voice-app-allowed.js';

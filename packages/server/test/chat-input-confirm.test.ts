@@ -16,12 +16,11 @@ function send(opts: {
   const sendToSurface = vi.fn();
   const deps = {
     hostLink: { send: hostSend, hostId: () => 'h1' },
-    onUserInput: vi.fn(async () => {}),
     serverQueue: { enqueue: opts.enqueue ?? (() => false), ack },
     connections: { sendToSurface },
     voiceTrustedDevices: () => [],
   } as unknown as ChatFrameDeps;
-  const handler = chatFrames(deps)['chat.input'] as (e: Input, c: unknown, l: unknown) => void;
+  const handler = chatFrames(deps)['chat.input'] as (e: Input, c: unknown, l: unknown) => unknown;
   const event = {
     type: 'chat.input',
     chatId: 'c1',
@@ -29,16 +28,16 @@ function send(opts: {
     localId: 'L1',
     ...opts.extra,
   } as Input;
-  handler(
+  const verdict = handler(
     event,
     { surfaceId: 's1', surfaceKind: opts.surfaceKind, watchedChats: new Set<string>() },
     { error: vi.fn() },
   );
   return {
+    verdict,
     ack,
     hostSend,
     sendToSurface,
-    onUserInput: deps.onUserInput as ReturnType<typeof vi.fn>,
   };
 }
 
@@ -56,9 +55,8 @@ describe('confirming a message', () => {
   });
 
   it('does not acknowledge one the host link did not take', () => {
-    const { ack, onUserInput } = send({ hostSend: () => false });
+    const { ack } = send({ hostSend: () => false });
     expect(ack).not.toHaveBeenCalled();
-    expect(onUserInput).not.toHaveBeenCalled();
   });
 
   it('refuses by name one the inbox could not write, and acknowledges nothing', () => {
@@ -91,6 +89,17 @@ describe('confirming a message', () => {
         error: expect.objectContaining({ code: 'input_not_saved' }),
       }),
     );
+  });
+
+  it('answers one sent as a change done only when it was taken, so its sender keeps the rest', () => {
+    const unwritable = (): never => {
+      throw new Error('disk full');
+    };
+    expect(send({}).verdict).toBeUndefined();
+    expect(send({ enqueue: () => true }).verdict).toBeUndefined();
+    expect(send({ hostSend: () => false }).verdict).toBe('later');
+    expect(send({ hostSend: unwritable }).verdict).toBe('later');
+    expect(send({ enqueue: unwritable }).verdict).toBe('later');
   });
 
   it('refuses by name words overheard by a screen that is not trusted', () => {

@@ -163,6 +163,24 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     }
   }
 
+  /** Ring for a timer until it is stopped (spec/16 § Timers and alarms). */
+  @ReactMethod
+  fun ringTimer(timerId: String, title: String, body: String, promise: Promise) {
+    try {
+      TimerRingNotification(ctx).show(timerId, title, body)
+      promise.resolve(null)
+    } catch (e: Throwable) {
+      promise.reject("timer_ring_failed", e.message, e)
+    }
+  }
+
+  /** The timer is not ringing any more: take its ring down. */
+  @ReactMethod
+  fun endTimerRing(timerId: String, promise: Promise) {
+    TimerRingNotification(ctx).end(timerId)
+    promise.resolve(null)
+  }
+
   /** A ring answered before this JS was listening: the call JS is to start now, or null. */
   @ReactMethod
   fun answeredRing(promise: Promise) {

@@ -21,6 +21,7 @@ import { useUiStore } from '../../../stores/uiStore.js';
 import { JobTab } from '../../../__tests__/helpers/jobTab.js';
 import { PromptTab } from '../prompt/PromptTab.js';
 import { follows, makeJob } from '@patch/client/testing';
+import { draftFromJob } from '@patch/client';
 
 // jsdom cannot lay out CodeMirror: a textarea stands in, named for the editor it replaces.
 vi.mock('@patch/editor', () => ({
@@ -258,13 +259,38 @@ describe('a saved job', () => {
 });
 
 describe('When', () => {
-  it('reads a phrase into a cron and previews it with its zone', async () => {
+  it('reads a phrase, or a cron expression, and says when it next runs', async () => {
     serve([]);
     mount('new');
     type(await screen.findByTestId('job-schedule-nl'), 'weekdays at 9am');
-    expect(screen.getByTestId('job-schedule-preview')).toHaveTextContent('Weekdays 09:00 London');
-    fireEvent.click(screen.getByTestId('job-schedule-raw-toggle'));
-    expect(screen.getByTestId('job-schedule-raw')).toHaveValue('0 9 * * 1-5');
+    expect(screen.getByTestId('job-schedule-preview')).toHaveTextContent(/^Next .* at 09:00$/);
+    expect(useJobDraftStore.getState().drafts.new?.trigger).toMatchObject({
+      expression: '0 9 * * 1-5',
+      timezone: 'Europe/London',
+    });
+    type(screen.getByTestId('job-schedule-nl'), '30 8 24 9 *');
+    expect(useJobDraftStore.getState().drafts.new?.trigger).toMatchObject({
+      expression: '30 8 24 9 *',
+    });
+  });
+
+  it('says the limits in words under the schedule, and the zone only when it is not the account’s', async () => {
+    serve([
+      makeJob({
+        id: 'j5',
+        trigger: { type: 'cron', expression: '0 * * * *', timezone: 'America/New_York' },
+        window: {
+          start: '09:00',
+          end: '17:00',
+          days: [1, 2, 3, 4, 5],
+          timezone: 'America/New_York',
+        },
+      }),
+    ]);
+    mount('j5');
+    const preview = await screen.findByTestId('job-schedule-preview');
+    expect(preview).toHaveTextContent('Monday to Friday, 09:00 to 17:00');
+    expect(preview).toHaveTextContent('America/New_York');
   });
 
   it('shows a saved schedule in words and its next fire from the server', async () => {
@@ -280,7 +306,8 @@ describe('When', () => {
     ]);
     mount('j2');
     expect(((await input('job-schedule-nl')) as HTMLInputElement).value).toBe('Mondays at 7am');
-    expect(screen.getByTestId('job-schedule-preview')).toHaveTextContent('Mon 07:00 London');
+    expect(screen.getByTestId('job-schedule-preview')).toHaveTextContent(/Next .* at 07:00/);
+    expect(next).toBeGreaterThan(0);
   });
 
   it('refuses a phrase it cannot read, and offers the AI translate', async () => {
@@ -300,7 +327,7 @@ describe('When', () => {
       }),
     );
     await waitFor(() => expect(screen.queryByText('Not a schedule I can read')).toBeNull());
-    expect(screen.getByTestId('job-schedule-raw-toggle')).toHaveTextContent('RRULE');
+    expect(useJobDraftStore.getState().drafts.new?.trigger).toMatchObject({ type: 'recurrence' });
   });
 
   it('shows the address a webhook listens on, and switches the job to a new one with a name', async () => {
@@ -352,7 +379,7 @@ describe('When', () => {
     serve([]);
     mount('new');
     expect(await screen.findByTestId('job-chat-mode')).not.toHaveTextContent('One chat per');
-    fireEvent.click(await screen.findByTestId('job-when-webhook'));
+    fireEvent.click(await screen.findByTestId('job-starts-webhook'));
     expect(screen.getByTestId('job-chat-mode')).toHaveTextContent('One chat per item');
     expect(screen.getByTestId('job-address-name')).toBeInTheDocument();
     type(screen.getByTestId('job-webhook-source'), 'todoist');
@@ -365,7 +392,7 @@ describe('When', () => {
     serve([head, follows('s', 'h', { name: 'Smoke', createdAt: 2 })]);
     mount('s');
     expect(await screen.findByTestId('job-follows')).toHaveTextContent('Step 1 of Deploy');
-    expect(screen.getByTestId('job-follows')).toHaveTextContent('On success');
+    expect(screen.getByTestId('job-follows')).toHaveTextContent('on success');
     expect(screen.queryByTestId('job-schedule-nl')).toBeNull();
   });
 });
@@ -410,7 +437,6 @@ describe('More options', () => {
     serve([
       makeJob({
         id: 'j4',
-        timeoutMinutes: 30,
         oneOff: true,
         action: {
           type: 'spawn',
@@ -423,10 +449,24 @@ describe('More options', () => {
     ]);
     mount('j4');
     const more = await screen.findByTestId('job-more');
-    expect(more).not.toHaveAttribute('open');
-    for (const chip of ['Notify off', 'Timeout 30m', 'One-off']) {
-      expect(screen.getByTestId('job-more-toggle')).toHaveTextContent(chip);
-    }
+    expect(more).toHaveAttribute('data-open', 'false');
+    expect(screen.getByTestId('job-more-toggle')).toHaveTextContent('No notification');
+    expect(screen.queryByTestId('more-body')).toBeNull();
+  });
+
+  it('says days, hours, dates and the same chat when those are set', async () => {
+    serve([
+      makeJob({
+        id: 'j6',
+        window: { start: '09:00', end: '17:00', days: [1, 2, 3, 4, 5], timezone: 'Europe/London' },
+        queueing: { mode: 'append', followActivity: true },
+        action: { type: 'continue', hostId: 'h1', folder: '/work', prompt: 'p' },
+      }),
+    ]);
+    mount('j6');
+    expect(await screen.findByTestId('job-more-toggle')).toHaveTextContent(
+      'Days, hours, same chat',
+    );
   });
 
   it('writes a toggle only when it leaves the default', async () => {
@@ -447,45 +487,86 @@ describe('More options', () => {
     });
   });
 
-  it('writes goals typed in the goal editor as action.goals; an untouched editor writes none', async () => {
-    const calls = serve([nightly]);
-    mount('j1');
-    fireEvent.click(await screen.findByTestId('job-more-toggle'));
-    expect(screen.getByTestId('goal-editor')).toBeInTheDocument();
+  it('keeps what the form no longer draws: goals, loop, the check’s time limit and a zone of its own, and sends nothing for a retired time limit', async () => {
+    const odd = makeJob({
+      id: 'j7',
+      name: 'Odd',
+      timeoutMinutes: 30,
+      trigger: { type: 'cron', expression: '0 9 * * *', timezone: 'Asia/Tokyo' },
+      window: { start: '09:00', end: '17:00', timezone: 'Asia/Tokyo' },
+      gate: { hostId: 'h1', folder: '/elsewhere', command: 'true', timeoutMs: 5000 },
+      action: {
+        type: 'spawn',
+        hostId: 'h1',
+        folder: '/work',
+        prompt: 'p',
+        loop: { every: '10m', message: 'still there?' },
+      },
+    });
+    const calls = serve([odd]);
+    mount('j7');
+    expect(await input('job-name')).toHaveValue('Odd');
     expect(screen.queryByTestId('job-editor-unsaved')).toBeNull();
-    type(screen.getByTestId('goal-text'), 'tests pass');
-    expect(screen.getByTestId('job-more-toggle')).toHaveTextContent('Goal');
+    type(screen.getByTestId('job-name'), 'Odd again');
     fireEvent.click(screen.getByTestId('job-save'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
-    const action = (sent(calls, 'PATCH')?.body as { action: { goals: { goals: unknown[] } } })
-      .action;
-    expect(action.goals.goals).toEqual([expect.objectContaining({ title: 'tests pass' })]);
+    expect(sent(calls, 'PATCH')?.body).toEqual({ name: 'Odd again' });
   });
 
-  it('refuses a goal set whose goal has no text, and says why', async () => {
+  it('a refused save opens More options at the problem and says it in its own words', async () => {
     const calls = serve([nightly]);
+    useJobDraftStore.getState().set('j1', {
+      ...draftFromJob(nightly),
+      queueing: { mode: 'queue' },
+      concurrency: 2,
+    });
     mount('j1');
-    fireEvent.click(await screen.findByTestId('job-more-toggle'));
-    fireEvent.click(screen.getByTestId('goal-add'));
-    type(screen.getAllByTestId('goal-text')[0]!, 'first');
-    fireEvent.click(screen.getByTestId('job-save'));
+    expect(screen.queryByTestId('more-body')).toBeNull();
+    fireEvent.click(await screen.findByTestId('job-save'));
+    expect(await screen.findByText(/not both/)).toBeInTheDocument();
+    expect(screen.getByTestId('more-body')).toBeInTheDocument();
     expect(sent(calls, 'PATCH')).toBeUndefined();
   });
 
-  it('opens by itself to show a problem inside it', async () => {
-    serve([nightly]);
-    mount('j1');
+  it('Same chat offers the limits for a new chat; Queue offers the limit and the key', async () => {
+    const calls = serve([
+      makeJob({
+        id: 'j8',
+        action: { type: 'continue', hostId: 'h1', folder: '/work', prompt: 'p' },
+      }),
+    ]);
+    mount('j8');
     fireEvent.click(await screen.findByTestId('job-more-toggle'));
-    type(screen.getByTestId('job-concurrency'), '2');
-    type(screen.getByTestId('job-queue-mode'), 'queue');
-    expect(screen.getByText(/not both/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('job-running-queue'));
+    type(screen.getByTestId('job-queue-limit'), '3');
+    type(screen.getByTestId('job-queue-key'), '{{payload.id}}');
+    fireEvent.click(screen.getByTestId('job-running-append'));
+    type(screen.getByTestId('job-append-idle'), '60');
+    fireEvent.click(screen.getByTestId('job-save'));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
+    expect(sent(calls, 'PATCH')?.body).toEqual({
+      queueing: { mode: 'append', followActivity: true, idleTimeoutMs: 3_600_000 },
+    });
   });
 
-  it('turns on a gate in the action’s folder', async () => {
+  it('a one-off has no active time and no overlapping runs', async () => {
+    serve([makeJob({ id: 'j9', oneOff: true })]);
+    mount('j9');
+    fireEvent.click(await screen.findByTestId('job-more-toggle'));
+    expect(screen.getByTestId('job-spawn-notify-on-complete')).toBeInTheDocument();
+    expect(screen.queryByTestId('job-days')).toBeNull();
+    expect(screen.queryByTestId('job-running')).toBeNull();
+  });
+});
+
+describe('Run: a check', () => {
+  const gateAnswer = (body: object) => (c: Call) =>
+    c.url.endsWith('/api/jobs/gate-test') ? json(body) : undefined;
+
+  it('turns on a check in the action’s folder, and saves it with the job', async () => {
     const calls = serve([nightly]);
     mount('j1');
-    fireEvent.click(await screen.findByTestId('job-more-toggle'));
-    fireEvent.click(screen.getByTestId('job-gate-on'));
+    fireEvent.click(await screen.findByTestId('job-run-check'));
     type(await screen.findByTestId('job-gate-command'), 'test -f ready');
     fireEvent.click(screen.getByTestId('job-save'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
@@ -494,11 +575,254 @@ describe('More options', () => {
     });
   });
 
-  it('refuses wake host on a webhook', async () => {
-    serve([makeJob({ id: 'j5', trigger: { type: 'webhook', address: 'a' }, wakeHost: true })]);
-    mount('j5');
-    fireEvent.click(await screen.findByTestId('job-more-toggle'));
-    expect(await screen.findByText('Wake host needs a cron schedule')).toBeInTheDocument();
+  it('Test check shows Would run with what it printed, and an edit clears it', async () => {
+    const calls = serve(
+      [nightly],
+      gateAnswer({ result: 'run', exitCode: 0, stdout: './beach.jpg\n./dog.jpg\n' }),
+    );
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-run-check'));
+    type(await screen.findByTestId('job-gate-command'), 'ls');
+    fireEvent.click(screen.getByTestId('job-gate-test'));
+    const result = await screen.findByTestId('job-gate-result');
+    expect(result).toHaveTextContent('Would run');
+    expect(result).toHaveTextContent('./beach.jpg ./dog.jpg');
+    expect(sent(calls, 'POST')?.body).toEqual({
+      gate: { hostId: 'h1', folder: '/work', command: 'ls' },
+    });
+    type(screen.getByTestId('job-gate-command'), 'ls -a');
+    await waitFor(() => expect(screen.queryByTestId('job-gate-result')).toBeNull());
+  });
+
+  it('Test check says Would skip with the reason, and Check broke with why', async () => {
+    let answer: object = {
+      result: 'skip',
+      reason: 'Nothing new',
+      exitCode: 1,
+      stdout: 'Nothing new\n',
+    };
+    serve([nightly], (c) => (c.url.endsWith('/api/jobs/gate-test') ? json(answer) : undefined));
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-run-check'));
+    type(await screen.findByTestId('job-gate-command'), 'x');
+    fireEvent.click(screen.getByTestId('job-gate-test'));
+    expect(await screen.findByTestId('job-gate-result')).toHaveTextContent('Would skipNothing new');
+    answer = {
+      result: 'broken',
+      reason: 'Exited 1 without printing why. Print a reason to skip the run.',
+      exitCode: 1,
+      stdout: '',
+    };
+    fireEvent.click(screen.getByTestId('job-gate-test'));
+    await waitFor(() =>
+      expect(screen.getByTestId('job-gate-result')).toHaveTextContent(
+        'Check broke' + 'Exited 1 without printing why. Print a reason to skip the run.',
+      ),
+    );
+    expect(screen.getByTestId('job-gate-result')).toHaveAttribute('data-state', 'broken');
+  });
+
+  it('a refusal shows the server’s own words, and a one-off that would skip says Would wait', async () => {
+    serve([nightly], (c) =>
+      c.url.endsWith('/api/jobs/gate-test')
+        ? json({ error: 'host_offline', message: 'The host is offline' }, 503)
+        : undefined,
+    );
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-run-check'));
+    type(await screen.findByTestId('job-gate-command'), 'x');
+    fireEvent.click(screen.getByTestId('job-gate-test'));
+    expect(await screen.findByTestId('job-gate-result')).toHaveTextContent('The host is offline');
+  });
+
+  it('a one-off check asks every N minutes, and its skip reads Would wait', async () => {
+    serve(
+      [],
+      gateAnswer({
+        result: 'skip',
+        reason: 'Still uploading',
+        exitCode: 1,
+        stdout: 'Still uploading',
+      }),
+    );
+    mount('new');
+    fireEvent.click(await screen.findByTestId('job-kind-oneOff'));
+    fireEvent.click(screen.getByTestId('job-once-check'));
+    type(screen.getByTestId('job-check-every'), '10');
+    expect(useJobDraftStore.getState().drafts.new?.trigger).toMatchObject({
+      expression: '*/10 * * * *',
+    });
+    type(await screen.findByTestId('job-gate-command'), 'x');
+    fireEvent.click(screen.getByTestId('job-gate-test'));
+    expect(await screen.findByTestId('job-gate-result')).toHaveTextContent(
+      'Would waitStill uploading',
+    );
+  });
+
+  it('a one-off at a set time is made from a date and a time, and a past one is refused beside its field', async () => {
+    const calls = serve([]);
+    mount('new');
+    type(await input('job-name'), 'Album');
+    type(screen.getByTestId('job-spawn-prompt'), 'make it');
+    fireEvent.click(screen.getByTestId('job-kind-oneOff'));
+    type(screen.getByTestId('job-once-date'), '2020-01-02');
+    type(screen.getByTestId('job-once-at'), '09:00');
+    fireEvent.click(screen.getByTestId('job-save'));
+    expect(await screen.findByText('That time has passed')).toBeInTheDocument();
+    expect(sent(calls, 'POST')).toBeUndefined();
+    const soon = new Date(Date.now() + 10 * 86_400_000);
+    const day = soon.toISOString().slice(0, 10);
+    type(screen.getByTestId('job-once-date'), day);
+    fireEvent.click(screen.getByTestId('job-save'));
+    await waitFor(() => expect(sent(calls, 'POST')).toBeDefined());
+    expect(sent(calls, 'POST')?.body).toMatchObject({
+      oneOff: true,
+      trigger: {
+        type: 'cron',
+        expression: `0 9 ${soon.getUTCDate()} ${soon.getUTCMonth() + 1} *`,
+      },
+    });
+  });
+});
+
+describe('Insert value and the prompt box', () => {
+  const stdout = (c: Call) =>
+    c.url.endsWith('/api/jobs/gate-test')
+      ? json({ result: 'run', exitCode: 0, stdout: './beach.jpg\n./dog.jpg\n' })
+      : undefined;
+
+  it('lists the values with live samples, moves with the arrow keys, inserts at the cursor and hands focus back', async () => {
+    serve([nightly], stdout);
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-run-check'));
+    type(await screen.findByTestId('job-gate-command'), 'x');
+    fireEvent.click(screen.getByTestId('job-gate-test'));
+    await screen.findByTestId('job-gate-result');
+    const area = screen.getByTestId('job-spawn-prompt') as HTMLTextAreaElement;
+    area.focus();
+    area.setSelectionRange(2, 2);
+    fireEvent.select(area);
+    fireEvent.click(screen.getByTestId('job-spawn-prompt-insert'));
+    const menu = await screen.findByTestId('job-spawn-prompt-menu');
+    expect(menu).toHaveTextContent('Everything it printed');
+    expect(menu).toHaveTextContent('./beach.jpg ./dog.jpg');
+    expect(menu).toHaveTextContent('{{gate.verdict}}');
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    fireEvent.keyDown(menu, { key: 'Enter' });
+    expect(area.value).toBe('go{{gate.verdict}}');
+    expect(screen.queryByTestId('job-spawn-prompt-menu')).toBeNull();
+    expect(area.selectionStart).toBe('go{{gate.verdict}}'.length);
+    expect(document.activeElement).toBe(area);
+  });
+
+  it('typing narrows the list, Escape closes it and the cursor stays', async () => {
+    serve([nightly]);
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-spawn-prompt-insert'));
+    const menu = await screen.findByTestId('job-spawn-prompt-menu');
+    expect(menu).toHaveTextContent('When it ran');
+    fireEvent.keyDown(menu, { key: 'z' });
+    fireEvent.keyDown(menu, { key: 'z' });
+    expect(menu).toHaveTextContent('No match');
+    fireEvent.keyDown(menu, { key: 'Backspace' });
+    fireEvent.keyDown(menu, { key: 'Backspace' });
+    fireEvent.keyDown(menu, { key: 'n' });
+    fireEvent.keyDown(menu, { key: 'o' });
+    fireEvent.keyDown(menu, { key: 'w' });
+    expect(menu.querySelectorAll('[data-testid="job-spawn-prompt-item"]')).toHaveLength(1);
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByTestId('job-spawn-prompt-menu')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId('job-spawn-prompt'));
+  });
+
+  it('"Skip the line if it is empty" wraps the value in a section on its own lines', async () => {
+    serve([nightly]);
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-spawn-prompt-insert'));
+    fireEvent.click(await screen.findByTestId('job-spawn-prompt-skip'));
+    fireEvent.click(screen.getByText('When it ran'));
+    expect((screen.getByTestId('job-spawn-prompt') as HTMLTextAreaElement).value).toBe(
+      '{{#now}}\ngo{{now}}\n{{/now}}',
+    );
+  });
+
+  it('a webhook job offers the fields of its last request', async () => {
+    serve([makeJob({ id: 'jh', trigger: { type: 'webhook', address: 'gh' } })], (c) =>
+      c.url.includes('/webhooks')
+        ? json({
+            webhooks: [],
+            last: {
+              received: {
+                at: Date.UTC(2026, 11, 28, 12, 48),
+                method: 'POST',
+                headers: {},
+                body: JSON.stringify({ event_data: { content: 'Book the boiler service' } }),
+              },
+            },
+          })
+        : undefined,
+    );
+    mount('jh');
+    fireEvent.click(await screen.findByTestId('job-spawn-prompt-insert'));
+    const menu = await screen.findByTestId('job-spawn-prompt-menu');
+    await waitFor(() => expect(menu).toHaveTextContent('Book the boiler service'));
+    expect(menu).toHaveTextContent('{{payload.event_data.content}}');
+  });
+
+  it('draws values as chips, an unknown name in red with the nearest real one under the box', async () => {
+    serve([nightly]);
+    mount('j1');
+    const area = await screen.findByTestId('job-spawn-prompt');
+    type(area, 'Say:\n{{now}}');
+    expect(document.querySelectorAll('.pe-chip:not(.bad)')).toHaveLength(1);
+    expect(screen.queryByTestId('job-spawn-prompt-unknown')).toBeNull();
+    type(area, 'Say:\n{{nwo}}');
+    expect(document.querySelectorAll('.pe-chip.bad')).toHaveLength(1);
+    expect(screen.getByTestId('job-spawn-prompt-unknown')).toHaveTextContent(
+      '{{nwo}} is not a value this job has. Did you mean {{now}}?',
+    );
+  });
+
+  it('Preview fills the values in and marks them', async () => {
+    serve([nightly]);
+    mount('j1');
+    type(await screen.findByTestId('job-spawn-prompt'), 'It is {{now}}.');
+    fireEvent.click(screen.getByTestId('job-spawn-prompt-preview-tab'));
+    const filled = await screen.findByTestId('pe-filled');
+    expect(filled.textContent).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(screen.getByTestId('job-spawn-prompt-preview')).not.toHaveTextContent('{{now}}');
+  });
+});
+
+describe('fixes', () => {
+  it('Run now says it was started, and a refusal shows the server’s words', async () => {
+    serve([nightly], (c) =>
+      c.url.endsWith('/api/jobs/j1/run') ? json({ status: 'sent', fireId: 'f1' }) : undefined,
+    );
+    mount('j1');
+    fireEvent.click(await screen.findByTestId('job-run-now'));
+    expect(await screen.findByTestId('job-run-started')).toHaveTextContent('Started');
+  });
+
+  it('an existing chat is picked by name, not by id', async () => {
+    useChatStore.setState({
+      chats: {
+        c1: {
+          chatId: 'c1',
+          hostId: 'h1',
+          folder: '/work',
+          lastUpdated: 1,
+          name: 'Culture digest',
+        } as never,
+        c2: { chatId: 'c2', hostId: 'h1', folder: '/work', lastUpdated: 2 } as never,
+      },
+    });
+    serve([makeJob({ id: 'jm', action: { type: 'message', chatId: 'c1', prompt: 'hi' } })]);
+    mount('jm');
+    const pick = (await screen.findByTestId('job-message-chat')) as HTMLSelectElement;
+    const names = [...pick.options].map((o) => o.text);
+    expect(names).toContain('Culture digest (work)');
+    expect(names.join(' ')).not.toMatch(/\bc[12]\b/);
   });
 });
 
@@ -530,7 +854,7 @@ describe('the prompt tab', () => {
   it('opens from the editor’s prompt box', async () => {
     serve([nightly]);
     mount('j1');
-    fireEvent.click(await screen.findByTestId('job-prompt-expand'));
+    fireEvent.click(await screen.findByTestId('job-spawn-prompt-expand'));
     expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'jobPrompt', jobId: 'j1' });
   });
 });

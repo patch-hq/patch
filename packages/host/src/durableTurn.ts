@@ -14,7 +14,8 @@
 //   - the SDK's `initialize` request is not forwarded (claude was initialised
 //     by the first host and would refuse a second); the original answer, kept
 //     in `out.jsonl`, is handed back under the new request id;
-//   - the prompt the SDK writes is dropped — claude already has it;
+//   - a claude the previous host went before initialising is initialised now, and
+//     `in.jsonl` says which messages it was given, so the rest are given to it;
 //   - everything claude has said is read again from the start of `out.jsonl`,
 //     so the SDK and `oneShotRun` rebuild their per-turn state (tool names,
 //     limit events), and `oneShotRun` skips the envelopes the previous host had already
@@ -31,7 +32,6 @@ import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk';
-import { linkUserConfigIntoChatDir } from './claudeSpawn.js';
 import { isDetachingDurableTurns } from './liveTurns.js';
 import { SessionRunner, type SessionRunnerHandlers } from './providers/sessionRunner.js';
 import { RUNNER_IN, RUNNER_OUT, type RunnerExit } from './turnRunner.js';
@@ -80,11 +80,14 @@ export class ClaudeRunner {
   readonly dir: string;
   readonly runner: SessionRunner;
   private readonly skipUntil: Consumed | null;
+  /** What an earlier host said to claude, on a reattach. */
+  readonly said: AttachState | undefined;
 
   constructor(private readonly req: DurableTurnRequest) {
     this.chatId = req.chatId;
     this.runner = new SessionRunner(req, 'claude');
     this.dir = this.runner.dir;
+    this.said = req.attach ? readAttachState(this.dir) : undefined;
     this.skipUntil = req.attach ? (req.attach.consumed ?? null) : null;
   }
 
@@ -117,8 +120,7 @@ export class ClaudeRunner {
 
   /** The SDK's `spawnClaudeCodeProcess`. */
   spawn = (opts: SpawnOptions): SpawnedProcess => {
-    linkUserConfigIntoChatDir(opts.env);
-    const proc = new RunnerProcess(this, this.req.attach ? 'attach' : 'fresh');
+    const proc = new RunnerProcess(this);
     if (this.req.attach) this.runner.attach(proc.handlers());
     else
       this.runner.start(
@@ -192,6 +194,8 @@ export interface AttachState {
   initHooks: HookConfig;
   /** Control requests from claude that a host has already answered. */
   answered: Set<string>;
+  /** The messages claude was given. */
+  given: Set<string>;
 }
 
 function parseLine(line: string): Record<string, unknown> | undefined {
@@ -203,13 +207,14 @@ function parseLine(line: string): Record<string, unknown> | undefined {
   }
 }
 
-/** Read what was said TO claude: its initialisation, and every answer it was given. */
+/** Read what was said TO claude: its initialisation, its messages, and every answer it was given. */
 export function readAttachState(dir: string): AttachState {
   const path = join(dir, RUNNER_IN);
   const state: AttachState = {
     initRequestId: undefined,
     initHooks: null,
     answered: new Set(),
+    given: new Set(),
   };
   if (!existsSync(path)) return state;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -225,7 +230,7 @@ export function readAttachState(dir: string): AttachState {
     } else if (m['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') state.answered.add(id);
-    }
+    } else if (m['type'] === 'user' && typeof m['uuid'] === 'string') state.given.add(m['uuid']);
   }
   return state;
 }
@@ -298,16 +303,14 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   private initAnswered = false;
   /** On reattach what the runner says waits here until the SDK has sent its `initialize`. */
   private held: Array<() => void> | undefined;
+  /** Set when claude is already initialised; one whose host went before that is spoken to as if just started. */
   private readonly attach: AttachState | undefined;
 
-  constructor(
-    private readonly turn: ClaudeRunner,
-    private readonly mode: 'fresh' | 'attach',
-  ) {
+  constructor(private readonly turn: ClaudeRunner) {
     super();
-    if (mode === 'attach') {
+    if (turn.said?.initRequestId !== undefined) {
       this.held = [];
-      this.attach = readAttachState(turn.dir);
+      this.attach = turn.said;
     }
     this.stdout = new Readable({ read() {} });
     this.stdin = new Writable({
@@ -349,7 +352,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   // ---- stdin: what the SDK says to claude ----
 
   private onInput(line: string): void {
-    if (this.mode === 'fresh') {
+    if (this.attach === undefined) {
       this.send(line);
       return;
     }
@@ -361,7 +364,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
         // start, the stream carries it; read from where the previous host settled, it is
         // fetched from the head of the output, where it must already be.
         this.initRequestId = r.request_id;
-        this.hookMap = mapHookIds(this.attach?.initHooks ?? null, r.request.hooks ?? null);
+        this.hookMap = mapHookIds(this.attach.initHooks, r.request.hooks ?? null);
         if (this.turn.runner.resumedFrom > 0) {
           const stored = readInitializeResponse(this.turn.dir);
           if (stored === undefined)
@@ -376,7 +379,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
       this.issued.add(r.request_id);
     } else if (m?.['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
-      if (typeof id === 'string') this.attach?.answered.add(id);
+      if (typeof id === 'string') this.attach.answered.add(id);
     }
     this.send(line);
   }
@@ -396,7 +399,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   }
 
   private onOutput(line: string, end: number): void {
-    if (this.mode === 'attach') {
+    if (this.attach !== undefined) {
       const m = parseLine(line);
       if (m?.['type'] === 'control_response') {
         const resp = (m as unknown as ControlResponseLine).response;
@@ -412,7 +415,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
       }
       if (m?.['type'] === 'control_request') {
         const r = m as unknown as ControlRequestLine;
-        if (this.attach?.answered.has(r.request_id)) return;
+        if (this.attach.answered.has(r.request_id)) return;
         if (r.request?.subtype === 'hook_callback' && r.request.callback_id !== undefined) {
           const to = this.hookMap.get(r.request.callback_id);
           if (to === undefined) {
@@ -426,7 +429,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
                 response: { subtype: 'success', request_id: r.request_id, response: {} },
               }),
             );
-            this.attach?.answered.add(r.request_id);
+            this.attach.answered.add(r.request_id);
             return;
           }
           this.push(JSON.stringify({ ...r, request: { ...r.request, callback_id: to } }), end);

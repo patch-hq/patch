@@ -464,13 +464,13 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
         'n-deeplink',
         {
           chatId: 'c3',
-          deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
+          deepLink: 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
         },
         { title: 'Patch', body: 'Leave in 6 minutes — the route is in Citymapper.' },
       ),
     );
     renderRN(<RootLayout />);
-    const url = 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58';
+    const url = 'https://citymapper.com/directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58';
     expect(confirm).toHaveBeenCalledWith('Open this link?', 'Open', url);
     await vi.waitFor(() => expect(__getOpenedUrls()).toEqual([url]));
     expect(routerMock.navigate).not.toHaveBeenCalled();
@@ -533,9 +533,7 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
 
   // spec/11 § Mobile updates: a push never supplies a download, so a forged one installs nothing.
   it('tapping an app-update notification opens Updates and downloads nothing', async () => {
-    const IntentLauncher = await import('./stubs/expo-intent-launcher');
     const FileSystem = await import('./stubs/expo-file-system');
-    IntentLauncher.__started.length = 0;
     FileSystem.__downloads.length = 0;
     __setLastNotificationResponse(
       notificationResponse('n-update', {
@@ -548,7 +546,6 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
     expect(routerMock.navigate).toHaveBeenCalledWith('/settings/updates');
     await flush();
     expect(FileSystem.__downloads).toEqual([]);
-    expect(IntentLauncher.__started).toEqual([]);
   });
 });
 

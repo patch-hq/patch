@@ -45,7 +45,9 @@ describe('a user Stop', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     const other = await daemon.spawner.spawn({ folder });
     daemon.wakes.schedule(chatId, { in: '1h', message: 'check again' });
-    daemon.watches.start(chatId, { command: 'sleep 30', description: 'slow', timeoutSec: 600 });
+    await daemon.watches
+      .prepare(chatId, { command: 'sleep 30', description: 'slow', timeoutSec: 600 })
+      .run();
     const turn = daemon.intake.sendInput({ chatId, message: 'work', localId: 'A' });
     const otherTurn = daemon.intake.sendInput({ chatId: other, message: 'work', localId: 'B' });
     await settle();

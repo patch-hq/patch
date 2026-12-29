@@ -40,15 +40,28 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteGenericInterface } from 'fastify';
 import type { Logger } from 'pino';
-import { CaptureError, type CaptureStore } from '../captures.js';
-import { PatchPadRequestEvent, type PadView, type WireEvent } from '@patch/wire';
+import type { CaptureStore } from '../captures.js';
+import { cspHeader } from '@patch/wire/app-csp';
+import {
+  inLineage,
+  lineageOf,
+  PatchPadRequestEvent,
+  type PadView,
+  type WireEvent,
+} from '@patch/wire';
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { createLinks, LINK_REFUSAL_TEXT, type LinkRefusal, type LinkScope } from '../links.js';
+import {
+  createLinks,
+  LINK_REFUSAL_TEXT,
+  withoutLinks,
+  type LinkRefusal,
+  type LinkScope,
+} from '../links.js';
 import { wantsHtml } from '../signin-page.js';
 import { batchMessage, type PicturePlan } from './format.js';
-import { renderChangePictures, renderThumbnails } from './pictures.js';
+import { DrawingQueue, renderChangePictures, renderThumbnails } from './pictures.js';
 import { ScreensError, screensFor, type Screen } from './screens.js';
 import {
   PadError,
@@ -61,6 +74,7 @@ import {
   type Device,
   type PadRecord,
 } from './store.js';
+import { isPerson, type AuthedCaller } from '../caller/caller.js';
 import { authed, refuseUnsigned } from '../http/authed.js';
 import { serveContent } from '../http/content.js';
 import { localOrigin } from '../http/local-origin.js';
@@ -130,6 +144,7 @@ function safeRel(rel: string): string {
 const EDITOR_ASSETS = [
   'editor.html',
   'shared.html',
+  'shared.js',
   'editor.js',
   'editor.css',
   'marks.css',
@@ -167,10 +182,20 @@ function fromOwnPage(req: FastifyRequest): boolean {
 }
 
 /**
- * Trusted, so it runs in the app's origin: no sandbox. `frame-src` keeps the
- * frame these pages hold a design in on this server's pages: a design that
- * sends its own frame elsewhere is refused by the browser.
+ * What Patch's own Pad pages may load: this server's files and nothing inline. `frame-src` also
+ * keeps the frame a design is held in on this server's pages: a design that sends its own frame
+ * elsewhere is refused by the browser. The desktop app frames the editor from its own scheme.
  */
+const EDITOR_CSP = cspHeader({
+  'default-src': ["'self'"],
+  'style-src': ["'self'", "'unsafe-inline'"],
+  'object-src': ["'none'"],
+  'base-uri': ["'none'"],
+  'form-action': ["'none'"],
+  'frame-ancestors': ["'self'", 'patch:'],
+});
+
+/** Trusted, so it runs in the app's origin: no sandbox. */
 function sendEditorAsset(reply: FastifyReply, name: EditorAsset): FastifyReply {
   if (!EDITOR_ASSETS.includes(name)) throw new PadError(404, `no editor file ${name}`);
   return (
@@ -178,7 +203,7 @@ function sendEditorAsset(reply: FastifyReply, name: EditorAsset): FastifyReply {
       .code(200)
       .header('content-type', TYPES[extname(name)] as string)
       .header('x-content-type-options', 'nosniff')
-      .header('content-security-policy', "frame-src 'self'")
+      .header('content-security-policy', EDITOR_CSP)
       // The design it frames must not learn this page's address, whose link can write.
       .header('referrer-policy', 'no-referrer')
       .header('cache-control', 'no-store')
@@ -200,7 +225,7 @@ function frameHalf(): string {
 }
 
 /** A file from a Pad's own folder: agent-written, so sandboxed, and a design page gets its frame half. */
-function sendPadFile(reply: FastifyReply, root: string, rel: string): FastifyReply {
+function sendPadFile(reply: FastifyReply, root: string, rel: string): Promise<FastifyReply> {
   const f = serveFileUnder(root, rel);
   return serveContent(reply, {
     body: f.type.startsWith('text/html')
@@ -225,13 +250,7 @@ function serveFileUnder(root: string, rel: string): { type: string; body: Buffer
   };
 }
 
-export interface PadService {
-  unsub: () => void;
-  /** Send every Pad of this chat that has pending changes, as the Pad's Send does. Failures are logged, never thrown. */
-  sendPendingFor: (chatId: string) => Promise<void>;
-}
-
-export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): PadService {
+export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): void {
   const store = new PadStore(deps.padsDir);
   const links = createLinks(deps.linkSecret);
   /** A link's address is the same for a whole window of `ttlMs`, so a surface
@@ -314,11 +333,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   }
 
   /** A Pad as its agent is told of it. The editor address only reads: what is posted through
-   * the other one reaches the chat as the user's turn, so only a signed-in surface has it. */
+   * the other one reaches the chat as the user's turn, so only an app a person drives has it. */
   const agentView = (pad: PadRecord): PadView => ({
     ...view(pad),
     frameUrl: `${linkBase(pad, 'read', windowEnd(EDITOR_TTL_MS))}/`,
   });
+  const viewFor = (caller: AuthedCaller, pad: PadRecord): PadView =>
+    isPerson(caller) ? view(pad) : agentView(pad);
 
   /** Replace (or add to) a Pad's files. `replace` removes what is not in `files`. */
   function writeFiles(id: string, files: FileInput[], replace: boolean): void {
@@ -349,14 +370,22 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   /**
    * Draw the card thumbnails in the background. Not awaited — a create must not
    * wait on a browser — but never silent: a failure is logged and recorded on
-   * the Pad, where the Pads page shows it.
+   * the Pad, where the Pads page shows it. However often a Pad waiting its turn
+   * changes, it is drawn once, as it then is.
    */
+  const thumbs = new DrawingQueue();
+  app.addHook('onClose', () => thumbs.close());
+  const awaitingThumbs = new Set<string>();
   function refreshThumbs(id: string): void {
-    void (async () => {
+    if (awaitingThumbs.has(id)) return;
+    awaitingThumbs.add(id);
+    void thumbs.add(async (open) => {
+      awaitingThumbs.delete(id);
       try {
         const pad = store.mustGet(id);
         const screens = screensOf(id).slice(0, MAX_THUMBS);
         await renderThumbnails({
+          open,
           device: pad.device,
           filesUrl: filesUrl(id),
           items: screens.map((s) => ({
@@ -379,7 +408,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           /* pad deleted meanwhile */
         }
       }
-    })();
+    });
   }
 
   /** Write captured single-file screens, listing them in pad.json after what is there. */
@@ -413,7 +442,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       const used = new Set(entries.map((e) => e.id ?? slugify(e.name)));
       let sid = slugify(s.name);
       for (let i = 2; used.has(sid); i++) sid = `${slugify(s.name)}-${i}`;
-      writeFileSync(join(root, file), s.html);
+      writeFileSync(join(root, file), withoutLinks(s.html));
       entries.push({
         id: sid,
         name: s.name.trim(),
@@ -499,7 +528,12 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     }
   }
 
-  async function sendBatch(id: string, origin: string, batchId?: string): Promise<Batch> {
+  async function sendBatch(
+    id: string,
+    origin: string,
+    by: 'user' | 'agent',
+    batchId?: string,
+  ): Promise<Batch> {
     const already = batchId && store.mustGet(id).batches.find((b) => b.id === batchId);
     if (already) return already;
     if (sending.has(id)) throw new PadError(409, 'a send for this pad is already in progress');
@@ -540,7 +574,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
             }
           : { n: p.n, problem: p.problem ?? 'none was drawn' },
       );
-      await deliver(pad, batchMessage({ pad, changes: ordered, screens, pictures: plan }));
+      await deliver(pad, batchMessage({ pad, by, changes: ordered, screens, pictures: plan }));
       return store.commitBatch(id, batch);
     } finally {
       sending.delete(id);
@@ -556,6 +590,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   }
 
   const originOf = (req: FastifyRequest): string => {
+    // The app on this machine asks by a door of its own, which closes with it (spec/10 § Local credentials).
+    if (req.peer.here && app.server.address() instanceof Object) return localOrigin(app);
     const proto =
       (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() ??
       req.protocol;
@@ -572,8 +608,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
 
   app.get(
     '/api/pads',
-    authed(deps.registry, async () => {
-      return { pads: store.list().map(view) };
+    authed(deps.registry, async (_req, _reply, caller) => {
+      return { pads: store.list().map((pad) => viewFor(caller, pad)) };
     }),
   );
 
@@ -608,7 +644,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   app.post(
     '/api/pads',
     big<{ Body: Record<string, any> }>(),
-    authed<{ Body: Record<string, any> }>(deps.registry, async (req, reply) => {
+    authed<{ Body: Record<string, any> }>(deps.registry, async (req, reply, caller) => {
       try {
         const b = req.body ?? {};
         if (!(await deps.roster.get(String(b['chatId'] ?? '')))) {
@@ -627,7 +663,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
             ) {
               throw new PadError(409, `a different pad already has the id "${chosen}"`);
             }
-            return view(held);
+            return viewFor(caller, held);
           }
         }
         const captured = Array.isArray(b['screens']) ? b['screens'] : [];
@@ -652,7 +688,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           throw err;
         }
         refreshThumbs(pad.id);
-        return view(store.mustGet(pad.id));
+        return viewFor(caller, store.mustGet(pad.id));
       } catch (err) {
         return fail(reply, err);
       }
@@ -665,14 +701,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     big<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(),
     authed<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(
       deps.registry,
-      async (req, reply) => {
+      async (req, reply, caller) => {
         try {
           store.mustGet(req.params.id);
           addCaptured(req.params.id, req.body?.screens ?? []);
           screensOf(req.params.id);
           store.touchFiles(req.params.id);
           refreshThumbs(req.params.id);
-          return view(store.mustGet(req.params.id));
+          return viewFor(caller, store.mustGet(req.params.id));
         } catch (err) {
           return fail(reply, err);
         }
@@ -682,9 +718,9 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
 
   app.get(
     '/api/pads/:id',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, caller) => {
       try {
-        return view(store.mustGet(req.params.id));
+        return viewFor(caller, store.mustGet(req.params.id));
       } catch (err) {
         return fail(reply, err);
       }
@@ -696,7 +732,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     authed<{
       Params: { id: string };
       Body: { name?: string; device?: Device; share?: string; rotate?: boolean };
-    }>(deps.registry, async (req, reply) => {
+    }>(deps.registry, async (req, reply, caller) => {
       try {
         const pad = store.mustGet(req.params.id);
         if (typeof req.body?.name === 'string' && req.body.name.trim())
@@ -719,7 +755,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           }
         }
         store.save(pad);
-        return view(pad);
+        return viewFor(caller, pad);
       } catch (err) {
         return fail(reply, err);
       }
@@ -734,7 +770,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       deps.registry,
       async (req, reply) => {
         try {
-          return await sendBatch(req.params.id, originOf(req), deviceId(req.body?.id));
+          return await sendBatch(req.params.id, originOf(req), 'user', deviceId(req.body?.id));
         } catch (err) {
           return fail(reply, err);
         }
@@ -835,6 +871,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     'queue.js',
     'pad-view.js',
     'frame-link.js',
+    'shared.js',
     'icon.svg',
   ] as const) {
     app.get(
@@ -950,7 +987,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
   // ------------------------------------------------ 3. agent tools (link) --
 
-  const unsub = deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
+  deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
     if (event.type !== 'patch.pad.request') return;
     const reply = (
       ok: boolean,
@@ -1012,6 +1049,20 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       );
     }
     return pad;
+  }
+
+  /** The newest screen captured for this chat or one in its lineage. */
+  async function captureFor(chatId: string, surface?: 'web' | 'phone') {
+    const own = await deps.roster.get(chatId);
+    for (const meta of deps.captures.list()) {
+      if (surface !== undefined && meta.surface !== surface) continue;
+      const row = meta.chatId === undefined ? undefined : await deps.roster.get(meta.chatId);
+      if (own && row && inLineage(lineageOf(own), lineageOf(row))) return deps.captures.read(meta);
+    }
+    throw new PadError(
+      404,
+      `no ${surface ? `${surface} ` : ''}capture for this chat yet: ask the user to open this chat, run "Capture this screen" in Patch (web: ⌘⇧K; phone: shake it) and try again`,
+    );
   }
 
   async function handleAgentOp(req: PatchPadRequestEvent): Promise<unknown> {
@@ -1092,18 +1143,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       case 'collect':
         return collect(owned(req.padId, req.chatId));
       case 'capture':
-        try {
-          return deps.captures.latest(req.surface);
-        } catch (err) {
-          if (err instanceof CaptureError) throw new PadError(404, err.message);
-          throw err;
-        }
+        return captureFor(req.chatId, req.surface);
     }
   }
 
   /**
-   * The agent's Send: the same batch the editor's Send button makes, delivered
-   * into the owning chat as the same [Pad] message. Nothing pending sends
+   * The agent takes the batch the editor's Send button would make. It arrives
+   * as a [Pad] message that says the user did not send it. Nothing pending sends
    * nothing and says so. A batch already waiting on a reply is left as it is;
    * the new one queues behind it, as a second Send from the editor would.
    */
@@ -1124,7 +1170,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       );
     }
     const unanswered = pad.batches.filter((b) => b.status === 'sent').length;
-    const batch = await sendBatch(pad.id, origin);
+    const batch = await sendBatch(pad.id, origin, 'agent');
     const n = batch.changeIds.length;
     const lines = [
       `sent ${count(n, 'change')} on "${pad.name}" to this chat as a [Pad] message with a picture of each; it arrives as your next message. Act on it, then patch_pad_update and patch_pad_reply.`,
@@ -1141,26 +1187,6 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       message: lines.join(' '),
     };
   }
-
-  /**
-   * A message from the user is the moment every change they have made in this
-   * chat's Pads goes through, so none sits unsent behind a forgotten Send.
-   */
-  async function sendPendingFor(chatId: string): Promise<void> {
-    for (const pad of store.list()) {
-      if (pad.chatId !== chatId || !pad.changes.some((c) => c.status === 'pending')) continue;
-      try {
-        await collect(pad);
-      } catch (err) {
-        log.error(
-          { chatId, padId: pad.id, err: (err as Error).message },
-          'could not send pending pad changes',
-        );
-      }
-    }
-  }
-
-  return { unsub, sendPendingFor };
 }
 
 const BLANK_PAGE =

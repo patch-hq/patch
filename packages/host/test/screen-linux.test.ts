@@ -25,6 +25,7 @@ const logger = {
 } as unknown as Logger;
 const guardInput = vi.fn(async (post: () => Promise<unknown>) => post());
 const guard: InputGuard = {
+  patch: false,
   step: vi.fn(async () => undefined),
   input: guardInput as InputGuard['input'],
   release: (async (post: () => Promise<unknown>) => post()) as InputGuard['release'],
@@ -66,6 +67,7 @@ function fakeBus(
 function deps(over: Partial<LinuxDeps>): Partial<LinuxDeps> {
   return {
     now: () => 1_000_000,
+    programOf: () => undefined,
     sleep: async () => undefined,
     humanDelay: async () => undefined,
     ...over,
@@ -153,7 +155,7 @@ describe('X11', () => {
       deps: deps({ run }),
     });
     await d.keys(['Meta+c', 'Enter'], guard);
-    expect(calls).toEqual([
+    expect(calls.filter(([, what]) => what === 'key')).toEqual([
       ['xdotool', 'key', '--', 'super+c'],
       ['xdotool', 'key', '--', 'Return'],
     ]);
@@ -448,7 +450,7 @@ describe('AT-SPI look', () => {
   });
 
   it('a gone ref is ref_not_found', async () => {
-    await expect(mk().act(`${A}${p('gone')}`, 'press')).rejects.toMatchObject({
+    await expect(mk().act(`${A}${p('gone')}`, 'press', undefined, guard)).rejects.toMatchObject({
       code: 'ref_not_found',
     });
   });

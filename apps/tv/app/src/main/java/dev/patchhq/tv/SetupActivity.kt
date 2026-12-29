@@ -22,12 +22,18 @@ class SetupActivity : Activity() {
             refuse("Patch TV setup needs --es server and --es token.")
             return
         }
+        val device = try {
+            deviceIdOf(token)
+        } catch (e: Exception) {
+            refuse("The token is not a device token.")
+            return
+        }
         val prefs = Prefs(this)
-        when (val step = setupStep(prefs.server, prefs.token, server, token)) {
+        when (val step = setupStep(prefs.server, prefs.deviceId(), server, device)) {
             SetupStep.Unchanged -> done()
             is SetupStep.Confirm ->
                 if (TvService.lockShown) refuse("Enter the PIN before changing this TV's server.")
-                else confirm(step) { apply(prefs, server, token) }
+                else confirm(step) { apply(prefs, step.server, token) }
             is SetupStep.Refuse -> refuse(step.why)
         }
     }

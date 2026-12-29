@@ -27,7 +27,6 @@ import { AUTH_CLOSE_REASONS } from '@patch/wire';
 import type { MediaLinks } from './media-links.js';
 import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';
-import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
 export interface BlobRoutesDeps {
   refuseAway: RefuseAway;
@@ -140,10 +139,6 @@ export function registerBlobRoutes(
       if (!SHA_RE.test(sha)) {
         return reply.code(400).send({ error: 'bad_sha', message: 'sha must be 64 hex characters' });
       }
-      const thumb = parseThumbWidth(req.query.w);
-      if (!thumb.ok) return reply.code(400).send({ error: 'bad_width', message: thumb.message });
-      // `?w=` serves a display-size copy of a still image; the sha stays the
-      // content, and (sha, w) the copy, so it is just as immutable.
       const chat = await deps.roster.get(chatId);
       if (!chat) {
         return reply
@@ -180,14 +175,11 @@ export function registerBlobRoutes(
       }
 
       const mime = result.mime ?? 'application/octet-stream';
-      const bytes = Buffer.from(result.data, 'base64');
       return serveContent(reply, {
-        body:
-          thumb.width !== undefined && isResizable(mime)
-            ? await resizeImage(bytes, mime, thumb.width)
-            : bytes,
+        body: Buffer.from(result.data, 'base64'),
         type: mime,
         cacheControl: IMMUTABLE,
+        width: req.query.w,
       });
     },
   );

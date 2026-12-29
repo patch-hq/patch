@@ -3,26 +3,8 @@
 // stack to disk, and hands it to JS on the next launch (src/lib/crashReport.ts).
 // Writes the module + package and registers the package (not autolinked).
 
-const fs = require('fs');
-const path = require('path');
-const { withDangerousMod, withMainApplication } = require('expo/config-plugins');
-const registerPackage = require('./registerPackage');
-
-const PKG_PATH = 'dev/patchhq/app';
-const FILES = ['PatchCrashModule.kt', 'PatchCrashPackage.kt'];
-
-const withNativeFiles = (config) =>
-  withDangerousMod(config, [
-    'android',
-    (cfg) => {
-      const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/java', PKG_PATH);
-      fs.mkdirSync(javaDir, { recursive: true });
-      for (const f of FILES) {
-        fs.writeFileSync(path.join(javaDir, f), fs.readFileSync(path.join(__dirname, 'native', f)));
-      }
-      return cfg;
-    },
-  ]);
+const { withMainApplication } = require('expo/config-plugins');
+const withNativeModule = require('./withNativeModule');
 
 // The handler must be installed before React Native loads, so right after super.onCreate().
 const withInstall = (config) =>
@@ -43,5 +25,4 @@ const withInstall = (config) =>
     return cfg;
   });
 
-module.exports = (config) =>
-  registerPackage(withInstall(withNativeFiles(config)), 'PatchCrashPackage');
+module.exports = (config) => withInstall(withNativeModule(config, 'PatchCrash'));

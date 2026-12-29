@@ -43,6 +43,7 @@ import { callSurface } from './lib/callSurface.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
+import { UnreadRecordings } from './components/UnreadRecordings.js';
 import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { VoicePermissionBanner } from './components/VoicePermissionBanner.js';
 import { ShortcutCheatSheet } from './components/ShortcutCheatSheet.js';
@@ -82,7 +83,6 @@ import { useFrontChatReport } from './lib/frontChat.js';
 import {
   type Connection,
   isHidden,
-  changeNow,
   useChatStore,
   useBatchView,
   requirePreferences,
@@ -175,6 +175,11 @@ export function AppShell(): JSX.Element {
   // (spec/14 § New chat drafts).
   useDiscardUnsentNewChats();
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
+  // A screen that is no chat's (Settings) is captured for the chat last open.
+  const lastChat = useRef(focusedChat);
+  useEffect(() => {
+    if (focusedChat !== null) lastChat.current = focusedChat;
+  }, [focusedChat]);
   useStatusIndicators();
   useLeaveWhenArchivedElsewhere();
   const pushError = useUiStore((s) => s.pushError);
@@ -524,7 +529,7 @@ export function AppShell(): JSX.Element {
       },
       onCaptureScreen: () => {
         const ui = useUiStore.getState();
-        captureScreenForAgents(window.location.pathname)
+        captureScreenForAgents(window.location.pathname, lastChat.current)
           .then(() => ui.pushOk('Screen captured'))
           .catch((err: unknown) =>
             ui.pushError(errorCopy.failed('screenshot'), { detail: err as Error }),
@@ -606,6 +611,7 @@ export function AppShell(): JSX.Element {
       <VoiceBar />
       {/* A dictation whose input is off screen: Natter-style pill, spec/07. */}
       <DictationPopup />
+      <UnreadRecordings />
       <div className={`three-col ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
         {sidebarCollapsed || zen ? null : sidebarMini ? <MiniSidebar /> : <Sidebar />}
         <SidebarBackdrop />
@@ -644,35 +650,7 @@ export function AppShell(): JSX.Element {
       <SignInApprovalPrompt />
       <TimeZoneOffer />
       <VoiceNoteOverlay />
-      <VoicePermissionBanner
-        onRespond={(requestId, approve) => {
-          try {
-            const perm = useVoiceStore.getState().permission;
-            if (!perm || perm.requestId !== requestId) {
-              throw new Error(`no voice permission for request ${requestId}`);
-            }
-            changeNow('chat.answer', {
-              type: 'chat.permission_response',
-              chatId: perm.chatId,
-              requestId,
-              approve,
-              decision: approve ? 'approve' : 'deny',
-            });
-            // Tapping Approve/Deny on the in-voice banner must resolve the
-            // SAME pending request the inline message-list card shows — not
-            // just dismiss the banner. Optimistically flip the inline card
-            // (the host's `chat.permission_response` echo settles it too,
-            // and resolvePermission is idempotent), mirroring the inline and
-            // right-rail tap paths. The voiceStore permission carries the
-            // chatId since the banner only forwards requestId/approve.
-            useChatStore
-              .getState()
-              .resolvePermission(perm.chatId, requestId, approve ? 'approve' : 'deny');
-          } catch (e) {
-            pushError(errorCopy.failed('permission'), { detail: e as Error });
-          }
-        }}
-      />
+      <VoicePermissionBanner />
       <ShortcutCheatSheet />
       <ErrorToasts />
       <SnoozeSheet />

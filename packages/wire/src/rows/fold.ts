@@ -1,6 +1,6 @@
 import { isTransientChatError, type WireEvent } from '../events.js';
 import { isTurnFailureCode } from '../turn-failure.js';
-import { isLogged, isTurnStart, type Entry, type HeldEntry } from './entry.js';
+import { isLogged, isTurnStart, type Entry, type HeldEntry, type PermissionEnd } from './entry.js';
 import { lineOf, sentFrom } from './lineOf.js';
 import { userTurnLine } from './turnLine.js';
 import {
@@ -205,6 +205,8 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
   }
   const {
     localId,
+    answers: _answers,
+    restricted: _r,
     queued: _q,
     delivery: _d,
     queuedOwnTurn: _o,
@@ -297,10 +299,27 @@ function markFailedTurn(w: Work, e: Of<'chat.error'> & { seq: number }): boolean
   return true;
 }
 
+/** The turn the chat refused is not sent, whoever drew it; one this surface holds nowhere is left to the error's own row. */
+function refuse(w: Work, localId: string, error: Of<'chat.error'>['error']): boolean {
+  know(w, localId);
+  const held = w.held.byKey.get(localId);
+  if (!held || isLogged(held)) return false;
+  replaceLocal(w, held, {
+    ...held,
+    queued: false,
+    refused: { code: error.code, message: error.message },
+  });
+  return true;
+}
+
 function onError(w: Work, e: Of<'chat.error'>): void {
   // A try-later code is the link's state, which the status line says; old logs hold some, and they draw nothing.
   if (isTransientChatError(e.error.code)) return;
+  if (e.rejectedLocalId !== undefined && refuse(w, e.rejectedLocalId, e.error)) return;
+  // A message the chat did not take never became a turn: with it held nowhere, no other turn is the one that failed.
+  const neverRan = e.rejectedLocalId !== undefined && !w.held.byKey.has(e.rejectedLocalId);
   if (
+    !neverRan &&
     e.seq !== undefined &&
     isTurnFailureCode(e.error.code) &&
     markFailedTurn(w, { ...e, seq: e.seq })
@@ -371,7 +390,9 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
   const flags = {
     ...(e.ownTurn ? { queuedOwnTurn: true } : {}),
     ...(e.delivery ? { delivery: e.delivery } : {}),
+    ...(e.answers ? { answers: e.answers } : {}),
   };
+  if (held?.refused) return;
   if (held && !isLogged(held)) {
     // The host re-announcing an edit keeps the turn's place in the queue; a first word is delivery.
     replaceLocal(
@@ -481,23 +502,35 @@ function onPermissionRequest(w: Work, e: Of<'chat.permission_request'>): void {
     tool: e.request.tool,
     requestId: e.requestId,
     permissionDescription: e.request.description,
+    ...(e.request.agentWords ? { permissionAgentWords: true as const } : {}),
+    ...(e.request.fileChanges ? { permissionFileChanges: true as const } : {}),
+    ...(e.request.sensitive !== undefined ? { permissionSensitive: e.request.sensitive } : {}),
     toolArgs: e.request.args,
     ...(e.expiry !== undefined ? { permissionExpiry: e.expiry } : {}),
   };
   if (appendOnce(w, entry) && e.request.tool === ASK_USER_QUESTION) w.held.askCards.push(entry);
 }
 
+/** How a request nobody answered ended. */
+export const permissionEndOf = (
+  e: Pick<Of<'chat.permission_response'>, 'by' | 'withdrawn'>,
+): PermissionEnd | undefined =>
+  e.by === 'expiry' ? 'expired' : e.withdrawn ? 'withdrawn' : undefined;
+
 function onPermissionResponse(w: Work, e: Of<'chat.permission_response'>): void {
   const held = get(w, `p${e.requestId}`);
   if (!held) return;
   const decision = e.decision === 'deny' || e.approve === false ? 'deny' : 'approve';
+  const permissionEnded = permissionEndOf(e);
+  const ended = permissionEnded === undefined ? {} : { permissionEnded };
   replace(
     w,
     held,
     held.permissionResolved === 'approve' && decision === 'deny'
-      ? { ...held, permissionCancelled: true }
+      ? { ...held, ...ended, permissionCancelled: true }
       : {
           ...held,
+          ...ended,
           permissionResolved: decision,
           ...(e.answers !== undefined ? { permissionAnswers: e.answers } : {}),
         },

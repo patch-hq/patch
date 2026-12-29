@@ -4,7 +4,13 @@
 
 import { describe, it, expect } from 'vitest';
 import type { DeviceDiagFrame } from '@patch/wire/device-control';
-import { DeviceDiag, DiagError, diagTimeoutMs } from '../src/device-diag.js';
+import {
+  DeviceDiag,
+  DIAG_ANSWER_MAX_CHARS,
+  DIAG_CLIP_MAX_BYTES,
+  DiagError,
+  diagTimeoutMs,
+} from '../src/device-diag.js';
 
 describe('device diagnostics broker', () => {
   it('waits for the measurement the command asks for, capped, plus answer time', () => {
@@ -65,6 +71,35 @@ describe('device diagnostics broker', () => {
       more: false,
     });
     expect(await p).toEqual({ ok: false, output: 'unknown' });
+  });
+
+  it('an answer that never stops growing fails the request at the cap', async () => {
+    let requestId = '';
+    const d = new DeviceDiag({ send: (_id, f) => ((requestId = f.requestId), true) });
+    const failed = d.run('dev-a', 'capture 100').catch((e: unknown) => e);
+    const audio = Buffer.alloc(3072).toString('base64');
+    const more = (): boolean =>
+      d.result('dev-a', {
+        type: 'diag_result',
+        requestId,
+        ok: true,
+        output: 'x',
+        audio,
+        more: true,
+      });
+    let kept = 0;
+    while (kept <= DIAG_ANSWER_MAX_CHARS && more()) kept += audio.length;
+    expect(kept).toBeLessThanOrEqual(DIAG_ANSWER_MAX_CHARS);
+    expect(await failed).toMatchObject({ code: 'device_answer_too_large' });
+  });
+
+  it('takes the longest capture a device makes', async () => {
+    let requestId = '';
+    const d = new DeviceDiag({ send: (_id, f) => ((requestId = f.requestId), true) });
+    const p = d.run('dev-a', 'capture 15000');
+    const audio = Buffer.alloc(DIAG_CLIP_MAX_BYTES).toString('base64');
+    d.result('dev-a', { type: 'diag_result', requestId, ok: true, output: '', audio, more: false });
+    expect((await p).audio).toHaveLength(DIAG_CLIP_MAX_BYTES);
   });
 
   it('says when the device is not connected, or does not answer in time', async () => {

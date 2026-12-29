@@ -3,6 +3,7 @@
 
 import React, { useState } from 'react';
 import { Box, Text, useInput } from 'ink';
+import { markHidden } from '@patch/wire';
 import { dropLastCodePoint } from './text.js';
 
 export interface PickerProps {
@@ -39,7 +40,7 @@ export function Picker(props: PickerProps): React.JSX.Element {
         ) : (
           filtered.map((r, i) => (
             <Text key={r} inverse={i === safeIndex}>
-              {r}
+              {markHidden(r)}
             </Text>
           ))
         )}

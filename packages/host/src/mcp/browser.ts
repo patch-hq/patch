@@ -324,13 +324,18 @@ export function registerBrowser(ctx: ToolCtx): void {
   );
   browserTool(
     'patch_browser_state',
-    'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on this computer: what you set stays set.',
+    'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on this computer: what you set stays set. It works on the sites your own tabs are on; name any other in `sites`, or in what you set or load. A person is asked before get or save on the "logged-in" profile, and before anything on another site. To use a site you need neither: open it.',
     'Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.',
     contract.browserState,
     {
       tabId: tabIdArg,
       action: z.enum(['get', 'set', 'save', 'load', 'clear']),
-      domain: z.string().min(1).optional(),
+      sites: z
+        .union([z.literal('all'), z.array(z.string().min(1)).min(1)])
+        .optional()
+        .describe(
+          'get/save/clear: whose sign-ins, as addresses (["https://example.com"]) or "all". Default: the sites your own tabs are on.',
+        ),
       path: z.string().min(1).optional().describe('save/load: an absolute path on this computer.'),
       cookies: z
         .union([z.array(z.record(z.unknown())), z.boolean()])
@@ -407,7 +412,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     {
       _meta: { blurb: 'Lists every open browser tab on this computer.' },
       description:
-        'List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across every chat. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.',
+        'List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across this chat, the one that started it and those it started. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.',
       inputSchema: {},
     },
     async () => run(contract.browserTabs, {}),
