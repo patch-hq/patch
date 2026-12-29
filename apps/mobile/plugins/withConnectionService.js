@@ -81,9 +81,9 @@ const withManifestNodes = (config) =>
       });
     }
 
-    // An agent's call rings natively (spec/15 § Incoming call): the push receiver that rings
-    // without JS (ahead of Expo's own, which sits at priority -1), the task that sends a decline
-    // with no JS running, and the ringing screen shown over the lock screen.
+    // An agent's call rings natively (spec/15 § Incoming call): the push receiver (ahead
+    // of Expo's own, which sits at priority -1), the task that wakes JS to confirm the call, and
+    // the ringing screen shown over the lock screen.
     if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.PatchMessagingService`)) {
       app.service.push({
         $: { 'android:name': `${PKG}.PatchMessagingService`, 'android:exported': 'false' },
@@ -92,9 +92,9 @@ const withManifestNodes = (config) =>
         ],
       });
     }
-    if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.CallDeclineTaskService`)) {
+    if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.CallWakeTaskService`)) {
       app.service.push({
-        $: { 'android:name': `${PKG}.CallDeclineTaskService`, 'android:exported': 'false' },
+        $: { 'android:name': `${PKG}.CallWakeTaskService`, 'android:exported': 'false' },
       });
     }
     app.activity = app.activity || [];
@@ -189,7 +189,7 @@ const CALL_KT = [
   'RingNotification.kt',
   'TimerRingNotification.kt',
   'IncomingCallActivity.kt',
-  'CallDeclineTaskService.kt',
+  'CallWakeTaskService.kt',
   'PatchMessagingService.kt',
   'PlaybackLeadIn.kt',
 ].map((file) => [file, fs.readFileSync(path.join(__dirname, 'native', file), 'utf8')]);

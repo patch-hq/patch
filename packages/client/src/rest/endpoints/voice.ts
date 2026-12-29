@@ -92,13 +92,6 @@ export const voiceApi = {
     if (!res.body) throw new Error('this device cannot read a streamed answer');
     yield* ndjsonLines(res.body);
   },
-  /** A call command with no socket open (spec/15 § Incoming call): a decline sent from the background. */
-  callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
-    request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
-      method: 'POST',
-      repeatable: true,
-      body: req,
-    }),
   /** Read aloud: the chat's host speaks `text` and the WAV clip comes back. */
   ttsClip: async (chatId: string, text: string): Promise<ArrayBuffer> =>
     (

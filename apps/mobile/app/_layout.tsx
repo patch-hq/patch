@@ -17,7 +17,6 @@ import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
 import { Platform, View, useColorScheme } from 'react-native';
 import { startReadySurfaces } from '../src/lib/ready/readySurfaces';
-import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
 import { getScreenToken } from '../src/lib/screenMode';
 import { preloadCallSounds } from '../src/lib/callSounds';
@@ -61,10 +60,6 @@ import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { showFirstTab } from '../src/lib/workspace';
 import { errorCopy } from '@patch/wire';
-
-// Before anything makes a request: a device paired through a relay reaches its
-// server by a placeholder address this teaches `fetch` and `WebSocket` to carry.
-installRelayTransport();
 
 /** expo-router renders this instead of a white screen when the route tree throws. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.ReactElement {

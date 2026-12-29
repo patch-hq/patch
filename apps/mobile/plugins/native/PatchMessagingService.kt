@@ -4,11 +4,10 @@ import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
 
 /**
- * The app's push receiver (spec/15 § Incoming call). An agent's call push rings
- * as a native incoming call, and a `call_ended` push stops that ring; a timer's
- * data-only push rings until the timer stops, and `timer_ended` stops it (spec/16
- * § Timers and alarms). None of them starts the app's JS. Everything else is
- * Expo's, as before.
+ * The app's push receiver (spec/15 § Incoming call). An agent's call push wakes the
+ * app's JS, which rings once the server confirms the call; a `call_ended` push stops
+ * that ring. A timer's data-only push rings until the timer stops, and `timer_ended`
+ * stops it (spec/16 § Timers and alarms). Everything else is Expo's.
  */
 class PatchMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
@@ -18,14 +17,13 @@ class PatchMessagingService : ExpoFirebaseMessagingService() {
     }
     when (data?.kind) {
       "call" -> {
-        val ring = data.ring()
-        if (ring == null) {
-          PatchLog.e("PatchRing", "a call push without its call or chat; not ringing")
-          return
-        }
         // A call answered on its own is the app's (spec/07 § Agent-initiated voice): Expo shows it as before.
         if (data.autoAnswer) return super.onMessageReceived(remoteMessage)
-        VoiceAudioService.ring(applicationContext, ring)
+        try {
+          CallWakeTaskService.start(applicationContext)
+        } catch (e: Throwable) {
+          PatchLog.e("PatchRing", "Android refused to wake Patch for a call: ${e.message}", e)
+        }
       }
       "call_ended" -> data.callId?.let { VoiceAudioService.endRing(applicationContext, it) }
       // A timer going off rings until it is stopped (spec/16 § Timers and alarms). A data-only

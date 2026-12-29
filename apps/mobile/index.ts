@@ -4,11 +4,16 @@
 import './src/clientPlatform';
 import { defineHandoverTask } from './src/lib/handover';
 import { defineCallAwakeTask } from './src/lib/callAwake';
-import { defineCallDeclineTask } from './src/lib/callDecline';
+import { defineCallWakeTask } from './src/lib/callWake';
+import { installRelayTransport } from './src/lib/relayTransport';
 
 defineHandoverTask();
 defineCallAwakeTask();
-defineCallDeclineTask();
+defineCallWakeTask();
+
+// Before anything makes a request, with a screen or without one: a device paired through a
+// relay reaches its server by a placeholder address this teaches `fetch` and `WebSocket` to carry.
+installRelayTransport();
 
 // eslint-disable-next-line import/first
 import 'expo-router/entry';
