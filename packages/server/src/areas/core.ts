@@ -11,6 +11,7 @@ import { registerHealthz } from '../healthz.js';
 import { HostIngest } from '../host-ingest.js';
 import { HostInbox } from '../host-inbox.js';
 import { type HostLink, InboundHostLink } from '../host-link.js';
+import { createHostAsks, type HostAsks } from '../host-asks.js';
 import { ModelCatalogues } from '../model-catalogues.js';
 import { ExpoPushBackend } from '../notifications/expo.js';
 import { NotificationLog } from '../notifications/log.js';
@@ -68,6 +69,8 @@ export interface CoreArea {
   hostIngest: HostIngest;
   hostInbox: HostInbox;
   hostLink: HostLink;
+  /** The one way to ask a host something and wait for its answer. */
+  hostAsks: HostAsks;
   /** What each host offers as models, kept for a host that is away. */
   modelCatalogues: ModelCatalogues;
 }
@@ -187,10 +190,17 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
       hostName: (hostId: string) => registry.hostName(hostId),
     });
   app.addHook('onClose', async () => hostLink.close());
+  const refuseAway = makeRefuseAway(registry, chatState);
+  const hostAsks = createHostAsks({
+    hostLink,
+    idGenerator,
+    logger: log.child({ component: 'host-asks' }),
+    refuseAway,
+  });
   const modelCatalogues = new ModelCatalogues({
     dir: join(accountDir, 'model-catalogues'),
     hostLink,
-    idGenerator,
+    hostAsks,
     logger: log.child({ component: 'model-catalogues' }),
     now,
   });
@@ -216,12 +226,13 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     push,
     notificationLog,
     chatState,
-    refuseAway: makeRefuseAway(registry, chatState),
+    refuseAway,
     readMarks,
     store,
     hostIngest,
     hostInbox,
     hostLink,
+    hostAsks,
     modelCatalogues,
   };
 }

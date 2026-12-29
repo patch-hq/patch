@@ -109,6 +109,20 @@ describe('InboundHostLink', () => {
     expect(stays.frames().map((f) => f['type'])).toEqual(['patch.voice.turn_check_request']);
   });
 
+  it('says which host an unaddressed frame went to, and null when it went nowhere', () => {
+    const link = newLink();
+    const ask = {
+      type: 'patch.voice.turn_check_request',
+      requestId: 'r1',
+      audioBase64: 'AAEC',
+    } as const;
+    expect(link.sendRouted('srf-1', ask)).toBeNull();
+    link.attach(fakeSocket() as unknown as WebSocket, 'd1', EPOCH);
+    link.attach(fakeSocket() as unknown as WebSocket, 'd2', EPOCH);
+    expect(link.sendRouted('srf-1', ask)).toBe('d2');
+    expect(link.sendRouted('srf-1', { ...ask, hostId: 'd1' } as never)).toBe('d1');
+  });
+
   it('tells the watcher each frame it puts on a socket, and none that did not go', () => {
     const link = newLink();
     const seen: string[] = [];

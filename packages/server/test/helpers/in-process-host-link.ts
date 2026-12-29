@@ -130,11 +130,16 @@ export class InProcessHostLink implements HostLink {
   reachable = true;
 
   send(surfaceId: string, event: WireEvent): boolean {
-    if (!this.reachable) return false;
+    return this.sendRouted(surfaceId, event) !== null;
+  }
+
+  sendRouted(surfaceId: string, event: WireEvent): string | null {
+    if (!this.reachable) return null;
     this.sent.push({ surfaceId, event });
-    if (this.inbox && isInboxEvent(event))
-      this.inbox.append(this.attachedHostId ?? 'd1', surfaceId, event);
-    return true;
+    const named = (event as { hostId?: unknown }).hostId;
+    const to = typeof named === 'string' && named !== '' ? named : (this.attachedHostId ?? 'd1');
+    if (this.inbox && isInboxEvent(event)) this.inbox.append(to, surfaceId, event);
+    return to;
   }
 
   /** Test helper: push an event from the host to the server. */

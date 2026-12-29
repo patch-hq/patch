@@ -61,6 +61,7 @@ export function buildVoiceArea(
     registry,
     roster: core.store.roster,
     hostLink,
+    hostAsks: core.hostAsks,
     idGenerator,
     surfaceCalls: core.connections.surfaceCalls,
     ...(opts.voiceNoteTimeoutMs !== undefined
