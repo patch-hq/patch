@@ -5,8 +5,10 @@ import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+// @ts-expect-error the scripts are plain JavaScript run by CI
+import { promote } from '../../../../scripts/lib/release-fixture.mjs';
 // @ts-expect-error the signing script is plain JavaScript run by CI
-import { signRelease, signStable } from '../../../../scripts/sign-release.mjs';
+import { signRelease } from '../../../../scripts/sign-release.mjs';
 
 export type ReleaseFiles = Record<string, string | Buffer>;
 
@@ -80,14 +82,13 @@ export function releaseSigner(root: string): ReleaseSigner {
           version,
           gitSha: 'abc1234',
           releaseKeyPath: join(root, 'release.key'),
-          stableKeyPath: join(root, 'stable.key'),
           artifactKeyPath: join(root, 'artifact.key'),
           updateKeyPath: join(root, 'update.key'),
           repoRoot: root,
           artifactPublicKey: raw(artifact.publicKey).toString('base64url'),
         };
         await signRelease(args);
-        if (stable) signStable(args);
+        if (stable) promote(dir, args.releaseKeyPath, join(root, 'stable.key'));
         return Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n))]));
       } finally {
         rmSync(dir, { recursive: true, force: true });

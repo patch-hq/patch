@@ -611,7 +611,9 @@ with one line added to `release.json`, `"channel": "stable"`, and the manifest
 signed again. A development build has no such line. A server on the stable channel
 refuses a release that is not signed as stable, whatever GitHub's prerelease flag
 says; the flag only says where to look. Signing one needs the approval of the
-`stable` environment's reviewer. Once `release/patch-stable.pub` names a stable key,
+`stable` environment's reviewer. The job that holds the keys signs with the runner's own
+OpenSSH and runs nothing from the repository; jobs without a key check the build before it,
+and the result after it. Once `release/patch-stable.pub` names a stable key,
 `release.json.sig` of a stable release holds two signatures over the same bytes, the
 release key's and then the stable key's, and a build that pins the stable key
 (`STABLE_PUBLIC_KEY`, `isStableRelease`) takes only a release with both for a stable one.

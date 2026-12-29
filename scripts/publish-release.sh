@@ -42,7 +42,7 @@ retry() {
 
 case "$version" in *-mac) mac=true ;; *) mac=false ;; esac
 drafts() {
-  gh api "$api?per_page=100" \
+  gh api --paginate "$api?per_page=100" \
     --jq ".[] | select(.draft and (.name | startswith(\"Staged \") and endswith(\"-mac\") == $mac)) | \"\(.id) \(.name)\"" > "$work/drafts"
 }
 # The id of this version's draft, or nothing.
@@ -58,7 +58,7 @@ delete() { gh api -X DELETE "$api/$1"; }
 
 # "<name> <size> sha256:<hex>" for each file, as GitHub has them and as they are to be.
 held() {
-  gh api "$api/$id/assets?per_page=100" \
+  gh api --paginate "$api/$id/assets?per_page=100" \
     --jq '.[] | "\(.name) \(.size) \(.digest) \(.id)"' > "$work/held"
 }
 wanted() {

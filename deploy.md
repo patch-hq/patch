@@ -121,7 +121,16 @@ gh api $api/refs -f ref=refs/tags/v$v -f sha="$(gh api $api/ref/tags/dev-$v --jq
 gh workflow run promote.yml -R patch-hq/patch -f version=$v
 ```
 
-Then approve the run: it waits for the `stable` environment's reviewer. The tag is
+Then approve the run: it waits for the `stable` environment's reviewer. By then it has
+checked the build, that the tag is on the build's commit and the settings under Secrets
+below, and its page shows the commit, the digest of what will be signed, and every
+change to the promotion itself since the last one. The job that holds the keys runs
+nothing from the repository. But `promote.yml` comes from `main` like everything else, so a
+commit that changes it changes that job, and could change what the page says too: before approving, read
+[its history](https://github.com/patch-hq/patch/commits/main/.github/workflows/promote.yml)
+on GitHub, and do not approve a change nobody meant.
+
+The tag is
 made here because GitHub does not let a workflow tag a commit whose workflow files
 differ from main's. If the run fails, start it again; the tag stays.
 
@@ -200,6 +209,12 @@ every signing key are in the operator's password manager; losing the Android
 keystore or the release signing key (`PATCH_RELEASE_SIGNING_KEY`, whose public
 half is `release/patch-release.pub`) means every installed copy refuses
 updates.
+
+`bash scripts/check-github.sh` fails if one of these settings has changed: a secret held
+outside an environment, an environment open to more than `main`, `stable` without its
+reviewer, published releases that can be edited, or a `main` that takes a commit without its
+tests. Every promotion runs it, but a workflow may not list the repository's secrets, so
+run it as a maintainer now and then.
 
 ## The server install
 
