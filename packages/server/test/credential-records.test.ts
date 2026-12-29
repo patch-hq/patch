@@ -1,7 +1,7 @@
 // A credential stands only against the current record of its surface or host
 // (spec/10 § The record behind a credential).
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -231,13 +231,14 @@ describe('removing a device ends its calls', () => {
     await app.register(websocket);
     await registerEdge(app);
     const router = new AudioSessionRouter();
-    router.record('s1', 'host-1', 'speaker');
+    router.record('s1', { hostId: 'host-1', surfaceId: 'speaker' });
     const hostLink = new InProcessHostLink();
     hostLink.setHostId('host-1');
     const calls = registerAudioRelayRoute(app, {
       logger: pino({ level: 'silent' }),
       router,
       hostLink,
+      verifyToken: async () => ({ sessionId: 's1' }),
       refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
@@ -248,10 +249,11 @@ describe('removing a device ends its calls', () => {
       ws.on('error', reject);
       ws.on('open', resolve);
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    ws.send(JSON.stringify({ type: 'audio.session_start', role: 'voice-device-conv', token: 't' }));
+    await vi.waitFor(() => expect(calls.active()).toBe(1));
     calls.end('speaker');
     expect(await closed).toBe(1008);
-    expect(router.hostFor('s1')).toBeUndefined();
+    expect(router.routeFor('s1')).toBeUndefined();
     await app.close();
   });
 });

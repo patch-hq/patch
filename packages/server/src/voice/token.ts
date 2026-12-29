@@ -1,6 +1,7 @@
 // `POST /api/voice/token`: decides whether a surface may open a voice session
 // on a chat, and if so hands it the signed token the chat's host will verify.
 
+import type { RecordSession } from '../audio-relay.js';
 import type { RefuseAway } from '../host-away-refusal.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -37,12 +38,12 @@ export interface VoiceTokenRouteOpts {
   /** The wire protocol the host speaks, while it is linked. */
   hostProtocol: (hostId: string) => number | undefined;
   /**
-   * Records which host this session belongs to, so the `/audio/:sessionId`
+   * Records which host this session belongs to, and the role it is for, so the `/audio/:sessionId`
    * relay (`audio-relay.ts`) knows where to send it — the chat's OWN host,
    * which a surface reaching only the server otherwise has no way to name
    * (spec/07 § Voice is a per-host capability).
    */
-  recordSessionHost: (sessionId: string, hostId: string, surfaceId: string) => void;
+  recordSession: RecordSession;
   /** A session was minted for this surface on this chat, so it holds a call there until the host says so. */
   noteSession?: (surfaceId: string, chatId: string) => void;
   /** Test hook: deterministic clock. */
@@ -133,7 +134,11 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       // The chat's own host, so `/audio/:sessionId` (audio-relay.ts) knows where
       // to send this session — a surface reaching only the server has no other
       // way to name it (spec/07 § Voice is a per-host capability).
-      opts.recordSessionHost(sessionId, chat.hostId, identity.surfaceId);
+      opts.recordSession(sessionId, {
+        hostId: chat.hostId,
+        surfaceId: identity.surfaceId,
+        role: parsed.data.role,
+      });
       opts.noteSession?.(identity.surfaceId, parsed.data.chatId);
       opts.logger.info(
         {

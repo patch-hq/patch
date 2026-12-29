@@ -179,7 +179,8 @@ describe('audio relay: tunnelled over the host link', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  async function mintToken(): Promise<{ sessionId: string; audioUrl: string }> {
+  /** Mints a voice note's session. `dial` connects to it and starts it, as a surface does. */
+  async function mintToken() {
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-audio-relay-tunnel-1',
@@ -192,12 +193,69 @@ describe('audio relay: tunnelled over the host link', () => {
       body: JSON.stringify({ chatId: CHAT_ID, role: 'voice-note', surfaceKind: 'web' }),
     });
     expect(res.status).toBe(200);
-    return (await res.json()) as { sessionId: string; audioUrl: string };
+    const minted = (await res.json()) as { token: string; sessionId: string; audioUrl: string };
+    const connect = (first: string): WebSocket => {
+      const ws = new WebSocket(`${serverUrl}${minted.audioUrl}`);
+      ws.once('open', () => ws.send(first));
+      return ws;
+    };
+    const start = (over: object = {}): string =>
+      JSON.stringify({
+        type: 'audio.session_start',
+        chatId: CHAT_ID,
+        role: 'voice-note',
+        token: minted.token,
+        ...over,
+      });
+    return { sessionId: minted.sessionId, start, connect, dial: () => connect(start()) };
   }
 
+  /** The socket is open and its host has been asked to bridge it. */
+  async function joined(ws: WebSocket, sessionId: string): Promise<void> {
+    await waitOpen(ws);
+    await waitFor(() =>
+      hostLink.sent.find(
+        ({ event }) => event.type === 'patch.audio_relay.open' && event.sessionId === sessionId,
+      ),
+    );
+  }
+
+  const askedOfHost = () =>
+    hostLink.sent.filter(({ event }) => event.type.startsWith('patch.audio_relay.'));
+
+  it.each([
+    ['no token', { token: undefined }],
+    ['a token the account did not sign', { token: 'forged' }],
+    ['a role the token was not minted for', { role: 'voice-call' }],
+    ['some other frame', { type: 'audio.speak' }],
+  ])('knowing the session id opens nothing: %s', async (_name, over) => {
+    const { sessionId, start, connect, dial } = await mintToken();
+    const intruder = connect(start(over));
+    const log = new MessageLog(intruder);
+    const closed = waitClose(intruder);
+    expect(JSON.parse((await log.next()).data.toString('utf8'))).toMatchObject({
+      type: 'audio.error',
+      code: 'auth_failed',
+    });
+    expect(await closed).toBe(4401);
+    expect(askedOfHost()).toEqual([]);
+    expect(audioCalls.active()).toBe(0);
+    // The session is still there for the surface it was minted for.
+    const owner = dial();
+    await joined(owner, sessionId);
+    owner.close();
+  });
+
+  it("a token opens its own session and not another's", async () => {
+    const mine = await mintToken();
+    const other = await mintToken();
+    expect(await waitClose(other.connect(mine.start()))).toBe(4401);
+    expect(askedOfHost()).toEqual([]);
+  });
+
   it('opens the bridge over the host link, then tunnels a text frame up and a binary frame down, tagged by sessionId', async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, start, dial } = await mintToken();
+    const client = dial();
     const clientLog = new MessageLog(client);
     await waitOpen(client);
 
@@ -208,7 +266,6 @@ describe('audio relay: tunnelled over the host link', () => {
     expect((openFrame.event as { sessionId: string }).sessionId).toBe(sessionId);
 
     // Up leg: the surface's text frame is tunnelled, base64, tagged with this sessionId.
-    client.send(JSON.stringify({ type: 'audio.session_start', chatId: CHAT_ID }));
     const upFrame = await waitFor(() =>
       hostLink.sent.find(
         (s) =>
@@ -218,10 +275,7 @@ describe('audio relay: tunnelled over the host link', () => {
     );
     const upEvent = upFrame.event as { data: string; binary: boolean };
     expect(upEvent.binary).toBe(false);
-    expect(JSON.parse(Buffer.from(upEvent.data, 'base64').toString('utf8'))).toEqual({
-      type: 'audio.session_start',
-      chatId: CHAT_ID,
-    });
+    expect(Buffer.from(upEvent.data, 'base64').toString('utf8')).toBe(start());
 
     // Down leg: the "daemon" (simulated) tunnels a binary PCM frame back; the
     // surface receives it as a real binary WS frame, not the JSON envelope.
@@ -243,61 +297,48 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it('refuses one frame over the audio limit, so a replay goes up in pieces; the pieces all arrive, in order', async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const tunnelled = (): number[] =>
+    const { sessionId, dial } = await mintToken();
+    const tunnelled = (id: string): number[] =>
       hostLink.sent
         .filter(
           (s) =>
             s.event.type === 'patch.audio_relay.frame' &&
-            (s.event as { sessionId: string }).sessionId === sessionId &&
+            (s.event as { sessionId: string }).sessionId === id &&
             (s.event as { binary: boolean }).binary,
         )
         .map((s) => Buffer.from((s.event as { data: string }).data, 'base64').readInt16LE(0));
 
     // Three minutes of 16 kHz PCM16 in one frame is far over what an audio socket may carry.
-    const whole = new WebSocket(`${serverUrl}${audioUrl}`);
+    const whole = dial();
     await waitOpen(whole);
     const refused = waitCloseFrame(whole);
     whole.send(Buffer.alloc(3 * 60 * 16000 * 2));
     expect((await refused).reason).toMatch(/bytes allowed on an audio session/);
-    expect(tunnelled()).toEqual([]);
+    expect(tunnelled(sessionId)).toEqual([]);
 
     // The same audio in 40 ms pieces (what live audio sends) is carried whole and in order.
     const second = await mintToken();
-    const client = new WebSocket(`${serverUrl}${second.audioUrl}`);
-    await waitOpen(client);
+    const client = second.dial();
+    await waitOpen(client); // the pieces follow the first frame at once, while its token is checked
     const pieces = (3 * 60 * 16000) / 640;
     for (let i = 0; i < pieces; i++) {
       const piece = new Int16Array(640);
       piece[0] = i % 30000;
       client.send(Buffer.from(piece.buffer));
     }
-    await waitFor(
-      () =>
-        hostLink.sent.filter(
-          (s) =>
-            s.event.type === 'patch.audio_relay.frame' &&
-            (s.event as { sessionId: string }).sessionId === second.sessionId,
-        ).length >= pieces || undefined,
-      20000,
+    await waitFor(() => tunnelled(second.sessionId).length >= pieces || undefined, 20000);
+    expect(tunnelled(second.sessionId)).toEqual(
+      Array.from({ length: pieces }, (_, i) => i % 30000),
     );
-    const heard = hostLink.sent
-      .filter(
-        (s) =>
-          s.event.type === 'patch.audio_relay.frame' &&
-          (s.event as { sessionId: string }).sessionId === second.sessionId,
-      )
-      .map((s) => Buffer.from((s.event as { data: string }).data, 'base64').readInt16LE(0));
-    expect(heard).toEqual(Array.from({ length: pieces }, (_, i) => i % 30000));
     client.close();
   });
 
   it("tells the surface host_unreachable when the host's local bridge fails (patch.audio_relay.error) — NO FALLBACK", async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
     const clientLog = new MessageLog(client);
     const closePromise = waitClose(client);
-    await waitOpen(client);
+    await joined(client, sessionId);
     await hostLink.emit(
       {
         type: 'patch.audio_relay.error',
@@ -316,11 +357,11 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it('tells the surface host_unreachable, loudly, when the owning host goes offline MID-SESSION', async () => {
-    const { audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
     const clientLog = new MessageLog(client);
     const closePromise = waitClose(client);
-    await waitOpen(client);
+    await joined(client, sessionId);
     hostLink.forget(HOST_ID);
     const got = await clientLog.next();
     expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
@@ -331,11 +372,11 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it('refuses with a named host_unreachable when an online host never confirms the tunnelled session', async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
     const clientLog = new MessageLog(client);
     const closePromise = waitClose(client, 12_000);
-    await waitOpen(client);
+    await joined(client, sessionId);
     const got = await clientLog.next(12_000);
     expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
       type: 'audio.error',
@@ -353,10 +394,10 @@ describe('audio relay: tunnelled over the host link', () => {
   }, 20_000);
 
   it('does not refuse a tunnelled session once the host has confirmed it (ready)', async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
     const clientLog = new MessageLog(client);
-    await waitOpen(client);
+    await joined(client, sessionId);
     await hostLink.emit(
       { type: 'patch.audio_relay.ready', sessionId } as unknown as WireEvent,
       HOST_ID,
@@ -369,22 +410,21 @@ describe('audio relay: tunnelled over the host link', () => {
 
   it('counts a live call while its socket is open, and none after it closes', async () => {
     expect(audioCalls.active()).toBe(0);
-    const { audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
-    await waitOpen(client);
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
+    await joined(client, sessionId);
     await waitFor(() => (audioCalls.active() === 1 ? true : undefined));
     client.close();
     await waitFor(() => (audioCalls.active() === 0 ? true : undefined));
   });
 
   it('refuses a second socket on a live session, and the first keeps working', async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const first = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, dial } = await mintToken();
+    const first = dial();
     const firstLog = new MessageLog(first);
-    await waitOpen(first);
-    await waitFor(() => hostLink.sent.find((s) => s.event.type === 'patch.audio_relay.open'));
+    await joined(first, sessionId);
 
-    const second = new WebSocket(`${serverUrl}${audioUrl}`);
+    const second = dial();
     const secondLog = new MessageLog(second);
     const secondClosed = waitClose(second);
     const refusal = await secondLog.next();
@@ -413,10 +453,9 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it('closing the surface socket tells the host to close its half of the bridge', async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
-    await waitOpen(client);
-    await waitFor(() => hostLink.sent.find((s) => s.event.type === 'patch.audio_relay.open'));
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
+    await joined(client, sessionId);
     client.close(1000, 'paused');
     const closeFrame = await waitFor(() =>
       hostLink.sent.find(
@@ -430,10 +469,10 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it("a patch.audio_relay.close FROM the host closes the surface's own socket the way the host's closed", async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
     const closePromise = waitCloseFrame(client);
-    await waitOpen(client);
+    await joined(client, sessionId);
     await hostLink.emit(
       {
         type: 'patch.audio_relay.close',
@@ -448,10 +487,10 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it("a host close whose code can only be reported (1006) closes the surface's socket bare", async () => {
-    const { sessionId, audioUrl } = await mintToken();
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const { sessionId, dial } = await mintToken();
+    const client = dial();
     const closePromise = waitCloseFrame(client);
-    await waitOpen(client);
+    await joined(client, sessionId);
     await hostLink.emit(
       {
         type: 'patch.audio_relay.close',
@@ -489,9 +528,9 @@ describe('audio relay: tunnelled over the host link', () => {
   });
 
   it('refuses a session whose host has gone offline since the token was minted (host_unreachable)', async () => {
-    const { audioUrl } = await mintToken();
+    const { dial } = await mintToken();
     hostLink.forget(HOST_ID);
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const client = dial();
     const clientLog = new MessageLog(client);
     const closePromise = waitClose(client);
     const got = await clientLog.next();

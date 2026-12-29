@@ -91,9 +91,9 @@ export interface CredentialKeeper {
   loadCredential(): string | null;
   saveCredential(credential: string): void;
   /** This device's public key, base64url; made on first use. */
-  devicePublicKey(): string;
-  /** `message` signed with this device's key, base64url. Throws when there is no key. */
-  sign(message: string): string;
+  devicePublicKey(): string | Promise<string>;
+  /** `message` signed with this device's key, base64url; null when it has none. Throws when the key could not be read. */
+  sign(message: string): string | null | Promise<string | null>;
   renew(body: {
     credential: string;
     at: number;
@@ -183,13 +183,9 @@ async function renewOnce(keeper: CredentialKeeper): Promise<RenewalOutcome> {
   const credential = keeper.loadCredential();
   if (!credential) return { kind: 'refused', reason: 'no credential' };
   const at = Math.floor((keeper.now ?? Date.now)() / 1000);
-  let signature: string;
   try {
-    signature = keeper.sign(renewalProofMessage(credential, at));
-  } catch (e) {
-    return { kind: 'refused', reason: (e as Error).message };
-  }
-  try {
+    const signature = await keeper.sign(renewalProofMessage(credential, at));
+    if (signature === null) return { kind: 'refused', reason: 'no device key' };
     const res = await keeper.renew({ credential, at, signature });
     keeper.saveCredential(res.credential);
     return { kind: 'renewed' };
@@ -209,10 +205,11 @@ async function renewOnce(keeper: CredentialKeeper): Promise<RenewalOutcome> {
 export async function ensureDeviceKeyWith(keeper: CredentialKeeper): Promise<boolean> {
   const credential = keeper.loadCredential();
   if (!credential) return false;
-  const publicKey = keeper.devicePublicKey();
+  const publicKey = await keeper.devicePublicKey();
   if (!needsDeviceKey(credential, publicKey)) return false;
   const at = Math.floor((keeper.now ?? Date.now)() / 1000);
-  const signature = keeper.sign(deviceKeyProofMessage(credential, publicKey, at));
+  const signature = await keeper.sign(deviceKeyProofMessage(credential, publicKey, at));
+  if (signature === null) throw new Error('this device has no key to bind');
   const res = await keeper.registerDeviceKey({ publicKey, at, signature });
   // A credential replaced meanwhile (renewed, a link adopted) is the newer one: keep it.
   if (keeper.loadCredential() === credential) keeper.saveCredential(res.credential);
