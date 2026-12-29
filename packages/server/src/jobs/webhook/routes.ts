@@ -4,7 +4,7 @@
 // service through the host.
 
 import { isPerson, type AuthedCaller } from '../../caller/caller.js';
-import { shownTo } from '../outside-access.js';
+import { changedBy as by, shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -61,11 +61,6 @@ async function sendAsync(reply: FastifyReply, run: () => Promise<unknown>): Prom
 function invalid(reply: FastifyReply, error: z.ZodError): unknown {
   return reply.code(400).send({ error: 'invalid body', issues: error.issues });
 }
-
-/** Whether a person in the app is asking: anyone else who widens what reaches a job drops its full access. */
-const by = (auth: AuthedCaller): { person: boolean } => ({
-  person: isPerson(auth),
-});
 
 /** Who reads the log: a person sees the secrets in it, whoever the answer is really for. */
 const readBy = (auth: AuthedCaller): { person: boolean } => ({ person: isPerson(auth) });

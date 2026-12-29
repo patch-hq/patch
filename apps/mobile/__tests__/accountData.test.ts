@@ -22,12 +22,13 @@ import { __fileNames } from './stubs/expo-file-system';
 import { accountId, credentialFor } from './helpers/accountCredential';
 
 const A = accountId('A');
+const ROUTE = { kind: 'direct', url: 'https://patch.example' } as const;
 
 const turn = () => ({ chatId: 'c1', text: 'unsent words', files: [], disabledTools: [] });
 
 beforeEach(async () => {
   usePresenceStore.setState({ connection: 'offline' });
-  await pairCredential(credentialFor('A'));
+  await pairCredential(credentialFor('A'), ROUTE);
 });
 afterEach(() => resetOutbox());
 
@@ -57,7 +58,7 @@ describe('a session the server refuses', () => {
   it('sends the unsent message when the same account signs in again', async () => {
     await leaveSomethingUnsent();
     mobileCredentialPlatform.refused('expired', { neverLinked: false });
-    await pairCredential(credentialFor('A'));
+    await pairCredential(credentialFor('A'), ROUTE);
     const sent = captureSends();
     usePresenceStore.setState({ connection: 'connected' });
     await resumeOutbox();
@@ -70,8 +71,10 @@ describe('a session the server refuses', () => {
   it('is not resumed by a server that only writes the account’s name in its credential', async () => {
     await leaveSomethingUnsent();
     mobileCredentialPlatform.refused('expired', { neverLinked: false });
-    await expect(pairCredential(credentialFor('A', 'attacker'))).rejects.toThrow(/not signed by/);
-    await expect(pairCredential('not.a.credential')).rejects.toThrow(/not signed by/);
+    await expect(pairCredential(credentialFor('A', 'attacker'), ROUTE)).rejects.toThrow(
+      /not signed by/,
+    );
+    await expect(pairCredential('not.a.credential', ROUTE)).rejects.toThrow(/not signed by/);
     expect(loadCredential()).toBeNull();
     expect(outbox.list()).toHaveLength(1);
   });
@@ -79,7 +82,7 @@ describe('a session the server refuses', () => {
   it('is not resumed with a credential the account signed for another device', async () => {
     await leaveSomethingUnsent();
     mobileCredentialPlatform.refused('expired', { neverLinked: false });
-    await expect(pairCredential(credentialFor('A', 'A', 'a-wall-screen'))).rejects.toThrow(
+    await expect(pairCredential(credentialFor('A', 'A', 'a-wall-screen'), ROUTE)).rejects.toThrow(
       /not made for this phone/,
     );
     expect(loadCredential()).toBeNull();
@@ -89,7 +92,7 @@ describe('a session the server refuses', () => {
   it('gives a different account nothing of the first, and sends nothing of it', async () => {
     await leaveSomethingUnsent();
     mobileCredentialPlatform.refused('expired', { neverLinked: false });
-    await pairCredential(credentialFor('B'));
+    await pairCredential(credentialFor('B'), ROUTE);
     expect(outbox.list()).toHaveLength(0);
     expect(outboxKeys()).toHaveLength(0);
     expect(useComposerDraftStore.getState().drafts).toEqual({});
@@ -113,9 +116,9 @@ describe('files on the phone', () => {
       write('read-aloud-1.wav'),
       write('patch-1.2.apk'),
     ]);
-    await pairCredential(credentialFor('A'));
+    await pairCredential(credentialFor('A'), ROUTE);
     expect(__fileNames()).toHaveLength(3);
-    await pairCredential(credentialFor('B'));
+    await pairCredential(credentialFor('B'), ROUTE);
     expect(__fileNames()).toEqual([`${FileSystem.cacheDirectory}patch-1.2.apk`]);
   });
 });
@@ -141,7 +144,7 @@ describe('leaving by hand', () => {
     expect(outbox.list()).toHaveLength(0);
     expect(outboxKeys()).toHaveLength(0);
     expect(useTaskDraftStore.getState().drafts).toEqual({});
-    await pairCredential(credentialFor('A'));
+    await pairCredential(credentialFor('A'), ROUTE);
     expect(outbox.list()).toHaveLength(0);
   });
 });
@@ -188,9 +191,9 @@ describe('recordings kept on the phone', () => {
 
   it('go when a different account pairs, and stay when the same one does', async () => {
     await keepRecording('r1');
-    await pairCredential(credentialFor('A'));
+    await pairCredential(credentialFor('A'), ROUTE);
     expect(await recordingStore.list(A)).toHaveLength(1);
-    await pairCredential(credentialFor('B'));
+    await pairCredential(credentialFor('B'), ROUTE);
     expect(await recordingStore.list(A)).toEqual([]);
   });
 

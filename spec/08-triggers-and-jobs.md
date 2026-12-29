@@ -151,7 +151,7 @@ Rotating an address's secret makes a new one and, if asked, keeps the old one va
 
 A `saveSecret` handshake sets the secret of an address that has none, so it is taken only for 15 minutes from when the address is created with that handshake, or from when it is re-armed. The address carries `handshakeUntil` (epoch ms) while it waits. The first secret offered inside the window is saved and ends the window; a second offer is then an ordinary request and fails the check. Whoever posts first sets the secret, so it does not count as a person's change: a job the address reaches loses its full access (§ Outside content) until a person gives it again. An offer outside the window is answered 401, kept as the address's last rejection and logged with the code `handshake-closed`. Setting a handshake on an existing address does not open the window, and setting or clearing the secret by hand ends it.
 
-`POST /api/addresses/:id/arm-handshake` drops the secret (and any previous secret) and opens the window again; it returns the address. It is for an app a person drives, or an agent a person approves (`10-auth.md` § Callers); a `terminal` credential is answered 403 `needs_person`, and a chat's webhook tools have no such operation. An agent is asked about every time, and so it is for making a webhook that waits for its secret. The address must have a `saveSecret` handshake (400 otherwise).
+`POST /api/addresses/:id/arm-handshake` drops the secret (and any previous secret) and opens the window again; it returns the address. It is for an app a person drives, or an agent a person approves (`10-auth.md` § Callers); a `terminal` credential is answered 403 `needs_person`, and a chat's webhook tools have no such operation. An agent is asked about every time. Making a webhook that waits for its secret, alone or on a job, follows the same rule. The address must have a `saveSecret` handshake (400 otherwise).
 
 #### Replay
 
@@ -262,7 +262,7 @@ Anything that ends or changes a subscription without the chat asking is said to 
 
 Optional JSONata expression applied to the trigger payload. Returns truthy → action fires. Returns falsy → action skipped (logged as `filter rejected`, not a run).
 
-A filter is evaluated in a process of its own, one at a time, bounded to 500 ms and 64 MB, so none can stop the server. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
+A filter is evaluated in a process of its own, one at a time, bounded to 500 ms and 64 MB, so none can stop the server. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 already wait for the same filter. Filters take turns, so one that a sender's payload makes slow holds another up by one evaluation at most.
 
 ```json
 "filter": "payload.action = 'closed' and payload.pull_request.merged = true and payload.pull_request.base.ref = 'main'"

@@ -15,6 +15,7 @@ import { GroupStore } from './webhook/groups.js';
 import { grantedWork, JobGrants } from './grants.js';
 import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
 import type {
+  ChangedBy,
   OutsideAccess,
   WebhookAddressPatch,
   WebhookAddressView,
@@ -323,7 +324,7 @@ export class JobStore implements JobsInterface {
     return this.cache.get(id) ?? null;
   }
 
-  create(body: JobCreateBody): Job {
+  create(body: JobCreateBody, by: ChangedBy = { person: false }): Job {
     const existing = body.id === undefined ? undefined : this.get(body.id);
     if (existing) return existing;
     // Semantic gate (cron / JSONata) — the SINGLE source of truth shared by
@@ -334,7 +335,7 @@ export class JobStore implements JobsInterface {
     assertRecurrenceCanFire(body.trigger, new Date(now));
     this.assertFollowable(undefined, body.trigger);
     const id = body.id ?? `j_${this.idGenerator()}`;
-    const plan = this.planTrigger(id, body.name, undefined, body.trigger);
+    const plan = this.planTrigger(id, body.name, undefined, body.trigger, by);
     const job: Job = {
       id,
       name: body.name,
@@ -367,7 +368,7 @@ export class JobStore implements JobsInterface {
     return job;
   }
 
-  patch(id: string, body: JobPatchBody, by = { person: false }): Job {
+  patch(id: string, body: JobPatchBody, by: ChangedBy = { person: false }): Job {
     const before = this.cache.get(id);
     const { job: next, apply } = this.merge(id, body, by);
     apply();
@@ -450,7 +451,11 @@ export class JobStore implements JobsInterface {
   }
 
   /** Change an address; every job on it sees the change. */
-  patchAddress(id: string, patch: WebhookAddressPatch, by = { person: false }): WebhookAddressView {
+  patchAddress(
+    id: string,
+    patch: WebhookAddressPatch,
+    by: ChangedBy = { person: false },
+  ): WebhookAddressView {
     const current = this.addresses.get(id);
     if (!current) throw new JobValidationError(`address not found: ${id}`, 'address');
     const check = patch.check ?? current.check;
@@ -489,11 +494,14 @@ export class JobStore implements JobsInterface {
     this.addresses.delete(addressId);
   }
 
-  createStandaloneAddress(input: NewAddress, by = { person: false }): WebhookAddressView {
+  createStandaloneAddress(
+    input: NewAddress,
+    by: ChangedBy = { person: false },
+  ): WebhookAddressView {
     for (const g of input.groups ?? []) {
       if (!this.groups.get(g)) throw new JobValidationError(`group not found: ${g}`, 'groups');
     }
-    const a = this.addresses.create({ ...input, standalone: true });
+    const a = this.addresses.create({ ...input, standalone: true }, by);
     if (!by.person) for (const g of input.groups ?? []) this.dropGrantsOnGroup(g);
     return { ...a, jobCount: 0 };
   }
@@ -541,7 +549,7 @@ export class JobStore implements JobsInterface {
     id: string,
     secret: string,
     keepOldUntil: number | null,
-    by = { person: false },
+    by: ChangedBy = { person: false },
   ): WebhookAddressView {
     if (!this.addresses.get(id))
       throw new JobValidationError(`address not found: ${id}`, 'address');
@@ -643,7 +651,11 @@ export class JobStore implements JobsInterface {
     this.groups.delete(id);
   }
 
-  addToGroup(id: string, addressIds: string[], by = { person: false }): WebhookGroupView {
+  addToGroup(
+    id: string,
+    addressIds: string[],
+    by: ChangedBy = { person: false },
+  ): WebhookGroupView {
     const members = new Set(this.getGroup(id)?.addresses);
     const widens = addressIds.some((a) => !members.has(a));
     if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
@@ -689,10 +701,11 @@ export class JobStore implements JobsInterface {
       expiresAt?: number | undefined;
       restricted?: true | undefined;
     },
+    by: ChangedBy = { person: false },
   ): Subscription {
     if (rest.filter !== null) assertValidJobBody({ filter: rest.filter });
     const id = `j_${this.idGenerator()}`;
-    const plan = this.planTrigger(id, rest.line, undefined, trigger);
+    const plan = this.planTrigger(id, rest.line, undefined, trigger, by);
     const target = plan.trigger.type === 'webhook' ? webhookTarget(plan.trigger) : null;
     if (target === null)
       throw new JobValidationError('a subscription listens on a webhook or a group', 'trigger');
@@ -715,7 +728,7 @@ export class JobStore implements JobsInterface {
   resubscribe(
     sub: Subscription,
     change: { filter?: string; line?: string; restricted?: true | undefined },
-    by = { person: false },
+    by: ChangedBy = { person: false },
   ): Subscription {
     if (change.filter !== undefined) assertValidJobBody({ filter: change.filter });
     const next = {
@@ -779,7 +792,7 @@ export class JobStore implements JobsInterface {
     jobName: string,
     existing: Job | undefined,
     input: JobTriggerInput | undefined,
-    by = { person: false },
+    by: ChangedBy = { person: false },
     dry = false,
   ): { trigger: JobTrigger; apply: () => void } {
     const none = (trigger: JobTrigger): { trigger: JobTrigger; apply: () => void } => ({
@@ -850,14 +863,17 @@ export class JobStore implements JobsInterface {
       trigger: { type: 'webhook', address: id, ...path },
       apply: () => {
         if (dry) return;
-        this.addresses.create({
-          id,
-          name: input.addressName ?? jobName,
-          ...(input.preset !== undefined ? { preset: input.preset } : {}),
-          ...(input.secret !== undefined ? { secret: input.secret } : {}),
-          check: input.check,
-          ...(input.handshake !== undefined ? { handshake: input.handshake } : {}),
-        });
+        this.addresses.create(
+          {
+            id,
+            name: input.addressName ?? jobName,
+            ...(input.preset !== undefined ? { preset: input.preset } : {}),
+            ...(input.secret !== undefined ? { secret: input.secret } : {}),
+            check: input.check,
+            ...(input.handshake !== undefined ? { handshake: input.handshake } : {}),
+          },
+          by,
+        );
       },
     };
   }
@@ -891,7 +907,7 @@ export class JobStore implements JobsInterface {
   private merge(
     id: string,
     body: JobPatchBody,
-    by: { person: boolean },
+    by: ChangedBy,
     dry = false,
   ): { job: Job; apply: () => void } {
     const existing = this.cache.get(id);

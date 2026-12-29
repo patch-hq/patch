@@ -37,16 +37,21 @@ export function withSubscriptionJobs<T extends JobsInterface & AddressBook>(stor
       const s = sub(id);
       return s ? asJob(s) : store.get(id);
     },
-    create: (body: JobCreateBody) =>
+    create: (body: JobCreateBody, by) =>
       body.ownerChatId === undefined
-        ? store.create(body)
+        ? store.create(body, by)
         : asJob(
-            store.subscribe(body.ownerChatId, body.trigger, {
-              filter: body.filter ?? null,
-              line: body.name,
-              expiresAt: body.expiresAt,
-              restricted: body.restricted,
-            }),
+            store.subscribe(
+              body.ownerChatId,
+              body.trigger,
+              {
+                filter: body.filter ?? null,
+                line: body.name,
+                expiresAt: body.expiresAt,
+                restricted: body.restricted,
+              },
+              by,
+            ),
           ),
     patch: (id, body: JobPatchBody, by) => {
       const s = sub(id);
