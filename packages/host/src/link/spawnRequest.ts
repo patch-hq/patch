@@ -220,7 +220,6 @@ export function handleSendTo(
     localId: event.localId,
     origin: 'machine',
     ...(event.source !== undefined ? { source: event.source } : {}),
-    ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
     ...(event.revealTarget ? { reveal: true } : {}),
     ...(event.restricted ? { restricted: true } : {}),
   });

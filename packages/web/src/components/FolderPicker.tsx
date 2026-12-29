@@ -14,8 +14,10 @@ import {
 } from '@patch/wire';
 import { api, ApiError } from '../api/rest.js';
 import { isPlainEnter } from '../lib/submitChord.js';
+import { useQueryView } from '../lib/useQueryView.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { BrowseError, isBrowsableFolder, isStillOpening } from './BrowseError.js';
+import { LoadState } from './LoadState.js';
 
 interface FolderPickerProps {
   /** The host whose folders are listed, typed and browsed; null when none can be used. */
@@ -75,6 +77,7 @@ export function FolderPicker({
     enabled: pickerHostId !== null && split !== null,
     retry: false,
   });
+  const listingView = useQueryView(listing, ['folders-browse', pickerHostId, split?.dir ?? null]);
   const typedCheck = useQuery({
     queryKey: ['folder-exists', pickerHostId, trimPathQuery(debounced)],
     queryFn: () => api.browseFolders(pickerHostId as string, trimPathQuery(debounced)),
@@ -95,6 +98,7 @@ export function FolderPicker({
     retry: (n, err) => !isStillOpening(err) && n < 1,
     refetchInterval: (q) => (isStillOpening(q.state.error) ? 1_500 : false),
   });
+  const browseView = useQueryView(browse, ['folders-browse', pickerHostId, browseDir ?? null]);
   const browsedDir = browsing ? (browse.data?.dir ?? null) : null;
   const [newFolderName, setNewFolderName] = useState<string | null>(null);
 
@@ -208,10 +212,10 @@ export function FolderPicker({
           </form>
         ) : null}
         <div className="folder-popup-body" data-testid="folder-popup-body">
-          {browse.isLoading ? (
-            <p className="folder-popup-empty">Loading…</p>
-          ) : browse.error ? (
-            <BrowseError err={browse.error} />
+          {browse.error && browseView.view !== 'waiting' ? (
+            <BrowseError err={browse.error} onRetry={browseView.retry} />
+          ) : browseView.view !== 'shown' ? (
+            <LoadState view={browseView.view} failed={{ text: '' }} onRetry={browseView.retry} />
           ) : entries.length === 0 ? (
             browsedDir ? (
               <p className="folder-popup-empty">No subfolders here.</p>
@@ -300,7 +304,13 @@ export function FolderPicker({
             ) : null}
             {listing.error &&
             !(listing.error instanceof ApiError && listing.error.status === 404) ? (
-              <BrowseError err={listing.error} />
+              <BrowseError err={listing.error} onRetry={listingView.retry} />
+            ) : split !== null && listingView.view !== 'shown' && listingView.view !== 'failed' ? (
+              <LoadState
+                view={listingView.view}
+                failed={{ text: '' }}
+                onRetry={listingView.retry}
+              />
             ) : (
               suggestions.filter(isBrowsableFolder).map((e) => (
                 <button

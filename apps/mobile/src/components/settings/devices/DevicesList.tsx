@@ -1,7 +1,7 @@
 // The devices linked to this account, each other one revocable (`POST /api/auth/revoke`), and Link a
 // device, which mints a pairing QR another phone scans (`POST /api/auth/pair/start`).
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, useScreenLoad } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View, useColorScheme } from 'react-native';
@@ -15,7 +15,7 @@ import { LINKED_DEVICES_TITLE, friendlyDeviceName } from '../../../lib/labels';
 import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
 import { agoLabel } from '../hostSend';
 import { NoticeRow } from '../hostText';
-import { Disclosure, Dot, ErrorLine, Muted, SettingsButton, WithSettings } from '../ui';
+import { Disclosure, Dot, ErrorLine, LoadLine, Muted, SettingsButton, WithSettings } from '../ui';
 import { Row } from '../../ui/Row';
 import { reportFailure } from '../../../lib/dialogs';
 
@@ -150,22 +150,16 @@ export function qrPath(payload: string): { size: number; d: string } {
 function LinkDeviceQr({ onClose }: { onClose: () => void }): React.ReactElement {
   const colors = useTheme();
   const scheme = useColorScheme();
-  const [issued, setIssued] = React.useState<{ nonce: string; uri?: string } | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const mint = React.useCallback(() => {
-    setError(null);
-    void api
-      .surfacePairStart()
-      .then((r) => setIssued(r))
-      .catch((e: Error) => {
-        setIssued(null);
-        setError(e.message);
-      });
-  }, []);
+  const read = useScreenLoad<{ nonce: string; uri?: string }>('link-device', () =>
+    api.surfacePairStart(),
+  );
+  const { retry } = read;
+  const mint = React.useCallback(() => void retry(), [retry]);
+  // A code that could not be re-made is running out: the failure is said in its place.
+  const error = read.view === 'waiting' ? null : read.error;
+  const issued = error === null ? read.value : undefined;
 
   React.useEffect(() => {
-    mint();
     const timer = setInterval(mint, 4.5 * 60 * 1000);
     return () => clearInterval(timer);
   }, [mint]);
@@ -214,8 +208,10 @@ function LinkDeviceQr({ onClose }: { onClose: () => void }): React.ReactElement 
             {nonce}
           </Text>
         </>
-      ) : (
+      ) : read.view === 'loading' ? (
         <Muted testID="link-device-loading">Issuing a pairing code…</Muted>
+      ) : (
+        <LoadLine view={read.view} failed="" onRetry={mint} testID="link-device-load" />
       )}
       <Pressable
         testID="link-device-close"

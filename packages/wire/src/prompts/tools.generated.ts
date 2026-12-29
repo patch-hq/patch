@@ -358,7 +358,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_browser_state",
-      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set. You have the sites your own tabs are on. For any other site, name it in `sites`, or in what you set or load, and a person is asked first.",
+      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set. It works on the sites your own tabs are on; name any other in `sites`, or in what you set or load. A person is asked before get or save on the \"logged-in\" profile, and before anything on another site. To use a site you need neither: open it.",
       "blurb": "Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.",
       "signature": "tabId: string, action: string, sites?: literal | string[], path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean",
       "params": [
@@ -752,13 +752,13 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_play_audio",
-      "description": "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or an http(s) URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
+      "description": "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or a public https URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
       "blurb": "Plays an audio file (a path on this computer or a URL) into the user's open voice call, after what the voice is saying.",
       "signature": "source: string, chatId?: string",
       "params": [
         {
           "path": "source",
-          "description": "Absolute path of an audio file on this computer, or an http(s) URL."
+          "description": "Absolute path of an audio file on this computer, or a public https URL."
         },
         {
           "path": "chatId",
@@ -882,15 +882,11 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_send_to",
       "description": "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent is told it is an automatic message from this chat. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
       "blurb": "Delivers a message into another existing chat, labelled as from this chat (agent-to-agent).",
-      "signature": "chatId: string, message: string, voicePrefix?: string, localId?: string, confirmArchived?: boolean, goal?: string",
+      "signature": "chatId: string, message: string, localId?: string, confirmArchived?: boolean, goal?: string",
       "params": [
         {
           "path": "chatId",
           "description": "The target chat's id (from patch_list_chats)."
-        },
-        {
-          "path": "voicePrefix",
-          "description": "Tag prepended to the delivered turn to mark it as spoken input. Leave unset for ordinary text."
         },
         {
           "path": "confirmArchived",

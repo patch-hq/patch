@@ -225,7 +225,8 @@ What a screen draws for something it loads is one rule over the load's own facts
 - Every fetching screen is one of these: a surface that has a value, loading, waiting, or failed with Retry, including the first page of a chat's history, so a chat the device has not read never shows as empty before the server has said so. A screen draws these through `loadView` (`LoadState` on web, `NotLoaded` on the phone) and does not word them itself.
 - With no value yet and the link up, the first 8 seconds of an ask show the screen's normal loading state. After that it says "Still loading" with Retry. A load that was refused or failed says what failed in the words of `errorCopy` ("Couldn’t load list"), the code and the server's wording out of sight, with Retry.
 - Slow is a fact about the load: it began 8 seconds ago and has not settled. It cuts nothing. Nothing in the request layer ends a read that is waiting on a link that has not changed; the server may take as long as it takes.
-- Retry replaces the ask. The old one is cancelled where cancelling frees something (a served file), and its late answer writes nothing. A load that never settles never blocks the next ask of the same copy.
+- A screen that polls joins an ask still out, so one left open with no connection holds one request, not one for every tick.
+- Retry replaces the ask, and the new ask's first 8 seconds are loading again. The old one is cancelled where cancelling frees something (a served file), and its late answer writes nothing. A load that never settles never blocks the next ask of the same copy.
 - A load that got no answer asks again once when the link next returns, and only if a screen is still showing it, so a returning link costs one request for each load on screen and none for the rest.
 - Signing out ends every load in flight: an answer for the account that left is written nowhere.
 

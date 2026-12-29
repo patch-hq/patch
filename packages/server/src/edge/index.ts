@@ -23,14 +23,7 @@ import {
 import type { TrustedProxySetting } from './trusted-proxy.js';
 
 export * from './limits.js';
-export {
-  callerKey,
-  peerIsHere,
-  peerOf,
-  RELAY_DEVICE_HEADER,
-  RELAY_MARKER,
-  TRUSTED_PROXIES,
-} from './peer.js';
+export { callerKey, peerOf, RELAY_DEVICE_HEADER, RELAY_MARKER, TRUSTED_PROXIES } from './peer.js';
 export { onSignIn, signedIn } from './sign-in.js';
 export type { Peer, TrustedProxy } from './peer.js';
 export { allowFrames, CLOSE_FRAME_TOO_BIG } from './frames.js';
@@ -64,7 +57,8 @@ export async function registerEdge(
 
   app.decorateRequest('peer');
   app.addHook('onRequest', async (req, reply) => {
-    const peer = peerOf(req.socket.remoteAddress, req.headers, trustedProxy);
+    const { remoteAddress, localAddress } = req.socket;
+    const peer = peerOf(remoteAddress, req.headers, trustedProxy, localAddress);
     // Nothing past here may mistake a caller's copy of the marker for the tunnel's.
     delete req.headers[RELAY_MARKER.name];
     delete req.headers[RELAY_DEVICE_HEADER];

@@ -38,7 +38,6 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif
 
 export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: DecisionsDeps): void {
   const { daemon, publishArtifact } = deps;
-  const { limit } = kit;
 
   /** Whether an offerable feature is on already, from the settings this host holds. */
   const featureOn = (feature: FeatureOffer): boolean => {
@@ -59,7 +58,6 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
     decide,
     open(async ({ body: { cards }, req }) => {
       const callerChatId = callerChat(req);
-      limit(`decide:${callerChatId}`);
       const state = chatOrRefuse(callerChatId);
 
       // A path ref opens a file in the chat's folder, so it must name one that is there.
@@ -147,7 +145,6 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
     offerFeature,
     open(({ body: { feature, reason }, req }) => {
       const callerChatId = callerChat(req);
-      limit(`offer:${callerChatId}`);
       chatOrRefuse(callerChatId);
       if (featureOn(feature)) return { ok: true, alreadyOn: true };
       const [id] = daemon.decisions.post(callerChatId, [

@@ -126,23 +126,13 @@ export const agentCaller = (accountId: string, asker: Asker): AgentCaller => ({
   kind: 'agent',
 });
 
-/** What a surface may do. A local credential is a file, like a terminal's, so it is not taken as a person whatever its kind. */
+/** What a surface may do. A local credential is a file, like a terminal's, so it may do what a terminal may, whatever its kind. */
 const scopesOf = (s: { surfaceKind: SurfaceKind; surfaceId: string }): readonly Scope[] =>
-  SURFACE_SCOPES[s.surfaceKind].filter(
-    (scope) => scope !== 'person' || !isLocalSurfaceId(s.surfaceId),
-  );
+  SURFACE_SCOPES[isLocalSurfaceId(s.surfaceId) ? 'terminal' : s.surfaceKind];
 
 /** Whether this surface is an app with a person at it. */
 export const isPersonsApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
   scopesOf(s).includes('person');
-
-/** Whether this surface is an app someone signed in to, Patch Voice and a screen included: no terminal, file or other hardware. */
-export const isApp = (s: { surfaceKind: SurfaceKind; surfaceId: string }): boolean =>
-  isPersonsApp(s) || s.surfaceKind === 'voice-app' || s.surfaceKind === 'screen';
-
-/** Whether this caller may do what only a person's word allows: a person, or an agent that has been allowed to. */
-export const hasPersonsWord = (caller: AuthedCaller): boolean =>
-  caller.kind === 'allowed-agent' || isPersonsApp(caller);
 
 /** Whether a person asked for this themselves, rather than allowing an agent to. */
 export const isPerson = (caller: AuthedCaller): boolean =>

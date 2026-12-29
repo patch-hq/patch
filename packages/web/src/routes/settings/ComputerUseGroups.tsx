@@ -8,7 +8,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ScreenMode } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { Group, Note, Row } from './ui.js';
+import { useQueryView } from '../../lib/useQueryView.js';
+import { Group, LoadNote, Note, Row } from './ui.js';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
 import { reachLine, platformLabel } from '@patch/client';
 import { Select } from '../../components/Select.js';
@@ -158,11 +159,13 @@ function HostCard({
 export function ComputerUseGroups(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const { data, error } = useQuery({
+  const read = useQuery({
     queryKey: ['computer-use'],
     queryFn: () => api.computerUse(),
     refetchInterval: POLL_MS,
   });
+  const { data, error } = read;
+  const { view, retry } = useQueryView(read, ['computer-use']);
   const done = () => qc.invalidateQueries({ queryKey: ['computer-use'] });
   const stop = useMutation({
     mutationFn: (hostId: string) => api.stopComputerUse(hostId),
@@ -198,10 +201,15 @@ export function ComputerUseGroups(): JSX.Element {
 
   return (
     <>
-      {error ? (
+      {error && data !== undefined ? (
         <Note testid="computer-use-error">Couldn’t check: {(error as Error).message}</Note>
       ) : data === undefined ? (
-        <Note>Checking…</Note>
+        <LoadNote
+          view={view}
+          failed={`Couldn’t check: ${error?.message}`}
+          onRetry={retry}
+          testid={view === 'failed' ? 'computer-use-error' : undefined}
+        />
       ) : data.hosts.length === 0 ? (
         <Note>No hosts are online.</Note>
       ) : (

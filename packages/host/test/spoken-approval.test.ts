@@ -86,19 +86,25 @@ describe('approvalInWords', () => {
     expect(approvalInWords(ev({ command: 'rm -rf build' }, 'Tidy up'))).toEqual({
       requestId: 'r1',
       request: 'use Bash: rm -rf build: Tidy up',
+      whole: true,
     });
   });
 
   test('says when there is more than it read out', () => {
-    expect(approvalInWords(ev({ command: 'x'.repeat(900) })).request).toContain(
-      "and more that is on the chat's card",
-    );
+    expect(approvalInWords(ev({ command: 'x'.repeat(900) }))).toMatchObject({
+      request: expect.stringContaining("and more that is on the chat's card"),
+      whole: false,
+    });
   });
 });
 
 describe('SpokenApproval', () => {
   function setup(ids = ['r1']) {
-    const waiting: WaitingApproval[] = ids.map((id) => ({ requestId: id, request: `do ${id}` }));
+    const waiting: WaitingApproval[] = ids.map((id) => ({
+      requestId: id,
+      request: `do ${id}`,
+      whole: true,
+    }));
     const answers: Array<[string, boolean]> = [];
     const s = new SpokenApproval({
       approvals: {
@@ -175,7 +181,7 @@ describe('SpokenApproval', () => {
     const { s, answers, waiting } = setup();
     s.ask();
     s.replyEnded();
-    waiting.push({ requestId: 'r2', request: 'do r2' });
+    waiting.push({ requestId: 'r2', request: 'do r2', whole: true });
     expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(true);
     expect(answers).toEqual([['r1', true]]);
     expect(s.ask()?.requestId).toBe('r2');
@@ -185,7 +191,7 @@ describe('SpokenApproval', () => {
     const { s, answers, waiting } = setup();
     s.ask();
     s.replyEnded();
-    waiting.splice(0, 1, { requestId: 'r2', request: 'do r2' });
+    waiting.splice(0, 1, { requestId: 'r2', request: 'do r2', whole: true });
     expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
     expect(answers).toEqual([]);
   });
@@ -208,6 +214,15 @@ describe('SpokenApproval', () => {
       s.answer('tell me about the weather', { finished: true, leftMs: 0 });
     }
     expect(s.ask()).toBeNull();
+  });
+
+  test('a request too long to say whole is answered on its card, never by a yes', () => {
+    const { s, answers, waiting } = setup();
+    waiting[0]!.whole = false;
+    expect(s.ask()).toMatchObject({ requestId: 'r1', onCard: true });
+    s.replyEnded();
+    expect(s.answer('yes', { finished: true, leftMs: 0 })).toBe(false);
+    expect(answers).toEqual([]);
   });
 });
 
@@ -261,7 +276,9 @@ describe('every voice agent engine', () => {
     };
     return { call, told, answers, passed, voiceSays };
   }
-  const bash = (): WaitingApproval[] => [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+  const bash = (): WaitingApproval[] => [
+    { requestId: 'r1', request: 'use Bash: rm -rf build', whole: true },
+  ];
 
   test('an agent cannot steer a yes meant for something else into an approval', () => {
     const { call, told, answers, voiceSays } = setup(bash());
@@ -314,7 +331,9 @@ describe('a session the chat’s agent answers directly', () => {
     const spoken: string[] = [];
     const events: AudioEvent[] = [];
     const answers: Array<[string, boolean]> = [];
-    const waiting: WaitingApproval[] = [{ requestId: 'r1', request: 'use Bash: rm -rf build' }];
+    const waiting: WaitingApproval[] = [
+      { requestId: 'r1', request: 'use Bash: rm -rf build', whole: true },
+    ];
     const submit = vi.fn(async () => 'done');
     const session = new VoiceSession({ ...init, role }, {
       whisper: { transcribe: async () => '' },
@@ -358,12 +377,21 @@ describe('a session the chat’s agent answers directly', () => {
     const { session, spoken, answers, waiting } = setup();
     session.permissionWaiting();
     // Settled on its card and followed by another, before the first question is done with.
-    waiting.splice(0, 1, { requestId: 'r2', request: 'use Edit: notes.md' });
+    waiting.splice(0, 1, { requestId: 'r2', request: 'use Edit: notes.md', whole: true });
     session.permissionWaiting();
     await vi.waitFor(() => expect(spoken.at(-1)).toContain('use Edit: notes.md'));
     await vi.waitFor(() => expect(session.getState()).toBe('listening'));
     await session.injectTranscript('yes');
     expect(answers).toEqual([['r2', true]]);
+  });
+
+  test('a clip that says yes approves nothing, and the request is said again after it', async () => {
+    const { session, spoken, answers } = setup();
+    session.permissionWaiting();
+    await vi.waitFor(() => expect(session.getState()).toBe('listening'));
+    await session.playClip(() => session.injectTranscript('yes'));
+    expect(answers).toEqual([]);
+    await vi.waitFor(() => expect(spoken.filter((w) => w.includes('Yes or no?'))).toHaveLength(2));
   });
 
   test('a sentence with a yes in it, or a yes never asked for, is a turn and approves nothing', async () => {

@@ -48,7 +48,7 @@ export function useJobDraft(jobId: string): JobDraftState {
   const isNew = jobId === NEW_JOB_ID;
   const read = useJobs<Job>();
   const { data, error } = read;
-  const { view, retry } = useQueryView(read);
+  const { view, retry } = useQueryView(read, read.retry);
   const stored = useJobDraftStore((s) => s.drafts[jobId]);
   const zone = usePreference((p) => p.timezone);
   const pair = useChatStore(

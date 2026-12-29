@@ -38,7 +38,7 @@ export function ArtifactPane({
 }): JSX.Element {
   const read = useQuery(artifactQuery(chatId, artifactId));
   const { data } = read;
-  const { view, retry } = useQueryView(read);
+  const { view, retry } = useQueryView(read, artifactQuery(chatId, artifactId).queryKey);
   if (!data) {
     return (
       <div

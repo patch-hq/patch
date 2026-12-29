@@ -88,6 +88,17 @@ describe('composer attachments — host', () => {
     expect(prompt).toContain('shot.png');
   });
 
+  it('stores, reads and removes nothing under an id that leads out of the folder', async () => {
+    const { daemon, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    const ref = { id: '../../x', name: 'a.txt', mimeType: 'text/plain', kind: 'file' as const };
+    const refused = 'not an attachment id';
+    const bytes = Buffer.from('x');
+    expect(() => daemon.attachments.store({ chatId, ...ref, bytes })).toThrow(refused);
+    expect(() => daemon.attachments.resolvePath(chatId, ref)).toThrow(refused);
+    expect(() => daemon.attachments.remove({ chatId, ...ref })).toThrow(refused);
+  });
+
   it('keeps a name with line breaks on its own line, so it adds nothing to the message', async () => {
     const { daemon, sdk, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });

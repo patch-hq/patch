@@ -46,13 +46,11 @@ import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire'
 import { ShortCodeStore } from './short-codes.js';
 import { PairSlotFullError } from '@patch/relay';
 import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index.js';
-import { LOCAL_ADMIN_HEADER, localSurfaceId } from './local-admin.js';
-import { sameSecret } from './same-secret.js';
+import { localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
 import { replyForbidden } from './caller/authority.js';
 import {
-  hasPersonsWord,
   isAgents,
   isPerson,
   isPersonsApp,
@@ -411,11 +409,6 @@ export interface AuthRoutesDeps {
   networks: DeviceNetworks;
   /** Override clock — tests inject deterministic time. */
   nowMs?: () => number;
-  /**
-   * The data folder's local-admin secret (`local-admin.ts`). Absent: the
-   * local credential route answers 404 and no account can be made.
-   */
-  localAdminToken?: string;
   /** Optional pre-existing nonce store (tests). */
   nonceStore?: PairingNonceStore;
   /**
@@ -454,23 +447,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // (never taking a public key from the client) and MINTS the caller its first
   // surface credential with the account private key. The private key is
   // persisted server-side and NEVER returned. Reaching a fresh server is not
-  // enough to own it: the caller proves it is on the server's machine with the
-  // local-admin secret.
+  // enough to own it: the route is the local administrator's.
   app.post(
     '/api/auth/account',
     { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      if (
-        !deps.localAdminToken ||
-        !sameSecret(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])
-      ) {
-        deps.logger.warn('account creation refused: local secret missing or wrong');
-        return reply.code(401).send({
-          error: 'local_secret_required',
-          message:
-            "A server's account is made from the machine it runs on, by someone who can read its local-admin secret in the data folder. Run `patch-server pair` there (in a container: `node dist/scripts/pair.js`).",
-        });
-      }
       const parsed = AccountBootstrapBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -529,16 +510,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
-  /**
-   * Whether this caller may let in another app. A local credential is a file an agent may read, so it pairs the
-   * account's first app and no more: with one signed out since, there has still been one.
-   */
-  const mayLetIn = (caller: AuthedCaller): boolean =>
-    hasPersonsWord(caller) || !deps.registry.listSurfaces().some(isPersonsApp);
-  const FROM_AN_APP = {
-    error: 'needs_app',
-    message: 'Sign in on the new device, and approve it from an app that is already signed in.',
-  };
+  const NO_ACCOUNT = { error: 'this server has no account yet' };
 
   /** Opens a pairing window, for one kind of app when `surfaceKind` is given, and says what the new device is shown. */
   const openPairing = (
@@ -576,8 +548,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/pair/start',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
-    authed(deps.registry, async (req, reply, auth) => {
-      if (!mayLetIn(auth)) return reply.code(403).send(FROM_AN_APP);
+    authed(deps.registry, async (req, reply) => {
       const asked = PairStartBody.safeParse(req.body ?? {});
       if (!asked.success) {
         return reply.code(400).send({ error: 'invalid body', issues: asked.error.issues });
@@ -628,6 +599,25 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     }),
   );
 
+  // ---- POST /api/auth/local/pair ----
+  // Pairs the account's first app from the server's own machine. An agent running as the server's user can read
+  // the secret, so once there has been an app, signed out since or not, only an app lets in another.
+  app.post(
+    '/api/auth/local/pair',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (_req, reply) => {
+      if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
+      if (deps.registry.listSurfaces().some(isPersonsApp)) {
+        return reply.code(403).send({
+          error: 'needs_app',
+          message:
+            'Sign in on the new device, and approve it from an app that is already signed in.',
+        });
+      }
+      return reply.code(200).send(openPairing(createPairingNonce({ nowMs: now() })));
+    },
+  );
+
   // ---- POST /api/auth/local/recover ----
   // For a person who can use none of their apps, from the server's own machine
   // (spec/10 § Local credentials). Whoever holds the account is put off it, with
@@ -635,14 +625,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/local/recover',
     { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
-    async (req, reply) => {
-      if (!deps.localAdminToken) return reply.code(404).send({ error: 'not available' });
-      if (!sameSecret(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
-        return reply.code(401).send({ error: 'local-admin secret missing or wrong' });
-      }
-      if (!deps.registry.getAccount()) {
-        return reply.code(409).send({ error: 'this server has no account yet' });
-      }
+    async (_req, reply) => {
+      if (!deps.registry.getAccount()) return reply.code(409).send(NO_ACCOUNT);
       const surfaces = deps.registry.listSurfaces().filter((s) => s.revoked !== true);
       const hostIds = deps.registry.registeredHostIds();
       nonceStore.clear();
@@ -1087,18 +1071,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   // POST /api/auth/local/credential — a credential for something running on
   // the server's own machine, issued without another device's approval
-  // (spec/10 § Local credentials). The caller proves it can read the data
-  // folder by presenting `local-admin.token`. One surface per label: issuing
-  // again renews it, and a label whose device was removed stays removed.
+  // (spec/10 § Local credentials). One surface per label: issuing again renews
+  // it, and a label whose device was removed stays removed.
   const LocalCredentialBody = z.object({ label: z.string().trim().min(1).max(64) });
   app.post(
     '/api/auth/local/credential',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      if (!deps.localAdminToken) return reply.code(404).send({ error: 'not available' });
-      if (!sameSecret(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])) {
-        return reply.code(401).send({ error: 'local-admin secret missing or wrong' });
-      }
       const parsed = LocalCredentialBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -1117,7 +1096,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const account = deps.registry.getAccount();
       const accountPrivateKey = deps.registry.getAccountPrivateKey();
       if (!account || !accountPrivateKey) {
-        return reply.code(409).send({ error: 'this server has no account yet' });
+        return reply.code(409).send(NO_ACCOUNT);
       }
       const issuedAt = Math.floor(now() / 1000);
       const credential = await mintSurfaceCredential({
@@ -1156,7 +1135,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/signin/:id/approve',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     authed(deps.registry, async (req, reply, auth) => {
-      if (!hasPersonsWord(auth)) return reply.code(403).send(FROM_AN_APP);
       const { id } = req.params as { id: string };
       const approved = signInStore.approve(id, now());
       if (!approved) return reply.code(404).send({ error: 'no such pending sign-in request' });

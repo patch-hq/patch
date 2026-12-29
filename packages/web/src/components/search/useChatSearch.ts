@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ChatSearchFilter, ChatSearchResponse } from '@patch/wire';
 import { searchFailedText } from '@patch/client';
 import { api } from '../../api/rest.js';
@@ -13,6 +13,8 @@ export interface ChatSearchState {
   loading: boolean;
   /** Set when the newest request failed. */
   error: string | null;
+  /** Ask again, dropping the request that is out. */
+  retry(): void;
 }
 
 interface Answer {
@@ -32,6 +34,7 @@ export function useChatSearch(
 ): ChatSearchState {
   const [response, setResponse] = useState<ChatSearchResponse | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -52,8 +55,12 @@ export function useChatSearch(
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query, exclude]);
+  }, [query, exclude, attempt]);
 
   const current = answer?.query === query && answer.exclude === exclude ? answer : null;
-  return { response, loading: current === null, error: current?.error ?? null };
+  const retry = useCallback(() => {
+    setAnswer(null);
+    setAttempt((n) => n + 1);
+  }, []);
+  return { response, loading: current === null, error: current?.error ?? null, retry };
 }

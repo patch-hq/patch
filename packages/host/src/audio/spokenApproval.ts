@@ -17,6 +17,8 @@ export interface WaitingApproval {
   requestId: string;
   /** What the agent wants to do, in words to read out. */
   request: string;
+  /** Nothing was left out of those words for being too long. */
+  whole: boolean;
 }
 
 /** The chat's approvals, as a call reads and answers them. */
@@ -103,20 +105,28 @@ export function approvalInWords(ev: ChatPermissionRequestEvent): WaitingApproval
   const target = ['command', 'file_path', 'notebook_path', 'path', 'url']
     .map((k) => given[k])
     .find((v): v is string => typeof v === 'string' && v.trim() !== '');
-  const parts = [target, description].filter((p): p is string => p !== undefined && p !== '');
-  return { requestId: ev.requestId, request: [`use ${tool}`, ...parts.map(readable)].join(': ') };
+  const parts = [target, description]
+    .filter((p): p is string => p !== undefined && p !== '')
+    .map((p) => p.replace(/\s+/g, ' ').trim());
+  const said = parts.map((p) =>
+    p.length <= MAX_DETAIL_CHARS
+      ? p
+      : `${p.slice(0, MAX_DETAIL_CHARS)}, and more that is on the chat's card`,
+  );
+  return {
+    requestId: ev.requestId,
+    request: [`use ${tool}`, ...said].join(': '),
+    whole: parts.every((p) => p.length <= MAX_DETAIL_CHARS),
+  };
 }
 
-function readable(text: string): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length <= MAX_DETAIL_CHARS
-    ? line
-    : `${line.slice(0, MAX_DETAIL_CHARS)}, and more that is on the chat's card`;
-}
+/** A waiting request as it is to be said now. `onCard`: a spoken yes cannot count, so it is answered on its card. */
+export type SpokenRequest = WaitingApproval & { onCard: boolean };
 
 /** The question as a session with no voice agent says it. */
-export function approvalQuestion(waiting: WaitingApproval): string {
-  return `Your agent wants to ${waiting.request.replace(/[.!?]+$/, '')}. Yes or no?`;
+export function approvalQuestion({ request, onCard }: SpokenRequest): string {
+  const end = onCard ? 'You can allow it on its card in the chat.' : 'Yes or no?';
+  return `Your agent wants to ${request.replace(/[.!?]+$/, '')}. ${end}`;
 }
 
 /** Which request one call has asked the user about, and what their next words do to it. */
@@ -126,6 +136,8 @@ export class SpokenApproval {
   private readonly asks = new Map<string, number>();
   /** The user's last words came finished, so a yes from them could count. */
   private wordsFinish = true;
+  /** Clips playing into the call, or waiting to. */
+  private clips = 0;
 
   constructor(
     private readonly d: {
@@ -141,17 +153,17 @@ export class SpokenApproval {
 
   /**
    * The request to say now, taken as being said; null when one is already asked or none
-   * is left to ask. `onCard`: a spoken yes could not count, so it is said once, to be
-   * answered on its card.
+   * is left to ask, or a clip is playing. One to be answered on its card is said once.
    */
-  ask(): (WaitingApproval & { onCard: boolean }) | null {
-    if (this.d.gate.role !== 'owner') return null;
+  ask(): SpokenRequest | null {
+    if (this.d.gate.role !== 'owner' || this.clips > 0) return null;
     const waiting = this.waiting();
     if (waiting.some((w) => w.requestId === this.asked?.requestId)) return null;
+    this.asked = undefined;
     const next = waiting.find((w) => (this.asks.get(w.requestId) ?? 0) < MAX_ASKS);
-    const onCard = !this.wordsFinish;
-    this.asked = next && !onCard ? { requestId: next.requestId, heard: false } : undefined;
     if (!next) return null;
+    const onCard = !this.wordsFinish || !next.whole;
+    if (!onCard) this.asked = { requestId: next.requestId, heard: false };
     this.asks.set(next.requestId, onCard ? MAX_ASKS : (this.asks.get(next.requestId) ?? 0) + 1);
     return { ...next, onCard };
   }
@@ -177,6 +189,17 @@ export class SpokenApproval {
   /** The question is behind them, whatever they say next. */
   drop(): void {
     this.asked = undefined;
+  }
+
+  /** Plays a clip an agent chose. The microphone may hear a yes in it, so no question is open until it is over. */
+  async whileClipPlays<T>(play: () => Promise<T>): Promise<T> {
+    this.drop();
+    this.clips++;
+    try {
+      return await play();
+    } finally {
+      this.clips--;
+    }
   }
 
   /**

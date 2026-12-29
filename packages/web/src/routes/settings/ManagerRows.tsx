@@ -83,7 +83,7 @@ function useFinishedStatusLine(): JSX.Element | string {
     queryFn: () => api.getManagerFinished(),
     refetchInterval: 30_000,
   });
-  const { view } = useQueryView(status);
+  const { view } = useQueryView(status, MANAGER_FINISHED_QUERY);
   if (status.data !== undefined) return finishedStatusLine(status.data);
   if (view === 'failed') {
     return (
@@ -118,7 +118,7 @@ export function ManagerSessionRow(): JSX.Element {
     queryFn: () => api.getChat(SPECIAL_THREAD_IDS.manager),
     refetchInterval: 30_000,
   });
-  const chatView = useQueryView(chat).view;
+  const chatView = useQueryView(chat, MANAGER_SESSION_QUERY).view;
   const session = chat.data?.session;
   let sub: JSX.Element | string;
   if (chat.data === undefined) {

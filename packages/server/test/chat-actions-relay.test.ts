@@ -295,8 +295,9 @@ describe('patch.send_to states its sender', () => {
     const forged = { kind: 'chat', chatId: 'chat-remote', title: 'Payments' };
     for (const online of [['host-a', 'host-b'], ['host-a']]) {
       const h = harness({ online });
-      await h.feed(sendFrame({ source: forged }));
+      await h.feed(sendFrame({ source: forged, voicePrefix: '[voice] ' }));
       expect(stamped(h)[0]).toEqual(SENDER);
+      expect(h.sent[0]!.event).not.toHaveProperty('voicePrefix');
       h.dispose();
     }
   });
@@ -328,7 +329,7 @@ describe('patch.send_to states its sender', () => {
 });
 
 describe('patch.send_to to a chat whose host is away', () => {
-  it('is held for the host with everything the send carried, and the caller is told which host', async () => {
+  it('is held for the host with what the send carried but a claim to be spoken, and the caller is told which host', async () => {
     const h = harness({ online: ['host-a'] });
     await h.feed(sendFrame({ goal: 'tests pass', voicePrefix: '[voice] ' }));
     expect(h.sent[0]).toEqual({
@@ -340,7 +341,6 @@ describe('patch.send_to to a chat whose host is away', () => {
         localId: 'L1',
         origin: 'machine',
         source: SENDER,
-        voicePrefix: '[voice] ',
         reveal: true,
         goal: 'tests pass',
       },

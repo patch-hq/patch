@@ -29,6 +29,6 @@ test.describe('Settings → Server', () => {
       r.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not found"}' }),
     );
     await page.goto(settingsUrl('server'));
-    await expect(page.getByRole('alert')).toHaveText('This server is too old to show this.');
+    await expect(page.getByRole('alert')).toHaveText('This server is too old to show this. Retry');
   });
 });

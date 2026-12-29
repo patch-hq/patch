@@ -14,7 +14,6 @@ export interface DelegatesDeps extends Pick<CrossChatDeps, 'heldAccounts'> {
 
 export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: DelegatesDeps): void {
   const { daemon } = deps;
-  const { limit } = kit;
 
   // A `wait: true` caller whose connection dies before the result arrives (the host or its
   // tool bridge restarted) will never read it: stop waiting, so the result is delivered into
@@ -32,7 +31,6 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
     asks(async ({ body, req, reply }) => {
       const chatId = callerChat(req);
       const { prompt, title, model, folder, account, disallowedTools, wait, callId } = body;
-      limit(`delegate:${chatId}`);
       const preferredAccountId = spawnAccount(deps.heldAccounts, { account, model });
       const { uses, value, run } = await viaChat(() =>
         daemon.delegates.prepare({

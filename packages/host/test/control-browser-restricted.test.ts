@@ -61,11 +61,12 @@ async function setup({ restricted = true, answer = 'approve' as 'approve' | 'den
     page: {} as never,
     place: place ?? '',
     moves: 0,
-    signedIn: place !== undefined,
+    publicOnly: place === undefined,
   });
   const tabs = new Map([
     ['t', tab('t', A)],
     ['throwaway', tab('throwaway', undefined)],
+    ['unlimited', tab('unlimited', 'http://127.0.0.1:8080')],
   ]);
   /** Where each address really leads. */
   const leads: Record<string, string> = {};
@@ -77,14 +78,15 @@ async function setup({ restricted = true, answer = 'approve' as 'approve' | 'den
   const ran: string[] = [];
   const fake = {
     ownerOf: () => mine,
-    signedInPlace: (t: string) => (tabs.get(t)?.signedIn ? tabs.get(t)!.place : undefined),
-    isThrowaway: (t: string) => tabs.get(t)?.signedIn === false,
+    usersPlace: (t: string) => (tabs.get(t)?.publicOnly ? undefined : tabs.get(t)?.place),
+    isPublicOnly: (t: string) => tabs.get(t)?.publicOnly === true,
     heldTo: (t: string, place: string, call: () => unknown) => hold.run(tabs.get(t)!, place, call),
     arrivedAt: async (t: string, place: string) =>
       hold.run(tabs.get(t)!, place, () => ({ title: `Title of ${place}`, url: place })),
-    open: async ({ url, profile }: { url: string; profile?: string }) => {
+    open: async (o: { url: string; profile?: string; publicOnly: boolean }) => {
+      const { url } = o;
       ran.push(`open ${url}`);
-      tabs.set('new', tab('new', profile === 'logged-out' ? undefined : ''));
+      tabs.set('new', tab('new', o.profile === 'logged-out' && o.publicOnly ? undefined : ''));
       go('new', url);
       return { tabId: 'new', title: 'secret title', url: tabs.get('new')!.place };
     },
@@ -227,17 +229,24 @@ it('says where it went when it got there', async () => {
   });
 });
 
-it('asks nothing of a tab with no sign-ins, or to close one', async () => {
+it('asks nothing of a tab that reaches the public internet only, or to close one', async () => {
   const t = await setup({ answer: 'deny' });
   for (const [route, body] of [
     ['open', { url: `${BANK}/`, profile: 'logged-out' }],
     ['navigate', { tabId: 'throwaway', action: 'goto', url: `${BANK}/` }],
+    ['read', { tabId: 'new' }],
     ['read', { tabId: 'throwaway' }],
     ['close', { tabId: 't' }],
   ] as const) {
     expect((await t.call(route, body)).status, route).toBe(200);
   }
   expect(t.asked()).toEqual([]);
+});
+
+it('asks about a throwaway tab that reaches this computer’s own network', async () => {
+  const t = await setup({ answer: 'deny' });
+  expect((await t.call('read', { tabId: 'unlimited' })).status).toBe(403);
+  expect(t.asked().map((s) => s.site)).toEqual(['http://127.0.0.1:8080']);
 });
 
 it('is shown the site of a signed-in tab and not its title', async () => {
