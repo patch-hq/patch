@@ -195,6 +195,8 @@ process was started with (§ Chat sessions), so a reattached process whose contr
 the host's finishes the turn it is in and is replaced before its next message. Until then
 a contract 1 process's Patch tool calls are refused; contract 2 differs from 3 only in that its
 agent was started without the hook that refuses the host's keys (`10-auth.md` § The authority of a turn).
+In one before contract 5 an ACP agent may have been told to stop asking, by its own auto-edit mode or an
+allow-always answer (§ Provider adapters).
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
