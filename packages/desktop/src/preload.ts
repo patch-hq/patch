@@ -42,6 +42,8 @@ interface NotifyPayload {
   title: string;
   body: string;
   chatId?: string;
+  /** `kind: 'ask'`: the decision card the click opens in the chat. */
+  cardId?: string;
   /** `kind: 'host-health'`: the host the click opens in Settings → Hosts. */
   hostId?: string;
   priority?: 'silent' | 'normal' | 'urgent';

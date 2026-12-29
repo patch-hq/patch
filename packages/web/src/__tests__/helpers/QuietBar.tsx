@@ -15,6 +15,5 @@ export const QuietBar = ({
     row={row}
     status={{ goal, background: [], items: [], agents: [], about: [] }}
     onArchiveItem={() => {}}
-    onReview={() => {}}
   />
 );

@@ -205,6 +205,7 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
   }
   const {
     localId,
+    answers: _answers,
     queued: _q,
     delivery: _d,
     queuedOwnTurn: _o,
@@ -297,9 +298,23 @@ function markFailedTurn(w: Work, e: Of<'chat.error'> & { seq: number }): boolean
   return true;
 }
 
+/** The turn the chat refused is not sent, whoever drew it; one this surface holds nowhere is left to the error's own row. */
+function refuse(w: Work, localId: string, error: Of<'chat.error'>['error']): boolean {
+  know(w, localId);
+  const held = w.held.byKey.get(localId);
+  if (!held || isLogged(held)) return false;
+  replaceLocal(w, held, {
+    ...held,
+    queued: false,
+    refused: { code: error.code, message: error.message },
+  });
+  return true;
+}
+
 function onError(w: Work, e: Of<'chat.error'>): void {
   // A try-later code is the link's state, which the status line says; old logs hold some, and they draw nothing.
   if (isTransientChatError(e.error.code)) return;
+  if (e.rejectedLocalId !== undefined && refuse(w, e.rejectedLocalId, e.error)) return;
   if (
     e.seq !== undefined &&
     isTurnFailureCode(e.error.code) &&
@@ -371,7 +386,9 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
   const flags = {
     ...(e.ownTurn ? { queuedOwnTurn: true } : {}),
     ...(e.delivery ? { delivery: e.delivery } : {}),
+    ...(e.answers ? { answers: e.answers } : {}),
   };
+  if (held?.refused) return;
   if (held && !isLogged(held)) {
     // The host re-announcing an edit keeps the turn's place in the queue; a first word is delivery.
     replaceLocal(

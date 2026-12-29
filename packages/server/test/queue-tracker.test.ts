@@ -43,6 +43,12 @@ describe('QueueTracker', () => {
     ]);
   });
 
+  test('a surface that opens the chat later still learns which card a waiting message answers', async () => {
+    const answers = { decisionId: 'k1' };
+    await feed({ ...queued('c1', 'a', 1), answers } as WireEvent);
+    expect(tracker.snapshot('c1')).toEqual([expect.objectContaining({ localId: 'a', answers })]);
+  });
+
   test.each(['running', 'cancelled'] as const)(
     'a message dequeued as %s is no longer waiting',
     async (reason) => {

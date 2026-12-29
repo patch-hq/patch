@@ -60,23 +60,15 @@ mockClientApi(apiMocks);
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
 const { useChatStatus } = await import('../src/components/chat/status/useChatStatus');
 
-function StatusHarness({
-  chatId = 'c1',
-  review = () => {},
-}: {
-  chatId?: string;
-  review?: () => void;
-}): React.ReactElement {
+function StatusHarness({ chatId = 'c1' }: { chatId?: string }): React.ReactElement {
   const row = useChatStore((s) => s.chats[chatId]);
-  const status = useChatStatus(chatId, row, review);
+  const status = useChatStatus(chatId, row);
   return <ChatStatus chatId={chatId} status={status} />;
 }
 
 describe('status line and sheet', () => {
-  const review = vi.fn();
-
   function Harness(): React.ReactElement {
-    return <StatusHarness review={review} />;
+    return <StatusHarness />;
   }
 
   function seed(extra: Record<string, unknown> = {}): void {
@@ -144,29 +136,25 @@ describe('status line and sheet', () => {
       expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Running')).toBe(false);
     });
 
-    it('a waiting permission is a full-width line whose action takes the user to the card', () => {
+    it('a request the chat waits on draws no line: the request is its own notice', () => {
       seed({ chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' } });
       const r = renderRN(<Harness />);
-      expect(hasText(findHost(r.root, byTestId('status-permission')), 'Needs your approval')).toBe(
-        true,
-      );
-      actSync(() => findHost(r.root, byTestId('status-permission-action')).props.onPress());
-      expect(review).toHaveBeenCalledTimes(1);
+      expect(queryHost(r.root, byTestId('status-permission'))).toBeNull();
       expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
     });
 
     it('aware lines sit above the icon line, most urgent first', () => {
       seed({
-        chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+        chatStatus: { state: 'waiting_for_sign_in', since: 0 },
         todos: TODOS,
       });
       usePresenceStore.getState().setConnection('offline');
       const r = renderRN(<Harness />);
       const order = findAllHost(
         r.root,
-        (i) => i.props.testID === 'status-permission' || i.props.testID === 'status-strip',
+        (i) => i.props.testID === 'status-signed-out' || i.props.testID === 'status-strip',
       ).map((i) => i.props.testID);
-      expect(order).toEqual(['status-permission', 'status-strip']);
+      expect(order).toEqual(['status-signed-out', 'status-strip']);
     });
   });
 

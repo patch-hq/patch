@@ -59,9 +59,10 @@ export function clearFind(): void {
   reg?.delete(FIND_CURRENT);
 }
 
-/** Scroll `scroller` so the range sits near its vertical centre. */
+/** Scroll `scroller` so the range sits near the vertical centre of what it shows, clear of what covers its foot (its scroll-padding). */
 export function revealRange(scroller: HTMLElement, range: Range): void {
   const box = range.getBoundingClientRect();
   const view = scroller.getBoundingClientRect();
-  scroller.scrollTop += box.top - view.top - view.height / 2;
+  const covered = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
+  scroller.scrollTop += box.top - view.top - (view.height - covered) / 2;
 }

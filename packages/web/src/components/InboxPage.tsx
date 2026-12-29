@@ -21,14 +21,16 @@ import {
   relativeTime,
   useChatHistoryView,
   useChatRows,
+  shownCards,
   useChatStore,
+  useOutboxVersion,
   useExperimental,
   useReportsStore,
   visibleReports,
 } from '@patch/client';
 import { useShallow } from 'zustand/react/shallow';
 import { useUiStore } from '../stores/uiStore.js';
-import { openRef } from '../lib/open.js';
+import { openChatCard, openRef } from '../lib/open.js';
 import { type InboxMode, loadHandled, loadMode, saveHandled, saveMode } from '../lib/inboxState.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
@@ -36,7 +38,7 @@ import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
-import { DecisionCard, useDecisionSettling, type DeckEntry } from './DecisionCards.js';
+import { InboxDecision } from './decisions/InboxDecision.js';
 import { HookBlockCard } from './HookBlockCard.js';
 import { LoadState } from './LoadState.js';
 
@@ -249,23 +251,17 @@ function Inbox({ ws }: { ws: Connection | null }): JSX.Element {
     () => inboxQueue(chats, reports, handled, shownThisSession),
     [chats, reports, handled],
   );
-  const entries = useMemo<DeckEntry[]>(
+  // A card an answer was sent for leaves at once, and is back if that answer did not go.
+  const timelines = useChatStore((st) => st.timelines);
+  const sent = useOutboxVersion();
+  const stillOpen = useMemo(
     () =>
-      queue.flatMap((i) =>
-        i.kind === 'decision'
-          ? [
-              {
-                chatId: i.chatId,
-                card: i.card,
-                chatName: deriveChatTitle(chats[i.chatId]?.name ?? null),
-              },
-            ]
-          : [],
+      new Set(
+        queue.flatMap((i) => (i.kind === 'decision' ? shownCards(i.chatId) : [])).map((c) => c.id),
       ),
-    [queue, chats],
+    [queue, timelines, sent],
   );
-  const deciding = useDecisionSettling(entries);
-  const items = queue.filter((i) => i.kind === 'chat' || !deciding.settled.has(i.card.id));
+  const items = queue.filter((i) => i.kind === 'chat' || stillOpen.has(i.card.id));
   // A report's card goes with the report, wherever it was dealt with, so only a message's is kept.
   for (const i of items)
     if (i.kind === 'chat' && i.reports.length === 0) shownThisSession.add(i.chatId);
@@ -404,21 +400,14 @@ function Inbox({ ws }: { ws: Connection | null }): JSX.Element {
               />
             );
           }
-          const entry = entries.find((e) => e.card.id === item.card.id)!;
           return (
-            <DecisionCard
+            <InboxDecision
               key={item.key}
-              entry={entry}
-              listed={{ when: relativeTime(item.at) }}
-              position={one ? { index, count: items.length } : undefined}
-              onPrev={() => step(-1)}
-              onNext={() => step(1)}
-              onSettle={(action) => {
-                leaving(item.key);
-                void deciding.settle(entry, action, () => setCurrent(item.key));
-              }}
-              ticking={deciding.ticking}
-              error={deciding.errors[item.card.id]}
+              chatId={item.chatId}
+              chatName={deriveChatTitle(chats[item.chatId]?.name ?? null)}
+              card={item.card}
+              when={relativeTime(item.at)}
+              onOpenChat={() => openChatCard(item.chatId, item.card.id, 'beside')}
             />
           );
         })}

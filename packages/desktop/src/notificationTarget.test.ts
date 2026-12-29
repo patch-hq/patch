@@ -27,3 +27,7 @@ test('an ordinary toast opens its chat, and one with no chat opens nothing', () 
   assert.equal(notificationClickPath(undefined, 'c1'), '/chats/c1');
   assert.equal(notificationClickPath(undefined, undefined), null);
 });
+
+test('an ask toast opens its chat on the card', () => {
+  assert.equal(notificationClickPath('ask', 'c1', undefined, 'd 1'), '/chats/c1?card=d%201');
+});

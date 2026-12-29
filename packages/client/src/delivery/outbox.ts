@@ -132,9 +132,12 @@ export function echo(entry: OutboxEntry): void {
       entry.text,
       localId,
       resolved ? entry.files.map((f) => f.ref!) : undefined,
-      resolved
-        ? undefined
-        : { localAttachments: deliveryPlatform().outbox.localAttachments(entry) },
+      {
+        ...(resolved
+          ? {}
+          : { localAttachments: deliveryPlatform().outbox.localAttachments(entry) }),
+        ...(entry.answers ? { answers: entry.answers } : {}),
+      },
     );
   } else if (resolved && shown.localAttachments) {
     chats.patchLocalMessage(chatId, localId, {
@@ -220,6 +223,31 @@ export async function sendTurn(
   }
 }
 
+const filesOf = (refs: readonly AttachmentRef[] = []) =>
+  refs.map((ref) => ({
+    key: ref.id,
+    name: ref.name,
+    mimeType: ref.mimeType,
+    kind: ref.kind,
+    ref,
+  }));
+
+/**
+ * Send a message the chat refused after the server took it, as a new message: its id is one the host has not seen, since
+ * it would discard the refused one's as a duplicate. The refused message leaves the transcript once the new one is stored.
+ */
+export async function sendRefusedAgain(chatId: string, localId: string): Promise<void> {
+  const refused = useChatStore.getState().timelines[chatId]?.find((e) => e.localId === localId);
+  if (!refused?.refused) return;
+  const sent = await sendTurn({
+    chatId,
+    text: refused.content ?? '',
+    files: filesOf(refused.attachments),
+    ...(refused.answers ? { answers: refused.answers } : {}),
+  });
+  if (sent !== null) useChatStore.getState().removeLocalMessage(chatId, localId);
+}
+
 /**
  * Retry a message that was sent: its turn runs again where it is, folded into its bubble (spec/12 § Retry in place).
  * A retry still pending on the bubble holds its own id, which a press sends again (the host takes it once); with none
@@ -239,13 +267,7 @@ export function retryTurn(
     {
       chatId,
       text: entry.content ?? '',
-      files: (entry.attachments ?? []).map((ref) => ({
-        key: ref.id,
-        name: ref.name,
-        mimeType: ref.mimeType,
-        kind: ref.kind,
-        ref,
-      })),
+      files: filesOf(entry.attachments),
       retryOfSeq: entry.seq,
     },
     last?.pending ? last.localId : undefined,

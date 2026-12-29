@@ -1,6 +1,13 @@
 import React from 'react';
 import type { OutboxFile } from '@patch/outbox';
-import { errorCopy, modelHasCapability, sendLabel, stopOffered, stopWarning } from '@patch/wire';
+import {
+  errorCopy,
+  modelHasCapability,
+  sendLabel,
+  stopOffered,
+  stopWarning,
+  type DecisionAnswer,
+} from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { api } from '../../api/rest';
@@ -15,8 +22,10 @@ import {
   isRunning,
   markDictatedSend,
   outbox,
+  shownCards,
   submitChange,
   useChatStore,
+  useDeckStore,
   useDeliveryState,
   usePendingConfirm,
   usePresenceStore,
@@ -31,6 +40,8 @@ import type { MicState } from './useDictation';
 import { toOutboxFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
 import { confirmDestructive } from '../../lib/dialogs';
+import { answerFor, answeringNow, type Answering } from '../chat/decisions/answering';
+import { settleCard } from '../chat/decisions/settle';
 
 /** How a send differs from a plain one. */
 export interface SendFlags {
@@ -48,6 +59,8 @@ interface HookBlock {
   files: OutboxFile[];
   results: HookRunResult[];
   flags: SendFlags;
+  /** The card the turn answers. */
+  answers: DecisionAnswer | undefined;
 }
 
 /**
@@ -56,6 +69,9 @@ interface HookBlock {
  * this composer unmounting. A turn into an existing chat is held there while the
  * hooks check it (spec/20-hooks.md). The box stays editable meanwhile, so only
  * the draft that was sent is cleared, and anything typed since is the next message.
+ *
+ * While a card is open (`answering`) the words go as the answer to it: the same turn, with `answers` naming the card,
+ * so quotes, attachments, dictation, the hook check and not-sent handling are the message's own.
  */
 export function useSendPipeline({
   chatId,
@@ -73,6 +89,7 @@ export function useSendPipeline({
   wordsHeld,
   requestDictationSend,
   chooseModel,
+  answering,
 }: {
   chatId: string;
   d: ComposerDraft;
@@ -90,6 +107,8 @@ export function useSendPipeline({
   wordsHeld: boolean;
   requestDictationSend(): void;
   chooseModel(modelId: string): void;
+  /** The card the words answer, or null when they are an ordinary message. */
+  answering: Answering | null;
 }) {
   const { linkDown, daemon } = link;
   const running = isRunning(row);
@@ -97,6 +116,8 @@ export function useSendPipeline({
   // One press at a time: a new chat's first send waits on the chat being created.
   const [resolving, setResolving] = React.useState(false);
   const [hookBlock, setHookBlock] = React.useState<HookBlock | null>(null);
+  // An answer on its way to the outbox: a second press must not send the same card's answer twice.
+  const answerBusy = React.useRef(false);
   // A send clears the draft at once, but the host showing the turn running
   // (what lets Stop take over) arrives a moment later: without this the gap
   // reads as a dead Send button. Ended by the turn running or by the message
@@ -138,10 +159,12 @@ export function useSendPipeline({
     draftAtSend: string,
     flags: SendFlags,
     checkHooks: boolean,
+    answers?: DecisionAnswer,
   ): Promise<boolean> {
     const files = pending.map((a) => toOutboxFile(a, sendTarget !== undefined));
     const localId = await sendMessage(target, text, files, {
       ...(checkHooks ? { held: true } : {}),
+      ...(answers ? { answers } : {}),
       ...(sendTarget !== undefined ? { draftId: chatId } : {}),
       ...(flags.afterTurn ? { afterTurn: true } : {}),
       ...(flags.interrupt ? { interrupt: true } : {}),
@@ -156,6 +179,7 @@ export function useSendPipeline({
       console.error('push registration:', e.message),
     );
     clearSent(draftAtSend);
+    answered(target, answers);
     if (pending.length > 0) {
       const removed = att.detach(pending.map((a) => a.key));
       const ready = removed.filter((a) => a.status === 'uploaded').map((a) => a.key);
@@ -174,12 +198,18 @@ export function useSendPipeline({
         pendingSend.clear();
         const typed = d.draftRef.current;
         d.updateDraft(typed.length === 0 ? text : `${text}\n${typed}`);
-        setHookBlock({ text, files, results, flags });
+        if (answers) useDeckStore.getState().openCard(target, answers.decisionId);
+        setHookBlock({ text, files, results, flags, answers });
       }).then(() => {
         if (!blocked) onSent?.(target);
       });
     }
     return true;
+  }
+
+  /** An answer stored: the deck moves on to the next card. */
+  function answered(target: string, answers: DecisionAnswer | undefined): void {
+    if (answers) useDeckStore.getState().answered(target, shownCards(target));
   }
 
   /** The new chat's first send: create the chat, then send into it. */
@@ -212,7 +242,10 @@ export function useSendPipeline({
     const draftAtSend = d.draftRef.current;
     const text = draftAtSend.trim();
     const pending = att.all;
-    if (!text && pending.length === 0) return;
+    const live = answering === null ? null : answeringNow(chatId);
+    const answer = live === null ? null : answerFor(live, text, pending.length > 0);
+    // An answer may be only what was picked.
+    if (answer === null && !text && pending.length === 0) return;
     if (sendTarget !== undefined) {
       void sendIntoNewChat(text, pending, draftAtSend, flags);
       return;
@@ -243,7 +276,32 @@ export function useSendPipeline({
       d.updateDraft('');
       return;
     }
+    if (live !== null && answer !== null) {
+      sendAnswer(live, answer, text, pending, draftAtSend, flags);
+      return;
+    }
     void sendTurn(chatId, text, pending, draftAtSend, flags, true);
+  }
+
+  /** The open card answered with what the composer holds; `Got it` with nothing to say settles the card with no message. */
+  function sendAnswer(
+    live: Answering,
+    answer: ReturnType<typeof answerFor>,
+    text: string,
+    pending: PendingAttachment[],
+    draftAtSend: string,
+    flags: SendFlags,
+  ): void {
+    const nothing = text === '' && pending.length === 0;
+    if (!answer.ok && !(live.card.kind === 'answer' && nothing)) return;
+    if (answerBusy.current) return;
+    answerBusy.current = true;
+    const done = answer.ok
+      ? sendTurn(chatId, text, pending, draftAtSend, flags, true, answer.answers)
+      : settleCard(chatId, live.card.id, { action: 'answer' });
+    void done.finally(() => {
+      answerBusy.current = false;
+    });
   }
 
   // Send while dictating ends the dictation and sends it with anything typed.
@@ -273,7 +331,10 @@ export function useSendPipeline({
   // Ticks only while out of credit, so Send comes back by itself once the pool refills.
   useNow(outage !== null);
 
-  const nothingToSend = d.draft.trim().length === 0 && att.all.length === 0;
+  const answerResult = answering ? answerFor(answering, d.draft.trim(), att.all.length > 0) : null;
+  // Answering, what Send waits on is an answer the card takes: what was picked can be one with no words.
+  const nothingToSend =
+    answerResult !== null ? !answerResult.ok : d.draft.trim().length === 0 && att.all.length === 0;
   const sendDisabled = !edit && (resolving || (nothingToSend && micState === 'idle' && !wordsHeld));
   const busy = resolving || pendingSend.pending;
 
@@ -281,6 +342,11 @@ export function useSendPipeline({
     sendDraft,
     submit,
     busy,
+    /** Why the words cannot go as the answer to the open card; only once there are words. */
+    answerProblem:
+      answerResult !== null && !answerResult.ok && d.draft.trim() !== ''
+        ? answerResult.problem
+        : null,
     /** Greyed out, as opposed to held busy while something is under way. */
     looksInactive: sendDisabled && !busy,
     sendDisabled,
@@ -292,10 +358,13 @@ export function useSendPipeline({
       if (!b) return;
       clearSent(b.text);
       void sendMessage(chatId, b.text, b.files, {
+        ...(b.answers ? { answers: b.answers } : {}),
         ...(b.flags.afterTurn ? { afterTurn: true } : {}),
         ...(b.flags.interrupt ? { interrupt: true } : {}),
       }).then((localId) => {
-        if (localId !== null) onSent?.(chatId);
+        if (localId === null) return;
+        answered(chatId, b.answers);
+        onSent?.(chatId);
       });
     },
     /** The files of a blocked turn come back to the composer to be edited with it. */
@@ -321,7 +390,7 @@ export function useSendPipeline({
     },
     /** The long-press menu on Send: only an existing chat has a running turn to wait for or interrupt, and a loop and todo list to add to. */
     menu:
-      !edit && sendTarget === undefined
+      !edit && sendTarget === undefined && answering === null
         ? {
             empty: nothingToSend,
             canInterrupt: modelHasCapability(row?.model, 'interrupt'),
@@ -364,6 +433,7 @@ export function useSendPipeline({
     /** Stop replaces Send while a turn runs and there is nothing to send. */
     showStop:
       !edit &&
+      answering === null &&
       modelHasCapability(row?.model, 'interrupt') &&
       (stopOffered(row?.chatStatus) || pendingSend.pending) &&
       !resolving &&

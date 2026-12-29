@@ -733,6 +733,7 @@ export class ServerQueue {
       message: item.event.message,
       queueSeq: item.queueSeq,
       ...(ownsTurn(item.event) ? { ownTurn: true } : {}),
+      ...(item.event.answers ? { answers: item.event.answers } : {}),
       ...(item.delivery ? { delivery: item.delivery } : {}),
       ...(source?.kind === 'chat' ? { from: { chatId: source.chatId, title: source.title } } : {}),
     });

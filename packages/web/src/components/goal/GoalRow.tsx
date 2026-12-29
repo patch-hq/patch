@@ -12,7 +12,7 @@ export function GoalRow({ row, onEdit }: { row: ChatRow; onEdit: () => void }): 
   if (!set) return null;
   const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
   const position = set.goals.length > 1 ? goalFraction(set) : null;
-  const chip = goalStateChip(set, row.chatStatus?.state === 'waiting_for_user');
+  const chip = goalStateChip(set);
   return (
     <>
       <button

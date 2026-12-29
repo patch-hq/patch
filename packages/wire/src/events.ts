@@ -40,7 +40,7 @@ import {
   CALL_SOUND_VOLUME_MAX,
   CALL_SOUND_VOLUME_MIN,
 } from './call-sound-volume.js';
-import { DecisionAction, DecisionView } from './decisions.js';
+import { DecisionAction, DecisionAnswer, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
   HostMemoryUpEvent,
@@ -2482,6 +2482,8 @@ export const ChatQueuedEvent = z
     delivery: QueueDelivery.optional(),
     /** The chat that sent it, when another chat did (`chat.message.from`). */
     from: ChatSender.optional(),
+    /** The card it answers, so every surface keeps the card out of its dock while the answer waits. */
+    answers: DecisionAnswer.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -5172,6 +5174,12 @@ export const ChatInputEvent = z
       })
       .strict()
       .optional(),
+    /**
+     * The message answers this decision card (spec/09 § `patch_decide`; protocol 29): its text is the note, or
+     * on a `text` card the answer. Only a person's message may carry it: the server refuses it from an app or
+     * an overheard screen, and the host from anything that is not a person's turn.
+     */
+    answers: DecisionAnswer.optional(),
   })
   .strict();
 export type ChatInputEvent = z.infer<typeof ChatInputEvent>;
@@ -11336,6 +11344,8 @@ export const NotifyEvent = z
     hostId: z.string().min(1).optional(),
     /** `kind: 'report'`: the report a phone's tap opens (spec/09 § `patch_report`). */
     reportId: z.string().min(1).optional(),
+    /** `kind: 'ask'`: the decision card a tap opens in the chat (spec/09 § `patch_decide`). */
+    cardId: z.string().min(1).optional(),
   })
   .strict();
 export type NotifyEvent = z.infer<typeof NotifyEvent>;

@@ -278,7 +278,7 @@ describe('items', () => {
 });
 
 describe('goalStateChip', () => {
-  const chip = (phase: GoalPhase, needsYou = false) => goalStateChip({ phase }, needsYou);
+  const chip = (phase: GoalPhase) => goalStateChip({ phase });
 
   it('has none while the goal is simply being worked on', () => {
     expect(chip('working')).toBeNull();
@@ -287,10 +287,5 @@ describe('goalStateChip', () => {
     expect(chip('waiting')).toEqual({ label: 'Waiting', tone: 'wait' });
     expect(chip('check_failed')).toEqual({ label: 'Check failed', tone: 'bad' });
     expect(chip('complete')).toEqual({ label: 'Complete', tone: 'ok' });
-  });
-  it('says Needs you over a wait or a failure, but not over complete', () => {
-    expect(chip('working', true)).toEqual({ label: 'Needs you', tone: 'you' });
-    expect(chip('check_failed', true)!.label).toBe('Needs you');
-    expect(chip('complete', true)!.label).toBe('Complete');
   });
 });

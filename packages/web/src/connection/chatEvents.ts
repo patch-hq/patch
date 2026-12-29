@@ -6,6 +6,7 @@ import {
   followChats,
   observeDelivery,
   answerEchoed,
+  composerHasWords,
   registerChatStream,
   rowsMoved,
   useChatStore,
@@ -38,6 +39,7 @@ export function registerChatEvents(conn: Connection): void {
   };
 
   registerChatStream(conn, {
+    composerHasWords,
     observe(event) {
       switch (event.type) {
         case 'chat.error':
