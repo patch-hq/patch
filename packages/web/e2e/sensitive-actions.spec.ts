@@ -98,8 +98,8 @@ async function ask(page: Page, card: SensitiveCard): Promise<void> {
 
 /** The card's text that its arrow lies over. */
 const wordsUnderArrow = (page: Page): Promise<string[]> =>
-  page.getByTestId('sensitive-details').evaluate((box) => {
-    const arrow = box.querySelector('.sensitive-arrow')!.getBoundingClientRect();
+  page.getByTestId('card-details').evaluate((box) => {
+    const arrow = box.querySelector('.card-arrow')!.getBoundingClientRect();
     const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
     const under: string[] = [];
     for (let text = texts.nextNode(); text; text = texts.nextNode()) {
@@ -151,7 +151,7 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
 
 test('a long quote shows there is more until its end is reached', async ({ page }) => {
   await ask(page, CARDS['long-quote']!);
-  const quote = page.getByTestId('sensitive-quote');
+  const quote = page.getByTestId('card-quote');
   const more = page.getByRole('button', { name: 'Scroll does' });
   await expect(more).toBeVisible();
   await more.click();
@@ -169,10 +169,10 @@ for (const [size, viewport] of Object.entries(VIEWS)) {
         page,
       }) => {
         await ask(page, CARDS['dozen']!);
-        const box = page.getByTestId('sensitive-details');
-        const quotes = page.getByTestId('sensitive-quote');
-        const arrow = page.locator('.sensitive-arrow');
-        const own = page.locator('dd > .sensitive-arrow');
+        const box = page.getByTestId('card-details');
+        const quotes = page.getByTestId('card-quote');
+        const arrow = page.locator('.card-arrow');
+        const own = page.locator('dd > .card-arrow');
         const back = page.getByRole('button', { name: /^Scroll up to outside content/ });
         /** Scrolls to the end, and waits for the card to be drawn again. */
         const toEnd = async (el: HTMLElement | SVGElement) => {

@@ -164,11 +164,30 @@ describe('the Claude permission card for a watch', () => {
       },
       () => 'default',
     );
-    const input = { command: 'curl example.com', description: 'poll' };
+    const input = { command: 'curl example.com', cwd: '/work/sub', description: 'poll' };
 
     const result = await canUse(WATCH_TOOL, input, { signal } as never);
 
-    expect(asked[0]).toMatchObject({ tool: 'Bash', args: { command: 'curl example.com' } });
+    expect(asked[0]).toEqual({ tool: 'Bash', args: input, description: 'Watch in the background' });
     expect(result).toEqual({ behavior: 'allow', updatedInput: input });
+  });
+});
+
+describe('whose words a request’s description is', () => {
+  it.each([
+    ['List files', { command: 'ls', description: 'List files' }, true],
+    ['Claude wants to run ls', { command: 'ls', description: 'List files' }, undefined],
+    ['Claude wants to run ls', { command: 'ls' }, undefined],
+  ])('%s', async (description, input, agentWords) => {
+    const asked: { agentWords?: true }[] = [];
+    const canUse = buildCanUseTool(
+      async (req) => {
+        asked.push(req);
+        return { approve: true };
+      },
+      () => 'default',
+    );
+    await canUse('Bash', input, { signal: new AbortController().signal, description } as never);
+    expect(asked[0]!.agentWords).toBe(agentWords);
   });
 });

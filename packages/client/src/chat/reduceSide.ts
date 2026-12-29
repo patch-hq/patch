@@ -91,6 +91,7 @@ export const sideHandlers: Handlers = {
       requestId: e.requestId,
       tool: e.request.tool,
       description: e.request.description,
+      ...(e.request.agentWords ? { agentWords: true as const } : {}),
       args: e.request.args,
       ...(e.request.sensitive !== undefined ? { sensitive: e.request.sensitive } : {}),
       ...(e.expiry !== undefined ? { expiry: e.expiry } : {}),

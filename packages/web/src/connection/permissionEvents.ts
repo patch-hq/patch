@@ -13,7 +13,7 @@ export function observePermissionRequest(event: PermissionRequest): void {
     voice.setPermission({
       requestId: event.requestId,
       chatId: event.chatId,
-      summary: event.request.description ?? `Approve ${event.request.tool}?`,
+      request: event.request,
       ...(event.request.sensitive !== undefined ? { sensitive: event.request.sensitive } : {}),
     });
   }

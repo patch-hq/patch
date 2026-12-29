@@ -79,9 +79,9 @@ describe('a sensitive action’s card (phone)', () => {
 
   it('keeps every value, whole, inside the scrolling details and out of the answers', () => {
     const root = show({ ...CARD, askedBy: 'Reviewer' });
-    const details = findHost(root, byTestId('sensitive-details'));
+    const details = findHost(root, byTestId('card-details'));
     expect(textOf(details)).toContain('Reviewer');
-    expect(textOf(findHost(details, byTestId('sensitive-quote')))).toBe(QUOTE);
+    expect(textOf(findHost(details, byTestId('card-quote')))).toBe(QUOTE);
     expect(findAllHost(details, (i) => i.type === 'Pressable')).toHaveLength(0);
     expect(textOf(findHost(root, byTestId('sensitive-title')))).toBe(CARD.title);
   });
@@ -94,7 +94,7 @@ describe('a sensitive action’s card (phone)', () => {
     'on a screen %i high the values take at most %i, so the title and answers fit',
     (height, most) => {
       __setWindowDimensions({ height });
-      const details = findHost(show(), byTestId('sensitive-details'));
+      const details = findHost(show(), byTestId('card-details'));
       expect(details.props['style']).toEqual({ maxHeight: most });
     },
   );
@@ -102,7 +102,7 @@ describe('a sensitive action’s card (phone)', () => {
   it('shows one arrow while anything is unread: the quote on screen, else on down, else back up', () => {
     const root = show();
     const arrows = () =>
-      ['sensitive-quote-more', 'sensitive-details-more', 'sensitive-details-back'].filter((id) =>
+      ['card-quote-more', 'card-details-more', 'card-details-back'].filter((id) =>
         queryHost(root, byTestId(id)),
       );
     const fire = (id: string, event: string, ...args: unknown[]) =>
@@ -111,33 +111,33 @@ describe('a sensitive action’s card (phone)', () => {
     const scrolledTo = (y: number) => ({ nativeEvent: { contentOffset: { y } } });
     expect(arrows()).toEqual([]);
 
-    fire('sensitive-details', 'onLayout', layout({ height: 300 }));
-    fire('sensitive-details', 'onContentSizeChange', 300, 900);
-    fire('sensitive-quote-row', 'onLayout', layout({ y: 40, height: 220 }));
-    fire('sensitive-quote', 'onLayout', layout({ height: 200 }));
-    fire('sensitive-quote', 'onContentSizeChange', 300, 5000);
-    expect(arrows()).toEqual(['sensitive-quote-more']);
+    fire('card-details', 'onLayout', layout({ height: 300 }));
+    fire('card-details', 'onContentSizeChange', 300, 900);
+    fire('card-quote-row', 'onLayout', layout({ y: 40, height: 220 }));
+    fire('card-quote', 'onLayout', layout({ height: 200 }));
+    fire('card-quote', 'onContentSizeChange', 300, 5000);
+    expect(arrows()).toEqual(['card-quote-more']);
 
-    fire('sensitive-details', 'onScroll', scrolledTo(400));
-    expect(arrows()).toEqual(['sensitive-details-more']);
+    fire('card-details', 'onScroll', scrolledTo(400));
+    expect(arrows()).toEqual(['card-details-more']);
 
-    fire('sensitive-details', 'onScroll', scrolledTo(600));
-    expect(arrows()).toEqual(['sensitive-details-back']);
-    expect(findHost(root, byTestId('sensitive-details-back')).props['accessibilityLabel']).toBe(
+    fire('card-details', 'onScroll', scrolledTo(600));
+    expect(arrows()).toEqual(['card-details-back']);
+    expect(findHost(root, byTestId('card-details-back')).props['accessibilityLabel']).toBe(
       'Scroll up to does',
     );
 
-    fire('sensitive-details', 'onScroll', scrolledTo(0));
-    fire('sensitive-quote', 'onScroll', scrolledTo(4800));
-    expect(arrows()).toEqual(['sensitive-details-more']);
+    fire('card-details', 'onScroll', scrolledTo(0));
+    fire('card-quote', 'onScroll', scrolledTo(4800));
+    expect(arrows()).toEqual(['card-details-more']);
 
-    fire('sensitive-details', 'onScroll', scrolledTo(600));
+    fire('card-details', 'onScroll', scrolledTo(600));
     expect(arrows()).toEqual([]);
   });
 
   it('gives every label the width of the widest', () => {
     const root = show();
-    const labels = () => findAllHost(root, byTestId('sensitive-label'));
+    const labels = () => findAllHost(root, byTestId('card-label'));
     [30, 64].forEach((width, i) =>
       actSync(() => labels()[i]!.props['onLayout']({ nativeEvent: { layout: { width } } })),
     );

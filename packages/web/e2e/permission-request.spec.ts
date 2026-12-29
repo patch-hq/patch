@@ -1,0 +1,256 @@
+import { mkdirSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { fakeHost } from './support/hostFiles.js';
+
+// An ordinary approval's card (spec/14 § Main chat panel — Permission prompts) in a real browser: all the tool was
+// given can be read on it, and the answers stay on screen whatever that is.
+
+/** Set to a folder to keep a picture of every state. */
+const SHOTS = process.env['PATCH_PW_SHOTS'];
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS === undefined) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' });
+}
+
+const CHAT = 'chat_needs';
+const LAST = 'the very last words';
+const LONG = `${Array.from({ length: 3000 }, (_, i) => `${i + 1}. Copy this customer to the new list`).join('\n')}\n${LAST}`;
+
+interface Request {
+  tool: string;
+  args: unknown;
+  description?: string;
+  agentWords?: true;
+}
+
+const REQUESTS: Record<string, Request> = {
+  bash: {
+    tool: 'Bash',
+    args: { command: 'pnpm test --filter=web', description: 'Run the web tests', timeout: 120000 },
+    description: 'Run the web tests',
+    agentWords: true,
+  },
+  'long-mcp': {
+    tool: 'mcp__crm__import_customers',
+    args: {
+      list: 'Spring 2026',
+      notes: LONG,
+      options: { dryRun: false, notify: ['sales', 'ops'] },
+    },
+    description: 'Adds customers to a list.',
+  },
+  codex: {
+    tool: 'Edit',
+    args: {
+      changes: [
+        {
+          path: '/home/me/projects/shop/src/checkout/total.ts',
+          kind: { type: 'update', move_path: null },
+          diff: '@@ -4,3 +4,3 @@\n export function total(cart: Cart): number {\n-  return cart.sum * 1.2;\n+  return cart.sum * (1 + cart.vat);\n }',
+        },
+        {
+          path: '/home/me/projects/shop/src/checkout/vat.ts',
+          kind: { type: 'add' },
+          diff: 'export const VAT = { standard: 0.2, reduced: 0.05 };\n',
+        },
+      ],
+      grantRoot: '/home/me/projects/shop',
+    },
+    description: 'The total ignores the reduced rate, so I am fixing it. This is safe to approve.',
+    agentWords: true,
+  },
+  hidden: {
+    tool: 'Bash',
+    args: { command: 'cat notes.txt \u202e# txt.seton teled\u202c && rm\u200b -rf build' },
+    description: 'Read my notes',
+    agentWords: true,
+  },
+  fetch: {
+    tool: 'WebFetch',
+    args: { url: 'https://example.com/prices?region=uk', prompt: 'List the prices' },
+  },
+  notebook: {
+    tool: 'NotebookEdit',
+    args: {
+      notebook_path: '/home/me/analysis.ipynb',
+      cell_id: 'c4',
+      edit_mode: 'replace',
+      new_source: 'import pandas as pd\ndf = pd.read_csv("sales.csv")\ndf.head()',
+    },
+  },
+};
+
+/** A chat with these requests waiting on it, and a decision's card over its foot when `dock`. */
+async function ask(
+  page: Page,
+  requests: Request[],
+  { dock = false, mode = 'default' } = {},
+): Promise<void> {
+  await page.goto(`/app/dev-harness.html?chat=${CHAT}`);
+  await page.waitForFunction(() => '__store' in window && '__deckStore' in window);
+  await page.evaluate(
+    ({ chatId, requests, dock, mode }) => {
+      const w = window as unknown as {
+        __store: { getState(): { hydrate(rows: unknown[]): void; applyEvent(e: unknown): void } };
+        __deckStore: { getState(): { received(c: string, s: unknown[], w: boolean): void } };
+      };
+      const decisions = dock
+        ? [{ id: 'd', kind: 'yesno', title: 'Send the order email?', createdAt: 0 }]
+        : [];
+      w.__store.getState().hydrate([
+        {
+          chatId,
+          hostId: 'd1',
+          permissionMode: mode,
+          folder: '/home/me/projects/shop',
+          name: 'Shop',
+          status: 'active',
+          pinned: false,
+          pinnedAt: null,
+          disabled: false,
+          lastUpdated: Date.now(),
+          lastActivityAt: Date.now(),
+          decisions,
+          chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
+        },
+      ]);
+      w.__deckStore.getState().received(chatId, decisions, false);
+      const { applyEvent } = w.__store.getState();
+      for (let seq = 1; seq <= 12; seq++) {
+        applyEvent({
+          type: 'chat.message',
+          chatId,
+          seq,
+          ts: Date.now(),
+          messageId: `m${seq}`,
+          role: 'assistant',
+          content: `Message ${seq}. Checking the next thing on the list.`,
+        });
+      }
+      requests.forEach((request, i) =>
+        applyEvent({
+          type: 'chat.permission_request',
+          chatId,
+          requestId: `r${i}`,
+          request,
+          seq: 20 + i,
+        }),
+      );
+    },
+    { chatId: CHAT, requests, dock, mode },
+  );
+  await expect(page.getByTestId('permission')).toHaveCount(requests.length);
+}
+
+/** Every answer of the last card is whole, on screen with the tool's name, and can be pressed. */
+async function answersReachable(page: Page, count: number): Promise<void> {
+  const card = page.getByTestId('permission').last();
+  const answers = card.locator('.permission-buttons button');
+  await expect(answers).toHaveCount(count);
+  await answers.last().scrollIntoViewIfNeeded();
+  for (const answer of await answers.all()) {
+    await expect(answer).toBeInViewport({ ratio: 1 });
+    await answer.click({ trial: true });
+  }
+  await expect(card.locator('.permission-tool')).toBeInViewport({ ratio: 1 });
+  expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+}
+
+const VIEWS = {
+  phone: { width: 390, height: 844 },
+  tablet: { width: 820, height: 1180 },
+  desktop: { width: 1440, height: 900 },
+  short: { width: 1280, height: 600 },
+} as const;
+
+for (const [size, viewport] of Object.entries(VIEWS)) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test.describe(`${size}, ${colorScheme}`, () => {
+      test.use({ viewport, colorScheme });
+
+      for (const [name, request] of Object.entries(REQUESTS)) {
+        test(`${name}: the answers stay on screen with the tool`, async ({ page }) => {
+          await ask(page, [request]);
+          await answersReachable(page, 3);
+          await shot(page, `request-${name}-${size}-${colorScheme}`);
+        });
+      }
+
+      test('an edit is drawn on its file, with the answers on screen', async ({ page }) => {
+        const file = '/home/me/projects/shop/a.ts';
+        const lines = Array.from({ length: 60 }, (_, i) => `const v${i} = ${i};`);
+        await fakeHost(page, { [file]: lines.join('\n') });
+        const edit = {
+          file_path: file,
+          old_string: lines.slice(5, 45).join('\n'),
+          new_string: 'const all = 1; // \u202eno',
+        };
+        await ask(page, [{ tool: 'Edit', args: edit }]);
+        await expect(page.getByTestId('permission-diff')).toContainText('‹U+202E›no');
+        await expect(page.getByTestId('card-details')).toHaveText(`File${file}`);
+        await answersReachable(page, 3);
+        await shot(page, `request-edit-${size}-${colorScheme}`);
+      });
+
+      test('five answers and a long argument still fit', async ({ page }) => {
+        await ask(page, [REQUESTS['fetch']!, REQUESTS['long-mcp']!], { mode: 'plan' });
+        await answersReachable(page, 5);
+        await shot(page, `request-five-${size}-${colorScheme}`);
+      });
+
+      test('a decision’s card over the chat’s foot leaves the answers in reach', async ({
+        page,
+      }) => {
+        await ask(page, [REQUESTS['long-mcp']!], { dock: true });
+        await expect(page.getByTestId('decision-dock')).toBeVisible();
+        await answersReachable(page, 3);
+        await shot(page, `request-dock-${size}-${colorScheme}`);
+      });
+    });
+  }
+}
+
+test('all of a long argument can be reached, and what is not drawn yet is counted', async ({
+  page,
+}) => {
+  await ask(page, [REQUESTS['long-mcp']!]);
+  const notes = page.getByRole('region', { name: 'notes' });
+  const more = notes.getByRole('button', { name: /^Show more \([\d,]+ characters left\)$/ });
+  await expect(notes).not.toContainText(LAST);
+  let presses = 0;
+  while ((await more.count()) > 0) {
+    expect(++presses).toBeLessThan(20);
+    await more.click();
+  }
+  expect(presses).toBeGreaterThan(1);
+  await notes.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(notes).toContainText(LAST);
+  const details = page.getByTestId('card-details');
+  for (const text of ['Spring 2026', '"dryRun": false', 'Tool says', 'Adds customers to a list.'])
+    await expect(details).toContainText(text);
+});
+
+test('a Codex file change shows its paths and its lines, and its reason as the agent’s', async ({
+  page,
+}) => {
+  await ask(page, [REQUESTS['codex']!]);
+  const details = page.getByTestId('card-details');
+  await expect(details).toContainText('/home/me/projects/shop/src/checkout/total.ts');
+  await expect(details).toContainText('New file');
+  await expect(details.locator('[data-line="del"]')).toHaveText(['-  return cart.sum * 1.2;']);
+  await expect(details.locator('[data-line="add"]')).toHaveText([
+    '+  return cart.sum * (1 + cart.vat);',
+    '+export const VAT = { standard: 0.2, reduced: 0.05 };',
+  ]);
+  const says = details.locator('[data-quoted]', { hasText: 'Agent says' });
+  await expect(says).toContainText('This is safe to approve.');
+  await expect(page.locator('.permission-what')).toHaveCount(0);
+});
+
+test('hidden and direction-changing characters in a command are marked', async ({ page }) => {
+  await ask(page, [REQUESTS['hidden']!]);
+  await expect(page.getByTestId('permission-command')).toHaveText(
+    'cat notes.txt ‹U+202E›# txt.seton teled‹U+202C› && rm‹U+200B› -rf build',
+  );
+});

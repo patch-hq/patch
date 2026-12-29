@@ -1,11 +1,16 @@
-// The values on a sensitive action's card, in a box that scrolls. A long quote scrolls inside it. One arrow shows at a
+// The values on an approval's card, in a box that scrolls. A long quote scrolls inside it. One arrow shows at a
 // time, beside the text, wherever `cardArrow` says there is more to read.
 
 import React from 'react';
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import type { Detail } from '@patch/wire';
-import { CARD_ARROW_SIZE, cardArrow, type CardQuote } from '@patch/client';
-import { radii, space, typography, useTheme } from '../../lib/theme';
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  CARD_ARROW_SIZE,
+  cardArrow,
+  useShownText,
+  type CardDetail,
+  type CardQuote,
+} from '@patch/client';
+import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ScrollArrow, useScrollArea } from '../ui/ScrollArrow';
 
 interface QuoteState extends CardQuote {
@@ -15,6 +20,54 @@ interface QuoteState extends CardQuote {
 /** Kept clear of text for the arrow. */
 const GUTTER = CARD_ARROW_SIZE + space.sm;
 const EDGE = space.md + 2;
+/** Everything on screen with the values: the chat's header and message box, the system bars, the title and the answers. */
+const REST_OF_SCREEN = 460;
+/** What a decision's folded card above the message box takes from them; 0 with none. */
+export const DockRoom = React.createContext(0);
+export const FOLDED_DOCK = 72;
+const QUOTED = new Set<CardDetail['kind']>(['quote', 'command', 'diff']);
+
+function QuotedText({ detail: { kind, value } }: { detail: CardDetail }): React.ReactElement {
+  const colors = useTheme();
+  const { text, more, showMore } = useShownText(value, kind === 'diff');
+  const words = { ...typography.meta, color: colors.ink };
+  const code = { fontFamily: fonts.mono, fontSize: textMin, lineHeight: 20, color: colors.ink };
+  const changed: Record<string, object> = {
+    '+': { backgroundColor: colors.diffAdd, color: colors.diffAddInk },
+    '-': { backgroundColor: colors.diffDel, color: colors.diffDelInk },
+  };
+  return (
+    <>
+      {kind === 'diff' ? (
+        text.split('\n').map((line, i) => (
+          <Text key={i} style={{ ...code, ...changed[line[0] ?? ''] }}>
+            {line}
+          </Text>
+        ))
+      ) : (
+        <Text style={kind === 'command' ? code : words}>{text}</Text>
+      )}
+      {more === null ? null : (
+        <Pressable
+          testID="card-quote-show-more"
+          accessibilityRole="button"
+          onPress={showMore}
+          style={{
+            alignSelf: 'flex-start',
+            marginTop: space.sm,
+            paddingHorizontal: space.md,
+            paddingVertical: space.sm,
+            borderWidth: 1,
+            borderColor: colors.divider,
+            borderRadius: radii.sm,
+          }}
+        >
+          <Text style={words}>{more}</Text>
+        </Pressable>
+      )}
+    </>
+  );
+}
 
 function Quote({
   detail,
@@ -23,7 +76,7 @@ function Quote({
   arrow,
   onChange,
 }: {
-  detail: Detail;
+  detail: CardDetail;
   index: number;
   gutter: number;
   arrow: boolean;
@@ -35,7 +88,7 @@ function Quote({
   React.useEffect(() => onChange(index, { scrolls, more }), [onChange, index, scrolls, more]);
   return (
     <View
-      testID="sensitive-quote-row"
+      testID="card-quote-row"
       style={{ gap: space.xs }}
       onLayout={({ nativeEvent: { layout } }) =>
         onChange(index, { start: layout.y, end: layout.y + layout.height })
@@ -57,12 +110,12 @@ function Quote({
         >
           <ScrollView
             {...props}
-            testID="sensitive-quote"
+            testID="card-quote"
             accessibilityLabel={detail.label}
             style={{ maxHeight: height * 0.25 }}
           >
             <View style={{ padding: space.md }}>
-              <Text style={{ ...typography.meta, color: colors.ink }}>{detail.value}</Text>
+              <QuotedText detail={detail} />
             </View>
           </ScrollView>
         </View>
@@ -70,7 +123,7 @@ function Quote({
           {arrow ? (
             <ScrollArrow
               label={`Scroll ${detail.label.toLowerCase()}`}
-              testID="sensitive-quote-more"
+              testID="card-quote-more"
               onPress={down}
             />
           ) : null}
@@ -80,14 +133,16 @@ function Quote({
   );
 }
 
-export function SensitiveDetails({
-  details,
-  maxHeight,
-}: {
-  details: readonly Detail[];
-  maxHeight: number;
-}): React.ReactElement {
+export function CardDetails({ details }: { details: readonly CardDetail[] }): React.ReactElement {
+  const { width } = useWindowDimensions();
+  // A turned phone is measured again.
+  return <Details key={width} details={details} />;
+}
+
+function Details({ details }: { details: readonly CardDetail[] }): React.ReactElement {
   const colors = useTheme();
+  const { height: screen } = useWindowDimensions();
+  const most = Math.min(screen * 0.42, screen - REST_OF_SCREEN) - React.useContext(DockRoom);
   const { props, scrolls, more, top, height, to, down } = useScrollArea();
   const [labelWidth, setLabelWidth] = React.useState(0);
   const [quotes, setQuotes] = React.useState<ReadonlyMap<number, QuoteState>>(new Map());
@@ -103,13 +158,13 @@ export function SensitiveDetails({
     <View>
       <ScrollView
         {...props}
-        testID="sensitive-details"
+        testID="card-details"
         accessibilityLabel="Details"
-        style={{ maxHeight }}
+        style={{ maxHeight: Math.max(96, most) }}
       >
         <View style={{ paddingHorizontal: EDGE, gap: space.xs }}>
           {details.map((detail, i) =>
-            detail.kind === 'quote' ? (
+            QUOTED.has(detail.kind) ? (
               <Quote
                 key={i}
                 detail={detail}
@@ -129,7 +184,7 @@ export function SensitiveDetails({
                 }}
               >
                 <Text
-                  testID="sensitive-label"
+                  testID="card-label"
                   style={{
                     ...typography.meta,
                     color: colors.ink3,
@@ -166,7 +221,7 @@ export function SensitiveDetails({
           }}
         >
           {arrow?.at === 'down' ? (
-            <ScrollArrow label="Scroll details" testID="sensitive-details-more" onPress={down} />
+            <ScrollArrow label="Scroll details" testID="card-details-more" onPress={down} />
           ) : null}
         </View>
       ) : null}
@@ -175,7 +230,7 @@ export function SensitiveDetails({
           <ScrollArrow
             up
             label={`Scroll up to ${details[arrow.index]!.label.toLowerCase()}`}
-            testID="sensitive-details-back"
+            testID="card-details-back"
             onPress={() => to(arrow.to)}
           />
         </View>

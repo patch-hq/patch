@@ -4,7 +4,7 @@
 import type { JSX } from 'react';
 import type { SensitiveCard as Card } from '@patch/wire';
 import { sensitiveCardView, type PermissionAnswer } from '@patch/client';
-import { SensitiveDetails } from './SensitiveDetails.js';
+import { CardDetails } from './CardDetails.js';
 
 export function SensitiveCard({
   card,
@@ -23,7 +23,7 @@ export function SensitiveCard({
       <p className="sensitive-title" data-testid="sensitive-title">
         {title}
       </p>
-      {details.length > 0 ? <SensitiveDetails details={details} /> : null}
+      {details.length > 0 ? <CardDetails details={details} /> : null}
       {onAnswer ? (
         <div className="permission-buttons">
           {answers.map(({ answer, label }, i) => (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SensitiveCard } from '../../src/index.js';
+import type { SensitiveCard, WireEvent } from '../../src/index.js';
 import { applyEvents, cutToWindow, emptyRows, pageAttempts, rowsOf } from '../../src/rows/index.js';
 import {
   answered,
@@ -552,6 +552,12 @@ describe('what an event adds to an entry', () => {
     };
     const { state } = build([permission(1, 'p', 'T', {}, sensitive)]);
     expect(rowsOf(state)[0]).toMatchObject({ entry: { permissionSensitive: sensitive } });
+  });
+
+  it('keeps that a request’s description is the agent’s own words', () => {
+    const asked = permission(1, 'p') as Extract<WireEvent, { type: 'chat.permission_request' }>;
+    const { state } = build([{ ...asked, request: { ...asked.request, agentWords: true } }]);
+    expect(rowsOf(state)[0]).toMatchObject({ entry: { permissionAgentWords: true } });
   });
 
   it('keeps the approval a person gave when an interrupt then denies it', () => {

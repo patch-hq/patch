@@ -118,16 +118,6 @@
   border-radius: var(--radius-md);
   background: var(--waiting-tint);
 }
-.stp-permission-tool {
-  font-size: var(--text-min);
-  font-weight: 600;
-  font-family: ui-monospace, monospace;
-}
-.stp-permission-desc {
-  font-size: var(--text-min);
-  color: var(--ink-2);
-  margin-top: 2px;
-}
 .stp-permission-actions {
   display: flex;
   gap: var(--space-sm);

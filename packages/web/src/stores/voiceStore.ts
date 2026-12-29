@@ -16,7 +16,7 @@
 
 import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';
 import type { SensitiveCard } from '@patch/wire';
-import { createCallRecordSlice } from '@patch/client';
+import { createCallRecordSlice, type AskedRequest } from '@patch/client';
 import { pausedClock } from '@patch/wire/audio';
 import {
   callOnChat,
@@ -171,8 +171,7 @@ export interface CostWarning {
 export interface VoicePermission {
   requestId: string;
   chatId: string;
-  /** Human-readable summary of what's being requested. */
-  summary: string;
+  request: AskedRequest;
   /** A sensitive action's card. Only a tap answers it, never a spoken yes. */
   sensitive?: SensitiveCard;
 }

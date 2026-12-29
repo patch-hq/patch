@@ -9,8 +9,10 @@ import {
   usePreferencesStore,
   usePreference,
   changeNow,
+  askedOf,
 } from '@patch/client';
-import { PermissionDiff } from '../../files/PermissionDiff.js';
+import { RequestBody } from '../../components/RequestBody.js';
+import { PermissionDiff, useProposal } from '../../files/PermissionDiff.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { PermissionOutcome } from './PermissionOutcome.js';
 import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
@@ -26,13 +28,6 @@ const PERMISSION_KEYS = { approve: '1', session: '2', deny: '3', all: '4', bypas
 
 function KeyChip({ k }: { k: string }): JSX.Element {
   return <span className="kbd-hint">{k}</span>;
-}
-
-/** The shell command a Bash-style permission request is asking to run. */
-function permissionCommand(args: unknown): string | undefined {
-  if (typeof args !== 'object' || args === null) return undefined;
-  const command = (args as { command?: unknown }).command;
-  return typeof command === 'string' && command.length > 0 ? command : undefined;
 }
 
 /** Where an approved request's tool call has got to. */
@@ -106,6 +101,7 @@ export function PermissionCard({
       ? approvedRunState(s.timelines[chatId] ?? EMPTY_TIMELINE, entry)
       : null,
   );
+  const proposal = useProposal(chatId, resolved ? undefined : entry.tool, entry.toolArgs);
   const pendingApprovalCount = useContext(PendingApprovalCountContext);
   const [denying, setDenying] = useState(false);
   const [denyReason, setDenyReason] = useState('');
@@ -143,21 +139,13 @@ export function PermissionCard({
       {isScreen ? (
         <ScreenControlCardBody entry={entry} chatId={chatId} hostId={hostId} hostName={hostName} />
       ) : (
-        <>
-          <p>
-            <strong>{entry.tool}</strong>
-          </p>
-          {entry.permissionDescription ? (
-            <p className="permission-what">{entry.permissionDescription}</p>
-          ) : null}
-        </>
+        <RequestBody
+          request={askedOf(entry)}
+          diffDrawn={typeof proposal?.proposed === 'string'}
+          answered={resolved !== undefined}
+        />
       )}
-      {resolved ? null : <PermissionDiff chatId={chatId} tool={entry.tool} args={entry.toolArgs} />}
-      {permissionCommand(entry.toolArgs) !== undefined ? (
-        <pre className="permission-command" data-testid="permission-command">
-          {permissionCommand(entry.toolArgs)}
-        </pre>
-      ) : null}
+      {proposal ? <PermissionDiff chatId={chatId} proposal={proposal} /> : null}
       {entry.requestId && !resolved && denying ? (
         <form
           className="permission-reason"

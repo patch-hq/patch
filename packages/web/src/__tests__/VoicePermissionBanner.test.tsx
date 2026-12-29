@@ -25,7 +25,11 @@ describe('VoicePermissionBanner', () => {
     const { rerender } = render(<VoicePermissionBanner />);
     // permission set but NOT in a voice session → still hidden.
     act(() => {
-      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'Run rm?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'Run rm?' },
+      });
     });
     rerender(<VoicePermissionBanner />);
     expect(screen.queryByTestId('voice-permission')).toBeNull();
@@ -34,13 +38,15 @@ describe('VoicePermissionBanner', () => {
   it('renders Approve/Deny without the say-yes/no hint while a voice note is active', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
-      useVoiceStore
-        .getState()
-        .setPermission({ requestId: 'r1', chatId: 'c1', summary: 'Bash: rm -rf build' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'Bash: rm -rf build' },
+      });
     });
     render(<VoicePermissionBanner />);
     expect(screen.getByTestId('voice-permission')).toBeInTheDocument();
-    expect(screen.getByTestId('voice-permission-summary')).toHaveTextContent('rm -rf build');
+    expect(screen.getByTestId('voice-permission')).toHaveTextContent('rm -rf build');
     // A note is asked nothing aloud, so a spoken yes in it approves nothing.
     expect(screen.queryByTestId('voice-permission-voicehint')).toBeNull();
   });
@@ -48,7 +54,11 @@ describe('VoicePermissionBanner', () => {
   it('says a call can be answered yes or no', () => {
     act(() => {
       seedCall('c1');
-      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     render(<VoicePermissionBanner />);
     expect(screen.getByTestId('voice-permission-voicehint')).toHaveTextContent('say yes / no');
@@ -57,7 +67,11 @@ describe('VoicePermissionBanner', () => {
   it('Approve tap emits approve and clears the banner', () => {
     act(() => {
       seedCall('c1');
-      useVoiceStore.getState().setPermission({ requestId: 'r9', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r9',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     render(<VoicePermissionBanner />);
     fireEvent.click(screen.getByTestId('voice-permission-approve'));
@@ -71,7 +85,11 @@ describe('VoicePermissionBanner', () => {
   it('Deny tap emits deny', () => {
     act(() => {
       seedCall('c1');
-      useVoiceStore.getState().setPermission({ requestId: 'r9', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r9',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     render(<VoicePermissionBanner />);
     fireEvent.click(screen.getByTestId('voice-permission-deny'));
@@ -84,7 +102,11 @@ describe('VoicePermissionBanner', () => {
   it('pressing Y approves; pressing N denies', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
-      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     render(<VoicePermissionBanner />);
     fireEvent.keyDown(window, { key: 'y' });
@@ -97,7 +119,11 @@ describe('VoicePermissionBanner', () => {
     vi.mocked(answerPermission).mockClear();
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
-      useVoiceStore.getState().setPermission({ requestId: 'r2', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r2',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     fireEvent.keyDown(window, { key: 'N' });
     expect(answerPermission).toHaveBeenCalledWith(
@@ -109,7 +135,11 @@ describe('VoicePermissionBanner', () => {
   it('ignores Y/N while typing in an input/textarea', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
-      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     render(<VoicePermissionBanner />);
     const textarea = document.createElement('textarea');
@@ -125,7 +155,7 @@ describe('VoicePermissionBanner', () => {
       useVoiceStore.getState().setPermission({
         requestId: 'r1',
         chatId: 'c1',
-        summary: 'Pair a device to the account',
+        request: { tool: 'Bash', args: {}, description: 'Pair a device to the account' },
         sensitive: {
           actionId: 'account.pair-device',
           area: 'account',
@@ -151,7 +181,11 @@ describe('VoicePermissionBanner', () => {
   it('ignores unrelated keys', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
-      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     render(<VoicePermissionBanner />);
     fireEvent.keyDown(window, { key: 'z' });
@@ -160,7 +194,11 @@ describe('VoicePermissionBanner', () => {
 
   it('does not register a keydown listener when not in a voice session (even with a pending permission)', () => {
     act(() => {
-      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     render(<VoicePermissionBanner />);
     fireEvent.keyDown(window, { key: 'y' });
@@ -170,7 +208,11 @@ describe('VoicePermissionBanner', () => {
   it('removes the keydown listener once the permission clears', () => {
     act(() => {
       useVoiceStore.getState().startNote('c1', 'ptt');
-      useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'go?' });
+      useVoiceStore.getState().setPermission({
+        requestId: 'r1',
+        chatId: 'c1',
+        request: { tool: 'Bash', args: {}, description: 'go?' },
+      });
     });
     const { rerender } = render(<VoicePermissionBanner />);
     act(() => {
