@@ -3,19 +3,19 @@
 # until the app lands the release carries the last one, which the server reports as
 # pending (packages/server/src/version-report.ts).
 #
-#   commit    refuses a commit that is not on main, or is not the one that run is for:
-#             everything below runs its code, some of it beside the keys
-#   build     the app, unsigned, around that run's unsigned host, and its first run
-#             through both answers to "where should your agents run?". Runs dependency
-#             code, so it holds no secret
+#   build     refuses a commit that is not on main, or is not the one that run is for:
+#             everything after that runs its code, some of it beside the keys. Then the
+#             app, unsigned, around that run's unsigned host, and its first run through
+#             both answers to "where should your agents run?". Runs dependency code, so
+#             it holds no secret
 #   host      waits for release.yml's `mac-sign` to have signed that host
 #   sign      puts the signed host in the app; the Developer ID signature and Apple's
 #             notarisation. With `mac-sign`, the only job that holds the certificate; it
 #             installs nothing
 #   verify    a stranger's first run of the result, with no secret
-#   released  waits for the commit's own release. That exists only once its tests
-#             passed, so an app whose tests failed goes no further. Then gives way to a
-#             release about to publish
+#   released  beside `verify`, waits for the commit's own release to be published. That
+#             happens only once its tests passed, so an app whose tests failed goes no
+#             further. Then gives way to a release about to publish
 #   publish   puts the app into a copy of the newest release, signs that copy's manifest
 #             and publishes it whole, onto the tag dev-<the app's version>-mac. Holds the
 #             release key and a write token, and installs nothing
@@ -54,14 +54,22 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: 20
 
 jobs:
-  commit:
+  build:
     if: github.repository == 'patch-hq/patch'
-    runs-on: ubuntu-latest
+    # A newer app takes the place of one still waiting here, never of one under way.
+    concurrency:
+      group: mac-app-build
+      cancel-in-progress: false
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
       actions: read
+    timeout-minutes: 45
     steps:
-      - env:
+      # Before anything of the commit's is fetched or run: a commit that is not on main, or not
+      # the one that run is for, goes no further, and `sign` needs this job.
+      - name: The commit is on main, and is the one that run released
+        env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
           SHA: ${{ inputs.sha }}
@@ -78,19 +86,6 @@ jobs:
             ahead | identical) ;;
             *) echo "$SHA is not on main ($where)" >&2; exit 1 ;;
           esac
-
-  build:
-    needs: [commit]
-    # A newer app takes the place of one still waiting here, never of one under way.
-    concurrency:
-      group: mac-app-build
-      cancel-in-progress: false
-    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
-    permissions:
-      contents: read
-      actions: read
-    timeout-minutes: 45
-    steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         id: code
         timeout-minutes: 2
@@ -180,7 +175,7 @@ jobs:
           if-no-files-found: ignore
 
   host:
-    needs: [commit]
+    if: github.repository == 'patch-hq/patch'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -417,7 +412,7 @@ jobs:
           path: ${{ runner.temp }}/blockmap/*
 
   released:
-    needs: [verify]
+    needs: [sign]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -444,15 +439,24 @@ jobs:
           RUN: ${{ inputs.run }}
         run: |
           set -euo pipefail
-          until [ "$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 15; done
           tag="dev-$(node scripts/version.mjs)"
-          tags=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName')
-          if grep -qxF "$tag" <<<"$tags"; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::$tag was not released, so its Mac app is not published either"
-          fi
-      # Publishing the app takes three to seven minutes and holds the lock a release publishes
+          # Published is enough: what the run still does after that (the live relay's check) is
+          # nothing to the app. The run's state is read first, so a release published as it
+          # ended is not missed.
+          while :; do
+            state=$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .status)
+            tags=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName')
+            if grep -qxF "$tag" <<<"$tags"; then
+              echo "published=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+            if [ "$state" = completed ]; then
+              echo "::warning::$tag was not released, so its Mac app is not published either"
+              break
+            fi
+            sleep 15
+          done
+      # Publishing the app takes about a minute and holds the lock a release publishes
       # under. A release wants that about ten minutes after it starts. So the app goes as one
       # starts or once it has published, and waits out the time between.
       - name: Give way to a release about to publish
@@ -473,7 +477,7 @@ jobs:
           done
 
   publish:
-    needs: [sign, released]
+    needs: [sign, verify, released]
     if: needs.released.outputs.published == 'true'
     environment:
       name: release
