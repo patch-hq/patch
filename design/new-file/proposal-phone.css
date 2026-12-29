@@ -1,0 +1,16 @@
+.nf-top { display: flex; align-items: center; justify-content: space-between; }
+.nf-card { margin-top: 16px; }
+.nf-none { padding: 16px; color: var(--ink3); }
+.nf-scrim { display: grid; place-items: center; padding: 24px; }
+.nf-dlg { width: 100%; max-width: 380px; background: var(--raised); border-radius: 16px; padding: 16px; display: grid; gap: 8px; }
+.nf-title { font: 500 20px/26px Fraunces, serif; padding-bottom: 4px; }
+.nf-pl { font-size: 14px; line-height: 18px; font-weight: 500; color: var(--ink2); }
+.nf-pick + .nf-act { margin-top: 8px; }
+.nf-in, .nf-pick { min-height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border: 1px solid var(--div); border-radius: 10px; text-align: left; margin-bottom: 4px; }
+.nf-in { border-color: var(--leaf); }
+.nf-pick i { font-style: normal; font-size: 14px; color: var(--ink3); margin-left: 6px; }
+.nf-perr { font-size: 14px; line-height: 18px; color: #b3372b; margin: -4px 0 4px; }
+.nf-act { display: flex; justify-content: flex-end; gap: 12px; }
+.nf-btn { min-height: 44px; padding: 0 20px; border: 1px solid var(--div); border-radius: 10px; font-weight: 500; color: var(--ink2); }
+.nf-btn.go { background: var(--leaf); border-color: var(--leaf); color: var(--on); }
+@media (prefers-color-scheme: dark) { .nf-perr { color: #e58579; } }

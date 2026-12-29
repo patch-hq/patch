@@ -1,0 +1,9 @@
+.nf-label { display: block; margin-bottom: 20px; font-size: var(--text-min); font-weight: 500; color: var(--ink-2); }
+.nf-label .field, .nf-label .jf-folder { margin: 6px 0 0; font-weight: 400; font-size: var(--text-md); color: var(--ink); }
+.nf-label .jf-pick { width: 100%; }
+.nf-error { margin: -14px 0 14px; font-size: var(--text-min); color: var(--danger); }
+.nf-rule { height: 1px; margin: var(--space-sm) var(--space-lg); background: var(--line-soft); }
+@media (max-width: 760px) {
+  .sidebar-backdrop { display: none !important; }
+  body:has(.fx-pal, .modal-overlay, .context-menu) .sb { display: none; }
+}
