@@ -634,6 +634,17 @@ describeRealBrowser('agent browser — a full browser for an agent', () => {
     }, 30_000);
   });
 
+  it('a public-only tab reaches nothing on this computer, by address or from its page', async () => {
+    const url = `${fx.base}/nav1`;
+    const { tabId } = await m.open({ url, profile: 'logged-out', publicOnly: true });
+    expect((await m.read(tabId, { mode: 'text' })).text).toContain('private network');
+    for (const base of [fx.base, fx.otherBase]) {
+      const status = `fetch('${base}/nav1').then((r) => r.status, () => 'unreachable')`;
+      expect((await m.evaluate(tabId, status)).value).not.toBe(200);
+    }
+    await m.close(tabId);
+  }, 30_000);
+
   describe('debugging', () => {
     it('runs JS in the page (and in an iframe) and returns the value', async () => {
       const t = await open('/rich');
@@ -866,18 +877,6 @@ describeRealBrowser('agent browser — a crashed tab or a closed browser heals i
       return id;
     }
   }, 60_000);
-
-  it('a public-only tab reaches nothing on this computer, by address or from its page', async () => {
-    const open = (url: string) =>
-      m.open({ url, profile: 'logged-out', publicOnly: true, chatId: 'chat-main' });
-    const { tabId } = await open(`${fx.base}/nav1`);
-    expect((await m.read(tabId)).text).toContain('private network');
-    for (const base of [fx.base, fx.otherBase]) {
-      const status = `fetch('${base}/nav1').then((r) => r.status, () => 'unreachable')`;
-      expect((await m.evaluate(tabId, status)).value).not.toBe(200);
-    }
-    await m.close(tabId);
-  }, 30_000);
 
   it('does not resurrect a tab the user closed by hand', async () => {
     const mm = fresh();
