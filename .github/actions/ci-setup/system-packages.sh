@@ -2,6 +2,12 @@
 # The system packages ci-setup installs beside Node and the dependencies, which need none of them.
 set -euo pipefail
 
+# Kept by a run on main (action.yml): these and Playwright's own, all of them, so no mirror is needed.
+if [ "${KEPT_DEBS:-}" = true ]; then
+  sudo DEBIAN_FRONTEND=noninteractive dpkg -i /opt/ci-debs/*.deb
+  exit
+fi
+
 # Runners have been failing to resolve every *.ubuntu.com name (azure.archive,
 # archive, security) while other hosts such as packages.microsoft.com resolve,
 # so apt -- and with it `playwright install --with-deps` -- failed every shard
