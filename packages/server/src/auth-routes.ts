@@ -941,6 +941,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         ({ request: created, superseded } = signInStore.create(
           label,
           parsed.data.deviceId,
+          CLIENT_TYPE_TO_SURFACE_KIND[parsed.data.clientType]!,
           context,
           signInCaller(callerKey(req.peer)),
           now(),
@@ -1034,9 +1035,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const request = signInStore.get(id, now());
-      const label = request?.label;
-      const deviceId = request?.deviceId;
       const result = signInStore.redeem(id, parsed.data.secret, parsed.data.code, now());
       if (!result.ok) {
         if (result.reason === 'locked') {
@@ -1051,21 +1049,20 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!account || !accountPrivateKey) {
         throw new Error('sign-in redeemed but the account has no private key');
       }
-      const surfaceLabel = label ?? 'web';
-      if (deviceId === undefined) throw new Error('sign-in redeemed but its request is gone');
+      const { label, deviceId, surfaceKind } = result.request;
       const surfaceId = ulid();
       const issuedAt = Math.floor(now() / 1000);
       const credential = await mintSurfaceCredential({
         userPrivateKey: accountPrivateKey,
         surfaceId,
-        surfaceKind: 'web',
-        label: surfaceLabel,
+        surfaceKind,
+        label,
         now: issuedAt,
       });
       deps.registry.pairSurface({
         surfaceId,
-        surfaceKind: 'web',
-        label: surfaceLabel,
+        surfaceKind,
+        label,
         issuedAt,
         deviceId,
       });

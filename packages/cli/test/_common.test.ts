@@ -2,9 +2,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 
 import { buildPath } from '@patch/wire/control';
-import { errorMessage, listAccountChats, parseLimit } from '../src/commands/_common.js';
+import { errorMessage, listAccountChats, parseLimit, secretFrom } from '../src/commands/_common.js';
 import { needsPerson } from '@patch/wire';
 import { RestError } from '../src/transport/rest.js';
 import { UdsError } from '../src/transport/uds.js';
@@ -88,4 +89,20 @@ test('errorMessage: a needs_person refusal reads as its message, over REST and o
   const said = `needs_person: ${refusal.message}`;
   assert.equal(errorMessage(new RestError(403, refusal, 'Forbidden', true)), said);
   assert.equal(errorMessage(new UdsError(403, refusal, 'Forbidden')), said);
+});
+
+test('a secret left out of the arguments is read from stdin, and none there is an error', async () => {
+  const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+  const pipe = (text: string): void => {
+    Object.defineProperty(process, 'stdin', { value: Readable.from([text]), configurable: true });
+  };
+  try {
+    pipe(' piped-in \n');
+    assert.equal(await secretFrom(undefined, 'token'), 'piped-in');
+    pipe('');
+    await assert.rejects(secretFrom(undefined, 'token'), /no token given/);
+  } finally {
+    Object.defineProperty(process, 'stdin', stdin);
+  }
+  assert.equal(await secretFrom('flag', 'token'), 'flag');
 });

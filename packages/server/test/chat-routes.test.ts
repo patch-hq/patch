@@ -2071,6 +2071,8 @@ describe('chat REST routes', () => {
       expect(sent).toBeDefined();
       if (sent && sent.event.type === 'chat.input') {
         expect(sent.event.chatId).toBe('thread_manager');
+        // A terminal's words are never the person's: its credential is a file.
+        expect(sent.event.origin).toBe('machine');
       }
     } finally {
       await built.app.close();
