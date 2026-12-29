@@ -11,7 +11,7 @@ import { SandboxedFrame } from './SandboxedFrame.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
-import { pageLink, useChatStore } from '@patch/client';
+import { asksForLink, pageLink, useChatStore } from '@patch/client';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { LoadState } from './LoadState.js';
 import { useQueryView } from '../lib/useQueryView.js';
@@ -94,6 +94,7 @@ function ArtifactFrame({
   useEffect(() => {
     function onMessage(e: MessageEvent): void {
       if (e.source !== frameRef.current?.contentWindow) return;
+      if (asksForLink(e.data)) load();
       const d = e.data as {
         type?: string;
         x?: number;
@@ -105,7 +106,7 @@ function ArtifactFrame({
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [artifactId]);
+  }, [artifactId, load]);
 
   const restoreScroll = (): void => {
     const pos = savedScroll.get(artifactId);

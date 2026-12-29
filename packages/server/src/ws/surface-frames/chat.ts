@@ -30,7 +30,6 @@ export interface ChatFrameDeps {
   refuseAway: RefuseAway;
   records: Pick<RecordStore, 'forkPoint'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
-  onUserInput?: (chatId: string) => Promise<void>;
   onChatOpened?: (chatId: string) => void;
   serverQueue?: Pick<
     ServerQueue,
@@ -246,7 +245,6 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         refuseUnsaved(conn, sanitizedEvent, err as Error, log);
         return 'later';
       }
-      if (!fromApp) void deps.onUserInput?.(event.chatId);
       return undefined;
     },
     'chat.spawn_request': (event, conn) => {

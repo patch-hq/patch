@@ -272,13 +272,14 @@ the host's own environment by running the installer with it set
 (`PATCH_ALLOW_PLAIN_HTTP_SERVER=1 ./install`), which writes it into the service
 unit. Nothing the server sends can set it.
 
-The command that adds a machine is `curl -fsSL <install.sh> | PATCH_JOIN_CODE='<code>' sh`
-(`10-auth.md` § Host registration). The server is its only source. With a
-public address, `<install.sh>` is the server's own `/api/daemon/install.sh` and
+The command that adds a machine fetches an install script and runs it with the code in
+`PATCH_JOIN_CODE` (`10-auth.md` § Host registration). The server is its only source. With a
+public address it is `curl -fsSL <install.sh> | PATCH_JOIN_CODE='<code>' sh`, where `<install.sh>` is the server's own `/api/daemon/install.sh` and
 the build comes from the server. Without one (a server run by the desktop app is
 on loopback with a relay channel), the machine cannot reach the server to ask,
 so the command fetches the release's own `install-host.sh` from the project's
-releases (published in every release beside the server installer), the code
+releases (published in every release beside the server installer) and runs it only
+if it has the sha256 the server's signed `release.json` gives it, the code
 carries the relay and the release, and the script downloads that release's host
 build and verifies it against its manifest before the installer registers the
 machine through the relay and leaves the host dialling its server through it
@@ -504,11 +505,13 @@ The public key is `release/patch-release.pub`. It is built into every updater
 (`RELEASE_PUBLIC_KEY`, `packages/auth/src/release.ts`) and written into the
 install scripts. Nothing an installed copy downloads can supply or replace it.
 
-A first install has no key yet: it takes the key with the script, `install.sh`,
-from the GitHub release or the server it then downloads from. Its check catches a
-swapped or damaged file, but not someone who can change the script too. So a
-first install trusts GitHub and whoever can edit the project's releases, or the
-server it was fetched from; every update after it trusts only the key. The
+A first install has no key yet: it takes the key with the script. A new host
+trusts the server that gave out its command: the script comes from that server, or
+from GitHub and runs only if its sha256 is the one that server's signed release
+names. A new server takes `install.sh` from the GitHub release it then downloads
+from. That check catches a swapped or damaged file, but not someone who can change
+the script too, so it trusts GitHub and whoever can edit the project's releases.
+Every update after a first install trusts only the key. The
 fixed-name downloads on the website are not in the manifest: the Mac app is
 covered by its Developer ID signature, and a first APK or Linux AppImage by
 GitHub alone.
@@ -525,12 +528,19 @@ makes the same check (`verifyRelease`; the install scripts with
 - the signed version is newer than the one running, which is what stops an
   older, validly signed release being served again (the server's install script
   also takes the same version, as a repair, and takes GitHub's latest release only
-  if it is signed as stable);
+  if it is signed as stable). A first install has no running version: a host joining
+  through a relay takes only the version its join code names, and the server's script
+  takes GitHub's latest release only from `OLDEST_RELEASE` on;
 - each file it installs hashes to what the signed manifest says.
 
 The Android TV app does not make it: its install session is pinned to its own
 package, and Android refuses an APK with another signature or a lower version
 code.
+
+Only a server knows a channel. A host, the desktop app and the phone take any newer
+signed build their server offers, because they must run the build their server does
+and an operator may move it between channels. A host's unattended update never goes
+past its server's own version.
 
 A failure at any of these refuses the update and says why where that updater
 reports its status. There is no other check to fall back to.
@@ -543,17 +553,15 @@ Downloads of other people's software that happen after installing are fixed the
 same way, in `packages/auth/src/pins.json`: one versioned URL, size and sha256
 each, shipped inside the signed build that downloads them and checked by the
 same verify step. That covers uv, the speech models on a host and in the desktop
-app, spaCy's English model and Codex. The list is never read from the place a
+app, spaCy's English model, Codex and Claude Code. The list is never read from the place a
 download comes from, and a new version of any of them is a change to the list.
 Python packages come from each sidecar's `uv.lock`, with the tools that compile
 a source-only one from its `build-requirements.txt`, both by hash. The vendored
 Node, Silero and Smart Turn files are pinned in `scripts/fetch-vendor.mjs`.
 
-Claude Code is the exception. Where a computer has none, the host runs
-Anthropic's installer (`https://claude.ai/install.sh`), and Claude Code then
-updates itself. The script is unversioned and changes whenever Anthropic changes
-it, and the binary it fetches is checked against a manifest from the same
-origin, so neither is pinned by this project.
+Claude Code is pinned for its first install only. Where a computer has none, the
+host installs the build in the list, and from then on Claude Code's own updater
+(`claude update`) keeps it current, as it does in the user's terminal.
 
 A build is signed in one place, the `sign` job of `release.yml`, the only job
 given the artifact, phone-update and Android keys. It

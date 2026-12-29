@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../src/lib/captureScreen', () => ({ captureScreenForAgents: vi.fn() }));
 vi.mock('../src/stores/uiStore', () => ({ useUiStore: {} }));
-import { makeShakeDetector } from '../src/lib/shakeToCapture';
+import { chatOfRoute, makeShakeDetector } from '../src/lib/shakeToCapture';
+
+it('knows the chat a route is in', () => {
+  expect(chatOfRoute('/chats/abc/files')).toBe('abc');
+  expect(chatOfRoute('/chats')).toBeNull();
+  expect(chatOfRoute('/settings')).toBeNull();
+});
 
 describe('shake detector', () => {
   it('fires on three hard jolts inside the window', () => {

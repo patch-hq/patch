@@ -233,7 +233,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const artifacts = buildArtifactsArea(app, core, settings);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,
-    artifacts,
     drafts,
     devices,
     activity,

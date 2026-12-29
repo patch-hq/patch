@@ -288,7 +288,7 @@ async function startHost(
     logger,
     serversFor: (folder) =>
       mcpAppServers(harness.claudeMcp.activeFor(folder), settings.harnessMcpServers),
-    folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
+    chatOf: (chatId) => daemon.chatState.get(chatId),
     connect: mcpAppConnector(logger),
   });
   const selfUpdate = new UpdateService({

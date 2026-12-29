@@ -88,7 +88,7 @@ export function registerPads(ctx: ToolCtx): void {
         blurb: 'Reads the real Patch screen the user captured, so the agent sees what they see.',
       },
       description:
-        'Read the screen of the REAL Patch app that the user captured with "Capture this screen" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured: ask the user to run the capture action and call again.',
+        'Read the screen of the REAL Patch app that the user captured for this chat with "Capture this screen" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured for this chat: ask the user to open this chat, run the capture action and call again.',
       inputSchema: {
         surface: z.enum(['web', 'phone']).optional(),
       },
@@ -103,7 +103,7 @@ export function registerPads(ctx: ToolCtx): void {
         blurb: 'Lists the Pads this chat owns and whether a batch is waiting on the agent.',
       },
       description:
-        'List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones the user made and has not sent: collect them with patch_pad_collect instead of asking the user to press Send.',
+        'List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones made on the Pad that the user has not sent: collect them with patch_pad_collect instead of asking the user to press Send.',
       inputSchema: {},
     },
     async () => padCall({ op: 'list' }),
@@ -117,7 +117,7 @@ export function registerPads(ctx: ToolCtx): void {
           'Collects the changes you made on a Pad but have not sent, as if you had pressed Send.',
       },
       description:
-        "Collect the user's pending changes on a Pad this chat owns — the same as them pressing Send in the Pad. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.",
+        'Collect the pending changes on a Pad this chat owns without waiting for the user to press Send; the message says they have not. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.',
       inputSchema: {
         padId: z
           .string()

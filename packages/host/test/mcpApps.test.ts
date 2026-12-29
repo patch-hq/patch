@@ -36,7 +36,8 @@ async function run(client: McpAppClient, ev: Record<string, unknown>) {
   const apps = new McpApps({
     logger,
     serversFor: () => [spec],
-    folderOf: (id) => (id === 'c1' ? '/f' : undefined),
+    chatOf: (id) =>
+      id === 'c1' ? { folder: '/f', disabledTools: ['mcp__dash__plain'] } : undefined,
     connect,
   });
   await apps.handle(
@@ -94,6 +95,12 @@ describe('McpApps', () => {
     const { sent } = await run(fake(), { op: 'call', tool: 'hidden' });
     expect(sent).toMatchObject({ ok: false, error: { code: 'not_app_visible' } });
   });
+  it('refuses a tool the chat has switched off', async () => {
+    const callTool = vi.fn();
+    const { sent } = await run(fake({ callTool }), { op: 'call', tool: 'plain' });
+    expect(sent).toMatchObject({ ok: false, error: { code: 'not_app_visible' } });
+    expect(callTool).not.toHaveBeenCalled();
+  });
   it('names a missing tool, server and chat', async () => {
     expect((await run(fake(), { tool: 'nope' })).sent).toMatchObject({
       error: { code: 'tool_not_found' },
@@ -111,7 +118,7 @@ describe('McpApps', () => {
     const apps = new McpApps({
       logger,
       serversFor: () => [spec],
-      folderOf: () => '/f',
+      chatOf: () => ({ folder: '/f', disabledTools: undefined }),
       connect: async () => {
         if (n++ === 0) throw new Error('boom');
         return fake();

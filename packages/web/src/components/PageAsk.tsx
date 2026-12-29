@@ -1,5 +1,5 @@
 // What script in a frame asks to put to the chat, on Patch's own control outside the frame
-// (spec/14 § Artifacts — Page actions, § MCP Apps). Nothing is sent until the user presses Send.
+// (spec/14 § Artifacts — Page actions, § MCP Apps). Nothing happens until the user presses its button.
 
 import type { JSX, RefObject } from 'react';
 import { useEffect } from 'react';
@@ -9,14 +9,15 @@ import { useUiStore } from '../stores/uiStore.js';
 
 export function PageAsk({
   from,
+  action = 'Send',
   asks,
   ready,
   send,
   discard,
-}: Omit<AskGateControls, 'ask'> & { from?: string }): JSX.Element | null {
+}: Omit<AskGateControls, 'ask'> & { from?: string; action?: string }): JSX.Element | null {
   if (asks.length === 0) return null;
   return (
-    <div className="page-ask" data-testid="page-ask" role="group" aria-label="Send">
+    <div className="page-ask" data-testid="page-ask" role="group" aria-label={action}>
       <div className="page-ask-text" data-testid="page-ask-text">
         {from === undefined ? null : <div className="page-ask-from">{from}</div>}
         {asks.map((a) => (
@@ -27,7 +28,7 @@ export function PageAsk({
         Discard
       </button>
       <button type="button" className="btn btn-sm btn-primary" disabled={!ready} onClick={send}>
-        Send
+        {action}
       </button>
     </div>
   );

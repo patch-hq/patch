@@ -141,6 +141,19 @@ release_field() {
 
 verified_release "$SIGNED"
 
+# The key signs every build, and a release's files can be replaced: the version signed
+# must be the one the code names.
+if [ -n "$RELEASE" ]; then
+  VERSION=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$TMP/release.json")
+  case "$RELEASE" in
+    "dev-$VERSION" | "v$VERSION") ;;
+    *)
+      echo "patch install: release $RELEASE is signed as $VERSION; nothing was installed" >&2
+      exit 65
+      ;;
+  esac
+fi
+
 HOST_LINE="    {\"target\":\"$TARGET\",\"file\":\""
 FILE=$(awk -v line="$HOST_LINE" '
   index($0, line) == 1 { rest = substr($0, length(line) + 1); print substr(rest, 1, index(rest, "\"") - 1); exit }

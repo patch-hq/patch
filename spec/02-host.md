@@ -574,11 +574,11 @@ version and configuration the user gets in their terminal:
 
 1. Present: use it. The resolved path and version go to surfaces and appear in
    Settings → Hosts.
-2. Absent: install it via the provider's own installer once the user has picked
+2. Absent: install the build this release pins (`11-deployment.md` § Release verification) once the user has picked
    that provider (`host.backend_install`, `03-wire-protocol.md` § Host events),
    never before, reporting progress to surfaces over the same channel as
-   § Optional components. Claude Code's
-   native installer needs only a shell and curl and installs to the user's own
+   § Optional components. Claude Code
+   goes where its own installer puts it, the user's
    `~/.local/bin`, where the host then finds it and keeps it updated.
 3. Present and signed out: the adapter reports the account as signed out, and
    every surface offers sign-in (`10-auth.md`).

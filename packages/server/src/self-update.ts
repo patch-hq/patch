@@ -35,7 +35,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { checkReleaseFile, compareVersions, RELEASE_PUBLIC_KEY } from '@patch/auth';
 import type { ReleaseManifest } from '@patch/auth';
-import { RELEASE_REPO } from './release-channel.js';
+import { RELEASE_REPO, signedTag } from './release-channel.js';
 import { readServedRelease, sha256File } from './release-mirror.js';
 import type { UpdateControl } from './update-control.js';
 
@@ -286,7 +286,7 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
       opts.log(
         `self-update: release ${plan.to} is mirrored but not installed — ${plan.why}. ` +
           `Install it with: sh ${opts.home}/current/install-server.sh --home ${opts.home} ` +
-          `--release-url https://github.com/${RELEASE_REPO}/releases/download/${release.channel === 'stable' ? 'v' : 'dev-'}${plan.to}/${SERVER_TARBALL} ` +
+          `--release-url https://github.com/${RELEASE_REPO}/releases/download/${signedTag(release)}/${SERVER_TARBALL} ` +
           'and --no-https (as root, for a system service) or --user-mode (as the user it runs as)',
       );
       return;

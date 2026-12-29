@@ -3,9 +3,9 @@
 // Asks the chat's host whether the tool declares a UI template; if it does not
 // the card is nothing at all (the ordinary tool row already says what ran). If
 // it does, the template runs in a sandboxed frame with an opaque origin and
-// talks to Patch through `McpAppBridge`: its buttons call tools on the same MCP
-// server, or ask to post a message into the chat, which goes only when the person
-// clicks Send on Patch's own control outside the frame.
+// talks to Patch through `McpAppBridge`. Script in the frame only asks: a tool
+// call on its MCP server, a link and a message into the chat each wait for the
+// person's click on Patch's own control outside the frame.
 //
 // NO FALLBACK: a template that will not load shows the error, not a blank frame.
 
@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { api, ApiError } from '../api/rest.js';
 import { errorCopy } from '@patch/wire';
-import { useAskGate, useChatStore } from '@patch/client';
+import { MAX_PAGE_ASKS, useAskGate, useChatStore, type AskGateControls } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { PageAsk } from './PageAsk.js';
 import { uuidV4 } from '../lib/deviceId.js';
@@ -50,6 +50,12 @@ function templateFor(
   }
   return p;
 }
+
+/** Puts `text` to the person through `ask`; true once they have clicked for it. */
+const agreed = (ask: AskGateControls['ask'], text: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    ask({ id: uuidV4(), text, answer: (error) => resolve(error === null) });
+  });
 
 const DEFAULT_HEIGHT = 240;
 const MAX_HEIGHT = 900;
@@ -143,12 +149,19 @@ function McpAppFrame({
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [callError, setCallError] = useState<string | null>(null);
-  const { ask, ...shown } = useAskGate(chatId, {
+  const { ask: askSend, ...message } = useAskGate(chatId, {
     most: 1,
     send: ([asked]) => sendMessage(chatId, asked!.text, [], { fromApp: { server, tool } }),
     failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
   });
-  const { discard } = shown;
+  const { ask: askAllow, ...actions } = useAskGate(chatId, {
+    most: MAX_PAGE_ASKS,
+    // What was allowed runs as each ask is answered.
+    send: () => Promise.resolve(),
+    failed: (e) => useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
+  });
+  const { discard: discardMessage } = message;
+  const { discard: discardActions } = actions;
   const srcDoc = useMemo(() => buildSrcdoc(tpl.html ?? '', tpl.uiMeta), [tpl]);
   const bordered = tpl.uiMeta?.prefersBorder !== false;
 
@@ -160,6 +173,8 @@ function McpAppFrame({
       {
         callTool: async (name, args) => {
           setCallError(null);
+          if (!(await agreed(askAllow, `Run ${name} ${JSON.stringify(args ?? {})}`)))
+            throw new Error('the person did not allow it');
           try {
             const r = await api.mcpApp(hostId, {
               chatId,
@@ -175,11 +190,12 @@ function McpAppFrame({
             throw new Error(message);
           }
         },
-        sendMessage: (text) =>
-          new Promise<boolean>((resolve) => {
-            ask({ id: uuidV4(), text, answer: (error) => resolve(error === null) });
-          }),
-        openLink: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
+        sendMessage: (text) => agreed(askSend, text),
+        openLink: async (url) => {
+          const yes = await agreed(askAllow, `Open ${url}`);
+          if (yes) window.open(url, '_blank', 'noopener,noreferrer');
+          return yes;
+        },
         resize: (h) => setHeight(Math.min(MAX_HEIGHT, h)),
       },
       {
@@ -205,10 +221,22 @@ function McpAppFrame({
       window.removeEventListener('message', onMessage);
       dark.removeEventListener('change', onTheme);
       bridge.teardown();
-      discard();
+      discardMessage();
+      discardActions();
     };
     // The frame is bound to one template and one result; a new one remounts the card.
-  }, [chatId, hostId, server, tool, toolArgs, toolResult, ask, discard]);
+  }, [
+    chatId,
+    hostId,
+    server,
+    tool,
+    toolArgs,
+    toolResult,
+    askSend,
+    askAllow,
+    discardMessage,
+    discardActions,
+  ]);
 
   return (
     <div
@@ -217,7 +245,8 @@ function McpAppFrame({
       data-server={server}
     >
       {/* Above the frame, so the app cannot move it by resizing itself. */}
-      <PageAsk {...shown} from={`${server} app`} />
+      <PageAsk {...message} from={`${server} app`} />
+      <PageAsk {...actions} from={`${server} app`} action="Allow" />
       <SandboxedFrame
         ref={frameRef}
         className="mcp-app-frame"

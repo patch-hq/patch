@@ -721,7 +721,7 @@ async function bootMain(
         // no Claude Code would download and install it here.
         installClaudeCode: async (home) => {
           claudeInstalls.push(home);
-          return { ok: false, exitCode: 1, output: 'stand-in installer (test)' };
+          return { ok: false, output: 'stand-in installer (test)' };
         },
         ...(opts.logStream ? { logStream: opts.logStream } : {}),
         ...(opts.claudeRetryDelaysMs ? { claudeRetryDelaysMs: opts.claudeRetryDelaysMs } : {}),

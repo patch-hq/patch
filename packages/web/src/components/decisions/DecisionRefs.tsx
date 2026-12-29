@@ -6,13 +6,10 @@ import type { DecisionView } from '@patch/wire';
 import { openChatFile } from '../../files/openFile.js';
 import { usePad } from '../../lib/pads.js';
 import { serverUrl } from '../../lib/serverOrigin.js';
-import { appLinkPath, ContentLink } from '../ContentLink.js';
+import { canOpenLink, ContentLink } from '../ContentLink.js';
 import { OpenableLink } from '../OpenableLink.js';
 
 type Ref = NonNullable<DecisionView['refs']>[number];
-
-/** Only web links and the app's own pages open from a ref; anything else shows as its label. */
-const canOpen = (url: string): boolean => /^https?:\/\//i.test(url) || appLinkPath(url) !== null;
 
 function RefChip({ chatId, r }: { chatId: string; r: Ref }): JSX.Element {
   const label = (
@@ -21,7 +18,7 @@ function RefChip({ chatId, r }: { chatId: string; r: Ref }): JSX.Element {
       {r.label}
     </>
   );
-  if (r.url !== undefined && canOpen(r.url)) {
+  if (r.url !== undefined && canOpenLink(r.url)) {
     return (
       <ContentLink
         className="chip dc-ref"

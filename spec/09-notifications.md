@@ -71,7 +71,7 @@ patch_speak({
 
 It fills the room, anyone in it hears, and nothing is left behind to read later. `deviceId` names a speaker; omitted, the server picks one as in `### speakers`.
 
-`deepLink` is a URI for an installed app — its own custom scheme (e.g. `citymapper://directions?...`) or an `https://` link the OS routes to that app — that the notification should open instead of the source chat. Only a delivery that lands as a push acts on it (see `### push` below); a desktop toast or a speaker ignores it. Every notify's tool-call record carries whatever `deepLink` was given, so the chat transcript shows the same tappable link that fired (`14-design-web.md` § Main chat panel, `15-design-mobile.md` § Chat detail).
+`deepLink` is an `https://` link, which the OS routes to an installed app that answers for it, or one of Patch's own (`patch://`), that the notification should open instead of the source chat. Any other scheme (`tel:`, `intent:`, an app's own) is refused by `patch_notify`, and by the phone and web for a link that reaches them (`isOpenableLink` in `@patch/wire`): the agent does not choose what another app is told. Only a delivery that lands as a push acts on it (see `### push` below); a desktop toast or a speaker ignores it. Every notify's tool-call record carries the `deepLink`, so the chat transcript shows the same tappable link that fired (`14-design-web.md` § Main chat panel, `15-design-mobile.md` § Chat detail).
 
 `spoken` is a short line read aloud automatically, on the phone or desktop app, when an `urgent` alert goes out — sent at any other importance it is refused. The tool description tells the agent this, so it writes one plain sentence meant to be heard.
 
