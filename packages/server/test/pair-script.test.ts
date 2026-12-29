@@ -12,19 +12,20 @@ import { generateUserKeypair } from '@patch/auth';
 import type { AdministratorsFolder } from '../src/administrator.js';
 import { buildAll } from '../src/app.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
-import { pairNewSurface, recoverPairing } from '../src/pair-admin.js';
+import { leftToReview, pairNewSurface, recoverPairing } from '../src/pair-admin.js';
 
 describe('pairNewSurface', () => {
   let dir: string;
   let base: string;
   let administrator: AdministratorsFolder;
+  let jobs: Awaited<ReturnType<typeof buildAll>>['jobs'];
   let close: () => Promise<void>;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pair-'));
     // This test's user stands in for root, and its folder for the one only root writes to.
     administrator = { dir, uid: process.getuid!() };
-    const { app } = await buildAll({
+    const { app, jobs: store } = await buildAll({
       logger: false,
       dataDir: dir,
       internalToken: 'x'.repeat(32),
@@ -32,6 +33,7 @@ describe('pairNewSurface', () => {
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
+    jobs = store;
     close = () => app.close();
   });
   afterEach(async () => {
@@ -89,8 +91,17 @@ describe('pairNewSurface', () => {
     );
     expect(await me()).toBe(200);
 
+    jobs.create({
+      name: 'theirs\u202e\u001b[2J',
+      trigger: { type: 'webhook', check: { type: 'none' } },
+      action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+    });
     const out = await recoverPairing({ ...opts, administrator });
     expect(out).toMatchObject({ signedOut: 1, hostsRemoved: 0 });
+    // What whoever had the account may have left is named, and cannot draw on the terminal.
+    expect(leftToReview(out.left)).toMatch(/^ {2}Jobs: "theirs\\u\{202e\}\\u001b\[2J"$/m);
+    expect(leftToReview(out.left)).toMatch(/^ {2}Webhook addresses: /m);
+    expect(leftToReview({ Hooks: [] })).toBe('');
     expect(await me()).toBe(401);
     expect((await redeem(parsePairingUri(out.uri).nonce, 'device-2')).status).toBe(200);
   });

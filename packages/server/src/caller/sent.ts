@@ -5,6 +5,7 @@
 
 import type { SurfaceKind } from '@patch/auth';
 import {
+  EMPTY_SHARED_SECRETS,
   VOICE_APP_FORBIDDEN,
   type AuthOkHost,
   type SettingsChangedEvent,
@@ -13,6 +14,8 @@ import {
   type WireEventType,
 } from '@patch/wire';
 import type { ConnectedSurface } from '../areas/connections.js';
+import { heldSettingsView } from '../shared-settings/held.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { isPersonsApp, type KnownCaller } from './caller.js';
 import {
   callRecord,
@@ -192,6 +195,8 @@ const withoutAPerson: SentView = (event) => {
       return withoutMcpTargets(event);
     case 'auth.ok':
       return { ...event, hosts: event.hosts.map(rowWithoutMcpTargets) };
+    case 'settings.changed':
+      return heldSettingsView(event, EMPTY_SHARED_SECRETS);
     default:
       return event;
   }
@@ -205,6 +210,12 @@ export const sentView = (
 
 const givenTo = (caller: KnownCaller): Given | undefined =>
   'surfaceKind' in caller ? GIVEN[caller.surfaceKind] : undefined;
-/** The same for the settings a caller reads, and for a chat's row. */
+/** The account's settings as a caller reads them: with the secrets in them only for a person at their own app. */
+export const settingsReadBy = (
+  caller: KnownCaller,
+  settings: Pick<SharedSettingsService, 'changedEvent' | 'heldView'>,
+): SettingsChangedEvent =>
+  'surfaceKind' in caller && isPersonsApp(caller) ? settings.changedEvent() : settings.heldView();
+/** The cut of those a kind of surface is held to, and the same for a chat's row. */
 export const settingsSentTo = (caller: KnownCaller) => givenTo(caller)?.settings;
 export const chatRowSentTo = (caller: KnownCaller) => givenTo(caller)?.chatRow;

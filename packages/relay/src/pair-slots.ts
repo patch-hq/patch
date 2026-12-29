@@ -80,6 +80,25 @@ function isLoopback(url: string): boolean {
   return /^((.*\.)?localhost\.?|(127|0)\.[\d.]+|\[::(1|ffff:7f.*)?\])$/.test(new URL(url).hostname);
 }
 
+/** Whether an address is on the network of whoever dials it: a private or link-local address, or a name only that network knows. */
+function isLocalNetwork(url: string): boolean {
+  const { hostname } = new URL(url);
+  if (hostname.startsWith('[')) return /^\[(f[cd]|fe[89ab]|::ffff:)/.test(hostname);
+  if (/^[\d.]+$/.test(hostname))
+    return /^(10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(
+      hostname,
+    );
+  return /^[^.]+\.?$|\.(local|lan|home|internal|home\.arpa)\.?$/.test(hostname);
+}
+
+/**
+ * Whether a device sent to `server` by the directory at `relayUrl` may dial it. Anyone can claim a slot, so an
+ * address on the device's own machine or network counts only when the relay it asked is there too.
+ */
+const mayBeListed = (server: string, relayUrl: string): boolean =>
+  isLoopback(relayUrl) ||
+  !(isLoopback(server) || (isLocalNetwork(server) && !isLocalNetwork(relayUrl)));
+
 /**
  * A public address a claim may name: `https://host[:port]` with nothing after it.
  * Plain `http` only for a loopback host, which a device on the same machine
@@ -227,6 +246,11 @@ export async function claimPairSlot(
   fetchImpl: Fetch = fetch,
   server?: string,
 ): Promise<void> {
+  if (server !== undefined && !mayBeListed(server, relayUrl)) {
+    throw new Error(
+      `${server} is an address on your own network, which a typed code cannot point to. Scan the QR code instead.`,
+    );
+  }
   const res = await fetchImpl(`${relayHttpUrl(relayUrl)}/v1/pair-slot`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
@@ -240,7 +264,7 @@ export async function claimPairSlot(
 
 /**
  * A device asks the relay which servers hold a slot. Anyone can claim one, so an
- * address on the device itself counts only when the relay it asked is there too.
+ * address no public claim may name is dropped (`mayBeListed`).
  */
 export async function lookupPairSlot(
   relayUrl: string,
@@ -254,6 +278,6 @@ export async function lookupPairSlot(
   const body = (await res.json()) as { servers?: PairSlotServer[]; direct?: PairSlotDirect[] };
   if (!Array.isArray(body.servers) || !Array.isArray(body.direct))
     throw new Error('The relay answered a code lookup with nonsense');
-  const direct = body.direct.filter((d) => isLoopback(relayUrl) || !isLoopback(d.server));
+  const direct = body.direct.filter((d) => mayBeListed(d.server, relayUrl));
   return { servers: body.servers, direct };
 }

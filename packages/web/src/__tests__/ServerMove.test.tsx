@@ -284,6 +284,7 @@ describe('Move: progress', () => {
     for (const s of STEPS)
       expect(screen.getByTestId(`move-step-${s}`)).toHaveAttribute('data-status', 'done');
     expect(screen.queryByTestId('move-unavailable')).toBeNull();
+    expect(screen.getByTestId('move-old-copy')).toHaveTextContent(/copy of this server’s data/);
     fireEvent.click(screen.getByTestId('move-done'));
     await waitFor(() => expect(post('/api/server-move/confirm')).toBe(true));
     act(() => useServerMoveStore.getState().set(null));

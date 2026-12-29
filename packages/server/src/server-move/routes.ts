@@ -55,7 +55,7 @@ export function registerMoveRoutes(
         throw err;
       }
     };
-  /** What stops the server and hands over its data and keys: the target signs each call. */
+  /** What stops the server, hands over its data and keys, or gives the move up: the target signs each call. */
   const fromTarget = (
     handler: (req: FastifyRequest, reply: FastifyReply, hostId: string) => unknown,
   ) =>
@@ -175,7 +175,7 @@ export function registerMoveRoutes(
   );
   app.post(
     '/api/server-move/abort',
-    hostAuthed(registry, async (req, reply, hostId) => {
+    fromTarget(async (req, reply, hostId) => {
       const body = Abort.safeParse(req.body);
       if (!body.success) return bad(reply, body.error);
       return answering(reply, () => ({

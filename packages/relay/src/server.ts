@@ -27,7 +27,7 @@ import { isIP, type AddressInfo } from 'node:net';
 import { ed25519 } from '@noble/curves/ed25519';
 import { randomBytes } from '@noble/hashes/utils';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
-import { countedAddress, hiddenAddress } from './address.js';
+import { countedAddress, hiddenAddress, isLoopbackAddress } from './address.js';
 import { closeReason } from './control.js';
 import { channelFor, fromBase64Url, toBase64Url } from './crypto.js';
 import { badPairSlotClaim, PAIR_SLOT_RE, PairSlotDirectory } from './pair-slots.js';
@@ -39,8 +39,8 @@ export interface RelayServerOptions {
   port: number;
   host?: string;
   /**
-   * The one of those the proxy in front writes; its last entry is the caller. Without
-   * it the only address known is the proxy's, so servers are told nothing of a device's.
+   * The one of those the proxy on this machine writes; its last entry is the caller. Without
+   * it nobody that proxy speaks for has a known address, so servers are told nothing of theirs.
    */
   trustedProxy?: (typeof TRUSTED_PROXIES)[number];
   /** Devices allowed on one channel at once. */
@@ -55,7 +55,7 @@ export interface RelayServerOptions {
   slotLookupsPerMinute?: number;
   /** Pairing-code slot claims one address may make a minute. */
   slotClaimsPerMinute?: number;
-  /** Connects one address may make a minute in each role. Counted only when `trustedProxy` says whose they are. */
+  /** Connects one address may make a minute in each role. Not counted for one whose address is not known. */
   connectsPerMinute?: number;
   /** Addresses counted at once for each kind of request; past it, the longest counted is forgotten. */
   maxCountedAddresses?: number;
@@ -106,14 +106,16 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   const maxWaiting = opts.maxWaitingBytes ?? 256 * 1024 * 1024;
   let waiting = 0;
 
-  /** The caller's address as the trusted proxy wrote it. */
-  const namedAddress = (req: IncomingMessage): string | undefined => {
+  /** The caller's address: the socket's, or what the trusted proxy wrote when the socket is from this machine. */
+  const callerAddress = (req: IncomingMessage): string | undefined => {
+    const { remoteAddress } = req.socket;
+    if (remoteAddress && !isLoopbackAddress(remoteAddress)) return remoteAddress;
     const written = opts.trustedProxy && req.headers[opts.trustedProxy];
     const last = written?.toString().split(',').pop()?.trim() ?? '';
     return isIP(last) ? last : undefined;
   };
   const addressOf = (req: IncomingMessage): string =>
-    namedAddress(req) ?? req.socket.remoteAddress ?? '';
+    callerAddress(req) ?? req.socket.remoteAddress ?? '';
 
   /** Forward a frame; `taken` is called once the socket has taken it, or is gone. */
   function forward(to: WebSocket, bytes: Buffer, taken?: () => void): void {
@@ -211,7 +213,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     }
     const channel = url.searchParams.get('channel') ?? '';
     const role = url.searchParams.get('role');
-    const address = namedAddress(req);
+    const address = callerAddress(req);
     if (address && connectRefused[role === 'server' ? role : 'client'](countedAddress(address))) {
       socket.end(
         'HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',

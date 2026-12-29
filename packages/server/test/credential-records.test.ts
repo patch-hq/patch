@@ -16,7 +16,7 @@ import { deviceKeyProofMessage, type SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
 import { makeRefuseAway } from '../src/host-away-refusal.js';
-import { registerEdge } from '../src/edge/index.js';
+import { callerKey, registerEdge } from '../src/edge/index.js';
 import {
   KEY_BINDING_GRACE_FILE,
   KEY_BINDING_WINDOW_SECONDS,
@@ -28,7 +28,6 @@ import {
   SIGNIN_MAX_PENDING_PER_CALLER,
   SIGNIN_MAX_STORED,
   SignInRequestStore,
-  signInCaller,
   TooManySignInRequestsError,
 } from '../src/signin-requests.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -304,10 +303,9 @@ describe('2.10: pending sign-in requests are limited per caller', () => {
   });
 
   it('counts an IPv6 /64 as one caller', () => {
-    expect(signInCaller('direct|2001:db8:1:2::1')).toBe(
-      signInCaller('direct|2001:db8:1:2:9:8:7:6'),
-    );
-    expect(signInCaller('direct|2001:db8:1:3::1')).not.toBe(signInCaller('direct|2001:db8:1:2::1'));
-    expect(signInCaller('direct|::ffff:203.0.113.9')).toBe('direct|::ffff:203.0.113.9');
+    const key = (address: string) => callerKey({ kind: 'direct', address });
+    expect(key('2001:db8:1:2::1')).toBe(key('2001:db8:1:2:9:8:7:6'));
+    expect(key('2001:db8:1:3::1')).not.toBe(key('2001:db8:1:2::1'));
+    expect(key('::ffff:203.0.113.9')).toBe(key('203.0.113.9'));
   });
 });

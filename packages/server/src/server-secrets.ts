@@ -13,6 +13,8 @@ import { defaultKeysDir, platformKeyStore } from './secrets-key/index.js';
 export const ACCOUNT_SIGNING_KEY = 'account-signing-key';
 export const RELAY_KEY = 'relay-key';
 export const LOCAL_ADMIN_TOKEN = 'local-admin-token';
+/** When recovery last made the signing key and the local secret anew, in ms. */
+export const KEYS_REPLACED_AT = 'keys-replaced-at';
 export const INTERNAL_TOKEN = 'internal-token';
 export const ARTIFACT_LINK_SECRET = 'artifact-link-secret';
 

@@ -6,7 +6,9 @@ import type { BuildOptions } from '../app.js';
 import type { ChatMove } from '../chat-rehome.js';
 import { removalRefusal } from '../host-addressing.js';
 import { registerAuthRoutes, type AuthRoutesHandle } from '../auth-routes.js';
+import type { HooksInterface } from '../hooks/types.js';
 import { authed } from '../http/authed.js';
+import { leftByRecovery } from '../left-by-recovery.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { signedTag } from '../release-channel.js';
 import { readServedRelease, releaseCheckProblem } from '../release-mirror.js';
@@ -15,6 +17,7 @@ import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 import type { HostsArea } from './hosts.js';
+import type { openJobStore } from './jobs.js';
 import type { NotificationsArea } from './notifications.js';
 import type { VoiceArea } from './voice.js';
 
@@ -29,6 +32,8 @@ export function buildAuthArea(
     devices: DevicesArea;
     voice: VoiceArea;
     notifications: NotificationsArea;
+    jobs: ReturnType<typeof openJobStore>;
+    hooks: HooksInterface;
     downloadsDir: string;
     rehome: (move: ChatMove) => Promise<void>;
   },
@@ -106,6 +111,7 @@ export function buildAuthArea(
         priority: 'urgent',
       }),
     removeHost: deps.removeHost,
+    leftByRecovery: () => leftByRecovery(deps),
     ...(opts.administrator ? { administrator: opts.administrator } : {}),
     nowMs: now,
     ...(opts.pairingNonceStore ? { nonceStore: opts.pairingNonceStore } : {}),

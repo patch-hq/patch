@@ -2,8 +2,10 @@
 // Against an external relay this file runs last: it uses the address's minute up.
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { networkInterfaces } from 'node:os';
 import WebSocket from 'ws';
 import { channelFor, generateServerIdentity } from '../src/crypto.js';
+import { createRelayServer } from '../src/server.js';
 import { external, startRelay, type TestRelay } from './target.js';
 
 let relay: TestRelay;
@@ -17,10 +19,10 @@ afterEach(async () => {
 });
 
 /** Connect as a server on a channel of its own: 101, or the status it was refused with. */
-const connect = (from: string): Promise<number> =>
+const connect = (from: string, at = relay.url): Promise<number> =>
   new Promise((resolve, reject) => {
     const channel = channelFor(generateServerIdentity().publicKey);
-    const ws = new WebSocket(`${relay.url}/v1/connect?channel=${channel}&role=server`, {
+    const ws = new WebSocket(`${at}/v1/connect?channel=${channel}&role=server`, {
       headers: { 'x-forwarded-for': from },
     });
     held.push(ws);
@@ -51,6 +53,27 @@ it('counts a slot claim it refuses, so nobody has it check signatures without en
   // 30 a minute, and one new minute may begin while this runs.
   expect(answers.filter((a) => a === 400).length).toBeLessThanOrEqual(60);
 }, 60_000);
+
+it.skipIf(external)(
+  'believes the named header from a proxy on this machine alone, and counts anyone else by its own address',
+  async () => {
+    const own = Object.values(networkInterfaces())
+      .flat()
+      .find((i) => i?.family === 'IPv4' && !i.internal)?.address;
+    if (own === undefined) throw new Error('this test needs a network address besides loopback');
+    for (const trustedProxy of ['x-forwarded-for', undefined] as const) {
+      const open = await createRelayServer({
+        port: 0,
+        connectsPerMinute: 1,
+        ...(trustedProxy ? { trustedProxy } : {}),
+      });
+      const at = `ws://${own}:${open.port}`;
+      expect(await connect('203.0.113.1', at)).toBe(101);
+      expect(await connect('203.0.113.2', at)).toBe(429);
+      await open.close();
+    }
+  },
+);
 
 it.skipIf(external)(
   'forgets the longest counted address rather than refuse a new one',

@@ -41,6 +41,39 @@ it('drops a claimed address on the asking device, unless the relay it asked is t
   expect((await lookupPairSlot('ws://127.0.0.1:1', 'ABC', answer)).direct).toEqual(listed);
 });
 
+it("drops a claimed address on the asking device's network, and claims none there", async () => {
+  const near = [
+    'https://192.168.1.1',
+    'https://10.0.0.5:8443',
+    'https://172.20.0.2',
+    'https://169.254.169.254',
+    'https://100.100.4.4',
+    'https://[fd00::1]',
+    'https://[fe80::1]',
+    'https://[::ffff:192.168.1.1]',
+    'https://router',
+    'https://nas.local',
+    'https://vault.corp.internal',
+  ];
+  const far = ['https://patch.example.test', 'https://172.32.0.1', 'https://[2001:db8::1]'];
+  const listed = [...far, ...near].map((server) => ({ server, serverKey: 'k' }));
+  const answer = (): Promise<Response> =>
+    Promise.resolve(Response.json({ servers: [], direct: listed }));
+  const found = await lookupPairSlot('wss://relay.example.test', 'ABC', answer);
+  expect(found.direct.map((d) => d.server)).toEqual(far);
+  expect((await lookupPairSlot('wss://relay.lan', 'ABC', answer)).direct).toEqual(listed);
+  await expect(
+    claimPairSlot(
+      'wss://relay.example.test',
+      generateServerIdentity(),
+      'ABC',
+      soon(),
+      fetch,
+      near[0],
+    ),
+  ).rejects.toThrow(/on your own network/);
+});
+
 it('counts a whole IPv6 site as one claimant, whichever of its networks it claims from', () => {
   expect(countedAddress('2001:db8:1:ffff::1', 48)).toBe(countedAddress('2001:db8:1:2::1', 48));
   expect(countedAddress('2001:db8:2::1', 48)).not.toBe(countedAddress('2001:db8:1::1', 48));

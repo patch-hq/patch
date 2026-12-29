@@ -22,6 +22,7 @@ import {
   isHostSide,
   isPersonsApp,
   isVoiceOnly,
+  stillIn,
   type Caller,
   type Scope,
 } from './caller.js';
@@ -183,6 +184,16 @@ export function registerCallerAuthority(
           .join(' '),
     );
   });
+  const refuseUnlessLocal = async (
+    req: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<FastifyReply | undefined> => {
+    // Both, always: a proxy here that adds no forwarding header passes for a program on this machine.
+    const shown = req.headers[LOCAL_ADMIN_HEADER];
+    if (req.peer.here && localAdmin && sameSecret(localAdmin(), shown)) return undefined;
+    req.log.warn({ route: routeOf(req), peer: req.peer }, 'local-admin request refused');
+    return reply.code(401).send(LOCAL_ONLY);
+  };
   app.addHook('onRequest', async (req, reply) => {
     const caller = await deriveCaller(req.headers.authorization, registry, internal, proofOf(req));
     req.caller = caller;
@@ -195,13 +206,7 @@ export function registerCallerAuthority(
     if (allowed === 'public') return;
     // An agent holds no scope of its own: what it may do is decided once its body is read.
     if (caller.kind === 'agent') return;
-    if (allowed === 'local') {
-      // Both, always: a proxy here that adds no forwarding header passes for a program on this machine.
-      const shown = req.headers[LOCAL_ADMIN_HEADER];
-      if (req.peer.here && localAdmin && sameSecret(localAdmin(), shown)) return;
-      req.log.warn({ route, peer: req.peer }, 'local-admin request refused');
-      return reply.code(401).send(LOCAL_ONLY);
-    }
+    if (allowed === 'local') return refuseUnlessLocal(req, reply);
     if (caller.kind === 'public') {
       return reply
         .code(401)
@@ -211,20 +216,26 @@ export function registerCallerAuthority(
       return replyForbidden(req, reply);
     }
   });
-  // After the body is parsed, so that what is judged is what the handler is given.
+  // After the body is parsed, so that what is judged is what the handler is given, and the caller is held to
+  // what it may do now: a slow body can outlast the credential it was sent with.
   app.addHook('preHandler', async (req, reply) => {
     const { caller } = req;
     const route = req.routeOptions.url;
-    if (caller.kind !== 'agent' || route === undefined) return;
+    if (route === undefined) return;
     const access = accessOf(req.method, route);
     if (access === 'public') return;
-    if (!access || !internal.judge)
-      throw new Error(`nothing decides ${req.method} ${route} for an agent`);
-    const verdict = await internal.judge(req, caller, withStance(access));
-    if ('refusal' in verdict) return reply.code(verdict.status).send(verdict.refusal);
-    req.caller = verdict.caller;
-    if (verdict.query !== undefined) req.query = verdict.query;
-    if (verdict.body !== undefined) req.body = verdict.body;
+    if (caller.kind === 'agent') {
+      if (!access || !internal.judge)
+        throw new Error(`nothing decides ${req.method} ${route} for an agent`);
+      const verdict = await internal.judge(req, caller, withStance(access));
+      if ('refusal' in verdict) return reply.code(verdict.status).send(verdict.refusal);
+      req.caller = verdict.caller;
+      if (verdict.query !== undefined) req.query = verdict.query;
+      if (verdict.body !== undefined) req.body = verdict.body;
+    } else if (access === 'local') return refuseUnlessLocal(req, reply);
+    if (caller.kind !== 'public' && !stillIn(caller, registry)) {
+      return reply.code(401).send({ error: 'unauthenticated' });
+    }
   });
   return internal;
 }

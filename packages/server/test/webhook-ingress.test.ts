@@ -528,6 +528,23 @@ describe('webhook ingress', () => {
       }
     });
 
+    it.each([
+      ['no signature', { check: webhookPreset('github')!.check, secret: 'k' }, 'missing'],
+      ['the wrong token', { check: token('x-k'), secret: 'A' }, 'mismatch'],
+    ])('refuses one with %s before reading its body, and logs it', async (_n, trigger, code) => {
+      const { built, hook, last, post, addr, requests } = await setup();
+      try {
+        const a = addr(hook(trigger));
+        // A body that would fail to parse: a 401 rather than a 400 says it was never read.
+        const res = await post(`/api/webhooks/${a}`, '{not json', json({ 'x-k': 'nope' }));
+        expect(res.statusCode).toBe(401);
+        expect((await requests(a))[0]).toMatchObject({ outcome: 'rejected', rejected: { code } });
+        expect(last(a).rejected?.rejected).toMatchObject({ code });
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('answers 200 with no results when no enabled job listens on the address', async () => {
       const { built, hook, post, addr } = await setup();
       try {
